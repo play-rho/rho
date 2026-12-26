@@ -11,38 +11,16 @@ import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { incrementalDebugLevel } from "./incremental.js";
-import { eliminateTailRecursion } from "./tailrec.js";
-import { inlineFunctions } from "./inline.js";
-import { devirtualizeCalls } from "./devirt.js";
-import { devirtualizeAcrossCalls } from "./devirt-inter.js";
-import { propagateConstants } from "./constprop.js";
 import type { ConstPropResult } from "./constprop.js";
-import { elideBoundsChecks } from "./bounds.js";
-import { rewriteBulkFills } from "./bulkfill.js";
-import { rewriteBulkCopies } from "./bulkcopy.js";
-import { presizeComputedFills } from "./presize.js";
-import { unrollLcgRecurrences } from "./lcgunroll.js";
-import { unrollCountingLoops } from "./unroll.js";
-import { unswitchInvariantLoops } from "./unswitch.js";
-import { vectorizeElementwiseLoops, VectorizeReport } from "./vec.js";
-import { hoistInvariantAccess } from "./hoist.js";
-import { reduceInductionAddresses } from "./strength.js";
-import { coalesceTempLocals } from "./coalesce.js";
-import {
-  elideBorrowSandwiches,
-  elideIndexedElementRetains,
-  elideReadOnlyCallRetains,
-  elideReadOnlyParamRetains,
-} from "./rcborrow.js";
-import { promoteNonEscapingStructs } from "./escape.js";
-import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
-import { buildUnwindPads, UnwindPadResult } from "./unwind.js";
+import { VectorizeReport } from "./vec.js";
+import { RcVerifyResult } from "./rc.js";
+import { UnwindPadResult } from "./unwind.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
 import { simdSurfaceEnabled } from "./features.js";
+import { pipelineConfigOf, runPassPipeline, type PipelineOverrides } from "./pipeline.js";
+import { passDevFromEnv, printPassDevReport } from "./pipeline-dev.js";
 import { attributesSelect, buildTarget, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
-import { injectCanonicalThunks } from "./canonical.js";
-import { injectComponentThunks } from "./componentthunks.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
   IrModule,
@@ -470,6 +448,34 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
 }
 
 /**
+ * The A/B switches' public names, mapped into the pipeline's internal bag
+ * (pipeline.ts's PipelineOverrides): the option names keep working exactly
+ * as the lab A/B harness and the off-build pins spell them — each one
+ * configures the pipeline's pass (the division lever configures the
+ * lowering) — while the pipeline reads the bag, not the public fields.
+ */
+function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides | undefined {
+  if (opts === undefined) return undefined;
+  const switches: PipelineOverrides = {};
+  let any = false;
+  const pick = (value: boolean | undefined, key: keyof PipelineOverrides) => {
+    if (value !== undefined) {
+      switches[key] = value;
+      any = true;
+    }
+  };
+  pick(opts.tailCallOpt, "tailCallOpt");
+  pick(opts.borrowSandwichOpt, "borrowSandwichOpt");
+  pick(opts.elementGetBorrowOpt, "elementGetBorrowOpt");
+  pick(opts.boundsCompoundOpt, "boundsCompoundOpt");
+  pick(opts.readOnlyCallOpt, "readOnlyCallOpt");
+  pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");
+  pick(opts.devirtInterOpt, "devirtInterOpt");
+  pick(opts.strengthDivRemOpt, "strengthDivRemOpt");
+  return any ? switches : undefined;
+}
+
+/**
  * Compile rho source code through the full pipeline:
  * Lexer -> Parser -> Type Checker -> IR Lowering -> RC Insert + Verify -> Wasm Binary.
  *
@@ -485,8 +491,10 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
       diagnostics: checked.diagnostics,
     };
   }
+  const switches = pipelineSwitchesOf(opts);
   return compileChecked(checked, {
     ...opts,
+    ...(switches !== undefined ? { switches } : {}),
     source,
     // The source map's one-file table (a single-file compile's `sources`
     // carries the root path exactly as the caller spelled it).
@@ -496,74 +504,19 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
 
 /**
  * The post-check tail shared by `compile` and `compileProject`: lower to IR,
- * tail-call optimize, inline the small user functions the budgets admit,
- * fold/propagate scalar constants, elide the bounds checks the range
- * analysis can prove, insert RC, verify the balance, emit Wasm. The
- * verifier must stay silent on anything that just went through `insertRc` —
- * its failure branch is the internal-bug tripwire that maps to E0900
- * diagnostics. Inlining sits after tailrec (rewritten tail-recursion loops
- * are never re-inlined through; see inline.ts) and before elision (inlined
- * loop bodies feed the range analysis) and rc-insert (the merged body
- * receives its RC operations like hand-written code, and the verifier
- * checks it like any other function). Constant folding sits after inlining
- * (inlining is what exposes callee constants as local dataflow; see
- * constprop.ts) and before elision (a folded index presents the range
- * analysis a plain `const` producer its chase already understands, so
- * folding only strengthens the proof).
+ * run the optimization pass pipeline (pipeline.ts — the boundary doors, the
+ * pre-insert rewrites, the RC insertion, the post-insert passes, the balance
+ * verifier, the unwind composition), emit Wasm. The pass sequence, its
+ * ordering obligations and the level law live on the pipeline's registry
+ * descriptors; this function is the seam — it lowers, hands the module to
+ * `runPassPipeline`, and shapes the result from the outputs bag. The
+ * verifier must stay silent on anything that just went through the RC
+ * insertion — its failure branch is the internal-bug tripwire that maps to
+ * E0900 diagnostics.
  */
 function compileChecked(
   checked: CheckResult,
   opts: {
-    tailCallOpt?: boolean;
-    borrowSandwichOpt?: boolean;
-    /**
-     * Internal switch for the indexed-element read's retained-window elision
-     * (default on): the element get marked `borrowResult` and the read temp's
-     * drop deleted where the window law pins the array slot (rcborrow.ts).
-     * Test code and the lab A/B harness pass false to keep the get's
-     * retain/release pair, so both sides of the record ride one compiler.
-     */
-    elementGetBorrowOpt?: boolean;
-    /**
-     * Internal switch for the counting law's compound condition (default on):
-     * a `while` whose condition is `counter < end && REST` — the filter, take
-     * and search spellings, std/iter's terminals among them — matches the
-     * counting proof when the REST is a pure scalar spine (bounds.ts). Test
-     * code and the lab A/B harness pass false to keep those loops' per-element
-     * checks, so both sides of the record ride one compiler.
-     */
-    boundsCompoundOpt?: boolean;
-    /**
-     * Internal switch for the read-only user call's borrowed rewrite (default
-     * on): the callee whose first parameter the escape analysis proves never
-     * stored enters `borrowedRecv` and every dup-shaped call site names the
-     * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
-     * a mut body costs no retain/release pair. Test code and the lab A/B
-     * harness pass false to keep the owned pairs, so both sides of the record
-     * ride one compiler.
-     */
-    readOnlyCallOpt?: boolean;
-    /**
-     * Internal switch for the read-only heap parameters' borrowed rewrite
-     * above position 0 (default on): the callee whose every heap parameter
-     * the escape analysis proves never stored enters `borrowedRecv` on all
-     * of them and every dup-shaped call site names the source locals under
-     * `borrowArgs` (rcborrow.ts) — a read-only cross-call parameter costs no
-     * retain/release pair. Test code and the lab A/B harness pass false to
-     * keep the owned pairs, so both sides of the record ride one compiler.
-     */
-    readOnlyParamsOpt?: boolean;
-    /**
-     * Internal switch for the interprocedural devirtualization pass (default
-     * on): the callee whose provable arguments the caller-side facts carry is
-     * specialized per argument set and the clone's dispatches rewrite direct
-     * (devirt-inter.ts, immediately after the same-frame devirt pass). Test
-     * code and the lab A/B harness pass false to keep the indirect form, so
-     * both sides of the record ride one compiler; the off build is the
-     * pass's byte-identity baseline. A size build stands down with the other
-     * growth passes regardless of the switch.
-     */
-    devirtInterOpt?: boolean;
     path?: string;
     modulePath?: string;
     /**
@@ -575,8 +528,13 @@ function compileChecked(
     build?: EmitOptions;
     /** The optimization level (see ProjectOptions.opt); the default is "speed". */
     opt?: "none" | "size" | "speed";
-    /** The division-by-constant strength reduction's switch (default on). */
-    strengthDivRemOpt?: boolean;
+    /**
+     * The A/B switches' internal bag (pipeline.ts's PipelineOverrides): the
+     * levers that configure the pass pipeline and the lowering's division
+     * lever, mapped from the public option names by `compile`/`compileProject`
+     * (`pipelineSwitchesOf`). The per-switch prose lives on the bag.
+     */
+    switches?: PipelineOverrides;
     /**
      * Collect the loop vectorizer's per-loop remarks (vec.ts) onto the
      * result's `vectorizeReport`. Diagnostic only — the compiled bytes are
@@ -603,19 +561,6 @@ function compileChecked(
   } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
-  // The level law: "speed" (absent) runs every pass — the release bytes;
-  // "size" keeps the shrink passes and drops the growth passes (the unrolls,
-  // the unswitch, the vectorizer) with the inline budgets at half;
-  // "none" keeps only the semantically required shape — the lowering, the
-  // tail-call rewrite (the language's constant-stack recursion law: deep
-  // tail recursion is guaranteed to run, and at none the loop is the only
-  // shape that holds it), the deterministic RC insertion and the balance
-  // verifier — because the RC discipline is the memory model, not an
-  // optimization. Every level runs the verifier over whatever shape its
-  // passes left.
-  const opt = opts?.opt ?? "speed";
-  const skipOpts = opt === "none";
-  const sizeMode = opt === "size";
   // The build's debug flag decides whether debug_assert checks lower at all
   // (off: the call compiles to nothing, its condition never evaluated). The
   // instrumented `"full"` spelling implies the plain debug instruments and
@@ -634,7 +579,9 @@ function compileChecked(
     // lowering bakes every literal address with it; the emitter segments and
     // lays out the heap with the same number).
     ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
-    ...(opts?.strengthDivRemOpt !== undefined ? { strengthDivRem: opts.strengthDivRemOpt } : {}),
+    ...(opts?.switches?.strengthDivRemOpt !== undefined
+      ? { strengthDivRem: opts.switches.strengthDivRemOpt }
+      : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
     ...(opts?.reuse !== undefined && opts?.sourceFiles !== undefined
@@ -654,195 +601,37 @@ function compileChecked(
       `[incremental] lowered ${finished?.stats.lowered ?? 0} reused ${finished?.stats.reused ?? 0} fellBack ${finished?.stats.fellBack ?? 0}${lowered.length > 0 ? ` lowered=${JSON.stringify(lowered)}` : ""}${reused.length > 0 ? ` reused=${JSON.stringify(reused)}` : ""}`,
     );
   }
-  // The canonical-flat thunk doors (canonical.ts): the flat wire form's
-  // boundary — injected right after lowering and BEFORE the escape pass, so
-  // the whole pass chain and the RC balance check see ordinary IR. The
-  // thunk's kind-13 record names the boundary declaration (the export fn's
-  // own), read off the checker's fn declarations.
-  if (opts?.build?.canonical === "flat") {
-    const declOffsets = new Map<string, number>();
-    for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
-    injectCanonicalThunks(ir, "flat", declOffsets);
+  // The pass pipeline: everything between lowering and emit is the manager's
+  // sequence — the boundary doors, the pre-insert rewrites, the RC
+  // insertion, the post-insert passes, the balance verifier, the unwind
+  // composition (see pipeline.ts; the per-pass ordering obligations live on
+  // the registry's descriptors). The level law the sequence obeys:
+  // "speed" (absent) runs every pass — the release bytes; "size" keeps the
+  // shrink passes and drops the growth passes (the unrolls, the unswitch,
+  // the vectorizer) with the inline budgets at half; "none" keeps only the
+  // semantically required shape — the lowering, the tail-call rewrite (the
+  // language's constant-stack recursion law: deep tail recursion is
+  // guaranteed to run, and at none the loop is the only shape that holds
+  // it), the deterministic RC insertion and the balance verifier — because
+  // the RC discipline is the memory model, not an optimization. Every level
+  // runs the verifier over whatever shape its passes left.
+  const config = pipelineConfigOf({ ...opts, fnDecls: checked.fnDecls });
+  // The dev instrumentation reads its env spellings once per compile (the
+  // incremental trace's channel): off by default, a controller only when a
+  // switch asked, the trace printed to stderr after the pipeline ran.
+  const dev = passDevFromEnv();
+  const outputs = runPassPipeline(ir, config, undefined, dev);
+  if (dev !== undefined) {
+    printPassDevReport(dev.report, (line) => console.error(line));
   }
-  // The component face's core exports (componentthunks.ts): the canonical
-  // lift/lower adapters, injected at the same pre-pass position the flat
-  // wire's thunks take — the whole pass chain and the RC balance check see
-  // ordinary IR. The kind-13 records name the boundary declarations; the
-  // core export names spell the build's WIT identity.
-  if (opts?.build?.component === true && opts.build.componentPackageId !== undefined && opts.build.componentInterface !== undefined) {
-    const declOffsets = new Map<string, number>();
-    for (const [name, decl] of checked.fnDecls) declOffsets.set(name, decl.span.start);
-    injectComponentThunks(ir, {
-      packageId: opts.build.componentPackageId,
-      interfaceName: opts.build.componentInterface,
-      ...(opts.build.componentMainName !== undefined ? { mainExportName: opts.build.componentMainName } : {}),
-      declOffsets,
-    });
+  // The verifier is unconditional in the built-in registry — a resolved
+  // pipeline without its verdict is a caller bug, not a shape to recover
+  // from. The `forcedRcVerify` injection point (compileWithForcedRcVerify)
+  // replaces the verdict for the branch-shape pins.
+  if (forcedRcVerify === undefined && outputs.rcVerify === undefined) {
+    throw new Error("internal: the pass pipeline ran without the balance verifier");
   }
-  if (opts?.tailCallOpt !== false) {
-    eliminateTailRecursion(ir);
-  }
-  // User-function inlining: see inline.ts for the pipeline-position argument
-  // and the eligibility/budget laws. The size level runs the same pass with
-  // the budgets at half (the item's "inline budgets down" — the per-caller
-  // growth cap floors to 1, the global budget to half).
-  if (!skipOpts) {
-    inlineFunctions(ir, sizeMode ? 0.5 : 1);
-  }
-  // Closure devirtualization: see devirt.ts for the position argument (the
-  // inliner's argument transfers expose caller-created closure objects as the
-  // inlined bodies' plain locals, whose indirect calls are then statically
-  // dispatchable) and the loop-stability/slot-shape laws.
-  if (!skipOpts) {
-    devirtualizeCalls(ir);
-  }
-  // Interprocedural devirtualization: see devirt-inter.ts for the position
-  // argument (after the inliner, whose flattened construction chains give a
-  // caller-side walk the argument identities, and after the same-frame pass,
-  // whose rewrites took every dispatch provable inside the caller) and the
-  // specialization/instance-budget laws. On dispatch-heavy code the pair is
-  // net-shrink (the dead originals and collapsed dispatch frames outweigh
-  // the clone copies — the corpus leg holds size no larger than speed only
-  // with the pair running at both levels), so it rides the inliner's own
-  // size treatment: both levels run it, the size level at the halved
-  // budgets. The explicit off switch exists for the lab A/B harness and the
-  // byte-identity pins.
-  if (!skipOpts && opts?.devirtInterOpt !== false) {
-    devirtualizeAcrossCalls(ir, sizeMode ? 0.5 : 1);
-    // The specialization's direct calls were created after the first inline
-    // round ran — the item's motivating gap is exactly that a callee whose
-    // concrete argument flows in from a caller could not inline. The second
-    // round gives the proven dispatches (this pass's rewrites and the
-    // same-frame pass's alike) the same compiler-side inlining every
-    // hand-written call gets: the hoisted closure bodies splice into the
-    // specialized loops under the same budgets and eligibility laws, and the
-    // constant pass then folds what the spliced frames expose.
-    inlineFunctions(ir, sizeMode ? 0.5 : 1);
-  }
-  // Scalar constant folding/propagation + block-local GVN: see constprop.ts
-  // for the position argument (after inlining exposed the constants, before
-  // the range analysis that reads folded producers) and the safety laws
-  // (trap shapes never fold; only non-heap scalars are rewritten; the
-  // balance verifier re-checks the module after it, like after every IR pass).
-  const constProp = skipOpts ? undefined : propagateConstants(ir);
-  // Elision runs before rc-insert: the shapes it matches are the lowerer's,
-  // and rc-insert treats the renamed `*_unchecked` calls like any other
-  // element access when picking borrowed variants. The bulk-fill rewrite
-  // also matches lowerer shapes and produces an ordinary heap-producing call
-  // for rc-insert to see, so it sits between the two for the same reason.
-  if (!skipOpts) {
-    elideBoundsChecks(ir, opts?.boundsCompoundOpt !== false);
-    rewriteBulkFills(ir);
-    // The bulk copy/fill rewrite matches post-elision shapes (the `_unchecked`
-    // names ARE its bounds proof) and emits an ordinary borrowed runtime call
-    // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
-    rewriteBulkCopies(ir);
-    // Computed-fill pre-sizing trades a counting push loop's doubling sequence
-    // for one exact-capacity constructor plus bounds-proven element stores
-    // (see presize.ts). It runs AFTER the bulk-fill rewrite (a uniform-constant
-    // fill keeps its one-instruction memory.fill; the computed shapes this pass
-    // takes are exactly the ones bulkfill refuses) and BEFORE rc-insert, whose
-    // borrowed-call fold treats the rewritten stores like any elided set.
-    presizeComputedFills(ir);
-  }
-  // The growth passes (the LCG rewrite, the unswitch, the vectorizer, the
-  // counting-loop unroll) are the size level's casualties: each duplicates
-  // code for speed, so a size build runs without them and a none build with
-  // none of the passes above.
-  // The vectorizer's on-request remarks: the sink lives at the function's
-  // scope so the result attaches it; a size/none build reports nothing (the
-  // pass stood down with the other growth passes).
-  const vecReport =
-    opts?.vectorizeReport === true || opts?.build?.vectorizeReport === true
-      ? ([] as import("./vec.js").VectorizeRemark[])
-      : undefined;
-  if (!skipOpts && !sizeMode) {
-    unrollLcgRecurrences(ir);
-    // Loop unswitching sits before rc-insert (like the loop rewrites it
-    // neighbors): the two specialized copies it emits are ordinary code to
-    // rc-insert, and the hoist, strength-reduction and coalescing passes
-    // annotate and fold each copy independently afterwards.
-    unswitchInvariantLoops(ir);
-    // Element-wise loop vectorization rides the SIMD tier's own emitter
-    // machinery (the std/simd window calls and v128 lane ops are ordinary IR
-    // to everything downstream), so it runs only where the tier is on — an
-    // off-tier build is untouched, byte for byte. Its rewrite (a windowed main
-    // loop plus the original scalar body as the tail) is ordinary code to
-    // rc-insert like the rewrites above; see vec.ts for the firing law.
-    vectorizeElementwiseLoops(ir, simdSurfaceEnabled(opts?.build), vecReport);
-    // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
-    // the two body copies are ordinary code to rc-insert, and the hoist,
-    // strength-reduction and coalescing passes annotate and fold each copy
-    // independently afterwards.
-    unrollCountingLoops(ir);
-  }
-  // Escape promotion dissolves every non-escaping struct constructor into
-  // plain frame slots before rc-insert runs: the allocation and the
-  // whole-object drop disappear, the fields become ordinary locals whose
-  // reads, overwrites and frame-end releases ride the standard RC
-  // discipline rc-insert applies to any user local. The rewrite is defined
-  // against the lowerer's pre-insert shapes (see escape.ts for the
-  // qualification law), so it sits in the pre-insert window like the loop
-  // rewrites above it.
-  if (!skipOpts) {
-    promoteNonEscapingStructs(ir);
-  }
-  insertRc(ir);
-  // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
-  // the balance verifier, which re-checks the module including the hoists'
-  // two plain non-heap field loads per receiver. Strength reduction reads the
-  // hoist's annotations as its loop qualification and adds only plain non-heap
-  // i32 computation, so the same verifier re-check covers it.
-  if (!skipOpts) {
-    hoistInvariantAccess(ir);
-    reduceInductionAddresses(ir);
-    // Temp-local coalescing folds the lowerer's write-once copy chains at the
-    // IR level (non-heap operands only, so no RC interaction); the balance
-    // verifier re-checks the module after it, like after every IR pass.
-    coalesceTempLocals(ir);
-  }
-  // Borrow-sandwich elision deletes the paired dup/drop around borrow-only
-  // reads of heap locals (field/tag reads, storeField bases, borrowed call
-  // arguments) — pure RC traffic the read never needed. The balance
-  // verifier re-checks the module after it, like after every IR pass.
-  // Default on; the off switch exists for the lab A/B harness and the
-  // off-build pin (rcborrow.test.ts), not as a user feature.
-  if (!skipOpts && opts?.borrowSandwichOpt !== false) {
-    elideBorrowSandwiches(ir);
-  }
-  // The indexed-element read's retained window (the sandwich's shape over
-  // the element slot) rides the same position: the get call is marked
-  // borrowResult and the read temp's drop is deleted where the window law
-  // pins the array slot. Default on; the off switch exists for the lab A/B
-  // harness and the byte-identity pins (element-read-elision.test.ts), not
-  // as a user feature.
-  if (!skipOpts && opts?.elementGetBorrowOpt !== false) {
-    elideIndexedElementRetains(ir);
-  }
-  // The read-only user call's borrowed rewrite rides the same position: the
-  // callee's escape analysis and the sites' sandwich law judge the whole
-  // module at once (the parameter's ABI is shared, so the rewrite is
-  // all-or-nothing per callee). The balance verifier re-checks the module
-  // after it — a borrowed parameter is its existing borrowed-receiver law.
-  // Default on; the off switch exists for the lab A/B harness and the
-  // off-build pin (rcborrow.test.ts), not as a user feature.
-  if (!skipOpts && opts?.readOnlyCallOpt !== false) {
-    elideReadOnlyCallRetains(ir);
-  }
-  // The read-only heap parameters above position 0 ride the same position
-  // and the same verdict law, generalized to every parameter: the callee's
-  // candidate heap params enter `borrowedRecv` and each direct site marks
-  // the fully-borrowed call (`borrowArgs` — the ABI is all-or-nothing per
-  // callee, so the verdict and every site's window law judge the whole
-  // module at once). The balance verifier re-checks the module after it —
-  // a `borrowArgs` call's "every heap argument holds a live reference"
-  // law is its existing borrowed-arguments rule. Default on; the off
-  // switch exists for the lab A/B harness and the off-build pins
-  // (borrow-params.test.ts), not as a user feature.
-  if (!skipOpts && opts?.readOnlyParamsOpt !== false) {
-    elideReadOnlyParamRetains(ir);
-  }
-  const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
+  const rcVerify = forcedRcVerify ?? outputs.rcVerify!;
 
   if (!rcVerify.ok) {
     return {
@@ -853,27 +642,23 @@ function compileChecked(
     };
   }
 
-  // The unwind build's landing pads: composed after the balance
-  // verifier (the pad's drop walk is the recorded frames' walk; the pad's
-  // defer bodies were rc-inserted as a second body) and verified — the
-  // composition's own law, E0901. An abort build never reaches this: no
-  // function carries pad facts.
-  let unwindPads: UnwindPadResult | undefined;
-  if (opts?.build?.panic === "unwind") {
-    unwindPads = buildUnwindPads(ir);
-    if (!unwindPads.ok) {
-      return {
-        ok: false,
-        ir,
-        rcVerify,
-        diagnostics: [
-          ...checked.diagnostics,
-          ...unwindPads.diagnostics.map((d) =>
-            makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E0901"),
-          ),
-        ],
-      };
-    }
+  // The unwind build's landing pads: the compose pass produced them after
+  // the verifier held (an abort build never reaches it — no function
+  // carries pad facts); its failure branch is the composition's own law,
+  // E0901.
+  const unwindPads = outputs.unwindPads;
+  if (unwindPads !== undefined && !unwindPads.ok) {
+    return {
+      ok: false,
+      ir,
+      rcVerify,
+      diagnostics: [
+        ...checked.diagnostics,
+        ...unwindPads.diagnostics.map((d) =>
+          makeError(`unwind landing pad in '${d.func}': ${d.message}`, makeSpan(0, 0), "E0901"),
+        ),
+      ],
+    };
   }
 
   // The `content` build-id mode resolves here, where the compile's own
@@ -917,8 +702,10 @@ function compileChecked(
     wasm,
     ir,
     rcVerify,
-    ...(constProp !== undefined ? { constProp } : {}),
-    ...(vecReport !== undefined ? { vectorizeReport: { remarks: vecReport } } : {}),
+    ...(outputs.constProp !== undefined ? { constProp: outputs.constProp } : {}),
+    ...(config.vectorizeRemarks !== undefined
+      ? { vectorizeReport: { remarks: config.vectorizeRemarks } }
+      : {}),
     diagnostics: checked.diagnostics,
     ...(sourceMap !== undefined ? { sourceMap } : {}),
   };
@@ -990,9 +777,11 @@ export function compileProject(
 ): ProjectCompileResult {
   const project = buildProject(source, opts);
   const checked = project.check;
+  const switches = pipelineSwitchesOf(opts);
   const result: CompileResult = checked.ok
     ? compileChecked(checked, {
         ...opts,
+        ...(switches !== undefined ? { switches } : {}),
         source,
         // The source map's file table: every loaded file at its composite
         // offset, root first — the same order the composite joins.

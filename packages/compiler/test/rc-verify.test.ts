@@ -4,11 +4,11 @@ import {
   check,
   compile,
   lowerModule,
-  insertRc,
   verifyRcBalance,
   rcBalanceDiagnostics,
   compileWithForcedRcVerify,
 } from "../src/index.js";
+import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
 import type { IrFunc, IrInstr } from "../src/index.js";
 import type { RcVerifyResult } from "../src/index.js";
 
@@ -27,7 +27,9 @@ describe("rc: balance verifier failure contract", () => {
     const res = check('fn main() -> i32 { let s = "x"; return s.len(); }');
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     const ir = lowerModule(res);
-    insertRc(ir);
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["rc-insert"],
+    });
     const verify = verifyRcBalance(ir);
     assert.deepEqual(verify.diagnostics, [], "a balanced module must verify cleanly");
     assert.equal(verify.ok, true);
@@ -125,7 +127,12 @@ describe("rc: balance verifier failure contract", () => {
 // one way the branch describes. The exact verifier wording is pinned.
 // ---------------------------------------------------------------------------
 
-/** Lower + insert RC, hand the mutated `main` body to `mutate`, then verify. */
+/**
+ * Lower + insert RC, hand the mutated `main` body to `mutate`, then verify.
+ * Both passes drive through the pass manager (the registered passes by name,
+ * the `only` selection narrowing to the single pass each), so the fixture
+ * rides the same sequence production runs — never a hand-rolled call list.
+ */
 function verifyAfterMutation(
   source: string,
   mutate: (body: IrInstr[], fn: IrFunc) => void,
@@ -134,11 +141,15 @@ function verifyAfterMutation(
   const res = check(source);
   assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   const ir = lowerModule(res);
-  insertRc(ir);
+  runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+    only: ["rc-insert"],
+  });
   const fn = ir.funcs.find((f) => f.name === fnName)!;
   assert.ok(fn !== undefined, `fixture expected a function named '${fnName}'`);
   mutate(fn.body, fn);
-  return verifyRcBalance(ir);
+  return runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+    only: ["rc-verify"],
+  }).rcVerify!;
 }
 
 function localIndex(fn: { locals: Array<{ name?: string }> }, name: string): number {
@@ -272,7 +283,9 @@ describe("rc: verifier error branches over crafted IR", () => {
     );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     const ir = lowerModule(res);
-    insertRc(ir);
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["rc-insert"],
+    });
     for (const fn of ir.funcs) {
       const walk = (instrs: IrInstr[]): void => {
         for (const instr of instrs) {

@@ -77,6 +77,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { writeFactsOf, type AnalysisCache } from "./analyses.js";
 import { collectWrites, readCount, scalarKind, walkInstrs, writerOf } from "./irwalk.js";
 import { isSlice } from "./types.js";
 
@@ -135,25 +136,17 @@ interface IndexForm {
   c: number;
 }
 
-export function rewriteBulkCopies(module: IrModule): void {
+export function rewriteBulkCopies(module: IrModule, analyses?: AnalysisCache): void {
   for (const fn of module.funcs) {
-    rewriteFunc(fn);
+    rewriteFunc(fn, analyses);
   }
 }
 
-function rewriteFunc(fn: IrFunc): void {
-  // Function-wide write counts: every chase below follows write-once locals
-  // only (a local written more than once has an ambiguous producer).
-  const counts: number[] = [];
-  walkInstrs(fn.body, (instr) => {
-    const dst = writerOf(instr);
-    if (dst !== undefined) counts[dst] = (counts[dst] ?? 0) + 1;
-  });
-  const producerOf = new Map<number, IrInstr>();
-  walkInstrs(fn.body, (instr, list) => {
-    const dst = writerOf(instr);
-    if (dst !== undefined && counts[dst] === 1) producerOf.set(dst, instr);
-  });
+function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
+  // Function-wide write facts (the shared analysis, analyses.ts): every chase
+  // below follows write-once locals only (a local written more than once has
+  // an ambiguous producer).
+  const { counts, producerOf } = writeFactsOf(fn, analyses);
 
   /**
    * Chase a per-iteration slice-word temp (`groupGet` of member 0 or 1) back

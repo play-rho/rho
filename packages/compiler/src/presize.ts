@@ -104,6 +104,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { writeFactsOf, type AnalysisCache } from "./analyses.js";
 import { collectWrites, walkInstrs, writerOf } from "./irwalk.js";
 import { isSlice } from "./types.js";
 
@@ -155,25 +156,16 @@ function baseName(func: string): string {
   return base;
 }
 
-export function presizeComputedFills(module: IrModule): void {
+export function presizeComputedFills(module: IrModule, analyses?: AnalysisCache): void {
   for (const fn of module.funcs) {
-    rewriteFunc(fn);
+    rewriteFunc(fn, analyses);
   }
 }
 
-function rewriteFunc(fn: IrFunc): void {
-  // Function-wide write counts: the value and receiver chases follow
-  // write-once locals only.
-  const counts: number[] = [];
-  walkInstrs(fn.body, (instr) => {
-    const dst = writerOf(instr);
-    if (dst !== undefined) counts[dst] = (counts[dst] ?? 0) + 1;
-  });
-  const producerOf = new Map<number, IrInstr>();
-  walkInstrs(fn.body, (instr) => {
-    const dst = writerOf(instr);
-    if (dst !== undefined && counts[dst] === 1) producerOf.set(dst, instr);
-  });
+function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
+  // Function-wide write facts (the shared analysis, analyses.ts): the value
+  // and receiver chases follow write-once locals only.
+  const { counts, producerOf } = writeFactsOf(fn, analyses);
 
   /** Does `local`'s value flow to `target` through write-once copies? */
   const tracesTo = (local: number, target: number): boolean => {

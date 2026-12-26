@@ -53,6 +53,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { writeFactsOf, type AnalysisCache } from "./analyses.js";
 import { readCount, walkInstrs, writerOf } from "./irwalk.js";
 
 /** Allocation call -> the fill helper that replaces new + const-fill loop. */
@@ -94,25 +95,16 @@ function pushStrideOf(func: string): number | undefined {
   return STRIDE_OF_PUSH.get(base);
 }
 
-export function rewriteBulkFills(module: IrModule): void {
+export function rewriteBulkFills(module: IrModule, analyses?: AnalysisCache): void {
   for (const fn of module.funcs) {
-    rewriteFunc(fn);
+    rewriteFunc(fn, analyses);
   }
 }
 
-function rewriteFunc(fn: IrFunc): void {
-  // Function-wide write counts: the value and receiver chases follow
-  // write-once locals only.
-  const counts: number[] = [];
-  walkInstrs(fn.body, (instr) => {
-    const dst = writerOf(instr);
-    if (dst !== undefined) counts[dst] = (counts[dst] ?? 0) + 1;
-  });
-  const producerOf = new Map<number, IrInstr>();
-  walkInstrs(fn.body, (instr) => {
-    const dst = writerOf(instr);
-    if (dst !== undefined && counts[dst] === 1) producerOf.set(dst, instr);
-  });
+function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
+  // Function-wide write facts (the shared analysis, analyses.ts): the value
+  // and receiver chases follow write-once locals only.
+  const { counts, producerOf } = writeFactsOf(fn, analyses);
 
   /** Chase copies to a constant (const/copy edges, write-once only). */
   const constOf = (local: number): { v: number | bigint; wasm: string } | undefined => {

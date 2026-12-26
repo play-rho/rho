@@ -5,19 +5,8 @@ import { compile, instantiateRho } from "../src/index.js";
 import { parse } from "../src/parser.js";
 import { checkModule } from "../src/checker.js";
 import { lowerModule } from "../src/lower.js";
-import { eliminateTailRecursion } from "../src/tailrec.js";
-import { inlineFunctions } from "../src/inline.js";
-import { devirtualizeCalls } from "../src/devirt.js";
-import { propagateConstants } from "../src/constprop.js";
-import { elideBoundsChecks } from "../src/bounds.js";
-import { rewriteBulkFills } from "../src/bulkfill.js";
-import { rewriteBulkCopies } from "../src/bulkcopy.js";
-import { presizeComputedFills } from "../src/presize.js";
-import { unrollLcgRecurrences } from "../src/lcgunroll.js";
-import { unrollCountingLoops } from "../src/unroll.js";
-import { insertRc } from "../src/rc.js";
-import { hoistInvariantAccess } from "../src/hoist.js";
 import { reduceInductionAddresses } from "../src/strength.js";
+import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
 import type { IrModule } from "../src/ir.js";
 import {
   churnReading,
@@ -328,25 +317,35 @@ describe("strength: the pass scales", () => {
     return `fn main() -> i32 {\n${parts.join("\n")}\n}\n`;
   }
 
-  /** The shipped pre-strength pipeline, in order, on the pinned shape. */
+  /**
+   * The shipped pre-strength pipeline, in order, on the pinned shape —
+   * driven through the pass manager (the registered passes by name, the
+   * registry's own order carrying the sequence), not a hand-rolled call
+   * list. The strength pass itself is timed alone, off the manager, so the
+   * measurement stays the pass's.
+   */
   function buildStrengthInput(nLoops: number): IrModule {
     const source = arrayLoops(nLoops);
     const parsed = parse(source);
     const checked = checkModule(parsed.module, parsed.diagnostics, {});
     assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
     const ir = lowerModule(checked, { source });
-    eliminateTailRecursion(ir);
-    inlineFunctions(ir);
-    devirtualizeCalls(ir);
-    propagateConstants(ir);
-    elideBoundsChecks(ir);
-    rewriteBulkFills(ir);
-    rewriteBulkCopies(ir);
-    presizeComputedFills(ir);
-    unrollLcgRecurrences(ir);
-    unrollCountingLoops(ir);
-    insertRc(ir);
-    hoistInvariantAccess(ir);
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: [
+        "tailrec",
+        "inline",
+        "devirt",
+        "constprop",
+        "bounds",
+        "bulkfill",
+        "bulkcopy",
+        "presize",
+        "lcgunroll",
+        "unroll",
+        "rc-insert",
+        "hoist",
+      ],
+    });
     return ir;
   }
 

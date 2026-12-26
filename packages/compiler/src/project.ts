@@ -288,6 +288,17 @@ export interface ProjectOptions {
    */
   strengthDivRemOpt?: boolean;
   /**
+   * Internal switch for the interprocedural devirtualization pass (default
+   * on): the callee whose provable arguments the caller-side facts carry is
+   * specialized per argument set and the clone's dispatches rewrite direct
+   * (devirt-inter.ts, with its paired second inline round). Test code and
+   * the lab A/B harness pass false to keep the indirect form, so both sides
+   * of the record ride one compiler; the off build is the pass's
+   * byte-identity baseline. Both opt levels run the pair — the switch is the
+   * A/B harness's, not a level dial.
+   */
+  devirtInterOpt?: boolean;
+  /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
    * the linear-memory shape (initial pages, maximum, fixed-size mode), the
    * feature gates (the SIMD builtin surface), plus the module name and
