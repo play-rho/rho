@@ -186,20 +186,6 @@ describe("the exit-code law: 2 a usage refusal, 1 a compile failure", { skip: lo
 // class, one failure cell (exit 1), each asserting the exit status and a
 // stable fragment of the CLI's own refusal or failure text. The tables drive
 // generated tests, one scratch directory per row.
-//
-// Four refusal shapes observed on the artifact-tooling arms deliberately have
-// NO row — they diverge from this law and a row would cement the divergence;
-// each is a live report until the law or the code moves:
-// - `rho bench app.wasm` exits 1 ("compiled modules are not bench sources")
-//   while the same wrong-kind input exits 2 on test, fmt, lint, doc, check
-//   and build;
-// - `rho abi missing.wasm` exits 1 ("failed to read ... ENOENT") while the
-//   sister `rho api diff missing.wasm ...` exits 2 for the identical shape;
-// - `rho externs from ./missing.d.ts` exits 1 ("no such file"), and so does
-//   a directory argument naming no declarations — inputs that do not
-//   resolve, the law's 2 class;
-// - `rho externs from demo.d.ts --ns 2x` exits 1 — a bad flag value, the
-//   law's 2 class again.
 // ---------------------------------------------------------------------------
 
 /** Run the CLI from inside `dir` with `env` overrides added. */
@@ -270,6 +256,14 @@ describe("the failure-mode matrix — every command's usage refusal is a 2 namin
       setup: (dir) => writeFileSync(join(dir, "app.wasm"), Buffer.from([0x00, 0x61, 0x73, 0x6d])),
       pattern: /compiled modules are not test sources/,
     },
+    {
+      // The same wrong-kind input `rho test` refuses above — bench keeps
+      // the identical refusal at the identical class.
+      command: "bench",
+      args: ["app.wasm"],
+      setup: (dir) => writeFileSync(join(dir, "app.wasm"), Buffer.from([0x00, 0x61, 0x73, 0x6d])),
+      pattern: /compiled modules are not bench sources/,
+    },
     { command: "bench", args: ["--frobnicate"], pattern: /error: unknown flag '--frobnicate' for 'rho bench'/ },
     { command: "fmt", args: ["--format", "json", "--diff"], pattern: /one channel, one document/ },
     { command: "lint", args: ["missing.rho"], pattern: /error: 'missing\.rho' does not exist/ },
@@ -290,6 +284,14 @@ describe("the failure-mode matrix — every command's usage refusal is a 2 namin
     { command: "pack", args: ["missing-dir"], pattern: /'missing-dir' is not a project directory or a rho\.toml/ },
     { command: "sync", args: ["missing-dir"], pattern: /'missing-dir' is not a project directory or a rho\.toml/ },
     { command: "api", args: ["show"], pattern: /'rho api' spells one subcommand/ },
+    {
+      // The sister shape the two module readers must class alike: a module
+      // file that does not resolve is the usage refusal's 2 on both.
+      command: "abi",
+      args: ["missing.wasm"],
+      pattern: /error: 'missing\.wasm' does not exist/,
+    },
+    { command: "api", args: ["diff", "missing.wasm", "other.wasm"], pattern: /error: 'missing\.wasm' does not exist/ },
     { command: "abi", args: [], pattern: /'rho abi' needs a module file/ },
     {
       command: "dts",
@@ -306,6 +308,29 @@ describe("the failure-mode matrix — every command's usage refusal is a 2 namin
       setup: (dir) =>
         writeFileSync(join(dir, "demo.d.ts"), "export declare class Canvas {\n  width: number;\n  draw(): void;\n}\n"),
       pattern: /'NoSuch' names no exported class, interface, function, var or namespace/,
+    },
+    {
+      // A from-argument that names no file on disk is an input that does
+      // not resolve — the law's 2 class.
+      command: "externs",
+      args: ["from", "./missing.d.ts"],
+      pattern: /no such file: \.\/missing\.d\.ts/,
+    },
+    {
+      // So is a directory that names no declarations — the resolver's
+      // refusal names the three spellings the command takes.
+      command: "externs",
+      args: ["from", "./decl-less"],
+      setup: (dir) => mkdirSync(join(dir, "decl-less")),
+      pattern: /'\.\/decl-less' names no declarations — a \.d\.ts path, a package directory, or a package name under node_modules/,
+    },
+    {
+      // A --ns value that is not a rho identifier is a bad flag value —
+      // the law's 2 class again.
+      command: "externs",
+      args: ["from", "demo.d.ts", "--ns", "2x"],
+      setup: (dir) => writeFileSync(join(dir, "demo.d.ts"), "export declare class Canvas {\n  draw(): void;\n}\n"),
+      pattern: /the namespace '2x' is not a rho identifier/,
     },
     { command: "watch", args: ["missing.rho"], pattern: /error: 'missing\.rho' does not exist/ },
     { command: "help", args: ["zzz-also-bogus"], pattern: /error: unknown command 'zzz-also-bogus'/ },
@@ -428,6 +453,19 @@ describe("the failure-mode matrix — every command's stated failure class is a 
         writeFileSync(join(dir, "b.wasm"), garbage);
       },
       pattern: /'a\.wasm' carries no readable rho_abi section/,
+    },
+    {
+      // The read split's other edge, on the module readers too: an
+      // unreadable module is the compile lane's 1, not the usage
+      // refusal's 2.
+      command: "api",
+      args: ["diff", "./locked.wasm", "./locked.wasm"],
+      setup: (dir) => {
+        writeFileSync(join(dir, "locked.wasm"), Buffer.from([0, 1, 2, 3]));
+        chmodSync(join(dir, "locked.wasm"), 0o000);
+      },
+      pattern: /error: failed to read '\.\/locked\.wasm'/,
+      skipRoot: true,
     },
     {
       command: "abi",

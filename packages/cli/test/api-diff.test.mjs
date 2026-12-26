@@ -243,7 +243,7 @@ describe("rho api diff: the versioning policy's classes", { skip: loadGateSkip()
     });
   });
 
-  it("a usage refusal — an unknown flag, missing or extra modules, an unreadable file — exits 2", async () => {
+  it("a usage refusal — an unknown flag, missing or extra modules, a module that does not resolve — exits 2", async () => {
     await inScratch((dir) => {
       const from = build(dir, "base", BASE);
       const to = build(dir, "same", BASE);
@@ -266,7 +266,7 @@ describe("rho api diff: the versioning policy's classes", { skip: loadGateSkip()
 
       const missing = spawnSync(process.execPath, [CLI, "api", "diff", from, join(dir, "no-such.wasm")], { encoding: "utf8" });
       assert.equal(missing.status, 2, `exit 2 expected, got ${missing.status}\n${missing.stdout}${missing.stderr}`);
-      assert.ok(missing.stderr.startsWith("error: failed to read"), missing.stderr);
+      assert.ok(missing.stderr.startsWith(`error: '${join(dir, "no-such.wasm")}' does not exist`), missing.stderr);
     });
   });
 });

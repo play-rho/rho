@@ -121,7 +121,7 @@ describe("rho bench — discovery", () => {
   it("refuses a compiled module named as a path, pointing at rho run", () =>
     inScratch((dir) => {
       const result = rhoIn(dir, null, "bench", "app.wasm");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.match(result.stderr, /is a compiled module/);
       assert.match(result.stderr, /rho run/);
     }));
