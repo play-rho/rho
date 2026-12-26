@@ -37,15 +37,14 @@
         <div>
           <h2 data-i18n="start.install.title">Install the command</h2>
           <p data-i18n-html="start.install.body">
-            The packages are not on a registry yet, so the <code>rho</code> command builds
-            from the repository — Node.js 24 and pnpm 10 are the only requirements. One
-            <code>npm link</code> (run inside <code>packages/cli</code>) puts the command
+            Node.js 24 or newer is the only requirement. One
+            <code>npm install -g @play-rho/cli</code> puts the <code>rho</code> command
             on your <code>PATH</code> — your shell and your npm scripts see the same
-            <code>rho</code>.
+            <code>rho</code>. A project adds the standard library the way it adds any
+            npm package: <code>npm install @play-rho/std</code>.
           </p>
         </div>
-        <pre class="terminal"><span class="prompt">$</span> pnpm install &amp;&amp; pnpm build
-<span class="prompt">$</span> cd packages/cli &amp;&amp; npm link &amp;&amp; cd ../..
+        <pre class="terminal"><span class="prompt">$</span> npm install -g @play-rho/cli
 <span class="prompt">$</span> rho --version
 <span class="out">rho 0.1.0</span></pre>
       </section>

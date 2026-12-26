@@ -31,13 +31,6 @@ build output — one boundary, two hosts.
 npm install @play-rho/register
 ```
 
-Before the packages are on a registry, a checkout consumes them as tarballs:
-this package depends on `@play-rho/cli` and `@play-rho/compiler`, so the
-tarballs install together in one npm command — npm resolves the inter-package
-`^0.1.0` ranges against the sibling tarballs named in it. The full recipe
-(packing with pnpm, all public packages) lives in the root README's
-[The tarballs until the registry](../../README.md).
-
 ## Projects and std imports
 
 A `rho.toml` above the imported file shapes the compile exactly as it shapes
