@@ -155,9 +155,10 @@ function as an event listener; one typed error type (`RhoError`) carrying the
 rho source location in every host; the worker export (`#[export(worker)]`) —
 a long-running export answering a `Promise` from a worker instance of the same
 module; and declaration polish — doc comments carrying into the generated
-`.d.ts` and default export parameters. The open remainder — the dynamic JavaScript value type's last slices,
-TypeScript-to-rho extern generation and remaining boundary polish — is
-[`todo.md`](../todo.md)'s.
+`.d.ts` and default export parameters, the dynamic JavaScript value type
+(documented as a build feature in `docs/capabilities.md`), and
+TypeScript-to-rho extern generation (`rho externs from`). What remains open
+here is [`todo.md`](../todo.md)'s.
 
 ### Stage 3 — Tree-shaking
 
@@ -355,10 +356,14 @@ change against `spec/versions.md`); the ABI spelling tool (`rho abi`);
 the publish
 shape — exports maps, the pack gate packing and auditing the public packages
 (`tools/publish.test.mjs` owns the list), tarball-install and two-library
-strict-tsc proofs. What remains open — the zero-config standalone npm library
-package, the published core runtime and shared/dynamic library shape, library
-scaffolding, isolated publish gates and npm publication (the owner's word,
-section 8) — is [`todo.md`](../todo.md)'s working list.
+strict-tsc proofs; the standalone npm library package as the lib build's
+default (`docs/hosts.md`), the shared/dynamic shape and its published core
+runtime behind `rho build --lib --shared` (`@play-rho/runtime`); library
+scaffolding (`rho init --lib`); and the isolated-consumer and library-publish
+gates (`tools/isolated-consumer.test.mjs`, `tools/library-publish.test.mjs`,
+`docs/release-gates.md`'s Runbook 4). What remains open — npm publication
+itself, the real registry act (the owner's word, section 8) — is
+[`todo.md`](../todo.md)'s working list.
 
 ### Stage 10 — Developer experience
 

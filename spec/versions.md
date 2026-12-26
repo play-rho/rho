@@ -136,8 +136,8 @@ spelling in the same release, and examples never use it.
 The pre-release carries no deprecation marks: nothing is published, so there is
 nothing to deprecate. The deprecation lint returns with the first published
 line. Diagnostics codes, once allocated, are never reused or re-numbered
-(`spec/overview.md` §5's allocation policy), so a code's meaning is itself a
-stable surface, versioned by the same rules.
+(`spec/internals/diagnostics.md`'s allocation policy), so a code's meaning is
+itself a stable surface, versioned by the same rules.
 
 ## Open owner decisions
 
