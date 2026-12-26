@@ -92,7 +92,18 @@
 //           element in a while walk, a while-let drain inside one arm, an
 //           if / else-if-let charAt chain inside another, a second match
 //           with a const-reading guard and an if-let inside a tuple
-//           match's arm)
+//           match's arm) — plus the grammar-widening families (the round-3
+//           note's parked pair): the okOr bridge (`opt.okOr(err)` answered
+//           through matches, unwrapOr and isErr, its `?` composition inside
+//           a `-> Result[..]` fn — the cross-kind lift a bare Option `?`
+//           cannot take — beside the same-kind Option `?`, receivers from
+//           literals, typed locals, Map.get and helper answers), and the
+//           offset-window loops (element sites riding `base + counter` over
+//           a loop-invariant constant, param-fed local or length-read local,
+//           beside the plain `arr[counter]` form, over Array and Bytes —
+//           maps, the exact-order reduction, the in-place RMW and the
+//           aliased two-array call; fixed-array receivers stay undrawn,
+//           their dispatch admission being the exact counter)
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
 //   mut     token-level mutations of examples/ + demo/ sources — one draw in
@@ -1365,6 +1376,244 @@ function genBoundsRefusalProgram(r) {
   return { src: sprinkleComment(r, main), expect: sim.x0, elide: mixed ? "some" : "none" };
 }
 
+// ---------- the offset-window family ----------
+// The vectorizer's offset admission (vec.ts's siteBaseOf): element sites
+// indexed `base + counter` where the base is a loop-invariant non-negative
+// constant or local — beside the plain `arr[counter]` form — over the heap
+// carriers the window calls address (Array, Bytes). Fixed-array receivers
+// stay undrawn: their runtime index lowers to the member dispatch, whose
+// admission is the exact counter (vec.ts's fixed-array windows); an offset
+// index there refuses, and the shape would be dead budget.
+//
+// Every program is mirror-checked (main()'s exact value, i32 wrap and the
+// byte mask included) — a vectorizer miscompile that changes any element the
+// windows cover is a red even when the run itself stays clean. Trap-free and
+// terminating by construction: the counter steps +1 under a provider array's
+// length, and every receiver carries base + n + 1 cells, so every drawn site
+// and read-back sits in range. Which way the pass decides per loop — the
+// widened windows, or a scalar refusal whose reason the remarks name (offset
+// mismatch on two bases over one receiver, offset alignment on a misaligned
+// pair, alias on a two-base body) — the source semantics are what the mirror
+// pins. The reduction shape rides the exact-order chain (the accumulator
+// folds in the scalar order, bit-identical for the integer and the
+// int-valued float products drawn here); Bytes refuse it and are drawn as
+// maps only. The aliased shape passes ONE array as both the written and the
+// read param — the in-place same-base shape the alignment law keeps exact.
+
+/**
+ * One offset-window block: returns the pieces the caller assembles — the
+ * helper fn's text, main's build + call lines, and the block's exact mirror
+ * contribution. `t` keeps every helper's local names unique. The mirror
+ * steps take the arrays and the iteration index and replay the body op
+ * exactly (i32 wrap, the byte mask, exact float arithmetic).
+ */
+function emitOffsetBlock(r, t, n) {
+  const bytes = r.chance(0.25);
+  const aliased = !bytes && r.chance(0.2);
+  const reduce = !aliased && !bytes && r.chance(0.3);
+  const ty = bytes ? undefined : reduce || !r.chance(0.3) ? "i32" : r.chance(0.5) ? "f32" : "f64";
+  const elemTy = bytes ? "Bytes" : `Array[${ty}]`;
+  const cast = bytes || ty !== "i32" ? " as i32" : "";
+  // The base: a non-negative constant, a param-fed local, or a length read
+  // off a dedicated provider array — all three loop-invariant locals the
+  // base law admits (a constant rides the const chase; the local forms ride
+  // the non-heap i32 write-once law).
+  const baseMode = r.chance(0.55) ? "const" : r.chance(0.55) ? "param" : "len";
+  const K = r.pick([2, 4, 5, 8, 12, 16]);
+  const fnName = `off${t}`;
+
+  // Params: the written receiver first (`mut out`; a reduction reads only),
+  // then the read receivers (the second array for maps, b for Bytes — the
+  // aliased shape reuses out as its own read receiver, so no y), the bound
+  // provider, and the base's own carrier when the base is not a constant.
+  const params = [];
+  if (reduce) params.push(`a: ${elemTy}`, `y: ${elemTy}`);
+  else {
+    params.push(`mut out: ${elemTy}`, `a: ${elemTy}`);
+    if (!bytes && !aliased) params.push(`y: ${elemTy}`);
+    if (bytes) params.push(`b: Bytes`);
+  }
+  params.push(`c: Array[i32]`);
+  if (baseMode === "len") params.push(`h: Array[i32]`);
+  if (baseMode === "param") params.push(`bo: i32`);
+
+  const vOut = r.int(0, 9);
+  const vA = r.int(0, 9);
+  const vY = r.int(0, 9);
+  const vB = bytes ? r.int(0, 255) : undefined;
+  const size = K + n + 1; // one slack cell past the widest site
+
+  // The body op per carrier and shape, with its exact mirror step. All drawn
+  // arithmetic is exact in the mirror: i32 wraps through w32/imul, bytes
+  // mask at 8 bits (xor of masked bytes stays masked), float products of
+  // small ints stay int-valued so the f32 lanes, the scalar tail and the
+  // f64 mirror agree.
+  let bodyLine;
+  let step;
+  if (reduce) {
+    bodyLine = `total += a[b0 + j] * y[b0 + j];`;
+    step = ty === "i32"
+      ? (m, j) => { m.total = w32(m.total + Math.imul(m.a[K + j], m.y[K + j])); }
+      : (m, j) => { m.total = m.total + m.a[K + j] * m.y[K + j]; };
+  } else if (bytes) {
+    if (r.chance(0.5)) {
+      // The two-load xor: the byte-packed twin the byte windows fire at.
+      bodyLine = `out[b0 + j] = a[b0 + j] ^ b[b0 + j];`;
+      step = (m, j) => { m.out[K + j] = (m.a[K + j] ^ m.b[K + j]) & 255; };
+    } else {
+      // The in-place xor: the receiver reads its own slot, then writes it —
+      // the read-before-write RMW order the same-base law keeps exact.
+      bodyLine = `out[b0 + j] = out[b0 + j] ^ b[b0 + j];`;
+      step = (m, j) => { m.out[K + j] = (m.out[K + j] ^ m.b[K + j]) & 255; };
+    }
+  } else if (ty === "i32") {
+    const m = r.int(2, 4);
+    const bump = r.int(0, 5);
+    if (aliased) {
+      bodyLine = `out[b0 + j] = a[b0 + j] * ${m} + ${bump};`;
+      step = (mm, j) => { mm.out[K + j] = w32(Math.imul(mm.out[K + j], m) + bump); };
+    } else if (r.chance(0.5)) {
+      bodyLine = `out[b0 + j] = a[b0 + j] * ${m} + y[b0 + j];`;
+      step = (mm, j) => { mm.out[K + j] = w32(Math.imul(mm.a[K + j], m) + mm.y[K + j]); };
+    } else {
+      bodyLine = `out[b0 + j] = a[b0 + j] + y[b0 + j] + ${bump};`;
+      step = (mm, j) => { mm.out[K + j] = w32(w32(mm.a[K + j] + mm.y[K + j]) + bump); };
+    }
+  } else {
+    const mf = r.pick([0.5, 1.5, 2.0, 2.5]);
+    if (!aliased && r.chance(0.5)) {
+      bodyLine = `out[b0 + j] = a[b0 + j] * ${mf} + y[b0 + j];`;
+      step = (mm, j) => { mm.out[K + j] = mm.a[K + j] * mf + mm.y[K + j]; };
+    } else {
+      // The constant form (the aliased block's only form — no y param
+      // exists, and the aliased read reads the written binding's own cell).
+      const cf = r.pick([0.25, 1.0, 2.0]);
+      bodyLine = `out[b0 + j] = a[b0 + j] * ${mf} + ${cf};`;
+      step = aliased
+        ? (mm, j) => { mm.out[K + j] = mm.out[K + j] * mf + cf; }
+        : (mm, j) => { mm.out[K + j] = mm.a[K + j] * mf + cf; };
+    }
+  }
+
+  // The helper text.
+  let helper = `fn ${fnName}(${params.join(", ")}) -> i32 {\n`;
+  helper += `  let n = c.len();\n`;
+  if (baseMode === "const") helper += `  let b0 = ${K};\n`;
+  else if (baseMode === "len") helper += `  let b0 = h.len();\n`;
+  else helper += `  let b0 = bo;\n`;
+  if (reduce) helper += `  let mut total: ${ty} = ${ty === "i32" ? "0" : "0.0"};\n`;
+  helper += `  let mut j = 0;\n`;
+  helper += `  while j < n {\n`;
+  helper += `    ${bodyLine}\n`;
+  helper += `    j += 1;\n`;
+  helper += `  }\n`;
+  if (reduce) {
+    // The reduction's return is the fold; the float total truncates exactly
+    // (every drawn product keeps it int-valued).
+    helper += `  total${ty === "i32" ? "" : " as i32"}\n`;
+  } else {
+    // The read-back: the first and last covered cells (the last site sits at
+    // b0 + n - 1, in range for every drawn base >= 2 even when n is 0).
+    helper += `  out[0]${cast} + out[b0 + n - 1]${cast}\n`;
+  }
+  helper += `}\n`;
+
+  // The build + call lines in main. The written receiver is the one the
+  // helper's `mut out` writes through, so its binding is `let mut`; the
+  // aliased call passes the same binding again as the read param, so the
+  // second array is not built at all. Every built array is an argument.
+  const dec = (name, init) => {
+    const mut = !reduce && name === `o${t}` ? "let mut " : "let ";
+    if (bytes) return `  ${mut}${name}: Bytes = Bytes.new(${size}, ${init});\n`;
+    const lit = ty === "i32" ? String(init) : `${init.toFixed(1)}`;
+    return `  ${mut}${name}: ${elemTy} = Array.new(${size}, ${lit});\n`;
+  };
+  let call = "";
+  if (reduce) {
+    call += dec(`a${t}`, vA);
+    call += dec(`y${t}`, vY);
+  } else {
+    call += dec(`o${t}`, vOut);
+    call += dec(`a${t}`, vA);
+    if (!bytes && !aliased) call += dec(`y${t}`, vY);
+    if (bytes) call += `  let b${t}: Bytes = Bytes.new(${size}, ${vB});\n`;
+  }
+  call += `  let c${t}: Array[i32] = Array.new(${n}, 0);\n`;
+  if (baseMode === "len") call += `  let h${t}: Array[i32] = Array.new(${K}, 0);\n`;
+  const args = [];
+  if (aliased) args.push(`o${t}`, `o${t}`);
+  else if (reduce) args.push(`a${t}`, `y${t}`);
+  else if (bytes) args.push(`o${t}`, `a${t}`, `b${t}`);
+  else args.push(`o${t}`, `a${t}`, `y${t}`);
+  args.push(`c${t}`);
+  if (baseMode === "len") args.push(`h${t}`);
+  if (baseMode === "param") args.push(String(K));
+  call += `  x0 += ${fnName}(${args.join(", ")});\n`;
+
+  // The mirror: the same arrays, the body replayed over the same cells, the
+  // same read-back (or the reduction's own fold).
+  const outArr = Array(size).fill(vOut);
+  const aArr = Array(size).fill(vA);
+  const yArr = Array(size).fill(vY);
+  const bArr = bytes ? Array(size).fill(vB) : undefined;
+  const m = { out: outArr, a: aArr, y: yArr, b: bArr, total: ty === "i32" ? 0 : 0.0 };
+  for (let j = 0; j < n; j++) step(m, j);
+  const trunc = (v) => (bytes || ty === "i32" ? v : Math.trunc(v));
+  const contrib = reduce
+    ? trunc(m.total)
+    : trunc(outArr[0]) + trunc(outArr[K + n - 1]);
+  return { helper, call, contrib: w32(contrib) };
+}
+
+/**
+ * The offset-window program: 1-2 offset blocks over their own arrays and
+ * optionally one plain `arr[counter]` block beside them, every element write
+ * covered by the same provider-bound loop the offset sites ride.
+ */
+function genOffsetWindowProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const blocks = r.int(1, 2);
+  for (let t = 0; t < blocks; t++) {
+    const n = r.chance(0.12) ? 0 : r.int(2, 10);
+    const block = emitOffsetBlock(r, t, n);
+    s += block.helper;
+    main += block.call;
+    x0 = w32(x0 + block.contrib);
+  }
+  // The plain form beside the windows: the same provider-bound counting
+  // loop with exact-counter sites (the bounds family's condition-length
+  // shape over a pre-sized build).
+  if (r.chance(0.35)) {
+    const n = r.chance(0.12) ? 0 : r.int(2, 10);
+    const m = r.int(2, 4);
+    const bump = r.int(0, 5);
+    s += `fn pln(mut out: Array[i32], a: Array[i32], c: Array[i32]) -> i32 {\n`;
+    s += `  let n = c.len();\n`;
+    s += `  let mut p = 0;\n`;
+    s += `  while p < n {\n`;
+    s += `    out[p] = a[p] * ${m} + ${bump};\n`;
+    s += `    p += 1;\n`;
+    s += `  }\n`;
+    s += n >= 1 ? `  out[0] + out[n - 1]\n` : `  out[0]\n`;
+    s += `}\n`;
+    const vO = r.int(0, 9);
+    const vA = r.int(0, 9);
+    const size = n + 1;
+    main += `  let mut po: Array[i32] = Array.new(${size}, ${vO});\n`;
+    main += `  let pa: Array[i32] = Array.new(${size}, ${vA});\n`;
+    main += `  let pc: Array[i32] = Array.new(${n}, 0);\n`;
+    main += `  x0 += pln(po, pa, pc);\n`;
+    const pOut = Array(size).fill(vO);
+    const pA = Array(size).fill(vA);
+    for (let p = 0; p < n; p++) pOut[p] = w32(Math.imul(pA[p], m) + bump);
+    x0 = w32(x0 + (n >= 1 ? w32(pOut[0] + pOut[n - 1]) : pOut[0]));
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
 /**
  * Deferred initialization (`let x: T;`): the declare-then-assign shapes the
  * definite-assignment rules accept — straight line, both join branches
@@ -1856,7 +2105,7 @@ function genOptMethodsProgram(r) {
   const k = r.int(1, 9);
   const present = r.chance(0.6);
   main += `  let oInt: Option[i32] = ${present ? `Some(${k})` : "None"};\n`;
-  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "getOr", "strOpt", "flags", "getOrLoop", "bareNone"]).slice(0, r.int(3, 5));
+  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "getOr", "strOpt", "flags", "getOrLoop", "bareNone", "okOrPlain"]).slice(0, r.int(3, 5));
   for (const site of sitePool) {
     if (site === "unwrap") {
       const fb = r.int(20, 30);
@@ -1940,6 +2189,16 @@ function genOptMethodsProgram(r) {
       const iters = r.int(2, 5);
       main += `  let mut acc = 0;\n  let sn: Option[string] = None;\n  let mut j = 0;\n  while j < ${iters} {\n    acc += pickOpt(Some(j), -1);\n    acc += pickOpt(None, 1);\n    acc += pickOpt(sn, "ab").len();\n    j += 1;\n  }\n  x0 += acc;\n`;
       for (let j = 0; j < iters; j++) x0 += j + 1 + 2;
+    } else if (site === "okOrPlain") {
+      // The plain Option-to-Result bridge, no `?`: the in-scope Option
+      // answers a Result the i32 main still consumes — unwrapOr over both
+      // faces (the Some payload and the fallback on None) plus the isErr
+      // test.
+      const fb = r.int(30, 40);
+      main += `  let bridged = oInt.okOr("gap");\n`;
+      main += `  x0 += bridged.unwrapOr(${fb});\n`;
+      main += `  if bridged.isErr() {\n    x0 += 3;\n  }\n`;
+      x0 += (present ? k : fb) + (!present ? 3 : 0);
     } else {
       const kind = r.pick(["isNone", "isErr"]);
       if (kind === "isNone") {
@@ -1957,6 +2216,176 @@ function genOptMethodsProgram(r) {
     main = `fn dbl(x: i32) -> i32 {\n  x * 2\n}\n` + main;
     main += `  x0 += Some(${d1}).map(dbl).unwrapOr(0);\n`;
     x0 += d1 * 2;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/**
+ * The okOr family: the Option-to-Result bridge (methods.ts's enum-method
+ * law) and its `?` composition. `opt.okOr(err)` answers Ok(v) on the
+ * carrying variant and Err(err) on None, the argument's own type the
+ * answer's error type F — so `opt.okOr(err)?` is the drawn cross-kind lift
+ * inside a `-> Result[..]` fn (a bare Option `?` there is refused, the
+ * same-kind path only). Beside the bridge: the same-kind Option `?` (its own
+ * Option-returning fn: Some unwraps, None returns the fn's None), the plain
+ * consumptions (unwrapOr, isErr/isOk, a match naming the payload variant),
+ * and receivers from every source the checker types without help — a
+ * literal, a typed local, a Map.get, a helper fn's answer. One error type
+ * per program (a string, or an enum with and without a payload variant —
+ * okOr's F is inferred at the argument, so both spellings ride). Every
+ * program is mirror-checked (main()'s exact value).
+ */
+function genOkOrProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const withEnum = r.chance(0.5);
+  const withPayload = withEnum && r.chance(0.5);
+  const errType = withEnum ? "Fail" : "string";
+  if (withEnum) {
+    s += `enum Fail {\n  Miss,\n`;
+    if (withPayload) s += `  Deep(i32),\n`;
+    s += `}\n`;
+  }
+  const words = ["absent", "gone", "miss", "void"];
+  // The bridge's error spellings, drawn once each so the mirror pins the
+  // same values the source spells: with a payload variant the draws mix the
+  // bare Miss and a payload-carrying Deep(const).
+  const errExpr = () => {
+    if (!withEnum) return `"${r.pick(words)}"`;
+    if (withPayload && r.chance(0.4)) return `Fail.Deep(${r.int(1, 9)})`;
+    return "Fail.Miss";
+  };
+  const k = r.int(2, 6);
+  const thr = r.int(3, 12);
+  const twoStep = r.chance(0.5);
+  const earlyExit = withPayload && r.chance(0.6);
+  const tailPlus = r.chance(0.5);
+  const e0 = errExpr();
+  const e1 = errExpr();
+  s += `fn bridge(a: Option[i32], b: Option[i32]) -> Result[i32, ${errType}] {\n`;
+  s += `  let v = a.okOr(${e0})?;\n`;
+  if (twoStep) s += `  let w = b.okOr(${e1})?;\n`;
+  if (earlyExit) s += `  if v > ${thr} {\n    return Err(Fail.Deep(v));\n  }\n`;
+  s += `  Ok(v * ${k}${twoStep ? " + w" : ""}${tailPlus ? " + 1" : ""})\n`;
+  s += `}\n`;
+  // The bridge's exact semantics in the mirror: each `?` lifts the Ok
+  // payload or short-circuits with the drawn error, and the payload-carrying
+  // early exit folds the unwrapped value into the error. The kinds map onto
+  // the drawn match arms' folds below.
+  const bridge = (a, b) => {
+    if (a === null) return { kind: "err0" };
+    const v = a;
+    let w;
+    if (twoStep) {
+      if (b === null) return { kind: "err1" };
+      w = b;
+    }
+    if (earlyExit && v > thr) return { kind: "deep", d: v };
+    return { kind: "ok", v: v * k + (twoStep ? w : 0) + (tailPlus ? 1 : 0) };
+  };
+  // A drawn error spelling's payload (Fail.Deep(c)), or undefined for Miss.
+  const drawnDeep = (e) => {
+    const mo = /^Fail\.Deep\((\d+)\)$/.exec(e);
+    return mo ? Number(mo[1]) : undefined;
+  };
+
+  // The callers: 2-3 bridge calls, each over its own pair of Option sources
+  // (a literal, a typed local, a Map.get, a helper fn's answer), each
+  // consumed by the match shape the error type carries.
+  const MISS_C = r.int(2, 9);
+  const withHalf = r.chance(0.25);
+  if (withHalf) {
+    s += `fn half(n: i32) -> Option[i32] {\n  if n % 2 == 0 {\n    Some(n / 2)\n  } else {\n    None\n  }\n}\n`;
+  }
+  let mapDeclared = false;
+  const mapKV = r.int(1, 20);
+  const calls = r.int(2, 3);
+  for (let ci = 0; ci < calls; ci++) {
+    // Each side draws its payload (null = None) and a source spelling; the
+    // map's one set value is the payload its present get must answer.
+    const sides = [];
+    for (let side = 0; side < 2; side++) {
+      const present = r.chance(0.65);
+      const payload = present ? r.int(1, 20) : null;
+      const roll = r.int(0, withHalf ? 3 : 2);
+      if (roll === 0) {
+        sides.push({ spelling: payload === null ? "None" : `Some(${payload})`, payload });
+      } else if (roll === 1) {
+        const name = `o${ci}${side}`;
+        main += `  let ${name}: Option[i32] = ${payload === null ? "None" : `Some(${payload})`};\n`;
+        sides.push({ spelling: name, payload });
+      } else if (roll === 2) {
+        if (!mapDeclared) {
+          main += `  let mut mOpt: Map[string, i32] = Map.new();\n  mOpt.set("k", ${mapKV});\n`;
+          mapDeclared = true;
+        }
+        sides.push({ spelling: payload === null ? `mOpt.get("zz")` : `mOpt.get("k")`, payload: payload === null ? null : mapKV });
+      } else {
+        // The helper: an even feed answers Some(feed / 2), an odd feed None.
+        const feed = payload === null ? r.int(1, 9) * 2 + 1 : payload * 2;
+        sides.push({ spelling: `half(${feed})`, payload });
+      }
+    }
+    const A = sides[0].spelling;
+    const B = sides[1].spelling;
+    const res = bridge(sides[0].payload, sides[1].payload);
+    // The drawn match shape picks the Err arm's fold; the mirror folds the
+    // same arm on the bridge's mirrored answer.
+    if (withEnum && withPayload && r.chance(0.5)) {
+      main += `  match bridge(${A}, ${B}) {\n    Ok(v) => { x0 += v; }\n    Err(Fail.Deep(d)) => { x0 += d * 10 + 1; }\n    Err(_) => { x0 += ${MISS_C}; }\n  }\n`;
+      let fold;
+      if (res.kind === "ok") {
+        fold = res.v;
+      } else if (res.kind === "deep") {
+        fold = res.d * 10 + 1;
+      } else {
+        const drawn = drawnDeep(res.kind === "err0" ? e0 : e1);
+        // A drawn Fail.Miss error takes the bare arm's const.
+        fold = drawn === undefined ? MISS_C : drawn * 10 + 1;
+      }
+      x0 = w32(x0 + fold);
+    } else if (!withEnum && r.chance(0.4)) {
+      main += `  match bridge(${A}, ${B}) {\n    Ok(v) => { x0 += v * ${k}; }\n    Err(e) => { x0 += e.len() + ${MISS_C}; }\n  }\n`;
+      // The drawn spellings carry their quotes (they emit verbatim), so the
+      // mirrored len is the quoted literal's inner content.
+      const errLen = (e) => JSON.parse(e).length;
+      x0 = w32(x0 + (res.kind === "ok" ? res.v * k : (res.kind === "err0" ? errLen(e0) : errLen(e1)) + MISS_C));
+    } else {
+      main += `  match bridge(${A}, ${B}) {\n    Ok(v) => { x0 += v * ${k}; }\n    Err(_) => { x0 += ${MISS_C}; }\n  }\n`;
+      x0 = w32(x0 + (res.kind === "ok" ? res.v * k : MISS_C));
+    }
+  }
+  // The plain bridge, no `?`: the Some face answers the payload, the None
+  // face the drawn error — each observed through unwrapOr and the isErr
+  // test.
+  if (r.chance(0.6)) {
+    const pv = r.int(1, 15);
+    const fb = r.int(20, 30);
+    const pe = errExpr();
+    const ne = errExpr();
+    const fb2 = r.int(3, 9);
+    const c2 = r.int(1, 5);
+    main += `  let bridged = Some(${pv}).okOr(${pe});\n`;
+    main += `  x0 += bridged.unwrapOr(${fb});\n`;
+    main += `  if bridged.isErr() {\n    x0 += 3;\n  }\n`;
+    x0 = w32(x0 + pv);
+    main += `  let no: Option[i32] = None;\n  let missed = no.okOr(${ne});\n`;
+    main += `  x0 += missed.unwrapOr(${fb2});\n`;
+    main += `  if missed.isErr() {\n    x0 += ${c2};\n  }\n`;
+    x0 = w32(x0 + fb2 + c2);
+  }
+  // The same-kind Option `?` beside the bridge: Some unwraps into the body,
+  // None returns the fn's own None — the law a bare Option `?` under a
+  // Result return refuses.
+  if (r.chance(0.6)) {
+    const d1 = r.int(3, 9);
+    const c3 = r.int(1, 7);
+    s += `fn optId(o: Option[i32]) -> Option[i32] {\n  let v = o?;\n  Some(v * 2 + 1)\n}\n`;
+    main += `  x0 += optId(Some(${d1})).unwrapOr(0);\n`;
+    main += `  if optId(None).isNone() {\n    x0 += ${c3};\n  }\n`;
+    x0 = w32(x0 + d1 * 2 + 1 + c3);
   }
   main += `  return x0;\n}\n`;
   return { src: sprinkleComment(r, s + main), expect: x0 };
@@ -4204,63 +4633,75 @@ function genMixedNestProgram(r) {
 // arms and refutable Option patterns, the slice-generic family hammers
 // generic instantiation and slice views and dyn dispatch, the cfg family
 // hammers the export marks) — keeping the total 129 and the wall time flat.
+// The grammar-widening families (the round-3 note's parked pair, landed
+// between campaigns): the okOr bridge family 2 points beside optMethods,
+// the offset-window family 2 points at the table's end, funded one point
+// each from bounds, bytes, question and resultMain — whose laws the new
+// siblings share (the okOr family's `?` chains ride the question and
+// resultMain shapes, the offset windows ride the bounds counting loop and
+// the Bytes carriers) — keeping the total 129 and the wall time flat.
 function genProgram(r) {
   const roll = r.f() * 129;
   if (roll < 3) return { src: genClassicProgram(r) };
   if (roll < 6) return genCollectionLiteralProgram(r);
-  if (roll < 10) return genBoundsProgram(r);
-  if (roll < 14) return genBoundsRefusalProgram(r);
-  if (roll < 17) return { src: genMatchProgram(r) };
-  if (roll < 20) return { src: genGenericProgram(r) };
-  if (roll < 24) return { src: genWeakProgram(r) };
-  if (roll < 28) return { src: genBytesProgram(r) };
-  if (roll < 30) return { src: genCaptureProgram(r) };
-  if (roll < 32) return { src: genStringProgram(r) };
-  if (roll < 36) return { src: genCastProgram(r) };
-  if (roll < 39) return { src: genQuestionProgram(r) };
-  if (roll < 43) return { src: genCharProgram(r) };
-  if (roll < 45) return { src: genPubExportProgram(r) };
-  if (roll < 48) return { src: genTupleProgram(r) };
-  if (roll < 51) return genDeferredInitProgram(r);
-  if (roll < 55) return genLabeledLoopProgram(r);
+  if (roll < 9) return genBoundsProgram(r);
+  if (roll < 13) return genBoundsRefusalProgram(r);
+  if (roll < 16) return { src: genMatchProgram(r) };
+  if (roll < 19) return { src: genGenericProgram(r) };
+  if (roll < 23) return { src: genWeakProgram(r) };
+  if (roll < 26) return { src: genBytesProgram(r) };
+  if (roll < 28) return { src: genCaptureProgram(r) };
+  if (roll < 30) return { src: genStringProgram(r) };
+  if (roll < 34) return { src: genCastProgram(r) };
+  if (roll < 36) return { src: genQuestionProgram(r) };
+  if (roll < 40) return { src: genCharProgram(r) };
+  if (roll < 42) return { src: genPubExportProgram(r) };
+  if (roll < 45) return { src: genTupleProgram(r) };
+  if (roll < 48) return genDeferredInitProgram(r);
+  if (roll < 52) return genLabeledLoopProgram(r);
   // The deepened new-surface generators: one focused shape each, every
   // program mirror-checked.
-  if (roll < 57) return genIfLetProgram(r);
-  if (roll < 59) return genWhileLetProgram(r);
-  if (roll < 63) return genResultMainProgram(r);
-  if (roll < 65) return genOptMethodsProgram(r);
-  if (roll < 68) return genStructUpdateProgram(r);
-  if (roll < 71) return genCharStringProgram(r);
-  if (roll < 72) return genMathProgram(r);
+  if (roll < 54) return genIfLetProgram(r);
+  if (roll < 56) return genWhileLetProgram(r);
+  if (roll < 59) return genResultMainProgram(r);
+  if (roll < 61) return genOptMethodsProgram(r);
+  if (roll < 63) return genOkOrProgram(r);
+  if (roll < 66) return genStructUpdateProgram(r);
+  if (roll < 69) return genCharStringProgram(r);
+  if (roll < 70) return genMathProgram(r);
   // The V128 generator takes 3 of the overload shape's points; the
   // default run's wall time stays flat.
-  if (roll < 75) return genSimdProgram(r);
+  if (roll < 73) return genSimdProgram(r);
   // The cov7 families: the post-12-17 surfaces, three (or two) points each.
-  if (roll < 77) return genSliceProgram(r);
-  if (roll < 80) return genShowUserProgram(r);
-  if (roll < 83) return genMutSelfProgram(r);
-  if (roll < 86) return genFromChainProgram(r);
-  if (roll < 89) return genLightClosureProgram(r);
-  if (roll < 91) return genIndexedWriteProgram(r);
-  if (roll < 94) return genPunningProgram(r);
-  if (roll < 97) return genOverloadProgram(r);
+  if (roll < 75) return genSliceProgram(r);
+  if (roll < 78) return genShowUserProgram(r);
+  if (roll < 81) return genMutSelfProgram(r);
+  if (roll < 84) return genFromChainProgram(r);
+  if (roll < 87) return genLightClosureProgram(r);
+  if (roll < 89) return genIndexedWriteProgram(r);
+  if (roll < 92) return genPunningProgram(r);
+  if (roll < 95) return genOverloadProgram(r);
   // The cov8 families: format specs, `loop`, and the std call surface.
-  if (roll < 101) return genFormatSpecProgram(r);
-  if (roll < 104) return genLoopProgram(r);
-  if (roll < 108) return genStdProgram(r);
+  if (roll < 99) return genFormatSpecProgram(r);
+  if (roll < 102) return genLoopProgram(r);
+  if (roll < 106) return genStdProgram(r);
   // The cov9 families: the data-layout trio's other ships, dyn closures,
   // sugar, cross-call slice aliasing.
-  if (roll < 111) return genValueStructProgram(r);
-  if (roll < 112) return genDynClosureProgram(r);
-  if (roll < 115) return genSugarProgram(r);
-  if (roll < 117) return genSliceAliasProgram(r);
+  if (roll < 109) return genValueStructProgram(r);
+  if (roll < 110) return genDynClosureProgram(r);
+  if (roll < 113) return genSugarProgram(r);
+  if (roll < 115) return genSliceAliasProgram(r);
   // The fallible-conversion and constant families.
-  if (roll < 120) return genAsTryProgram(r);
-  if (roll < 123) return genConstComptimeProgram(r);
+  if (roll < 118) return genAsTryProgram(r);
+  if (roll < 121) return genConstComptimeProgram(r);
   // The combination families: the surfaces only compositions reach.
-  if (roll < 125) return genSliceGenericProgram(r);
-  if (roll < 127) return genCfgArmProgram(r);
-  return genMixedNestProgram(r);
+  if (roll < 123) return genSliceGenericProgram(r);
+  if (roll < 125) return genCfgArmProgram(r);
+  if (roll < 127) return genMixedNestProgram(r);
+  // The grammar-widening families (between campaigns, the round-3 note's
+  // parked pair): the okOr bridge sits beside optMethods, the offset
+  // windows at the table's end.
+  return genOffsetWindowProgram(r);
 }
 
 // ---------- extern mode ----------
@@ -7718,6 +8159,12 @@ const SURFACE_CHECKS = [
   ["repr(packed) mark", (s) => /#\[repr\(packed\)\]/.test(s)],
   ["match arm block let", (s) => /=> \{[^}]*\b(?:if|while) let\b/.test(s)],
   ["const generic param", (s) => /\[const [A-Z]\w*: (?:i32|i64|byte)\]/.test(s)],
+  // The grammar-widening surfaces (the round-3 note's parked pair): each
+  // names the generator family that emits it, so a family that stops firing
+  // shows up here as a zero rate.
+  ["okOr bridge", (s) => /\.okOr\(/.test(s)],
+  ["okOr ? lift", (s) => /\.okOr\([^()]*\)\?/.test(s)],
+  ["offset window site", (s) => /\[[a-z]\w* \+ [a-z]\w*\]/.test(s.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/[^\n]*/g, ""))],
 ];
 function runEmitRate(n) {
   const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));
