@@ -21,7 +21,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, UnboxedArrayShape, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -690,14 +690,19 @@ export type IrInstr =
   | { k: "storeField"; local: number; offset: number; wasm: WasmVal; src: number }
   /**
    * Load one PACKED member through a dynamic address local (a packed-struct
-   * view's field read): the address is `addr + offset` — `addr` a runtime
-   * word (the view's region pointer plus the view's offset, computed once
-   * per access), `offset` the field's compile-time packed byte offset. The
-   * emitter picks the aligned direct load or the byte-assembly by the
-   * static offset's alignment (the same law the packed group families
-   * speak). Every packed member is a scalar, so no RC interaction.
+   * view's field read, or the struct-array lever's direct element field
+   * read): the address is `addr + offset` — `addr` a runtime word (the
+   * view's region pointer plus the view's offset, or the element's data
+   * pointer plus the strided index, computed once per access), `offset` the
+   * field's compile-time byte offset. The emitter picks the aligned direct
+   * load or the byte-assembly by the static offset's alignment (the same
+   * law the packed group families speak). Packed members are scalars — no
+   * RC interaction — EXCEPT the direct element read's handle word: `heap:
+   * true` marks the loaded word as an RC handle the destination owns a
+   * reference to, the loadField law's twin (rc-insert rewrites the flag to
+   * a dupReg; the verifier refuses a survivor).
    */
-  | { k: "loadPacked"; dst: number; addr: number; offset: number; bytes: 1 | 2 | 4 | 8; wasm: WasmVal; signed?: boolean }
+  | { k: "loadPacked"; dst: number; addr: number; offset: number; bytes: 1 | 2 | 4 | 8; wasm: WasmVal; signed?: boolean; heap?: boolean }
   /**
    * Store one PACKED member through a dynamic address local (a view's field
    * write): `addr + offset` per loadPacked, the value a scalar local the
@@ -1368,6 +1373,16 @@ export interface CoverageInfo {
 export interface IrModule {
   structs: StructDef[];
   enums: EnumDef[];
+  /**
+   * The unboxed-array shapes this module minted (`UnboxedArrayShape`,
+   * types.ts): one row per concrete struct whose fields ride `Array[S]`
+   * elements INLINE. The disposal walk branches per row (release each
+   * element's heap-field handles, recycle the buffer at cap * stride), the
+   * gc build's shape table records each row's tag, and the `s` runtime
+   * family's bodies parse the suffix the rows carry. Absent when the
+   * module unboxes nothing.
+   */
+  unboxedArrays?: UnboxedArrayShape[];
   /**
    * The exported async fns' Promise-face rows, in declaration order: the
    * JS-facing export name, the ordinal keying its `rho_async_done$<ordinal>`

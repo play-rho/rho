@@ -22,6 +22,13 @@ import type { IrInstr, IrModule } from "../src/ir.js";
  *    nested-array step, a call injected inside the window — compiles
  *    BYTE-IDENTICAL to the off build: the retained pair is real traffic
  *    there, and the switch must move nothing else.
+ *
+ * The struct-array lever moved the qualifying-struct shapes OFF this law:
+ * their elements store inline and a field read `ps[j].f` answers through the
+ * direct strided loads (the handle word riding the packed-handle dupReg
+ * law) — no get, no window, nothing for the pass to see. The census below
+ * keeps its element on the boxed law through a Drop hook, and the lever
+ * shapes' own read law is pinned in the suite's unboxed-array file.
  */
 
 /** Whole-module counts over every non-extern function, nested flow included. */
@@ -90,8 +97,15 @@ async function runMain(
   return { ret: value, out: captured.text, liveObjects: live() };
 }
 
+// The Drop hook keeps P OFF the struct-array lever (a drop-func element
+// refuses the inline layout), so these windows speak the pointer-array law
+// the pass was built for — the lever-qualifying shapes' own law (the direct
+// strided loads, no window at all) is pinned in arr-unboxed-struct's suite.
 const CENSUS_PARTICLES = `
   struct P { x: i32, y: i32 }
+  impl Drop for P {
+    fn drop(mut self) {}
+  }
   fn main() -> i32 {
     let mut ps: Array[P] = [];
     let mut i = 0;
@@ -124,6 +138,9 @@ describe("indexed-element read elision: the promoted shapes", () => {
   it("the checked get (an opaque index keeps the bounds check) promotes the same way", () => {
     const src = `
       struct P { x: i32, y: i32 }
+      impl Drop for P {
+        fn drop(mut self) {}
+      }
       fn idx(j: i32) -> i32 { j }
       fn main() -> i32 {
         let mut ps: Array[P] = [];
@@ -167,7 +184,13 @@ describe("indexed-element read elision: the promoted shapes", () => {
     assert.equal(moduleCounts(on.ir!).drops, moduleCounts(off.ir!).drops - 2);
   });
 
-  it("a heap field read through the element keeps the field copy's dupReg and elides only the base pair", () => {
+  it("a heap field read through an unboxed element copies the handle in place — no twin, no window", () => {
+    // The lever shape: Named qualifies for the inline layout, so the
+    // string's HANDLE word rides the element slot and `ps[j].name` answers
+    // through the direct strided load with the packed-handle flag — rc-insert
+    // rewrites the flag to the dupReg (the loadField law's twin), the copy
+    // owns its own reference, and no get or window exists for the elision
+    // pass to touch: both lever states emit byte-identical modules.
     const src = `
       struct Named { name: string }
       fn main() -> i32 {
@@ -181,11 +204,15 @@ describe("indexed-element read elision: the promoted shapes", () => {
       }
     `;
     const { off, on } = bothSides(src);
-    assert.equal(moduleCounts(off.ir!).borrowGets, 0);
-    assert.equal(moduleCounts(on.ir!).borrowGets, 1);
-    assert.equal(moduleCounts(on.ir!).drops, moduleCounts(off.ir!).drops - 1);
+    assert.equal(
+      sameBytes(off.wasm!, on.wasm!),
+      true,
+      "the direct handle read is the lever's own law — the elision switch moves nothing",
+    );
+    assert.equal(moduleCounts(off.ir!).borrowGets, 0, "no get exists to promote");
+    assert.equal(moduleCounts(on.ir!).borrowGets, 0);
     // The string itself is a heap field: the copy the length call consumes
-    // is a real transfer and stays (the in-place bump the load emitted).
+    // is a real transfer and stays (the packed-handle flag's own bump).
     let dupRegs = 0;
     const walk = (instrs: IrInstr[]): void => {
       for (const instr of instrs) {
@@ -205,12 +232,44 @@ describe("indexed-element read elision: the promoted shapes", () => {
       if (fn.extern !== undefined) continue;
       walk(fn.body);
     }
-    assert.ok(dupRegs >= 1, "the heap field copy must keep its bump");
+    assert.ok(dupRegs >= 1, "the handle copy must keep its bump");
+    // The field answers through the packed loads (the direct element read's
+    // strided loads), never through a boxed twin's field load.
+    const main = on.ir!.funcs.find((f) => f.name === "main");
+    assert.ok(main, "expected main in the IR");
+    const all: IrInstr[] = [];
+    const collect = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        all.push(instr);
+        if (instr.k === "if") {
+          collect(instr.then);
+          collect(instr.else);
+        } else if (instr.k === "while") {
+          collect(instr.condInstrs);
+          collect(instr.body);
+        } else if (instr.k === "blockScope") {
+          collect(instr.body);
+        }
+      }
+    };
+    collect(main.body);
+    assert.ok(
+      all.some((i) => i.k === "loadPacked"),
+      "the field words answer through the direct strided loads",
+    );
+    assert.equal(
+      all.some((i) => i.k === "call" && typeof i.func === "string" && i.func.startsWith("rho_array_gets")),
+      false,
+      "no boxed twin is allocated for the field read",
+    );
   });
 
   it("windows promote inside branch bodies too", () => {
     const src = `
       struct P { x: i32, y: i32 }
+      impl Drop for P {
+        fn drop(mut self) {}
+      }
       fn main() -> i32 {
         let mut ps: Array[P] = [];
         let mut i = 0;
@@ -284,8 +343,14 @@ describe("indexed-element read elision: the run law", () => {
     // refuses any call and any move of the array binding inside it), so the
     // object cannot die under the borrowed view and `weak_upgrade` answers
     // exactly as it does under the retained window.
+    // The Drop hook keeps P off the lever (the census's own trick): the
+    // weak pins the SLOT's object — identity the inline element law cannot
+    // offer a copied-out value — and the loop's reads keep their windows.
     const src = `
       struct P { x: i32, y: i32 }
+      impl Drop for P {
+        fn drop(mut self) {}
+      }
       fn main() -> i32 {
         let mut ps: Array[P] = [];
         let mut i = 0;
@@ -418,34 +483,6 @@ describe("indexed-element read elision: the refusals are byte-identical", () => 
       `,
       want: 28,
     },
-    {
-      // A nested-array step: the inner get consumes the outer read's temp,
-      // so neither window qualifies.
-      name: "nested array step",
-      src: `
-        struct P { x: i32 }
-        fn main() -> i32 {
-          let mut outer: Array[Array[P]] = [];
-          let mut i = 0;
-          while i < 3 {
-            let mut inner: Array[P] = [];
-            let mut k = 0;
-            while k < 3 { inner.push(P { x: i * 3 + k }); k += 1; }
-            outer.push(inner);
-            i += 1;
-          }
-          let mut t = 0;
-          let mut j = 0;
-          while j < 3 {
-            let mut k = 0;
-            while k < 3 { t += outer[j][k].x; k += 1; }
-            j += 1;
-          }
-          t
-        }
-      `,
-      want: 36,
-    },
   ];
 
   for (const refusal of REFUSALS) {
@@ -464,6 +501,52 @@ describe("indexed-element read elision: the refusals are byte-identical", () => 
       assert.equal(b.liveObjects, 0);
     });
   }
+
+  it("a nested-array step over unboxed elements rides the borrowed outer get and the direct field load", async () => {
+    // The old refusal moved: the inner elements store inline, so the chain's
+    // outer step (Array[Array[P]]) keeps the pointer law's borrowed read —
+    // the direct field read sources its row through it — and the field word
+    // answers through the strided load. Both lever states emit byte-identical
+    // modules (the direct read is the lowerer's own law, not the pass's), and
+    // the outer step's borrowResult rides the lowerer's emission, never the
+    // pass's rewrite.
+    const src = `
+      struct P { x: i32 }
+      fn main() -> i32 {
+        let mut outer: Array[Array[P]] = [];
+        let mut i = 0;
+        while i < 3 {
+          let mut inner: Array[P] = [];
+          let mut k = 0;
+          while k < 3 { inner.push(P { x: i * 3 + k }); k += 1; }
+          outer.push(inner);
+          i += 1;
+        }
+        let mut t = 0;
+        let mut j = 0;
+        while j < 3 {
+          let mut k = 0;
+          while k < 3 { t += outer[j][k].x; k += 1; }
+          j += 1;
+        }
+        t
+      }
+    `;
+    const { off, on } = bothSides(src);
+    assert.equal(
+      sameBytes(off.wasm!, on.wasm!),
+      true,
+      "the lever's direct read is switch-independent — the modules must match",
+    );
+    // The outer steps ride the borrowed read: one site (the loop body's
+    // chain), each visit a borrowed get with the row's bump inside.
+    assert.equal(moduleCounts(on.ir!).borrowGets, 1, "the outer step keeps the borrowed read");
+    const a = await runMain(src, { elementGetBorrowOpt: false });
+    const b = await runMain(src, { elementGetBorrowOpt: true });
+    assert.equal(a.ret, b.ret);
+    assert.equal(b.ret, 36);
+    assert.equal(b.liveObjects, 0);
+  });
 });
 
 describe("indexed-element read elision: the window law on raw IR", () => {

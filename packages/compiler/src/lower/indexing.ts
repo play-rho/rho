@@ -30,7 +30,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
-import {
+import { unboxedArrayElem, unboxedHelperName, 
   I32_TYPE,
   arrayElemSuffix,
   fixArrayElementStride,
@@ -293,6 +293,18 @@ return class extends Base {
       // freed block's bytes (the audit's use-after-free). Scalars keep the
       // owned name (their sites always inline-expand, `drop: owned`).
       const groupElem = groupArrayLayout(elem) !== undefined;
+      const ubSugar = unboxedArrayElem(elem);
+      if (ubSugar !== undefined) {
+        const tagS = this.emitConstI32(ubSugar.structTypeId, "elemTag");
+        call(
+          unboxedHelperName("get", ubSugar.layout, false),
+          [tagS.index],
+          undefined,
+          undefined,
+          true,
+        );
+        return;
+      }
       call(
         `rho_array_get${arrayElemSuffix(elem)}${groupElem ? "_b" : ""}`,
         [heapFlag],
@@ -335,6 +347,17 @@ return class extends Base {
       // reading freed memory). Scalars keep the inline-expanded owned name
       // (the expansion's `drop: owned` answers borrowRecv without a drop).
       const groupElem = groupArrayLayout(elem) !== undefined;
+      const ubSliceRead = unboxedArrayElem(elem);
+      if (ubSliceRead !== undefined) {
+        const tagV = this.emitConstI32(ubSliceRead.structTypeId, "elemTag");
+        const funcNameU = unboxedHelperName("get", ubSliceRead.layout, true);
+        const readCallU: IrInstr =
+          dst !== undefined && dst.wasm !== "none"
+            ? { k: "call", dst: dst.index, func: funcNameU, args: [owner.index, addr.index, tagV.index], borrowRecv: true, span: expr.span }
+            : { k: "call", func: funcNameU, args: [owner.index, addr.index, tagV.index], borrowRecv: true, span: expr.span };
+        this.emit(readCallU);
+        return;
+      }
       const funcName = `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`;
       const readCall: IrInstr =
         dst !== undefined && dst.wasm !== "none"
@@ -607,6 +630,18 @@ return class extends Base {
       // for-over-slice loop variable (the write-back's set then releases
       // the slot's old reference, so the read-modify-write stays balanced).
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      const ubSliceW = unboxedArrayElem(elem);
+      if (ubSliceW !== undefined) {
+        // The view read over an unboxed array boxes (the `s` get, the
+        // owner word borrowed — the view's owner is a kept reference).
+        const tagSW = this.emitConstI32(ubSliceW.structTypeId, "elemTag");
+        const instrU: IrInstr =
+          dstLocal !== undefined
+            ? { k: "call", dst: dstLocal.index, func: unboxedHelperName("get", ubSliceW.layout, true), args: [owner.index, addr.index, tagSW.index], borrowRecv: true, span: trapSpan }
+            : { k: "call", func: unboxedHelperName("get", ubSliceW.layout, true), args: [owner.index, addr.index, tagSW.index], borrowRecv: true, span: trapSpan };
+        this.emit(instrU);
+        return;
+      }
       const instr: IrInstr =
         dstLocal !== undefined
           ? { k: "call", dst: dstLocal.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: trapSpan }
@@ -617,6 +652,17 @@ return class extends Base {
       const { owner, addr } = this.emitSliceAccessParts(slice!, idx!, trapSpan, checked);
       if (bytesView) {
         this.emit({ k: "call", func: "rho_bytes_set_unchecked", args: [owner.index, addr.index, value.index], borrowRecv: true, span: trapSpan });
+        return;
+      }
+      const ubSliceSet = unboxedArrayElem(elem);
+      if (ubSliceSet !== undefined) {
+        this.emit({
+          k: "call",
+          func: unboxedHelperName("set", ubSliceSet.layout, true),
+          args: [owner.index, addr.index, value.index],
+          borrowRecv: true,
+          span: trapSpan,
+        });
         return;
       }
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
@@ -733,6 +779,17 @@ return class extends Base {
     if (stmt.op === "=") {
       const value = this.evalToTemp(stmt.value, "idxVal");
       if (value === undefined) return;
+      const ubAssign = unboxedArrayElem(elem);
+      if (ubAssign !== undefined) {
+        this.emit({
+          k: "call",
+          func: unboxedHelperName("set", ubAssign.layout, false),
+          args: [obj.index, idx.index, value.index],
+          borrowRecv: true,
+          span: trapSpan,
+        });
+        return;
+      }
       this.emit({
         k: "call",
         func: `rho_array_set${arrayElemSuffix(elem)}`,
@@ -750,19 +807,34 @@ return class extends Base {
       return;
     }
     const cur = this.newTemp(elem, "idxCur");
-    this.emit({
-      k: "call",
-      dst: cur.index,
-      func: `rho_array_get${arrayElemSuffix(elem)}`,
-      args: [obj.index, idx.index, heapFlag.index],
-      // The read borrows the receiver instead of consuming it: the same
-      // receiver temp is consumed afterwards by the write-back call below,
-      // so the read must not take (and the RC pass must not elide) ownership
-      // of the one reference both calls share.
-      borrowRecv: true,
-      resultConv: this.f32ResultConv(elem),
-      span: trapSpan,
-    });
+    const ubCompound = unboxedArrayElem(elem);
+    if (ubCompound !== undefined) {
+      // The compound read boxes (the `s` get, borrowed receiver — the same
+      // reference both calls share); the write-back below decomposes.
+      const tagC = this.emitConstI32(ubCompound.structTypeId, "elemTag");
+      this.emit({
+        k: "call",
+        dst: cur.index,
+        func: unboxedHelperName("get", ubCompound.layout, false),
+        args: [obj.index, idx.index, tagC.index],
+        borrowRecv: true,
+        span: trapSpan,
+      });
+    } else {
+      this.emit({
+        k: "call",
+        dst: cur.index,
+        func: `rho_array_get${arrayElemSuffix(elem)}`,
+        args: [obj.index, idx.index, heapFlag.index],
+        // The read borrows the receiver instead of consuming it: the same
+        // receiver temp is consumed afterwards by the write-back call below,
+        // so the read must not take (and the RC pass must not elide) ownership
+        // of the one reference both calls share.
+        borrowRecv: true,
+        resultConv: this.f32ResultConv(elem),
+        span: trapSpan,
+      });
+    }
 
     // Overloaded operator-trait compound assignment on a user struct/enum.
     if (elem.kind === "struct" || elem.kind === "enum") {
@@ -771,12 +843,23 @@ return class extends Base {
       if (method !== undefined && rhs !== undefined) {
         const result = this.newTemp(elem, "assignOp");
         this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
-        this.emit({
-          k: "call",
-          func: `rho_array_set${arrayElemSuffix(elem)}`,
-          args: [obj.index, idx.index, result.index, heapFlag.index],
-          span: trapSpan,
-        });
+        const ubWb = unboxedArrayElem(elem);
+        if (ubWb !== undefined) {
+          this.emit({
+            k: "call",
+            func: unboxedHelperName("set", ubWb.layout, false),
+            args: [obj.index, idx.index, result.index],
+            borrowRecv: true,
+            span: trapSpan,
+          });
+        } else {
+          this.emit({
+            k: "call",
+            func: `rho_array_set${arrayElemSuffix(elem)}`,
+            args: [obj.index, idx.index, result.index, heapFlag.index],
+            span: trapSpan,
+          });
+        }
       }
       return;
     }

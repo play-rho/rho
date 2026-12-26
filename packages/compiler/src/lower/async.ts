@@ -47,7 +47,7 @@ import {
 } from "../ast.js";
 import { RhoType, StructType, WasmVal, isHeap, wasmOf } from "../types.js";
 import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix } from "./shared.js";
+import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";
 import { subtreeHasAwait } from "../checker/async.js";
 import type { AsyncFramePlan, AwaitSitePlan } from "../checker/async.js";
@@ -2081,6 +2081,34 @@ return class extends Base {
     const suffix = arrayElemSuffix(elemType);
     const heapFlag = this.newTemp(BOOL_TYPE, "heapFlag");
     this.emit({ k: "const", dst: heapFlag.index, wasm: "i32", value: isHeap(elemType) ? 1 : 0 });
+    // An unboxed element boxes per iteration (the `s` get): the loop
+    // variable owns a fresh struct each round. The frame's receiver word
+    // rides borrowed (the body never drops it — the frame's own reference
+    // survives the loop and releases with the frame).
+    const ubAsync = unboxedArrayElem(elemType);
+    if (ubAsync !== undefined) {
+      const tagA = this.emitConstI32(ubAsync.structTypeId, "elemTag");
+      if (dst.wasm === "none") {
+        this.emit({
+          k: "call",
+          func: unboxedHelperName("get", ubAsync.layout, false),
+          args: [recv.index, cursorT.index, tagA.index],
+          borrowRecv: true,
+        });
+        this.emit({ k: "declareLocal", local: dst.index });
+      } else {
+        const elem = this.newTemp(elemType, "elem");
+        this.emit({
+          k: "call",
+          dst: elem.index,
+          func: unboxedHelperName("get", ubAsync.layout, false),
+          args: [recv.index, cursorT.index, tagA.index],
+          borrowRecv: true,
+        });
+        this.emit({ k: "declareLocal", local: dst.index, init: elem.index });
+      }
+      return;
+    }
     if (dst.wasm === "none") {
       this.emit({ k: "call", func: `rho_array_get${suffix}`, args: [recv.index, cursorT.index, heapFlag.index] });
       this.emit({ k: "declareLocal", local: dst.index });

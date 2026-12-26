@@ -27,7 +27,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { groupArrayLayout } from "../grouparray.js";
-import { IMMORTAL_RC, arrayElemTag, i32LeBytes, isByteType } from "./shared.js";
+import { IMMORTAL_RC, arrayElemTag, i32LeBytes, isByteType, unboxedArrayElem } from "./shared.js";
 import type { Lowerer } from "./core.js";
 import type { ConstDef, ConstValue } from "../checker/records.js";
 
@@ -195,8 +195,19 @@ class ConstPoolBuilder {
     const elemType = arrayElemType(value);
     const n = value.elems.length;
     const group = groupArrayLayout(elemType);
-    const elemAlign = group !== undefined ? groupAlign(group.members.map((m) => m.wasm)) : slotAlign(elemType);
-    const stride = group !== undefined ? group.stride : slotSize(elemType);
+    // The struct-array lever: a qualifying heap struct's elements lay out
+    // INLINE at the unboxed layout's stride, member-wise — the exact shape
+    // the s family's get parses (the minted tag rides arrayElemTag above).
+    // The member leaves come from the unboxed member walk (fields in
+    // declaration order, nested inline groups spliced, a heap field ONE
+    // handle word); writeLeaf handles the handle word like any reference
+    // slot (the pooled pointee's immortal address), so the frozen array
+    // reads, disposes and traces exactly like a runtime-built one.
+    const unboxed = unboxedArrayElem(elemType);
+    const elemAlign = unboxed !== undefined
+      ? unboxed.layout.members.some((m) => m.wasm === "v128") ? 16 : unboxed.layout.members.some((m) => m.wasm === "i64" || m.wasm === "f64") ? 8 : 4
+      : group !== undefined ? groupAlign(group.members.map((m) => m.wasm)) : slotAlign(elemType);
+    const stride = unboxed !== undefined ? unboxed.layout.stride : group !== undefined ? group.stride : slotSize(elemType);
     const dataRel = alignTo(ARRAY_OBJ_WORDS, elemAlign);
     const tag =
       arrayElemTag(elemType, isHeap(elemType));
@@ -212,7 +223,14 @@ class ConstPoolBuilder {
     for (let i = 0; i < n; i++) {
       const elemAt = addr + dataRel + i * stride;
       const elem = value.elems[i]!;
-      if (group !== undefined) {
+      if (unboxed !== undefined) {
+        const leaves = unboxedMemberLeaves(elem, elemType, []);
+        for (let m = 0; m < unboxed.layout.members.length; m++) {
+          const leaf = leaves[m];
+          if (leaf === undefined) continue;
+          this.writeLeaf(self, elemAt + unboxed.layout.members[m]!.offset, leaf.leaf, leaf.type);
+        }
+      } else if (group !== undefined) {
         const leaves = flatMembers(elem, elemType, []);
         for (let m = 0; m < group.members.length; m++) {
           const leaf = leaves[m];
@@ -356,6 +374,39 @@ class ConstPoolBuilder {
       self.bytes[rel + i] = bs[i]!;
     }
   }
+}
+
+/**
+ * The flattened member leaves of one unboxed-element value, ALIGNED 1:1 with
+ * `unboxedStructLayout(type)`'s member list — the same field walk the layout
+ * runs (fields in declaration order; a nested inline group splices its own
+ * members; a heap-typed field ONE handle leaf, the pointer the element's
+ * slot keeps; a zero-width field nothing). The layout law itself reads the
+ * defs directly, so this walk exists only to hand the writer the LEAVES in
+ * the layout's order.
+ */
+function unboxedMemberLeaves(value: ConstValue, type: RhoType, out: FlatLeaf[]): FlatLeaf[] {
+  if (value.k !== "struct") {
+    out.push({ leaf: value, type });
+    return out;
+  }
+  const def = value.type.def;
+  for (let i = 0; i < def.fields.length; i++) {
+    const field = def.fields[i]!;
+    const written = value.fields[i];
+    if (written === undefined) continue; // zero-width member: no leaves
+    const nested = groupTypeMembers(field.type);
+    if (field.heap) {
+      out.push({ leaf: written, type: field.type });
+      continue;
+    }
+    if (nested !== undefined) {
+      unboxedMemberLeaves(written, field.type, out);
+      continue;
+    }
+    out.push({ leaf: written, type: field.type });
+  }
+  return out;
 }
 
 /** The element type one folded array value stores: the fixArray def's elem, or the array's elem. */
