@@ -59,9 +59,9 @@ import {
  * average against the saturation bar, a kernel re-read, the pin's own
  * round times spread-checked, the gate's probe re-run against its
  * gate-time floor), and a bound that BREACHES does not throw on the
- * first reading — it skips on load, or takes one more re-measure round on
- * a re-validated quiet clock (min across rounds: load inflates a reading,
- * never deflates it) and throws only a breach that survives it. The
+ * first reading — it skips on load, or takes re-measure rounds on a
+ * re-validated quiet clock (min across readings: load inflates a reading,
+ * never deflates it) and throws only a breach that survives them. The
  * ceilings therefore still bite a real regression exactly as they did on
  * a quiet machine.
  * `RHO_WALLPINS=1` (the explicit quiet leg) bypasses the spread-class
@@ -293,11 +293,28 @@ function timedCompileMs(source: string): number {
 
 /**
  * The single-reading ceiling pin's law: the bound throws only after the
- * clock re-validates quiet AND one re-measure round stays over it (min
+ * clock re-validates quiet AND the re-measure rounds stay over it (min
  * across readings — load inflates a reading, never deflates it). A
  * first-reading breach is load's signature as often as a regression's;
- * a breach that survives a quiet re-measure is neither, and throws.
+ * a breach that survives quiet re-measures is neither, and throws.
+ *
+ * One re-measure round is the minimum the min estimator needs, not the
+ * whole answer: on the CI runner class (see lab/notes/scaling-cadence-ci-red.md)
+ * the ceiling's headroom over the class's quiet cost is ~2.2x, the leg runs
+ * test files in parallel, and a same-priority contention burst lasting tens
+ * of seconds spans the measurement AND the first re-measure with the same
+ * inflation — ending before the next re-validation reads it. That red was
+ * observed live (5,693ms against this 5,000ms bound with the gate and the
+ * first re-validation green, 2026-12-26). So the re-measure continues while
+ * the clock re-validates quiet and the min still breaches, up to
+ * BREACH_REMEASURE_ROUNDS extra readings; the min across them is the
+ * verdict. A real regression inflates every reading unconditionally, so
+ * the min holds the breach and still throws — the ceiling bites exactly as
+ * it did, the burst-shaped false red gets the extra chances the machine
+ * needed.
  */
+const BREACH_REMEASURE_ROUNDS = 2;
+
 function assertSingleCeiling(
   t: TestContext,
   gate: Extract<WallGate, { skipped: false }>,
@@ -308,9 +325,14 @@ function assertSingleCeiling(
 ): void {
   if (revalidateWallPin(t, compileProbe, gate.probeMinMs)) return;
   if (ms < boundMs) return;
-  const again = remeasure();
-  if (skipOnReloadedMachine(t)) return;
-  const finalMs = Math.min(ms, again);
+  const readings = [ms];
+  for (let i = 0; i < BREACH_REMEASURE_ROUNDS; i++) {
+    readings.push(remeasure());
+    if (skipOnReloadedMachine(t)) return;
+    if (Math.min(...readings) < boundMs) return;
+    if (i + 1 < BREACH_REMEASURE_ROUNDS && revalidateWallPin(t, compileProbe, gate.probeMinMs)) return;
+  }
+  const finalMs = Math.min(...readings);
   assert.ok(finalMs < boundMs, message(finalMs));
 }
 

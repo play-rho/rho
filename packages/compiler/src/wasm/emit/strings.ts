@@ -164,7 +164,7 @@ export function emitFreeStrIndex(w: ByteWriter, sL: number, idxL: number, sizeL:
  * `memory.copy` builtin call on both V8 and Cranelift, so this one stays a
  * loop.
  */
-export function copyStringBytes(
+function copyStringBytes(
   w: ByteWriter,
   dst: number,
   dstOff: number,
@@ -485,7 +485,7 @@ export function emitRhoStrConcatBody(): Uint8Array {
  * locals; `emitRhoStrConcatScalarBody` builds one over its own — the emitted
  * byte sequences depend only on the local indices carried here.
  */
-export interface ConcatFormatCtx {
+interface ConcatFormatCtx {
   w: ByteWriter;
   get(local: number): void;
   set(local: number): void;
@@ -507,7 +507,7 @@ export interface ConcatFormatCtx {
 }
 
 // cp = normalized(src); the invalid-code-point law of rho_fmt_char.
-export function emitConcatNormalizeCp(c: ConcatFormatCtx, src: number, dstLocal: number): void {
+function emitConcatNormalizeCp(c: ConcatFormatCtx, src: number, dstLocal: number): void {
   c.get(src);
   c.konst(0x10ffff);
   c.w.byte(OP_I32_GT_U);
@@ -527,7 +527,7 @@ export function emitConcatNormalizeCp(c: ConcatFormatCtx, src: number, dstLocal:
 }
 
 // lenLocal = the UTF-8 byte length of the (already normalized) code point.
-export function emitConcatCharLenInto(c: ConcatFormatCtx, cpLocal: number): void {
+function emitConcatCharLenInto(c: ConcatFormatCtx, cpLocal: number): void {
   const { w } = c;
   const below = (limit: number): void => {
     c.get(cpLocal);
@@ -557,7 +557,7 @@ export function emitConcatCharLenInto(c: ConcatFormatCtx, cpLocal: number): void
 }
 
 // Write the UTF-8 encoding of c.cpL at ptr + STR_DATA + off; off += length.
-export function emitConcatCharWrite(c: ConcatFormatCtx, cpLocal: number): void {
+function emitConcatCharWrite(c: ConcatFormatCtx, cpLocal: number): void {
   const { w } = c;
   // One byte per position: ((cp >> shift) & mask) | tag, stored at base + at.
   // Continuation bytes are masked with 0x3f — exactly the law of
@@ -618,7 +618,7 @@ export function emitConcatCharWrite(c: ConcatFormatCtx, cpLocal: number): void {
 // digits(+sign) of the word in `src` (signed like rho_fmt_i32/rho_fmt_i64,
 // unsigned like rho_fmt_byte), into `lenLocal`; the kind's magnitude local is
 // scratch.
-export function emitConcatDigitCount(
+function emitConcatDigitCount(
   c: ConcatFormatCtx,
   src: number,
   lenLocal: number,
@@ -688,7 +688,7 @@ export function emitConcatDigitCount(
 // `lenLocal` is recomputed here (every piece's measure/write phases share
 // it), the magnitude is re-derived fresh for the write loop, and the kind's
 // quotient local walks with the cursor. Advances off by the digit count.
-export function emitConcatDigitWrite(
+function emitConcatDigitWrite(
   c: ConcatFormatCtx,
   src: number,
   lenLocal: number,

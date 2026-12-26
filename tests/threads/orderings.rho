@@ -15,11 +15,30 @@
 //
 // Layout (the program's data area, parallel.dataBase() onward): data0 at
 // +0, data1 at +4, flag at +8, rounds done at +12, the reader's bad count
-// at +16, the reader's last-round ack at +20.
+// at +16, the reader's last-round ack at +20, the publisher's watchdog
+// cells at +24 (the round its gate stuck on) and +28 (the ack it last
+// saw), the reader's watchdog cells at +32 (the round its gate stuck on)
+// and +36 (the flag it last saw).
+//
+// THE WATCHDOG (std/atomic's spinPastI32 shapes the main-side joins; the
+// workers' round gates bound their own spins with a counter): every spin
+// in this proof carries a budget orders of magnitude past any healthy
+// round and far under the suite's run ceiling. A spent budget ends the
+// run named and fast instead of hanging the suite silently — a lost ack
+// wedging a round gate can never outlive the run. The two sides name it
+// differently, per the pool's law: a WORKER cannot print (the pool's
+// stdout discipline is main's, and a worker-side string would construct
+// on the heap main's instance bumps — both forbidden), so a worker
+// stores its diagnosis into its cells and traps; the trap fails the run
+// with the worker's own record naming the site. MAIN may print, so its
+// join watchdogs dump the whole protocol state — the workers' diagnosis
+// cells included — on stderr before trapping.
 import "std/atomic";
 import "std/parallel";
 
 const ROUNDS: i32 = 500;
+
+const SPINS: i32 = 500000000;
 
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
@@ -28,10 +47,22 @@ pub fn workerMain(workerId: i32) -> i32 {
     // The publisher: 500 rounds. Each round waits for the reader's ack of
     // the previous round (a 0-read spin — the fresh region reads zero), so
     // the reader is never mid-read when the payload flips, then stores the
-    // two payload words and the flag LAST (the seq_cst publish law).
+    // two payload words and the flag LAST (the seq_cst publish law). The
+    // gate's spin carries the watchdog budget: a reader that stopped
+    // acking spends it, the worker stores the stuck round into its
+    // diagnosis cells and traps — the run fails with the worker's record
+    // naming the site, and main's join dump carries the cells.
     let mut r = 1;
     while r <= ROUNDS {
-      while atomic.loadI32(base + 20) != r - 1 {}
+      let mut spins = 0;
+      while atomic.loadI32(base + 20) != r - 1 {
+        spins += 1;
+        if spins > SPINS {
+          atomic.storeI32(base + 24, r);
+          atomic.storeI32(base + 28, atomic.loadI32(base + 20));
+          unreachable("watchdog");
+        }
+      }
       let a = if r % 2 == 0 { r } else { r * 2 };
       let b = a + 1;
       atomic.storeI32(base + 0, a);
@@ -43,11 +74,22 @@ pub fn workerMain(workerId: i32) -> i32 {
     // The reader: 500 rounds. Each round spins until the flag carries the
     // round, THEN reads the payload and holds both words against the
     // pattern; a misorder reads the old words or the new flag early — bad
-    // counts it. Ack the round (the publisher's gate), then next.
+    // counts it. Ack the round (the publisher's gate), then next. The
+    // flag's spin carries the watchdog budget like the publisher's gate:
+    // a spent budget stores the stuck round into the reader's diagnosis
+    // cells and traps.
     let mut r = 1;
     let mut bad = 0;
     while r <= ROUNDS {
-      while atomic.loadI32(base + 8) != r {}
+      let mut spins = 0;
+      while atomic.loadI32(base + 8) != r {
+        spins += 1;
+        if spins > SPINS {
+          atomic.storeI32(base + 32, r);
+          atomic.storeI32(base + 36, atomic.loadI32(base + 8));
+          unreachable("watchdog");
+        }
+      }
       let a = atomic.loadI32(base + 0);
       let b = atomic.loadI32(base + 4);
       let wa = if r % 2 == 0 { r } else { r * 2 };
@@ -67,8 +109,26 @@ fn main() -> i32 {
   // Both workers exit when the protocol finishes; wait for the reader's
   // results, then for the publisher's last round (its writes are what the
   // reader already verified — the flag at ROUNDS is the join point).
-  while atomic.loadI32(base + 16) == 0 && atomic.loadI32(base + 20) != ROUNDS {}
-  while atomic.loadI32(base + 8) != ROUNDS {}
+  // Both joins carry the watchdog budget (bounded counted spins — the
+  // exit conditions are EQUALITIES, the inverse of spinPast's shape): a
+  // worker that died mid-protocol or a pool that never boots fails named
+  // and fast instead of hanging.
+  let mut spins = 0;
+  while atomic.loadI32(base + 16) == 0 && atomic.loadI32(base + 20) != ROUNDS {
+    spins += 1;
+    if spins > SPINS {
+      eprintln("watchdog reader-join flag=${atomic.loadI32(base + 8)} ack=${atomic.loadI32(base + 20)} bad=${atomic.loadI32(base + 16)} pub=${atomic.loadI32(base + 24)},${atomic.loadI32(base + 28)} rd=${atomic.loadI32(base + 32)},${atomic.loadI32(base + 36)}");
+      unreachable("watchdog");
+    }
+  }
+  spins = 0;
+  while atomic.loadI32(base + 8) != ROUNDS {
+    spins += 1;
+    if spins > SPINS {
+      eprintln("watchdog publisher-join flag=${atomic.loadI32(base + 8)} ack=${atomic.loadI32(base + 20)} bad=${atomic.loadI32(base + 16)} pub=${atomic.loadI32(base + 24)},${atomic.loadI32(base + 28)} rd=${atomic.loadI32(base + 32)},${atomic.loadI32(base + 36)}");
+      unreachable("watchdog");
+    }
+  }
   let bad = atomic.loadI32(base + 16);
   println("mp=ok rounds=${ROUNDS} bad=${bad}");
   if bad != 0 {

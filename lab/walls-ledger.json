@@ -2162,11 +2162,11 @@
     },
     {
       "record": "memaudit2-survey.json",
-      "kind": "census",
+      "kind": "absolute",
       "harness": "lab/lsp-steady.mjs + the audit's inline probes (compile-once/compile-loop drivers, /usr/bin/time -l peak reads, the snapshot retainer walk)",
       "engines": "V8 heap retention and /usr/bin/time max RSS over the real compiled compiler and the real LSP server; memory metrics are load-insensitive and stand as verdicts while the audit window's walls are named and claimed nowhere (load 17 -> 155.8 over the saturation bar 120, the calibration kernel quiet at 1.0x — the darwin corner the ledger names)",
       "note": "the second memory/complexity audit's survey record: compiler peak linear (131.8/183.6/207.1 MB peak RSS over 30/240/480 generated units, ~50-110 KB per added unit), cross-compile retention plateauing (46.4 -> 48.0 MB by round 25 then flat), sourcemap lifetime opt-in and sink-clean with no caller retaining one, the playground/site loop single-slot with the worker pool terminated per run (the browser heap leg skipped, named: saturated-load attribution), the project-graph walks Map-keyed and request-shaped with no new quadratic site, the pack path zipping in-memory entries and the pack path staging exactly one copy. Its one HIGH is the worker run table's leak, cured on the same lane with its own record.",
-      "reason": "the survey's numbers ride one-off probes against the lane's tree (the generated-project compile drivers, the /usr/bin/time peak reads, the heap-snapshot retainer walk) and its one rerunnable driver is the A/B, whose retake lives on the fix record's own row (lsp-workerjobs.json); the survey re-measures on the next audit lane, never by retake"
+      "reason": "memory metrics are load-insensitive and stand as the record's verdicts; the audit's compile-loop wall lines ride the same window's load (17 -> 155.8 over the saturation bar 120) and are context the record claims nowhere, so the survey stays out of the quiet re-take plan"
     },
     {
       "record": "comptime-hyphen-tables.json",
@@ -2702,6 +2702,45 @@
         ]
       },
       "note": "the conv lane's consumer record (the consumers migration's conv slice): the kernels conv2d walks beat nn's hand arms at every 16-column-block-interior shape on both engines, the FIR walk beats audio's hand arm where the walk dominates (the reversed taps row re-names the FIR shape-law no-go both arms share), the same padding's skip-tap zero-sign law holds by construction, and the resampleDecision block carries the KEPT EXCEPTION verdict for audio's Clip.resample with its measured gap; the interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
+    },
+    {
+      "record": "incremental-scaling.json",
+      "kind": "absolute",
+      "harness": "lab/incremental-scaling.mjs",
+      "engines": "rho on V8 (the compile runs in-process; the record's wallMs columns are the 2000-file project's cold, incremental and full-recompile walls)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/incremental-scaling.mjs",
+          "--out",
+          "results/walls-retake/incremental-scaling.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/incremental-scaling.json",
+        "headlines": [
+          "wallMs.cold",
+          "wallMs.incremental",
+          "wallMs.fullRecompile"
+        ]
+      },
+      "note": "the generated-2000-project incremental compile walls; the original run rode loadavg 154.1 (the record's own load note says the numbers want a quiet run to mean anything absolute), so the quiet re-take is the plan"
+    },
+    {
+      "record": "ssa-spike.json",
+      "kind": "absolute",
+      "harness": "lab/ssa-spike/run.mjs",
+      "engines": "rho on V8 (the spike compiles the optimization ADR's numeric loop in-process and times the structured-SSA rewrite's cost_samples_us on one quiet window, loadavg 8.19 -> 5.5)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/ssa-spike/run.mjs",
+          "--out",
+          "results/walls-retake/ssa-spike.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/ssa-spike.json"
+      },
+      "note": "the optimization-IR ADR step-1 shape evidence: the structured-SSA rewrite's cost on the numeric loop; the ADR's step-2 measurements ride the optimizer lane's own results records"
     }
   ]
 }

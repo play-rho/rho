@@ -61,7 +61,7 @@ export function containsBreak(block: BlockExpr): boolean {
   return false;
 }
 
-export function exprContainsBreak(expr: Expr): boolean {
+function exprContainsBreak(expr: Expr): boolean {
   switch (expr.kind) {
     case "BlockExpr":
       return containsBreak(expr);

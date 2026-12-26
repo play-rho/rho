@@ -74,7 +74,16 @@
 /// - THE GENERATION COUNTER — `waitPastI32` / `waitPastI64`: park past a
 ///   value, answer the fresh one. The `seen` argument is the value the
 ///   caller's blocking decision read, NEVER a fresh load — the monotonic
-///   sequence the callers pass back and forth IS the generations.
+///   sequence the callers pass back and forth IS the generations — and
+///   the wait RE-CHECKS after every park (a park may answer without the
+///   value having moved; an unchecked answer folds the same generation
+///   twice).
+/// - THE WATCHDOG — `spinPastI32` / `spinPastI64`: the bounded spin for a
+///   waiter that cannot park (the pool's main thread among them). Every
+///   spin a coordinating thread makes on a worker-produced flag carries a
+///   budget: the bound is orders of magnitude past any healthy round, and
+///   a spent budget means the notify path broke — the caller names the
+///   failure and exits instead of hanging the run.
 /// - THE BARRIER — `barrierInit` / `barrierWait`: the reusable
 ///   sense-reversing barrier over three laid-out cells; every party
 ///   arrives by an atomic add, the last arrival resets the count, flips
@@ -600,19 +609,37 @@ pub fn handoffI64(addr: i32, v: i64, waiters: i32) -> i32 {
 /// — usually `handoffI32`, whose store-before-notify is exactly the order
 /// this wait's reload expects. The sequences passed back and forth are the
 /// generations: a parked thread waits past exactly the value it saw.
-/// Worker-safe: one poll, one load, no allocation.
+///
+/// THE RE-CHECK is the wait's second law: the park may answer without the
+/// value having moved (a spurious wake — the engine's wait is allowed to
+/// return early under interrupts and contention), and an unchecked answer
+/// folds the SAME generation twice, corrupting every counter the callers
+/// carry. So the wait re-reads after every park and keeps parking while
+/// the cell still holds `seen`, answering only a value that genuinely
+/// moved past it — a caller's blocking decision stays glued to the
+/// generations whatever the engine does between park and reload.
+/// Worker-safe: one load, one poll, one load per lap, no allocation.
 #[cfg(threads)]
 pub fn waitPastI32(addr: i32, seen: i32) -> i32 {
-  pollI32(addr, seen);
-  loadI32(addr)
+  let mut fresh = loadI32(addr);
+  while fresh == seen {
+    pollI32(addr, seen);
+    fresh = loadI32(addr);
+  }
+  fresh
 }
 
 /// The wide spelling of `waitPastI32`: the park rides `pollI64` (the i64
-/// word parks on itself), the fresh answer loads full-width.
+/// word parks on itself), the fresh answer loads full-width — the same
+/// re-check law, the same spurious-wake shape.
 #[cfg(threads)]
 pub fn waitPastI64(addr: i32, seen: i64) -> i64 {
-  pollI64(addr, seen);
-  loadI64(addr)
+  let mut fresh = loadI64(addr);
+  while fresh == seen {
+    pollI64(addr, seen);
+    fresh = loadI64(addr);
+  }
+  fresh
 }
 
 /// THE BARRIER's layout, once per run, before any party waits: the
@@ -698,7 +725,55 @@ pub fn barrierWait(base: i32, sense: i32) -> i32 {
     notifyI32(base + 4, 64);
     fresh
   } else {
-    pollI32(base + 4, sense);
+    // The parked parties: park on the caller's own carried sense and
+    // RE-CHECK after every park — a spurious wake must not release a
+    // party into the next round before the sense actually flipped (the
+    // same law waitPast's re-check carries).
+    while loadI32(base + 4) == sense {
+      pollI32(base + 4, sense);
+    }
     loadI32(base + 4)
   }
+}
+
+/// THE WATCHDOG's spin: loop on plain atomic loads of the i32 at `addr`
+/// until the cell stops holding `expected` or `budget` iterations are
+/// spent, answering 1 when the flag was observed and 0 when the budget
+/// ran out. This is the bounded shape for a waiter that cannot park — a
+/// coordinating main thread whose run must not hang the host — and its
+/// whole law is the budget: a spent budget means the wake never landed
+/// (a parked worker whose notify was lost, a worker that died before
+/// publishing its flag, a pool that never booted). The caller treats a 0
+/// answer as a NAMED failure — dump the protocol's cells and end the run
+/// with a named diagnostic — never as a reason to keep waiting. The bound is the caller's watchdog
+/// policy, orders of magnitude past any healthy round (a healthy round
+/// is microseconds; half a billion spins is ~1s of hot spinning on a
+/// quiet laptop) and far under any host's own run ceiling, so it can
+/// never fire on a healthy run. Worker-safe, allocation-free: a worker
+/// body may call it, but a worker that parks has no budget to spend —
+/// the watchdog's home is the spinning side of a protocol.
+#[cfg(threads)]
+pub fn spinPastI32(addr: i32, expected: i32, budget: i32) -> i32 {
+  let mut spins = 0;
+  while loadI32(addr) == expected {
+    spins += 1;
+    if spins > budget {
+      return 0;
+    }
+  }
+  1
+}
+
+/// The wide spelling of `spinPastI32`: the same bounded spin over an i64
+/// cell, expected compared full-width (see `spinPastI32` for the law).
+#[cfg(threads)]
+pub fn spinPastI64(addr: i32, expected: i64, budget: i32) -> i32 {
+  let mut spins = 0;
+  while loadI64(addr) == expected {
+    spins += 1;
+    if spins > budget {
+      return 0;
+    }
+  }
+  1
 }

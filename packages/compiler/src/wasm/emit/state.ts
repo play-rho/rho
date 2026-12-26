@@ -106,7 +106,7 @@ export function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-export const RUNTIME_DEF_COUNT = 103; // one entry per `runtimeDefs` entry (fixed runtime + the gc family + the memory statistics + the closures-out trio)
+const RUNTIME_DEF_COUNT = 103; // one entry per `runtimeDefs` entry (fixed runtime + the gc family + the memory statistics + the closures-out trio)
 export let rtMap = new Int32Array(RUNTIME_DEF_COUNT).fill(-1);
 
 /**
@@ -310,7 +310,7 @@ export let globalGcWorkCap = -1;
  * before emitting anything; it runs to completion before another emit
  * starts.
  */
-export let threadsEmit = false;
+let threadsEmit = false;
 /**
  * Whether the module currently being emitted declares the `tail-call` tier
  * (`[build].features` includes `"tail-call"`): a lowered `return f(...)` /
