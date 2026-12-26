@@ -9,6 +9,15 @@ import type { WasiSetting } from "../../capabilities.js";
  */
 export interface EmitOptions {
   /**
+   * Collect the loop vectorizer's per-loop remarks (vec.ts) onto the
+   * compile result's `vectorizeReport` — the loops that vectorized (window
+   * width, lane family, shape) and the loops that stayed scalar with the
+   * reason. A diagnostic surface only: the compiled bytes are identical
+   * with and without it. The `[build] vectorize-report` manifest key and
+   * the CLI's `--vectorize-report` flag both land here.
+   */
+  vectorizeReport?: boolean;
+  /**
    * The wasm feature tiers the build declares, spelled exactly (default
    * undefined: today's default surface applies — the SIMD tier available,
    * everything else baseline). A spelled list is the law for this build:
@@ -33,24 +42,6 @@ export interface EmitOptions {
    * records no feature at all — it instantiates on any baseline engine.
    */
   features?: string[];
-  /**
-   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
-   * `features` instead (`simd: false` is `features: []`, `simd: true` is
-   * `features: ["simd"]`). It feeds the same CHECK-time gate the features
-   * list drives: the type checker rejects every SIMD method — the V128
-   * arithmetic methods, the f32x4/i32x4 splats and the four-lane window
-   * loads/stores over Array/Bytes — with a pointed E0213 diagnostic, so a
-   * build that turns the surface off cannot be defeated by program code.
-   * The gate exists for deployment targets whose engines predate wasm SIMD
-   * (the fixed-width SIMD proposal reached Chrome/Edge 91, Opera 77,
-   * Firefox 89, Safari and iOS 16.4, Samsung Internet 16, and the V8 9.1
-   * runtimes Node 16.4 and Deno 1.9): a module carrying v128 instructions
-   * does not even compile in an older engine, so code that must run there
-   * builds with the SIMD tier off and fails early, at the call sites,
-   * instead of late, at instantiation. When both spellings appear, the
-   * `features` list decides (`simd` is ignored, as any deprecated alias is).
-   */
-  simd?: boolean;
   /**
    * How a failed memory grow reports. `"trap"` (the default) fills the trap
    * record with kind 2 — the refused size and the allocation site, which

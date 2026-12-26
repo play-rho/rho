@@ -1,0 +1,10 @@
+# rho-demo-cipher — the packed package's identity: the manifest the rho
+# source graph requires at every dependency root (a route import into a
+# root without rho.toml is refused). The sources live at the package root
+# beside this manifest: the two modules `import "rho-demo-cipher/<unit>";`
+# resolves.
+
+[package]
+name = "rho-demo-cipher"
+version = "1.0.0"
+source = "."

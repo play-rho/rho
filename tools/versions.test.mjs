@@ -63,6 +63,8 @@ const PACKAGES = [
   "rho-libs/audio",
   "rho-libs/web",
   "rho-libs/nn",
+  "rho-libs/kernels",
+  "rho-libs/ndarray",
   "vscode",
   "site",
   "realhw",

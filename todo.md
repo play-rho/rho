@@ -763,6 +763,16 @@ the raw wasm surface as an internal escape hatch. Slices:
   reductions. Mixing lane families is a type error; vector values stay
   pure values with no heap allocation. Lower every operation to the
   existing V128 emitter machinery with no runtime call in a hot loop.
+- **SIMD-off is a first-class build.** `simd` stays default-on but
+  optional: `features = []`, a profile that omits it, a bundler target
+  whose browserslist predates wasm SIMD, and engines without it all
+  produce a scalar-only build. The vectorizer stays disabled when the
+  surface is off; a typed vector operation used there refuses at
+  compile time through the existing E0213 feature gate, exactly as a
+  raw V128 builtin does, never silently emulates or emits V128. Every
+  typed operation carries its `#[cfg(simd)]` accelerated definition;
+  ordinary scalar code remains the baseline. No public library API is
+  feature-gated on `simd`.
 - **Demote the raw surface.** Move the wasm-mnemonic functions to an
   explicit low-level module (`std/simd/raw` or an internal primitive
   surface the compiler and tuned kernels import), keep their instruction
@@ -783,50 +793,10 @@ reduction, float chain, padded/tail lengths) show measured speedups over
 their scalar baselines with SIMD on/off results identical where the law
 promises exactness; existing bit-identical FIR/resampler/YUV pins, the
 SIMD library A/B record and the compiler suite stay green; the raw wasm
-layer remains tested as an implementation surface.
-
-### 149. `@rho-libs/kernels` — reusable high-performance numeric kernels
-
-**Why.** The tree has generic `Array`/`iter` helpers and domain packages
-(`audio/dsp`, `graphics/image`, `nn`, graphics image loops) that each write
-their own hot loops and, in places, their own `#[cfg(simd)]` arms. There is
-no shared foundation of tuned, reusable numeric kernels over contiguous
-memory. A library author who needs fast `axpy`, elementwise mapping,
-reductions, dot product or matrix multiplication either re-derives the
-loop and its vectorization proof or reaches for the raw wasm wrappers,
-which is exactly the burden an ordinary user should not carry.
-
-**Change.** Add a `@rho-libs/kernels` package whose public surface is
-safe scalar-typed operations over `Array`, fixed arrays and slices, with
-no `V128` and no wasm instruction names in any public signature. Start
-with the compute primitives the ecosystem actually reuses: fill/copy,
-map/zipMap into a caller-provided output, scale/axpy, elementwise add/
-sub/mul/div with scalar and scalar-operand forms, exact reductions
-(sum/min/max/count), dot, and dense matrix multiply (`gemm`/matmul) with
-the shapes and row-major layout documented. Every operation has an
-allocation-free `*Into`/in-place core over preallocated buffers where the
-output shape allows it, and the allocating convenience wrapper is built
-on that core. Bounds, overlapping-output aliasing and shape mismatch are
-defined per operation and answered with a typed error where the caller
-can recover; no user-input shape mistake traps. Each kernel carries a
-scalar baseline and an internal accelerated arm selected by the available
-SIMD capability/vectorizer, with the numerical order documented: integer
-and lane-exact operations stay bit-identical between arms, floating
-operations whose reassociation would change bits either keep the scalar
-order or expose an explicitly named approximate variant. Domain
-packages reuse these primitives where they fit rather than duplicating
-loops.
-
-**Acceptance.** Tests compare every kernel against a naive scalar
-reference over empty, singleton, odd, tail, non-power-of-two and
-overlapping-buffer cases; exact operations are bit-identical with SIMD
-on and off and under every engine in the matrix; kernel cores allocate
-nothing (allocation-log pins); A/B records under `lab/results/` show the
-accelerated arms against their scalar baselines and name honest no-gos;
-`@rho-libs/audio`, `graphics` and `nn` adopt the shared primitives where
-their callers benefit without changing existing output; the package ships
-as an ordinary `@rho-libs/*` npm package with formatted docs, examples
-and standard-library-style API tests.
+layer remains tested as an implementation surface; every typed/raw
+surface is absent or refuses by name in a `features = []` build while
+ordinary scalar programs compile unchanged and add no wasm SIMD feature
+to their `rho_abi` record.
 
 ### 150. `@rho-libs/ndarray` — NumPy-shaped dense numeric arrays on the kernels
 
@@ -872,7 +842,12 @@ reassociated variants, if offered, are separate operations with their
 own names and tests. Public examples exercise a compute-heavy workload
 through the package (and may compare it with the scalar loop), and the
 package works in Node and browser bundles through the ordinary library
-packaging law.
+packaging law. ndarray has no direct `std/simd` import and no
+`#[cfg(simd)]` branch of its own: all acceleration lives behind the
+kernels, so its public types, shapes, operators, errors and documented
+numerical results are identical in SIMD-on and SIMD-off builds; only
+speed changes. A consumer project that disables `simd` still compiles
+and runs the whole array API through the scalar kernel arms.
 
 **Acceptance.** Each slice has compiled-and-run API tests against naive
 scalar references, shape/error cases, empty/singleton/non-contiguous
@@ -883,4 +858,7 @@ benchmark record states array-library speeds against naive rho loops and
 the point at which kernel calls pay off; the package docs and guide page
 show a user writing only high-level numeric expressions, with no `V128`
 or wasm mnemonic anywhere; package, publish, browser and Node consumer
-gates stay green.
+gates stay green; the API suite passes under both the default build and
+`features = []` with identical answers on every documented exact
+operation, and the package manifest declares kernels/std rather than a
+SIMD feature.

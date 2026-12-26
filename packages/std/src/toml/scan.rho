@@ -299,13 +299,8 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
         return Err(errAt(c1, 27));
       }
       let hn = headerOp(root, states, cur, k.keys, isArr, c);
-      match hn {
-        Ok(nc) => {
-          cur = nc;
-          c = c2;
-        },
-        Err(e) => return Err(e),
-      }
+      cur = hn?;
+      c = c2;
       // The header ends its line: trivia, an optional comment, then the
       // line's end — anything else refuses where it sits.
       let cend = skipInlineTrivia(c, b, n);
@@ -346,10 +341,7 @@ fn parseDoc(b: Bytes) -> Result[TomlValue, ParseErr] {
       _ => false,
     };
     let kw = keyOp(root, states, cur, k.keys, t.val, inlineVal, curOf(k.i, k.line, k.col));
-    match kw {
-      Ok(_) => {},
-      Err(e) => return Err(e),
-    }
+    kw?;
     let cend = skipInlineTrivia(curOf(t.i, t.line, t.col), b, n);
     if cend.i < n {
       let chEnd = b.getUnchecked(cend.i);

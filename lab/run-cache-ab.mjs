@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Interleaved A/B for the run cache (optsurvey-2026-12-24 finding 3): a
+ * Interleaved A/B for the run cache (the survey finding the run-cache
+ * record landed): a
  * plain `rho run` answers its compile from `.rho-cache/` when the tree is
  * unchanged, instead of compiling fresh every invocation.
  *

@@ -28,7 +28,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadManifest, ManifestError } from "../packages/cli/dist/manifest.js";
+import { loadDependencyScopes, loadManifest, ManifestError } from "../packages/cli/dist/manifest.js";
 import {
   dependenciesFromToml,
   dependencyScopesFor,
@@ -256,7 +256,7 @@ describe("dependencies table: CLI loader and LSP scanner agree", () => {
     );
   });
 
-  it("the walks agree on a transitive project: same scopes, same dependency names", () => {
+  it("the walks agree on a transitive project: same scopes, same dependency names, same roots", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-drift-walk-"));
     try {
       mkdirSync(join(dir, "src"), { recursive: true });
@@ -265,23 +265,32 @@ describe("dependencies table: CLI loader and LSP scanner agree", () => {
       writeFileSync(join(dir, "vendor/a/rho.toml"), `${HEADER}[dependencies]\nb = "vendor/b"\n`);
       writeFileSync(join(dir, "vendor/a/vendor/b/rho.toml"), HEADER);
 
-      // The LSP walk, from a file inside the project: root, then a, then b.
+      // The LSP walk, from a file inside the project: root, then a, then b —
+      // every scope's dir the project's source root (the default `src`), every
+      // dependency root its target's source root, the source-root law both
+      // readers carry.
       const scopes = dependencyScopesFor(join(dir, "src", "main.rho"));
       assert.ok(scopes !== null);
       assert.deepEqual(
-        scopes.map((scope) => [scope.dir, scope.dependencies.map((d) => d.name)]),
+        scopes.map((scope) => [scope.dir, scope.dependencies.map((d) => [d.name, d.root])]),
         [
-          [dir, ["a"]],
-          [join(dir, "vendor", "a"), ["b"]],
-          [join(dir, "vendor", "a", "vendor", "b"), []],
+          [join(dir, "src"), [["a", join(dir, "vendor", "a", "src")]]],
+          [join(dir, "vendor", "a", "src"), [["b", join(dir, "vendor", "a", "vendor", "b", "src")]]],
+          [join(dir, "vendor", "a", "vendor", "b", "src"), []],
         ],
       );
 
-      // The CLI walk through the loader's own laws, for the same graph.
+      // The CLI's walk answers the same graph: the same scope dirs, the same
+      // dependency names and roots, in the same order.
       const manifest = loadManifest(join(dir, "rho.toml"));
+      const cliScopes = loadDependencyScopes(manifest).map((scope) => [
+        scope.dir,
+        scope.dependencies.map((d) => [d.name, d.root]),
+      ]);
       assert.deepEqual(
-        manifest.dependencies.map((d) => [d.name, d.path]),
-        [["a", "vendor/a"]],
+        scopes.map((scope) => [scope.dir, scope.dependencies.map((d) => [d.name, d.root])]),
+        cliScopes,
+        "the editor's walk is the build's walk, scope for scope",
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

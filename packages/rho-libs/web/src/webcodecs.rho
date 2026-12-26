@@ -667,17 +667,14 @@ impl VideoFrame {
       let yPacked = Bytes.new(self.planeBytes(0), 0);
       let uPacked = Bytes.new(self.planeBytes(1), 0);
       let vPacked = Bytes.new(self.planeBytes(2), 0);
-      match self.copyTo(yPacked, 0) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(yPacked, 0) {
+        return out;
       }
-      match self.copyTo(uPacked, 1) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(uPacked, 1) {
+        return out;
       }
-      match self.copyTo(vPacked, 2) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(vPacked, 2) {
+        return out;
       }
       let mut row = 0;
       while row < self.height {
@@ -702,9 +699,8 @@ impl VideoFrame {
       }
     } else {
       let packed = Bytes.new(self.planeBytes(0), 0);
-      match self.copyTo(packed, 0) {
-        Err(_) => return out,
-        Ok(_) => {},
+      if let Err(_) = self.copyTo(packed, 0) {
+        return out;
       }
       let mut row = 0;
       while row < self.height {
@@ -819,18 +815,9 @@ impl VideoFrame {
     let yBuf = Bytes.new(self.planeBytes(0), 0);
     let uBuf = Bytes.new(self.planeBytes(1), 0);
     let vBuf = Bytes.new(self.planeBytes(2), 0);
-    match self.copyTo(yBuf, 0) {
-      Err(e) => return Err(e),
-      Ok(_) => {},
-    }
-    match self.copyTo(uBuf, 1) {
-      Err(e) => return Err(e),
-      Ok(_) => {},
-    }
-    match self.copyTo(vBuf, 2) {
-      Err(e) => return Err(e),
-      Ok(_) => {},
-    }
+    self.copyTo(yBuf, 0)?;
+    self.copyTo(uBuf, 1)?;
+    self.copyTo(vBuf, 2)?;
     Ok(YuvView { width: self.width(), height: self.height(), y: yBuf, u: uBuf, v: vBuf })
   }
 }
@@ -1338,11 +1325,8 @@ impl Encoder {
       return Err(CodecErr.BadRequest);
     }
     let mut p = newPipeline(self, keyEvery);
-    for i in 0..frames.len() {
-      match p.step(frames[i], process) {
-        Err(e) => return Err(e),
-        Ok(_) => {},
-      }
+    for f in frames {
+      p.step(f, process)?;
     }
     p.flush()
   }
@@ -1645,10 +1629,7 @@ impl Pipeline {
   pub fn step(mut self, f: VideoFrame, process: (Bytes, Layout) -> Bytes) -> Result[i32, CodecErr] {
     let wantKey = self.steps % self.keyEvery == 0;
     let next = process(f.copyAll(), f.layoutOf());
-    let pf = match makeFrameAt(next, f.layoutOf(), f.timestampUs()) {
-      Err(e) => return Err(e),
-      Ok(frame) => frame,
-    };
+    let pf = makeFrameAt(next, f.layoutOf(), f.timestampUs())?;
     let r = self.enc.encode(pf, encodeOpts(wantKey));
     match r {
       Err(e) => Err(e),

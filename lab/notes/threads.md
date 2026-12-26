@@ -210,7 +210,7 @@ negative sequence, the worker stores its partial cell and THEN
 — folding right after the shutdown's notify races the workers' stores;
 the race is owned by the unit so a program cannot spell it.
 
-### The probe (lab/threads2/, the record lab/results/threads2-parallel.json)
+### The probe (lab/threads-parallel/, the record lab/results/threads2-parallel.json)
 
 The kernel: 2M LCG f32 elements mapped in place (`y = y*ka + kb`,
 Horner steps at 1/16/128 for the crossover ladder) and summed as f32
@@ -397,7 +397,7 @@ and awaiting there is harmless.
 
 The question a per-worker heap would answer: does any real data-parallel
 workload pay against the no-allocation worker law? The probe
-(`lab/threads4/`, record `lab/results/threads4-heaps.json`) built the
+(`lab/threads-heaps/`, record `lab/results/threads4-heaps.json`) built the
 workload whose SHAPE needs allocation — per element, the chunked
 kernel's 128-step f32 chain
 truncated and rendered as its decimal digit bytes: the natural spelling

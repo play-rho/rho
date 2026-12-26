@@ -94,11 +94,13 @@ The library ships as packages: `@play-rho/std` — an ordinary rho source
 package a program declares in its `rho.toml` and installs with npm; nothing
 resolves it implicitly — and the `@rho-libs/*` scope,
 installed only when a program needs it (`collections`, `binary`, `crypto`,
-`decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `nn`). Every package
+`decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `kernels`,
+`ndarray`, `nn`). Every package
 releases at the toolchain's version; a module's version is its package's
 `[package]` version, and sources carry no version lines. `tools/versions.test.mjs`
 pins the absence and the manifest file lists, while `tools/packages.test.mjs`
-pins the disk to the catalog in `tools/package-catalog.mjs`.
+pins the disk to the catalog in `tools/package-catalog.mjs`, whose prose view
+is `docs/ecosystem.md`'s tables.
 
 A unit's change class reads on the package's one version: *patch* is a fix
 invisible to a correct caller (a wrong result corrected, a leak closed, a
@@ -108,8 +110,9 @@ behavioral break — under 0.x, the minor is the breaking slot. The packages shi
 their modules from their own package roots
 (`node_modules/@rho-libs/<pkg>/<module>.rho`); the dependency metadata names the
 catalog's edges (everything depends on std implicitly; `graphics` also depends
-on `binary`), and the CLI tarball embeds every unit so the bundled scope
-resolves offline.
+on `binary`, and `ndarray` and `nn` also depend on `kernels`), and the CLI
+tarball carries no library trees — `std` and the `@rho-libs/*` packages install
+with npm like any dependency.
 
 ## Breaking after 0.1.0 — the minor slot, then editions
 

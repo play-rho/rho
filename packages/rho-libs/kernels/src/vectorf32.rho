@@ -1,0 +1,1137 @@
+/// vectorf32 — the one-dimensional numeric kernels over `Array[f32]`,
+/// written in rho; `kernels/vector`'s f32 twin.
+///
+/// Every law the f64 unit states holds here with the element type read as
+/// f32: plain scalar loops only (the compiler's vectorizer owns the
+/// widening), fixed documented orders, allocation-free `*Into` cores with
+/// allocating wrappers, typed `vector.KerErr` refusals (the type itself lives in
+/// `kernels/vector` and this unit imports it — one error shape for the
+/// whole package), and the one-dimensional aliasing law (the output may be
+/// any input; each cell is computed from same-index reads before its own
+/// write). `errMsg`, `vector.KerErr` and every variant the f64 unit names are
+/// spelled `vector.` — the functions' `Err` answers carry it unchanged.
+///
+/// THE SOURCE SHAPE. The f64 unit's checked-wrapper-over-bare-core split
+/// (`axpyCore` and its siblings) holds here word for word — one function
+/// per operation to the caller, the bare loop in a private core whose
+/// prefix carries no early return, exactly the shape the vectorizer's
+/// recognizer widens under the default build.
+///
+/// THE f32 WORD. The accumulation orders are the f64 unit's, evaluated in
+/// f32: `sum` and `dot` add left to right, one f32 multiply then one f32
+/// add per element where the formula says so, and the answer is one fixed
+/// bit pattern for one input under every build and engine. f32 rounding is
+/// its own contract — a sum whose f64 twin stays exact can lose ULPs in
+/// f32 — so a caller switching widths re-pins its expectations; the laws
+/// this unit promises are the f32 words themselves.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/vectorf32";
+///
+/// fn main() -> i32 {
+///   let x: Array[f32] = [1.0, 2.0, 3.0, 4.0];
+///   let mut z: Array[f32] = Array.new(4, 0.0);
+///   match vectorf32.scaleInto(z, x, 2.0) {
+///     Ok(_) => println("${vectorf32.sum(z)} ${z[3]}"),
+///     Err(_) => println("shape law refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `20 8` — z is `x * 2` in f32, summed left to right.
+
+import "vector";
+
+// -------------------------------------------------------------- fill --
+
+/// Write `v` into every cell of `out`. Whole-array, exact, cannot fail;
+/// allocates nothing. `Array.new(n, v)` is the build-time twin (the same
+/// fill at construction); this is the steady-state core.
+///
+/// # Params
+///
+/// - out: the array to write, whole; every cell takes `v`
+/// - v: the value, splat to every cell
+///
+/// # Panics
+///
+/// - never
+pub fn fillInto(mut out: Array[f32], v: f32) -> unit {
+  let n = out.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = v;
+    i += 1;
+  }
+}
+
+/// A fresh array of `n` cells holding `v`. A non-positive `n` answers the
+/// empty array (a count never traps).
+///
+/// # Params
+///
+/// - n: the cell count; zero or negative answers empty
+/// - v: the value every cell holds
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of exactly `max(n, 0)` cells
+///
+/// # Panics
+///
+/// - never
+pub fn fill(n: i32, v: f32) -> Array[f32] {
+  if n <= 0 {
+    return Array.new();
+  }
+  Array.new(n, v)
+}
+
+// -------------------------------------------------------------- copy --
+
+/// Copy `src` into `dst` cell for cell (`dst[i] = src[i]` for every i of
+/// src). Allocates nothing; `dst` may be `src` itself (a self-copy is a
+/// no-op). Cells of `dst` past `src`'s length keep their values.
+///
+/// # Params
+///
+/// - dst: the output array; needs room for every `src` cell, extras keep
+///   their values
+/// - src: the source array, read only
+///
+/// # Returns
+///
+/// - `Ok(())` after the copy, `Err(vector.KerErr.BufferTooSmall(need, have))`
+///   when `dst` is shorter than `src` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn copyInto(mut dst: Array[f32], src: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if dst.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, dst.len()));
+  }
+  copyCore(dst, src);
+  Ok(())
+}
+
+// The bare loop the checked copy admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn copyCore(mut dst: Array[f32], src: Array[f32]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+}
+
+/// A fresh array holding `src`'s cells in order. `copy(copy(x))` answers
+/// the same cells; the input is never aliased.
+///
+/// # Params
+///
+/// - src: the cells to copy
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn copy(src: Array[f32]) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(src.len(), 0.0);
+  copyInto(out, src);
+  out
+}
+
+// ---------------------------------------------------------- map/zipMap --
+
+/// Apply `f` to every cell of `src` into `out` (`out[i] = f(src[i])`).
+/// Allocates nothing; `out` may be `src` itself (each cell is read before
+/// its own write). The walk is element 0 to n-1; `f` sees the cells in
+/// that order exactly once each.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every `src` cell, extras keep
+///   their values
+/// - src: the input array, read only
+/// - f: the per-cell function, applied once per cell in index order
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `src` — nothing written
+///
+/// # Panics
+///
+/// - never (what `f` does is `f`'s own contract)
+pub fn mapInto(
+  mut out: Array[f32],
+  src: Array[f32],
+  f: (f32) -> f32,
+) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    out[i] = f(src[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh array of `f` over every cell of `src`, in index order.
+///
+/// # Params
+///
+/// - src: the input array, read only
+/// - f: the per-cell function, applied once per cell in index order
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never (what `f` does is `f`'s own contract)
+pub fn map(src: Array[f32], f: (f32) -> f32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(src.len(), 0.0);
+  mapInto(out, src, f);
+  out
+}
+
+/// Pair `a` and `b` cell for cell through `f` into `out`
+/// (`out[i] = f(a[i], b[i])`). Allocates nothing; `out` may be `a` or `b`
+/// (each cell pair is read before its own write). The walk is element 0 to
+/// n-1.
+///
+/// # Params
+///
+/// - out: the output array; needs room for one cell per pair, extras keep
+///   their values
+/// - a: the left input, read only
+/// - b: the right input, read only
+/// - f: the per-pair function, applied once per pair in index order
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(vector.KerErr.LengthMismatch(want, got))` when `a` and `b`
+///   disagree (nothing written), or `Err(vector.KerErr.BufferTooSmall(need,
+///   have))` when `out` is shorter than the pairs (nothing written)
+///
+/// # Panics
+///
+/// - never (what `f` does is `f`'s own contract)
+pub fn zipMapInto(
+  mut out: Array[f32],
+  a: Array[f32],
+  b: Array[f32],
+  f: (f32, f32) -> f32,
+) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  let mut i = 0;
+  while i < n {
+    out[i] = f(a[i], b[i]);
+    i += 1;
+  }
+  Ok(())
+}
+
+/// A fresh array of `f` over `a` and `b` paired cell for cell. The
+/// zip-to-the-shorter law std/iter states is NOT this module's: two kernel
+/// inputs are asked to agree, and a disagreement is the typed refusal
+/// (`LengthMismatch` naming both lengths) — a silent trim has no place on
+/// a numeric contract.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+/// - f: the per-pair function, applied once per pair in index order
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of `a.len()` cells, or
+///   `Err(vector.KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never (what `f` does is `f`'s own contract)
+pub fn zipMap(
+  a: Array[f32],
+  b: Array[f32],
+  f: (f32, f32) -> f32,
+) -> Result[Array[f32], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    out[i] = f(a[i], b[i]);
+    i += 1;
+  }
+  Ok(out)
+}
+
+// -------------------------------------------------------- scale/axpy --
+
+/// Multiply every cell of `src` by `k` into `out` (`out[i] = src[i] * k`,
+/// one IEEE multiply per cell). `scaleInto` is `mul`'s scalar-operand
+/// form. Allocates nothing; `out` may be `src` itself.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every `src` cell, extras keep
+///   their values
+/// - src: the input array, read only
+/// - k: the multiplier, one IEEE multiply per cell
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `src` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn scaleInto(mut out: Array[f32], src: Array[f32], k: f32) -> Result[unit, vector.KerErr] {
+  let n = src.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  scaleCore(out, src, k);
+  Ok(())
+}
+
+// The bare loop the checked scale admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn scaleCore(mut out: Array[f32], src: Array[f32], k: f32) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i] * k;
+    i += 1;
+  }
+}
+
+/// A fresh array of `src` scaled by `k` (one IEEE multiply per cell).
+///
+/// # Params
+///
+/// - src: the input array, read only
+/// - k: the multiplier
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of `src.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn scale(src: Array[f32], k: f32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(src.len(), 0.0);
+  scaleInto(out, src, k);
+  out
+}
+
+/// The axpy core: `out[i] = alpha * x[i] + y[i]` — one IEEE multiply then
+/// one IEEE add per cell, in that order. Allocates nothing. The aliasing
+/// law makes the in-place spelling the natural one: `out` may be `y`
+/// (`axpyInto(y, alpha, x, y)` is the classic `y += alpha*x`) or `x`, or
+/// both.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every `x` cell, extras keep
+///   their values
+/// - alpha: the scale, applied before the add
+/// - x: the scaled input, read only
+/// - y: the added input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(vector.KerErr.LengthMismatch(want, got))` when `x` and `y`
+///   disagree (nothing written), or `Err(vector.KerErr.BufferTooSmall(need,
+///   have))` when `out` is shorter than `x` (nothing written)
+///
+/// # Panics
+///
+/// - never
+pub fn axpyInto(
+  mut out: Array[f32],
+  alpha: f32,
+  x: Array[f32],
+  y: Array[f32],
+) -> Result[unit, vector.KerErr] {
+  let n = x.len();
+  if y.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, y.len()));
+  }
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  axpyCore(out, alpha, x, y);
+  Ok(())
+}
+
+// The bare loop the checked axpy admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn axpyCore(mut out: Array[f32], alpha: f32, x: Array[f32], y: Array[f32]) -> unit {
+  let n = x.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = alpha * x[i] + y[i];
+    i += 1;
+  }
+}
+
+/// A fresh array holding `alpha * x + y` (one IEEE multiply then one IEEE
+/// add per cell, in that order).
+///
+/// # Params
+///
+/// - alpha: the scale
+/// - x: the scaled input, read only
+/// - y: the added input, read only
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of `x.len()` cells, or
+///   `Err(vector.KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn axpy(alpha: f32, x: Array[f32], y: Array[f32]) -> Result[Array[f32], vector.KerErr] {
+  let n = x.len();
+  if y.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, y.len()));
+  }
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    out[i] = alpha * x[i] + y[i];
+    i += 1;
+  }
+  Ok(out)
+}
+
+// ------------------------------------------------------ elementwise --
+
+/// `out[i] = a[i] + b[i]`, one IEEE add per cell. Allocates nothing; `out`
+/// may be `a` or `b` (in-place accumulate).
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(vector.KerErr.LengthMismatch(want, got))` when `a` and `b`
+///   disagree, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written on either error
+///
+/// # Panics
+///
+/// - never
+pub fn addInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  addCore(out, a, b);
+  Ok(())
+}
+
+// The bare loop the checked add admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn addCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] + b[i];
+    i += 1;
+  }
+}
+
+/// A fresh array of `a[i] + b[i]` (one IEEE add per cell).
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of `a.len()` cells, or
+///   `Err(vector.KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn add(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] + b[i];
+    i += 1;
+  }
+  Ok(out)
+}
+
+/// `out[i] = a[i] - b[i]`, one IEEE subtract per cell. Allocates nothing;
+/// `out` may be `a` or `b`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(vector.KerErr.LengthMismatch(want, got))` when `a` and `b`
+///   disagree, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written on either error
+///
+/// # Panics
+///
+/// - never
+pub fn subInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  subCore(out, a, b);
+  Ok(())
+}
+
+// The bare loop the checked sub admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn subCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] - b[i];
+    i += 1;
+  }
+}
+
+/// A fresh array of `a[i] - b[i]` (one IEEE subtract per cell).
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of `a.len()` cells, or
+///   `Err(vector.KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn sub(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] - b[i];
+    i += 1;
+  }
+  Ok(out)
+}
+
+/// `out[i] = a[i] * b[i]`, one IEEE multiply per cell. Allocates nothing;
+/// `out` may be `a` or `b`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(vector.KerErr.LengthMismatch(want, got))` when `a` and `b`
+///   disagree, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written on either error
+///
+/// # Panics
+///
+/// - never
+pub fn mulInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  mulCore(out, a, b);
+  Ok(())
+}
+
+// The bare loop the checked mul admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn mulCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] * b[i];
+    i += 1;
+  }
+}
+
+/// A fresh array of `a[i] * b[i]` (one IEEE multiply per cell).
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of `a.len()` cells, or
+///   `Err(vector.KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn mul(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] * b[i];
+    i += 1;
+  }
+  Ok(out)
+}
+
+/// `out[i] = a[i] / b[i]`, one IEEE divide per cell. Division by zero is
+/// the IEEE answer — a signed infinity, or NaN for 0/0 — never a trap and
+/// never an error here. Allocates nothing; `out` may be `a` or `b`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(vector.KerErr.LengthMismatch(want, got))` when `a` and `b`
+///   disagree, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written on either error
+///
+/// # Panics
+///
+/// - never
+pub fn divInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  divCore(out, a, b);
+  Ok(())
+}
+
+// The bare loop the checked div admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn divCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] / b[i];
+    i += 1;
+  }
+}
+
+/// A fresh array of `a[i] / b[i]` (one IEEE divide per cell; a zero
+/// divisor answers the IEEE infinity or NaN, never a trap).
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of `a.len()` cells, or
+///   `Err(vector.KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn div(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] / b[i];
+    i += 1;
+  }
+  Ok(out)
+}
+
+// ------------------------------------------------ scalar-operand forms --
+
+/// `out[i] = a[i] + s`, one IEEE add per cell. The scalar-operand form of
+/// `addInto`. Allocates nothing; `out` may be `a`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the input array, read only
+/// - s: the right operand of every cell's add
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn addScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  addScalarCore(out, a, s);
+  Ok(())
+}
+
+// The bare loop the checked addScalar admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn addScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] + s;
+    i += 1;
+  }
+}
+
+/// A fresh array of `a[i] + s` (one IEEE add per cell).
+///
+/// # Params
+///
+/// - a: the input array, read only
+/// - s: the right operand of every cell's add
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of `a.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn addScalar(a: Array[f32], s: f32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(a.len(), 0.0);
+  addScalarInto(out, a, s);
+  out
+}
+
+/// `out[i] = a[i] - s`, one IEEE subtract per cell. Allocates nothing;
+/// `out` may be `a`. (The `s - a[i]` direction has no spelling here —
+/// spell `negate` through `map` and add, keeping one order per operation.)
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the input array, read only
+/// - s: the right operand of every cell's subtract
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn subScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  subScalarCore(out, a, s);
+  Ok(())
+}
+
+// The bare loop the checked subScalar admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn subScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] - s;
+    i += 1;
+  }
+}
+
+/// A fresh array of `a[i] - s` (one IEEE subtract per cell).
+///
+/// # Params
+///
+/// - a: the input array, read only
+/// - s: the right operand of every cell's subtract
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of `a.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn subScalar(a: Array[f32], s: f32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(a.len(), 0.0);
+  subScalarInto(out, a, s);
+  out
+}
+
+/// `out[i] = a[i] * s`, one IEEE multiply per cell — `scaleInto`'s own
+/// spelling kept beside `addScalarInto`/`subScalarInto`/`divScalarInto` so
+/// the four arithmetic families read alike. Allocates nothing; `out` may
+/// be `a`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the input array, read only
+/// - s: the right operand of every cell's multiply
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit, vector.KerErr] {
+  scaleInto(out, a, s)
+}
+
+/// A fresh array of `a[i] * s` (one IEEE multiply per cell) — `scale`'s
+/// own spelling beside the other scalar forms.
+///
+/// # Params
+///
+/// - a: the input array, read only
+/// - s: the right operand of every cell's multiply
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of `a.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalar(a: Array[f32], s: f32) -> Array[f32] {
+  scale(a, s)
+}
+
+/// `out[i] = a[i] / s`, one IEEE divide per cell. A zero `s` is the IEEE
+/// answer — every cell a signed infinity, or NaN where `a[i]` is also
+/// zero — never a trap and never an error. Allocates nothing; `out` may
+/// be `a`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for every cell of `a`, extras keep
+///   their values
+/// - a: the input array, read only
+/// - s: the right operand of every cell's divide
+///
+/// # Returns
+///
+/// - `Ok(())`, or `Err(vector.KerErr.BufferTooSmall(need, have))` when `out` is
+///   shorter than `a` — nothing written
+///
+/// # Panics
+///
+/// - never
+pub fn divScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if out.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len()));
+  }
+  divScalarCore(out, a, s);
+  Ok(())
+}
+
+// The bare loop the checked divScalar admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn divScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] / s;
+    i += 1;
+  }
+}
+
+/// A fresh array of `a[i] / s` (one IEEE divide per cell; a zero divisor
+/// answers the IEEE infinity or NaN, never a trap).
+///
+/// # Params
+///
+/// - a: the input array, read only
+/// - s: the right operand of every cell's divide
+///
+/// # Returns
+///
+/// - a new `Array[f32]` of `a.len()` cells
+///
+/// # Panics
+///
+/// - never
+pub fn divScalar(a: Array[f32], s: f32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(a.len(), 0.0);
+  divScalarInto(out, a, s);
+  out
+}
+
+// -------------------------------------------------------- reductions --
+
+/// The cells added left to right in one IEEE chain — element 0, element 1,
+/// …, each one add onto the running value — so the answer is one fixed
+/// bit pattern for one input, under every build and engine. The empty
+/// array answers `0.0` (the additive identity).
+///
+/// # Params
+///
+/// - a: the cells to add, read only
+///
+/// # Returns
+///
+/// - the left-to-right IEEE sum; `0.0` for the empty array
+///
+/// # Panics
+///
+/// - never
+pub fn sum(a: Array[f32]) -> f32 {
+  let mut acc: f32 = 0.0;
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    acc += a[i];
+    i += 1;
+  }
+  acc
+}
+
+/// The smallest cell, folded left to right through the builtin float
+/// `.min()` — so a NaN anywhere answers NaN (the builtin's NaN law), and
+/// `-0.0` vs `0.0` answer whichever the fold meets under `.min()`'s own
+/// rule. The empty array answers `None` — an extreme of nothing is no
+/// value, not a trap.
+///
+/// # Params
+///
+/// - a: the cells to fold, read only
+///
+/// # Returns
+///
+/// - `Some(smallest)` — NaN when any cell is NaN — or `None` for the
+///   empty array
+///
+/// # Panics
+///
+/// - never
+pub fn min(a: Array[f32]) -> Option[f32] {
+  let n = a.len();
+  if n == 0 {
+    return None;
+  }
+  let mut cur = a[0];
+  let mut i = 1;
+  while i < n {
+    cur = cur.min(a[i]);
+    i += 1;
+  }
+  Some(cur)
+}
+
+/// The largest cell, folded left to right through the builtin float
+/// `.max()` — so a NaN anywhere answers NaN (the builtin's NaN law). The
+/// empty array answers `None`.
+///
+/// # Params
+///
+/// - a: the cells to fold, read only
+///
+/// # Returns
+///
+/// - `Some(largest)` — NaN when any cell is NaN — or `None` for the empty
+///   array
+///
+/// # Panics
+///
+/// - never
+pub fn max(a: Array[f32]) -> Option[f32] {
+  let n = a.len();
+  if n == 0 {
+    return None;
+  }
+  let mut cur = a[0];
+  let mut i = 1;
+  while i < n {
+    cur = cur.max(a[i]);
+    i += 1;
+  }
+  Some(cur)
+}
+
+/// The cells exactly equal to `v`, counted — IEEE equality, so a NaN cell
+/// never counts (not even against a NaN `v`) and `-0.0 == 0.0` counts.
+/// Exact integer counting; cannot fail.
+///
+/// # Params
+///
+/// - a: the cells to walk, read only
+/// - v: the value every counted cell equals exactly
+///
+/// # Returns
+///
+/// - the count of cells equal to `v`; `0` for the empty array
+///
+/// # Panics
+///
+/// - never
+pub fn countEq(a: Array[f32], v: f32) -> i32 {
+  let mut c = 0;
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    if a[i] == v {
+      c += 1;
+    }
+    i += 1;
+  }
+  c
+}
+
+/// The dot product: the cells' products added left to right — element i
+/// contributes one IEEE multiply then one IEEE add onto the running value,
+/// `a[0]*b[0]` first — so the answer is one fixed bit pattern for one
+/// input pair. The empty pair answers `0.0`.
+///
+/// # Params
+///
+/// - a: the left cells, read only
+/// - b: the right cells, read only
+///
+/// # Returns
+///
+/// - `Ok(the dot)`, or `Err(vector.KerErr.LengthMismatch(want, got))` when `a`
+///   and `b` disagree
+///
+/// # Panics
+///
+/// - never
+pub fn dot(a: Array[f32], b: Array[f32]) -> Result[f32, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  Ok(dotCore(a, b))
+}
+
+// The bare loop the checked dot admits: the shape law keeps every early
+// return out of this body (the vectorizer's scanned stretch is the whole
+// function prefix, and a return anywhere in it leaves the loop scalar), so
+// the checked wrapper validates and this core walks. Private; the walk is
+// the documented order, word for word.
+fn dotCore(a: Array[f32], b: Array[f32]) -> f32 {
+  let mut acc: f32 = 0.0;
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    acc += a[i] * b[i];
+    i += 1;
+  }
+  acc
+}

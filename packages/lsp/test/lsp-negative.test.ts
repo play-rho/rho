@@ -759,11 +759,15 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
     try {
       // A sibling geom/vec.rho AND a dependency root that answers the same
       // path: the ambiguity the compiler refuses, surfaced in the editor.
+      // The dependency spells `source = "."` so its package root is its
+      // source root — the same graph the build walks (the default-src law
+      // would route the dependency under vendor/geom/src, absent here, and
+      // the import would not be ambiguous in the build either).
       mkdirSync(join(dir, "src", "geom"), { recursive: true });
       mkdirSync(join(dir, "vendor", "geom"), { recursive: true });
       writeFileSync(
         join(dir, "vendor", "geom", "rho.toml"),
-        '[package]\nname = "geom"\nversion = "0.1.0"\nentry = "vec.rho"\n',
+        '[package]\nname = "geom"\nversion = "0.1.0"\nentry = "vec.rho"\nsource = "."\n',
       );
       const unit = "pub struct Point { x: i32, y: i32 }\npub fn sum(p: Point) -> i32 { 0 }\n";
       writeFileSync(join(dir, "vendor", "geom", "vec.rho"), unit);
@@ -790,6 +794,47 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
       assert.match(hit!.message, /resolves to both/);
       assert.match(hit!.message, /a module binding must resolve to exactly one module/);
       assert.equal(hit!.severity, DiagnosticSeverity.Error);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an undeclared route import publishes E0211 with the manifest cure, and completion stays alive", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-undeclared-"));
+    try {
+      // A project whose manifest declares no dependencies: the routed
+      // import has nothing to answer it, and the diagnostic is not the bare
+      // unresolved-import shape — it names the [dependencies] entry and the
+      // install step, the same text the build prints.
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "rho.toml"), '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.rho"\n');
+      const main = 'import "geom/vec";\n\nfn main() -> i32 { 0 }\n';
+      const uri = pathToFileURL(join(dir, "src", "main.rho")).href;
+      writeFileSync(join(dir, "src", "main.rho"), main);
+      const h = harness();
+      open(h.server, uri, main);
+
+      const published = h.lastDiagnostics(uri);
+      assert.ok(published !== undefined);
+      const hit = published!.diagnostics.find((d) => d.code === "E0211");
+      assert.ok(hit, `an E0211 is published, got: ${JSON.stringify(published!.diagnostics.map((d) => d.code))}`);
+      assert.equal(
+        hit!.message,
+        "cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — add 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path) to rho.toml's [dependencies]",
+        "the refusal spells the candidate law and the routed cure",
+      );
+      assert.equal(hit!.severity, DiagnosticSeverity.Error);
+      assert.equal(hit!.range.start.line, 0);
+
+      // The editor stays alive over the broken import: completion answers
+      // the fallback list, never an error response — the cure is the
+      // manifest entry, not a completion.
+      const completions = request(h.server, "textDocument/completion", {
+        textDocument: { uri },
+        position: { line: 2, character: 20 },
+      });
+      assert.equal(completions?.error, undefined, "completion answers without an error response");
+      assert.ok(Array.isArray(completions?.result), "completion returns a list");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

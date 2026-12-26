@@ -113,6 +113,13 @@ function makeRoot(label: string): Root {
     "rho.toml",
     ['[package]', `name = "app-${label}"`, 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"'].join("\n"),
   );
+  // The vendored package carries its own manifest: only a package whose
+  // root has one enters the rho source graph, so the route import resolves.
+  put(
+    dir,
+    "vendor/geom/rho.toml",
+    ['[package]', 'name = "geom"', 'version = "0.1.0"', "# The unit ships at the package root.", 'source = "."', ""].join("\n"),
+  );
   return { dir, close: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

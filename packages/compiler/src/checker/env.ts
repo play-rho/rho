@@ -4,8 +4,8 @@ import { LetStmt, Module, StructDecl } from "../ast.js";
 import { builtinMethodsOf } from "../builtins-doc.js";
 import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import { isWasmFeatureName } from "../features.js";
-import { Span, closestName, makeWarning } from "../span.js";
-import { FnSignature, RhoType, isPackedView, isSlice, isV128, typeName } from "../types.js";
+import { Span, closestName, makeWarning, MAX_DIAGNOSTICS } from "../span.js";
+import { FnSignature, RhoType, isPackedView, isSlice, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { suggestionClause } from "./names.js";
@@ -449,15 +449,21 @@ return class extends Base {
    * the walk touches every scope frame and both name tables, so nothing on
    * the check's hot path consults it. The `did-you-mean` clause a caller
    * appends from this is the same voice every suggestion in the compiler
-   * speaks: `— did you mean 'count'?`.
+   * speaks: `— did you mean 'count'?`. Budget gate: a tape already at the cap
+   * drops whatever this name's raise would record, so the walk is pure waste
+   * there — the callers raise through `error` immediately after, which
+   * applies the same condition, and nothing between the two moves the tape.
+   * The iterables go in directly in the same order the concatenated list had.
    */
   suggestIdentifiers(name: string): string | undefined {
-    const candidates: string[] = [];
-    for (const frame of this.scope) candidates.push(...frame.keys());
-    candidates.push(...this.consts.keys());
-    candidates.push(...this.functions.keys());
-    candidates.push(...this.genericFns.keys());
-    return closestName(name, candidates);
+    if (this.diagnostics.length >= MAX_DIAGNOSTICS) return undefined;
+    return closestName(
+      name,
+      ...this.scope.map((frame) => frame.keys()),
+      this.consts.keys(),
+      this.functions.keys(),
+      this.genericFns.keys(),
+    );
   }
 
   /** The `— did you mean 'x'?` clause, or the empty string when nothing fires. */
@@ -639,23 +645,15 @@ return class extends Base {
     // cell. The capture's env slot holds the cell pointer; recording it is
     // idempotent per binding, so later references (reads, writes, or captures
     // by further closures) all see the same boxed law.
-    // A V128 never boxes and never rides the env object (heap placement), so
-    // a capture of one is refused loudly instead. An INLINE GROUP capture (a
-    // value struct, or an inline enum) rides the env object too: the
+    // An INLINE GROUP capture (a value struct, an inline enum, or a SIMD
+    // vector value — the 16-byte capture word) rides the env object too: the
     // group-capture layout packs the member words into the
     // capture span (`layoutClosureCaptures` is group-aware — one slot per
-    // member under the same alignment rule struct fields keep), the creation
+    // member under the same alignment rule struct fields keep, a vector
+    // member at its 16-byte alignment), the creation
     // stores them member-wise, and every read copies them back out — no heap
     // object, no RC word per capture. The aggregate law below moves the
     // value (a `let mut` one boxes into a cell whose field is the group).
-    if (isV128(binding.type)) {
-      this.error(
-        `cannot capture '${name}' in a closure: its type V128 is a pure value that never lives on the heap — pass it as a closure parameter instead`,
-        span,
-        "E0214",
-      );
-      return;
-    }
     if (isSlice(binding.type)) {
       // The dispatch answered for slices (E0216, refused — never moved:
       // a slice is a pure three-word value, and the env object may outlive

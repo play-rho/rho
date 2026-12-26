@@ -1,0 +1,39 @@
+{
+  "name": "@rho-libs/ndarray",
+  "version": "0.1.0",
+  "description": "The dense row-major ndarray: shape-checked construction from flat arrays, zeros/filled, bounds-checked get/set with a typed shape error, contiguous reshape/flatten, toArray/clone, equality and nested display, the elementwise family — add/sub/mul/div with scalar operand forms, map/zipMap, comparisons answering masks, and the no-temporary addInto/mulAddInto/scaleInPlace outputs — the scalar reductions sum/product/min/max/countTrue with per-function order, NaN and empty-input laws, the linear algebra dot/matmul and the norm/norm1/normInf norms riding the kernels' cores through the one row-major layout, and the transposing copy, over f64, f32, i32 and i64, layered on the kernels package, its f64/f32/i32 arithmetic riding the widened cores.",
+  "license": "MIT",
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ],
+  "dependencies": {
+    "@play-rho/std": "workspace:^",
+    "@rho-libs/kernels": "workspace:^"
+  },
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/ndarray"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}

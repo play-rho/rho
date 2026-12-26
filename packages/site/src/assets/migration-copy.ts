@@ -73,7 +73,7 @@ export const MIGRATION_COPY: Copy = {
     "migration.rust.row.string": "one owned UTF-8 type; a view is a Slice",
     "migration.rust.row.hashmap": "structural keys; a composite key is deep-copied in",
     "migration.rust.row.smartptr": "every reference owns; the count frees; a back edge is weak[T]",
-    "migration.rust.row.lifetimes": "no borrow checker, no annotations; slices have scope laws instead",
+    "migration.rust.row.lifetimes": "no borrow checker, no annotations; slices are views bounded by scope instead",
     "migration.rust.row.self": "the receiver names its own mutability, checked at the binding",
     "migration.rust.row.derive": "Show, Eq, Hash, ToJson, FromJson are synthesized when first used",
     "migration.rust.row.panic": "a located trap — file, line, column — no unwinding",
@@ -85,7 +85,7 @@ export const MIGRATION_COPY: Copy = {
     "migration.rust.trap3":
       "for-in walks a snapshot (an <code>Array</code>) or the table's own slots (a <code>Map</code>); a map that changes under a live loop is a located trap — the runtime's rule, not a borrow error.",
     "migration.rust.trap4":
-      "<code>as</code> follows the wasm law: float→int saturates, int→float rounds, int→int truncates — worth reading before porting bit tricks or narrowing casts.",
+      "<code>as</code> follows the wasm conversion rules: float→int saturates, int→float rounds, int→int truncates — worth reading before porting bit tricks or narrowing casts.",
     "migration.rust.trap5":
       "No <code>Iterator</code> trait to implement: <code>for</code> walks collections natively, and <code>std/iter</code> carries <code>map</code>/<code>filter</code>/<code>take</code> for when a pipeline reads better.",
     "migration.rust.trap6":
@@ -183,7 +183,7 @@ export const MIGRATION_COPY: Copy = {
     "migration.rust.row.string": "一个持有的 UTF-8 类型；视图是 Slice",
     "migration.rust.row.hashmap": "结构化键；复合键深拷贝入表",
     "migration.rust.row.smartptr": "每个引用都拥有；计数负责释放；回边用 weak[T]",
-    "migration.rust.row.lifetimes": "没有借用检查器，没有标注；切片有自己的作用域法则",
+    "migration.rust.row.lifetimes": "没有借用检查器，没有标注；切片是受作用域约束的视图",
     "migration.rust.row.self": "接收者自己声明可变性，在绑定处检查",
     "migration.rust.row.derive": "Show、Eq、Hash、ToJson、FromJson 在首次使用时合成",
     "migration.rust.row.panic": "带位置的陷阱——文件、行、列——没有展开",
@@ -193,9 +193,9 @@ export const MIGRATION_COPY: Copy = {
     "migration.rust.trap2":
       "带回边的图只需在反方向放一个 <code>weak[T]</code>，不需要智能指针全家桶——两端都强的循环就是泄漏，工具会点名（FAQ 里有那张卡片）。",
     "migration.rust.trap3":
-      "for-in 走的是快照（<code>Array</code>）或表自己的槽位（<code>Map</code>）；循环还活着时改动 map 是一个带位置的陷阱——这是运行时的法则，不是借用错误。",
+      "for-in 走的是快照（<code>Array</code>）或表自己的槽位（<code>Map</code>）；循环还活着时改动 map 是一个带位置的陷阱——这是运行时的规则，不是借用错误。",
     "migration.rust.trap4":
-      "<code>as</code> 遵循 wasm 法则：浮点转整数饱和、整数转浮点舍入、整数转整数截断——移植位技巧或窄化转换之前值得读一遍。",
+      "<code>as</code> 遵循 wasm 的转换规则：浮点转整数饱和、整数转浮点舍入、整数转整数截断——移植位技巧或窄化转换之前值得读一遍。",
     "migration.rust.trap5":
       "没有要实现的 <code>Iterator</code> trait：<code>for</code> 原生遍历集合，需要管道式写法时 <code>std/iter</code> 提供 <code>map</code>/<code>filter</code>/<code>take</code>。",
     "migration.rust.trap6":

@@ -263,7 +263,7 @@ describe("coalesce: the operand copies fold", () => {
     xs.push((i + 1) as f32);
     i = i + 1;
   }
-  let s = xs.loadF32x4(0);
+  let s = xs.loadF32x4(0).bits();
   let m = s.f32x4Mul(s);
   let one = 2.0f32.f32x4Splat();
   let a = m.f32x4Add(one);
@@ -283,7 +283,7 @@ describe("coalesce: the operand copies fold", () => {
     xs.push((i + 1) as f32);
     i = i + 1;
   }
-  let s = xs.loadF32x4(0);
+  let s = xs.loadF32x4(0).bits();
   let m = s.f32x4Mul(s);
   let one = 2.0f32.f32x4Splat();
   let a = m.f32x4Add(one);

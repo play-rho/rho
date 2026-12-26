@@ -22,6 +22,7 @@ import {
   inlineEnumMembers,
   isHeap,
   isSlice,
+  simdFamilyOf,
   valueStructMembers,
   wasmOf,
 } from "../types.js";
@@ -29,6 +30,7 @@ import { groupArrayLayout } from "../grouparray.js";
 import {
   BINARY_IR_OP,
   BOOL_TYPE,
+  simdLaneBinOp,
   F32_TYPE,
   F64_TYPE,
   I32_TYPE,
@@ -295,6 +297,24 @@ return class extends Base {
     let rhsOperand = rhsTemp;
     if (expr.op === "<<" || expr.op === ">>") {
       rhsOperand = this.convertShiftCount(rhsTemp, leftType);
+    }
+    // The typed SIMD surface: the checker verified the family law, and the
+    // family op derives from (operator, receiver family) — the same table
+    // it judged with. One 0xFD instruction per operator, the same
+    // instructions the method spelling emits; no RC traffic (pure values).
+    const leftLanes = simdFamilyOf(leftType);
+    if (leftLanes !== undefined) {
+      const laneOp = simdLaneBinOp(expr.op, leftLanes);
+      if (laneOp === undefined) throw new Error(`internal: no SIMD lane operator for '${expr.op}'`);
+      this.emit({
+        k: "binop",
+        dst: dst.index,
+        op: laneOp,
+        wasm: "v128",
+        lhs: lhsTemp.index,
+        rhs: rhsOperand.index,
+      });
+      return;
     }
     // The narrow law: every arithmetic result on narrow operands (byte,
     // u16, i8, i16) is reduced to its width where the result is produced.

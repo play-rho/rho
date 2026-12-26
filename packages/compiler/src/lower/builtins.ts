@@ -802,6 +802,16 @@ return class extends Base {
             return;
         }
       }
+      // The bitcast bridges (`v.asF32x4()`, `v.bits()`): pure typing, no
+      // instruction exists — the same sixteen bits under the other
+      // surface's name. The move is the ordinary local move (v128 locals
+      // carry no reference, so there is no RC law to keep).
+      case "simd_bridge": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        this.emit({ k: "loadLocal", dst: dst.index, src: args[0]!.index, wasm: "v128" });
+        return;
+      }
       // SIMD window loads/stores: runtime helper CALLS in the IR (the same
       // shape as element access), so every downstream pass — bounds elision,
       // receiver borrowing, loop hoisting, address strength reduction — sees

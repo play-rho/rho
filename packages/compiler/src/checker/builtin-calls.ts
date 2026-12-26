@@ -23,6 +23,7 @@ import { unescapeStringLiteral } from "../lexer.js";
 import { valueStructFieldSpan } from "../types.js";
 import { ATOMIC_PRIMITIVES, RAW_PRIMITIVES, REMOVED_BARE_CONSTRUCTORS } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
+import { SIMD_FAMILY_CONVERSIONS, SIMD_FAMILY_SPLATS, isSimdFamilyHead, simdFamilyHeadOf } from "./surfaces.js";
 
 export function WithBuiltinCalls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -71,15 +72,13 @@ return class extends Base {
 
   /**
    * The element laws a derived element type must pass before an array of it
-   * can exist — the ordinary collection-element family (V128's heap-value
-   * refusal, then the value-struct E0214 carrier). Returns the element type
+   * can exist — the ordinary collection-element family (the value-struct
+   * E0214 carrier; a SIMD vector element rides the one-member group slot).
+   * Returns the element type
    * unchanged when legal, the error type when refused (the diagnostic is
    * already on the tape).
    */
   checkArrayElemLaws(elem: RhoType, span: Span): RhoType {
-    if (!this.refuseHeapValue(elem, span, `array of '${typeName(elem)}' elements`)) {
-      return { kind: "error" };
-    }
     if (!this.refuseGroupArrayElem(elem, span, `array of '${typeName(elem)}' elements`)) {
       return { kind: "error" };
     }
@@ -658,6 +657,72 @@ return class extends Base {
       }
       if (member === "from_bytes_lossy") {
         return this.tryCheckBuiltinFn(expr, "str_from_bytes_lossy", expected, "string.from_bytes_lossy");
+      }
+    }
+    // The lane-typed vector primitives' associated functions. The splat is
+    // the scalar-to-vector constructor of the typed surface
+    // (`F32x4.splat(x)`, `I16x8.splat(x: i32)` — the narrow splats keep the
+    // i32 argument and the low-bits law, exactly like the raw spellings):
+    // the type name IS the whole family list the raw spelling repeated in
+    // every method name. The lowering records the same simd splat op the raw
+    // spelling records, so a constant argument keeps the `v128.const` fold.
+    if (isSimdFamilyHead(head)) {
+      const lanes = simdFamilyHeadOf(head);
+      if (lanes !== undefined) {
+        if (member === "splat") {
+          if (this.simdGateFired(`${head}.${member}`, expr)) return { kind: "error" };
+          const splat = SIMD_FAMILY_SPLATS.get(lanes)!;
+          const recvCtx =
+            splat.recv === "f32" ? this.ctx.f32 : splat.recv === "f64" ? this.ctx.f64 : splat.recv === "i64" ? this.ctx.i64 : this.ctx.i32;
+          if (expr.args.length !== 1) {
+            this.error(
+              `${head}.${member} expects 1 argument, found ${expr.args.length}`,
+              expr.span,
+              "E0205",
+            );
+            for (const a of expr.args) this.checkExpr(a, undefined);
+            return { kind: "error" };
+          }
+          const at = this.checkExpr(expr.args[0]!, recvCtx);
+          this.unify(at, recvCtx, expr.args[0]!.span, `${head}.${member} argument`);
+          this.builtinCalls.set(expr, { kind: "simd", isMethod: false, simdOp: splat.op, simdLanes: lanes });
+          return this.ctx.simd(lanes);
+        }
+        // The conversions: family-named associated functions on the RESULT
+        // family, the direction riding the name (the wasm ops are
+        // directional). The source family is the argument's type — a
+        // wrong-family argument is the ordinary type error, the mixing the
+        // raw surface could not name. The narrows and the dot take two
+        // same-family sources (the result's low half reads the first, the
+        // high half the second — the raw spelling's own law).
+        const conv = SIMD_FAMILY_CONVERSIONS.get(lanes)?.get(member);
+        if (conv !== undefined) {
+          if (this.simdGateFired(`${head}.${member}`, expr)) return { kind: "error" };
+          const wantArgs = conv.kind === "bin" ? 2 : 1;
+          if (expr.args.length !== wantArgs) {
+            this.error(
+              `${head}.${member} expects ${wantArgs} argument(s), found ${expr.args.length}`,
+              expr.span,
+              "E0205",
+            );
+            for (const a of expr.args) this.checkExpr(a, undefined);
+            return { kind: "error" };
+          }
+          const srcCtx = this.ctx.simd(conv.source);
+          for (const a of expr.args) {
+            const at = this.checkExpr(a, srcCtx);
+            this.unify(at, srcCtx, a.span, `${head}.${member} argument`);
+          }
+          this.builtinCalls.set(expr, { kind: "simd", isMethod: false, simdOp: conv.op, simdLanes: lanes });
+          return this.ctx.simd(lanes);
+        }
+        this.error(
+          `'${head}.${member}' is not a thing: the '${head}' type's associated function is 'splat' ('${head}.splat(x)') — the operations are the values' own methods ('v.add(w)', 'v.lane(0)') and the operators`,
+          expr.callee.span,
+          "E0205",
+        );
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
       }
     }
     return undefined;

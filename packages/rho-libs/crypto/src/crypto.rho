@@ -579,27 +579,19 @@ pub fn hmacSha256(key: Bytes, msg: Bytes) -> Bytes {
   let block = 64;
   let kb = hmacKeyPad(key, block, sha256);
   let mut inner: Bytes = Bytes.new(block + msg.len());
-  let mut i = 0;
-  while i < block {
-    inner.push(kb[i] as i32 ^ 0x36);
-    i += 1;
+  for b in kb {
+    inner.push(b as i32 ^ 0x36);
   }
-  i = 0;
-  while i < msg.len() {
-    inner.push(msg[i]);
-    i += 1;
+  for m in msg {
+    inner.push(m);
   }
   let innerHash = sha256(inner);
   let mut outer: Bytes = Bytes.new(block + 32);
-  i = 0;
-  while i < block {
-    outer.push(kb[i] as i32 ^ 0x5C);
-    i += 1;
+  for b in kb {
+    outer.push(b as i32 ^ 0x5C);
   }
-  i = 0;
-  while i < 32 {
-    outer.push(innerHash[i]);
-    i += 1;
+  for h in innerHash {
+    outer.push(h);
   }
   sha256(outer)
 }

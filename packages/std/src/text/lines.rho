@@ -160,8 +160,8 @@ pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Arra
   // Every chunk builds from the ONE snapshot taken above (a substring
   // call per chunk would re-snapshot the whole text per chunk — quadratic
   // over the cut, the same law split's pieces follow).
-  for k in 0..pts.len() {
-    let chunk = charsSlice(cs, start, pts[k]);
+  for pt in pts {
+    let chunk = charsSlice(cs, start, pt);
     let cand = cur + chunk;
     if measure(cand) <= maxWidth {
       cur = cand;
@@ -174,7 +174,7 @@ pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Arra
       }
       cur = chunk;
     }
-    start = pts[k];
+    start = pt;
   }
   let tail = charsSlice(cs, start, n);
   let cand = cur + tail;

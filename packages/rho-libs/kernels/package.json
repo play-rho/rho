@@ -1,0 +1,38 @@
+{
+  "name": "@rho-libs/kernels",
+  "version": "0.1.0",
+  "description": "The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays, every hot loop plain scalar code the compiler's vectorizer is free to widen.",
+  "license": "MIT",
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ],
+  "dependencies": {
+    "@play-rho/std": "workspace:^"
+  },
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/kernels"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "prepublishOnly": "pnpm -w test"
+  }
+}

@@ -14,7 +14,7 @@ import {
 } from "../abi.js";
 import { RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
-import { RhoType, isGroupType, isSlice, isV128, typeName } from "../types.js";
+import { RhoType, isGroupType, isSlice, isVecValue, typeName } from "../types.js";
 import { Checker } from "./core.js";
 import { RESERVED_EXPORT_NAMES, exportRestriction, externRestriction } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
@@ -106,6 +106,9 @@ export function fnInvokeDiagnostics(checker: Checker, externName: string, fnType
 function boundaryMemberClause(member: RhoType): string {
   if (member.kind === "fn") {
     return "a closure or fn value is a heap object the host ABI cannot pass — keep the member inside the module's own (non-exported) types, or spell the operation as an export the host calls";
+  }
+  if (member.kind === "prim" && isVecValue(member)) {
+    return "the JavaScript/WebAssembly API cannot pass 128-bit vectors, so a SIMD vector never crosses the host boundary — carry the lanes as scalar members instead, or keep the member inside the module";
   }
   if (member.kind === "handle" && member.def.dynamic === true) {
     return "the builtin dynamic is an opaque JavaScript value the host table names — the wire trio reads composites by shape records, and a table row is not a shape a descriptor can spell, so the dynamic crosses at a signature's own position only; take the dynamic as the parameter or result itself, or carry the fields you need as ordinary boundary types";
@@ -367,8 +370,15 @@ export function exportClosureWalk(
       return false;
     }
     // Leaf kinds: the boundary set's own crossings pass; everything else
-    // refuses with its kind's clause.
-    if (type.kind === "prim") return false; // the scalars and string cross; V128 never reaches a field
+    // refuses with its kind's clause. A SIMD vector member never crosses
+    // (no 128-bit wire) — the clause names the scalar-members cure.
+    if (type.kind === "prim") {
+      if (isVecValue(type)) {
+        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        return true;
+      }
+      return false; // the scalars and string cross
+    }
     if (type.kind === "bytes") return false;
     // A handle is a leaf crossing     // A handle is a leaf crossing at any depth: the wire is the
     // module-side object's pointer, the edge is self-contained, and the
@@ -503,8 +513,8 @@ export function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          isV128(param.type)
-            ? `takes a V128 parameter — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
+          isVecValue(param.type)
+            ? `takes a ${typeName(param.type)} parameter — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so SIMD vectors never cross the host boundary; keep them inside the module's own (non-pub) functions`
             : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far`,
         ),
         param.nameSpan,
@@ -549,8 +559,8 @@ export function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          isV128(returnType)
-            ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
+          isVecValue(returnType)
+            ? `returns ${typeName(returnType)} — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so SIMD vectors never cross the host boundary; keep them inside the module's own (non-pub) functions`
             : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far`,
         ),
         nameSpan,
@@ -645,8 +655,8 @@ export function externSignatureDiagnostics(
       checker.error(
         externRestriction(
           name,
-          isV128(param.type)
-            ? `takes a V128 parameter ('${param.name}') — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
+          isVecValue(param.type)
+            ? `takes a ${typeName(param.type)} parameter ('${param.name}') — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so SIMD vectors never cross the host boundary; keep them inside the module's own functions`
             : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far`,
         ),
         param.nameSpan,
@@ -696,8 +706,8 @@ export function externSignatureDiagnostics(
       checker.error(
         externRestriction(
           name,
-          isV128(returnType)
-            ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
+          isVecValue(returnType)
+            ? `returns ${typeName(returnType)} — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so SIMD vectors never cross the host boundary; keep them inside the module's own functions`
             : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)`,
         ),
         returnSpan,

@@ -169,7 +169,8 @@ function loadCompiler(): Promise<typeof import("@play-rho/compiler")> {
 }
 import { ComponentError, buildComponentFromDir, componentIdentity, embedComponent, resolveWasmToolsBinary } from "./component.js";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
-import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, moduleUnitOf } from "./report.js";
+import { renderBuildReport, renderComparison, renderWhyReport, renderRunReport, renderVectorizeReport, moduleUnitOf } from "./report.js";
+import type { VectorizeReport } from "@play-rho/compiler";
 import { rhoCacheLookup, rhoCachedProjectCompile, rhoSourcesUnderRoot, type RhoCacheResult, type TypeTagRecord } from "./cache.js";
 import type { CapabilitiesUnit } from "./doc.js";
 import { diffAbi, hasBreaking, renderChange, renderTally } from "./apidiff.js";
@@ -1164,6 +1165,19 @@ function withComponentErrors<T>(body: () => T): T {
 /** The `[build]` defaults, for commands running outside any manifest. */
 const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 
+/**
+ * Print the loop vectorizer's per-loop remarks (`rho build
+ * --vectorize-report`, or the `[build] vectorize-report` key) to stdout:
+ * one `vec ` line per candidate loop, the vectorized ones with their
+ * window width, lane family and shape, the scalar ones with the reason. A
+ * program with no candidate loops renders the one "no candidate loops"
+ * line; a reporting build always compiles fresh, so a present-but-missing
+ * report is not a cache shape the output can hit.
+ */
+function printVectorizeReport(report: VectorizeReport | undefined): void {
+  console.log(renderVectorizeReport(report));
+}
+
 /** The no-value build-option flags every module-building command accepts. */
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
 /** The build-option flags that take one value, same commands. */
@@ -1251,6 +1265,8 @@ function timeoutFlagValue(values: Map<string, string>): number | undefined {
 
 /** What the command's own flags name of the build options, before merging. */
 interface BuildFlagOverrides {
+  /** Collect the loop vectorizer's per-loop remarks (--vectorize-report). */
+  vectorizeReport?: boolean;
   /** `--oom-hook`: build with `oom: "hook"` regardless of the manifest. */
   oomHook?: boolean;
   initialPages?: number;
@@ -1346,6 +1362,7 @@ function buildFlagOverrides(
   if (maxPages !== undefined) overrides.maxPages = maxPages;
   if (flags.has("--fixed-memory")) overrides.fixedMemory = true;
   if (flags.has("--oom-hook")) overrides.oomHook = true;
+  if (flags.has("--vectorize-report")) overrides.vectorizeReport = true;
   const stackBudget = stackBudgetFlagValue("--stack-budget", values);
   if (stackBudget !== undefined) overrides.stackBudget = stackBudget;
   const define = multiValues !== undefined ? setFlagValues(multiValues) : undefined;
@@ -1574,6 +1591,7 @@ function resolveBuildOptions(
       : undefined;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
+    ...(overrides.vectorizeReport === true || base.vectorizeReport === true ? { vectorizeReport: true } : {}),
     ...(initialPages !== undefined ? { initialPages } : {}),
     ...(fixedMemory ? { fixedMemory: true } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
@@ -2113,7 +2131,7 @@ function writeLibPackage(
       console.log(`wrote ${displayPath(join(outDir, jsNameOf(flavor)))} (glue + package loader, ${one.exports} export${plural}, ${kind})`);
       console.log(`wrote ${displayPath(join(outDir, dtsNameOf(flavor)))} (glue declarations)`);
     }
-    console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
+    console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory layout and boundary signatures)`);
     console.log(`wrote ${displayPath(manifestPath)} (package skeleton — fill in name and version before publishing)`);
     const skipped = [...new Set(flavors.flatMap((flavor) => generated.get(flavor)!.skipped))];
     if (skipped.length > 0) {
@@ -2447,7 +2465,7 @@ function resolveBinaryDeps(manifest: Manifest): BinaryDep[] {
     const abiJsonPath = join(dep.root, `${dep.name}.abi.json`);
     if (!existsSync(abiJsonPath)) {
       console.error(
-        `error: the binary dependency '${dep.name}' (${displayPath(dep.root)}) ships no ${dep.name}.abi.json beside its ${dep.name}.wasm — the consumer's link reads the memory law from it; rebuild the package with 'rho build --lib'`,
+        `error: the binary dependency '${dep.name}' (${displayPath(dep.root)}) ships no ${dep.name}.abi.json beside its ${dep.name}.wasm — the consumer's link reads the memory layout from it; rebuild the package with 'rho build --lib'`,
       );
       process.exit(1);
     }
@@ -3607,10 +3625,12 @@ function traceLine(
 /**
  * Call an instantiated module's `main()` and report what that did. A run that
  * cannot happen — there is no `main` to call — or cannot finish — the
- * allocator hit the memory limit, or a checked runtime failure (an
- * out-of-bounds access) filled the trap record and trapped — comes back as
- * `ok: false`; anything else, a wasm trap above all, is thrown, and the
- * callers differ on what that should do to the process. `printed` is read
+ * allocator hit the memory limit, a checked runtime failure (an
+ * out-of-bounds access) filled the trap record and trapped, or a host
+ * function the module called raised (an `--extern` shim's own throw, an
+ * answer whose shape the wasm boundary refuses) or refused — comes back as
+ * `ok: false`, and the callers render the failure their command's way.
+ * `printed` is read
  * through a getter AFTER `main()` returns (it records whether the module
  * wrote anything to fd 1 along the way, in which case its return value stays
  * quiet). `afterMain`, when given, runs over the instance after a finished
@@ -3641,9 +3661,11 @@ function callModuleMain(
     if (err instanceof RhoExit) {
       return { ok: true, ret: undefined, printed: printed(), instance, exitStatus: err.code & 255 };
     }
-    // A host-side refusal at the call (the process group's interrupt
-    // registration is the only one): the message names the surface and the
-    // alternative, no trap record was written, and the instance stays.
+    // A host-side refusal at the call: the process group's interrupt
+    // registration, and (the fall-through arm below) any host function the
+    // module called raising or answering off-shape. The message names the
+    // surface and the alternative, no trap record was written, and the
+    // instance stays.
     if (err instanceof RhoRefused) {
       return { ok: false, kind: "refused", reason: err.message, instance };
     }
@@ -3676,7 +3698,15 @@ function callModuleMain(
         return { ok: false, kind: "trap", reason: trapWhat(trap), trap, instance };
       }
     }
-    throw err;
+    // Any other error the call raised comes from a HOST function the module
+    // called — a `--extern` shim that threw, or an answer whose shape the
+    // wasm boundary refuses (an i64 door answered with a Number). It is a
+    // failure of the run the caller renders, never a crash of the CLI: the
+    // reason carries the error's own text, the shape every other failure
+    // kind reports under, and the process exits 1 instead of printing a
+    // raw engine stack.
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, kind: "refused", reason: `a host function failed: ${message}`, instance };
   }
   if (timings !== undefined) timings.firstCallMs = performance.now() - callStart;
   if (afterMain !== undefined) afterMain(instance);
@@ -6135,6 +6165,7 @@ async function runCommand(): Promise<void> {
       "--debug",
       "--wasm-opt",
       "--sourcemap",
+      "--vectorize-report",
       "--set",
       "--build-id",
       "--features",
@@ -6147,7 +6178,7 @@ async function runCommand(): Promise<void> {
       "build",
       buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>, --shared, --both" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --component${libMode ? ", --lib, --out <dir>, --shared, --both" : ""}, --report[=file], --compare <file>, --profile <name>, --debug, --wasm-opt[=1|2|3], --sourcemap[=embedded|external], --vectorize-report, --set NAME=value, --build-id <none|content|hash|string>, --features <a,b>, --inline-max-bytes <N>, --opt <none|size|speed>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       [
         "-o",
         "--diagnostics",
@@ -6429,14 +6460,17 @@ async function runCommand(): Promise<void> {
           // shipped wasm's own name).
           buildOpts.sourcemap === "external" ? project.result.sourceMap : undefined,
         );
+        if (buildOpts.vectorizeReport === true) printVectorizeReport(project.result.vectorizeReport);
         process.exit(0);
       }
-      if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0) {
+      if (reportValue !== undefined || comparePath !== undefined || binaryDeps.length > 0 || buildOpts.vectorizeReport === true) {
         // A reporting build compares emission facts the cache does not
         // carry — it always compiles. A link build reads the dependency's
         // current bytes (the link verification wants the dependency's
         // current artifact, not
-        // a cached compile's), so it always compiles too.
+        // a cached compile's), so it always compiles too. The vectorize
+        // report rides the fresh compile the same way (the remarks are the
+        // compile's own product; the cache holds bytes).
         compiled = compileManifestEntry(manifest, buildOpts, json, overrides.opt, featureOverride);
       } else {
         // The shared compile cache: identity inputs (source, manifest,
@@ -6659,9 +6693,10 @@ async function runCommand(): Promise<void> {
             ...(fileUnitFeatures !== undefined ? { unitFeatures: fileUnitFeatures } : {}),
           }),
         );
-      if (reportValue !== undefined || comparePath !== undefined || libMode) {
+      if (reportValue !== undefined || comparePath !== undefined || libMode || buildOpts.vectorizeReport === true) {
         // A reporting or library build carries facts the cache does not
-        // hold (the report, the lib loader's heap constant) — it compiles.
+        // hold (the report, the lib loader's heap constant, the vectorize
+        // remarks) — it compiles.
         compiled = runStandalone();
       } else {
         // The shared compile cache: a hit answers the same bytes from
@@ -6990,6 +7025,7 @@ async function runCommand(): Promise<void> {
         console.log(comparison);
       }
     }
+    if (buildOpts.vectorizeReport === true) printVectorizeReport(compiled?.result.vectorizeReport);
     process.exit(0);
   }
 
@@ -9804,8 +9840,16 @@ async function runCommand(): Promise<void> {
     const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const publication = withManifestErrors(() => publicationForPack(manifest));
     const staging = resolve(values.get("--out") ?? packStagingPath(manifest));
+    // The ephemeral `.rho.d.ts` sidecars the bundler plugins write beside
+    // the sources during a dev build never stage: the sidecar is a
+    // gitignored bundler-dev convenience, promised by no resolution mode
+    // and shipped by no package — the tarball's types are the facade's own
+    // `.d.ts`.
     const skipEntry = (name: string): boolean =>
-      name === "node_modules" || name === "target" || name.startsWith(".");
+      name === "node_modules" ||
+      name === "target" ||
+      name.startsWith(".") ||
+      name.endsWith(".rho.d.ts");
     const copyTree = (from: string, to: string, relative: string): void => {
       try {
         cpSync(from, to, {
@@ -9901,50 +9945,64 @@ async function runCommand(): Promise<void> {
       if (statSync(full).isDirectory()) copyTree(full, join(staging, name), name);
       else writeFileSync(join(staging, name), new Uint8Array(readFileSync(full)));
     }
-    // The paths-mode privacy gate: a package whose `[build]` spells
-    // `sourcemap-sources = "paths"` publishes package-relative source paths
-    // and no embedded source text. Every staged `.wasm.map` is held to that
-    // law — a stale map from an embedded build (content or an absolute
-    // path) refuses the pack naming the file and its cure.
-    if (manifest.build.sourcemapSources === "paths") {
-      const mapFiles: string[] = [];
-      const walkMaps = (dir: string): void => {
-        let entries: string[];
+    // The map privacy gate. A published map carries no source text by
+    // default: a staged `.wasm.map` embedding `sourcesContent` refuses the
+    // pack unless the manifest spells the key — `paths`, the publishable
+    // spelling (package-relative sources, absolute paths refused too, so a
+    // stale embedded map refuses naming the file and its cure), or an
+    // explicit `"embed"`, the acknowledgment that the source text rides the
+    // published artifact. The manifest's absent spelling IS the default
+    // embed, so the value alone carries the law: `undefined` refused,
+    // `"embed"` acknowledged, `"paths"` held to the full publishable
+    // contract.
+    const mapFiles: string[] = [];
+    const walkMaps = (dir: string): void => {
+      let entries: string[];
+      try {
+        entries = readdirSync(dir);
+      } catch {
+        return;
+      }
+      for (const name of entries.sort()) {
+        if (skipEntry(name)) continue;
+        const full = join(dir, name);
+        let stat: Stats;
         try {
-          entries = readdirSync(dir);
+          stat = statSync(full);
         } catch {
-          return;
+          continue;
         }
-        for (const name of entries.sort()) {
-          if (skipEntry(name)) continue;
-          const full = join(dir, name);
-          let stat: Stats;
-          try {
-            stat = statSync(full);
-          } catch {
-            continue;
-          }
-          if (stat.isDirectory()) walkMaps(full);
-          else if (name.endsWith(".wasm.map")) mapFiles.push(full);
-        }
-      };
-      walkMaps(staging);
-      for (const mapFile of mapFiles) {
-        let doc: { sources?: unknown; sourcesContent?: unknown };
-        try {
-          doc = JSON.parse(readFileSync(mapFile, "utf8")) as { sources?: unknown; sourcesContent?: unknown };
-        } catch {
+        if (stat.isDirectory()) walkMaps(full);
+        else if (name.endsWith(".wasm.map")) mapFiles.push(full);
+      }
+    };
+    walkMaps(staging);
+    const sourcesMode = manifest.build.sourcemapSources;
+    for (const mapFile of mapFiles) {
+      let doc: { sources?: unknown; sourcesContent?: unknown };
+      try {
+        doc = JSON.parse(readFileSync(mapFile, "utf8")) as { sources?: unknown; sourcesContent?: unknown };
+      } catch {
+        console.error(
+          `error: cannot publish: ${displayPath(mapFile)} is not a readable source map — the pack reads every staged .wasm.map to hold it to the sources law; rebuild the map and pack again`,
+        );
+        process.exit(1);
+      }
+      if (doc.sourcesContent !== undefined) {
+        if (sourcesMode === undefined) {
           console.error(
-            `error: cannot publish: ${displayPath(mapFile)} is not a readable source map — [build] sourcemap-sources = "paths" publishes package-relative source paths only; rebuild the map and pack again`,
+            `error: cannot publish: ${displayPath(mapFile)} embeds the sources ('sourcesContent') — a published map carries no source text by default; rebuild the map with [build] sourcemap-sources = "paths", or spell sourcemap-sources = "embed" to acknowledge the source rides, and pack again`,
           );
           process.exit(1);
         }
-        if (doc.sourcesContent !== undefined) {
+        if (sourcesMode === "paths") {
           console.error(
             `error: cannot publish: ${displayPath(mapFile)} embeds the sources ('sourcesContent') — [build] sourcemap-sources = "paths" publishes package-relative source paths only; rebuild the map with the key set and pack again`,
           );
           process.exit(1);
         }
+      }
+      if (sourcesMode === "paths") {
         const sources = Array.isArray(doc.sources) ? doc.sources : [];
         for (const entry of sources) {
           if (typeof entry !== "string") continue;
@@ -10154,7 +10212,7 @@ async function runCommand(): Promise<void> {
     }
     console.log(`module ${displayPath(wasmPath)} — rho ABI ${abi.abiVersion.major}.${abi.abiVersion.minor}, core ${abi.coreVersion.major}.${abi.coreVersion.minor}`);
     console.log(`wrote ${displayPath(dtsPath)} (declarations)`);
-    if (abiJson !== undefined) console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory law and boundary signatures)`);
+    if (abiJson !== undefined) console.log(`wrote ${displayPath(abiJsonPath)} (ABI identity, memory layout and boundary signatures)`);
     console.log(`capabilities: ${abi.capabilities.length > 0 ? abi.capabilities.join(" ") : "none — a pure module"}`);
     if (abi.link !== undefined) {
       console.log(`link doors: ${abi.link.doors.length > 0 ? abi.link.doors.map((d) => d.name).join(" ") : "none"}`);

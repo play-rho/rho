@@ -443,23 +443,24 @@ describe("rho pack — the mixed package's authored JS surface", () => {
 });
 
 /**
- * The paths-mode privacy gate: a package whose `[build]` spells
- * `sourcemap-sources = "paths"` publishes maps that name package-relative
- * sources and carry no embedded text. `rho pack` holds every staged
- * `.wasm.map` to that law — a stale map from an embedded build (the
- * `sourcesContent` field, an absolute source path) refuses the pack naming
- * the file and the cure, and a map built under the key passes.
+ * The map privacy gate: a published map carries no source text by default.
+ * `rho pack` reads every staged `.wasm.map` and holds it to the law the
+ * manifest's `[build] sourcemap-sources` spells: `paths` — the publishable
+ * spelling — refuses content and absolute source paths alike, so a stale
+ * map from an embedded build refuses naming the file and the cure; the
+ * absent spelling is the embed default, and an embedded map refuses with
+ * both cures named; an explicit `"embed"` is the acknowledgment that the
+ * source text rides, and the same map packs. The checks run across
+ * multi-file maps — every source entry and every content entry is judged.
  */
-describe("rho pack — the paths-mode map privacy gate", () => {
-  /** A project with [build] sourcemap-sources = "paths" and a staged dist tree. */
-  function writePathsProject(dir, mapDoc) {
+describe("rho pack — the map privacy gate", () => {
+  /** A two-source project whose [build] spells the given rows, with a staged dist map. */
+  function writeMapProject(dir, buildRows, mapDoc) {
     const project = join(dir, "app");
-    put(
-      project,
-      "rho.toml",
-      ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build]", 'sourcemap-sources = "paths"', "", ""].join("\n"),
-    );
+    const build = buildRows.length > 0 ? ["", "[build]", ...buildRows] : [];
+    put(project, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', ...build, "", ""].join("\n"));
     put(project, "src/main.rho", "fn main() -> i32 { 0 }\n");
+    put(project, "src/util.rho", "pub fn twice(n: i32) -> i32 { return n * 2; }\n");
     put(project, "dist/app.wasm", "fake wasm\n");
     put(project, "dist/app.wasm.map", typeof mapDoc === "string" ? mapDoc : JSON.stringify(mapDoc));
     put(
@@ -471,12 +472,14 @@ describe("rho pack — the paths-mode map privacy gate", () => {
     return project;
   }
 
-  it("a stale embedded map refuses the pack, naming the file and the cure", () =>
+  const MULTI_MAP_CONTENT = ["fn main() -> i32 { 0 }\n", "pub fn twice(n: i32) -> i32 { return n * 2; }\n"];
+
+  it("a paths package's stale embedded map refuses the pack, naming the file and the cure", () =>
     inScratch((dir) => {
-      const project = writePathsProject(dir, {
+      const project = writeMapProject(dir, ['sourcemap-sources = "paths"'], {
         version: 3,
-        sources: ["src/main.rho"],
-        sourcesContent: ["fn main() -> i32 { 0 }\n"],
+        sources: ["src/main.rho", "src/util.rho"],
+        sourcesContent: MULTI_MAP_CONTENT,
         names: [],
         mappings: "",
       });
@@ -488,9 +491,9 @@ describe("rho pack — the paths-mode map privacy gate", () => {
       );
     }));
 
-  it("an absolute source path refuses the pack under the same gate", () =>
+  it("an absolute source path refuses a paths package under the same gate", () =>
     inScratch((dir) => {
-      const project = writePathsProject(dir, {
+      const project = writeMapProject(dir, ['sourcemap-sources = "paths"'], {
         version: 3,
         sources: ["src/main.rho", "/leftover/machine/path.rho"],
         names: [],
@@ -504,11 +507,11 @@ describe("rho pack — the paths-mode map privacy gate", () => {
       );
     }));
 
-  it("a paths-mode map passes the gate and rides the staging", () =>
+  it("a paths-mode multi-file map passes the gate and rides the staging", () =>
     inScratch((dir) => {
-      const project = writePathsProject(dir, {
+      const project = writeMapProject(dir, ['sourcemap-sources = "paths"'], {
         version: 3,
-        sources: ["src/main.rho"],
+        sources: ["src/main.rho", "src/util.rho"],
         names: [],
         mappings: "",
       });
@@ -519,6 +522,77 @@ describe("rho pack — the paths-mode map privacy gate", () => {
         false,
         "the shipped map carries no source text",
       );
+    }));
+
+  it("an absent sources spelling refuses an embedded map with both cures named", () =>
+    inScratch((dir) => {
+      const project = writeMapProject(dir, [], {
+        version: 3,
+        sources: ["src/main.rho", "src/util.rho"],
+        sourcesContent: MULTI_MAP_CONTENT,
+        names: [],
+        mappings: "",
+      });
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 1);
+      assert.match(
+        pack.stderr,
+        /error: cannot publish: .*dist[/\\]app\.wasm\.map embeds the sources \('sourcesContent'\) — a published map carries no source text by default; rebuild the map with \[build\] sourcemap-sources = "paths", or spell sourcemap-sources = "embed" to acknowledge the source rides, and pack again/,
+      );
+    }));
+
+  it("an explicit embed spelling acknowledges the source text: the same multi-file map packs", () =>
+    inScratch((dir) => {
+      const mapDoc = {
+        version: 3,
+        sources: ["src/main.rho", "src/util.rho"],
+        sourcesContent: MULTI_MAP_CONTENT,
+        names: [],
+        mappings: "",
+      };
+      const project = writeMapProject(dir, ['sourcemap-sources = "embed"'], mapDoc);
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      const shipped = JSON.parse(readFileSync(join(project, "target", "pack", "dist", "app.wasm.map"), "utf8"));
+      assert.deepEqual(shipped.sourcesContent, MULTI_MAP_CONTENT, "the acknowledged source text rides");
+    }));
+
+  it("an unreadable map refuses the pack whatever the spelling", () =>
+    inScratch((dir) => {
+      const project = writeMapProject(dir, [], "this is not json");
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 1);
+      assert.match(pack.stderr, /error: cannot publish: .*dist[/\\]app\.wasm\.map is not a readable source map/);
+    }));
+});
+
+/**
+ * The ephemeral sidecar law: the bundler plugins' `.rho.d.ts` files are a
+ * gitignored dev convenience written beside the sources during a dev
+ * build. `rho pack` stages the source tree and every authored directory
+ * without them — the tarball's types are the facade's own `.d.ts`, the
+ * sidecar promised under no module resolution and shipped by no package.
+ */
+describe("rho pack — the ephemeral .rho.d.ts sidecars never stage", () => {
+  it("a stale sidecar beside the sources and one inside a staged directory both stay behind", () =>
+    inScratch((dir) => {
+      const project = join(dir, "app");
+      put(project, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"));
+      put(project, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      // The shape a bundler dev build leaves beside the sources.
+      put(project, "src/main.rho.d.ts", "export declare function main(): number;\n");
+      put(project, "dist/app.js", "fake facade\n");
+      put(project, "dist/app.rho.d.ts", "a sidecar inside a staged directory\n");
+      put(
+        project,
+        "package.json",
+        JSON.stringify({ name: "app", version: "0.1.0", exports: { ".": "./dist/app.js" }, files: ["dist"] }, null, 2) + "\n",
+      );
+      const pack = rhoIn(project, "pack");
+      assert.equal(pack.status, 0, pack.stderr);
+      const staging = join(project, "target", "pack");
+      assert.deepEqual(readdirSync(join(staging, "src")).sort(), ["main.rho"], "the sidecar beside the sources stayed behind");
+      assert.deepEqual(readdirSync(join(staging, "dist")).sort(), ["app.js"], "the sidecar inside the staged directory stayed behind");
     }));
 });
 

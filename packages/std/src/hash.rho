@@ -144,8 +144,8 @@ fn fnv32Prime() -> i32 {
 pub fn fnv1a32(s: string) -> i32 {
   let b = s.intoBytes();
   let mut hash = fnv32Basis();
-  for i in 0..b.len() {
-    hash = (hash ^ b[i] as i32) * fnv32Prime();
+  for byte in b {
+    hash = (hash ^ byte as i32) * fnv32Prime();
   }
   hash
 }
@@ -153,8 +153,8 @@ pub fn fnv1a32(s: string) -> i32 {
 /// FNV-1a 32 over the raw bytes of `b`.
 pub fn fnv1a32Bytes(b: Bytes) -> i32 {
   let mut hash = fnv32Basis();
-  for i in 0..b.len() {
-    hash = (hash ^ b[i] as i32) * fnv32Prime();
+  for byte in b {
+    hash = (hash ^ byte as i32) * fnv32Prime();
   }
   hash
 }
@@ -176,8 +176,8 @@ fn fnv64Prime() -> i64 {
 pub fn fnv1a64(s: string) -> i64 {
   let b = s.intoBytes();
   let mut hash = fnv64Basis();
-  for i in 0..b.len() {
-    hash = (hash ^ b[i] as i64) * fnv64Prime();
+  for byte in b {
+    hash = (hash ^ byte as i64) * fnv64Prime();
   }
   hash
 }
@@ -185,8 +185,8 @@ pub fn fnv1a64(s: string) -> i64 {
 /// FNV-1a 64 over the raw bytes of `b`.
 pub fn fnv1a64Bytes(b: Bytes) -> i64 {
   let mut hash = fnv64Basis();
-  for i in 0..b.len() {
-    hash = (hash ^ b[i] as i64) * fnv64Prime();
+  for byte in b {
+    hash = (hash ^ byte as i64) * fnv64Prime();
   }
   hash
 }
@@ -251,9 +251,9 @@ pub fn crc32(s: string) -> i32 {
   // The spec's init -1 is -1's 32-bit pattern (rho's signed i32 has
   // no hex bit-pattern spelling until the unsigned types land).
   let mut crc: u32 = 0xFFFFFFFFu32;
-  for i in 0..b.len() {
+  for byte in b {
     // The u32 register's `>>` IS the logical shift by 8 the update needs.
-    crc = CRC32_TABLE[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
+    crc = CRC32_TABLE[((crc ^ byte as u32) & 0xFFu32) as i32] ^ crc >> 8;
   }
   (crc ^ 0xFFFFFFFFu32) as i32
 }
@@ -261,8 +261,8 @@ pub fn crc32(s: string) -> i32 {
 /// CRC-32 over the raw bytes of `b`.
 pub fn crc32Bytes(b: Bytes) -> i32 {
   let mut crc: u32 = 0xFFFFFFFFu32;
-  for i in 0..b.len() {
-    crc = CRC32_TABLE[((crc ^ b[i] as u32) & 0xFFu32) as i32] ^ crc >> 8;
+  for byte in b {
+    crc = CRC32_TABLE[((crc ^ byte as u32) & 0xFFu32) as i32] ^ crc >> 8;
   }
   (crc ^ 0xFFFFFFFFu32) as i32
 }
@@ -494,8 +494,8 @@ fn crc64TableBuild() -> Array[i64] {
 /// the raw bytes of `b`. "123456789" -> 0x62EC59E3F1A4F00A.
 pub fn crc64(b: Bytes) -> i64 {
   let mut crc = -1i64;
-  for i in 0..b.len() {
-    let idx = (crc as u64 >> 56) as i64 ^ b[i] as i64;
+  for byte in b {
+    let idx = (crc as u64 >> 56) as i64 ^ byte as i64;
     crc = CRC64_TABLE[idx as i32] ^ crc << 8;
   }
   crc ^ -1

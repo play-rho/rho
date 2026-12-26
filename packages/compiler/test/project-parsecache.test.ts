@@ -97,6 +97,22 @@ const GEOM_RHO = [
   "  x * 100",
   "}",
   "",
+  "pub enum Color { Red, Green }",
+  "",
+  "pub fn shade(c: Color) -> i32 {",
+  "  return match c {",
+  "    Color.Red => 1,",
+  "    Color.Green => 2,",
+  "  };",
+  "}",
+  "",
+  "pub fn pairTup(p: (Color, Color)) -> i32 {",
+  "  return match p {",
+  "    (Color.Red, _) => 10,",
+  "    _ => 20,",
+  "  };",
+  "}",
+  "",
 ].join("\n");
 
 const ROOT = (call: string) => [
@@ -365,6 +381,16 @@ describe("the parsed-module supply", () => {
     for (const path of ["util.rho", "shapes/mod.rho", "shapes/geom.rho", CORE_BUILTINS_ENTRY]) {
       const entry = cache.get(path);
       assert.ok(entry !== undefined, `${path} recorded`);
+      // The whole object graph, not just item names: the merge rewrites
+      // pattern heads inside function bodies too (this fixture's
+      // `Color.Red` arms and `(Color.Red, _)` tuple elements), and any
+      // write-through would surface the merged prefix somewhere in the
+      // recorded AST. The unit's own source never spells its module name,
+      // so one occurrence proves a write-through.
+      const recorded = JSON.stringify(entry.ast, (_k, v) =>
+        typeof v === "bigint" ? v.toString() : v,
+      );
+      assert.ok(!recorded.includes("shapes."), `${path}'s recorded AST carries no merged prefix`);
       for (const item of entry.ast.items) {
         const name = (item as { name?: string }).name;
         if (typeof name === "string") {

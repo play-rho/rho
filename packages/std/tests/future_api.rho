@@ -1,0 +1,52 @@
+// std/future test driver: the timeout race's decision laws through the
+// REAL compiler — the operation's Ok delivery wins over the clock's span,
+// the clock wins when the operation never delivers, the operation's Err
+// maps to TimedOut too, the losing delivery's turn is a no-op (the decided
+// flag: a late answer must print nothing), and the Timed face is plain
+// data both variants match. The host is a scripted pair of shims
+// (tools/std-tests-media.test.mjs): the driver's own `rho_future_op`
+// namespace answers per tag (fast Ok, held, fast Err, a late Ok) on later
+// turns — the delivery law, never re-entrantly — and the clock's async
+// member resolves per the span (a short span delivers, a long one holds),
+// so every decision is a scripted turn order, never a wall reading.
+// The awaited `sleep` face needs an async caller, which a plain program
+// cannot spell (async main is refused, E0255); the race composes the same
+// host member directly, exactly the face the async-timeout example pins.
+import "std/future";
+
+extern "rho_future_op" async fn op(tag: string) -> string;
+
+fn describe(t: future.Timed[string]) -> string {
+  match t {
+    future.Timed.Ran(v) => "ran ${v}",
+    future.Timed.TimedOut => "timed out",
+  }
+}
+
+// One race, tagged: the operation in its completion-form spelling, the
+// consumer printing the outcome line.
+fn race(tag: string, ms: f64) {
+  future.withTimeout[string](ms, fn(done: (Result[string, JsError]) -> unit) -> unit {
+    op(tag, done)
+  }, fn(t: future.Timed[string]) -> unit {
+    println("${tag}: ${describe(t)}")
+  });
+}
+
+fn main() {
+  // The operation's delivery wins the race (both turns are queued for the
+  // same host turn, the operation's first — the start closure runs before
+  // the clock's member is called).
+  race("op-fast", 40.0);
+  // The clock's span wins: nothing under this tag ever delivers.
+  race("held", 10.0);
+  // The operation's Err maps to TimedOut too — and the span is long
+  // enough that only the delivery, never the clock, could have decided.
+  race("op-err", 40000.0);
+  // The late delivery is a no-op: the clock decides at 10ms, the
+  // operation's answer lands several turns later and must stay silent.
+  race("late", 10.0);
+  // The Timed face as plain data (the doc example's describe law).
+  println(describe(future.Timed.Ran("hello")));
+  println(describe(future.Timed.TimedOut));
+}

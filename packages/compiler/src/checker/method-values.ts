@@ -2,7 +2,7 @@
 
 import { Expr, FieldExpr, IdentExpr, RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
-import { FnSignature, RhoType, isHeap, isInlineEnum, isSlice, isValueStruct, typeName } from "../types.js";
+import { FnSignature, RhoType, isHeap, isInlineEnum, isSlice, isValueStruct, isVecValue, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { BUILTIN_METHOD_NAMES, SLICE_METHOD_NAMES } from "./surfaces.js";
@@ -110,6 +110,18 @@ return class extends Base {
       return this.checkHandleGetter(expr, objectType);
     }
     if (objectType.kind !== "struct") {
+      // The SIMD vectors' builtin methods are not first-class either — same
+      // law as the collections, keyed by the RECEIVER's type (the typed
+      // surface's method names are bare words like `add`/`lane`, which must
+      // never hijack a user method value of the same name).
+      if (isVecValue(objectType) && this.isSimdMethodOfType(objectType, expr.field)) {
+        this.error(
+          `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
+          expr.fieldSpan,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
       // A user impl method (inherent or trait) on a primitive, enum, array,
       // ... receiver becomes a method value over a by-value receiver copy.
       let sig = this.methods.get(typeName(objectType))?.get(expr.field);

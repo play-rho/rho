@@ -1,4 +1,4 @@
-// title: MIDI — the message law and a Standard MIDI File
+// title: MIDI — the message format and a Standard MIDI File
 
 // web/midi carries two pure halves a program meets before any device:
 // the message law — the seven channel voice messages and the SysEx

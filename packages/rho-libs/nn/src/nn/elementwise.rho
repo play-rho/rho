@@ -1,6 +1,7 @@
 // The elementwise ops and the vector stats: the binary maps with their
 // simd arms, the activations, and the reductions.
 
+import "kernels/vectorf32";
 import "std/math";
 
 // The unit's capability, selected: under a build whose features list omits
@@ -200,7 +201,8 @@ fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Add(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+      simd.f32x4Add(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
+      ),
     );
     i += 4;
   }
@@ -244,7 +246,8 @@ fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Sub(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+      simd.f32x4Sub(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
+      ),
     );
     i += 4;
   }
@@ -289,7 +292,8 @@ fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Mul(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+      simd.f32x4Mul(a.data.loadF32x4Unchecked(i).bits(), b.data.loadF32x4Unchecked(i).bits()).asF32x4(
+      ),
     );
     i += 4;
   }
@@ -330,7 +334,10 @@ fn scaleImpl(m: Matrix, k: f32) -> Matrix {
   let kv = simd.f32x4Splat(k);
   let mut i = 0;
   while i + 4 <= n {
-    out.data.storeF32x4Unchecked(i, simd.f32x4Mul(m.data.loadF32x4Unchecked(i), kv));
+    out.data.storeF32x4Unchecked(
+      i,
+      simd.f32x4Mul(m.data.loadF32x4Unchecked(i).bits(), kv).asF32x4(),
+    );
     i += 4;
   }
   while i < n {
@@ -400,13 +407,12 @@ pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
 }
 
 /// The f32 left-to-right sum. The empty array sums to 0.0 (a total
-/// claim, no Result).
+/// claim, no Result). The walk is `kernels/vectorf32.sum`'s own — the
+/// shared exact-order reduction (element 0, element 1, …, one f32 add
+/// onto the running value), so the answer is one fixed bit pattern for
+/// one input under every build and engine.
 pub fn sum(v: Array[f32]) -> f32 {
-  let mut acc: f32 = 0.0;
-  for i in 0..v.len() {
-    acc += v[i];
-  }
-  acc
+  vectorf32.sum(v)
 }
 
 /// The f32 sum divided by the length. An empty array is an `Empty`.

@@ -54,15 +54,13 @@ async function formatThroughPrettier(source) {
 const CORPUS = [
   { tree: "examples", files: rhoFiles("examples") },
   { tree: "std", files: rhoFiles(join("packages", "std", "src")) },
-  // The new-construct fixtures: the extension blocks and the generic
-  // methods ride the plugin exactly as rho fmt spells them.
-  {
-    tree: "ext methods and generic methods",
-    files: [
-      join(REPO, "tests", "syntax", "ext-methods.rho"),
-      join(REPO, "tests", "syntax", "generic-methods.rho"),
-    ],
-  },
+  // The syntax corpus: every language construct the reference suite pins —
+  // the edge shapes the two trees above repeat rarely. Documents that open
+  // with their `// title:` comment (every file), raw strings, v128 lane
+  // operations, packed structs, pattern-at bindings, let-else, directory
+  // modules, deep generic nesting: the fixpoint and parity laws hold over
+  // all of them.
+  { tree: "syntax", files: rhoFiles(join("tests", "syntax")) },
   // The host-object declarations: the extern class's member kinds (the
   // constructor, a static, the methods, the accessor pair) and the bare
   // extern type. No walked tree spells either, so the package carries its

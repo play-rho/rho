@@ -112,7 +112,7 @@ describe("rho abi — a program module's self-description", () => {
       const lines = read.stdout.split("\n");
       assert.match(lines[0], /^module prog\.wasm — rho ABI 1\.\d+, core 1\.\d+$/);
       assert.equal(lines[1], "wrote prog.d.ts (declarations)");
-      assert.equal(lines[2], "wrote prog.abi.json (ABI identity, memory law and boundary signatures)");
+      assert.equal(lines[2], "wrote prog.abi.json (ABI identity, memory layout and boundary signatures)");
       assert.equal(lines[3], "capabilities: wasi-streams", "a WASI command build declares its capability");
       assert.equal(lines[4], "", "nothing else rides stdout");
 

@@ -85,7 +85,7 @@ describe("module-surface completions from sibling tabs", () => {
   it("a fetched std unit (a `std/json.rho` tab) surfaces through the same path", () => {
     // The shipped unit reads as its composite — the entry first, then its
     // sibling units sorted — the one text carrying the namespace the import
-    // merges (json's serializer lives in a sibling file). The same reading
+    // merges (json's parse family lives in a sibling file). The same reading
     // the site's fetched payloads use.
     const jsonDir = new URL("../../../std/src/json/", import.meta.url);
     const parts = [readFileSync(new URL("mod.rho", jsonDir), "utf8")];
@@ -102,8 +102,13 @@ describe("module-surface completions from sibling tabs", () => {
     ]);
     const labels = items.map((item) => item.label);
     assert.ok(labels.includes("parse"), `the unit's fns surface: ${labels.join(", ")}`);
-    assert.ok(labels.includes("serialize"), "the serializer surfaces");
+    assert.ok(labels.includes("parseAs"), "the sibling file's other fns surface beside it");
     assert.ok(labels.includes("Json"), "the unit's types surface");
+    // The serializer is the value's inherent method now (the dogfood moved
+    // the free fns that took their own type first onto `impl Json`): the
+    // module surface offers the import's pub top-level declarations — the
+    // type carrying the method, never the method itself.
+    assert.ok(!labels.includes("serialize"), "impl methods are not the module surface");
     const parse = items.find((item) => item.label === "parse")!;
     assert.equal(parse.kind, "function");
     assert.match(parse.detail ?? "", /fn parse\(doc: Bytes\)/, `the real signature: ${parse.detail}`);

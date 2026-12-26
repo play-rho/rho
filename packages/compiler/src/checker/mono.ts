@@ -158,7 +158,7 @@ return class extends Base {
       const decl = this.genericFns.get(parsed.name);
       if (decl === undefined || decl.typeParams === undefined) {
         this.error(
-          `the [lib.instantiate] key '${key}' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key`,
+          `the [lib.instantiate] key '${key}' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key`,
           ZERO_SPAN,
           "E0242",
         );
@@ -328,13 +328,13 @@ return class extends Base {
         // The eligibility law runs again at every instantiation: a generic
         // value struct instantiated at a heap type argument is refused HERE,
         // naming the field, not at the declaration. A packed instantiation
-        // runs the tightened packed field law the same way.
+        // runs the tightened packed field law the same way (a SIMD vector
+        // keeps its refusal there — the packed law has no 16-byte width; the
+        // plain shapes carry it through the field layout's 16-byte slot).
         if (isPacked) {
           this.checkPackedStructFieldType(field, ft, target.def.name);
         } else if (isValue) {
           this.checkValueStructFieldType(field, ft, target.def.name);
-        } else {
-          this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of '${target.def.name}'`);
         }
         fieldTypes.push({
           name: field.name,
@@ -374,7 +374,8 @@ return class extends Base {
           } else {
             const pts = variant.payload.map((te) => this.resolveTypeExpr(te));
             pts.forEach((pt, i) => {
-              this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in '${target.def.name}'`);
+              // A SIMD vector payload rides the slot (the 16-byte member);
+              // a slice keeps its E0216 refusal.
               this.refuseSlicePlacement(pt, variant.payload![i]!.span, "enum payload");
             });
             variantTypes.push({

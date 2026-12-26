@@ -232,8 +232,8 @@ pub fn errMsg(e: GeomErr) -> string {
 // up-front refusal the coordinate loops share (THE NUMBERS law: a NaN
 // True when every f64 in `xs` is finite (`isFin` over the run).
 fn allFinite(xs: Array[f64]) -> bool {
-  for i in 0..xs.len() {
-    if !math.isFin(xs[i]) {
+  for x in xs {
+    if !math.isFin(x) {
       return false;
     }
   }

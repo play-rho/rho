@@ -166,12 +166,13 @@ fn main() -> i32 {
   println(text.replaceAll("", "a", "b"));
   println(text.replaceAll("héllo", "l", "L"));
 
-  // startsWith / endsWith incl. empty needles and too-long needles.
+  // startsWith / endsWith incl. empty needles and too-long needles — the
+  // receiver-first spelling (the imported-unit sugar's ride, pinned below).
   println(
-    "${text.startsWith("rho", "rho")}${text.startsWith("rho", "r")}${text.startsWith("rho", "rhos")}${text.startsWith("rho", "")}",
+    "${"rho".startsWith("rho")}${"rho".startsWith("r")}${"rho".startsWith("rhos")}${"rho".startsWith("")}",
   );
   println(
-    "${text.endsWith("rho", "ho")}${text.endsWith("rho", "")}${text.endsWith("rho", "rho1")}${text.endsWith("", "")}",
+    "${"rho".endsWith("ho")}${"rho".endsWith("")}${"rho".endsWith("rho1")}${"".endsWith("")}",
   );
 
   // indexOf: empty needle at 0, missing, first match, multibyte indices.
@@ -214,9 +215,9 @@ fn main() -> i32 {
   println(showOpt(text.codePointAt("abc", 5)));
 
   // substring: clamps, negative start, end past length, start past end.
-  println("[${text.substring("héllo 😀 world", 1, 7)}]");
-  println("[${text.substring("abc", -5, 2)}][${text.substring("abc", 1, 99)}]");
-  println("[${text.substring("abc", 2, 1)}][${text.substring("", 0, 0)}]");
+  println("[${"héllo 😀 world".substring(1, 7)}]");
+  println("[${"abc".substring(-5, 2)}][${"abc".substring(1, 99)}]");
+  println("[${"abc".substring(2, 1)}][${"".substring(0, 0)}]");
 
   // ASCII fast path plus the Latin-1 accented letters (the one-delta
   // range); ß has no one-to-one mapping and passes through, µ's upper
@@ -289,16 +290,37 @@ fn main() -> i32 {
 
   // stripPrefix / stripSuffix: hit, whole-string affix, miss, empty
   // affix, multibyte affix, the extension and line-ending cuts.
-  println(showOptS(text.stripPrefix("rho-lang", "rho")));
-  println(showOptS(text.stripPrefix("rho", "rho")));
-  println(showOptS(text.stripPrefix("rho", "rho-lang")));
-  println(showOptS(text.stripPrefix("hello", "")));
-  println(showOptS(text.stripPrefix("héllo!", "hél")));
-  println(showOptS(text.stripSuffix("data.tar.gz", ".gz")));
-  println(showOptS(text.stripSuffix("data", "data")));
-  println(showOptS(text.stripSuffix("data", ".gz")));
-  println(showOptS(text.stripSuffix("hello", "")));
-  println(showOptS(text.stripSuffix("file.txt", ".txt")));
+  println(showOptS("rho-lang".stripPrefix("rho")));
+  println(showOptS("rho".stripPrefix("rho")));
+  println(showOptS("rho".stripPrefix("rho-lang")));
+  println(showOptS("hello".stripPrefix("")));
+  println(showOptS("héllo!".stripPrefix("hél")));
+  println(showOptS("data.tar.gz".stripSuffix(".gz")));
+  println(showOptS("data".stripSuffix("data")));
+  println(showOptS("data".stripSuffix(".gz")));
+  println(showOptS("hello".stripSuffix("")));
+  println(showOptS("file.txt".stripSuffix(".txt")));
+
+  // The receiver-first spelling pinned: these five operations answer
+  // through the language's imported-unit method sugar (`s.startsWith(p)`
+  // resolves as text.startsWith(s, p) — the law tests/syntax/imports-std
+  // pins for contains/repeat). Empty prefix, prefix-equals-string, the
+  // prefix ending exactly on a multibyte boundary and a longer
+  // near-miss; one 1/0 digit per case.
+  println(
+    "${flag01("".startsWith(""))}${flag01("héllo 😀".startsWith(""))}" +
+      "${flag01("héllo 😀".startsWith("héllo 😀"))}${flag01("héllo 😀".startsWith("héllo 😀!"))}" +
+      "${flag01("héllo 😀".startsWith("héllo"))}${flag01("héllo 😀".startsWith("h"))}",
+  );
+  println(
+    "${flag01("héllo 😀".endsWith("😀"))}${flag01("héllo 😀".endsWith("héllo 😀"))}" +
+      "${flag01("héllo 😀".endsWith(""))}",
+  );
+  println(showOptS("héllo 😀".stripPrefix("héllo")));
+  println(showOptS("héllo 😀".stripPrefix("")));
+  println(showOptS("héllo 😀".stripSuffix("😀")));
+  println(showOptS("héllo 😀".stripSuffix("")));
+  println("[${"héllo 😀".substring(1, 6)}]");
 
   // splitWhitespace: runs of the six ASCII whitespace characters act as
   // ONE separator, edges produce nothing, U+00A0 is data (the trim

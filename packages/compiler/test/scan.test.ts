@@ -250,14 +250,14 @@ describe("scan: real emitted bodies", () => {
       let mut bs: Bytes = Bytes.new();
       let mut i = 0;
       while i < 8 { xs.push(1.0); ys.push(i); bs.push(0); i += 1; }
-      let vf = xs.loadF32x4(0);
-      xs.storeF32x4(4, vf);
-      let vi = ys.loadI32x4(0);
-      ys.storeI32x4(4, vi);
-      let bf = bs.loadF32x4(0);
-      bs.storeF32x4(0, bf);
-      let bi = bs.loadI32x4(0);
-      bs.storeI32x4(0, bi);
+      let vf = xs.loadF32x4(0).bits();
+      xs.storeF32x4(4, vf.asF32x4());
+      let vi = ys.loadI32x4(0).bits();
+      ys.storeI32x4(4, vi.asI32x4());
+      let bf = bs.loadF32x4(0).bits();
+      bs.storeF32x4(0, bf.asF32x4());
+      let bi = bs.loadI32x4(0).bits();
+      bs.storeI32x4(0, bi.asI32x4());
       return sinkF32(vf) as i32 + sinkI32(vi);
     }
     `);

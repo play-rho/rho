@@ -89,6 +89,48 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
     documentation: "Unit primitive type `()` carrying no runtime value.",
   },
   {
+    name: "F32x4",
+    category: "primitive",
+    detail: "primitive type",
+    documentation:
+      "Lane-typed SIMD vector primitive: four f32 lanes in one 16-byte value. A pure value type (never on the heap, never across the host boundary). Constructors: `F32x4.splat(x)` and the collection windows (`a.loadF32x4(i)`); operations are the values' own methods (`v.add(w)`, `v.lane(0)`, `v.lt(w)`) and the builtin operators (`+ - * /`, unary `-`).",
+  },
+  {
+    name: "I32x4",
+    category: "primitive",
+    detail: "primitive type",
+    documentation:
+      "Lane-typed SIMD vector primitive: four i32 lanes in one 16-byte value. A pure value type. Constructors: `I32x4.splat(x)` and the collection windows; per-lane wrapping arithmetic, the bit operators (`& | ^ << >>`), the min/max and compare-mask methods.",
+  },
+  {
+    name: "F64x2",
+    category: "primitive",
+    detail: "primitive type",
+    documentation:
+      "Lane-typed SIMD vector primitive: two f64 lanes in one 16-byte value. A pure value type. Constructors: `F64x2.splat(x)` and the collection windows; the per-lane IEEE methods and the `+ - * /` operators, lane indices in `0..1`.",
+  },
+  {
+    name: "I64x2",
+    category: "primitive",
+    detail: "primitive type",
+    documentation:
+      "Lane-typed SIMD vector primitive: two i64 lanes in one 16-byte value. A pure value type. Constructors: `I64x2.splat(x)` and the collection windows; per-lane wrapping arithmetic, the bit operators, lane indices in `0..1`.",
+  },
+  {
+    name: "I16x8",
+    category: "primitive",
+    detail: "primitive type",
+    documentation:
+      "Lane-typed SIMD vector primitive: eight i16 lanes in one 16-byte value. A pure value type. Constructors: `I16x8.splat(x)` (the lane takes the scalar's low 16 bits), the Array[f16]/Array[bf16] half-storage windows and the Bytes windows; saturating arithmetic, `laneS`/`laneU` signed/zero-extended lane reads.",
+  },
+  {
+    name: "I8x16",
+    category: "primitive",
+    detail: "primitive type",
+    documentation:
+      "Lane-typed SIMD vector primitive: sixteen i8 lanes in one 16-byte value. A pure value type. Constructors: `I8x16.splat(x)` (the lane takes the scalar's low 8 bits) and the Bytes windows; saturating arithmetic, `shuffle`'s sixteen compile-time lane literals, `laneS`/`laneU` lane reads.",
+  },
+  {
     name: "Option",
     category: "builtin",
     detail: "builtin type",
@@ -1129,17 +1171,20 @@ export const I64_METHODS: readonly BuiltinMethodSpec[] = [
 ];
 
 /**
- * NOTE ON THE SIMD SURFACE (std/simd): the V128 methods deliberately have NO
- * entry in RHO_BUILTIN_METHODS. That table's rendering law (rho doc --builtins
- * and the LSP completion tables) requires every method group to hang off a
- * RHO_BUILTIN_TYPES entry, and the primitive-type table is pinned 1:1 to the
- * spec's builtin-type list by the LSP suite — V128 is a raw machine type (a
- * 16-byte value like f64), not a language-level builtin with its own literal
- * syntax, so it does not belong in that table. Until the pin grows a V128
- * entry deliberately, the SIMD surface is documented in its two homes:
- * std/simd.rho's module documentation and spec/overview.md's SIMD
- * subsection. The checker's own resolution tables live in checker.ts
- * (SIMD_METHOD_NAMES and friends) and are unaffected by this file.
+ * NOTE ON THE SIMD SURFACE (std/simd): the RAW V128 methods deliberately have
+ * NO entry in RHO_BUILTIN_METHODS. That table's rendering law (rho doc
+ * --builtins and the LSP completion tables) requires every method group to
+ * hang off a RHO_BUILTIN_TYPES entry, and V128 is the raw mnemonic module's
+ * assembler value (a 16-byte machine type like f64), not the presented
+ * surface — so it does not belong in the table. The six lane-typed family
+ * primitives (F32x4, I32x4, F64x2, I64x2, I16x8, I8x16) ARE language-level
+ * builtin types and hold their entries above; their method groups join the
+ * same table the way the other builtins' do as the typed surface's docs
+ * grow. Until then the typed surface is documented in its homes:
+ * std/simd's module documentation and the reference's SIMD section. The
+ * checker's own resolution tables live in checker/surfaces.ts
+ * (SIMD_V128_METHODS, SIMD_FAMILY_METHODS and friends) and are unaffected by
+ * this file.
  */
 
 /** The same checked arithmetic surface as `I64_METHODS`, on an i32 receiver. */

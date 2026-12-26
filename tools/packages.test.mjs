@@ -128,13 +128,15 @@ describe("the packages law: every unit in exactly one package", () => {
     for (const lib of LIBRARIES) {
       const manifest = readFileSync(join(libPackageDir(lib.pkg), "rho.toml"), "utf8");
       // The route/package grammar: the std dependency every package names,
-      // its npm identity spelled out; graphics adds binary (inflate). No
-      // other dependency may appear — the catalog is the whole graph.
+      // its npm identity spelled out, then the catalog's own sibling
+      // dependencies in declaration order (graphics adds binary, ndarray
+      // adds kernels). No other dependency may appear — the catalog is the
+      // whole graph.
       const expected = [
         'std = { package = "@play-rho/std", version = "^0.1.0" }',
       ];
-      if (lib.pkg === "graphics") {
-        expected.push('binary = { package = "@rho-libs/binary", version = "^0.1.0" }');
+      for (const dep of lib.depends) {
+        expected.push(`${dep} = { package = "@rho-libs/${dep}", version = "^0.1.0" }`);
       }
       const depsBlock = /\[dependencies\]\n([\s\S]*)$/.exec(manifest)?.[1] ?? "";
       const lines = depsBlock.split("\n").filter((l) => l.trim() !== "");
@@ -146,15 +148,16 @@ describe("the packages law: every unit in exactly one package", () => {
     }
   });
 
-  it("the npm metadata installs std and binary and nothing else for graphics", () => {
+  it("the npm metadata installs std plus the catalog's sibling dependencies and nothing else", () => {
     // The acceptance's install-footprint law: `npm install
     // @rho-libs/graphics` resolves through package.json's dependencies —
     // exactly @play-rho/std and @rho-libs/binary for graphics, exactly
+    // @play-rho/std and @rho-libs/kernels for ndarray, exactly
     // @play-rho/std for every other package.
     for (const lib of LIBRARIES) {
       const manifest = JSON.parse(readFileSync(join(libPackageDir(lib.pkg), "package.json"), "utf8"));
       const expected = { "@play-rho/std": "workspace:^" };
-      if (lib.pkg === "graphics") expected["@rho-libs/binary"] = "workspace:^";
+      for (const dep of lib.depends) expected[`@rho-libs/${dep}`] = "workspace:^";
       assert.deepEqual(
         manifest.dependencies,
         expected,

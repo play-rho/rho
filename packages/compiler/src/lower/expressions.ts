@@ -40,12 +40,13 @@ import {
   isHeap,
   isPackedView,
   isValueStruct,
+  simdFamilyOf,
   valueStructFieldSpan,
   valueStructMembers,
   wasmOf,
 } from "../types.js";
 import { ConstDef, ConstValue } from "../checker/records.js";
-import { CLOSURE_SLOT_OFFSET, I32_TYPE, narrowLawOf } from "./shared.js";
+import { CLOSURE_SLOT_OFFSET, I32_TYPE, narrowLawOf, simdLaneNegOp } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
 export function WithExpressions<TBase extends LowererCtor>(Base: TBase) {
@@ -288,6 +289,14 @@ return class extends Base {
         const operandTemp = this.evalToTemp(expr.operand, "unop");
         const wasm = wasmOf(this.typeOf(expr));
         if (operandTemp === undefined || wasm === "none") return;
+        // The typed SIMD surface's float families: the per-lane neg, the
+        // family-spelled unop (the integer families refuse at the checker —
+        // the wasm set has no lane neg for them).
+        const negLanes = expr.op === "-" ? simdFamilyOf(this.typeOf(expr.operand)) : undefined;
+        if (negLanes !== undefined) {
+          this.emit({ k: "unop", dst: dst.index, op: simdLaneNegOp(negLanes), wasm: "v128", src: operandTemp.index });
+          return;
+        }
         // The narrow law: negating a narrow value reduces the result to its
         // width (byte masks to 8 bits; i8 sign-extends; u16 masks to 16).
         const mask = expr.op === "-" ? narrowLawOf(this.typeOf(expr.operand)) : undefined;

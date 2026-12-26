@@ -1,37 +1,157 @@
 {
-  "date": "2026-12-24",
+  "date": "2026-12-25",
   "machine": {
     "node": "v26.15.0",
     "cpu": "Apple M4 Pro",
     "os": "Darwin arm64",
     "cores": 12,
-    "load_1m_start": 140.6,
-    "load_1m_end": 140.6
+    "load_1m_start": 69.2,
+    "load_1m_end": 58.4,
+    "load_note": "LOADED MACHINE: 1-minute load 69.2 -> 58.4 against the recipe's 1.5 quiet bar — the numbers carry the load with them; the interleaved min-of-N and the paired legs absorb what load absorbs, and anything quoted as a wall must name this",
+    "calibration": {
+      "verdict": "healthy",
+      "observed_ms": 11.07,
+      "reference_ms": 8,
+      "ratio": 1.384
+    }
   },
-  "method": "K open documents of one project are opened on fresh real servers (worker analysis on) per interleaved round; the gc'd heap they retain is the documents' analysis states, and the open-to-settled wall pairs with the other leg's. Legs: master's whole server (handlers, analysis job, worker — git show, transpiled beside the built dist with the old handlers' imports re-pointed at the old files) against the built server. The graphs themselves are per root by construction — the checker's merged program is the root's own items plus its import closure — so the sharing the new leg adds is below the graph: each state is cut to the query surface, and a state arriving over the thread boundary routes its served text through a session intern table, so the closure's sources are retained once instead of K times (inline mode already shared them through the disk read cache). Fixture: 6 roots importing std/json + std/text + std/toml + std/iter + std/math + util.rho (the 31-file closure). The fingerprint check pins the legs to equal published diagnostics per document before and during the measurement; medians over the interleaved rounds are the numbers.",
-  "fixture": "tmp project: 6 roots + util.rho over the 31-file std closure",
+  "method": "K open documents of one project are opened on fresh real servers (worker analysis on) per interleaved round; the gc'd heap they retain is the documents' analysis states, and the open-to-settled wall pairs with the other leg's. The headline retention statistic is the MIN of the interleaved rounds (all samples recorded; medians beside them) — allocation churn only inflates a settled heap, so the min is the load-robust estimator. Legs: master's whole server (handlers, analysis job, worker — git show, transpiled beside the built dist with the old handlers' imports re-pointed at the old files) against the built server. Old leg carries the query-surface prune: false; new leg: false. Gates before any measurement: (1) the resolved-closure shape — zero cannot-resolve import diagnostics per publish and the settled store holding the closure (>= 30 project modules, non-empty functions and typeOf tables per document, per-document exclusive mass over a 512 KiB floor); (2) when exactly one leg carries the query-surface prune (pruneStateForQueries), retention and the wire clone must both measure <= 0.9x the other leg, the gate skipping with a named line under a loaded calibration; (3) the query corpus — hover, completion, signature help, highlight, definition, references, document symbols, call hierarchy prepare/incoming/outgoing over a fixed cursor set on every document — byte-equal against the other leg, and published diagnostics equal per document before and during the measurement. Accounting basis (corrected): the retained-bytes field is the whole measured process's heapUsed (TypeScript transpiler baseline, the server's own module heap, the once-per-session mass); the per-document mass is the EXCLUSIVE figure from the drop ladder and the MARGINAL figure from the one-at-a-time ladder, both recorded per leg. A per-doc number divided out of the whole-process retained field is not a per-document mass and this record no longer quotes one. Fixture: 6 roots importing std/json + std/text + std/toml + std/iter + std/math + util.rho over the 31-file std closure, declared through a real rho.toml manifest plus the node_modules/@play-rho/std install link — the route the manifest walk resolves std imports through. (The fixture this file replaces wrote no manifest: the closure never resolved, five cannot-resolve diagnostics rode every publish, and both legs read equal at delta 0% — a zero the fingerprint law could not see because it only ever pinned the legs against each other.)",
+  "fixture": "tmp project: 6 roots + util.rho over the 31-file std closure, manifest-routed (rho.toml + node_modules/@play-rho/std link)",
   "document_count": 6,
-  "retained_old_bytes": 107443768,
-  "retained_new_bytes": 101875280,
-  "retained_delta_pct": -5.18,
-  "retained_old_per_doc_bytes": 17907295,
-  "retained_new_per_doc_bytes": 16979213,
-  "open_settle_old_median_ms": 3033.6,
-  "open_settle_new_median_ms": 2503.7,
-  "open_settle_median_pair_ratio": 0.721,
+  "prune_legs": {
+    "old_has_prune": false,
+    "new_has_prune": false,
+    "toggled": false,
+    "gate": "not applicable: both legs carry the same prune state"
+  },
+  "corpus": {
+    "queries": 858,
+    "byte_equal": true,
+    "publishes_equal": true
+  },
+  "retained_old_bytes": 151031168,
+  "retained_new_bytes": 151051392,
+  "retained_delta_pct": 0.01,
+  "retained_old_median_bytes": 151055568,
+  "retained_new_median_bytes": 151056248,
   "retained_samples_old": [
-    107279128,
-    107425280,
-    107443768,
-    107492712,
-    107495280
+    151031168,
+    151055568,
+    151055224,
+    151056296,
+    151092968
   ],
   "retained_samples_new": [
-    101758272,
-    101813320,
-    101875280,
-    101893296,
-    101926392
+    151051392,
+    151057536,
+    151056248,
+    151055760,
+    151122464
   ],
-  "verdict": "6 open documents of one project retain 5.31 MiB less (-5.18%), 102 -> 97 MiB: the served sources are interned across the K states (the closure's ~0.9 MB of text held once, not 6 times) and each state is cut to the query surface. The remaining mass is the graphs themselves — per root by construction, the merged program's AST and node-keyed tables, which the queries genuinely read; sharing those across roots would change query answers, so it stays a stated gap at the document store. The open-to-settled wall moves to 0.721x the old (median paired ratio)."
+  "open_settle_old_median_ms": 735,
+  "open_settle_new_median_ms": 714.5,
+  "open_settle_median_pair_ratio": 0.964,
+  "composition_old": {
+    "wire_state_bytes": 4549035,
+    "ladder": {
+      "memo_bytes": 721912,
+      "tokens_comments_bytes": 119312,
+      "analysis_bytes": 8152392,
+      "module_project_bytes": 47613664,
+      "documents_map_bytes": 0
+    },
+    "exclusive_total_bytes": 56598768,
+    "exclusive_per_doc_bytes": 9433128,
+    "fingerprint": [
+      [
+        "main0.rho",
+        0
+      ],
+      [
+        "main1.rho",
+        0
+      ],
+      [
+        "main2.rho",
+        0
+      ],
+      [
+        "main3.rho",
+        0
+      ],
+      [
+        "main4.rho",
+        0
+      ],
+      [
+        "main5.rho",
+        0
+      ]
+    ]
+  },
+  "composition_new": {
+    "wire_state_bytes": 4549035,
+    "ladder": {
+      "memo_bytes": 719056,
+      "tokens_comments_bytes": 84304,
+      "analysis_bytes": 8089528,
+      "module_project_bytes": 47074648,
+      "documents_map_bytes": 0
+    },
+    "exclusive_total_bytes": 55967008,
+    "exclusive_per_doc_bytes": 9327835,
+    "fingerprint": [
+      [
+        "main0.rho",
+        0
+      ],
+      [
+        "main1.rho",
+        0
+      ],
+      [
+        "main2.rho",
+        0
+      ],
+      [
+        "main3.rho",
+        0
+      ],
+      [
+        "main4.rho",
+        0
+      ],
+      [
+        "main5.rho",
+        0
+      ]
+    ]
+  },
+  "marginal_old": {
+    "base": 94679976,
+    "heaps": [
+      104950664,
+      114157200,
+      123365760,
+      132574376,
+      141794464,
+      151002912
+    ],
+    "first_doc_bytes": 10270688,
+    "per_doc_marginal_bytes": 9210450
+  },
+  "marginal_new": {
+    "base": 94694232,
+    "heaps": [
+      104959552,
+      114165944,
+      123376584,
+      132585344,
+      141801608,
+      151010200
+    ],
+    "first_doc_bytes": 10265320,
+    "per_doc_marginal_bytes": 9210130
+  },
+  "verdict": "6 open documents of one project: whole-process retained 144.03 -> 144.05 MiB at the rounds' min (0.01%); the honest per-document basis is the ladders', not the whole-heap division — exclusive per doc 9 -> 8.9 MiB, marginal per doc 8.78 -> 8.78 MiB, one state's wire clone 4.34 MB -> 4.34 MB. The query corpus (858 answers) and the published diagnostics are byte-equal across the legs. not applicable: both legs carry the same prune state. Machine: LOADED MACHINE: 1-minute load 69.2 -> 58.4 against the recipe's 1.5 quiet bar — the numbers carry the load with them; the interleaved min-of-N and the paired legs absorb what load absorbs, and anything quoted as a wall must name this; calibration healthy at 1.38x."
 }

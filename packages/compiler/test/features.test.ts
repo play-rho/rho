@@ -25,8 +25,12 @@ import {
  *   calls — the empty set is what the glue probes);
  * - a SIMD-using program records exactly `["simd"]`, spelled or not;
  * - `features = []` is the portable fallback: the SIMD surface is refused
- *   at its call sites (E0213), and the scalar twin of the kernel builds
- *   baseline and runs;
+ *   at its call sites (E0213) — every raw builtin family, and the raw
+ *   surface's own `V128` type spelling in any type position — and the
+ *   scalar twin of the kernel builds baseline and runs. The off build IS
+ *   the scalar build: an ordinary scalar program's bytes are identical to
+ *   the default build's, and a vectorizable loop the default build rewrites
+ *   stays scalar (no SIMD opcode byte, no recorded tier, the same answer).
  * - a reserved tier a build declares is recorded verbatim (the tier has no
  *   codegen yet — declaring it is a run-target statement, and the glue
  *   probes it);
@@ -58,7 +62,7 @@ const SIMD_KERNEL = `fn main() -> i32 {
     xs.push(1.5);
     i += 1;
   }
-  let v = xs.loadF32x4(0);
+  let v = xs.loadF32x4(0).bits();
   let w = v.f32x4Add(v);
   let sum = w.f32x4ExtractLane(0) + w.f32x4ExtractLane(1) + w.f32x4ExtractLane(2) + w.f32x4ExtractLane(3);
   let scaled = sum as i32;
@@ -179,6 +183,58 @@ describe("feature tiers: the fallback path", () => {
     }
   });
 
+  it("features = [] refuses every raw builtin family by name (E0213): splats, V128 ops, the Array/Bytes/Slice windows", () => {
+    // The whole raw builtin surface answers to one gate; every family's
+    // entry point is refused with the same code naming the tier.
+    const sources = [
+      `fn main() -> i32 { let v = 1.0f32.f32x4Splat(); 0 }`,
+      `fn main() -> i32 { let v = 2i32.i8x16Splat(); 0 }`,
+      `fn main() -> i32 { let v = 1.0f32.f32x4Splat(); let w = v.f32x4Add(v); 0 }`,
+      `fn main() -> i32 { let v = 1.0f32.f32x4Splat(); let x = v.f32x4ExtractLane(0); 0 }`,
+      `fn main() -> i32 { let mut a: Array[f32] = Array.new(4, 0.0); let v = a.loadF32x4(0); 0 }`,
+      `fn main() -> i32 { let mut a: Array[f32] = Array.new(4, 0.0); a.storeF32x4(0, 1.0f32.f32x4Splat()); 0 }`,
+      `fn main() -> i32 { let mut b = Bytes.new(16); let v = b.loadF32x4(0); 0 }`,
+      `fn main() -> i32 { let mut b = Bytes.new(16); b.storeI32x4(0, 1i32.i32x4Splat()); 0 }`,
+      `fn main() -> i32 { let mut a: Array[f64] = Array.new(2, 0.0); let v = a[0..2].loadF64x2(0); 0 }`,
+    ];
+    for (const source of sources) {
+      const result = compile(source, { build: { features: [] } });
+      assert.equal(result.ok, false, `the off build must refuse: ${source}`);
+      assert.ok(
+        result.diagnostics.some((d) => d.code === "E0213"),
+        `the gate must name E0213 for: ${source} — got ${JSON.stringify(result.diagnostics.map((d) => d.code))}`,
+      );
+    }
+  });
+
+  it("the V128 type spelling refuses by name (E0213) in the off build, in every type position", () => {
+    // The raw surface's type is the surface: an accepted annotation would
+    // put a v128 slot into the emitted module and record the tier the build
+    // asked to omit. Every position the name can appear in refuses.
+    const off = { build: { features: [] } };
+    const sources = [
+      `fn main() -> i32 { let v: V128; 0 }`,
+      `fn f(v: V128) -> i32 { 0 } fn main() -> i32 { 0 }`,
+      `fn f() -> V128 { unreachable("no") } fn main() -> i32 { 0 }`,
+      `fn main() -> i32 { let f: (V128) -> i32 = fn(v: V128) -> i32 { 0 }; 0 }`,
+    ];
+    for (const source of sources) {
+      const result = compile(source, off);
+      assert.equal(result.ok, false, `the off build must refuse the V128 spelling: ${source}`);
+      const gate = result.diagnostics.find((d) => d.code === "E0213");
+      assert.ok(gate, `the gate must name E0213 for: ${source}`);
+      assert.match(gate.message, /SIMD vector type 'V128'/, "the refusal names the type spelling");
+    }
+    // On the default build the same shapes compile (the surface is on), and
+    // the reachable one's module honestly records the tier its bytes need.
+    assert.equal(compile(`fn main() -> i32 { let v: V128; 0 }`).ok, true);
+    const param = compile(`fn f(v: V128) -> i32 { 0 } fn main() -> i32 { 0 }`);
+    assert.equal(param.ok, true);
+    assert.deepEqual(readRhoAbi(param.wasm!)!.features, [], "the uncalled fn's v128 never reaches the module");
+    const local = compile(`fn main() -> i32 { let v: V128; 0 }`);
+    assert.deepEqual(readRhoAbi(local.wasm!)!.features, ["simd"], "the reachable v128 local is a real need");
+  });
+
   it("the scalar twin of a SIMD kernel builds baseline and runs to the same value", async () => {
     const simdOut = await runMain(SIMD_KERNEL);
     const twinOut = await runMain(SCALAR_TWIN, { build: { features: [] } });
@@ -194,6 +250,84 @@ describe("feature tiers: the fallback path", () => {
     const recorded = readRhoAbi(result.wasm!)!.features;
     assert.deepEqual(missingWasmFeatures(recorded), [], "this engine carries everything the module records");
     await runMain(SIMD_KERNEL); // the recorded-features probe path admits it
+  });
+});
+
+describe("feature tiers: the off build is the scalar build", () => {
+  /**
+   * The element-wise zip the vectorizer rewrites on a default build (the
+   * vec pass's qualifying shape: a len-bound counting loop over same-sized
+   * local builds, a pure element-wise body). The default build's bytes
+   * carry the windowed main loop; the off build's must carry no v128 byte
+   * at all — the vectorizer is inert when the surface is off.
+   */
+  const VECTORIZABLE = `fn main() -> i32 {
+  let mut a: Array[f32] = Array.new(64, 0.0);
+  let mut b: Array[f32] = Array.new(64, 0.0);
+  let mut c: Array[f32] = Array.new(64, 0.0);
+  let mut i = 0;
+  while i < 64 {
+    a.set(i, (i as f32) + 1.0);
+    b.set(i, (i as f32) * 2.0);
+    i += 1;
+  }
+  let n = a.len();
+  let mut j = 0;
+  while j < n {
+    c.set(j, a.get(j) + b.get(j));
+    j += 1;
+  }
+  let mut k = 0;
+  while k < 4 {
+    print(c.get(k));
+    k += 1;
+  }
+  0
+}`;
+
+  /** Whether any byte of the module is the SIMD opcode prefix (0xFD). */
+  const carriesSimdByte = (wasm: Uint8Array): boolean => wasm.includes(0xfd);
+
+  it("an ordinary scalar program compiles byte-identically under features = [] and records nothing", () => {
+    // The features list is a gate, not a codegen input: a program that
+    // touches no gated surface and gives the vectorizer nothing to rewrite
+    // produces the same bytes either way, and the module stays baseline.
+    const program = `fn main() -> i32 {
+  let mut sum = 0;
+  let mut i = 0;
+  while i < 10 {
+    sum += i * i;
+    i += 1;
+  }
+  print(sum);
+  sum
+}`;
+    const plain = compile(program);
+    const off = compile(program, { build: { features: [] } });
+    const explicit = compile(program, { build: { features: ["simd"] } });
+    assert.equal(plain.ok && off.ok && explicit.ok, true);
+    assert.deepEqual(off.wasm, plain.wasm, "features = [] is byte-identical to the default build");
+    assert.deepEqual(explicit.wasm, plain.wasm, "spelling the default explicitly changes nothing");
+    for (const r of [plain, off, explicit]) {
+      assert.deepEqual(readRhoAbi(r.wasm!)!.features, [], "the scalar module records no tier");
+    }
+  });
+
+  it("a vectorizable loop stays scalar in the off build: no v128 byte, no recorded tier, the same answer", async () => {
+    const vectorized = compile(VECTORIZABLE);
+    const scalar = compile(VECTORIZABLE, { build: { features: [] } });
+    assert.equal(vectorized.ok && scalar.ok, true);
+    // On the default build the rewrite fired (the module needs the tier);
+    // on the off build the same source is byte-for-byte scalar.
+    assert.deepEqual(readRhoAbi(vectorized.wasm!)!.features, ["simd"], "the default build vectorizes");
+    assert.ok(carriesSimdByte(vectorized.wasm!), "the vectorized module carries the SIMD opcode prefix");
+    assert.deepEqual(readRhoAbi(scalar.wasm!)!.features, [], "the off build records no tier");
+    assert.equal(carriesSimdByte(scalar.wasm!), false, "the off build carries no SIMD opcode byte");
+    assert.notDeepEqual(scalar.wasm, vectorized.wasm, "the two builds differ exactly where the vectorizer fired");
+    // And the scalar module answers what the vectorized one answers.
+    const runOff = await runMain(VECTORIZABLE, { build: { features: [] } });
+    const runOn = await runMain(VECTORIZABLE);
+    assert.equal(runOff, runOn, "the scalar build computes what the vectorized build computes");
   });
 });
 

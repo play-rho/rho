@@ -11,7 +11,7 @@
  *    compounds (`lane-blind`, `lane-mappable`, `lane-width`,
  *    `lane-immediate`, `lane-index`, `lane-wide`, `lane-literal`,
  *    `lane-type`, `lane-family`, `lane-combining`, `lane-op`, `lane-run`,
- *    `lane-wise`) and any `Xlane-` word the lookbehind already excludes
+ *    `lane-wise`, `lane-typed`) and any `Xlane-` word the lookbehind already excludes
  *    (`plane-index`) name vectors, not work — a new lawful compound goes
  *    on this list in the same change that spells it.
  *  - The law's own words (`legacy`, `backward`, `deprecat`, `fallback`)
@@ -22,7 +22,10 @@
  *    outside the scope by construction: the working list is the source of
  *    the `item <number>` vocabulary, and the changelog narrates releases.
  *  - This file is outside the scan: its header has to spell the patterns
- *    it enforces.
+ *    it enforces. The same reason spares `tools/prose-audit.test.mjs`
+ *    (its self-test seeds violations, so its cases spell the patterns to
+ *    prove the rules fire) and `spec/style.md` (the citation rule's own
+ *    examples name the banned shapes it defines).
  *
  * Beside the vocabulary, the file holds the retired-spelling law: an
  * import names a module, so the retired std key spelling — the `../std/`
@@ -54,12 +57,41 @@ const TEXT_EXT = new Set([
   ".txt", ".wit", ".d.ts",
 ]);
 const SKIP_DIRS = new Set(["node_modules", "dist", ".rho-cache", "target", ".git"]);
-const SKIP_FILES = new Set([SELF]);
+const SKIP_FILES = new Set([
+  SELF,
+  // The prose audit's self-test seeds violations on purpose: its cases must
+  // spell the patterns to prove the rules fire — the same reason SELF is
+  // outside the scan.
+  join(REPO, "tools", "prose-audit.test.mjs"),
+  // The style guide's citation rule names the banned shapes' examples
+  // ("item 137", "### 146") because it is the law defining them.
+  join(REPO, "spec", "style.md"),
+  // The internal decision records — records whose subject is the working
+  // list itself, so they cite its vocabulary as evidence: the
+  // release-readiness ledger (the owner's checklist, the todo.md
+  // register's release-side twin: `git show lane-<name>:…` pointers,
+  // pending-lane statuses), the item-139 acceptance ledger (the merger's
+  // per-clause audit record) and the two design notes whose decisions are
+  // made against named working-list items (the did-you-mean survey's
+  // entry, the typed-vectors and kernels decisions). The working list is
+  // outside the scan by construction for the same reason; these records
+  // join it here until item 146's register work revoices the rows they
+  // keep.
+  join(REPO, "docs", "RELEASE-READINESS.md"),
+  join(REPO, "lab", "notes", "item139-acceptance-ledger.md"),
+  join(REPO, "lab", "notes", "suggest-quadratic.md"),
+  join(REPO, "lab", "notes", "typed-vectors.md"),
+  // The docs-redesign plan is the merger's execution record for the cut:
+  // its steps name the branches they sequence behind as identifiers.
+  join(REPO, "lab", "notes", "docs-redesign-2026-12.md"),
+]);
 
 // The work-lane spellings the sweep already named lawful — every one a
 // SIMD lane compound.
 const LAWFUL_LANE_WORDS = new Set([
   "lane-blind",
+  "lane-exact",
+  "lane-exactly",
   "lane-mappable",
   "lane-width",
   "lane-immediate",
@@ -73,6 +105,7 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-run",
   "lane-wise",
   "lane-mixed",
+  "lane-typed",
 ]);
 
 const PATTERNS = [

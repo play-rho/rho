@@ -72,7 +72,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/svg":
       "SVG path data's fill and stroke halves: the `d` attribute subset walked into graphics/geom rings and outlines, rasterized onto a graphics/image Image, written in rho.",
     "lib.tagline.graphics/design":
-      "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face, written in rho on top of the units that own the laws (graphics/image's RGBA surface and alpha laws, graphics/geom's Mat2d and coverage machinery, graphics/color's pixel, graphics/font's outlines).",
+      "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face, written in rho on top of the units that own those rules (graphics/image's RGBA surface and alpha handling, graphics/geom's Mat2d and coverage machinery, graphics/color's pixel, graphics/font's outlines).",
     "lib.tagline.graphics/hyphen":
       "Liang's English hyphenation patterns: TeX's own en-US pattern set as ONE bucketed string with the exact tex.web matcher, the answer graphics/tex builds its discretionary breaks from.",
     "lib.tagline.graphics/tex":
@@ -95,14 +95,30 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/serial":
       "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
     "lib.tagline.web/midi":
-      "the host's MIDI devices: open the recorded device session, send messages to its output side, read its recorded answers off the input side, and speak the message law — the channel voice messages and the SysEx envelope, their byte spellings and their range laws — that the Standard MIDI File (web/midi/smf) rides.",
+      "the host's MIDI devices: open the recorded device session, send messages to its output side, read its recorded answers off the input side, and speak the message shapes — the channel voice messages and the SysEx envelope, their byte spellings and their range rules — that the Standard MIDI File (web/midi/smf) rides.",
     "lib.tagline.web/webgl":
-      "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pinned pixels and state back.",
+      "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pixels and state back exactly as drawn.",
     "lib.tagline.web/webcodecs":
       "video frames in and out: build a frame from rho memory with its sizes, strides, pixel format and 64-bit microsecond timestamp stated, read its planes back, view an i420 frame's YUV planes, recycle frames through a strictly-owned pool, run the sequential decode -> process -> encode pipeline, and encode through a recorded encoder.",
     "lib.tagline.web/webgpu":
-      "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout law, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
+      "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout rules, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
     "lib.tagline.nn/nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
+    "lib.tagline.kernels/vector":
+      "the one-dimensional numeric kernels over Array[f64] — plain scalar loops with fixed, documented accumulation orders, so the vectorizer may speed them up but never move their answers, written in rho.",
+    "lib.tagline.kernels/vectorf32":
+      "kernels/vector's f32 twin: the same one-dimensional kernels over Array[f32], one shared error shape, the same aliasing and allocation behavior.",
+    "lib.tagline.kernels/intvector":
+      "kernels/vector's integer twin: the exact one-dimensional kernels over Array[i32], bit-identical under every build, engine and vectorizer.",
+    "lib.tagline.kernels/gemm":
+      "dense matrix multiply over flat row-major arrays: the i-k-j walk order stated once, the inner dimension checked on entry.",
+    "lib.tagline.ndarray/dense":
+      "the dense row-major ndarray over Array[f64]: one shape fixed at construction with checked reshape and flatten, its copies riding the kernels package.",
+    "lib.tagline.ndarray/densef32":
+      "ndarray/dense's f32 twin, its copies riding kernels/vectorf32.",
+    "lib.tagline.ndarray/densei32":
+      "ndarray/dense's exact-integer twin over Array[i32].",
+    "lib.tagline.ndarray/densei64":
+      "ndarray/dense's wide-integer twin over Array[i64].",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
@@ -111,7 +127,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness law on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — bit-exactness documented on each twin's own doc).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
@@ -132,9 +148,9 @@ export const LIBS_COPY: Copy = {
       "binary WebSocket/WebTransport frames ride the transport's own handshake and lifecycle — the replay discipline needs a recording shape of its own first.",
     "libs.deferred.reason.fs-access": "streaming files from the File System Access API wants the fs seam's WASI tiers, not a web module alone.",
     "libs.deferred.reason.compression":
-      "the browser's compression streams over the recorded replay engine — binary/inflate already decodes the byte law; the host seam returns when a program asks for it.",
+      "the browser's compression streams over the recorded replay engine — binary/inflate already decodes the byte-exact formats; the host seam returns when a program asks for it.",
     "libs.deferred.reason.web-crypto":
-      "Web Crypto where the host is faster — the pure-rho crypto unit carries the byte law today, and the host group returns as its own item.",
+      "Web Crypto where the host is faster — the pure-rho crypto unit answers byte-exactly today, and the host group returns as its own item.",
     "libs.deferred.reason.structured-clone":
       "structured clone for IndexedDB rides the host's own value grammar — it returns over its own extern group.",
   },
@@ -216,6 +232,19 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/webgpu":
       "宿主的 WebGPU 设备：打开录制的设备会话，读回录制适配器的事实，按尺寸与用途声明缓冲与纹理，在声明布局法则下写入与拷贝字节，在录制 WGSL 管线的输出上运行计算通道，并读回映射区间。",
     "lib.tagline.nn/nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
+    "lib.tagline.kernels/vector":
+      "Array[f64] 上的一维数值内核——纯标量循环承载固定且文档写明的累加顺序，向量化可以提速，答案分毫不动，用 rho 写成。",
+    "lib.tagline.kernels/vectorf32":
+      "kernels/vector 的 f32 孪生：同一组一维内核架在 Array[f32] 上，共用一个错误形状与同样的别名与分配法则。",
+    "lib.tagline.kernels/intvector":
+      "kernels/vector 的整数孪生：Array[i32] 上的精确一维内核，在一切构建、引擎与向量化之下位位相同。",
+    "lib.tagline.kernels/gemm":
+      "平坦行主数组上的稠密矩阵乘：i-k-j 的遍历顺序一次言明，内积维度在门口校验。",
+    "lib.tagline.ndarray/dense":
+      "Array[f64] 上的稠密行主多维数组：构造即定形，重排与摊平都经校验，拷贝架在 kernels 包之上。",
+    "lib.tagline.ndarray/densef32": "ndarray/dense 的 f32 孪生，拷贝架在 kernels/vectorf32 之上。",
+    "lib.tagline.ndarray/densei32": "ndarray/dense 的精确整数孪生，架在 Array[i32] 上。",
+    "lib.tagline.ndarray/densei64": "ndarray/dense 的宽整数孪生，架在 Array[i64] 上。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
@@ -224,7 +253,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness law on each twin's own doc).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — bit-exactness documented on each twin's own doc).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":

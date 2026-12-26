@@ -1,17 +1,62 @@
 # @rho-libs/decimal
 
-The money fixed-point: a five-limb decimal value with the total saturating overflow law, exact arithmetic, quantize modes and a strict positioned parse.
+Fixed-point decimal arithmetic for money. A `Dec` value carries an unscaled
+128-bit magnitude at a scale of 0..=18 decimal places, so `0.1 + 0.2` equals
+`0.3` exactly — no binary floating-point drift. Every arithmetic operation
+answers a `Dec` for every input: digits past the type's precision truncate
+toward zero, magnitudes past the 128-bit bound saturate at the representable
+edge, and nothing traps or wraps. Parsing is the one operation that can
+fail, and its error names the position in the text.
 
-The package ships rho sources at its root: a project depending on it
-with
+## Install
+
+Declare the dependency in your project's `rho.toml` and install the package
+with npm:
 
 ```toml
 [dependencies]
 decimal = { package = "@rho-libs/decimal", version = "^0.1.0" }
 ```
 
-resolves import "decimal/<module>"; under node_modules/@rho-libs/decimal/
-(npm installs; the compiler never fetches). Every module imports the
-toolchain std through the builtin std dependency (import "std/text";),
-and the package's version is the toolchain's one version
-(spec/versions.md).
+```sh
+npm install @rho-libs/decimal
+```
+
+`import "decimal/decimal";` then resolves under
+`node_modules/@rho-libs/decimal/` — npm installs, the compiler never
+fetches.
+
+## Use
+
+```rho
+import "decimal/decimal";
+
+fn main() {
+  let total = decimal.fromString("0.1").0 + decimal.fromString("0.2").0;
+  println(total.toDecimalString()); // 0.3 — exact
+  let cents = decimal.fromString("1.005").0.quantize(2, decimal.Round.HalfAway);
+  println(cents.toDecimalString()); // 1.01 — the exact half rounds away from zero
+}
+```
+
+The API lives in the `decimal` module your import names:
+
+- `decimal.fromString(s)` answers a `(Dec, Option[DecErr])` pair — the value
+  and, when the text is not a decimal number, a positioned error.
+- `decimal.fromI64(v)` and `decimal.fromI64Scaled(v, scale)` build from
+  integers.
+- The operators (`+`, `-`, `*`, and the comparison family) work between
+  `Dec` values through the module's `impl`s — money reads as math.
+- `d.quantize(scale, mode)` re-scales to a fixed number of places
+  (`decimal.Round.HalfAway` rounds ties away from zero, `decimal.Round.Banker`
+  ties to even).
+- `d.toDecimalString()` keeps the scale's trailing zeros (`0.10` prints as
+  `0.10`, never `0.1`), spells no exponent, and reparses to the same value.
+- `d.fmtParts(group)` hands back the sign, the grouped integer part and the
+  fraction digits — the pieces a caller assembles into a currency line with
+  `std/fmt`.
+- `d.toF64()` converts to a float, correctly rounded, when one is wanted.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

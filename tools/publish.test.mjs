@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRIVATE, PUBLIC, npmName } from "./public-packages.mjs";
+import { LIBRARIES } from "./package-catalog.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
@@ -103,6 +104,8 @@ describe("publish gate", () => {
         "rho-libs/decimal",
         "rho-libs/graphics",
         "rho-libs/ini",
+        "rho-libs/kernels",
+        "rho-libs/ndarray",
         "rho-libs/nn",
         "rho-libs/web",
         "rho-libs/xml",
@@ -424,12 +427,26 @@ describe("publish gate", () => {
 
 /**
  * The rho source packages the publication projection covers: @play-rho/std
- * and the eleven @rho-libs libraries. Their tarballs may ride the npm-level
+ * and the thirteen @rho-libs libraries. Their tarballs may ride the npm-level
  * pack (the workflow's step today), and `rho pack` must stage the same
  * publication from rho.toml alone — the authored manifest and its source
  * root, with the npm manifest generated, never authored.
  */
 const SOURCE_PACKAGES = PUBLIC.filter((pkg) => pkg === "std" || pkg.startsWith("rho-libs/"));
+
+/**
+ * The published dependency table a source package's projection carries:
+ * std plus the catalog's own sibling dependencies (graphics adds binary,
+ * ndarray adds kernels), the manifest's workspace ranges spelled
+ * published. The std package itself declares nothing.
+ */
+function projectedDependencies(pkg) {
+  if (pkg === "std") return undefined;
+  const deps = { "@play-rho/std": "^0.1.0" };
+  const lib = LIBRARIES.find((entry) => entry.pkg === pkg.slice("rho-libs/".length));
+  for (const dep of lib?.depends ?? []) deps[`@rho-libs/${dep}`] = "^0.1.0";
+  return deps;
+}
 
 describe("rho pack: the publication projection stages from rho.toml alone", () => {
   const version = compilerVersion();
@@ -482,13 +499,10 @@ describe("rho pack: the publication projection stages from rho.toml alone", () =
         assert.equal(projected.exports, undefined, "no exports table");
         // The dependency table names the actual npm packages with the
         // author's ranges: the std package itself declares nothing; every
-        // library declares std, graphics adding binary (its manifest's own
+        // library declares std plus the catalog's own sibling dependencies
+        // (graphics adds binary, ndarray adds kernels — the manifest's own
         // table).
-        const expectedDeps = pkg === "std"
-          ? undefined
-          : pkg === "rho-libs/graphics"
-            ? { "@play-rho/std": "^0.1.0", "@rho-libs/binary": "^0.1.0" }
-            : { "@play-rho/std": "^0.1.0" };
+        const expectedDeps = projectedDependencies(pkg);
         assert.deepEqual(projected.dependencies, expectedDeps, "dependencies");
         // Nothing else rides: no toolchain marker, no private flag, no
         // scripts.

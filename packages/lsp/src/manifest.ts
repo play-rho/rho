@@ -10,7 +10,11 @@
  * installed under node_modules; an import whose first path segment names a
  * dependency routes into it, each project's own table routes its own files
  * (a dependency may carry its own rho.toml — transitive dependencies), and
- * containment keeps the path-dependency graph acyclic. The scopes feed the
+ * containment keeps the path-dependency graph acyclic. Every project in the
+ * walk — the root and each dependency — routes its files under its
+ * configured source root: the `[package].source` the shared grammar's law
+ * reads (the same `normalizePackageSource`/`projectSourceRoot` join the
+ * CLI's loader carries), the `src` default otherwise. The scopes feed the
  * compiler's project driver, so go-to-definition, hover and diagnostics
  * cross the dependency boundary exactly as the build sees it.
  *
@@ -34,6 +38,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isBuildTargetName } from "@play-rho/compiler";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
+import { ManifestError, normalizePackageSource, projectSourceRoot } from "@play-rho/resolver";
 
 /** The name a dependency may carry (the leading segment of the imports that reach into it). */
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -202,6 +207,97 @@ function scanString(rest: string): { value: string; tail: string } | null {
 }
 
 /**
+ * The `[package].source` root a manifest spells, as the shared grammar's law
+ * reads it: the normalized directory ("src" when the field is absent), or
+ * null when the answer is not available to this reader — the `[package]`
+ * table uses syntax beyond the subset, the field is not a quoted string, or
+ * the spelling breaks the lexical laws (absolute, `..`, empty) the CLI
+ * refuses the manifest for. Null is the reader's degradation, never a
+ * guess: the caller keeps yesterday's root, and the build reports the
+ * manifest precisely.
+ *
+ * The table walk is the dependency reader's, held to the same subset: bare
+ * table headers, bare keys, quoted values, full-line comments — and the
+ * same bail rules, so a header beyond the subset anywhere blinds this
+ * answer exactly as it blinds the dependency table (the reader's
+ * established shape: beyond the subset, degrade to the caller's fallback).
+ */
+function packageSourceFromToml(text: string): string | null {
+  let current = "";
+  let source: string | null = null;
+  const tables = new Set<string>([""]);
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = trimComment(rawLine);
+    if (line === "") continue;
+    if (line.startsWith("[")) {
+      const end = line.indexOf("]");
+      if (end === -1) return null;
+      const name = line.slice(1, end).trim();
+      const rest = line.slice(end + 1).trim();
+      if (rest !== "" && !rest.startsWith("#")) return null;
+      if (!BARE_KEY.test(name) || tables.has(name)) return null;
+      tables.add(name);
+      current = name;
+      continue;
+    }
+    if (current !== "package") continue;
+    const eq = line.indexOf("=");
+    if (eq === -1) return null;
+    const key = line.slice(0, eq).trim();
+    if (!BARE_KEY.test(key)) return null;
+    if (key === "source") {
+      if (source !== null) return null; // the field set twice: TOML dup, the CLI errors
+      const scanned = scanString(line.slice(eq + 1).trim());
+      if (scanned === null) return null;
+      if (scanned.tail !== "" && !scanned.tail.startsWith("#")) return null;
+      source = scanned.value;
+    }
+  }
+  if (source === null) return "src";
+  try {
+    return normalizePackageSource("rho.toml", source);
+  } catch (err) {
+    if (err instanceof ManifestError) return null;
+    throw err;
+  }
+}
+
+/**
+ * The source root a manifest's imports answer under, in the editor exactly
+ * as in the build: a spelled `[package].source` (or the `src` default)
+ * joined onto the package root — the same `projectSourceRoot` join the
+ * CLI's scope walk carries. `text` null (the manifest is beyond the
+ * reader's subset, or its source answer is unavailable) answers the
+ * caller's fallback: the root project keeps its manifest directory, a
+ * dependency keeps the src-if-it-exists shape — yesterday's roots, never a
+ * guessed spelling.
+ */
+function sourceRootOf(projectDir: string, text: string | null, beyondSubsetFallback: string): string {
+  if (text !== null) {
+    const source = packageSourceFromToml(text);
+    if (source !== null) return projectSourceRoot(projectDir, source);
+  }
+  return beyondSubsetFallback;
+}
+
+/**
+ * The dependency root yesterday's reader answered with, kept for manifests
+ * beyond this reader's subset: `src` when the package carries one, the
+ * package root otherwise. The build reads such a manifest precisely (the
+ * CLI's loader refuses it or routes it exactly); the editor degrades to
+ * this shape rather than guessing a root it cannot see.
+ */
+function dependencyFallbackRoot(packageRoot: string): string {
+  const src = join(packageRoot, "src");
+  try {
+    if (statSync(src).isDirectory()) return src.split("\\").join("/");
+  } catch {
+    // No src directory: the package root keeps answering.
+  }
+  return packageRoot;
+}
+
+/**
  * Whether one dependency entry (as written) satisfies the shape laws the
  * CLI enforces: a string is a path — relative, no `..`, no
  * `path:`/`file:` prefix; an inline table carries exactly the npm key with
@@ -271,13 +367,23 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
   const visiting = new Set<string>();
   const seen = new Set<string>();
 
+  /** One routed dependency: the physical package root the recursion walks
+   * and the manifest text it read. */
+  interface RoutedDependency {
+    packageRoot: string;
+    manifestText: string | null;
+  }
+
   const scopeOfTable = (
     projectDir: string,
+    manifestText: string | null,
     table: Record<string, string | { npm: string } | { package: string; version: string } | { junk: true }>,
-  ): ProjectScope => {
+  ): { scope: ProjectScope; routed: RoutedDependency[] } => {
     const dependencies: ProjectDependency[] = [];
+    const routed: RoutedDependency[] = [];
     for (const [name, value] of Object.entries(table)) {
       if (shapeLawViolation(name, value)) continue;
+      let packageRoot: string;
       if (typeof value === "string") {
         const rootDir = resolve(projectDir, value);
         if (rootDir === projectDir) continue; // a dep pointing at the project itself
@@ -285,7 +391,7 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
         // target carrying rho.toml routes — a manifest-less directory is not
         // a rho package (the compile refuses it with the cure).
         if (!statSync(join(rootDir, "rho.toml"), { throwIfNoEntry: false })?.isFile()) continue;
-        dependencies.push({ name, root: rootDir.split("\\").join("/") });
+        packageRoot = rootDir;
       } else {
         // The table spellings: the installed package answers — the npm
         // spelling's package is the route itself, the route/package
@@ -301,52 +407,60 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
         installedTreeRoots.add(installed);
         // Only a rho.toml opts an install into rho source consumption (the
         // same gate the resolver's walk refuses on — the compile reports
-        // it): a manifest-less install contributes no route here. A
-        // dependency carrying rho.toml routes under its source root — the
-        // default `src`, the subset's law (a configured `[package].source`
-        // beyond the default is beyond the reader's subset).
+        // it): a manifest-less install contributes no route here.
         if (!statSync(join(installed, "rho.toml"), { throwIfNoEntry: false })?.isFile()) continue;
-        let root = installed;
-        const src = join(installed, "src");
-        try {
-          if (statSync(src).isDirectory()) root = src.split("\\").join("/");
-        } catch {
-          // No source root: the package root keeps answering.
-        }
-        dependencies.push({ name, root });
+        packageRoot = installed;
       }
+      // The dependency's manifest, read once: its `[package].source` routes
+      // its imports, its own table is the recursion's. The imports answer
+      // under the source root — the shared grammar's law, the same join the
+      // CLI's scope walk carries (a spelled root, the `src` default).
+      let depText: string | null = null;
+      try {
+        depText = readFileSync(join(packageRoot, "rho.toml"), "utf8");
+      } catch {
+        depText = null;
+      }
+      const root = sourceRootOf(packageRoot, depText, dependencyFallbackRoot(packageRoot))
+        .split("\\")
+        .join("/");
+      dependencies.push({ name, root });
+      routed.push({ packageRoot, manifestText: depText });
     }
-    return { dir: projectDir.split("\\").join("/"), dependencies };
+    // The scope's dir is the source root the project's own files answer
+    // under — the same `projectSourceRoot` dir every consumer's walk
+    // carries. Beyond the subset (the manifest text unreadable) the
+    // manifest directory keeps answering — yesterday's root, never a guess.
+    const dir = sourceRootOf(projectDir, manifestText, projectDir)
+      .split("\\")
+      .join("/");
+    return { scope: { dir, dependencies }, routed };
   };
 
   const visit = (
     projectDir: string,
+    manifestText: string | null,
     table: Record<string, string | { npm: string } | { package: string; version: string } | { junk: true }>,
   ): void => {
     if (seen.has(projectDir)) return;
     seen.add(projectDir);
     visiting.add(projectDir);
-    const scope = scopeOfTable(projectDir, table);
+    const { scope, routed } = scopeOfTable(projectDir, manifestText, table);
     scopes.push(scope);
-    for (const dep of scope.dependencies) {
-      if (visiting.has(dep.root)) continue; // containment violation: skip, never loop
+    for (const dep of routed) {
+      if (visiting.has(dep.packageRoot)) continue; // containment violation: skip, never loop
       // Every routed dependency carries rho.toml (the route law's entry
-      // gate dropped the manifest-less ones): read its own table and
-      // recurse, the transitive graph the reader answers.
-      let depText: string;
-      try {
-        depText = readFileSync(join(dep.root, "rho.toml"), "utf8");
-      } catch {
-        continue;
-      }
-      const depTable = dependenciesFromToml(depText);
+      // gate dropped the manifest-less ones): its own table recurses, the
+      // transitive graph the reader answers.
+      if (dep.manifestText === null) continue;
+      const depTable = dependenciesFromToml(dep.manifestText);
       if (depTable === null) continue;
-      visit(dep.root, depTable);
-      visiting.delete(dep.root);
+      visit(dep.packageRoot, dep.manifestText, depTable);
+      visiting.delete(dep.packageRoot);
     }
   };
 
-  visit(dir, root);
+  visit(dir, text, root);
   return scopes;
 }
 

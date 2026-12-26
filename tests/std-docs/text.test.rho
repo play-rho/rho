@@ -314,8 +314,8 @@ fn exRegexFindAll() -> string {
 fn exTextSubstring() -> string {
   let mut out = "";
   let s = "héllo";
-  out += text.substring(s, 1, s.charsCount()) + "\n";
-  out += text.substring(s, 1, 2) + "\n";
+  out += s.substring(1, s.charsCount()) + "\n";
+  out += s.substring(1, 2) + "\n";
   out
 }
 

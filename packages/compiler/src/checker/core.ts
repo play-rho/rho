@@ -965,17 +965,18 @@ export class Checker {
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS; read by checkModule to append the truncation note. */
   truncated = false;
   /**
-   * The build's SIMD feature gate (EmitOptions.simd, default on): when false,
-   * every SIMD builtin call — the V128 arithmetic methods, the splats and the
-   * window loads/stores — is rejected with E0213 at its call site, so a
-   * profile that turns the surface off cannot be defeated by program code.
-   * A pure check-time gate: no emit-time rewrite exists to strip v128 ops.
+   * The build's SIMD feature gate (the `features` list's law, default on):
+   * when false, every SIMD builtin call — the V128 arithmetic methods, the
+   * splats and the window loads/stores — is rejected with E0213 at its call
+   * site, so a profile that turns the surface off cannot be defeated by
+   * program code. A pure check-time gate: no emit-time rewrite exists to
+   * strip v128 ops.
    */
   readonly simdDisabled: boolean;
 
   /**
-   * The build's enabled feature set (the `[build].features` list, the
-   * deprecated `simd` alias folded; absent = the default surface). The
+   * The build's enabled feature set (the `[build].features` list spelled
+   * exactly; absent = the default surface). The
    * E0213 capability gate reads it: a stated `#[requires(...)]` contract
    * whose tier the set lacks refuses at every use. Only the wasm tiers are
    * features — the host groups are imports the host binds, never build
@@ -1271,6 +1272,31 @@ export class Checker {
       },
     );
     for (const a of expr.args) this.checkExpr(a, undefined);
+    return true;
+  }
+
+  /**
+   * The simd-off gate for the raw surface's own type spelling: the `V128`
+   * name in a type position (a local, a parameter, a return, a fn type,
+   * a type argument). Every VALUE the type could take is a gated builtin
+   * call, so on an off build an accepted annotation is dead weight at best —
+   * and a reachable v128 local slips a v128 slot into the emitted module,
+   * whose `rho_abi` section then records the `simd` tier the build asked to
+   * omit. The gate refuses the spelling with the same E0213 voice the calls
+   * use, so a `features = []` build cannot produce a module that needs the
+   * tier through a type annotation alone. Returns true when the gate fired;
+   * the caller stops resolving the annotation.
+   */
+  v128TypeGateFired(span: Span): boolean {
+    if (!this.simdDisabled) return false;
+    this.error(
+      `the SIMD vector type 'V128' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every use of the raw SIMD surface, its type spelling included; drop the annotation, or add 'simd' to the build's features`,
+      span,
+      "E0213",
+      {
+        help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
+      },
+    );
     return true;
   }
 
@@ -1933,6 +1959,15 @@ export interface Checker {
     regionType: RhoType,
   ): RhoType;
   isObservingReadCall(recvType: RhoType, methodName: string): boolean;
+  isObservingReadMethod(family: "array" | "bytes" | "slice", methodName: string): boolean;
+  isSimdMethodOfType(recvType: RhoType, methodName: string): boolean;
+  checkSimdFamilyMethodCall(
+    expr: CallExpr,
+    methodName: string,
+    recvType: RhoType,
+    lanes: import("../types.js").SimdLanes,
+    shape: { op: string; kind: "bin" | "un" | "shift" | "extract" | "replace" | "select" | "shuffle"; ext?: "s" | "u" },
+  ): RhoType;
   checkMethodCallExpr(
     expr: CallExpr,
     callee: FieldExpr,

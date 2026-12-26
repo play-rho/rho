@@ -42,8 +42,8 @@ export function libRoot(pkg) {
  * The @rho-libs catalog, in dependency order: each entry names the package
  * (the dependency key its consumers' imports spell — also the npm scope
  * suffix), the modules it ships, and the sibling packages it depends on.
- * Everything depends on std (the manifests declare it); graphics alone adds
- * binary.
+ * Everything depends on std (the manifests declare it); graphics adds
+ * binary; nn and ndarray add the kernels their reductions and copies share.
  */
 export const LIBRARIES = [
   { pkg: "collections", modules: ["deque", "pqueue", "bitset", "lru"], depends: [] },
@@ -56,7 +56,9 @@ export const LIBRARIES = [
   { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"], depends: ["binary"] },
   { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: [] },
   { pkg: "web", modules: ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"], depends: [] },
-  { pkg: "nn", modules: ["nn"], depends: [] },
+  { pkg: "nn", modules: ["nn"], depends: ["kernels"] },
+  { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "gemm"], depends: [] },
+  { pkg: "ndarray", modules: ["dense", "densef32", "densei32", "densei64"], depends: ["kernels"] },
 ];
 
 /**

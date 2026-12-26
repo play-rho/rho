@@ -553,6 +553,30 @@ fn statsLine() -> string {
   out
 }
 
+// The stats' edge shapes (the kernels migration's additive pin): a
+// singleton sum and mean, an odd tail length, and a value that separates
+// the exact left-to-right order from any reassociation (the running total
+// saturates large before small lands, so an order change moves the bits).
+fn statsEdgeLine() -> string {
+  let one: Array[f32] = [2.5];
+  let s1 = nn.sum(one);
+  let m1 = match nn.mean(one) {
+    Ok(x) => "${x}",
+    Err(_) => "err",
+  };
+  let mut tail: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < 2053 {
+    tail.push(if i % 2 == 0 { 1.0 } else { 2.0 });
+    i += 1;
+  }
+  let st = nn.sum(tail);
+  let big: Array[f32] = [16777216.0, 1.0, 2.0];
+  let sb = nn.sum(big);
+  let out = "statsEdge one=${s1} mean=${m1} tail=${st} bigFirst=${sb}";
+  out
+}
+
 // dense: bit-exact against the restated formula (the bias lands on the
 // finished sum) and the pinned 1x2 head.
 fn denseLine() -> string {
@@ -783,6 +807,7 @@ fn main() -> i32 {
   println(softmaxLine());
   println(argmaxLine());
   println(statsLine());
+  println(statsEdgeLine());
   println(denseLine());
   println(convLine());
   println(convSameBigLine());

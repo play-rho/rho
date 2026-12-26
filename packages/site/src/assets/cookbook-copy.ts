@@ -11,11 +11,11 @@ export const COOKBOOK_COPY: Copy = {
   en: {
     "cookbook.title": "rho — the cookbook",
     "cookbook.meta":
-      "The rho cookbook: task-shaped recipes with runnable cards — JSON into trees and structs, CSV to JSON, a PNG pipeline, a canvas pixel filter, an AudioWorklet filter's block math, checksum verification, a varint frame decoder and a word-frequency count — every card compiles and runs in your browser.",
+      "The rho cookbook: task-shaped recipes with runnable cards — JSON into trees and structs, CSV to JSON, a PNG pipeline, a canvas pixel filter, an AudioWorklet filter's block math, checksum verification, a varint frame decoder, a word-frequency count and a compile-time sine table — every card compiles and runs in your browser.",
     "cookbook.eyebrow": "The cookbook",
     "cookbook.head": "Recipes for <em>jobs that come up</em>",
     "cookbook.lede":
-      "Each recipe is one task, stated in a sentence, done in a program small enough to read whole — and every card compiles and runs right here, its result pinned the way the guide's cards are.",
+      "Each recipe is one task, stated in a sentence, done in a program small enough to read whole — and every card compiles and runs right here, its result checked the way the guide's cards are.",
 
     "cookbook.json.title": "Parse JSON into a tree and walk it",
     "cookbook.json.body":
@@ -31,15 +31,15 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.png.title": "Build and transform a PNG from code",
     "cookbook.png.body":
-      "<code>graphics/image</code> writes and reads real PNGs: <code>encodePng</code> stores a pixel buffer as a valid file's bytes (the stored-block encoder), <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib stream and the five row filters, and answers RGB8 — or refuses with a positioned error. The transforms are the analysis front end's classics: a bilinear resize and a BT.601 gray conversion, then a CRC-32 over the result the way a test fixture pins it. The pixel layout is one law everywhere: <code>pixels[(y * width + x) * 3]</code> is the red byte.",
+      "<code>graphics/image</code> writes and reads real PNGs: <code>encodePng</code> stores a pixel buffer as a valid file's bytes (the stored-block encoder), <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib stream and the five row filters, and answers RGB8 — or refuses with a positioned error. The transforms are the analysis front end's classics: a bilinear resize and a BT.601 gray conversion, then a CRC-32 over the result, held against the recorded value the way a test fixture checks it. The pixel layout is one rule everywhere: <code>pixels[(y * width + x) * 3]</code> is the red byte.",
 
     "cookbook.canvas.title": "Filter a canvas frame's pixels",
     "cookbook.canvas.body":
-      "The filter a canvas host runs a thousand times a frame: the host hands the module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes), the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides through untouched. The card's array stands in for the host's buffer — the same loop is what a <code>std/host</code> binding calls. The byte law is on display: every lane reads through <code>as i32</code> for the luma math and writes back masked into a <code>byte</code>.",
+      "The filter a canvas host runs a thousand times a frame: the host hands the module the RGBA8 bytes (an <code>ImageData</code> buffer, one byte four lanes), the filter is pure rho. BT.601 luma grayscales every pixel; alpha rides through untouched. The card's array stands in for the host's buffer — the same loop is what a <code>std/host</code> binding calls. The byte rule is on display: every lane reads through <code>as i32</code> for the luma math and writes back masked into a <code>byte</code>.",
 
-    "cookbook.audio.title": "Write an AudioWorklet filter's math, and pin it",
+    "cookbook.audio.title": "Write an AudioWorklet filter's math, and verify it",
     "cookbook.audio.body":
-      "The effect an AudioWorklet runs on the browser's audio thread is a per-sample loop over one render quantum — the 128 frames a processor's <code>process()</code> answers — and that loop is plain arithmetic, so it can be written and pinned before it ships. The card spells the math <code>webaudioWorkletProcessorSource()</code> packages into the shipped processor: the four oscillator shapes, the linear parameter ramp, the gain multiplying its mixed input, the destination summing and clamping once. It builds the same graph through <code>web/webaudio</code> — a 440 Hz sine into a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds every sample the loop computes against the engine's: bit for bit once the f64 mix narrows into the f32 samples the destination writes. The context and its nodes close when the frame ends (the Drops), so a finished run leaves nothing live.",
+      "The effect an AudioWorklet runs on the browser's audio thread is a per-sample loop over one render quantum — the 128 frames a processor's <code>process()</code> answers — and that loop is plain arithmetic, so it can be written and verified before it ships. The card spells the math <code>webaudioWorkletProcessorSource()</code> packages into the shipped processor: the four oscillator shapes, the linear parameter ramp, the gain multiplying its mixed input, the destination summing and clamping once. It builds the same graph through <code>web/webaudio</code> — a 440 Hz sine into a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds every sample the loop computes against the engine's: bit for bit once the f64 mix narrows into the f32 samples the destination writes. The context and its nodes close when the frame ends (the Drops), so a finished run leaves nothing live.",
 
     "cookbook.hash.title": "Hash a file's bytes and verify a checksum",
     "cookbook.hash.body":
@@ -52,16 +52,20 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.words.title": "Count word frequencies",
     "cookbook.words.body":
       "The task <code>Map[string, i32]</code> exists for: split the corpus into words, count each one, report. <code>std/text</code>'s <code>splitWhitespace</code> tokenizes in one call, the map counts through the fallback a lookup spells, and the ranking walks the map's live table — the loop allocates nothing and touches no order contract (the FAQ has the order trap in full). The repository's word-frequency example takes the same count further: a <code>Cmp</code> impl ranks by count for a printed podium.",
+
+    "cookbook.comptime.title": "Build a lookup table once, at compile time",
+    "cookbook.comptime.body":
+      "The table a hot loop reads a thousand times a frame — a sine table for a graphics or audio pass — need not be hand-written, rebuilt per call, or initialized lazily: a pure builder function plus <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code> folds the whole table into the module's static data at compile time. The per-sample read is one index; the same builder run at run time answers bit for bit what the constant stores, and the card holds the two against each other. The builder must stay pure and inside the compile's own source — <code>std/math</code>'s <code>sin</code> evaluates, a clock or a host call does not — and the budgets are <code>[build.comptime]</code>'s to raise when a table is genuinely large; every refusal is <code>E0240</code>, naming the builder and the reason (the guide's compile-time stop carries the full rules).",
   },
 
   zh: {
     "cookbook.title": "rho — 实战菜谱",
     "cookbook.meta":
-      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析成树与结构体、CSV 转 JSON、PNG 处理流水线、画布像素滤镜、AudioWorklet 滤镜的逐块运算、校验和验证、varint 帧解码与词频统计——每张卡片都在你的浏览器里编译并运行。",
+      "rho 实战菜谱：以任务为单位的配方，每道都带着可运行的卡片——JSON 解析成树与结构体、CSV 转 JSON、PNG 处理流水线、画布像素滤镜、AudioWorklet 滤镜的逐块运算、校验和验证、varint 帧解码、词频统计与一张编译期正弦表——每张卡片都在你的浏览器里编译并运行。",
     "cookbook.eyebrow": "实战菜谱",
     "cookbook.head": "为<em>常遇到的活儿</em>准备的配方",
     "cookbook.lede":
-      "每道配方就是一个任务，一句话说清，用一个一眼能读完的程序做完——每张卡片都在这里当场编译并运行，结果和指南里的卡片一样被钉死。",
+      "每道配方就是一个任务，一句话说清，用一个一眼能读完的程序做完——每张卡片都在这里当场编译并运行，结果和指南里的卡片一样经过验证。",
 
     "cookbook.json.title": "把 JSON 解析成树并遍历它",
     "cookbook.json.body":
@@ -77,15 +81,15 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.png.title": "用代码构建并变换一张 PNG",
     "cookbook.png.body":
-      "<code>graphics/image</code> 写真 PNG 也读真 PNG：<code>encodePng</code> 把像素缓冲存成合法文件的字节（stored-block 编码器），<code>decodePng</code> 逐块走查、校验每个 CRC、解开 zlib 流和五种行过滤器，回答 RGB8——否则以带位置的错误拒绝。变换都是分析前端的经典动作：双线性缩放、BT.601 灰度化，再对结果算一个测试夹具会钉住的 CRC-32。像素布局处处是同一条法律：<code>pixels[(y * width + x) * 3]</code> 是红色字节。",
+      "<code>graphics/image</code> 写真 PNG 也读真 PNG：<code>encodePng</code> 把像素缓冲存成合法文件的字节（stored-block 编码器），<code>decodePng</code> 逐块走查、校验每个 CRC、解开 zlib 流和五种行过滤器，回答 RGB8——否则以带位置的错误拒绝。变换都是分析前端的经典动作：双线性缩放、BT.601 灰度化，再对结果算一个测试夹具会核对的 CRC-32。像素布局处处是同一条规则：<code>pixels[(y * width + x) * 3]</code> 是红色字节。",
 
     "cookbook.canvas.title": "给画布帧的像素上滤镜",
     "cookbook.canvas.body":
-      "画布宿主一帧跑上千次的那道滤镜：宿主把 RGBA8 字节递给模块（一个 <code>ImageData</code> 缓冲，一字节四条通道），滤镜本身是纯 rho。BT.601 亮度把每个像素灰度化；alpha 原样穿过。卡片里的数组替身就是宿主的缓冲——同一个循环正是 <code>std/host</code> 绑定要调用的东西。字节之律全程在场：每条通道经 <code>as i32</code> 读出参与亮度计算，再掩回 <code>byte</code> 写入。",
+      "画布宿主一帧跑上千次的那道滤镜：宿主把 RGBA8 字节递给模块（一个 <code>ImageData</code> 缓冲，一字节四条通道），滤镜本身是纯 rho。BT.601 亮度把每个像素灰度化；alpha 原样穿过。卡片里的数组替身就是宿主的缓冲——同一个循环正是 <code>std/host</code> 绑定要调用的东西。字节规则全程在场：每条通道经 <code>as i32</code> 读出参与亮度计算，再掩回 <code>byte</code> 写入。",
 
-    "cookbook.audio.title": "写出 AudioWorklet 滤镜的运算，并把它钉死",
+    "cookbook.audio.title": "写出 AudioWorklet 滤镜的运算，并验证它",
     "cookbook.audio.body":
-      "AudioWorklet 在浏览器音频线程上跑的效果，就是一个渲染量子内的逐样本循环——<code>process()</code> 每次应答的 128 帧——而这循环是纯粹的算术，可以在出厂之前写好并钉死。这张卡片把 <code>webaudioWorkletProcessorSource()</code> 打包进出货处理器的算术原样拼写出来：四种振荡器形状、线性参数斜坡、增益乘上自己混合进来的输入、目的地求和并一次性钳制。它用 <code>web/webaudio</code> 搭出同一张图——440 Hz 正弦进一个增益，增益在整个块内从 0.8 斜坡降到 0.2——渲染它，再把循环算出的每个样本与引擎的逐位对齐：f64 混音缩窄成目的地写下的 f32 样本之后，位位相同。上下文与它的节点在帧结束时自行关闭（那些 Drop），跑完的程序不留任何活对象。",
+      "AudioWorklet 在浏览器音频线程上跑的效果，就是一个渲染量子内的逐样本循环——<code>process()</code> 每次应答的 128 帧——而这循环是纯粹的算术，可以在出厂之前写好并验证。这张卡片把 <code>webaudioWorkletProcessorSource()</code> 打包进出货处理器的算术原样拼写出来：四种振荡器形状、线性参数斜坡、增益乘上自己混合进来的输入、目的地求和并一次性钳制。它用 <code>web/webaudio</code> 搭出同一张图——440 Hz 正弦进一个增益，增益在整个块内从 0.8 斜坡降到 0.2——渲染它，再把循环算出的每个样本与引擎的逐位对齐：f64 混音缩窄成目的地写下的 f32 样本之后，位位相同。上下文与它的节点在帧结束时自行关闭（那些 Drop），跑完的程序不留任何活对象。",
 
     "cookbook.hash.title": "哈希文件的字节并校验校验和",
     "cookbook.hash.body":
@@ -98,5 +102,9 @@ export const COOKBOOK_COPY: Copy = {
     "cookbook.words.title": "统计词频",
     "cookbook.words.body":
       "这正是 <code>Map[string, i32]</code> 存在的任务：把语料切成词，数每一个，给出答案。<code>std/text</code> 的 <code>splitWhitespace</code> 一次调用完成分词，映射经查找写明的兜底计数，排名则直接走映射的活表——循环不分配任何东西，也不依赖任何顺序契约（顺序陷阱在 FAQ 里有完整一问）。仓库的词频示例把同一个计数再推进一步：<code>Cmp</code> impl 按次数定序，打印领奖台。",
+
+    "cookbook.comptime.title": "把查找表在编译期一次建好",
+    "cookbook.comptime.body":
+      "热循环一帧读上千次的那张表——图形或音频处理里的正弦表——既不必手写、也不必每次调用重建、更不必懒初始化：一个纯构建器函数加一句 <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code>，整张表就在编译期折叠进模块的静态数据。每个样本的读取就是一次索引；同一个构建器在运行时再跑一遍，答案与常量存下的逐位相同，卡片也把两边对齐验证。构建器必须保持纯粹、且在本次编译自己的源码之内——<code>std/math</code> 的 <code>sin</code> 可以求值，时钟或宿主调用不行——表真的很大时由 <code>[build.comptime]</code> 调大预算；每次拒绝都是 <code>E0240</code>，点名构建器与原因（指南的编译期一节写有全部规则）。",
   },
 };

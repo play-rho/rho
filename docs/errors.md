@@ -237,7 +237,7 @@ main.rho:1:28: error[E0007]: character literal may only contain a single charact
 
 ### E0008 — report-truncated
 
-`E0008` · all phases · report limit
+`E0008` · lexer · report limit
 
 truncation note appended when a phase stops reporting at 100 diagnostics (phase-wide, not a family)
 
@@ -902,9 +902,9 @@ main.rho:1:1: error[E0212]: import 'geom/vec' is ambiguous: it resolves to both 
 
 `E0213` · type checker · build feature gates
 
-a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface (every V128 method, splat and window load/store) under a list that omits "simd", the atomic builtin surface (every `atomic_*` operation over the shared region) under a list that omits "threads", and a stated `#[requires(...)]` contract at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag
+a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface (every V128 method, splat and window load/store, and the raw surface's own `V128` type spelling in any type position) under a list that omits "simd", the atomic builtin surface (every `atomic_*` operation over the shared region) under a list that omits "threads", and a stated `#[requires(...)]` contract at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag
 
-**Cause.** the program uses a capability the build disabled: a SIMD builtin call under a features list omitting "simd", an atomic builtin call under a features list omitting "threads", or an item whose `#[requires(...)]` contract names a tier the list omits — a stated contract pins a tier the body's own bytes may never show (a body can stay baseline under `#[requires(threads)]`), so the statement is what holds every build that reaches the use to it
+**Cause.** the program uses a capability the build disabled: a SIMD builtin call or the raw surface's `V128` type spelling under a features list omitting "simd", an atomic builtin call under a features list omitting "threads", or an item whose `#[requires(...)]` contract names a tier the list omits — a stated contract pins a tier the body's own bytes may never show (a body can stay baseline under `#[requires(threads)]`), so the statement is what holds every build that reaches the use to it
 
 **Fix.** add the feature to the build's `features` list — in the manifest, the profile, or the host's EmitOptions — or drop the use (write the scalar path); an item that is one variant of its name can spell `#[cfg(tier)]` / `#[cfg(not(tier))]` instead, which compiles the other variant and turns the refusal into the ordinary undefined-name error naming the variant
 
@@ -930,11 +930,11 @@ main.rho:1:78: error[E0213]: SIMD method 'loadF32x4' is disabled by this build (
 
 `E0214` · type checker · value-type placements
 
-an inline group of wasm locals used where it cannot travel: a `value struct` as a `dyn Trait` payload (the box stores one reference), as a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0231, boxes the group member-wise), inside `Weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary unless the build states `[abi] canonical = "flat"` (the flat wire carries the group member-wise — the wasm multi-value ABI flattens a group result into one wasm value per member) — and the SIMD `V128` vector in the same placements, a pure value type (like f64) that never lives on the heap or behind a pointer. An `Array` element, a closure capture, an enum variant payload, a struct field and a tuple element ride the group layouts: one packed group per array slot with no header and no RC word, the env object's capture span packing the captured member words. Function and closure returns are not carriers. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument
+an inline group of wasm locals used where it cannot travel: a `value struct` as a `dyn Trait` payload (the box stores one reference), as a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0231, boxes the group member-wise), inside `Weak[T]` (a weak reference needs a heap object), across the `pub fn` export / `extern` boundary unless the build states `[abi] canonical = "flat"` (the flat wire carries the group member-wise — the wasm multi-value ABI flattens a group result into one wasm value per member), or as a field of a `#[repr(packed)]` struct (the packed law has no 16-byte width) — and the SIMD `V128` vector (the raw surface or one of the six lane-typed family primitives, `F32x4` and friends) in the placements its pure-value law still refuses: a `Map`/`Set` slot, a packed struct field, a `Weak` inner, a `dyn` box, or the host boundary — a pure value type (like f64) that never lives on the heap or behind a pointer. Field layout admits the 16-byte slot: an `Array` element (a vector rides as the one-member group, one 16-byte slot per element at stride 16), a closure capture, an enum variant payload, a struct field and a tuple element ride the group layouts: one packed group per array slot with no header and no RC word, the env object's capture span packing the captured member words. Function and closure returns are not carriers. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument
 
-**Cause.** an inline group is placed where its wasm-local representation cannot travel — the carrier (a dyn box, a Map/Set value slot, a weak inner, a boundary without the flat policy) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law
+**Cause.** an inline group is placed where its wasm-local representation cannot travel — the carrier (a dyn box, a Map/Set value slot, a weak inner, a packed span, a boundary without the flat policy) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law, refused wherever the slot is a reference-sized word or the wire is the host's
 
-**Fix.** use the workaround the diagnostic names — box the value in a heap struct for the dyn box and the Map/Set value sides, key the table by the group (E0231's member-wise boxing) instead of storing it as a value, flatten the fields into scalars at the host boundary or state `[abi] canonical = "flat"`, and keep a V128 in a local, a parameter, or a return
+**Fix.** use the workaround the diagnostic names — box the value in a heap struct for the dyn box and the Map/Set value sides, key the table by the group (E0231's member-wise boxing) instead of storing it as a value, flatten the fields into scalars at the host boundary or state `[abi] canonical = "flat"`, and keep a SIMD vector in a local, a parameter, a return, a struct field, or an `Array` element
 
 **Example message.**
 
@@ -1797,7 +1797,7 @@ a `[lib.instantiate]` key that is not an instantiation spelling of this package:
 **Example message.**
 
 ```text
-the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1807,7 +1807,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0242]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library door exists only for an item that declares type parameters; check the spelling, or drop the key
+main.rho:1:1: error[E0242]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key
 ```
 
 <a id="E0243"></a>

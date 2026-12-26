@@ -83,6 +83,7 @@ gatedDescribe("std/nn", () => {
       "softmax big=0.5,0.5,0.0,0.0 half=1.0,0.0 huge=1.0,0.0,0.0 uniform=0.25,0.25,0.25,0.25 rowsum=true",
       "argmax tie=1 all=0 pick=3 empty=err: empty input",
       "stats sum=7.5 mean=2.5 mseSelf=0.0 mse=2.5 emptySum=0.0",
+      "statsEdge one=2.5 mean=2.5 tail=3079.0 bigFirst=16777218.0",
       "dense dev=0 head=1.5,1.5 devBig=0",
       "conv valid=0 same=0 eye=true",
       `convSameBig dev=0 shape=40x40 bits=${convBits} head=${convHead}`,
@@ -120,6 +121,15 @@ gatedDescribe("std/nn", () => {
     // sigmoid(0) and tanh(0) to f32 precision.
     assert.equal(Math.fround(1 / (1 + Math.exp(-0))), 0.5);
     assert.equal(Math.fround(Math.tanh(0)), 0);
+    // The statsEdge line's numbers, recomputed: 1027 ones then 1026 twos
+    // sum exactly in f32 (3079, every partial exact below 2^24), and the
+    // big-first triple pins the left-to-right order — 2^24 + 1 rounds back
+    // to 2^24, then + 2 lands 16777218, while any reassociation
+    // ((1 + 2) first) rounds the halfway 16777219 up to 16777220.
+    assert.equal(1027 * 1 + 1026 * 2, 3079);
+    assert.equal(Math.fround(Math.fround(16777216) + 1), 16777216);
+    assert.equal(Math.fround(16777216 + 2), 16777218);
+    assert.notEqual(Math.fround(Math.fround(1 + 2) + 16777216), 16777218);
     // He's sigma for an 8-row weight matrix and Xavier's limit for 4x3:
     // the bounds the driver checks its draws against.
     assert.equal(Math.sqrt(2 / 8), 0.5);

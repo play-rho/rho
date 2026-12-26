@@ -50,7 +50,7 @@ export const SHARED_COPY: Copy = {
     "nav.group.lib": "Lib",
     // The docs group's reading path, in the order the hub's cards, the
     // nav and the pager all agree on: start, guide, errors, modules,
-    // interop, publishing, cli, faq — then the supplementary pages
+    // interop, publishing, cli, perf, faq — then the supplementary pages
     // (glossary, migration, cookbook, cheatsheet, spec, style, abi,
     // examples).
     "nav.start": "Get started",
@@ -60,6 +60,7 @@ export const SHARED_COPY: Copy = {
     "nav.interop": "Interop",
     "nav.publishing": "Publishing",
     "nav.cli": "CLI",
+    "nav.perf": "Performance",
     "nav.faq": "FAQ",
     "nav.glossary": "Glossary",
     "nav.cookbook": "Cookbook",
@@ -157,8 +158,8 @@ export const SHARED_COPY: Copy = {
     "nav.group.docs": "文档",
     "nav.group.lib": "参考库",
     // 与英文一致的阅读路径：上手、语言指南、错误、模块、互通、发布、
-    // CLI、常见问题，随后是补充页面（术语表、迁移、菜谱、速查、规范、
-    // 风格、ABI、示例）。
+    // CLI、性能、常见问题，随后是补充页面（术语表、迁移、菜谱、速查、
+    // 规范、风格、ABI、示例）。
     "nav.start": "快速上手",
     "nav.guide": "语言指南",
     "nav.errors": "错误",
@@ -166,6 +167,7 @@ export const SHARED_COPY: Copy = {
     "nav.interop": "互通",
     "nav.publishing": "发布",
     "nav.cli": "CLI",
+    "nav.perf": "性能",
     "nav.faq": "常见问题",
     "nav.glossary": "术语表",
     "nav.cookbook": "实战菜谱",

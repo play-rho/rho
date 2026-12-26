@@ -170,6 +170,25 @@ function rewriteFunc(fn: IrFunc): void {
   const jobs: Job[] = [];
   let unrolled = 0;
 
+  // Position maps for the bound proof's identity lookups, one per consulted
+  // list, built on first use and shared by every candidate this function's
+  // gates judge (the map lives for this pass run's collection walk only —
+  // the rewrites splice lists when the jobs apply, and no query runs after
+  // that). `indexOf` by identity answered the same value per candidate and
+  // rescanned the whole list per accepted candidate to get it.
+  const listPositions = new Map<IrInstr[], Map<IrInstr, number>>();
+  const positionOf = (list: IrInstr[], instr: IrInstr): number => {
+    let positions = listPositions.get(list);
+    if (positions === undefined) {
+      positions = new Map<IrInstr, number>();
+      for (let i = 0; i < list.length; i++) {
+        if (!positions.has(list[i]!)) positions.set(list[i]!, i);
+      }
+      listPositions.set(list, positions);
+    }
+    return positions.get(instr) ?? -1;
+  };
+
   /**
    * Does `producer`'s write of its local execute before `loop` (which sits at
    * `loopPos` in `list`)? The answer needs the loop's ancestor chain: a write
@@ -192,7 +211,7 @@ function rewriteFunc(fn: IrFunc): void {
     let levelPos = loopPos;
     for (let t = path.length - 1; ; t--) {
       if (producer.list === levelList) {
-        const w = levelList.indexOf(producer.instr);
+        const w = positionOf(levelList, producer.instr);
         return w >= 0 && w < levelPos;
       }
       if (t < 0) return false;

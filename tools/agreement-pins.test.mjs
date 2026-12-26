@@ -1,5 +1,5 @@
 // The structural twins' agreement pins (the memory/complexity survey's
-// item 5). Three laws are deliberately spelled more than once — the twins
+// twins entry). Three laws are deliberately spelled more than once — the twins
 // keep packages self-contained, so the duplication is a design decision
 // and these pins are what locks the twins together: any edit that moves
 // one spelling without the other goes red here, with the drift named.

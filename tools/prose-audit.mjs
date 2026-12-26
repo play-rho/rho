@@ -70,11 +70,13 @@ const DOCS_FILES = [
 ];
 
 /**
- * The site copy layers whose strings are shipped user prose. The
- * start/errors/modules/publishing/cli layers are the documentation IA
- * the rewrite plan names; they are the contract's destinations and join
- * the audit the moment their files exist (until then they sit in
- * PENDING_CURES below, whose entries the wired test skips).
+ * The site copy layers whose strings are shipped user prose: the full
+ * `src/assets/*-copy.ts` set the header names, plus the example-title
+ * lookup's two files (the gallery and the playground dropdown read them;
+ * the data file is generated from examples/catalog.ts — cure a title at
+ * the catalog, never by hand here). Each layer is the contract's
+ * destination the moment the file exists; a missing file is a finding,
+ * never a silent skip.
  */
 const SITE_LAYERS = [
   "packages/site/src/assets/landing-copy.ts",
@@ -91,6 +93,21 @@ const SITE_LAYERS = [
   "packages/site/src/assets/modules-copy.ts",
   "packages/site/src/assets/publishing-copy.ts",
   "packages/site/src/assets/cli-copy.ts",
+  "packages/site/src/assets/perf-copy.ts",
+  "packages/site/src/assets/abi-copy.ts",
+  "packages/site/src/assets/api-copy.ts",
+  "packages/site/src/assets/bench-copy.ts",
+  "packages/site/src/assets/changelog-copy.ts",
+  "packages/site/src/assets/cheatsheet-copy.ts",
+  "packages/site/src/assets/examples-copy.ts",
+  "packages/site/src/assets/libs-copy.ts",
+  "packages/site/src/assets/pg-copy.ts",
+  "packages/site/src/assets/spec-copy.ts",
+  "packages/site/src/assets/std-copy.ts",
+  "packages/site/src/assets/std-unit-copy.ts",
+  "packages/site/src/assets/style-copy.ts",
+  "packages/site/src/assets/example-titles.ts",
+  "packages/site/src/assets/example-titles-data.ts",
 ];
 
 /** The site fragments whose text nodes are shipped English prose. */
@@ -102,6 +119,7 @@ const SITE_FRAGMENTS = [
   "packages/site/src/publishing/index.html",
   "packages/site/src/cli/index.html",
   "packages/site/src/glossary/index.html",
+  "packages/site/src/perf/index.html",
 ];
 
 /** The CLI's shipped help text and the scaffolds' emitted text. */
@@ -112,12 +130,15 @@ const CLI_SCAFFOLD = "packages/cli/src/manifest.ts";
  * Context allowlists: a match is a finding only when no allowlist rule
  * of its word fires on the line. The rules name the domain senses the
  * register keeps — the mathematical law, the audio phase, the sound
- * wave, the SIMD lane, the pinned dependency, the landing page.
+ * wave, the SIMD lane, the pinned dependency, the landing page, and the
+ * ABI artifact's own key names (the abi.json `link.doors` array and the
+ * `link doors:` label `rho abi` prints beside it — a wire-format name a
+ * user reads verbatim, quoted the way any artifact key is).
  */
 const CONTEXT_ALLOW = {
   law: [/law of (nature|physics|motion|gravity)/i, /mathematical/i, /scientific/i, /physical law/i, /kirchhoff|ohm/i],
   seat: [],
-  door: [/doorway/i],
+  door: [/doorway/i, /\blink doors?\b/i, /\babi\.json\b/i, /\brho_abi\b/i],
   cure: [/chiropract|curfew/i],
   pinned: [/pinned (dependency|version|memory|package)/i, /pin(ned)? the (dependency|version)/i, /pinned memory/i],
   landed: [/landing page/i],
@@ -133,13 +154,18 @@ const CONTEXT_ALLOW = {
   wave: [/\bwav\b/i, /waveform/i, /audio/i, /sound/i, /water/i, /shock wave/i, /\bWAVE\b/],
 };
 
-/** The banned internal senses: word -> the rule name it reports under. */
+/** The banned internal senses: word -> the rule name it reports under.
+ *  The plural forms report under the same rule as their singular — the
+ *  internal sense does not care about a final s. */
 const BANNED_WORDS = {
   law: "metaphor",
+  laws: "metaphor",
   seat: "metaphor",
+  seats: "metaphor",
   door: "metaphor",
   doors: "metaphor",
   cure: "metaphor",
+  cures: "metaphor",
   pinned: "metaphor",
   landed: "metaphor",
   lane: "stage",
@@ -190,31 +216,14 @@ const STALE_MAIN_ALLOW = [
  * Emptying this one array flips the audit to the full scope. A page
  * leaves the list in the same change that cures it — the test fails on
  * a pending entry the full run no longer flags, so the list cannot
- * quietly outlive the findings it names. The documentation IA's ten
- * destinations (the start/errors/modules/publishing/cli copy layers and
- * fragments) and the README landed conforming and ride the full scope
- * already; what remains here is the older pages' registered vocabulary.
+ * quietly outlive the findings it names. Every site page, the docs
+ * files, the CLI's help text, the scaffolds and every public package's
+ * README ride the full scope conforming now: the kernels and csv
+ * READMEs — the last two registered entries — were cured by their own
+ * passes, and the list below is empty by the same mechanism that will
+ * re-extend it if a future page lands un-cured.
  */
-export const PENDING_CURES = [
-  "packages/runtime/README.md",
-  "packages/cli/README.md",
-  "packages/std/README.md",
-  "packages/rho-libs/decimal/README.md",
-  "packages/lsp/README.md",
-  "packages/vite-plugin/README.md",
-  "packages/register/README.md",
-  "packages/esbuild-plugin/README.md",
-  "packages/webpack-plugin/README.md",
-  "packages/prettier-plugin-rho/README.md",
-  "packages/site/src/assets/guide-copy.ts",
-  "packages/site/src/assets/guide-blocks.ts",
-  "packages/site/src/assets/cookbook-copy.ts",
-  "packages/site/src/assets/faq-copy.ts",
-  "packages/site/src/assets/migration-copy.ts",
-  "packages/site/src/assets/interop-copy.ts",
-  "packages/cli/src/help.ts",
-  "packages/cli/src/manifest.ts",
-];
+export const PENDING_CURES = [];
 
 /** Every path the audit's contract names, in walk order. */
 export function fullScopePaths() {

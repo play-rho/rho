@@ -151,9 +151,7 @@ fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
   while i + 4 <= n {
     out.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Sub(
-        param.data.loadF32x4Unchecked(i),
-        simd.f32x4Mul(lrV, grad.data.loadF32x4Unchecked(i)),
+      simd.f32x4Sub(param.data.loadF32x4Unchecked(i).bits(), simd.f32x4Mul(lrV, grad.data.loadF32x4Unchecked(i).bits())).asF32x4(
       ),
     );
     i += 4;
@@ -206,13 +204,13 @@ fn sgdMomentumStepImpl(
   let mut i = 0;
   while i + 4 <= n {
     let vel = simd.f32x4Add(
-      simd.f32x4Mul(muV, velocity.data.loadF32x4Unchecked(i)),
-      grad.data.loadF32x4Unchecked(i),
+      simd.f32x4Mul(muV, velocity.data.loadF32x4Unchecked(i).bits()),
+      grad.data.loadF32x4Unchecked(i).bits(),
     );
-    nextV.data.storeF32x4Unchecked(i, vel);
+    nextV.data.storeF32x4Unchecked(i, vel.asF32x4());
     nextP.data.storeF32x4Unchecked(
       i,
-      simd.f32x4Sub(param.data.loadF32x4Unchecked(i), simd.f32x4Mul(lrV, vel)),
+      simd.f32x4Sub(param.data.loadF32x4Unchecked(i).bits(), simd.f32x4Mul(lrV, vel)).asF32x4(),
     );
     i += 4;
   }

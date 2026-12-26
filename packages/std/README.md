@@ -1,10 +1,9 @@
 # @play-rho/std
 
-The rho standard library as an ordinary npm package: the `.rho` sources,
-shipped under the package's source root (`src/`, the root the authored
-`rho.toml` declares) — the canonical copy, the only one the repository
-carries. Every unit is one extension-less import away in any rho program
-that declares this package:
+The rho standard library as an ordinary npm package: the `.rho` sources
+ship under the package's source root (`src/`, the root the package's own
+`rho.toml` declares). Every unit is one extension-less import away in any
+rho program that declares this package:
 
 ```rho
 import "std/json";
@@ -21,8 +20,8 @@ graphics, audio and the rest — live in their own packages under the
 `@rho-libs` scope, installed only when a program needs them. Nothing is
 implicit: a program resolves this package's units only after its
 `rho.toml` declares the dependency and npm installs it — this package
-holds no compiler privilege, and a replacement std is one manifest entry
-away.
+gets no special treatment from the compiler, and a replacement std is one
+manifest entry away.
 
 ## Install and use
 
@@ -64,7 +63,7 @@ produces a tarball whose payload is `rho.toml`, the source tree under
 same publication from `rho.toml` alone: the manifest, a generated
 `package.json` (the publication projection — identity, actual npm
 dependencies, no `.rho` exports), the sources, the README and the license.
-Pinned recipe, proven by running from a release checkout:
+A recipe proven by running from a release checkout:
 
 ```sh
 pnpm pack --pack-destination /tmp/std-pack      # play-rho-std-<version>.tgz
@@ -83,12 +82,10 @@ success is the proof the installed copy served the import.)
 
 ## Versioning
 
-The package version is the language version: every workspace package
-declares the compiler's `VERSION`, and `tools/versions.test.mjs` fails the
-tree the moment one drifts. The package's version is the only version the
-units carry — a module's version is its package's `[package]` version
-(`spec/versions.md`); this package's version moves with the toolchain
-release that carries it.
+The package's version is the language version: an `@play-rho/std` release
+ships with the toolchain release of the same number, so installing a
+specific version is how a project pins the std its imports compile
+against.
 
 ## License
 

@@ -34,6 +34,8 @@
 #         packages/rho-libs/graphics/package.json,
 #         packages/rho-libs/audio/package.json,
 #         packages/rho-libs/web/package.json, packages/rho-libs/nn/package.json,
+#         packages/rho-libs/kernels/package.json,
+#         packages/rho-libs/ndarray/package.json,
 #         packages/vscode/package.json, packages/site/package.json — the
 #         same set tools/versions.test.mjs pins
 #       - packages/compiler/src/version.ts (`export const VERSION = "..."`,
@@ -50,16 +52,17 @@
 #     spec/versions.md's "Publication and the dist-tags").
 #
 #  5. Watch the "Release" workflow run for the tag. It builds and tests,
-#     verifies the versions against the tag, publishes the twenty-three
+#     verifies the versions against the tag, publishes the twenty-five
 #     public npm packages (@play-rho/compiler, @play-rho/runtime,
 #     @play-rho/resolver, @play-rho/cli,
 #     @play-rho/std, @rho-libs/collections, @rho-libs/binary,
 #     @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini,
 #     @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web,
-#     @rho-libs/nn, @play-rho/lsp, @play-rho/playground,
+#     @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray, @play-rho/lsp,
+#     @play-rho/playground,
 #     @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin,
 #     @play-rho/webpack-plugin, @play-rho/prettier-plugin-rho — the same
-#     twenty-three tools/publish.test.mjs packs and audits; the lists are
+#     twenty-five tools/publish.test.mjs packs and audits; the lists are
 #     pinned to tools/public-packages.mjs by tools/release-workflow.test.mjs),
 #     packages the VS Code extension as a .vsix, packs the npm tarballs,
 #     and creates the GitHub Release with the .vsix and the tarballs
@@ -149,7 +152,7 @@ jobs:
             import { readFileSync } from "node:fs";
             const tag = process.env.TAG.replace(/^v/, "");
             const problems = [];
-            for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "rho-libs/collections", "rho-libs/binary", "rho-libs/crypto", "rho-libs/decimal", "rho-libs/csv", "rho-libs/ini", "rho-libs/xml", "rho-libs/graphics", "rho-libs/audio", "rho-libs/web", "rho-libs/nn", "vscode", "site", "realhw"]) {
+            for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "rho-libs/collections", "rho-libs/binary", "rho-libs/crypto", "rho-libs/decimal", "rho-libs/csv", "rho-libs/ini", "rho-libs/xml", "rho-libs/graphics", "rho-libs/audio", "rho-libs/web", "rho-libs/nn", "rho-libs/kernels", "rho-libs/ndarray", "vscode", "site", "realhw"]) {
               const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
               if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
             }
@@ -172,7 +175,7 @@ jobs:
       # prerelease version — the hyphen — publishes under the `alpha`
       # dist-tag instead, so a prerelease never becomes a consumer's
       # default install.
-      - name: Publish the twenty-three public packages to npm
+      - name: Publish the twenty-five public packages to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -187,7 +190,8 @@ jobs:
             --filter @rho-libs/crypto --filter @rho-libs/decimal \
             --filter @rho-libs/csv --filter @rho-libs/ini --filter @rho-libs/xml \
             --filter @rho-libs/graphics --filter @rho-libs/audio \
-            --filter @rho-libs/web --filter @rho-libs/nn \
+            --filter @rho-libs/web --filter @rho-libs/nn --filter @rho-libs/kernels \
+            --filter @rho-libs/ndarray \
             --filter @play-rho/lsp --filter @play-rho/playground \
             --filter @play-rho/vite-plugin --filter @play-rho/register \
             --filter @play-rho/esbuild-plugin --filter @play-rho/webpack-plugin \
@@ -212,7 +216,8 @@ jobs:
             --filter @rho-libs/crypto --filter @rho-libs/decimal \
             --filter @rho-libs/csv --filter @rho-libs/ini --filter @rho-libs/xml \
             --filter @rho-libs/graphics --filter @rho-libs/audio \
-            --filter @rho-libs/web --filter @rho-libs/nn \
+            --filter @rho-libs/web --filter @rho-libs/nn --filter @rho-libs/kernels \
+            --filter @rho-libs/ndarray \
             --filter @play-rho/lsp --filter @play-rho/playground \
             --filter @play-rho/vite-plugin --filter @play-rho/register \
             --filter @play-rho/esbuild-plugin --filter @play-rho/webpack-plugin \
@@ -226,4 +231,4 @@ jobs:
         run: |
           gh release create "$TAG" release-artifacts/* \
             --title "rho $TAG" \
-            --notes "Published to npm: @play-rho/compiler, @play-rho/runtime, @play-rho/resolver, @play-rho/cli, @play-rho/std, @rho-libs/collections, @rho-libs/binary, @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini, @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web, @rho-libs/nn, @play-rho/lsp, @play-rho/playground, @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin, @play-rho/webpack-plugin and @play-rho/prettier-plugin-rho. The editor extension is the .vsix; see the README for installing it."
+            --notes "Published to npm: @play-rho/compiler, @play-rho/runtime, @play-rho/resolver, @play-rho/cli, @play-rho/std, @rho-libs/collections, @rho-libs/binary, @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini, @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web, @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray, @play-rho/lsp, @play-rho/playground, @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin, @play-rho/webpack-plugin and @play-rho/prettier-plugin-rho. The editor extension is the .vsix; see the README for installing it."

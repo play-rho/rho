@@ -1,0 +1,74 @@
+{
+  "record": "did-you-mean error-path A/B: the suggestion scan's budget gate, length-window prefilter and direct map iterables measured through a paired pre-fix/post-fix build — one process, one load window, both compilers interleaved",
+  "date": "2026-12-25T22:56:06+0800",
+  "survey": "complexity-survey-2026-12-23 item 1 — the did-you-mean error-path quadratic (checker/calls.ts unresolved-call site, checker/env.ts suggestIdentifiers)",
+  "base": "master a4091c253",
+  "lever": [
+    "(a) budget gate — both suggestion sites skip the scan entirely when the diagnostic tape is already at MAX_DIAGNOSTICS (the raise is dropped there, so the walk over every callable spelling was pure waste; the surveyed compute-then-cap shape: 100 of 4000 errors recorded, all 4000 sites scanned)",
+    "(b) length-window prefilter in closestName — DL distance >= |len(a)-len(b)|, so a candidate whose length differs from the written name by more than the best distance so far can neither win nor tie and skips the DP walk; the window starts at the acceptance law's own ceiling and tightens as better candidates arrive; provably lossless",
+    "(c) direct map iterables — the unresolved-call site and suggestIdentifiers hand closestName the name tables' iterables (now a variadic parameter walked in argument order) instead of materializing a fresh ~N-element array per miss site"
+  ],
+  "method": "Paired interleaved harness (one node process, both dists imported): the pre-fix compiler built from master a4091c253 in a scratch tree, the post-fix compiler from the lane tree; every leg alternates inside each round so all legs sample the same load window; min of 5 rounds per leg after one warm-up round per leg; check() legs time parse+check only (the phase that carries the lever — a typo module fails its check and never reaches emit, so the whole-pipeline typo leg is check-dominated), compile() legs the whole pipeline. The harness asserts identity live: both builds record identical first-100 diagnostics on the typo module (severity, message, span, code, suggestion) and both pass the clean twin. Shape: N declared functions (computeValue0..N), one distinctly-named helper (averageOfSamples), M miss sites calling a one-transposition typo of it (averageOfSampels — a unique winner, no tie); the clean twin spells every call correctly and is the ratio denominator.",
+  "machine": {
+    "node": "v26.15.0",
+    "v8": "14.6.202.34-node.58",
+    "cpu": "Apple M4 Pro",
+    "cores": 12,
+    "os": "darwin arm64 25.2.0"
+  },
+  "load_note": "parallel agent lanes share the machine (loadavg 1m/5m/15m ~10/17-22/26-29 at run end); absolutes are provisional — the within-record ratios of legs interleaved in one window are the claims; rounds were tight (no visible spread) on every leg",
+  "check_phase": {
+    "note": "check(source) wall, min of 5 interleaved rounds; typo/clean is the shape's ratio",
+    "n500_m1000": {
+      "typo_before_ms": 511.1,
+      "typo_after_ms": 54.2,
+      "speedup": 9.4,
+      "clean_before_ms": 6.3,
+      "clean_after_ms": 5.8,
+      "typo_over_clean_before": 81.1,
+      "typo_over_clean_after": 9.3
+    },
+    "n1000_m2000": {
+      "typo_before_ms": 2011.0,
+      "typo_after_ms": 107.7,
+      "speedup": 18.7,
+      "clean_before_ms": 11.4,
+      "clean_after_ms": 13.6,
+      "typo_over_clean_before": 176.4,
+      "typo_over_clean_after": 7.9
+    },
+    "n2000_m4000": {
+      "typo_before_ms": 8015.5,
+      "typo_after_ms": 226.3,
+      "speedup": 35.4,
+      "clean_before_ms": 22.6,
+      "clean_after_ms": 21.1,
+      "typo_over_clean_before": 354.7,
+      "typo_over_clean_after": 10.7
+    }
+  },
+  "scaling_per_2x": {
+    "note": "wall ratio per doubling of N (miss sites kept at 2N); the survey measured 3.41x/3.98x before on its own machine and called ~1.8x linear",
+    "typo_before": { "500_to_1000": 3.93, "1000_to_2000": 3.99, "verdict": "SUPERLINEAR" },
+    "typo_after": { "500_to_1000": 1.99, "1000_to_2000": 2.1, "verdict": "linear-band (the clean twin's own band)" },
+    "clean_before": { "500_to_1000": 1.81, "1000_to_2000": 1.98 },
+    "clean_after": { "500_to_1000": 2.34, "1000_to_2000": 1.55 }
+  },
+  "whole_compile": {
+    "note": "compile(source) wall at the survey's headline shape (2000 functions / 4000 miss sites), interleaved min-of-5; the typo module fails at check so its emit never runs, the clean module is the control",
+    "typo_before_ms": 8377.8,
+    "typo_after_ms": 226.0,
+    "speedup": 37.1,
+    "clean_before_ms": 255.8,
+    "clean_after_ms": 296.4,
+    "clean_control_note": "the clean twin's whole-compile wall moved within the run's noise band (0.86x-1.16x across this record's runs); the lever touches only error paths the clean compile never enters"
+  },
+  "residual": {
+    "note": "why the post-fix shape still reads ~10x its clean twin at 2000/4000: exactly MAX_DIAGNOSTICS sites are recorded, so their suggestions must be computed — 100 scans over the ~2000-name pool, ~2ms each, ~0.2s all together; bounded by the cap and linear in N. The budget gate removed the other 3900 scans (the quadratic); the length window skips little at this synthetic shape because the pool's spellings sit within 2-3 letters of the typo's length, so most candidates still pay the DP — on real pools the window skips whole length classes."
+  },
+  "losslessness": {
+    "pins": "packages/compiler/test/suggest.test.ts — 19 checks: 15 captured closestName answers hand-proved against the documented law BEFORE the optimization (all green pre-fix, byte-identical post-fix), chained-sets-equal-concatenation over the whole battery split at every boundary, the budget gate's recorded-diagnostics identity for both suggestion voices (undefined function and undefined variable) against uncapped twins, and the scaled typo-compile pin",
+    "harness_identity": "the paired harness asserts both builds record identical first-100 diagnostics (severity, message, start, end, code, suggestion) on the 2000/4000 typo module",
+    "corpus": "compiler test:fast 6087 checks, 0 fail — every golden diagnostic that carries a did-you-mean clause is unchanged"
+  }
+}

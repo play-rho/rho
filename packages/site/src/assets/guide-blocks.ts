@@ -196,6 +196,81 @@ fn main() -> i32 {
           { kind: "rho", card: { shape: "example", file: "match-guards.rho" } },
           { kind: "rho", card: { shape: "example", file: "struct-patterns.rho" } },
           { kind: "rho", card: { shape: "example", file: "patterns-strings.rho" } },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "at-bindings.rho",
+              printed: "mild: 21, raw: 31\npick 10 -> 20, pick 12 -> 12\n",
+              source: `// An at-binding \`name @ subpattern\` binds the whole value while the
+// sub-pattern checks it: outside the sub-pattern the arm does not fire,
+// and the next arm takes the value with its own plain binding.
+enum Reading {
+  Cels(i32),
+  Skip,
+}
+
+fn label(r: Reading) -> string {
+  match r {
+    Reading.Cels(t @ 15..=25) => "mild: \${t}",
+    Reading.Cels(t) => "raw: \${t}",
+    Reading.Skip => "skipped",
+  }
+}
+
+// The name the at-binding binds rides or-alternatives too: the arms
+// share one binding, and each alternative checks its own shape.
+fn pick(r: Reading) -> i32 {
+  match r {
+    Reading.Cels(t @ 10) | Reading.Cels(t @ 30) => t * 2,
+    Reading.Cels(t) => t,
+    Reading.Skip => 0,
+  }
+}
+
+fn main() {
+  println("\${label(Reading.Cels(21))}, \${label(Reading.Cels(31))}");
+  println("pick 10 -> \${pick(Reading.Cels(10))}, pick 12 -> \${pick(Reading.Cels(12))}");
+}`,
+            },
+          },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "slice-patterns.rho",
+              printed:
+                "empty\none: 7\npair: 3 4\nhead 3 plus 3: 4 ..\nleading 21, 3 behind\n",
+              source: `// A slice pattern takes an array apart by shape: fixed pieces first,
+// then \`..rest\` binding what remains as a view. The length is checked at
+// run time — a wrong length falls through to the next arm, never traps.
+fn describe(xs: Array[i32]) -> string {
+  match xs {
+    [] => "empty",
+    [only] => "one: \${only}",
+    [a, b] => "pair: \${a} \${b}",
+    [first, ..rest] => "head \${first} plus \${rest.len()}: \${rest[0]} ..",
+    _ => "unreachable: the four shapes above cover every length",
+  }
+}
+
+fn main() {
+  println(describe([]));
+  println(describe([7]));
+  println(describe([3, 4]));
+  println(describe([3, 4, 5, 6]));
+
+  // The pieces are patterns, not just names: an at-binding rides a
+  // slice piece the same way it rides an enum payload.
+  let scored = match [21, 5, 9, 40] {
+    [top @ 15..=25, ..rest] => "leading \${top}, \${rest.len()} behind",
+    [..all] => "open field of \${all.len()}",
+    _ => "no",
+  };
+  println(scored);
+}`,
+            },
+          },
         ],
       },
     ],
@@ -476,6 +551,74 @@ fn main() -> i32 {
     ],
   },
   {
+    id: "comptime",
+    titleKey: "guide.comptime.title",
+    groups: [
+      {
+        blocks: [
+          { kind: "p", key: "guide.comptime.body" },
+          { kind: "p", key: "guide.comptime.body2" },
+          {
+            kind: "code",
+            text: `main.rho:8:13: error[E0240]: comptime evaluation of 'FIB' exceeded the step budget (4000000 steps — raise [build.comptime] max-steps or simplify the computation)`,
+          },
+          { kind: "p", key: "guide.comptime.body3" },
+        ],
+      },
+      {
+        cls: "guide-cards",
+        blocks: [
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "comptime-squares.rho",
+              printed:
+                "fib(24) = 46368\nsquares has 20 entries, [9] is 81\nthe runtime rebuild equal: true\n",
+              source: `// \`comptime\` runs an ordinary pure function while the compiler works:
+// the result lands in the module's static data, and every read of the
+// constant answers from it — nothing rebuilds at run time.
+fn fib(n: i32) -> i64 {
+  if n < 2 {
+    n as i64
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+fn squares(n: i32) -> Array[i32] {
+  let mut t: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    t.push(i * i);
+    i += 1;
+  }
+  t
+}
+
+const COUNT: i32 = 10;
+
+// A scalar folds into the constant; a table becomes static data; the
+// argument is any constant expression over values declared before it.
+const FIB_24: i64 = comptime fib(24);
+
+const SQUARES: Array[i32] = comptime squares(COUNT * 2);
+
+fn main() {
+  println("fib(24) = \${FIB_24}");
+  println("squares has \${SQUARES.len()} entries, [9] is \${SQUARES[9]}");
+
+  // The same builder rebuilt at run time answers the same values.
+  let again = squares(COUNT * 2);
+  println("the runtime rebuild equal: \${again == SQUARES}");
+}`,
+            },
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "slices",
     titleKey: "guide.slices.title",
     groups: [
@@ -667,6 +810,57 @@ fn main() -> i32 {
 }`,
             },
           },
+          {
+            kind: "rho",
+            card: {
+              shape: "inline",
+              name: "lines-until-eof.rho",
+              needs: ["std/io"],
+              printed: "lines 3, second empty: true\nfirst: only one line\n",
+              source: `// Reading lines composes the two sum types: \`io.readLn\` answers
+// \`Result[Option[string], IoError]\`. The outer \`Result\` carries failure —
+// a read the host refused. The inner \`Option\` carries the clean end:
+// \`Ok(None)\` is end of input, never an error, and an empty line is
+// \`Ok(Some(""))\`.
+import "std/io";
+
+// Inside a \`Result\`-returning function, \`?\` peels the outer layer first;
+// the \`Option\` underneath travels on as the value.
+fn firstLine(data: Bytes) -> Result[Option[string], io.IoError] {
+  let r = io.bytesReader(data);
+  let line = io.readLn(r)?;
+  Ok(line)
+}
+
+fn main() -> i32 {
+  let r = io.bytesReader("alpha\\n\\nlast\\n".intoBytes());
+
+  // The walk std/io's own readLines spells: three arms, one per answer.
+  let mut lines: Array[string] = Array.new();
+  let mut done = false;
+  while !done {
+    match io.readLn(r) {
+      Ok(Some(text)) => lines.push(text),
+      Ok(None) => {
+        done = true;
+      },
+      Err(e) => {
+        eprintln("read failed: \${io.errMsg(e)}");
+        return 1;
+      },
+    }
+  }
+  println("lines \${lines.len()}, second empty: \${lines[1].len() == 0}");
+
+  match firstLine("only one line".intoBytes()) {
+    Ok(Some(text)) => println("first: \${text}"),
+    Ok(None) => println("first: nothing came"),
+    Err(e) => println("first failed: \${io.errMsg(e)}"),
+  }
+  0
+}`,
+            },
+          },
           { kind: "quiz", id: "errors", options: 3, answer: 1 },
         ],
       },
@@ -797,8 +991,8 @@ fn main() {
           { kind: "p", key: "guide.io.body" },
           {
             kind: "list",
-            lead: "guide.io.doors.lead",
-            items: ["guide.io.door.terminal", "guide.io.door.form", "guide.io.door.pipe"],
+            lead: "guide.io.inputs.lead",
+            items: ["guide.io.input.terminal", "guide.io.input.form", "guide.io.input.pipe"],
           },
           { kind: "note", key: "guide.io.note" },
         ],
@@ -815,8 +1009,8 @@ fn main() {
               printed: "What is your name?\nHello, Ada!\n",
               source: `// The lesson asks, then waits: \`readLine()\` suspends the run where the
 // engine can (the WebAssembly JSPI pair), and is answered from the
-// pre-filled form where it cannot. Both doors feed the program the
-// same bytes — the program cannot tell them apart.
+// pre-filled form where it cannot. Both input paths feed the program
+// the same bytes — the program cannot tell them apart.
 fn main() {
   println("What is your name?");
   let name = match readLine() {

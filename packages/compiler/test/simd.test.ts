@@ -89,24 +89,29 @@ describe("V128 type", () => {
     assert.equal(result.ok, false);
   });
 
-  it("refuses heap containers loudly: Array, Map, Set, struct field, enum payload, tuple", () => {
-    // Every placement refusal carries the same family code (E0214, the
-    // type-placement family the raise site passes explicitly) — the exact
-    // code/text pairs are load-bearing for tooling that matches on either.
+  it("carries the field placements; the reference-sized slots keep their refusals", () => {
+    // The layout widening: a struct field, an Array element (the stride-16
+    // group family), an enum payload, a tuple element and an array literal
+    // all embed a V128 now — the run pins live in simd-typed.test.ts (the
+    // typed surface's own table) and value-structs.test.ts. The refusals
+    // that remain keep the same family code (E0214, the type-placement
+    // family the raise site passes explicitly) — the exact code/text pairs
+    // are load-bearing for tooling that matches on either.
+    const compiles: string[] = [
+      "fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }",
+      "struct S { v: V128 }\nfn main() -> i32 { return 0; }",
+      "enum E { V(V128) }\nfn main() -> i32 { return 0; }",
+      "fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }",
+      "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let a = [v, v]; return 0; }",
+    ];
+    for (const src of compiles) {
+      const result = check(src);
+      assert.equal(result.ok, true, `expected compile: ${src} — got ${result.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+    }
     const cases: [string, RegExp, string][] = [
-      ["fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }", /Array\[V128\] elements/, "E0214"],
       ["fn main() -> i32 { let m: Map[V128, i32] = Map.new(); return 0; }", /keys cannot hold V128/, "E0214"],
       ["fn main() -> i32 { let m: Map[i32, V128] = Map.new(); return 0; }", /values cannot hold V128/, "E0214"],
       ["fn main() -> i32 { let s: Set[V128] = Set.new(); return 0; }", /Set\[V128\] elements/, "E0214"],
-      ["struct S { v: V128 }\nfn main() -> i32 { return 0; }", /field 'v' of struct 'S'/, "E0214"],
-      ["enum E { V(V128) }\nfn main() -> i32 { return 0; }", /payload 0 of variant 'V'/, "E0214"],
-      ["fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }", /tuple element 0/, "E0214"],
-      // Array and Map literals build the same containers from values.
-      [
-        "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let a = [v, v]; return 0; }",
-        /array literal of 'V128' elements/,
-        "E0214",
-      ],
       [
         "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let m = {0: v}; return 0; }",
         /map literal 'V128' value/,
@@ -121,15 +126,21 @@ describe("V128 type", () => {
     }
   });
 
-  it("refuses closure captures (a capture env is a heap object), boxed or not", () => {
-    const value = check(
-      "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let f = fn() -> f32 { return v.f32x4ExtractLane(0); }; return 0; }",
+  it("a capture rides the env object (value and boxed cell alike)", async () => {
+    // The layout widening: the capture span packs the 16-byte word, value
+    // captures and `let mut` cell captures alike.
+    const value = await runMain(
+      'fn main() -> i32 { let v = (2.0f32).f32x4Splat(); let f = fn() -> f32 { return v.f32x4ExtractLane(0); }; print(f()); return 0; }',
     );
-    assert.equal(value.ok, false);
-    assert.match(value.diagnostics[0]!.message, /cannot capture 'v' in a closure/);
-    // The V128-capture refusal takes the placement family (E0214), not the
-    // closure family (E0208): the raise site names the code explicitly.
-    assert.equal(value.diagnostics[0]!.code, "E0214");
+    assert.equal(value.ok, true, value.diags.join("; "));
+    assert.equal(value.stdout, "2.0");
+    assert.equal(value.live, 0, "the capture allocates only the closure object");
+    const cell = await runMain(
+      'fn main() -> i32 { let mut v = (3.0f32).f32x4Splat(); let w = (1.0f32).f32x4Splat(); let f = fn() -> f32 { v = v.f32x4Add(w); return v.f32x4ExtractLane(0); }; print(f()); print(f()); return 0; }',
+    );
+    assert.equal(cell.ok, true, cell.diags.join("; "));
+    assert.equal(cell.stdout, "4.05.0");
+    assert.equal(cell.live, 0);
   });
 
   it("refuses the host boundary: extern parameters, extern results, pub exports", () => {
@@ -173,17 +184,22 @@ describe("V128 type", () => {
     assert.equal(interp.diagnostics[0]!.code, "E0200", "the types fallback family");
   });
 
-  it("refuses casts touching V128 in either position", () => {
+  it("refuses casts touching a SIMD vector in either position (the raw and the typed surface alike)", () => {
     const toV = check(
       "fn main() -> i32 { let v = 1.0f32 as V128; return 0; }",
     );
     assert.equal(toV.ok, false);
-    assert.match(toV.diagnostics[0]!.message, /V128 has no casts/);
+    assert.match(toV.diagnostics[0]!.message, /SIMD vectors have no casts/);
     const fromV = check(
       "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let x = v as f32; return 0; }",
     );
     assert.equal(fromV.ok, false);
-    assert.match(fromV.diagnostics[0]!.message, /V128 has no casts/);
+    assert.match(fromV.diagnostics[0]!.message, /SIMD vectors have no casts/);
+    const toFam = check(
+      "fn main() -> i32 { let v = 1.0f32 as F32x4; return 0; }",
+    );
+    assert.equal(toFam.ok, false);
+    assert.match(toFam.diagnostics[0]!.message, /cannot cast 'f32' to 'F32x4'/);
   });
 
   it("refuses non-literal and out-of-range lane indices (the wasm immediate law)", () => {
@@ -268,11 +284,11 @@ describe("SIMD arithmetic executes per lane", () => {
           bs.push(0);
           i = i + 1;
         }
-        bs.storeF32x4(0, zeros.f32x4Min(negZero));
+        bs.storeF32x4(0, zeros.f32x4Min(negZero).asF32x4());
         println(bits(bs, 0));
-        bs.storeF32x4(0, zeros.f32x4Max(negZero));
+        bs.storeF32x4(0, zeros.f32x4Max(negZero).asF32x4());
         println(bits(bs, 0));
-        bs.storeF32x4(0, one.f32x4Abs());
+        bs.storeF32x4(0, one.f32x4Abs().asF32x4());
         println(bits(bs, 0));
         // NaN propagation is the law; the payload bits are not pinned.
         let n = nan.f32x4Min(one).f32x4ExtractLane(0);
@@ -321,10 +337,10 @@ describe("window loads and stores", () => {
           i = i + 1;
         }
         let v = (1.5f32).f32x4Splat().f32x4ReplaceLane(2, -2.5f32);
-        xs.storeF32x4(0, v);
-        xs.storeF32x4(12, (4.0f32).f32x4Splat());
-        println(xs.loadF32x4(0).f32x4ExtractLane(2));
-        println(xs.loadF32x4(12).f32x4ExtractLane(3));
+        xs.storeF32x4(0, v.asF32x4());
+        xs.storeF32x4(12, (4.0f32).f32x4Splat().asF32x4());
+        println(xs.loadF32x4(0).bits().f32x4ExtractLane(2));
+        println(xs.loadF32x4(12).bits().f32x4ExtractLane(3));
         println(xs.get(5));
         let mut is: Array[i32] = Array.new();
         i = 0;
@@ -332,8 +348,8 @@ describe("window loads and stores", () => {
           is.push(i);
           i = i + 1;
         }
-        is.storeI32x4(4, (99).i32x4Splat());
-        println(is.loadI32x4(4).i32x4ExtractLane(0));
+        is.storeI32x4(4, (99).i32x4Splat().asI32x4());
+        println(is.loadI32x4(4).bits().i32x4ExtractLane(0));
         println(is.get(3));
         let mut bs = Bytes.new();
         i = 0;
@@ -341,8 +357,8 @@ describe("window loads and stores", () => {
           bs.push(0);
           i = i + 1;
         }
-        bs.storeF32x4(0, (2.0f32).f32x4Splat());
-        println(bs.loadF32x4(0).f32x4ExtractLane(1));
+        bs.storeF32x4(0, (2.0f32).f32x4Splat().asF32x4());
+        println(bs.loadF32x4(0).bits().f32x4ExtractLane(1));
         return 0;
       }
     `);
@@ -360,7 +376,7 @@ describe("window loads and stores", () => {
           xs.push(1.0);
           i = i + 1;
         }
-        let v = xs.loadF32x4(5);
+        let v = xs.loadF32x4(5).bits();
         println(v.f32x4ExtractLane(0));
         return 0;
       }
@@ -378,7 +394,7 @@ describe("window loads and stores", () => {
           xs.push(1.0);
           i = i + 1;
         }
-        print(xs.loadF32x4(4).f32x4ExtractLane(0));
+        print(xs.loadF32x4(4).bits().f32x4ExtractLane(0));
         return 0;
       }
     `);
@@ -393,7 +409,7 @@ describe("window loads and stores", () => {
           bs.push(0);
           i = i + 1;
         }
-        let v = bs.loadF32x4(1);
+        let v = bs.loadF32x4(1).bits();
         println(v.f32x4ExtractLane(0));
         return 0;
       }
@@ -422,7 +438,7 @@ describe("window loads and stores", () => {
         // whole window in range at every site, so the check renames away.
         let mut p = 0;
         while p < n - 4 {
-          let s = xs.loadF32x4(p);
+          let s = xs.loadF32x4(p).bits();
           acc = acc + s.f32x4ExtractLane(0) + s.f32x4ExtractLane(1) + s.f32x4ExtractLane(2) + s.f32x4ExtractLane(3);
           p = p + 1;
         }
@@ -434,7 +450,7 @@ describe("window loads and stores", () => {
         let mut acc2 = 0.0f32;
         let mut q = 0;
         while q < n - 4 {
-          let s = xs.loadF32x4Unchecked(q);
+          let s = xs.loadF32x4Unchecked(q).bits();
           acc2 = acc2 + s.f32x4ExtractLane(0) + s.f32x4ExtractLane(1) + s.f32x4ExtractLane(2) + s.f32x4ExtractLane(3);
           q = q + 4;
         }
@@ -478,7 +494,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           xs.push(1.0);
           i = i + 1;
         }
-        xs.storeF32x4(5, (2.0f32).f32x4Splat());
+        xs.storeF32x4(5, (2.0f32).f32x4Splat().asF32x4());
         return 0;
       }
     `);
@@ -494,7 +510,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           is.push(0);
           i = i + 1;
         }
-        is.storeI32x4(5, (9).i32x4Splat());
+        is.storeI32x4(5, (9).i32x4Splat().asI32x4());
         return 0;
       }
     `);
@@ -512,7 +528,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           bs.push(0);
           i = i + 1;
         }
-        bs.storeF32x4(1, (2.0f32).f32x4Splat());
+        bs.storeF32x4(1, (2.0f32).f32x4Splat().asF32x4());
         return 0;
       }
     `);
@@ -534,7 +550,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           i = i + 1;
         }
         let neg = 0 - 2;
-        let v = xs.loadF32x4(neg);
+        let v = xs.loadF32x4(neg).bits();
         println(v.f32x4ExtractLane(0));
         return 0;
       }
@@ -553,7 +569,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           i = i + 1;
         }
         let neg = 0 - 1;
-        is.storeI32x4(neg, (5).i32x4Splat());
+        is.storeI32x4(neg, (5).i32x4Splat().asI32x4());
         return 0;
       }
     `);
@@ -573,7 +589,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           xs.push((i + 1) as f32);
           i = i + 1;
         }
-        let v = xs.loadF32x4(3);
+        let v = xs.loadF32x4(3).bits();
         println(v.f32x4ExtractLane(0));
         return 0;
       }
@@ -591,7 +607,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           xs.push((i + 1) as f32);
           i = i + 1;
         }
-        let v = xs.loadF32x4(2);
+        let v = xs.loadF32x4(2).bits();
         println(v.f32x4ExtractLane(0));
         println(v.f32x4ExtractLane(3));
         return 0;
@@ -610,7 +626,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           bs.push(0);
           i = i + 1;
         }
-        let v = bs.loadI32x4(5);
+        let v = bs.loadI32x4(5).bits();
         println(v.i32x4ExtractLane(0));
         return 0;
       }
@@ -639,17 +655,17 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           bs.push(0);
           i = i + 1;
         }
-        bs.storeF32x4(5, (1.5f32).f32x4Splat());
+        bs.storeF32x4(5, (1.5f32).f32x4Splat().asF32x4());
         println(word(bs, 5));
         println(word(bs, 9));
         println(word(bs, 13));
         println(word(bs, 17));
-        let v = bs.loadF32x4(5);
+        let v = bs.loadF32x4(5).bits();
         println(v.f32x4ExtractLane(2));
-        bs.storeI32x4(7, (16909060).i32x4Splat());
+        bs.storeI32x4(7, (16909060).i32x4Splat().asI32x4());
         println(word(bs, 7));
         println(word(bs, 11));
-        let w = bs.loadI32x4(7);
+        let w = bs.loadI32x4(7).bits();
         println(w.i32x4ExtractLane(3));
         return 0;
       }
@@ -692,13 +708,13 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           a.push((i + 1) as f32);
           i = i + 1;
         }
-        let checked = a.loadF32x4(2);
-        let unchecked = a.loadF32x4Unchecked(2);
+        let checked = a.loadF32x4(2).bits();
+        let unchecked = a.loadF32x4Unchecked(2).bits();
         println(checked.f32x4ExtractLane(1));
         println(unchecked.f32x4ExtractLane(1));
-        a.storeF32x4(2, (7.0f32).f32x4Splat());
+        a.storeF32x4(2, (7.0f32).f32x4Splat().asF32x4());
         println(a.get(4));
-        a.storeF32x4Unchecked(0, (8.0f32).f32x4Splat());
+        a.storeF32x4Unchecked(0, (8.0f32).f32x4Splat().asF32x4());
         println(a.get(2));
         // Array[i32] twins.
         let mut b: Array[i32] = Array.new();
@@ -707,9 +723,9 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           b.push(i * 3);
           i = i + 1;
         }
-        println(b.loadI32x4(1).i32x4ExtractLane(2));
-        println(b.loadI32x4Unchecked(1).i32x4ExtractLane(2));
-        b.storeI32x4Unchecked(1, (66).i32x4Splat());
+        println(b.loadI32x4(1).bits().i32x4ExtractLane(2));
+        println(b.loadI32x4Unchecked(1).bits().i32x4ExtractLane(2));
+        b.storeI32x4Unchecked(1, (66).i32x4Splat().asI32x4());
         println(b.get(3));
         // Bytes twins at an odd byte index.
         let mut bs = Bytes.new();
@@ -718,11 +734,11 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
           bs.push(0);
           i = i + 1;
         }
-        bs.storeF32x4Unchecked(3, (2.5f32).f32x4Splat());
+        bs.storeF32x4Unchecked(3, (2.5f32).f32x4Splat().asF32x4());
         println(word(bs, 3));
-        println(bs.loadF32x4(3).f32x4ExtractLane(0));
-        bs.storeI32x4(3, (15).i32x4Splat());
-        println(bs.loadI32x4Unchecked(3).i32x4ExtractLane(0));
+        println(bs.loadF32x4(3).bits().f32x4ExtractLane(0));
+        bs.storeI32x4(3, (15).i32x4Splat().asI32x4());
+        println(bs.loadI32x4Unchecked(3).bits().i32x4ExtractLane(0));
         return 0;
       }
     `);
@@ -970,18 +986,18 @@ describe("window loads and stores over slice views", () => {
         while i < 16 { xs.push(0.0); i += 1; }
         let mut s = xs[4..16];
         let v = (1.5f32).f32x4Splat().f32x4ReplaceLane(2, -2.5f32);
-        s.storeF32x4(0, v);
-        s.storeF32x4(8, (4.0f32).f32x4Splat());
-        println(s.loadF32x4(0).f32x4ExtractLane(2));
-        println(s.loadF32x4(8).f32x4ExtractLane(0));
-        println(xs.loadF32x4(4).f32x4ExtractLane(1));
+        s.storeF32x4(0, v.asF32x4());
+        s.storeF32x4(8, (4.0f32).f32x4Splat().asF32x4());
+        println(s.loadF32x4(0).bits().f32x4ExtractLane(2));
+        println(s.loadF32x4(8).bits().f32x4ExtractLane(0));
+        println(xs.loadF32x4(4).bits().f32x4ExtractLane(1));
         println(xs.get(5));
         let mut is: Array[i32] = Array.new();
         i = 0;
         while i < 12 { is.push(i); i += 1; }
         let mut w = is[4..12];
-        w.storeI32x4(0, (99).i32x4Splat());
-        println(w.loadI32x4(4).i32x4ExtractLane(0));
+        w.storeI32x4(0, (99).i32x4Splat().asI32x4());
+        println(w.loadI32x4(4).bits().i32x4ExtractLane(0));
         println(is.get(4));
         println(is.get(7));
         println(is.get(8));
@@ -999,8 +1015,8 @@ describe("window loads and stores over slice views", () => {
         let mut i = 0;
         while i < 32 { bs.push(0); i += 1; }
         let mut s = bs[16..32];
-        s.storeF32x4(0, (2.0f32).f32x4Splat());
-        let v = s.loadI32x4(0);
+        s.storeF32x4(0, (2.0f32).f32x4Splat().asF32x4());
+        let v = s.loadI32x4(0).bits();
         if v.i32x4ExtractLane(0) == 0 { return 1; }
         if bs.get(16) as i32 != 0 { return 2; }
         if bs.get(19) as i32 != 64 { return 3; }
@@ -1020,7 +1036,7 @@ describe("window loads and stores over slice views", () => {
         let mut i = 0;
         while i < 8 { xs.push(1.0); i += 1; }
         let s = xs[2..8];
-        let v = s.loadF32x4(3);
+        let v = s.loadF32x4(3).bits();
         return v.f32x4ExtractLane(0) as i32;
       }
     `);
@@ -1037,7 +1053,7 @@ describe("window loads and stores over slice views", () => {
         while i < 8 { xs.push(1.0); i += 1; }
         let s = xs[0..8];
         let mut n = 0 - 1;
-        let v = s.loadF32x4(n);
+        let v = s.loadF32x4(n).bits();
         return v.f32x4ExtractLane(0) as i32;
       }
     `);
@@ -1052,7 +1068,7 @@ describe("window loads and stores over slice views", () => {
         let mut i = 0;
         while i < 8 { xs.push(2.0); i += 1; }
         let s = xs[4..8];
-        let v = s.loadF32x4Unchecked(0);
+        let v = s.loadF32x4Unchecked(0).bits();
         return v.f32x4ExtractLane(0) as i32;
       }
     `);
@@ -1064,7 +1080,7 @@ describe("window loads and stores over slice views", () => {
       let mut xs: Array[i64] = Array.new();
       xs.push(0);
       let s = xs[0..1];
-      let v = s.loadF32x4(0);
+      let v = s.loadF32x4(0).bits();
       return v.f32x4ExtractLane(0) as i32;
     }`);
     assert.equal(wrong.ok, false);
@@ -1090,7 +1106,7 @@ describe("window loads and stores over slice views", () => {
       xs.push(0.0);
       let s = xs[0..1];
       let w = (1.0f32).f32x4Splat();
-      s.storeF32x4(0, w);
+      s.storeF32x4(0, w.asF32x4());
       return 0;
     }`);
     assert.equal(imm.ok, false);
@@ -1100,7 +1116,7 @@ describe("window loads and stores over slice views", () => {
       let mut i = 0;
       while i < 8 { xs.push(0.0); i += 1; }
       let mut s = xs[0..8];
-      s.storeF32x4(4, (9.0f32).f32x4Splat());
+      s.storeF32x4(4, (9.0f32).f32x4Splat().asF32x4());
       let r = xs.get(5);
       if r == 9.0 { return 0; }
       return 1;
@@ -1114,7 +1130,7 @@ describe("window loads and stores over slice views", () => {
       let mut i = 0;
       while i < 8 { xs.push(1.0); i += 1; }
       let s = xs[0..4];
-      let v = xs.loadF32x4(4);
+      let v = xs.loadF32x4(4).bits();
       return v.f32x4ExtractLane(0) as i32;
     }`);
     assert.equal(read.ok, true, JSON.stringify(read.diagnostics.map((d) => d.message)));
@@ -1123,7 +1139,7 @@ describe("window loads and stores over slice views", () => {
       xs.push(0.0);
       let s = xs[0..1];
       let w = (1.0f32).f32x4Splat();
-      xs.storeF32x4(0, w);
+      xs.storeF32x4(0, w.asF32x4());
       return 0;
     }`);
     assert.equal(store.ok, false);
@@ -1135,7 +1151,7 @@ describe("window loads and stores over slice views", () => {
       let mut xs: Array[f32] = Array.new();
       xs.push(0.0);
       let s = xs[0..1];
-      let v = s.loadF32x4(0);
+      let v = s.loadF32x4(0).bits();
       return v.f32x4ExtractLane(0) as i32;
     }`, { build: { features: [] } });
     assert.equal(result.ok, false);
@@ -1153,7 +1169,7 @@ describe("window loads and stores over slice views", () => {
     // window): the length-derived count survives constprop, so both sites
     // scale and add at full width.
     const arrayTwin = compile(`fn twin(xs: Array[f32], p: i32) -> V128 {
-      return xs.loadF32x4Unchecked(p);
+      return xs.loadF32x4Unchecked(p).bits();
     }
     fn main() -> i32 {
       let mut xs: Array[f32] = Array.new();
@@ -1163,7 +1179,7 @@ describe("window loads and stores over slice views", () => {
       return twin(xs, at).f32x4ExtractLane(0) as i32;
     }`);
     const sliceTwin = compile(`fn twin(s: Slice[f32], p: i32) -> V128 {
-      return s.loadF32x4Unchecked(p);
+      return s.loadF32x4Unchecked(p).bits();
     }
     fn main() -> i32 {
       let mut xs: Array[f32] = Array.new();
@@ -1342,8 +1358,8 @@ describe("the extended loads: an 8-byte window widened per lane", () => {
   bs.set(0, 240); // 0xF0: -16 signed, 240 unsigned
   bs.set(1, 127);
   bs.set(7, 255); // the boundary lane: -1 signed, 255 unsigned
-  let s = bs.load8x8S(0);
-  let u = bs.load8x8U(0);
+  let s = bs.load8x8S(0).bits();
+  let u = bs.load8x8U(0).bits();
   let mut ok = s.i16x8ExtractLaneS(0) == (-16);
   ok = ok && u.i16x8ExtractLaneU(0) == 240;
   ok = ok && s.i16x8ExtractLaneS(1) == 127;
@@ -1364,10 +1380,10 @@ describe("the extended loads: an 8-byte window widened per lane", () => {
   bs.set(0, 0x34); bs.set(1, 0x12); // i16 0x1234 = 4660
   bs.set(2, 0x00); bs.set(3, 0x80); // i16 0x8000: -32768 signed, 32768 unsigned
   bs.set(4, 0x78); bs.set(5, 0x56); bs.set(6, 0x34); bs.set(7, 0x12); // i32 0x12345678
-  let s16 = bs.load16x4S(0);
-  let u16 = bs.load16x4U(0);
-  let s32 = bs.load32x2S(0);
-  let u32 = bs.load32x2U(0);
+  let s16 = bs.load16x4S(0).bits();
+  let u16 = bs.load16x4U(0).bits();
+  let s32 = bs.load32x2S(0).bits();
+  let u32 = bs.load32x2U(0).bits();
   // The wide lanes carry the sign/zero boundary: word 0 is 0x80001234 —
   // -2147478988 read signed, 2147488308 read unsigned — and word 1 is
   // 0x12345678, identical either way.

@@ -403,21 +403,18 @@ export const SHARED_REGION_ORPHAN_MESSAGE =
 
 /**
  * The build's enabled feature set: the `[build].features` list spelled
- * exactly, the deprecated `simd` alias folded onto it (`false` is the empty
- * list, `true` the single-tier list), and the default surface (`simd` on,
- * nothing else) when the build spells neither.
+ * exactly, and the default surface (`simd` on, nothing else) when the build
+ * spells none. The retired `simd` boolean spelling has no say here (the
+ * manifest refuses the key and the API's type no longer carries it).
  */
-export function enabledFeatures(build?: { features?: string[]; simd?: boolean }): readonly string[] {
+export function enabledFeatures(build?: { features?: string[] }): readonly string[] {
   if (build?.features !== undefined) return build.features;
-  if (build?.simd === false) return [];
-  if (build?.simd === true) return ["simd"];
   return DEFAULT_FEATURES;
 }
 
 /**
- * The default feature set a build that spells neither `features` nor the
- * deprecated `simd` alias gets: the default surface — the SIMD tier on,
- * every reserved tier off.
+ * The default feature set a build that spells no `features` list gets: the
+ * default surface — the SIMD tier on, every reserved tier off.
  */
 export const DEFAULT_FEATURES: readonly string[] = ["simd"];
 
@@ -584,9 +581,20 @@ export function inferSourceCapabilities(
   const features = new Set<string>(statedRequires(ast.attributes));
   const hostGroups = new Set<string>();
   const mentionV128 = (type: unknown): void => {
-    // TypeExpr nodes carry their written name; `V128` is the SIMD vector's
-    // spelling in every type position the parser accepts.
-    if (type !== null && typeof type === "object" && (type as { name?: unknown }).name === "V128") {
+    // TypeExpr nodes carry their written name; `V128` and the six lane-typed
+    // family primitives (`F32x4`, `I32x4`, `F64x2`, `I64x2`, `I16x8`,
+    // `I8x16`) are the SIMD vectors' spellings in every type position the
+    // parser accepts.
+    const name = type !== null && typeof type === "object" ? (type as { name?: unknown }).name : undefined;
+    if (
+      name === "V128" ||
+      name === "F32x4" ||
+      name === "I32x4" ||
+      name === "F64x2" ||
+      name === "I64x2" ||
+      name === "I16x8" ||
+      name === "I8x16"
+    ) {
       features.add("simd");
     }
     // The builtin `dynamic`: the same textual law — the written

@@ -215,6 +215,8 @@ const LIB_PKG = new Map([
   ["audio", ["audio", "dsp", "wav", "video", "blocks"]],
   ["web", ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
+  ["kernels", ["vector", "vectorf32", "intvector", "gemm"]],
+  ["ndarray", ["dense", "densef32", "densei32", "densei64"]],
 ]);
 // The deferred list: the host APIs and codec shapes the first release
 // did not take, recorded on the library pages with the reason — a deferred
@@ -2351,12 +2353,18 @@ const DOCS_ORDER = [
     page: "cli",
     key: "nav.cli",
     prev: { key: "nav.publishing", href: "../publishing/" },
+    next: { key: "nav.perf", href: "../perf/" },
+  },
+  {
+    page: "perf",
+    key: "nav.perf",
+    prev: { key: "nav.cli", href: "../cli/" },
     next: { key: "nav.faq", href: "../faq/" },
   },
   {
     page: "faq",
     key: "nav.faq",
-    prev: { key: "nav.cli", href: "../cli/" },
+    prev: { key: "nav.perf", href: "../perf/" },
     next: { key: "nav.glossary", href: "../glossary/" },
   },
   {
@@ -2760,6 +2768,7 @@ const pages = new Map(
     "glossary",
     "publishing",
     "cli",
+    "perf",
     "spec",
     "interop",
     "examples",
@@ -2985,6 +2994,7 @@ for (const [page, sectionClass] of [
   ["glossary", "guide-stop"],
   ["publishing", "guide-stop"],
   ["cli", "guide-stop"],
+  ["perf", "guide-stop"],
   ["examples", "examples-group"],
   ["interop", "section"],
 ]) {

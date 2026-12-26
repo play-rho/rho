@@ -16263,8 +16263,8 @@ fn composePair(t: PairTable, a: i32, b: i32) -> i32 {
 // sorted keys answers the stored sequence), then the identity.
 fn decomposeAll(dec: DecompTable, cs: Array[char]) -> Array[i32] {
   let mut cps: Array[i32] = Array.new();
-  for i in 0..cs.len() {
-    let cp = cs[i] as i32;
+  for c in cs {
+    let cp = c as i32;
     if cp >= 0xAC00 && cp <= 0xD7A3 {
       let si = cp - 0xAC00;
       cps.push(0x1100 + si / 588);
@@ -16306,8 +16306,8 @@ fn decomposeAll(dec: DecompTable, cs: Array[char]) -> Array[i32] {
 // functions chain it straight into the next pass.
 fn canonicalOrder(cc: Ranges, cps: Array[i32]) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  for w in 0..cps.len() {
-    out.push(cps[w]);
+  for cp in cps {
+    out.push(cp);
   }
   let mut i = 1;
   while i < out.len() {
@@ -16370,8 +16370,8 @@ fn compose(cps: Array[i32], pt: PairTable, cc: Ranges) -> Array[i32] {
 // (the module header's DELEGATION paragraph carries the pricing).
 fn stringOf(cps: Array[i32]) -> string {
   let b = Bytes.new();
-  for i in 0..cps.len() {
-    text.utf8Push(b, cps[i]);
+  for cp in cps {
+    text.utf8Push(b, cp);
   }
   string.fromBytes(b).unwrapOr("")
 }
@@ -16650,8 +16650,8 @@ pub fn graphemeCount(s: string) -> i32 {
 // string (the grapheme cutter's piece assembler).
 fn stringOfChars(cs: Array[char]) -> string {
   let b = Bytes.new();
-  for i in 0..cs.len() {
-    text.utf8Push(b, cs[i] as i32);
+  for c in cs {
+    text.utf8Push(b, c as i32);
   }
   string.fromBytes(b).unwrapOr("")
 }
@@ -16708,8 +16708,8 @@ pub fn isWideChar(c: char) -> bool {
 pub fn columnWidth(s: string) -> i32 {
   let cs = s.chars();
   let mut n = 0;
-  for i in 0..cs.len() {
-    n += if rangesAt(WIDE, cs[i] as i32) == 1 {
+  for c in cs {
+    n += if rangesAt(WIDE, c as i32) == 1 {
       2
     } else {
       1

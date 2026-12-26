@@ -39,6 +39,8 @@ export const PUBLIC = [
   "rho-libs/audio",
   "rho-libs/web",
   "rho-libs/nn",
+  "rho-libs/kernels",
+  "rho-libs/ndarray",
   "lsp",
   "playground",
   "vite-plugin",

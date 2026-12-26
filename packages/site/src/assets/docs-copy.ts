@@ -13,11 +13,11 @@ export const DOCS_COPY: Copy = {
   en: {
     "docs.title": "rho — the docs",
     "docs.meta":
-      "The rho docs: one reading path — getting started, the language guide, errors, modules and rho.toml, the JavaScript boundary, publishing and hosts, the CLI reference, the FAQ — with the glossary and the supplementary pages beside it; every code card compiles in the browser.",
+      "The rho docs: one reading path — getting started, the language guide, errors, modules and rho.toml, the JavaScript boundary, publishing and hosts, the CLI reference, the performance walkthrough, the FAQ — with the glossary and the supplementary pages beside it; every code card compiles in the browser.",
     "docs.eyebrow": "The docs",
     "docs.head": "The docs, <em>one path through</em>",
     "docs.lede":
-      "One reading path carries a newcomer from an empty directory to a published, JavaScript-consumed library: get started, the language guide, errors, modules and rho.toml, the JavaScript boundary, publishing and hosts, the CLI reference, the FAQ — with the glossary of rho's own words and the supplementary pages beside them. Every card on the pages that teach compiles right here in your browser.",
+      "One reading path carries a newcomer from an empty directory to a published, JavaScript-consumed library: get started, the language guide, errors, modules and rho.toml, the JavaScript boundary, publishing and hosts, the CLI reference, the performance walkthrough, the FAQ — with the glossary of rho's own words and the supplementary pages beside them. Every card on the pages that teach compiles right here in your browser.",
     "docs.group.path": "The reading path",
     "docs.card.start":
       "From an empty directory to a tested, built, JavaScript-consumed library — every command shown is one that runs.",
@@ -33,6 +33,8 @@ export const DOCS_COPY: Copy = {
       "The dist/ artifact set, standalone or shared, versioning, npm publish, and the hosts one source builds into.",
     "docs.card.cli":
       "Every command's usage, flags, worked examples and exit statuses — generated from the help tables rho help renders.",
+    "docs.card.perf":
+      "Why is my module slow or large? The run and build reports, the leak check, the bench gate — each walked against a real program.",
     "docs.card.faq":
       "The traps written down — each answered with a runnable card that pins the behavior.",
     "docs.card.glossary":
@@ -57,11 +59,11 @@ export const DOCS_COPY: Copy = {
   zh: {
     "docs.title": "rho — 文档",
     "docs.meta":
-      "rho 文档：一条阅读路径——快速上手、语言指南、错误、模块与 rho.toml、JavaScript 边界、发布与宿主、CLI 参考、常见问题——旁边还有术语表与补充页面；每张代码卡片都在浏览器里编译。",
+      "rho 文档：一条阅读路径——快速上手、语言指南、错误、模块与 rho.toml、JavaScript 边界、发布与宿主、CLI 参考、性能走查、常见问题——旁边还有术语表与补充页面；每张代码卡片都在浏览器里编译。",
     "docs.eyebrow": "文档",
     "docs.head": "文档，<em>一条路径读完</em>",
     "docs.lede":
-      "一条阅读路径带新手从空目录走到发布、被 JavaScript 消费的库：快速上手、语言指南、错误、模块与 rho.toml、JavaScript 边界、发布与宿主、CLI 参考、常见问题——rho 自己用语的术语表与补充页面就放在旁边。每个教学页面上的每张卡片都在你的浏览器里编译。",
+      "一条阅读路径带新手从空目录走到发布、被 JavaScript 消费的库：快速上手、语言指南、错误、模块与 rho.toml、JavaScript 边界、发布与宿主、CLI 参考、性能走查、常见问题——rho 自己用语的术语表与补充页面就放在旁边。每个教学页面上的每张卡片都在你的浏览器里编译。",
     "docs.group.path": "阅读路径",
     "docs.card.start":
       "从空目录到一套经过测试、构建完成、可被 JavaScript 消费的库——展示的每条命令都真实运行过。",
@@ -77,6 +79,8 @@ export const DOCS_COPY: Copy = {
       "dist/ 产物集、standalone 或 shared、版本管理、npm publish，以及一份源码构建出的各宿主。",
     "docs.card.cli":
       "每条命令的用法、旗标、示例与退出状态——由 rho help 渲染所用的帮助表生成。",
+    "docs.card.perf":
+      "模块为什么慢、为什么大？运行与构建报告、泄漏检查、基准闸门——每一项都对着真实程序走一遍。",
     "docs.card.faq":
       "把陷阱一一写明——每条都用一张钉住行为的可运行卡片作答。",
     "docs.card.glossary":

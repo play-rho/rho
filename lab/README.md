@@ -288,7 +288,7 @@ inlined and bounds-elided where the range analysis proves it, and
 `Array[byte]` storage is byte-packed. fir's remaining 1.28× is its tap loop,
 whose wall is the serial `acc = acc + c·x` f32 dependency chain (bit-exact
 op order, not breakable) plus scheduling quality — instruction-count
-reductions there did not move it (`notes/fir-tap-loop-gap.md`); luma's 1.14×
+reductions there did not move it (`notes/fir-scheduling.md`); luma's 1.14×
 is its own LCG fill chain and reduce body.
 
 ## The string-hash track
@@ -429,7 +429,7 @@ and recorded every round; the wasmtime CLI leg (`--wasmtime 6`) adds the
 one engine that honors emitted order, and `node --no-wasm-tier-up` locks
 V8 to Liftoff — the item's own named tier.
 
-Verdict and numbers: `lab/notes/fir-scheduling-probe.md`; records:
+Verdict and numbers: `lab/notes/fir-scheduling.md`; records:
 `results/scheduling-probe.json` (default V8 + wasmtime) and
 `results/scheduling-probe-liftoff.json`. NO-GO — every depth holds ratio
 1.000 on both V8 legs (floors land on the committed baseline's own 12.5 ms
@@ -439,7 +439,7 @@ the fill-share isolate (taps=1) attributes the tap loop at ~72% of the
 wall, moved by zero. The tap loop's 224-instruction body hides its 64
 independent loads in the hardware's out-of-order window on every engine;
 the wall is the bit-exact fadd chain. The item closed on this record; the
-scheduling lever in `notes/fir-tap-loop-gap.md`'s closing line was true of
+scheduling lever in `notes/fir-scheduling.md`'s closing line was true of
 the pre-fusion compiler and is answered here.
 
 Re-running the probe: `pnpm build && node lab/sched/run.mjs` (`--smoke`

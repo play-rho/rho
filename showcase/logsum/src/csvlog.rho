@@ -186,41 +186,35 @@ fn rowEvent(
   // service: an empty cell is "no service", the "-" the JSONL default
   // spells.
   let mut svc = "-";
-  match cols.svc {
-    Some(f) => {
-      let Some(s) = cellText(src, plan, r, f) else {
-        return cellErr(line, r + 1, "service", "cell is not valid UTF-8");
-      };
-      if s != "" {
-        svc = s;
-      }
-    },
-    None => {},
+  if let Some(f) = cols.svc {
+    let Some(s) = cellText(src, plan, r, f) else {
+      return cellErr(line, r + 1, "service", "cell is not valid UTF-8");
+    };
+    if s != "" {
+      svc = s;
+    }
   }
 
   // dur_ms: an empty cell is "no duration"; otherwise an integer,
   // strictly, the same law the JSONL reader serves.
   let mut durOpt: Option[i64] = None;
-  match cols.dur {
-    Some(f) => {
-      let Some(s) = cellText(src, plan, r, f) else {
-        return cellErr(line, r + 1, "dur_ms", "cell is not valid UTF-8");
-      };
-      if s != "" {
-        match parse.parseI64(s) {
-          Ok(ms) => {
-            if ms < 0 {
-              return cellErr(line, r + 1, "dur_ms", "dur_ms must be a non-negative integer");
-            }
-            durOpt = Some(ms);
-          },
-          Err(_) => {
+  if let Some(f) = cols.dur {
+    let Some(s) = cellText(src, plan, r, f) else {
+      return cellErr(line, r + 1, "dur_ms", "cell is not valid UTF-8");
+    };
+    if s != "" {
+      match parse.parseI64(s) {
+        Ok(ms) => {
+          if ms < 0 {
             return cellErr(line, r + 1, "dur_ms", "dur_ms must be a non-negative integer");
-          },
-        }
+          }
+          durOpt = Some(ms);
+        },
+        Err(_) => {
+          return cellErr(line, r + 1, "dur_ms", "dur_ms must be a non-negative integer");
+        },
       }
-    },
-    None => {},
+    }
   }
 
   Ok(model.Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msgText, dur: durOpt })

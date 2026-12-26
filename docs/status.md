@@ -723,6 +723,18 @@ registry disagree, so the page cannot drift from the probes.
 - `slice/temporary-owner-reject`
 - `slice/loop-outer-view-reject`
 - `slice/outlives-reject`
+- `slice/one-root-view-reject`
+- `slice/subview-chain-and-empty`
+- `slice/param-view-return`
+- `slice/view-chain-through-calls`
+- `slice/bytes-view-index`
+- `slice/loop-own-binding`
+- `slice/view-oob-index-trap`
+- `slice/end-past-length-trap`
+- `slice/enum-payload-reject`
+- `slice/struct-field-reject`
+- `slice/array-element-reject`
+- `slice/closure-capture-reject`
 
 ## std2
 
@@ -1172,7 +1184,8 @@ registry disagree, so the page cannot drift from the probes.
 
 - `simd/v128-loop-leak-free`
 - `simd/extern-v128-reject`
-- `simd/struct-field-reject`
+- `simd/struct-field-carried`
+- `simd/map-value-reject`
 - `simd/window-trap-record`
 - `simd/store-window-trap-record`
 - `simd/window-negative-trap`
@@ -1449,3 +1462,51 @@ registry disagree, so the page cannot drift from the probes.
 ## tailcall
 
 - `tailcall/tier-disqualified-cycle`
+
+## typed
+
+- `typed/f32x4-opchain`
+- `typed/f32x4-div-law`
+- `typed/i32x4-shift-signedness`
+- `typed/i64x2-ops`
+- `typed/i8x16-wrap-extract`
+- `typed/i16x8-wrap-and-sat`
+- `typed/narrow-extract-signedness`
+- `typed/conversions`
+- `typed/narrow-two-source`
+- `typed/bitcast-bridge-identity`
+- `typed/compare-mask-select`
+- `typed/float-mask-and-math`
+- `typed/withlane-replace`
+- `typed/dot-and-extends`
+- `typed/windows-array-family`
+- `typed/windows-bytes-family`
+- `typed/slice-view-window`
+- `typed/i16x8-bitop-reject`
+- `typed/i8x16-mul-reject`
+- `typed/i32x4-div-reject`
+- `typed/i32x4-neg-reject`
+- `typed/cross-family-op-reject`
+- `typed/cross-family-method-reject`
+- `typed/lane-index-reject`
+- `typed/window-elem-reject`
+
+## simdoff
+
+- `simdoff/scalar-baseline-abi-empty`
+- `simdoff/e0213-typed-splat-reject`
+- `simdoff/e0213-typed-operator-reject`
+- `simdoff/e0213-typed-window-load-reject`
+- `simdoff/e0213-typed-window-store-reject`
+- `simdoff/e0213-typed-conversion-reject`
+- `simdoff/e0213-raw-type-reject`
+- `simdoff/e0213-raw-method-reject`
+
+## submod
+
+- `submod/merged-enum-deep-match`
+- `submod/cross-file-duplicate-reject`
+
+## ndarray
+
+- `ndarray/consumer-surface`

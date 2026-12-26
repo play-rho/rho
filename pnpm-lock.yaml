@@ -112,6 +112,9 @@ importers:
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler
+      '@play-rho/resolver':
+        specifier: workspace:^
+        version: link:../resolver
 
   packages/playground:
     dependencies:
@@ -237,11 +240,29 @@ importers:
         specifier: workspace:^
         version: link:../../std
 
+  packages/rho-libs/kernels:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+
+  packages/rho-libs/ndarray:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+      '@rho-libs/kernels':
+        specifier: workspace:^
+        version: link:../kernels
+
   packages/rho-libs/nn:
     dependencies:
       '@play-rho/std':
         specifier: workspace:^
         version: link:../../std
+      '@rho-libs/kernels':
+        specifier: workspace:^
+        version: link:../kernels
 
   packages/rho-libs/web:
     dependencies:

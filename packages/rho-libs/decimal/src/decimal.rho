@@ -318,7 +318,7 @@ impl Dec {
       if digsA.len() == 0 {
         return fitDec(Array.new(), false, s);
       }
-      return fitDec(maxDigits(), self.neg, 0);
+      return fitDec(MAX_DIGITS, self.neg, 0);
     }
     // The quotient's exact digits: a at scale sa over b at scale sb,
     // answered at s, is magA * 10^(s - sa + sb) / magB — the shift split
@@ -722,7 +722,7 @@ fn fitDec(mut digs: Array[i32], mut neg: bool, mut scale: i32) -> Dec {
     scale -= 1;
   }
   if gtMax(digs) {
-    digs = maxDigits();
+    digs = MAX_DIGITS;
     scale = 0;
   }
   if digs.len() == 0 {
@@ -807,18 +807,50 @@ fn isZeroDec(d: Dec) -> bool {
   d.m0 == 0 && d.m1 == 0 && d.m2 == 0 && d.m3 == 0 && d.m4 == 0
 }
 
-// The i128 bound as digits (least significant first): 2^127 - 1.
-fn maxDigits() -> Array[i32] {
-  let text = "170141183460469231731687303715884105727";
-  let cs = text.chars();
-  let mut digs: Array[i32] = Array.new();
-  let mut i = cs.len();
-  while i > 0 {
-    i -= 1;
-    digs.push(cs[i] as i32 - 48);
-  }
-  digs
-}
+// The i128 bound as digits (least significant first): 2^127 - 1. One
+// aggregate constant — gtMax compares against it inside fitDec's drop
+// loop, so the per-call rebuild the helper used to spell is gone.
+const MAX_DIGITS: Array[i32] = [
+  7,
+  2,
+  7,
+  5,
+  0,
+  1,
+  4,
+  8,
+  8,
+  5,
+  1,
+  7,
+  3,
+  0,
+  3,
+  7,
+  8,
+  6,
+  1,
+  3,
+  7,
+  1,
+  3,
+  2,
+  9,
+  6,
+  4,
+  0,
+  6,
+  4,
+  3,
+  8,
+  1,
+  1,
+  4,
+  1,
+  0,
+  7,
+  1,
+];
 
 // Is the magnitude strictly past the i128 bound? A non-mutating scan:
 // high zero digits are skipped by index (the arrays are call inputs and
@@ -834,12 +866,11 @@ fn gtMax(digs: Array[i32]) -> bool {
   if len != 39 {
     return len > 39;
   }
-  let mx = maxDigits();
   let mut i = 39;
   while i > 0 {
     i -= 1;
-    if digs[i] != mx[i] {
-      return digs[i] > mx[i];
+    if digs[i] != MAX_DIGITS[i] {
+      return digs[i] > MAX_DIGITS[i];
     }
   }
   false
@@ -1053,8 +1084,8 @@ fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
     // rem = rem * 10 + the next digit (the new digit is the new low end).
     let mut shifted: Array[i32] = Array.new();
     shifted.push(num[i]);
-    for j in 0..rem.len() {
-      shifted.push(rem[j]);
+    for limb in rem {
+      shifted.push(limb);
     }
     rem = shifted;
     while rem.len() > 0 && rem[rem.len() - 1] == 0 {
@@ -1091,8 +1122,8 @@ fn longDivide(num: Array[i32], den: Array[i32]) -> (Array[i32], Array[i32]) {
 fn mulSmall(digs: Array[i32], m: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let mut carry = 0;
-  for i in 0..digs.len() {
-    let cur = digs[i] * m + carry;
+  for dig in digs {
+    let cur = dig * m + carry;
     out.push(cur % 10);
     carry = cur / 10;
   }

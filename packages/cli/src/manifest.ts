@@ -192,10 +192,12 @@ export interface BuildConfig {
    * the paths relative to the package root (`src/main.rho`, never an
    * absolute or machine-shaped path) and the map omits `sourcesContent`
    * entirely — the mappings still resolve, against the files the package
-   * already ships. `rho pack` holds a `paths` package to that law: a
-   * staged `.wasm.map` that still embeds content or absolute paths refuses
-   * the pack naming the file (a stale embedded build in the tree). Absent:
-   * `"embed"`.
+   * already ships. `rho pack`'s privacy gate holds every staged `.wasm.map`
+   * to the sources law: a map embedding content refuses the pack unless the
+   * manifest spells this key — a `paths` package additionally refuses
+   * absolute source paths (a stale embedded build in the tree), while an
+   * explicit `"embed"` acknowledges that the source text rides the
+   * published map. Absent: `"embed"`.
    */
   sourcemapSources?: "embed" | "paths";
   /**
@@ -297,6 +299,16 @@ export interface BuildConfig {
    * when the pass succeeded. Absent: the pass never runs.
    */
   wasmOpt?: boolean;
+  /**
+   * Collect the loop vectorizer's per-loop remarks onto the build's
+   * `vectorizeReport` (rendered by `rho build --vectorize-report`, which
+   * the key shares the report build with): the loops that vectorized
+   * (window width, lane family, shape) and the loops that stayed scalar
+   * with the reason. Diagnostic only — the compiled bytes are identical
+   * with and without it, and a reporting build always compiles fresh (the
+   * compile cache does not carry the report).
+   */
+  vectorizeReport?: boolean;
   /**
    * The run/test exit check's opt-out: true records the `allow-leaks` name
    * into the module's `rho_abi` section and turns the hosts' exit-time
@@ -1265,6 +1277,13 @@ function parseBuildTable(
         );
       }
       build.coverage = value;
+    } else if (key === "vectorize-report") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'vectorize-report' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.vectorizeReport = value;
     } else if (key === "wasm-opt") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -1811,8 +1830,8 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# the located record, no debug_assert, no shadow stack — for the",
       "# protocol and money code that wants the trap in production too. The",
       "# spelling rides the module's rho_abi record (the overflow-trap",
-      '# policy name). The default ("wrap") keeps the wasm wrapping law:',
-      "# 2147483647 + 1 is -2147483648, silent, documented.",
+      '# policy name). The default ("wrap") keeps the silent wasm wrap:',
+      "# 2147483647 + 1 is -2147483648.",
       '# overflow = "wrap"',
       '# The panic mode: "unwind" lowers traps and std/process',
       "# exit to throws that unwind through try_table landing pads, so",
@@ -1846,8 +1865,8 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# nothing — byte-identical to the plain shape.",
       "# heap-reset = false",
       "# Static closures: every non-capturing closure creation folds into a",
-      "# static immortal pool object below the bump heap (the string",
-      "# literal's law), so it is one address constant — no allocation, no",
+      "# static immortal pool object below the bump heap, where string",
+      "# literals live, so it is one address constant — no allocation, no",
       "# free-list traffic, no per-instance drop work; the value is the",
       "# function's own identity. Capturing closures and trait objects keep",
       "# today's heap objects. The default (false) emits none of it —",
@@ -1936,13 +1955,10 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "",
     ].join("\n"),
     [join("src", "main.rho")]: [
-      "// `println` is builtin, and \"${expr}\" interpolates any value with Show.",
-      "// A unit import (`import \"std/fmt\";`) routes through the manifest's",
-      "// [dependencies] table — the standard library is the @play-rho/std",
-      "// package, declared there and installed with npm like any other. Its",
-      "// items are used qualified (fmt.str, fmt.f64, the width/precision",
-      "// Spec). A relative import stays yours: it resolves against this",
-      "// file's directory.",
+      "// `println` writes a line; \"${expr}\" interpolates any value with Show.",
+      "// The [dependencies] table in rho.toml names the packages an import",
+      "// resolves through — the standard library (@play-rho/std) is no",
+      "// exception.",
       "",
       "fn main() {",
       '  println("hello, world");',

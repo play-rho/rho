@@ -25,7 +25,13 @@ export type PrimName =
   | "bf16"
   | "string"
   | "unit"
-  | "v128";
+  | "v128"
+  | "f32x4"
+  | "i32x4"
+  | "f64x2"
+  | "i64x2"
+  | "i16x8"
+  | "i8x16";
 
 export interface FieldLayout {
   name: string;
@@ -510,15 +516,40 @@ export function wasmOf(type: RhoType): WasmVal | "none" {
 }
 
 /**
- * Whether this is the 128-bit SIMD vector primitive `V128`. It is a pure
- * value type like f64 — never heap-allocated, never reference-counted — and
- * the checker refuses every construct that would place one in memory or at
- * the JS boundary (see the V128 refusal list in the checker and the spec's
- * Type System section). The surface spelling is `V128` (PascalCase like
- * `Bytes`); this internal name is the wasm width.
+ * Whether this is the 128-bit SIMD vector primitive `V128` — the raw
+ * mnemonic surface's assembler value. It is a pure value type like f64 —
+ * never heap-allocated, never reference-counted — and the checker refuses
+ * every construct that would place one in memory or at the JS boundary (see
+ * the V128 refusal list in the checker and the spec's Type System section).
+ * The surface spelling is `V128` (PascalCase like `Bytes`); this internal
+ * name is the wasm width.
  */
 export function isV128(type: RhoType): boolean {
   return type.kind === "prim" && type.name === "v128";
+}
+
+/**
+ * The lane family of a SIMD vector VALUE: the six lane-typed primitives
+ * (`F32x4`, `I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16`), the typed surface
+ * whose type carries the family. Undefined for everything else — `V128`
+ * itself included (the raw value carries no lane type by design).
+ */
+export function simdFamilyOf(type: RhoType): SimdLanes | undefined {
+  return type.kind === "prim" && isSimdLanesName(type.name) ? type.name : undefined;
+}
+
+/**
+ * Whether this is a SIMD vector value of either surface: the raw `V128` or
+ * one of the six lane-typed family primitives. Both are pure value types
+ * like f64 — never heap-allocated, never reference-counted — and the
+ * placement law (the E0214 family) refuses both at every carrier that
+ * boxes one or points at one (a dyn box, a Map/Set slot, a weak inner, a
+ * packed span, the host boundary). Field layout admits the 16-byte slot:
+ * struct fields, tuples, fixed arrays, group-array elements at stride 16,
+ * enum payload slots and closure captures embed one whole.
+ */
+export function isVecValue(type: RhoType): boolean {
+  return isV128(type) || simdFamilyOf(type) !== undefined;
 }
 
 /**
@@ -589,8 +620,12 @@ export function groupTypeMembers(type: RhoType): ValueStructMember[] | undefined
  * (`inlineEnumSlotSpan` answers the range). The per-def memo follows
  * `valueStructMembers`' law: installed before computing (cyclic payload
  * walks — refused at the type level — re-enter to []), never stale after.
+ * The memo is a WeakMap because defs are per-compile objects: a strong
+ * module-level map would retain every compile's type graphs for the whole
+ * process lifetime (LSP sessions, playground workers), so the memo must
+ * die with its def.
  */
-const inlineEnumMembersCache = new Map<EnumDef, ValueStructMember[]>();
+const inlineEnumMembersCache = new WeakMap<EnumDef, ValueStructMember[]>();
 
 /** The rho type of an inline enum's tag word member (member 0): a plain non-heap i32. */
 const TAG_MEMBER_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
@@ -684,22 +719,39 @@ export function inlineEnumSlotSpan(def: EnumDef, slot: number): { start: number;
 /**
  * Whether an enum definition QUALIFIES for the inline layout: every variant
  * payload is a non-heap type (scalars; value structs and tuples; inline
- * enums — anything `isHeap` answers false for, V128 excepted, which stays
- * out of every embedding until field layout admits 16-byte members), and the
- * widest variant's flattened payload fits TWO wasm words beside the tag.
- * Payload-less enums qualify trivially. This is the pure type question —
+ * enums; a SIMD vector value — the 16-byte slot the field layout carries),
+ * the widest variant's flattened payload fits TWO wasm words beside the tag,
+ * and every slot position any variant fills with a vector word is filled
+ * with a vector word by EVERY variant that reaches it (the slot words are
+ * variant-independent; the copy law's width cast is bit-preserving among
+ * the 4/8-byte scalars only, so a v128 position cannot share with a scalar
+ * one — a mixed spelling boxes instead). Payload-less enums qualify
+ * trivially. This is the pure type question —
  * `layoutEnumVariants` stamps the answer onto the def's `inline` flag, and
  * the checker consults it over the same resolved payload lists to decide
  * whether the enum-payload refusal applies at all.
  */
 export function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
+  // The slot positions' width classes, keyed `slot:member`: a position whose
+  // first fill is a v128 member refuses a later scalar fill (and vice
+  // versa) — the enum keeps the boxed layout, whose slots are per-variant.
+  const positionClass = new Map<string, "v128" | "scalar">();
   for (const variant of variants) {
     let words = 0;
-    for (const payload of variant.payloads ?? []) {
-      if (isV128(payload)) return false;
+    const payloads = variant.payloads ?? [];
+    for (let s = 0; s < payloads.length; s++) {
+      const payload = payloads[s]!;
       if (isHeap(payload)) return false;
-      words += flatPayloadMembers(payload).length;
+      const members = flatPayloadMembers(payload);
+      words += members.length;
       if (words > 2) return false;
+      for (let k = 0; k < members.length; k++) {
+        const cls = members[k]!.wasm === "v128" ? "v128" : "scalar";
+        const key = `${s}:${k}`;
+        const prev = positionClass.get(key);
+        if (prev === undefined) positionClass.set(key, cls);
+        else if (prev !== cls) return false;
+      }
     }
   }
   return true;
@@ -786,11 +838,32 @@ export function isPackedView(type: RhoType): boolean {
 /**
  * The lane family of a SIMD operation: four f32 lanes, four i32 lanes, two
  * f64 lanes, two i64 lanes, eight i16 lanes or sixteen i8 lanes. A `V128`
- * carries no lane-type information of its own (exactly like wasm), so every
- * operation names its family explicitly — `a.f32x4Add(b)` versus
- * `a.i32x4Add(b)` — instead of leaving `add` ambiguous.
+ * carries no lane-type information of its own (exactly like wasm), so the
+ * raw mnemonic surface names every operation's family explicitly —
+ * `a.f32x4Add(b)` versus `a.i32x4Add(b)`. The six family names are ALSO the
+ * internal names of the six lane-typed primitives (`F32x4`, `I32x4`, ...),
+ * the typed surface that carries the family in the type: `simdFamilyOf`
+ * answers a family value's lanes, and `a.add(b)` on an `F32x4` needs no
+ * prefix because the receiver's type already said it.
  */
 export type SimdLanes = "f32x4" | "i32x4" | "f64x2" | "i64x2" | "i16x8" | "i8x16";
+
+/** The six lane families, in their canonical order. */
+export const SIMD_LANES: readonly SimdLanes[] = ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"];
+
+/** Whether this prim name is one of the six lane families' internal names. */
+export function isSimdLanesName(name: string): name is SimdLanes {
+  return name === "f32x4" || name === "i32x4" || name === "f64x2" || name === "i64x2" || name === "i16x8" || name === "i8x16";
+}
+
+/**
+ * The surface (source) spelling of a lane family: the internal name is the
+ * lowercase lanes string ("f32x4"), the source spelling capitalizes it
+ * ("F32x4") — PascalCase like `Bytes`, per the vector primitives' own law.
+ */
+export function simdSurfaceName(lanes: SimdLanes): string {
+  return lanes.charAt(0).toUpperCase() + lanes.slice(1);
+}
 
 /** The lane count of a SIMD family: the extract/replace immediate's bound. */
 export function simdLaneCount(lanes: SimdLanes): number {
@@ -924,9 +997,9 @@ export function wideningTarget(from: RhoType, to: RhoType): PrimType | undefined
   }
 }
 
-/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit, V128 and the 16-bit float storage types). */
+/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit, the SIMD vectors and the 16-bit float storage types). */
 export function isFormattable(type: RhoType): boolean {
-  if (type.kind === "prim" && (type.name === "v128" || type.name === "f16" || type.name === "bf16")) {
+  if (type.kind === "prim" && (isVecValue(type) || type.name === "f16" || type.name === "bf16")) {
     return false; // print/interp refused loudly
   }
   return type.kind === "prim" && type.name !== "unit";
@@ -988,9 +1061,9 @@ export function displayTypeName(name: string): string {
 export function typeName(type: RhoType): string {
   switch (type.kind) {
     case "prim":
-      // The SIMD primitive's surface spelling is PascalCase, like `Bytes`
+      // The SIMD primitives' surface spellings are PascalCase, like `Bytes`
       // (diagnostics and mangled names print this).
-      return type.name === "v128" ? "V128" : type.name;
+      return type.name === "v128" ? "V128" : isSimdLanesName(type.name) ? simdSurfaceName(type.name) : type.name;
     case "struct":
       return displayTypeName(type.def.name);
     case "enum":
@@ -1070,7 +1143,8 @@ export function alignTo(offset: number, align: number): number {
 export function alignOfType(type: RhoType): number {
   // A group-typed field (a value struct, or an inline enum) embeds the
   // group's members inline: its alignment is the strictest member alignment
-  // (V128 can never appear — the checker refuses it inside struct fields).
+  // (a v128 member answers 16 — the placement law the widened field layout
+  // speaks).
   // A PACKED group embeds with alignment 1 — the packed law's own answer,
   // the field sits byte-packed and the containing cursor advances by the
   // packed size with no rounding.
@@ -1082,8 +1156,8 @@ export function alignOfType(type: RhoType): number {
     return Math.max(4, ...members.map((m) => m.align));
   }
   const wasm = wasmOf(type);
+  if (wasm === "v128") return 16; // the 16-byte SIMD slot
   if (wasm === "i64" || wasm === "f64") return 8;
-  if (wasm === "v128") return 16; // never reached: V128 is refused inside heap objects
   return 4;
 }
 
@@ -1107,7 +1181,7 @@ export function sizeOfType(type: RhoType): number {
     case "f64":
       return 8;
     case "v128":
-      return 16; // never reached: V128 is refused inside heap objects
+      return 16; // the 16-byte SIMD slot
     case "none":
       return 0;
     default:
@@ -1153,9 +1227,13 @@ export interface ValueStructMember {
  * as an in-progress marker — so a cyclic membership walk re-enters to `[]`
  * and terminates: the checker refuses self-containment (E0214), but error
  * recovery still lays out the refused declaration, and a mutually recursive
- * pair is complete by the time a third definition's layout walks it.
+ * pair is complete by the time a third definition's layout walks it. The
+ * map is weak for the same law the def obeys: a def's layout is fixed once
+ * laid out, and nothing needs the memo to outlive the def — a strong
+ * module-level map would pin every compile's structs (and the type graphs
+ * their members reference) in the process forever.
  */
-const valueMembersCache = new Map<StructDef, ValueStructMember[]>();
+const valueMembersCache = new WeakMap<StructDef, ValueStructMember[]>();
 
 /**
  * The BYTE WIDTH one scalar occupies under the packed law: the narrow
@@ -1650,14 +1728,26 @@ export class TypeContext {
       ["string", "i32", true],
       ["unit", "none", false],
       ["v128", "v128", false],
+      // The six lane-typed vector primitives (F32x4, I32x4, F64x2, I64x2,
+      // I16x8, I8x16) — the typed SIMD surface. Each is the same prim-v128
+      // value as `V128` (one wasm v128 local, pure, never on the heap) with
+      // the lane family in the TYPE, so mixing families is the ordinary type
+      // error and the operators/methods read the family off the receiver.
+      ["f32x4", "v128", false],
+      ["i32x4", "v128", false],
+      ["f64x2", "v128", false],
+      ["i64x2", "v128", false],
+      ["i16x8", "v128", false],
+      ["i8x16", "v128", false],
     ];
     for (const [name, wasm, heap] of primDefs) {
       const t: PrimType = { kind: "prim", name, wasm, heap };
       this.prims.set(name, t);
-      // V128 is registered under its PascalCase surface spelling only: the
-      // lowercase internal name is not a type the language accepts, so a
-      // stray `v128` in source is a loud unknown-type error, not an alias.
-      this.named.set(name === "v128" ? "V128" : name, t);
+      // The SIMD primitives register under their PascalCase surface
+      // spellings only: the lowercase internal names are not types the
+      // language accepts, so a stray `v128`/`f32x4` in source is a loud
+      // unknown-type error, not an alias.
+      this.named.set(isSimdLanesName(name) ? simdSurfaceName(name) : name === "v128" ? "V128" : name, t);
     }
     this.named.set("Bytes", { kind: "bytes" });
   }
@@ -1670,7 +1760,9 @@ export class TypeContext {
 
   /** Surface spellings of all primitive types (for declaration-time name validation). */
   primNames(): Set<string> {
-    return new Set([...this.prims.keys()].map((name) => (name === "v128" ? "V128" : name)));
+    return new Set(
+      [...this.prims.keys()].map((name) => (isSimdLanesName(name) ? simdSurfaceName(name) : name === "v128" ? "V128" : name)),
+    );
   }
 
   get i32(): PrimType {
@@ -1726,6 +1818,28 @@ export class TypeContext {
   /** The 128-bit SIMD vector primitive (`V128` at the surface). */
   get v128(): PrimType {
     return this.prim("v128");
+  }
+  /** One lane-typed vector primitive by its family (`F32x4`, `I32x4`, ...). */
+  simd(lanes: SimdLanes): PrimType {
+    return this.prim(lanes);
+  }
+  get f32x4(): PrimType {
+    return this.prim("f32x4");
+  }
+  get i32x4(): PrimType {
+    return this.prim("i32x4");
+  }
+  get f64x2(): PrimType {
+    return this.prim("f64x2");
+  }
+  get i64x2(): PrimType {
+    return this.prim("i64x2");
+  }
+  get i16x8(): PrimType {
+    return this.prim("i16x8");
+  }
+  get i8x16(): PrimType {
+    return this.prim("i8x16");
   }
 
   getOrCreateOption(inner: RhoType): EnumType {

@@ -1,0 +1,750 @@
+// title: ndarray — the elementwise operations against hand-computed references
+//
+// The slice-b surface's allocating side: add/sub/mul/div with their
+// scalar operand forms, map, zipMap, and the six comparisons answering
+// masks, across the four widths. Every result is held to a hand-computed
+// literal (never to another library call), the empty-list and singleton
+// and odd shapes have their cases, the exact float division corners
+// (zero divisors, NaN pairs, signed zeros) are pinned cell by cell, the
+// integer division law answers DivZero naming the first zero divisor
+// (truncation toward zero on every sign pair), every mask cell is proven
+// to be exactly 0 or 1, and every shape mismatch refuses as
+// NdErr.SizeMismatch matched by variant and payload — never a trap.
+
+import "ndarray/dense";
+import "ndarray/densef32";
+import "ndarray/densei32";
+import "ndarray/densei64";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+// The cells 0..n-1 as f64 (the ramp reference the constructions read).
+fn ramp64(n: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  for i in 0..n {
+    out.push(i as f64);
+  }
+  out
+}
+
+// The array's cells read back as the flat reference, cell for cell.
+fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
+  let t = a.toArray();
+  if t.len() != want.len() {
+    s.eqI32("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// The f32 twin.
+fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
+  let t = a.toArray();
+  if t.len() != want.len() {
+    s.eqI32("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// The i32 twin.
+fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
+  let t = a.toArray();
+  if t.len() != want.len() {
+    s.eqI32("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// The i64 twin.
+fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
+  let t = a.toArray();
+  if t.len() != want.len() {
+    s.eqI32("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// Every cell of a mask is exactly 0.0 or 1.0 — the mask cell law.
+fn maskCellsClean64(mut s: test.Suite, label: string, m: dense.NdArray) {
+  let t = m.toArray();
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i] != 0.0 && t[i] != 1.0 {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// --------------------------------------------------------------- f64 battery --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // a = [1, 3, 5, 7, 9, 10] under [2, 3]; b = [2, 4, 4, 2, 8, 5] — every
+  // division below exact in binary, every product hand-computable.
+  let a = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let b = match dense.from([2.0, 4.0, 4.0, 2.0, 8.0, 5.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+
+  // ------------------------------------------------------ arithmetic --
+
+  match dense.add(a, b) {
+    Ok(x) => cellsMatch64(s, "add cells", x, [3.0, 7.0, 9.0, 9.0, 17.0, 15.0]),
+    Err(_) => s.isTrue("add answered Ok", false),
+  }
+  match dense.sub(a, b) {
+    Ok(x) => cellsMatch64(s, "sub cells", x, [-1.0, -1.0, 1.0, 5.0, 1.0, 5.0]),
+    Err(_) => s.isTrue("sub answered Ok", false),
+  }
+  match dense.mul(a, b) {
+    Ok(x) => cellsMatch64(s, "mul cells", x, [2.0, 12.0, 20.0, 14.0, 72.0, 50.0]),
+    Err(_) => s.isTrue("mul answered Ok", false),
+  }
+  match dense.div(a, b) {
+    Ok(x) => cellsMatch64(s, "div cells", x, [0.5, 0.75, 1.25, 3.5, 1.125, 2.0]),
+    Err(_) => s.isTrue("div answered Ok", false),
+  }
+  // The answers own their cells: the inputs still read their originals
+  // after four operations.
+  cellsMatch64(s, "add leaves its inputs", a, [1.0, 3.0, 5.0, 7.0, 9.0, 10.0]);
+
+  // The float division corners, hand-pinned: a zero divisor answers an
+  // infinity with a non-zero dividend, a NaN with a zero dividend, and a
+  // negative infinity with a negative dividend — never a refusal.
+  let dvs = match dense.from([1.0, 0.0, -1.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let zeros = match dense.from([0.0, 0.0, 0.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.div(dvs, zeros) {
+    Ok(x) => {
+      let t = x.toArray();
+      s.isTrue("div by zero answers inf", t[0] == 1.0 / 0.0);
+      s.isTrue("div 0 by 0 answers NaN", t[1] != t[1]);
+      s.isTrue("div -1 by 0 answers -inf", t[2] == -1.0 / 0.0);
+      s.eqF64("NaN dividend pinned through eqF64", 0.0 / 0.0, t[1]);
+    },
+    Err(_) => s.isTrue("div by zero answered Ok", false),
+  }
+
+  // ------------------------------------------------- scalar operand forms --
+
+  cellsMatch64(s, "addScalar cells", dense.addScalar(a, 0.5), [1.5, 3.5, 5.5, 7.5, 9.5, 10.5]);
+  cellsMatch64(
+    s,
+    "subScalar cells",
+    dense.subScalar(a, 0.25),
+    [0.75, 2.75, 4.75, 6.75, 8.75, 9.75],
+  );
+  cellsMatch64(s, "mulScalar cells", dense.mulScalar(a, 4.0), [4.0, 12.0, 20.0, 28.0, 36.0, 40.0]);
+  cellsMatch64(
+    s,
+    "divScalar cells",
+    dense.divScalar(a, 8.0),
+    [0.125, 0.375, 0.625, 0.875, 1.125, 1.25],
+  );
+  // The scalar division corners: zero divisor per the IEEE law.
+  let sn = match dense.from([0.0, 2.0, -4.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let dsz = dense.divScalar(sn, 0.0);
+  let dt = dsz.toArray();
+  s.isTrue("divScalar 0/0 is NaN", dt[0] != dt[0]);
+  s.isTrue("divScalar 2/0 is inf", dt[1] == 1.0 / 0.0);
+  s.isTrue("divScalar -4/0 is -inf", dt[2] == -1.0 / 0.0);
+  // A negative scalar scales through the signs exactly.
+  cellsMatch64(
+    s,
+    "mulScalar negative",
+    dense.mulScalar(a, -2.0),
+    [-2.0, -6.0, -10.0, -14.0, -18.0, -20.0],
+  );
+
+  // -------------------------------------------------------- map / zipMap --
+
+  cellsMatch64(s, "map cells", dense.map(a, triple64), [3.0, 9.0, 15.0, 21.0, 27.0, 30.0]);
+  match dense.zipMap(a, b, pairScale64) {
+    Ok(x) => cellsMatch64(s, "zipMap cells", x, [2.0, 12.0, 20.0, 14.0, 72.0, 50.0]),
+    Err(_) => s.isTrue("zipMap answered Ok", false),
+  }
+
+  // -------------------------------------------------------------- masks --
+
+  // c = [3, 3, 4, 8, 9, 11]: every comparison lands on at least one
+  // match and one miss.
+  let c = match dense.from([3.0, 3.0, 4.0, 8.0, 9.0, 11.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.eqMask(a, c) {
+    Ok(m) => {
+      cellsMatch64(s, "eqMask cells", m, [0.0, 1.0, 0.0, 0.0, 1.0, 0.0]);
+      maskCellsClean64(s, "eqMask cells clean", m);
+    },
+    Err(_) => s.isTrue("eqMask answered Ok", false),
+  }
+  match dense.neMask(a, c) {
+    Ok(m) => cellsMatch64(s, "neMask cells", m, [1.0, 0.0, 1.0, 1.0, 0.0, 1.0]),
+    Err(_) => s.isTrue("neMask answered Ok", false),
+  }
+  match dense.ltMask(a, c) {
+    Ok(m) => cellsMatch64(s, "ltMask cells", m, [1.0, 0.0, 0.0, 1.0, 0.0, 1.0]),
+    Err(_) => s.isTrue("ltMask answered Ok", false),
+  }
+  match dense.leMask(a, c) {
+    Ok(m) => cellsMatch64(s, "leMask cells", m, [1.0, 1.0, 0.0, 1.0, 1.0, 1.0]),
+    Err(_) => s.isTrue("leMask answered Ok", false),
+  }
+  match dense.gtMask(a, c) {
+    Ok(m) => cellsMatch64(s, "gtMask cells", m, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0]),
+    Err(_) => s.isTrue("gtMask answered Ok", false),
+  }
+  match dense.geMask(a, c) {
+    Ok(m) => cellsMatch64(s, "geMask cells", m, [0.0, 1.0, 1.0, 0.0, 1.0, 0.0]),
+    Err(_) => s.isTrue("geMask answered Ok", false),
+  }
+  // The mask answers carry the operands' shape.
+  match dense.ltMask(a, c) {
+    Ok(m) => {
+      s.eqI32("mask rank", 2, m.rank());
+      s.eqI32("mask len", 6, m.len());
+    },
+    Err(_) => s.isTrue("mask shape read answered Ok", false),
+  }
+
+  // The NaN and signed-zero corners, cell by cell: a NaN pair masks
+  // unequal (1.0 under ne, 0.0 under every other comparison) and the
+  // signed zeros mask equal everywhere.
+  let nan0 = match dense.from([0.0 / 0.0, 0.0, -0.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let nan1 = match dense.from([0.0 / 0.0, -0.0, 0.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.eqMask(nan0, nan1) {
+    Ok(m) => cellsMatch64(s, "eqMask NaN and signed zeros", m, [0.0, 1.0, 1.0]),
+    Err(_) => s.isTrue("eqMask NaN answered Ok", false),
+  }
+  match dense.neMask(nan0, nan1) {
+    Ok(m) => cellsMatch64(s, "neMask NaN and signed zeros", m, [1.0, 0.0, 0.0]),
+    Err(_) => s.isTrue("neMask NaN answered Ok", false),
+  }
+  match dense.ltMask(nan0, nan1) {
+    Ok(m) => cellsMatch64(s, "ltMask NaN unordered", m, [0.0, 0.0, 0.0]),
+    Err(_) => s.isTrue("ltMask NaN answered Ok", false),
+  }
+  match dense.leMask(nan0, nan1) {
+    Ok(m) => cellsMatch64(s, "leMask NaN and signed zeros", m, [0.0, 1.0, 1.0]),
+    Err(_) => s.isTrue("leMask NaN answered Ok", false),
+  }
+  match dense.gtMask(nan0, nan1) {
+    Ok(m) => cellsMatch64(s, "gtMask NaN unordered", m, [0.0, 0.0, 0.0]),
+    Err(_) => s.isTrue("gtMask NaN answered Ok", false),
+  }
+  match dense.geMask(nan0, nan1) {
+    Ok(m) => cellsMatch64(s, "geMask NaN and signed zeros", m, [0.0, 1.0, 1.0]),
+    Err(_) => s.isTrue("geMask NaN answered Ok", false),
+  }
+
+  // --------------------------------------------------------- odd shapes --
+
+  // Singleton, rank 3 with a 1-length middle dimension, and the operands
+  // in either order — the row-major walk does not care about the shape.
+  let one = match dense.from([2.5], [1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let oneHalf = match dense.from([0.5], [1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.add(one, oneHalf) {
+    Ok(x) => cellsMatch64(s, "singleton add", x, [3.0]),
+    Err(_) => s.isTrue("singleton add answered Ok", false),
+  }
+  match dense.div(one, oneHalf) {
+    Ok(x) => cellsMatch64(s, "singleton div", x, [5.0]),
+    Err(_) => s.isTrue("singleton div answered Ok", false),
+  }
+  let odd = match dense.from(ramp64(9), [3, 1, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let oddOnes = match dense.filled([3, 1, 3], 1.0) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.add(odd, oddOnes) {
+    Ok(x) => {
+      s.eqI32("odd shape rank", 3, x.rank());
+      cellsMatch64(s, "odd shape add", x, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
+    },
+    Err(_) => s.isTrue("odd shape add answered Ok", false),
+  }
+  cellsMatch64(s, "singleton mulScalar", dense.mulScalar(one, 4.0), [10.0]);
+
+  // -------------------------------------------------- shape refusals --
+
+  // The same six cells under [2, 3], [3, 2] and [6]: equal cell counts,
+  // unequal shapes — the payload names both counts. [2, 2] holds four.
+  let s23 = match dense.from(ramp64(6), [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let s32 = match dense.from(ramp64(6), [3, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let s22 = match dense.from(ramp64(4), [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let s6 = match dense.from(ramp64(6), [6]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match dense.add(s23, s32) {
+    Ok(_) => s.isTrue("add [2,3] vs [3,2] answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("add shape swap want", 6, want);
+      s.eqI32("add shape swap got", 6, got);
+    },
+    Err(_) => s.isTrue("add shape swap: wrong variant", false),
+  }
+  match dense.sub(s23, s22) {
+    Ok(_) => s.isTrue("sub [2,3] vs [2,2] answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("sub short want", 6, want);
+      s.eqI32("sub short got", 4, got);
+    },
+    Err(_) => s.isTrue("sub short: wrong variant", false),
+  }
+  match dense.mul(s23, s6) {
+    Ok(_) => s.isTrue("mul rank difference answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("mul rank want", 6, want);
+      s.eqI32("mul rank got", 6, got);
+    },
+    Err(_) => s.isTrue("mul rank: wrong variant", false),
+  }
+  match dense.div(s23, s22) {
+    Ok(_) => s.isTrue("div mismatch answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("div mismatch want", 6, want);
+      s.eqI32("div mismatch got", 4, got);
+    },
+    Err(_) => s.isTrue("div mismatch: wrong variant", false),
+  }
+  match dense.zipMap(s23, s32, pairScale64) {
+    Ok(_) => s.isTrue("zipMap mismatch answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("zipMap mismatch want", 6, want);
+      s.eqI32("zipMap mismatch got", 6, got);
+    },
+    Err(_) => s.isTrue("zipMap mismatch: wrong variant", false),
+  }
+  match dense.eqMask(s23, s22) {
+    Ok(_) => s.isTrue("eqMask mismatch answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("eqMask mismatch want", 6, want);
+      s.eqI32("eqMask mismatch got", 4, got);
+    },
+    Err(_) => s.isTrue("eqMask mismatch: wrong variant", false),
+  }
+  match dense.neMask(s23, s6) {
+    Ok(_) => s.isTrue("neMask rank refusal answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("neMask rank want", 6, want);
+      s.eqI32("neMask rank got", 6, got);
+    },
+    Err(_) => s.isTrue("neMask rank: wrong variant", false),
+  }
+  match dense.ltMask(s23, s32) {
+    Ok(_) => s.isTrue("ltMask mismatch answered Err", false),
+    Err(dense.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("ltMask mismatch want", 6, want);
+      s.eqI32("ltMask mismatch got", 6, got);
+    },
+    Err(_) => s.isTrue("ltMask mismatch: wrong variant", false),
+  }
+  match dense.leMask(s23, s22) {
+    Ok(_) => s.isTrue("leMask mismatch answered Err", false),
+    Err(dense.NdErr.SizeMismatch(_, _)) => s.isTrue("leMask mismatch refused", true),
+    Err(_) => s.isTrue("leMask mismatch: wrong variant", false),
+  }
+  match dense.gtMask(s23, s32) {
+    Ok(_) => s.isTrue("gtMask mismatch answered Err", false),
+    Err(dense.NdErr.SizeMismatch(_, _)) => s.isTrue("gtMask mismatch refused", true),
+    Err(_) => s.isTrue("gtMask mismatch: wrong variant", false),
+  }
+  match dense.geMask(s23, s22) {
+    Ok(_) => s.isTrue("geMask mismatch answered Err", false),
+    Err(dense.NdErr.SizeMismatch(_, _)) => s.isTrue("geMask mismatch refused", true),
+    Err(_) => s.isTrue("geMask mismatch: wrong variant", false),
+  }
+
+  // ------------------------------------------------------------ f32 width --
+
+  let a32 = match densef32.from([1.0, 3.0, 5.0, 7.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let b32 = match densef32.from([2.0, 4.0, 4.0, 2.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densef32.add(a32, b32) {
+    Ok(x) => cellsMatch32(s, "f32 add cells", x, [3.0, 7.0, 9.0, 9.0]),
+    Err(_) => s.isTrue("f32 add answered Ok", false),
+  }
+  match densef32.mul(a32, b32) {
+    Ok(x) => cellsMatch32(s, "f32 mul cells", x, [2.0, 12.0, 20.0, 14.0]),
+    Err(_) => s.isTrue("f32 mul answered Ok", false),
+  }
+  match densef32.div(a32, b32) {
+    Ok(x) => cellsMatch32(s, "f32 div cells", x, [0.5, 0.75, 1.25, 3.5]),
+    Err(_) => s.isTrue("f32 div answered Ok", false),
+  }
+  cellsMatch32(s, "f32 mulScalar cells", densef32.mulScalar(a32, 2.0), [2.0, 6.0, 10.0, 14.0]);
+  cellsMatch32(
+    s,
+    "f32 divScalar cells",
+    densef32.divScalar(a32, 8.0),
+    [0.125, 0.375, 0.625, 0.875],
+  );
+  cellsMatch32(s, "f32 subScalar cells", densef32.subScalar(a32, 0.5), [0.5, 2.5, 4.5, 6.5]);
+  cellsMatch32(s, "f32 addScalar cells", densef32.addScalar(a32, 0.5), [1.5, 3.5, 5.5, 7.5]);
+  cellsMatch32(s, "f32 map cells", densef32.map(a32, triple32), [3.0, 9.0, 15.0, 21.0]);
+  match densef32.zipMap(a32, b32, pairScale32) {
+    Ok(x) => cellsMatch32(s, "f32 zipMap cells", x, [2.0, 12.0, 20.0, 14.0]),
+    Err(_) => s.isTrue("f32 zipMap answered Ok", false),
+  }
+  let c32 = match densef32.from([1.0, 3.0, 0.0, 7.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densef32.eqMask(a32, c32) {
+    Ok(m) => cellsMatch32(s, "f32 eqMask cells", m, [1.0, 1.0, 0.0, 1.0]),
+    Err(_) => s.isTrue("f32 eqMask answered Ok", false),
+  }
+  match densef32.gtMask(a32, c32) {
+    Ok(m) => cellsMatch32(s, "f32 gtMask cells", m, [0.0, 0.0, 1.0, 0.0]),
+    Err(_) => s.isTrue("f32 gtMask answered Ok", false),
+  }
+  // The f32 NaN law: an f32 NaN pair masks unequal.
+  let n32 = match densef32.from([0.0 / 0.0, 1.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densef32.neMask(n32, n32) {
+    Ok(m) => cellsMatch32(s, "f32 neMask NaN pair", m, [1.0, 0.0]),
+    Err(_) => s.isTrue("f32 neMask NaN answered Ok", false),
+  }
+  // The f32 division corners ride the same IEEE law.
+  let z32 = match densef32.zeros([2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densef32.div(n32, z32) {
+    Ok(x) => {
+      let t = x.toArray();
+      s.isTrue("f32 div NaN/0 is NaN", t[0] != t[0]);
+      s.isTrue("f32 div 1/0 is inf", t[1] == 1.0 / 0.0);
+    },
+    Err(_) => s.isTrue("f32 div by zero answered Ok", false),
+  }
+  let small32 = match densef32.from([1.0, 2.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densef32.add(a32, small32) {
+    Ok(_) => s.isTrue("f32 mismatch answered Err", false),
+    Err(densef32.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("f32 mismatch want", 4, want);
+      s.eqI32("f32 mismatch got", 2, got);
+    },
+    Err(_) => s.isTrue("f32 mismatch: wrong variant", false),
+  }
+
+  // ------------------------------------------------------------ i32 width --
+
+  let ai = match densei32.from([7, -5, 9, 3], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let bi = match densei32.from([2, 2, -3, 4], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei32.add(ai, bi) {
+    Ok(x) => cellsMatchI32(s, "i32 add cells", x, [9, -3, 6, 7]),
+    Err(_) => s.isTrue("i32 add answered Ok", false),
+  }
+  match densei32.sub(ai, bi) {
+    Ok(x) => cellsMatchI32(s, "i32 sub cells", x, [5, -7, 12, -1]),
+    Err(_) => s.isTrue("i32 sub answered Ok", false),
+  }
+  match densei32.mul(ai, bi) {
+    Ok(x) => cellsMatchI32(s, "i32 mul cells", x, [14, -10, -27, 12]),
+    Err(_) => s.isTrue("i32 mul answered Ok", false),
+  }
+  // Division truncates toward zero on every sign pair.
+  match densei32.div(ai, bi) {
+    Ok(x) => cellsMatchI32(s, "i32 div truncates toward zero", x, [3, -2, -3, 0]),
+    Err(_) => s.isTrue("i32 div answered Ok", false),
+  }
+  cellsMatchI32(s, "i32 addScalar cells", densei32.addScalar(ai, -2), [5, -7, 7, 1]);
+  cellsMatchI32(s, "i32 subScalar cells", densei32.subScalar(ai, -2), [9, -3, 11, 5]);
+  cellsMatchI32(s, "i32 mulScalar cells", densei32.mulScalar(ai, 3), [21, -15, 27, 9]);
+  match densei32.divScalar(ai, -2) {
+    Ok(x) => cellsMatchI32(s, "i32 divScalar truncates toward zero", x, [-3, 2, -4, -1]),
+    Err(_) => s.isTrue("i32 divScalar answered Ok", false),
+  }
+  // The integer division refusals: the first zero divisor's flat cell,
+  // and the scalar's -1.
+  let bz = match densei32.from([2, 0, -3, 4], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei32.div(ai, bz) {
+    Ok(_) => s.isTrue("i32 div zero divisor answered Err", false),
+    Err(densei32.NdErr.DivZero(cell)) => s.eqI32("i32 div zero divisor cell", 1, cell),
+    Err(_) => s.isTrue("i32 div zero divisor: wrong variant", false),
+  }
+  match densei32.divScalar(ai, 0) {
+    Ok(_) => s.isTrue("i32 divScalar zero answered Err", false),
+    Err(densei32.NdErr.DivZero(cell)) => s.eqI32("i32 divScalar zero payload", -1, cell),
+    Err(_) => s.isTrue("i32 divScalar zero: wrong variant", false),
+  }
+  cellsMatchI32(s, "i32 map cells", densei32.map(ai, tripleI), [21, -15, 27, 9]);
+  match densei32.zipMap(ai, bi, pairScaleI) {
+    Ok(x) => cellsMatchI32(s, "i32 zipMap cells", x, [14, -10, -27, 12]),
+    Err(_) => s.isTrue("i32 zipMap answered Ok", false),
+  }
+  // The masks ride the signed integer order, negatives included.
+  let ci = match densei32.from([7, 3, 10, 5], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei32.ltMask(ai, ci) {
+    Ok(m) => cellsMatchI32(s, "i32 ltMask cells", m, [0, 1, 1, 1]),
+    Err(_) => s.isTrue("i32 ltMask answered Ok", false),
+  }
+  let di = match densei32.from([7, -6, 10, 4], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei32.gtMask(ai, di) {
+    Ok(m) => cellsMatchI32(s, "i32 gtMask negatives", m, [0, 1, 0, 0]),
+    Err(_) => s.isTrue("i32 gtMask answered Ok", false),
+  }
+  match densei32.eqMask(ai, ci) {
+    Ok(m) => cellsMatchI32(s, "i32 eqMask cells", m, [1, 0, 0, 0]),
+    Err(_) => s.isTrue("i32 eqMask answered Ok", false),
+  }
+  match densei32.neMask(ai, ci) {
+    Ok(m) => cellsMatchI32(s, "i32 neMask cells", m, [0, 1, 1, 1]),
+    Err(_) => s.isTrue("i32 neMask answered Ok", false),
+  }
+  let ei = match densei32.from([7, 3, -3, 4], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei32.leMask(ai, ei) {
+    Ok(m) => cellsMatchI32(s, "i32 leMask cells", m, [1, 1, 0, 1]),
+    Err(_) => s.isTrue("i32 leMask answered Ok", false),
+  }
+  match densei32.geMask(ai, di) {
+    Ok(m) => cellsMatchI32(s, "i32 geMask cells", m, [1, 1, 0, 0]),
+    Err(_) => s.isTrue("i32 geMask answered Ok", false),
+  }
+  let smallI = match densei32.from([1, 2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei32.add(ai, smallI) {
+    Ok(_) => s.isTrue("i32 mismatch answered Err", false),
+    Err(densei32.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("i32 mismatch want", 4, want);
+      s.eqI32("i32 mismatch got", 2, got);
+    },
+    Err(_) => s.isTrue("i32 mismatch: wrong variant", false),
+  }
+
+  // ------------------------------------------------------------ i64 width --
+
+  // The wide cells ride past i32 exactly: 2^32 stays 2^32.
+  let big: i64 = 4294967296;
+  let aw = match densei64.from([big, -3, 7, 1], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let bw = match densei64.from([2, 2, -7, -1], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei64.add(aw, bw) {
+    Ok(x) => cellsMatchI64(s, "i64 add cells", x, [4294967298, -1, 0, 0]),
+    Err(_) => s.isTrue("i64 add answered Ok", false),
+  }
+  match densei64.mul(aw, bw) {
+    Ok(x) => cellsMatchI64(s, "i64 mul wide cells", x, [8589934592, -6, -49, -1]),
+    Err(_) => s.isTrue("i64 mul answered Ok", false),
+  }
+  match densei64.sub(aw, bw) {
+    Ok(x) => cellsMatchI64(s, "i64 sub cells", x, [4294967294, -5, 14, 2]),
+    Err(_) => s.isTrue("i64 sub answered Ok", false),
+  }
+  match densei64.div(aw, bw) {
+    Ok(x) => cellsMatchI64(s, "i64 div truncates toward zero", x, [2147483648, -1, -1, -1]),
+    Err(_) => s.isTrue("i64 div answered Ok", false),
+  }
+  match densei64.divScalar(aw, 2) {
+    Ok(x) => cellsMatchI64(s, "i64 divScalar truncates toward zero", x, [2147483648, -1, 3, 0]),
+    Err(_) => s.isTrue("i64 divScalar answered Ok", false),
+  }
+  let bwz = match densei64.from([2, 0, -7, -1], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei64.div(aw, bwz) {
+    Ok(_) => s.isTrue("i64 div zero divisor answered Err", false),
+    Err(densei64.NdErr.DivZero(cell)) => s.eqI32("i64 div zero divisor cell", 1, cell),
+    Err(_) => s.isTrue("i64 div zero divisor: wrong variant", false),
+  }
+  match densei64.divScalar(aw, 0) {
+    Ok(_) => s.isTrue("i64 divScalar zero answered Err", false),
+    Err(densei64.NdErr.DivZero(cell)) => s.eqI32("i64 divScalar zero payload", -1, cell),
+    Err(_) => s.isTrue("i64 divScalar zero: wrong variant", false),
+  }
+  cellsMatchI64(
+    s,
+    "i64 addScalar cells",
+    densei64.addScalar(aw, big),
+    [8589934592, big - 3, big + 7, big + 1],
+  );
+  cellsMatchI64(s, "i64 mulScalar cells", densei64.mulScalar(aw, 3), [12884901888, -9, 21, 3]);
+  cellsMatchI64(s, "i64 subScalar cells", densei64.subScalar(aw, 1), [4294967295, -4, 6, 0]);
+  cellsMatchI64(s, "i64 map cells", densei64.map(aw, tripleW), [12884901888, -9, 21, 3]);
+  match densei64.zipMap(aw, bw, pairScaleW) {
+    Ok(x) => cellsMatchI64(s, "i64 zipMap cells", x, [8589934592, -6, -49, -1]),
+    Err(_) => s.isTrue("i64 zipMap answered Ok", false),
+  }
+  let cw = match densei64.from([4294967297, -2, 8, 0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei64.ltMask(aw, cw) {
+    Ok(m) => cellsMatchI64(s, "i64 ltMask wide", m, [1, 1, 1, 0]),
+    Err(_) => s.isTrue("i64 ltMask answered Ok", false),
+  }
+  let dw = match densei64.from([4294967296, 5, 7, -1], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei64.eqMask(aw, dw) {
+    Ok(m) => cellsMatchI64(s, "i64 eqMask wide", m, [1, 0, 1, 0]),
+    Err(_) => s.isTrue("i64 eqMask answered Ok", false),
+  }
+  match densei64.geMask(aw, cw) {
+    Ok(m) => cellsMatchI64(s, "i64 geMask wide", m, [0, 0, 0, 1]),
+    Err(_) => s.isTrue("i64 geMask answered Ok", false),
+  }
+  let onesW = match densei64.from([1, 1, 1, 1], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let smallW = match densei64.from([1, 2], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match densei64.mul(aw, onesW) {
+    Ok(x) => cellsMatchI64(s, "i64 mul identity", x, [big, -3, 7, 1]),
+    Err(_) => s.isTrue("i64 mul identity answered Ok", false),
+  }
+  match densei64.add(aw, smallW) {
+    Ok(_) => s.isTrue("i64 mismatch answered Err", false),
+    Err(densei64.NdErr.SizeMismatch(want, got)) => {
+      s.eqI32("i64 mismatch want", 4, want);
+      s.eqI32("i64 mismatch got", 2, got);
+    },
+    Err(_) => s.isTrue("i64 mismatch: wrong variant", false),
+  }
+
+  println(s.report());
+  s.exitCode()
+}
+
+// The per-cell and per-pair functions the map/zipMap checks pass: named
+// fns, one per width, each hand-computable at a glance.
+fn triple64(x: f64) -> f64 {
+  x * 3.0
+}
+
+fn pairScale64(x: f64, y: f64) -> f64 {
+  x * y
+}
+
+fn triple32(x: f32) -> f32 {
+  x * 3.0
+}
+
+fn pairScale32(x: f32, y: f32) -> f32 {
+  x * y
+}
+
+fn tripleI(x: i32) -> i32 {
+  x * 3
+}
+
+fn pairScaleI(x: i32, y: i32) -> i32 {
+  x * y
+}
+
+fn tripleW(x: i64) -> i64 {
+  x * 3
+}
+
+fn pairScaleW(x: i64, y: i64) -> i64 {
+  x * y
+}

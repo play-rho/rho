@@ -3,7 +3,8 @@
 The rho website: a static prerendered build — the landing page (`/`), the
 playground (`/playground/`), the docs hub (`/docs/`) with the language guide
 (`/docs/guide/`), the migration guides (`/docs/migration/`), the cookbook
-(`/docs/cookbook/`), the FAQ (`/docs/faq/`), the cheat sheet
+(`/docs/cookbook/`), the performance walkthrough (`/docs/perf/`), the FAQ
+(`/docs/faq/`), the cheat sheet
 (`/docs/cheatsheet/`), the language overview (`/docs/spec/`), the style
 guide (`/docs/spec/style/`), the JavaScript interop page (`/docs/interop/`)
 and the examples gallery (`/docs/examples/`), the standard-library reference
@@ -14,8 +15,11 @@ libraries' reference (`/libs/` — the packages index, one page per package,
 the generated API reference (`/api/`), the live-bench comparison (`/bench/`)
 and the release notes (`/changelog/`) — published to GitHub Pages under the `/rho/`
 sub-path. The routes the docs section moved answer with static redirect
-pages (`/guide/`, `/spec/style/`, `/interop/`, `/examples/`), and `/spec/`
-stays prerendered as the alias of the canonical `/docs/spec/`.
+pages (`/guide/`, `/spec/style/`, `/interop/`, `/examples/`), `/spec/`
+stays prerendered as the alias of the canonical `/docs/spec/`, and the docs
+section's own routes are live pages — `/docs/start/`, `/docs/errors/`,
+`/docs/modules/`, `/docs/glossary/`, `/docs/publishing/`, `/docs/cli/` and
+the prerendered spec chapters under `/docs/spec/`.
 
 The site is a React 19 + React Router 8 (framework mode) app rendered to one
 static `.html` per route: `ssr: false` with an explicit `prerender` list in

@@ -10,11 +10,11 @@ export const FAQ_COPY: Copy = {
   en: {
     "faq.title": "rho — the FAQ",
     "faq.meta":
-      "The rho FAQ: the traps written down, each with a runnable card — the .2 format rounding the binary value, len() counting bytes, charAt's linear cost, Map iteration order, reference cycles and weak, i64 as bigint at the boundary, Array.new's capacity form, and the mut law.",
+      "The rho FAQ: the traps written down, each with a runnable card — the .2 format rounding the binary value, len() counting bytes, charAt's linear cost, Map iteration order, reference cycles and weak, i64 as bigint at the boundary, Array.new's capacity form, and the mut rule.",
     "faq.eyebrow": "The FAQ",
     "faq.head": "The traps, <em>each one runnable</em>",
     "faq.lede":
-      "The corners of rho that surprise a reader arriving from another language — every trap stated as a question, answered with a program that compiles and runs right here, its result pinned like every card on the site.",
+      "The corners of rho that surprise a reader arriving from another language — every trap stated as a question, answered with a program that compiles and runs right here, its result checked like every card on the site.",
 
     "faq.fmt.title": "Why does ${x:.2} print 2.67 for 2.675?",
     "faq.fmt.body":
@@ -38,7 +38,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.i64.title": "What does an i64 look like from JavaScript?",
     "faq.i64.body":
-      "A <code>bigint</code>. At the rho_abi boundary an <code>i64</code> parameter accepts a plain number when it is a safe integer (the glue converts) or a <code>bigint</code> spelled directly, and an <code>i64</code> <em>result</em> always comes back a <code>bigint</code> — because JavaScript's <code>number</code> cannot carry the range exactly. Inside rho the width is exact everywhere: the card computes fib(79) = 14472334024676221, digits past <code>Number.MAX_SAFE_INTEGER</code>, and holds it against the literal. The interop page pins the boundary calls themselves.",
+      "A <code>bigint</code>. At the rho_abi boundary an <code>i64</code> parameter accepts a plain number when it is a safe integer (the glue converts) or a <code>bigint</code> spelled directly, and an <code>i64</code> <em>result</em> always comes back a <code>bigint</code> — because JavaScript's <code>number</code> cannot carry the range exactly. Inside rho the width is exact everywhere: the card computes fib(79) = 14472334024676221, digits past <code>Number.MAX_SAFE_INTEGER</code>, and holds it against the literal. The interop page checks the boundary calls themselves.",
 
     "faq.array.title": "Why is Array.new(4) empty?",
     "faq.array.body":
@@ -52,11 +52,11 @@ export const FAQ_COPY: Copy = {
   zh: {
     "faq.title": "rho — 常见问题",
     "faq.meta":
-      "rho 常见问题：把陷阱一一写明，每条都配一张可运行的卡片——.2 格式按二进制值舍入、len() 数的是字节、charAt 的线性代价、Map 迭代顺序、引用循环与 weak、边界上的 i64 是 bigint、Array.new 的容量形式，以及 mut 之律。",
+      "rho 常见问题：把陷阱一一写明，每条都配一张可运行的卡片——.2 格式按二进制值舍入、len() 数的是字节、charAt 的线性代价、Map 迭代顺序、引用循环与 weak、边界上的 i64 是 bigint、Array.new 的容量形式，以及 mut 的规则。",
     "faq.eyebrow": "常见问题",
     "faq.head": "陷阱，<em>每条都能运行</em>",
     "faq.lede":
-      "rho 里最容易让别的语言来的读者吃亏的角落——每个陷阱都作为一个问题提出，用一个当场编译运行的程序回答，结果和站上的每张卡片一样被钉死。",
+      "rho 里最容易让别的语言来的读者吃亏的角落——每个陷阱都作为一个问题提出，用一个当场编译运行的程序回答，结果和站上的每张卡片一样经过验证。",
 
     "faq.fmt.title": "为什么 ${x:.2} 对 2.675 打印出 2.67？",
     "faq.fmt.body":
@@ -80,7 +80,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.i64.title": "从 JavaScript 看，i64 是什么？",
     "faq.i64.body":
-      "一个 <code>bigint</code>。在 rho_abi 边界上，<code>i64</code> 参数在安全整数范围内可以直接收普通 number（胶水代码转换），也可以直接写 <code>bigint</code>；而 <code>i64</code> 的<em>结果</em>永远以 <code>bigint</code> 回来——因为 JavaScript 的 <code>number</code> 无法精确承载这个范围。在 rho 内部这个宽度处处精确：卡片算出 fib(79) = 14472334024676221，位数越过 <code>Number.MAX_SAFE_INTEGER</code>，并与字面量对齐。边界调用本身由互通页钉住。",
+      "一个 <code>bigint</code>。在 rho_abi 边界上，<code>i64</code> 参数在安全整数范围内可以直接收普通 number（胶水代码转换），也可以直接写 <code>bigint</code>；而 <code>i64</code> 的<em>结果</em>永远以 <code>bigint</code> 回来——因为 JavaScript 的 <code>number</code> 无法精确承载这个范围。在 rho 内部这个宽度处处精确：卡片算出 fib(79) = 14472334024676221，位数越过 <code>Number.MAX_SAFE_INTEGER</code>，并与字面量对齐。边界调用本身由互通页验证。",
 
     "faq.array.title": "为什么 Array.new(4) 是空的？",
     "faq.array.body":

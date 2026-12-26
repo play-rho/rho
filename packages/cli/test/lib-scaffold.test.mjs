@@ -182,12 +182,13 @@ describe("the library scaffold's files", () => {
         assert.ok(readme.includes(line), `the scaffold README should carry: ${line}`);
       }
       // The README's rho fence is the program the fence check runs beside
-      // the module; its js fence spells the generated loader's name and the
-      // no-options call (the standalone shape's acceptance).
+      // the module (the unit main — a status main is the test suite's
+      // verdict, not a demo's); its js fence spells the generated loader's
+      // name and the no-options call (the standalone shape's acceptance).
       const [rhoFence] = fencedBlocks(readme, "rho");
       assert.equal(
         rhoFence,
-        ['import "sample";', "", "fn main() -> i32 {", '  println(sample.greet("rho"));', "  0", "}"].join("\n"),
+        ['import "sample";', "", "fn main() {", '  println(sample.greet("rho"));', "}"].join("\n"),
       );
       const [jsFence] = fencedBlocks(readme, "js");
       assert.match(jsFence, /import \{ loadSample \} from "sample";/);
@@ -278,11 +279,13 @@ describe("the library scaffold's files", () => {
       assert.equal(rhoFences[0], readFileSync(join(project, "src", "sample.rho"), "utf8").replace(/\n$/, ""), "the guide's module fence is the scaffold's source");
       assert.equal(rhoFences[1], readFileSync(join(project, "src", "sample.test.rho"), "utf8").replace(/\n$/, ""), "the guide's suite fence is the scaffold's source");
 
-      // The vendored-consumer fence runs as it stands: the library copied
-      // under vendor/, the dependency named, the fence saved and run.
+      // The vendored-consumer fence runs as it stands (the unit main —
+      // a status main is the test suite's verdict, not a demo's): the
+      // library copied under vendor/, the dependency named, the fence
+      // saved and run.
       assert.equal(
         rhoFences[2],
-        ['import "sample/sample";', "", "fn main() -> i32 {", '  println(sample.greet("rho"));', "  0", "}"].join("\n"),
+        ['import "sample/sample";', "", "fn main() {", '  println(sample.greet("rho"));', "}"].join("\n"),
       );
       const vendored = join(dir, "rhoconsumer");
       mkdirSync(join(vendored, "vendor", "sample"), { recursive: true });

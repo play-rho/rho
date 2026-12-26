@@ -1207,8 +1207,7 @@ fn recordSpans(r0: Reader, end: i32) -> Array[RecordSpan] {
 /// The span of one required record kind, or None (a missing record
 /// refuses).
 fn spanOf(mut spans: Array[RecordSpan], kind: i32) -> Option[(i32, i32)] {
-  for i in 0..spans.len() {
-    let s = spans[i];
+  for s in spans {
     if s.kind == kind {
       return Some((s.start, s.end));
     }
@@ -1558,14 +1557,13 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       // carries names the wasm export whose row spells the method whole —
       // `TypeName.method`. A name with no row refuses (the record's own
       // law; the export table is already decoded here).
-      for hi in 0..handles.len() {
-        let h = handles[hi];
+      for h in handles {
         let typeName = pool[h.typeIndex].name;
-        for mi in 0..h.methods.len() {
-          let wanted = typeName + "." + h.methods[mi];
+        for m in h.methods {
+          let wanted = typeName + "." + m;
           let mut found = false;
-          for ei in 0..exports.len() {
-            if exports[ei].name == wanted {
+          for e in exports {
+            if e.name == wanted {
               found = true;
             }
           }

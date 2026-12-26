@@ -339,12 +339,12 @@ fn convolveImpl(a: Array[f64], b: Array[f64]) -> Array[f64] {
     let mut t = 0;
     while t < na {
       let w = simd.f64x2Splat(a[t]);
-      accLo = simd.f64x2Add(accLo, simd.f64x2Mul(w, xp.loadF64x2Unchecked(base - t)));
-      accHi = simd.f64x2Add(accHi, simd.f64x2Mul(w, xp.loadF64x2Unchecked(base + 2 - t)));
+      accLo = simd.f64x2Add(accLo, simd.f64x2Mul(w, xp.loadF64x2Unchecked(base - t).bits()));
+      accHi = simd.f64x2Add(accHi, simd.f64x2Mul(w, xp.loadF64x2Unchecked(base + 2 - t).bits()));
       t += 1;
     }
-    out.storeF64x2Unchecked(k, accLo);
-    out.storeF64x2Unchecked(k + 2, accHi);
+    out.storeF64x2Unchecked(k, accLo.asF64x2());
+    out.storeF64x2Unchecked(k + 2, accHi.asF64x2());
     k += 4;
   }
   while k < outLen {
@@ -454,8 +454,7 @@ impl Biquad {
     let mut x2 = 0.0;
     let mut y1 = 0.0;
     let mut y2 = 0.0;
-    for i in 0..x.len() {
-      let x0 = x[i];
+    for x0 in x {
       let y0 = self.b0 * x0 + self.b1 * x1 + self.b2 * x2 - self.a1 * y1 - self.a2 * y2;
       out.push(y0);
       x2 = x1;

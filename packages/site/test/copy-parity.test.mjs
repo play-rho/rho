@@ -13,6 +13,7 @@ import { renderGuideSections } from "../src/assets/guide-render.ts";
 import { MIGRATION_COPY } from "../src/assets/migration-copy.ts";
 import { COOKBOOK_COPY } from "../src/assets/cookbook-copy.ts";
 import { FAQ_COPY } from "../src/assets/faq-copy.ts";
+import { PERF_COPY } from "../src/assets/perf-copy.ts";
 import { CHEATSHEET_COPY } from "../src/assets/cheatsheet-copy.ts";
 import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
@@ -24,6 +25,12 @@ import { ABI_COPY } from "../src/assets/abi-copy.ts";
 import { CHANGELOG_COPY } from "../src/assets/changelog-copy.ts";
 import { API_COPY } from "../src/assets/api-copy.ts";
 import { DOCS_COPY } from "../src/assets/docs-copy.ts";
+import { START_COPY } from "../src/assets/start-copy.ts";
+import { ERRORS_COPY } from "../src/assets/errors-copy.ts";
+import { MODULES_COPY } from "../src/assets/modules-copy.ts";
+import { PUBLISHING_COPY } from "../src/assets/publishing-copy.ts";
+import { CLI_COPY } from "../src/assets/cli-copy.ts";
+import { GLOSSARY_COPY } from "../src/assets/glossary-copy.ts";
 import { EXAMPLE_TITLES } from "../src/assets/example-titles-data.ts";
 
 /**
@@ -62,6 +69,7 @@ const LAYERS = [
   ["MIGRATION_COPY", MIGRATION_COPY],
   ["COOKBOOK_COPY", COOKBOOK_COPY],
   ["FAQ_COPY", FAQ_COPY],
+  ["PERF_COPY", PERF_COPY],
   ["CHEATSHEET_COPY", CHEATSHEET_COPY],
   ["EXAMPLES_COPY", EXAMPLES_COPY],
   ["STD_COPY", STD_COPY],
@@ -73,6 +81,14 @@ const LAYERS = [
   ["CHANGELOG_COPY", CHANGELOG_COPY],
   ["API_COPY", API_COPY],
   ["DOCS_COPY", DOCS_COPY],
+  // The documentation IA's hand layers — the rewritten destinations the
+  // docs hub links — parity like every other layer.
+  ["START_COPY", START_COPY],
+  ["ERRORS_COPY", ERRORS_COPY],
+  ["MODULES_COPY", MODULES_COPY],
+  ["PUBLISHING_COPY", PUBLISHING_COPY],
+  ["CLI_COPY", CLI_COPY],
+  ["GLOSSARY_COPY", GLOSSARY_COPY],
 ];
 
 /** The `{name}` placeholders one text fills. */

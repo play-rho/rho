@@ -14,7 +14,7 @@
 // The module/offset map rides the compiler's light host face: a report
 // renders without loading the compile pipeline.
 import { moduleAtOffset } from "@play-rho/compiler/host";
-import type { EmitReport, ProjectModuleInfo } from "@play-rho/compiler";
+import type { EmitReport, ProjectModuleInfo, VectorizeReport } from "@play-rho/compiler";
 
 /** The lines a comparison parses out of a previous build report. */
 function parseReportSizes(text: string): Map<string, number> {
@@ -189,7 +189,7 @@ export function renderWhyReport(report: EmitReport, symbol: string): string {
     const name = report.dropped.includes(symbol) ? symbol : tail;
     lines.push(`why ${symbol}`);
     lines.push(
-      `${name} was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library doors, and the rooted hook families.`,
+      `${name} was tree-shaken: no kept root reaches it — the module's roots are the program entry (main), the pub exports, the library link imports, and the rooted hook families.`,
     );
     return lines.join("\n");
   }
@@ -304,4 +304,28 @@ export function moduleUnitOf(
     const at = moduleAtOffset(modules, offset);
     return modules.indexOf(at);
   };
+}
+
+/**
+ * The loop vectorizer's per-loop remarks (`rho build --vectorize-report`,
+ * or the `[build] vectorize-report` key): one line per candidate loop —
+ * the loops that vectorized with their window width, lane family and
+ * shape, and the loops that stayed scalar with the reason. Machine-stable
+ * like the size report's lines: every fact sits on a `vec ` line with
+ * fixed fields, so a script can parse it without knowing the module.
+ */
+export function renderVectorizeReport(report: VectorizeReport | undefined): string {
+  if (report === undefined || report.remarks.length === 0) {
+    return "vectorization report: no candidate loops";
+  }
+  const lines: string[] = [];
+  for (const rem of report.remarks) {
+    const at = rem.span !== undefined ? ` @${rem.span.start}` : "";
+    if (rem.vectorized) {
+      lines.push(`vec ${rem.fn}${at} vectorized width=${rem.width} family="${rem.family}" shape=${rem.shape}`);
+    } else {
+      lines.push(`vec ${rem.fn}${at} scalar reason="${rem.reason}"`);
+    }
+  }
+  return lines.join("\n");
 }

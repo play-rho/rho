@@ -204,6 +204,46 @@ describe("visibility-index: the index answers exactly what the walks answer", ()
     });
   }
 
+  it("a two-thousand-item document: the index answers what the walk answers", () => {
+    // The scale where the request path's per-use enclosing-fn query stops
+    // being free: 2,000 free fns and impl methods in one document, the walk
+    // scanning all of them per offset while the index binary-searches. The
+    // walk is O(items) per offset, so the stride samples the document (every
+    // fn's span boundaries land on the stride's neighbors via the fudge
+    // offsets below).
+    const parts: string[] = [];
+    const FN_COUNT = 1000;
+    const IMPL_COUNT = 500;
+    for (let i = 0; i < FN_COUNT; i++) {
+      parts.push(`fn wide${i}(x: i32) -> i32 {\n  let y = x + ${i};\n  return y * 2;\n}\n`);
+    }
+    parts.push("struct WideBox {\n  v: i32,\n}\n");
+    for (let i = 0; i < IMPL_COUNT; i++) {
+      parts.push(`impl WideBox {\n  fn m${i}(self) -> i32 {\n    return self.v + ${i};\n  }\n}\n`);
+    }
+    const text = parts.join("\n");
+    const doc = createAnalysisDoc(api, text);
+    const fns = doc.module.items.filter((item) => item.kind === "FnDecl");
+    const impls = doc.module.items.filter((item) => item.kind === "ImplDecl");
+    assert.ok(fns.length >= FN_COUNT, `expected ${FN_COUNT} free fns, got ${fns.length}`);
+    assert.ok(impls.length >= IMPL_COUNT, `expected ${IMPL_COUNT} impls, got ${impls.length}`);
+    const probeOffsets: number[] = [];
+    for (let offset = 0; offset <= text.length; offset += 8) probeOffsets.push(offset);
+    for (const item of doc.module.items) {
+      const span = (item as { span?: { start: number; end: number } }).span;
+      if (span === undefined) continue;
+      probeOffsets.push(span.start, span.end, span.start + 1, Math.max(0, span.end - 1));
+    }
+    for (const offset of probeOffsets) {
+      const fnWalk = findEnclosingFnWalk(doc.module, offset);
+      const fnIndex = findEnclosingFn(doc.module, offset);
+      assert.equal(fnIndex === undefined, fnWalk === undefined, `enclosing fn presence at ${offset}`);
+      if (fnWalk === undefined || fnIndex === undefined) continue;
+      assert.equal(fnIndex.name, fnWalk.name, `enclosing fn at ${offset}`);
+      assert.equal(fnIndex.nameSpan.start, fnWalk.nameSpan.start, `enclosing fn at ${offset}`);
+    }
+  });
+
   it("the shadow law: a nested binding overwrites the value, the outer keeps the slot", () => {
     const doc = createAnalysisDoc(api, SOURCES.shadowNested!);
     const innerLet = doc.text.indexOf("print(x);");

@@ -96,12 +96,12 @@ fn main() -> i32 {
     fi += 1;
   }
   let mut fview = floats[4..12];
-  fview.storeF32x4(0, 1.5f32.f32x4Splat());
+  fview.storeF32x4(0, 1.5f32.f32x4Splat().asF32x4());
   s.eqF64("a window store through the view lands in the owner", 1.5, floats.get(5) as f64);
   s.eqF64(
     "a window load reads the view's window",
     1.5,
-    fview.loadF32x4(0).f32x4ExtractLane(1) as f64,
+    fview.loadF32x4(0).bits().f32x4ExtractLane(1) as f64,
   );
 
   println(s.report());

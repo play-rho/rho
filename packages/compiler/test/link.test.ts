@@ -313,6 +313,70 @@ describe("the link: doors, hashes, instantiation lists, pruning, verification", 
     // No doors expected, no record needed.
     verifyLinkDoors(app, new Map());
   });
+
+  it("an indirect-heavy library's per-function edge lists dedup identically to their spelled order", () => {
+    // The build exercises every dedup site the plan's row assembly runs:
+    // a wide funcref table (the closures), a dispatcher making one indirect
+    // call per parameter (the whole-table conservative edge, taken once),
+    // a direct-call chain, and a segment-referencing export. The expected
+    // record below was captured from the plan as spelled — the dedup law is
+    // that the side-set cure answers the identical arrays (push order
+    // included), so the record's bytes cannot move.
+    const N = 12;
+    const lines: string[] = [];
+    lines.push(`fn helper0(x: i32, k: i32) -> i32 { return x + k; }`);
+    for (let i = 1; i < N; i++) {
+      lines.push(`fn helper${i}(x: i32, k: i32) -> i32 { return helper${i - 1}(x, k) + ${i}; }`);
+    }
+    lines.push(`fn dispatch(`);
+    for (let i = 0; i < N; i++) lines.push(`  op${i}: (i32, i32) -> i32,`);
+    lines.push(`  x: i32) -> i32 {`);
+    lines.push(`  let mut acc = x;`);
+    for (let i = 0; i < N; i++) lines.push(`  acc = acc + op${i}(x, ${i});`);
+    lines.push(`  return acc;`);
+    lines.push(`}`);
+    lines.push(`pub fn widen(name: string) -> i32 {`);
+    lines.push(`  let base = 1;`);
+    for (let i = 0; i < N; i++) lines.push(`  let c${i} = fn(p: i32, q: i32) -> i32 { p + q + ${i} + base };`);
+    lines.push(`  let tag = "slot-" + name;`);
+    lines.push(`  return dispatch(${[...Array(N).keys()].map((i) => `c${i}`).join(", ")}, 2) + tag.len();`);
+    lines.push(`}`);
+    const wasm = compileOk([...lines, ""].join("\n"), { library: true });
+    const abi = readRhoAbi(wasm)!;
+    assert.ok(abi.link, "the library build writes the link record");
+    const dispatcherRow = abi.link!.funcs[22]!;
+    assert.deepEqual(
+      dispatcherRow.callees,
+      [0, 1, 6, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35],
+      "the dispatcher carries the whole-table edge exactly once per target",
+    );
+    assert.deepEqual(dispatcherRow.segments, [0], "the dispatcher's segment refs dedup");
+    // The row law over the whole record: every list is strictly ascending
+    // (deduped, sorted) — a duplicate or out-of-order callee is a broken
+    // record even when the count happens to match.
+    for (const [i, row] of abi.link!.funcs.entries()) {
+      for (let j = 1; j < row.callees.length; j++) {
+        assert.ok(row.callees[j]! > row.callees[j - 1]!, `row ${i}'s callees ascend`);
+      }
+      for (let j = 1; j < row.segments.length; j++) {
+        assert.ok(row.segments[j]! > row.segments[j - 1]!, `row ${i}'s segments ascend`);
+      }
+    }
+    // And the whole edge surface stays the captured record: the lists'
+    // contents and their order are the plan's own bytes.
+    assert.deepEqual(
+      abi.link!.funcs.map((row) => [row.callees, row.segments]),
+      [
+        [[6, 8, 11], []], [[4, 5, 9, 12], []], [[], []], [[6, 8], []], [[6], []], [[4], []],
+        [[], []], [[0, 3], []], [[], []], [[], []], [[], []], [[6], []], [[8, 9], []], [[], []],
+        [[], []], [[], []], [[], []], [[], []], [[], []], [[], []], [[], []], [[0, 1, 8, 9], []],
+        [[0, 1, 6, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], [0]],
+        [[6], []], [[6], []], [[6], []], [[6], []], [[6], []], [[6], []], [[6], []], [[6], []],
+        [[6], []], [[6], []], [[6], []], [[6], []], [[1, 6], []],
+      ],
+      "the record's edge lists ride the plan unchanged",
+    );
+  });
 });
 
 /** The three WASI shims, hand-written — the smallest host a static module

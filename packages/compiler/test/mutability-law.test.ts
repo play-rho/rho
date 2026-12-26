@@ -119,11 +119,11 @@ describe("one mutability law: builtin mutators refuse a `let` root", () => {
 
   it("the SIMD window stores refuse a let Array and a let Bytes", () => {
     expectE0218(
-      "fn main() -> i32 { let xs = [0.0, 0.0, 0.0, 0.0]; xs.storeF32x4(0, (0.0f32).f32x4Splat()); 0 }",
+      "fn main() -> i32 { let xs = [0.0, 0.0, 0.0, 0.0]; xs.storeF32x4(0, (0.0f32).f32x4Splat().asF32x4()); 0 }",
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'storeF32x4' writes through the caller's object — change its declaration to 'let mut xs'",
     );
     expectE0218(
-      "fn main() -> i32 { let b = Bytes.new(16); b.storeI32x4(0, (0).i32x4Splat()); 0 }",
+      "fn main() -> i32 { let b = Bytes.new(16); b.storeI32x4(0, (0).i32x4Splat().asI32x4()); 0 }",
       "receiver of a mut call must be a mutable place: 'b' is immutable, and 'storeI32x4' writes through the caller's object — change its declaration to 'let mut b'",
     );
   });

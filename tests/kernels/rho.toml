@@ -1,0 +1,12 @@
+# The kernels pins: the @rho-libs/kernels surface, held to its laws by real
+# rho suites. `rho test tests/kernels` runs them; tools/kernels-tests.test.mjs
+# is the same files' fast-suite wiring. The routes the suites import are
+# declared here like any consumer spells them; the repo's own node_modules
+# carries the installs (tools/std-install.mjs).
+[package]
+name = "kernels-pins"
+version = "0.1.0"
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }

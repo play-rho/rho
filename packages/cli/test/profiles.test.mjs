@@ -674,4 +674,30 @@ describe("build features: the wasm tier law in the manifest", () => {
       assert.equal(result.status, 1);
       assert.match(result.stderr, /error\[E0213\]/, "[build]'s gate survives a profile that does not spell features");
     }));
+
+  it("a profile whose features list omits simd turns the tier off over [build]'s on list", () =>
+    inScratch(async (dir) => {
+      // The drop direction of the replace law: [build] keeps the default
+      // surface, a portable profile spells a features list without "simd",
+      // and the SIMD call refuses at its site (E0213). A baseline build of
+      // the same source under the profile records no tier at all.
+      const project = makeProject(
+        dir,
+        "portable",
+        ['[build]', 'features = ["simd"]', "", "[profiles.portable]", 'features = []', ""].join("\n"),
+        SIMD_PROGRAM,
+      );
+      const off = rhoIn(project, "build", "--profile", "portable");
+      assert.equal(off.status, 1, "the profile's list replaced the base's, simd gone");
+      assert.match(off.stderr, /error\[E0213\]: SIMD method 'f32x4Splat' is disabled by this build/);
+      const plain = makeProject(dir, "portable-scalar", '[build]\nfeatures = ["simd"]\n', SMALL);
+      writeFileSync(
+        join(plain, "rho.toml"),
+        ['[package]', 'name = "portable-scalar"', '[build]', 'features = ["simd"]', "", "[profiles.portable]", 'features = []', ""].join("\n"),
+      );
+      const scalar = rhoIn(plain, "build", "--profile", "portable", "-o", "out.wasm");
+      assert.equal(scalar.status, 0, scalar.stderr);
+      const abi = readRhoAbi(readFileSync(join(plain, "out.wasm")));
+      assert.deepEqual(abi.features, [], "the profile dropped the tier and the scalar module records nothing");
+    }));
 });

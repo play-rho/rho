@@ -37,6 +37,7 @@ import { ERRORS_COPY } from "../packages/site/src/assets/errors-copy.ts";
 import { MODULES_COPY } from "../packages/site/src/assets/modules-copy.ts";
 import { PUBLISHING_COPY } from "../packages/site/src/assets/publishing-copy.ts";
 import { CLI_COPY } from "../packages/site/src/assets/cli-copy.ts";
+import { PERF_COPY } from "../packages/site/src/assets/perf-copy.ts";
 import { GLOSSARY_COPY } from "../packages/site/src/assets/glossary-copy.ts";
 import { MIGRATION_COPY } from "../packages/site/src/assets/migration-copy.ts";
 import { COOKBOOK_COPY } from "../packages/site/src/assets/cookbook-copy.ts";
@@ -340,6 +341,7 @@ const PAGES = [
   { path: "docs/modules/index.html", layers: [SHARED_COPY, MODULES_COPY] },
   { path: "docs/publishing/index.html", layers: [SHARED_COPY, PUBLISHING_COPY] },
   { path: "docs/cli/index.html", layers: [SHARED_COPY, CLI_COPY] },
+  { path: "docs/perf/index.html", layers: [SHARED_COPY, PERF_COPY] },
   { path: "docs/glossary/index.html", layers: [SHARED_COPY, GLOSSARY_COPY] },
   { path: "docs/migration/index.html", layers: [SHARED_COPY, MIGRATION_COPY] },
   { path: "docs/cookbook/index.html", layers: [SHARED_COPY, COOKBOOK_COPY] },

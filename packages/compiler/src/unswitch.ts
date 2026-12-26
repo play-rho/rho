@@ -339,6 +339,25 @@ function rewriteFunc(fn: IrFunc): void {
     return undefined;
   };
 
+  // Position maps for the bound proof's identity lookups, one per consulted
+  // list, built on first use and shared by every candidate this function's
+  // gates judge (the map lives for this pass run's collection walk only —
+  // the rewrites splice lists when the jobs apply, and no query runs after
+  // that). `indexOf` by identity answered the same value per candidate and
+  // rescanned the whole list per accepted candidate to get it.
+  const listPositions = new Map<IrInstr[], Map<IrInstr, number>>();
+  const positionOf = (list: IrInstr[], instr: IrInstr): number => {
+    let positions = listPositions.get(list);
+    if (positions === undefined) {
+      positions = new Map<IrInstr, number>();
+      for (let i = 0; i < list.length; i++) {
+        if (!positions.has(list[i]!)) positions.set(list[i]!, i);
+      }
+      listPositions.set(list, positions);
+    }
+    return positions.get(instr) ?? -1;
+  };
+
   /**
    * Does `producer`'s write of its local execute before `loop` (which sits
    * at `loopPos` in `list`)? The ancestor-chain walk `unroll.ts` runs for
@@ -359,7 +378,7 @@ function rewriteFunc(fn: IrFunc): void {
     let levelPos = loopPos;
     for (let t = path.length - 1; ; t--) {
       if (producer.list === levelList) {
-        const w = levelList.indexOf(producer.instr);
+        const w = positionOf(levelList, producer.instr);
         return w >= 0 && w < levelPos;
       }
       if (t < 0) return false;
@@ -621,14 +640,17 @@ function findCandidate(fn: IrFunc, loop: Extract<IrInstr, { k: "while" }>): Cand
 
     // CHAIN mode: the condition temp is produced inside the body, flat,
     // before the `if`, exactly once, and the producer chain back through
-    // pure scalar computation reaches only invariant leaves.
-    const prefix = new Map<number, { n: number; instr: IrInstr }>();
+    // pure scalar computation reaches only invariant leaves. The prefix
+    // walk records each producer's body index as it finds it — the chain
+    // walk below used to re-derive the same index per member with a
+    // `body.indexOf` identity scan.
+    const prefix = new Map<number, { n: number; instr: IrInstr; at: number }>();
     for (let q = 0; q < ifPos; q++) {
       const w = writerOf(body[q]!);
       if (w === undefined) continue;
       const hit = prefix.get(w);
       if (hit !== undefined) hit.n++;
-      else prefix.set(w, { n: 1, instr: body[q]! });
+      else prefix.set(w, { n: 1, instr: body[q]!, at: q });
     }
     const root = prefix.get(cond);
     if (root === undefined || root.n !== 1) continue;
@@ -667,7 +689,7 @@ function findCandidate(fn: IrFunc, loop: Extract<IrInstr, { k: "while" }>): Cand
         ok = false;
         break;
       }
-      members.push({ instr: prod.instr, at: body.indexOf(prod.instr) });
+      members.push({ instr: prod.instr, at: prod.at });
       const dst = writerOf(prod.instr);
       if (dst !== undefined) memberDst.add(dst);
       for (const op of chainOperands(prod.instr)) {

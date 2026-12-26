@@ -14,19 +14,19 @@ fn main() -> i32 {
   let mut i = 0;
   while i < frames {
     s = s * 1664525 + 1013904223;
-    let v = (s >> 12) & 65535;
+    let v = s >> 12 & 65535;
     let signed = if v >= 32768 { v - 65536 } else { v };
     let u = signed + 32768;
     b.push(u & 255);
-    b.push((u >> 8) & 255);
+    b.push(u >> 8 & 255);
     i += 1;
   }
   let g8 = g.i16x8Splat();
   let mut j = 0;
   while j < frames {
-    let x = b.loadI16x8(j * 2);
+    let x = b.loadI16x8(j * 2).bits();
     let boost = x.i16x8Q15MulrSatS(g8);
-    b.storeI16x8(j * 2, x.i16x8AddSatS(boost));
+    b.storeI16x8(j * 2, x.i16x8AddSatS(boost).asI16x8());
     j += 8;
   }
   let mut acc = 0i64;
@@ -34,7 +34,7 @@ fn main() -> i32 {
   while k < frames {
     let lo = b.get(k * 2);
     let hi = b.get(k * 2 + 1);
-    acc += ((((lo as i32 | hi as i32 << 8) << 16) >> 16)) as i64;
+    acc += ((lo as i32 | hi as i32 << 8) << 16 >> 16) as i64;
     k += 1;
   }
   println("${acc}");

@@ -204,11 +204,20 @@ so the reader may sit any distance away and nothing crosses control flow);
 source-level `+`, `-`, `*` on i32/i64 traps with a located record; release stays
 byte-identical); the compile-time budget with byte-identical output;
 element-wise loop vectorization over the BASELINE simd tier — a counting loop
-whose bound is a receiver's length and whose body is pure same-index
-element-wise computation over length-proven receivers rewrites into a 4-wide
-windowed main loop plus the original scalar body as the tail (the firing law,
-the trap-parity argument and the committed A/B live in `lab/notes/vec.md`; the
-off-tier build is untouched); loop unswitching; the optimization levels with
+whose bound is a receiver's length (an `Array`, `Bytes` or byte-packed
+`Array[byte]`, or a slice view's own length word) and whose body is pure
+element-wise computation — same-index maps over the numeric arrays and the
+byte carriers, the lane-exact float chains and rounding family, the
+exact-order reductions (`total += a[i]` and its `-=`/`*=`/min/max spellings,
+the lanes chained onto the accumulator in the scalar order) — rewrites into a
+4-wide (or 2-wide, or 16-byte) windowed main loop plus the original scalar
+body as the tail, refusing every widening that would trap earlier, change
+overflow behavior, drop an element's ownership or reorder observable effects,
+and `rho build --vectorize-report` prints one line per candidate loop: the
+vectorized ones with width, lane family and shape, the scalar ones with the
+reason (the firing law, the trap-parity argument and the committed A/B live
+in `lab/notes/vec.md`; the off-tier build is untouched, byte for byte); loop
+unswitching; the optimization levels with
 defined semantics (`rho build --opt speed|size|none`, observable results
 identical at every level). The open remainder — further code-generation and
 optimization work as real workloads demand it — is
@@ -382,7 +391,7 @@ the compiler's zero runtime dependencies
 with every dependency named in the changelog; the engine matrix as a
 published, CI-tested grid of measured support (`docs/engine-matrix.md`,
 `tools/enginematrix.test.mjs`); the boundary security review, done and its
-findings closed (`docs/security-review.md` — every probe run through the real
+findings closed (`spec/internals/security-review.md` — every probe run through the real
 pipeline, every fix and every accepted risk pinned in the default suite); and
 the security-report policy (`SECURITY.md`). What remains open — interop
 adoption outside the repository (a release-gate record, currently zero; the
