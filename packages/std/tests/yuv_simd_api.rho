@@ -82,16 +82,16 @@ fn refRgb(img: image.Image) -> image.Image {
 }
 
 // Pin both converts against the references on one recorded image: the
-// byte runs equal on every pixel (eqBytes is the whole-buffer check) and
+// byte runs equal on every pixel (the whole-buffer eq[T] check) and
 // the dimension facts.
 fn pinImage(mut s: test.Suite, label: string, img: image.Image) {
   let wantYuv = refYuv(img);
   let wantRgb = refRgb(wantYuv);
   let gotYuv = image.yuvFromRgbImage(img);
-  s.eqI32("${label} yuv dims", img.width * 1000 + img.height, gotYuv.width * 1000 + gotYuv.height);
-  s.eqBytes("${label} yuv bytes", wantYuv.pixels, gotYuv.pixels);
+  s.eq("${label} yuv dims", img.width * 1000 + img.height, gotYuv.width * 1000 + gotYuv.height);
+  s.eq("${label} yuv bytes", wantYuv.pixels, gotYuv.pixels);
   let gotRgb = image.rgbFromYuvImage(wantYuv);
-  s.eqBytes("${label} rgb bytes", wantRgb.pixels, gotRgb.pixels);
+  s.eq("${label} rgb bytes", wantRgb.pixels, gotRgb.pixels);
 }
 
 fn main() -> i32 {
@@ -99,22 +99,22 @@ fn main() -> i32 {
 
   // --- the primaries and the achromatic corners, pinned byte-exact ---
   let red = image.yuvFromRgbImage(solidImage(2, 1, 255, 0, 0));
-  s.eqI32("red y", 76, red.pixels[0]);
-  s.eqI32("red u", 85, red.pixels[1]);
-  s.eqI32("red v", 255, red.pixels[2]);
-  s.eqI32("red pixel 1 y", 76, red.pixels[3]);
+  s.eq("red y", 76, red.pixels[0]);
+  s.eq("red u", 85, red.pixels[1]);
+  s.eq("red v", 255, red.pixels[2]);
+  s.eq("red pixel 1 y", 76, red.pixels[3]);
   let white = image.yuvFromRgbImage(solidImage(1, 1, 255, 255, 255));
-  s.eqI32("white y", 255, white.pixels[0]);
-  s.eqI32("white u", 128, white.pixels[1]);
-  s.eqI32("white v", 128, white.pixels[2]);
+  s.eq("white y", 255, white.pixels[0]);
+  s.eq("white u", 128, white.pixels[1]);
+  s.eq("white v", 128, white.pixels[2]);
   let black = image.yuvFromRgbImage(solidImage(1, 1, 0, 0, 0));
-  s.eqI32("black y", 0, black.pixels[0]);
-  s.eqI32("black u", 128, black.pixels[1]);
-  s.eqI32("black v", 128, black.pixels[2]);
+  s.eq("black y", 0, black.pixels[0]);
+  s.eq("black u", 128, black.pixels[1]);
+  s.eq("black v", 128, black.pixels[2]);
   let back = image.rgbFromYuvImage(red);
-  s.eqI32("red back r", 254, back.pixels[0]);
-  s.eqI32("red back g", 0, back.pixels[1]);
-  s.eqI32("red back b", 0, back.pixels[2]);
+  s.eq("red back r", 254, back.pixels[0]);
+  s.eq("red back g", 0, back.pixels[1]);
+  s.eq("red back b", 0, back.pixels[2]);
 
   // The gray identity: every (v, v, v) answers (v, 128, 128) exactly.
   let mut grays = true;
@@ -172,7 +172,7 @@ fn main() -> i32 {
   if ignoredYuv.pixels.len() < 0 || ignoredRgb.pixels.len() < 0 {
     return 1;
   }
-  s.eqBytes("input untouched", snapshot.pixels, before.pixels);
+  s.eq("input untouched", snapshot.pixels, before.pixels);
 
   let code = s.exitCode();
   if code != 0 {

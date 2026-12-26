@@ -158,7 +158,7 @@ async function compareCommands() {
     path.join(proj, "src/main.test.rho"),
     'import "math";\nimport "std/test";\n\nfn main() -> i32 {\n'
       + '  let mut s = test.suite();\n'
-      + '  s.eqI32("math.scale(21, 2) is 42", 42, math.scale(21, 2));\n'
+      + '  s.eq("math.scale(21, 2) is 42", 42, math.scale(21, 2));\n'
       + '  println(s.report());\n  s.exitCode()\n}\n',
   );
   cases.push({ name: "check", args: ["check", "src/main.rho"], cwd: proj });

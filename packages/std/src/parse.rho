@@ -14,7 +14,7 @@
 /// trailing whitespace is skipped, and an empty string is always an error.
 /// Callers who want lenient input trim it first (std/text).
 ///
-/// parseI32 / parseI64 / parseI32In / parseI64In
+/// parseI32 / parseI64 (each with the defaulted radix)
 ///   - Optional leading '+' or '-', then digits per the radix, then end of
 ///     string. Leading zeros are fine ("007" is 7).
 ///   - Radix 10 or 16 only (anything else is an `unsupported radix` error);
@@ -120,7 +120,7 @@ fn digitVal(c: char, radix: i32) -> i32 {
   }
 }
 
-// Shared shape of parseI32In / parseI64In: sign + prefix handling, then the
+// Shared shape of the integer parsers: sign + prefix handling, then the
 // negative accumulator against the sign-adjusted type bound. `maxNeg` is
 // the negated type maximum (what a POSITIVE literal may still reach);
 // `minNeg` is the type's most negative value. The scan picks the bound by
@@ -199,29 +199,25 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
   Ok(result)
 }
 
-/// Parse `s` as a 32-bit signed integer, radix 10. The whole string must be
-/// the literal (see the whitespace law): "-2147483648" parses, " -1" and
-/// "12x" and "" are errors carrying the stopping position.
+/// Parse `s` as a 32-bit signed integer, radix 10 by default — `radix`
+/// carries the base explicitly when it is not 10 (the two spellings an
+/// earlier draft carried, `parseI32(s)` beside `parseI32In(s, radix)`,
+/// are one defaulted parameter now). Radix 10 or 16 only (16 may carry a
+/// leading "0x"/"0X"); any other radix is refused outright. The whole
+/// string must be the literal (see the whitespace law):
+/// "-2147483648" parses, " -1" and "12x" and "" are errors carrying the
+/// stopping position; `parseI32("-80000000", 16)` is the most negative
+/// i32.
 ///
 /// # Example
 ///
 /// Prints `-2147483648`, then `err at 10: integer out of range` and `err at 0: invalid digit` — the whitespace law refuses a leading space outright.
-pub fn parseI32(s: string) -> Result[i32, ParseErr] {
-  Ok(parseIntIn(s, 10, -2147483647i64, -2147483648)? as i32)
-}
-
-/// Parse `s` as a 32-bit signed integer in radix 10 or 16 (16 may carry a
-/// leading "0x"/"0X"): parseI32In("-80000000", 16) is the most negative i32.
-pub fn parseI32In(s: string, radix: i32) -> Result[i32, ParseErr] {
+pub fn parseI32(s: string, radix: i32 = 10) -> Result[i32, ParseErr] {
   Ok(parseIntIn(s, radix, -2147483647i64, -2147483648)? as i32)
 }
 
-/// Parse `s` as a 64-bit signed integer, radix 10, full i64 range.
-pub fn parseI64(s: string) -> Result[i64, ParseErr] {
-  parseIntIn(s, 10, -9223372036854775807i64, -9223372036854775807i64 - 1)
-}
-
-/// Parse `s` as a 64-bit signed integer in radix 10 or 16.
+/// Parse `s` as a 64-bit signed integer, radix 10 by default (the same
+/// defaulted `radix` the i32 spelling carries), full i64 range.
 ///
 /// # Example
 ///
@@ -229,9 +225,10 @@ pub fn parseI64(s: string) -> Result[i64, ParseErr] {
 /// import "std/parse";
 ///
 /// fn main() -> i32 {
-///   // Radix 16 accepts a leading 0x and mixes hex cases; radix 10
-///   // reaches both ends of i64; any other radix is refused outright.
-///   match parse.parseI64In("0xFF", 16) {
+///   // Radix 16 accepts a leading 0x and mixes hex cases; the default
+///   // radix 10 reaches both ends of i64; any other radix is refused
+///   // outright.
+///   match parse.parseI64("0xFF", 16) {
 ///     Ok(v) => println(v),
 ///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
@@ -239,7 +236,7 @@ pub fn parseI64(s: string) -> Result[i64, ParseErr] {
 ///     Ok(v) => println(v),
 ///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
-///   match parse.parseI64In("10", 8) {
+///   match parse.parseI64("10", 8) {
 ///     Ok(v) => println(v),
 ///     Err(e) => println("err at ${e.pos}: ${e.msg}"),
 ///   }
@@ -248,7 +245,7 @@ pub fn parseI64(s: string) -> Result[i64, ParseErr] {
 /// ```
 ///
 /// Prints `255`, `-9223372036854775808`, then `err at 0: unsupported radix (use 10 or 16)`.
-pub fn parseI64In(s: string, radix: i32) -> Result[i64, ParseErr] {
+pub fn parseI64(s: string, radix: i32 = 10) -> Result[i64, ParseErr] {
   parseIntIn(s, radix, -9223372036854775807i64, -9223372036854775807i64 - 1)
 }
 

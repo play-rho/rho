@@ -50,10 +50,10 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let c = Circle { r: 2 };
-  s.eqStr("every bound trait's methods are callable on the parameter", "circle:12", describe(c));
+  s.eq("every bound trait's methods are callable on the parameter", "circle:12", describe(c));
 
   let boxed = Boxed[Circle] { inner: Circle { r: 1 } };
-  s.eqStr("an instantiation must carry an impl of every bound trait", "boxed:3", describe(boxed));
+  s.eq("an instantiation must carry an impl of every bound trait", "boxed:3", describe(boxed));
 
   println(s.report());
   s.exitCode()

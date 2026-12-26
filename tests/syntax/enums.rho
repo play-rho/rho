@@ -31,18 +31,14 @@ fn sum[T](t: Tree[T], add: (T, T) -> T, zero: T) -> T {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("a variant constructor builds its payload", 27, area(Shape2.Circle(3)));
-  s.eqI32("several payloads ride one variant", 6, area(Shape2.Rect(2, 3)));
-  s.eqI32("a payload-less variant is a plain value", 0, area(Shape2.Empty));
+  s.eq("a variant constructor builds its payload", 27, area(Shape2.Circle(3)));
+  s.eq("several payloads ride one variant", 6, area(Shape2.Rect(2, 3)));
+  s.eq("a payload-less variant is a plain value", 0, area(Shape2.Empty));
 
   let leaf: Tree[i32] = Tree.Fork(Tree.Tip, 20, Tree.Tip);
-  s.eqI32(
-    "a recursive generic enum matches to its payload",
-    20,
-    sum(leaf, fn(a: i32, b: i32) -> i32 {
-      a + b
-    }, 0),
-  );
+  s.eq("a recursive generic enum matches to its payload", 20, sum(leaf, fn(a: i32, b: i32) -> i32 {
+    a + b
+  }, 0));
 
   println(s.report());
   s.exitCode()

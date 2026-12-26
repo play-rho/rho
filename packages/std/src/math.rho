@@ -1606,10 +1606,15 @@ fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
 
 // ------------------------------------------------- the scalar family --
 
-// The integer-scalar half named in the header: abs / min / max / clamp
-// over i32 and i64, plus the f64 clamp. Every function is a pure,
-// exact, never-trapping walk of one or two comparisons; the wrap law is
-// the language's own (see abs's negative corner).
+// The integer-scalar half named in the header: abs / min / max / clamp,
+// one name per width (absI64, minI64, maxI64, clampI64 beside the i32
+// spellings, clampF64 the float member). The width names are KEEPERS,
+// not drift: rho refuses pub overload sets (an export is one name in the
+// module ABI), and the primitives carry no operator-trait impls a
+// generic bound could require (`T: Cmp` has no impl on i32) — so there
+// is no seam a single name could dispatch through. Every function is a
+// pure, exact, never-trapping walk of one or two comparisons; the wrap
+// law is the language's own (see abs's negative corner).
 
 /// The magnitude of `v`: negatives lose the sign, non-negatives pass
 /// through. THE NEGATIVE CORNER, stated exactly: `abs(i32 MIN)` is still
@@ -1627,7 +1632,7 @@ fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
 ///   // The magnitude, and the negative corner pinned: MIN has no
 ///   // positive i32 twin, the wrap answers MIN back.
 ///   println(math.abs(0 - 7));
-///   println(math.abs(-2147483648));
+///   println(math.abs(-2147483647 - 1));
 ///   0
 /// }
 /// ```
@@ -1643,7 +1648,8 @@ pub fn abs(v: i32) -> i32 {
 
 /// The magnitude of `v`, the i64 spelling — the i32 walk's exact wide
 /// twin, MIN wrapping to itself at the same corner (`absI64(i64 MIN)` is
-/// i64 MIN).
+/// i64 MIN). The width name is the honest surface (the scalar-family
+/// comment above states the keeper law).
 pub fn absI64(v: i64) -> i64 {
   if v < 0 {
     0 - v

@@ -5,8 +5,8 @@ import "std/test";
 // A passing suite: two recorded checks, main returns the suite's exit code.
 fn main() -> i32 {
   let mut s = test.suite();
-  s.eqI32("add carries", 4, 2 + 2);
-  s.eqI32("negation flips", -3, -3);
+  s.eq("add carries", 4, 2 + 2);
+  s.eq("negation flips", -3, -3);
   if s.failed() {
     println(s.report());
   }

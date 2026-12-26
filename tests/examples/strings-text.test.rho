@@ -300,22 +300,22 @@ fn formatSpecsEx81() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("printing: main() (rho 3 chars x 3 rings)", 9, printingEx11());
-  s.eqStr("printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLinesEx11());
+  s.eq("printing: main() (rho 3 chars x 3 rings)", 9, printingEx11());
+  s.eq("printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLinesEx11());
 
-  s.eqI32("strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, stringsEx20());
+  s.eq("strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, stringsEx20());
 
-  s.eqI32("case-map: 13 characters changed by upper", 13, caseMapEx49());
-  s.eqStr("case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext.toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case.lower(s): true fixed=true\n13 characters changed case", caseMapLinesEx49());
+  s.eq("case-map: 13 characters changed by upper", 13, caseMapEx49());
+  s.eq("case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext.toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case.lower(s): true fixed=true\n13 characters changed case", caseMapLinesEx49());
 
-  s.eqI32("hex-codec: 0x72 + 3 bytes x5 + digitVal 10", 139, hexEx57());
-  s.eqStr("hex-codec: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3\n'r' decodes to 10, 3 bytes back", hexLinesEx57());
+  s.eq("hex-codec: 0x72 + 3 bytes x5 + digitVal 10", 139, hexEx57());
+  s.eq("hex-codec: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3\n'r' decodes to 10, 3 bytes back", hexLinesEx57());
 
-  s.eqI32("text-encodings: U+1F600 folded from the pair", 128512, encodingsEx70());
-  s.eqStr("text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF\nastral pairs: 128512", encodingsLinesEx70());
+  s.eq("text-encodings: U+1F600 folded from the pair", 128512, encodingsEx70());
+  s.eq("text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF\nastral pairs: 128512", encodingsLinesEx70());
 
-  s.eqI32("format-specs: every spec compares equal", 0, formatSpecsEx81());
-  s.eqStr("format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
+  s.eq("format-specs: every spec compares equal", 0, formatSpecsEx81());
+  s.eq("format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
 
   println(s.report());
   s.exitCode()

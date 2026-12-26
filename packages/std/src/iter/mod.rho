@@ -84,11 +84,15 @@
 /// carries no second spelling of it.
 ///
 /// SUM AND THE EXTREMES, scoped honestly: rho's numeric towers have no
-/// shared trait for a generic `sum[T]` (or `max[T]`) to require, so the
-/// unit ships the concrete spellings per numeric element type — the sums
-/// `sum` (i32), `sumI64`, `sumF64`, and the same-shaped extremes
-/// `max`/`min` (i32), `maxI64`/`minI64`, `maxF64`/`minF64`. Another
-/// numeric element type folds by hand: fold(xs, 0.0, fn(acc, v) => acc + v).
+/// shared trait for a generic `sum[T]` (or `max[T]`) to require — the
+/// primitives carry no operator-trait impls a `T: Add`/`T: Cmp` bound
+/// could check against, and the language refuses pub overload sets (an
+/// export is one name in the module ABI) — so the unit ships the
+/// concrete spellings, one per numeric element type: the sums `sum`
+/// (i32), `sumI64`, `sumF64`, and the same-shaped extremes `max`/`min`
+/// (i32), `maxI64`/`minI64`, `maxF64`/`minF64`. The width names are the
+/// honest surface, not accidental twins. Another numeric element type
+/// folds by hand: fold(xs, 0.0, fn(acc, v) => acc + v).
 /// An ordering-carrying extreme — the longest string, the record with the
 /// best key — is maxBy/minBy's job, with the same `less` predicate
 /// std/sort takes; the concrete spellings re-export none of that.

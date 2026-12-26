@@ -7,13 +7,13 @@ fn main() -> i32 {
 
   let a: byte = 200;
   let b: byte = 100;
-  s.eqI32("every arithmetic result masks to the low 8 bits", 44, (a + b) as i32);
-  s.eqI32("a byte subtraction wraps below zero", 255, (0byte - 1byte) as i32);
-  s.eqI32("a byte-count shift masks the same way", 144, (a << 1byte) as i32);
-  s.eqI32("an i32-count shift widens the byte: no mask", 400, a << 1);
-  s.eqI32(">> shifts zeros in from the left", 100, (200byte >> 1) as i32);
-  s.eqI32("byte literals carry the byte suffix", 255, 0xFFbyte as i32);
-  s.eqBool("bytes compare by value", true, a == 200byte);
+  s.eq("every arithmetic result masks to the low 8 bits", 44, (a + b) as i32);
+  s.eq("a byte subtraction wraps below zero", 255, (0byte - 1byte) as i32);
+  s.eq("a byte-count shift masks the same way", 144, (a << 1byte) as i32);
+  s.eq("an i32-count shift widens the byte: no mask", 400, a << 1);
+  s.eq(">> shifts zeros in from the left", 100, (200byte >> 1) as i32);
+  s.eq("byte literals carry the byte suffix", 255, 0xFFbyte as i32);
+  s.eq("bytes compare by value", true, a == 200byte);
 
   // The collection element positions ride the same lossless widening every
   // call boundary carries: a byte pushes into Array[i32], rides an index
@@ -26,17 +26,17 @@ fn main() -> i32 {
   for byte in buf {
     nums.push(byte);
   }
-  s.eqI32("a Bytes read pushes into Array[i32] without a cast", 254, nums.get(0) + nums.get(1));
+  s.eq("a Bytes read pushes into Array[i32] without a cast", 254, nums.get(0) + nums.get(1));
   let idx: byte = 1;
   nums[0] = buf.get(1);
-  s.eqI32("a byte writes through an i32 index place", 54, nums.get(0));
+  s.eq("a byte writes through an i32 index place", 54, nums.get(0));
   let fill: byte = 8;
   let filled = Array.new(3, fill);
-  s.eqI32("a byte fill names an Array[i32] element type", 24, filled.get(0) * 3);
+  s.eq("a byte fill names an Array[i32] element type", 24, filled.get(0) * 3);
   let joined = pairJoin(a, [1000, 2]);
-  s.eqI32("the generic join pins the widest candidate and widens the byte", 1202, joined);
+  s.eq("the generic join pins the widest candidate and widens the byte", 1202, joined);
   let smaller = pickWide(7, b);
-  s.eqI32("the join works with the candidates in either order", 170, smaller);
+  s.eq("the join works with the candidates in either order", 170, smaller);
 
   println(s.report());
   s.exitCode()

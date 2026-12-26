@@ -219,37 +219,37 @@ fn emptyCsv() -> string {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqStr(
+  s.eq(
     "the ladder parses case-insensitively and refuses with the raw text",
     "ok=INFO ok=FATAL err=urgent! err= ",
     ladderText(),
   );
 
-  s.eqStr("the timestamp law: RFC 3339 with millis, integer epochs, positioned refusals", "ok=1797676282+500 ok=1797676260+0 ok=2026+0 err=not a time: bad year err=2026-02-30T00:00:00Z: bad day ", tsText());
+  s.eq("the timestamp law: RFC 3339 with millis, integer epochs, positioned refusals", "ok=1797676282+500 ok=1797676260+0 ok=2026+0 err=not a time: bad year err=2026-02-30T00:00:00Z: bad day ", tsText());
 
-  s.eqStr("JSONL records: millis, epoch ts, service default, unknown member ignored, padding tolerated", "1797676282+500 WARN api \"slow query 812ms\" 812ms; 1797676260+0 INFO - \"no service, no duration\" none; 1797676320+0 DEBUG - \"padded\" none; ", jsonlFields());
+  s.eq("JSONL records: millis, epoch ts, service default, unknown member ignored, padding tolerated", "1797676282+500 WARN api \"slow query 812ms\" 812ms; 1797676260+0 INFO - \"no service, no duration\" none; 1797676320+0 DEBUG - \"padded\" none; ", jsonlFields());
 
-  s.eqStr("JSONL refusals: every shape positions at its line with its reason", "line 1: not one JSON object: unexpected end of input at byte 0; line 1: not one JSON object: invalid literal at byte 0; line 1: missing or mistyped member 'ts'; line 1: missing or mistyped member 'level'; line 1: missing or mistyped member 'msg'; line 1: dur_ms must be a non-negative integer; line 1: unknown level 'URGENT'; line 1: dur_ms must be a non-negative integer; ", jsonlRefusals());
+  s.eq("JSONL refusals: every shape positions at its line with its reason", "line 1: not one JSON object: unexpected end of input at byte 0; line 1: not one JSON object: invalid literal at byte 0; line 1: missing or mistyped member 'ts'; line 1: missing or mistyped member 'level'; line 1: missing or mistyped member 'msg'; line 1: dur_ms must be a non-negative integer; line 1: unknown level 'URGENT'; line 1: dur_ms must be a non-negative integer; ", jsonlRefusals());
 
-  s.eqStr("a CRLF line ending rides the JSON whitespace law", "1 events, msg=crlf", crlfJsonl());
+  s.eq("a CRLF line ending rides the JSON whitespace law", "1 events, msg=crlf", crlfJsonl());
 
-  s.eqStr("the byte image: lines rejoined with LF", "len=6 97,44,98,10,99,10,", imageText());
+  s.eq("the byte image: lines rejoined with LF", "len=6 97,44,98,10,99,10,", imageText());
 
-  s.eqStr(
+  s.eq(
     "CSV records: case-insensitive header, quoted comma, epoch ts, empty cells",
     "1797670804+0 INFO web \"GET /health 200, fast\" 4ms; 1797676260+0 INFO - \"epoch row\" none; ",
     csvFields(),
   );
 
-  s.eqStr(
+  s.eq(
     "a record after a two-line quoted field reports its own start line",
     "line 4 (row 3) column 'level': unknown level 'URGENT'",
     multilineCsv(),
   );
 
-  s.eqStr("CSV refusals: missing column, ragged record, bad cell, unknown level", "line 1 (row 1) column 'msg': the header names no 'msg' column; line 3:1: row 3 has 2 fields, header has 3; line 3 (row 3) column 'dur_ms': dur_ms must be a non-negative integer; line 2 (row 2) column 'level': unknown level 'FATAL?'; ", csvRefusals());
+  s.eq("CSV refusals: missing column, ragged record, bad cell, unknown level", "line 1 (row 1) column 'msg': the header names no 'msg' column; line 3:1: row 3 has 2 fields, header has 3; line 3 (row 3) column 'dur_ms': dur_ms must be a non-negative integer; line 2 (row 2) column 'level': unknown level 'FATAL?'; ", csvRefusals());
 
-  s.eqStr("an empty document is zero records", "0 events", emptyCsv());
+  s.eq("an empty document is zero records", "0 events", emptyCsv());
 
   println(s.report());
   s.exitCode()

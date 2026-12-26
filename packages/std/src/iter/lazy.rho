@@ -58,6 +58,12 @@ pub trait View {
   fn take(self, n: i32) -> Self;
   fn count(self) -> i32;
   fn sum(self) -> i32;
+  // The sums keep their width names — deliberate, not drift: a terminal
+  // takes no argument, so no overload or default can carry the width;
+  // the chain's element type rides the map function, and the name is the
+  // only width carrier (the eager `iter.sum`/`sumI64`/`sumF64` spellings
+  // keep their width names for the same reason — the unit headers state
+  // the keeper law).
   fn sumI64(self) -> i64;
   fn sumF64(self) -> f64;
   fn collect(self) -> Array[Self.Item];

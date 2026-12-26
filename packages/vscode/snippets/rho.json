@@ -92,7 +92,7 @@
       "",
       "fn main() -> i32 {",
       "\tlet mut s = test.suite();",
-      "\ts.eqI32(\"${2:label}\", ${3:4}, ${4:2 + 2});",
+      "\ts.eq(\"${2:label}\", ${3:4}, ${4:2 + 2});",
       "\tif s.failed() {",
       "\t\tprintln(s.report());",
       "\t}",

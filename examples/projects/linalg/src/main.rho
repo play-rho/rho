@@ -24,8 +24,8 @@ fn main() -> i32 {
   println("compose(5) = ${xf.compose(5)}, scale ${xf.SCALE}");
 
   let mut s = test.suite();
-  s.eqI32("the alias qualifies the module's surface", 11, xf.compose(5));
-  s.eqI32("the alias reads the module's consts", 2, xf.SCALE);
+  s.eq("the alias qualifies the module's surface", 11, xf.compose(5));
+  s.eq("the alias reads the module's consts", 2, xf.SCALE);
   println(s.report());
   s.exitCode()
 }

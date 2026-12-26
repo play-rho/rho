@@ -37,22 +37,22 @@ fn main() -> i32 {
     true => None,
     false => Some("led"),
   };
-  s.eqStr("a leading bare None follows the later arm's payload", "led", lead.unwrapOr("no"));
+  s.eq("a leading bare None follows the later arm's payload", "led", lead.unwrapOr("no"));
 
   let ann: Option[string] = None;
-  s.eqI32("an annotated bare None keeps the annotation", 3, ann.unwrapOr("abc").len());
+  s.eq("an annotated bare None keeps the annotation", 3, ann.unwrapOr("abc").len());
 
   let allBare = if on { None } else { None };
-  s.eqI32("all-bare branches keep the Option[i32] default", 42, allBare.unwrapOr(42));
+  s.eq("all-bare branches keep the Option[i32] default", 42, allBare.unwrapOr(42));
 
   let chained = if on { None } else if !on { Some("mid") } else { None };
-  s.eqI32(
+  s.eq(
     "a bare None in an else-if chain joins the chain's payload",
     3,
     chained.unwrapOr("zzz").len(),
   );
 
-  s.eqI32("the generic body's None arm re-resolves per instantiation", 5500, genericReplayTotal());
+  s.eq("the generic body's None arm re-resolves per instantiation", 5500, genericReplayTotal());
 
   println(s.report());
   s.exitCode()

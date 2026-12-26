@@ -8,30 +8,30 @@ fn main() -> i32 {
   let mut scores: Map[string, i32] = Map.new();
   scores.set("rho", 4);
   scores.set("wasm", 9);
-  s.eqI32("set inserts and len answers", 2, scores.len());
+  s.eq("set inserts and len answers", 2, scores.len());
 
-  s.eqI32("get answers Option[V]", 9, scores.get("wasm").unwrapOr(0));
-  s.eqBool("a missing key is None", true, scores.get("js").isNone());
-  s.eqI32("getOr folds the lookup and the fallback into one call", 7, scores.getOr("js", 7));
+  s.eq("get answers Option[V]", 9, scores.get("wasm").unwrapOr(0));
+  s.eq("a missing key is None", true, scores.get("js").isNone());
+  s.eq("getOr folds the lookup and the fallback into one call", 7, scores.getOr("js", 7));
 
   scores.set("rho", 5);
-  s.eqI32("a set on a held key updates that entry in place", 5, scores.get("rho").unwrapOr(0));
+  s.eq("a set on a held key updates that entry in place", 5, scores.get("rho").unwrapOr(0));
 
-  s.eqBool("has answers membership", true, scores.has("wasm"));
+  s.eq("has answers membership", true, scores.has("wasm"));
   let removed = scores.remove("wasm");
-  s.eqBool("remove answers whether the key was present", true, removed);
-  s.eqBool("removing an absent key answers false", false, scores.remove("wasm"));
+  s.eq("remove answers whether the key was present", true, removed);
+  s.eq("removing an absent key answers false", false, scores.remove("wasm"));
 
   let keys = scores.keys();
-  s.eqI32("keys() is a snapshot array", 1, keys.len());
+  s.eq("keys() is a snapshot array", 1, keys.len());
   let values = scores.values();
-  s.eqI32("values() is a snapshot array", 5, values.get(0));
+  s.eq("values() is a snapshot array", 5, values.get(0));
 
   let mut pairs = 0;
   for (k, v) in scores {
     pairs += v + k.len();
   }
-  s.eqI32("for walks the live table in slot order", 8, pairs);
+  s.eq("for walks the live table in slot order", 8, pairs);
 
   println(s.report());
   s.exitCode()

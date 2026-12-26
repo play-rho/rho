@@ -7,27 +7,27 @@ fn main() -> i32 {
 
   let mut x = 2;
   x += 3;
-  s.eqI32("+=", 5, x);
+  s.eq("+=", 5, x);
   x -= 2;
-  s.eqI32("-=", 3, x);
+  s.eq("-=", 3, x);
   x *= 4;
-  s.eqI32("*=", 12, x);
+  s.eq("*=", 12, x);
   x /= 5;
-  s.eqI32("/= truncates toward zero", 2, x);
+  s.eq("/= truncates toward zero", 2, x);
   x %= 2;
-  s.eqI32("%=", 0, x);
+  s.eq("%=", 0, x);
 
   let mut b = 6;
   b &= 3;
-  s.eqI32("&=", 2, b);
+  s.eq("&=", 2, b);
   b |= 12;
-  s.eqI32("|=", 14, b);
+  s.eq("|=", 14, b);
   b ^= 5;
-  s.eqI32("^=", 11, b);
+  s.eq("^=", 11, b);
   b <<= 2;
-  s.eqI32("<<=", 44, b);
+  s.eq("<<=", 44, b);
   b >>= 1;
-  s.eqI32(">>=", 22, b);
+  s.eq(">>=", 22, b);
 
   println(s.report());
   s.exitCode()

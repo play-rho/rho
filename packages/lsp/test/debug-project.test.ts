@@ -542,7 +542,7 @@ describe("the project-aware DAP session: the three-tier law", () => {
           "",
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
-          '  s.eqI32("scale", 9, v.scale(3));',
+          '  s.eq("scale", 9, v.scale(3));',
           "  println(s.report());",
           "  s.exitCode()",
           "}",
@@ -557,7 +557,7 @@ describe("the project-aware DAP session: the three-tier law", () => {
       const launch = await client.request("launch", { program: testFile });
       assert.equal(launch.success, true, `launch: ${launch.message ?? ""}`);
       // A breakpoint in the test file itself...
-      const suiteLine = lineOf(testFile, 's.eqI32("scale", 9, v.scale(3));');
+      const suiteLine = lineOf(testFile, 's.eq("scale", 9, v.scale(3));');
       const testBps = await client.request("setBreakpoints", {
         source: { path: testFile },
         breakpoints: [{ line: suiteLine }],
@@ -576,9 +576,9 @@ describe("the project-aware DAP session: the three-tier law", () => {
       // ships with the repo checkout the install symlinks: the same table,
       // the canonical disk path.
       const stdTest = realpathSync(join(STD_UNITS_ROOT, "test.rho"));
-      // eqI32's body statement (the signature's next line) — the check the
+      // eq's body statement (the signature's next line) — the check the
       // test's own suite call runs through.
-      const stdLine = lineOf(stdTest, "pub fn eqI32") + 1;
+      const stdLine = lineOf(stdTest, "pub fn eq[T]") + 1;
       const stdBps = await client.request("setBreakpoints", {
         source: { path: stdTest },
         breakpoints: [{ line: stdLine }],
@@ -609,7 +609,7 @@ describe("the project-aware DAP session: the three-tier law", () => {
       assert.equal(frames2[1]!.line, suiteLine);
       // Clear the dependency's set (its own per-file clear — the loop's
       // remaining iterations run free), and the next stop is the std's own
-      // breakpoint inside eqI32: the installed std's rho source debugs like
+      // breakpoint inside eq: the installed std's rho source debugs like
       // the project's own files.
       await client.request("setBreakpoints", { source: { path: vec }, breakpoints: [] });
       await client.request("continue", { threadId: 1 });
@@ -650,7 +650,7 @@ describe("the project-aware DAP session: the three-tier law", () => {
           "",
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
-          '  s.eqI32("two", 2, 1 + 1);',
+          '  s.eq("two", 2, 1 + 1);',
           "  println(s.report());",
           "  s.exitCode()",
           "}",

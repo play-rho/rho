@@ -2,7 +2,7 @@
 //
 // The std doc-comment examples' real checks for the crypto units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the
-// suite pins it with eqStr, and the line prints after the check — the
+// suite pins it with eq, and the line prints after the check — the
 // expectation lives in code, never in a comment header. The suite itself
 // carries the securerandom example's shape: `newToken` references the
 // draw and is never called, so this suite instantiates on the hostless
@@ -17,7 +17,7 @@ import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 

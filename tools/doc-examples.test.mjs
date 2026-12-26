@@ -605,7 +605,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       );
       assert.equal(run.status, 1, `the corrupted copy must fail:\n${run.stdout}\n${run.stderr}`);
       assert.match(run.stdout, /✘ std docs: codecs .* — main\(\) returned 1/);
-      assert.match(run.stderr, /hash.xxh64: want "ef46db3751d8e9998/);
+      assert.match(run.stderr, /hash.xxh64: want ef46db3751d8e9998/);
     } finally {
       rmSync(copyPath, { force: true });
     }

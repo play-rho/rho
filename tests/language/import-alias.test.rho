@@ -26,26 +26,26 @@ fn main() -> i32 {
   // Two same-stem units under two aliases: every qualified form rides the
   // name this file spells.
   let p = va.Point { x: 3, y: 4 };
-  s.eqI32("an aliased fn call answers through the alias", 25, va.dot(p, p));
-  s.eqI32("the sibling same-stem unit answers through its own alias", 7, vb.unit());
-  s.eqI32(
+  s.eq("an aliased fn call answers through the alias", 25, va.dot(p, p));
+  s.eq("the sibling same-stem unit answers through its own alias", 7, vb.unit());
+  s.eq(
     "an aliased struct literal builds the aliased unit's type",
     7,
     va.Point { x: 2, y: 5 }.x + 5,
   );
   let q: va.Point = va.Point { x: 1, y: 2 };
-  s.eqI32("an aliased type annotates a binding", 5, va.dot(q, q));
-  s.eqI32("an aliased variant constructs", 10, describe(va.Kind.B));
-  s.eqI32("an aliased variant pattern matches", 1, describe(va.Kind.A));
+  s.eq("an aliased type annotates a binding", 5, va.dot(q, q));
+  s.eq("an aliased variant constructs", 10, describe(va.Kind.B));
+  s.eq("an aliased variant pattern matches", 1, describe(va.Kind.A));
 
   // One path, two names in one file: the plain stem and the alias bind the
   // same resolved file — either qualifies.
-  s.eqI32("the plain stem binding answers like the alias", 25, vec.dot(p, p));
+  s.eq("the plain stem binding answers like the alias", 25, vec.dot(p, p));
 
   // An aliased std unit: the dependency route under a file-local name.
   let mut bytes = Bytes.new();
   bytes.push(250);
-  s.eqStr("an aliased std unit calls exactly like a plain one", "fa", hx.encode(bytes, false));
+  s.eq("an aliased std unit calls exactly like a plain one", "fa", hx.encode(bytes, false));
 
   println(s.report());
   s.exitCode()

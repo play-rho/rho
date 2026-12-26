@@ -233,7 +233,7 @@ describe("rho run: the built-in program environment", () => {
           "",
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
-          '  s.eqStr("marker", "1", match env.env("RHO_ENV_TEST_MARKER") { Some(v) => v, None => "none" });',
+          '  s.eq("marker", "1", match env.env("RHO_ENV_TEST_MARKER") { Some(v) => v, None => "none" });',
           "  s.exitCode()",
           "}",
         ].join("\n"),

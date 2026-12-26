@@ -11,8 +11,8 @@ import "std/test";
 
 fn main() -> i32 {
   let mut good = test.suite();
-  good.eqI32("floor of 7/2", 3, 7 / 2);
-  good.eqI64("wide sum", 5000000000, 2500000000 + 2500000000);
+  good.eq("floor of 7/2", 3, 7 / 2);
+  good.eq("wide sum", 5000000000i64, 2500000000i64 + 2500000000i64);
   good.approx("sin(0) is 0", 0.0, 0.0, 4, 1e-9);
   println(
     "green: checked=${good.checked()} failed=${good.failed()} report empty=${good.report() == ""}",
@@ -22,8 +22,8 @@ fn main() -> i32 {
   // keeps the lines, which is exactly what a failing run should hand
   // back — labels with the want/got pair.
   let mut bad = test.suite();
-  bad.eqI32("floor of 7/2", 4, 7 / 2);
-  bad.eqStr("greeting", "hello", "hullo");
+  bad.eq("floor of 7/2", 4, 7 / 2);
+  bad.eq("greeting", "hello", "hullo");
   println("a failing suite records instead of stopping:");
   println(bad.report());
   println("so its exit code would be ${bad.exitCode()}");

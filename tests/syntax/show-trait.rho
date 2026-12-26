@@ -27,27 +27,27 @@ impl Show for P {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqStr("a user impl replaces the default printer", "P<1,2>", P { x: 1, y: 2 }.show());
+  s.eq("a user impl replaces the default printer", "P<1,2>", P { x: 1, y: 2 }.show());
 
   let q = Q { a: 3, b: 4 };
-  s.eqBool(
+  s.eq(
     "the default renders a struct in declaration shape",
     true,
     "${q}".contains("Q { a: 3, b: 4 }"),
   );
 
   let values = [1, 2, 3];
-  s.eqBool("an array renders in brackets", true, "${values}".contains("[1, 2, 3]"));
+  s.eq("an array renders in brackets", true, "${values}".contains("[1, 2, 3]"));
 
   let tagged = Color.Mix(1, 2);
-  s.eqBool("an enum renders the variant's source shape", true, "${tagged}".contains("Mix(1, 2)"));
+  s.eq("an enum renders the variant's source shape", true, "${tagged}".contains("Mix(1, 2)"));
 
   let opt: Option[i32] = Some(3);
-  s.eqBool("Option renders Some(3) and None bare", true, "${opt}".contains("Some(3)"));
+  s.eq("Option renders Some(3) and None bare", true, "${opt}".contains("Some(3)"));
 
   let mut bytes = Bytes.new();
   bytes.push(171);
-  s.eqBool("Bytes render 0x-prefixed lowercase hex", true, "${bytes}".contains("0xab"));
+  s.eq("Bytes render 0x-prefixed lowercase hex", true, "${bytes}".contains("0xab"));
 
   println(s.report());
   s.exitCode()

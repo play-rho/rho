@@ -6,18 +6,18 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let x = 'x' as string;
-  s.eqStr("char to string builds the UTF-8 of the scalar", "x", x);
+  s.eq("char to string builds the UTF-8 of the scalar", "x", x);
 
   let emoji = '😀' as string;
-  s.eqI32("a scalar outside ASCII encodes its full UTF-8", 4, emoji.len());
+  s.eq("a scalar outside ASCII encodes its full UTF-8", 4, emoji.len());
 
   let joined = "x" + 'é' as string;
-  s.eqStr("the cast is the interpolation's char piece unwrapped", "xé", joined);
+  s.eq("the cast is the interpolation's char piece unwrapped", "xé", joined);
 
   let mut appended = "a";
   let c = 'b';
   appended += c;
-  s.eqStr("s += c appends the scalar's UTF-8 bytes", "ab", appended);
+  s.eq("s += c appends the scalar's UTF-8 bytes", "ab", appended);
 
   println(s.report());
   s.exitCode()

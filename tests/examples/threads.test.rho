@@ -98,12 +98,12 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let (f90Exit, f90Line) = parallelFilterEx90();
-  s.eqI32("parallel-filter: the serial arm passes", 0, f90Exit);
-  s.eqStr("parallel-filter: printed line", "filter=ok 20x24 chunks=6 total=58163", f90Line);
+  s.eq("parallel-filter: the serial arm passes", 0, f90Exit);
+  s.eq("parallel-filter: printed line", "filter=ok 20x24 chunks=6 total=58163", f90Line);
 
   let (f91Exit, f91Line) = ringPipelineEx91();
-  s.eqI32("ring-pipeline: the serial arm passes", 0, f91Exit);
-  s.eqStr(
+  s.eq("ring-pipeline: the serial arm passes", 0, f91Exit);
+  s.eq(
     "ring-pipeline: printed line",
     "pipeline=ok items=64 cap=8 empty=0 total=2690197472",
     f91Line,
@@ -111,9 +111,9 @@ fn main() -> i32 {
 
   // The serial arm's whole job: the balance the lock guards and the
   // ticket-order replay both answer the serial sum, exactly.
-  s.eqI32("atomic-ledger: the serial ledger sums to -711", -711, serialLedgerEx100());
-  s.eqI32("atomic-ledger: the balance and replay equal the serial sum", -711, serialLedgerEx100());
-  s.eqStr(
+  s.eq("atomic-ledger: the serial ledger sums to -711", -711, serialLedgerEx100());
+  s.eq("atomic-ledger: the balance and replay equal the serial sum", -711, serialLedgerEx100());
+  s.eq(
     "atomic-ledger: printed line",
     "ledger=ok tickets=400 balance=-711 replay=-711",
     "ledger=ok tickets=400 balance=${serialLedgerEx100()} replay=${serialLedgerEx100()}",

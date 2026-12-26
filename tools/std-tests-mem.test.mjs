@@ -61,23 +61,23 @@ fn main() -> i32 {
     i += 1;
   }
   let a1 = memory.allocations();
-  s.eqI64("six arrays counted", a0 + 6, a1);
-  s.eqI32("six arrays live", l0 + 6, memory.liveObjects());
-  s.eqI64("six arrays are 144 bytes of class", b0 + 6 * 24, memory.liveBytes());
+  s.eq("six arrays counted", a0 + 6, a1);
+  s.eq("six arrays live", l0 + 6, memory.liveObjects());
+  s.eq("six arrays are 144 bytes of class", b0 + 6 * 24, memory.liveBytes());
   let hw1 = memory.highWater();
-  s.eqBool("the peak covers the six arrays", true, hw1 >= b0 + 6 * 24);
-  s.eqI32("class 1 holds six more", c1_0 + 6, memory.classCount(1));
-  s.eqI32("class 0 is empty", 0, memory.classCount(0));
-  s.eqI32("past the ladder answers 0", 0, memory.classCount(32));
-  s.eqI32("negative answers 0", 0, memory.classCount(-1));
+  s.eq("the peak covers the six arrays", true, hw1 >= b0 + 6 * 24);
+  s.eq("class 1 holds six more", c1_0 + 6, memory.classCount(1));
+  s.eq("class 0 is empty", 0, memory.classCount(0));
+  s.eq("past the ladder answers 0", 0, memory.classCount(32));
+  s.eq("negative answers 0", 0, memory.classCount(-1));
   let pages1 = memory.pages();
-  s.eqBool("pages match the module's memory", true, pages1 >= 1);
+  s.eq("pages match the module's memory", true, pages1 >= 1);
   keep.clear();
   let after = memory.stats();
-  s.eqI64("the identity: allocations - deallocations", after.allocations - after.deallocations, after.liveObjects as i64);
-  s.eqI64("the high water kept its peak", hw1, after.highWater);
-  s.eqI32("the record's histogram is 32 slots", 32, after.histogram.len());
-  s.eqI64("pages still count one growth", after.pages as i64, pages1 as i64);
+  s.eq("the identity: allocations - deallocations", after.allocations - after.deallocations, after.liveObjects as i64);
+  s.eq("the high water kept its peak", hw1, after.highWater);
+  s.eq("the record's histogram is 32 slots", 32, after.histogram.len());
+  s.eq("pages still count one growth", after.pages as i64, pages1 as i64);
   if s.failed() {
     println(s.report());
   }

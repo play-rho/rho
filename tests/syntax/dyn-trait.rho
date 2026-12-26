@@ -40,15 +40,15 @@ fn main() -> i32 {
   for shape in shapes {
     total += shape.area();
   }
-  s.eqI32("one array mixes impls and dispatches per element", 37, total);
+  s.eq("one array mixes impls and dispatches per element", 37, total);
 
   let boxed: dyn Area = Square { w: 6 } as dyn Area;
-  s.eqI32("an annotated binding upcasts implicitly", 36, boxed.area());
+  s.eq("an annotated binding upcasts implicitly", 36, boxed.area());
 
-  s.eqI32("a dyn value satisfies its own trait's bound", 36, render(boxed));
+  s.eq("a dyn value satisfies its own trait's bound", 36, render(boxed));
 
   let maybe: Option[dyn Area] = Some(Square { w: 7 } as dyn Area);
-  s.eqI32("Option holds trait objects like any heap value", 49, maybe.unwrap().area());
+  s.eq("Option holds trait objects like any heap value", 49, maybe.unwrap().area());
 
   // The downcast match: a typed binding `name: Type` tests the box's
   // concrete type; a type outside the trait's impls refuses at compile time.
@@ -64,7 +64,7 @@ fn main() -> i32 {
       read = -1;
     },
   }
-  s.eqI32("the downcast match binds the concrete type", 37, read);
+  s.eq("the downcast match binds the concrete type", 37, read);
 
   println(s.report());
   s.exitCode()

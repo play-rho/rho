@@ -53,7 +53,7 @@ fn main() {
   println("MIN % -1 answered 0: ${remOk}, the wasm rem_s answer");
 
   // The i64 forms carry the same laws one width up.
-  if checked.add64(9223372036854775807, 1).isSome() {
+  if checked.add(9223372036854775807i64, 1i64).isSome() {
     println("i64 MAX + 1 came back Some?!");
     return;
   }

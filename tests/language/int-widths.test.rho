@@ -38,12 +38,12 @@ fn main() -> i32 {
   // cannot fault, and the word prints as its UNSIGNED decimal.
   let mut w: u32 = 4294967295u32;
   w += 1;
-  s.eqI32("u32 all ones + 1 wraps to 0", 0, w as i32);
+  s.eq("u32 all ones + 1 wraps to 0", 0, w as i32);
   let mut back: u32 = 0u32;
   back -= 1u32;
-  s.eqI32("0u32 - 1u32 wraps to all ones", -1, back as i32);
+  s.eq("0u32 - 1u32 wraps to all ones", -1, back as i32);
   let big: u32 = 4294967295u32;
-  s.eqI32("u32 all ones prints 4294967295, never -1", 0 - 1, 4294967295u32 as i32);
+  s.eq("u32 all ones prints 4294967295, never -1", 0 - 1, 4294967295u32 as i32);
   s.isTrue("the all-ones u32 word is ABOVE zero unsigned", big > 0u32);
   s.isTrue("u32 division reads both operands unsigned", big / 3u32 == 1431655765u32);
   s.isTrue("u32 remainder reads both operands unsigned", big % 10u32 == 5u32);
@@ -59,117 +59,117 @@ fn main() -> i32 {
   let n: i32 = 0 - 5;
   s.isTrue("i32 as u64 sign-extends the pattern", n as u64 == 18446744073709551611u64);
   let f: f64 = q as f64;
-  s.eqF64("u64 as f64 rides the UNSIGNED conversion", 18446744073709551616.0, f);
+  s.eq("u64 as f64 rides the UNSIGNED conversion", 18446744073709551616.0, f);
   let low: u32 = q as u32;
-  s.eqI32("u64 as u32 wraps to the low 32 bits", -1, low as i32);
+  s.eq("u64 as u32 wraps to the low 32 bits", -1, low as i32);
 
   // The widening lattice: u32 -> i64 and u16 -> i32 ride implicitly, the
   // zero-extended value crossing losslessly.
-  s.eqI64("a u32 widens into an i64 slot zero-extended", 4294967295i64, widenU32(4294967295u32));
-  s.eqI32("a u16 widens into an i32 slot", 65535, widenU16(65535u16));
+  s.eq("a u32 widens into an i64 slot zero-extended", 4294967295i64, widenU32(4294967295u32));
+  s.eq("a u16 widens into an i32 slot", 65535, widenU16(65535u16));
 
   // u16 masks to 16 bits where the result is produced; i8/i16
   // sign-extend — wrap, negation, field write, compound assignment.
   let mut a: u16 = 65535u16;
   a += 1;
-  s.eqI32("u16 all ones + 1 masks to 0", 0, a);
+  s.eq("u16 all ones + 1 masks to 0", 0, a);
   let mut b: i8 = 127i8;
   b += 1;
-  s.eqI32("i8 max + 1 wraps to the minimum", -128, b);
+  s.eq("i8 max + 1 wraps to the minimum", -128, b);
   let mut c: i16 = 32767i16;
   c += 1;
-  s.eqI32("i16 max + 1 wraps to the minimum", -32768, c);
+  s.eq("i16 max + 1 wraps to the minimum", -32768, c);
   let y: i8 = -128i8;
-  s.eqI32("negating the i8 minimum stays the minimum", -128, -y);
+  s.eq("negating the i8 minimum stays the minimum", -128, -y);
   let cell = Cell { w: 60000u32, narrow: 100i8 };
   let mut mutCell = cell;
   mutCell.narrow += 40i8;
-  s.eqI32("an i8 field write sign-extends", -116, mutCell.narrow);
+  s.eq("an i8 field write sign-extends", -116, mutCell.narrow);
 
   // Shifts: the signed narrow propagates the sign, the unsigned narrow
   // shifts zeros in; both stay in their own width.
   let sn: i8 = -1i8;
-  s.eqI32("i8 >> 1 propagates the sign", -1, sn >> 1i8);
+  s.eq("i8 >> 1 propagates the sign", -1, sn >> 1i8);
   let tn: i16 = -32768i16;
-  s.eqI32("i16 >> 8 propagates the sign", -128, tn >> 8i16);
+  s.eq("i16 >> 8 propagates the sign", -128, tn >> 8i16);
   let un: u16 = 32768u16;
-  s.eqI32("u16 >> 8 shifts zeros in", 128, un >> 8u16);
+  s.eq("u16 >> 8 shifts zeros in", 128, un >> 8u16);
 
   // Comparisons run at the canonical value: the signed pair orders
   // negative, u16 stays non-negative, i8 division truncates signed.
   s.isTrue("i8 -1 < 0 orders signed", sn < 0i8);
   s.isTrue("u16 all ones is ABOVE zero", 65535u16 > 0u16);
-  s.eqI32("i8 division truncates toward zero", -3, -7i8 / 2i8);
-  s.eqI32("i8 remainder keeps the dividend's sign", -1, -7i8 % 2i8);
+  s.eq("i8 division truncates toward zero", -3, -7i8 / 2i8);
+  s.eq("i8 remainder keeps the dividend's sign", -1, -7i8 % 2i8);
 
   // Conversions: the signed narrow sign-extends into i64 and float, the
   // unsigned narrow zero-extends; the bit-pattern wraps are explicit — a
   // narrowing `as` reinterprets the two's-complement bits (wrap, never
   // clamp), and the byte law generalizes to every width pair.
-  s.eqI64("i8 -1 as i64 sign-extends", -1i64, sn);
-  s.eqF64("i8 -1 as f64 rides the SIGNED conversion", -1.0, sn as f64);
-  s.eqI64("u16 all ones as i64 zero-extends", 65535i64, 65535u16);
-  s.eqI32("i8 -1 as byte wraps to 255", 255, sn as byte);
-  s.eqI32("byte 255 as i8 wraps to -1", -1, 255 as i8);
-  s.eqI32("u16 40000 as i16 wraps to -25536", -25536, 40000u16 as i16);
-  s.eqI32("i16 -1 as u16 wraps to all ones", 65535, (0 - 1i16) as u16);
-  s.eqI32("i32 -2 as byte wraps to 254", 254, (0 - 2) as byte);
-  s.eqI32("i16 -2 as byte wraps to 254", 254, (0 - 2i16) as byte);
-  s.eqI32("i16 -2 as u16 wraps to 65534", 65534, (0 - 2i16) as u16);
-  s.eqI32("i16 -2 as i32 sign-extends", -2, (0 - 2i16) as i32);
-  s.eqI32("i64 -1 as byte wraps to 255", 255, (0 - 1i64) as byte);
-  s.eqI32("i64 -1 as i8 stays -1", -1, (0 - 1i64) as i8);
-  s.eqI32("i64 -1 as i16 stays -1", -1, (0 - 1i64) as i16);
-  s.eqI32("i64 -1 as u16 wraps to all ones", 65535, (0 - 1i64) as u16);
-  s.eqI32("i64 -1 as i32 stays -1", -1, (0 - 1i64) as i32);
-  s.eqI32("byte 200 as i8 wraps to -56", -56, 200 as byte as i8);
-  s.eqI32("i32 200 as i8 wraps to -56", -56, 200 as i8);
-  s.eqI64("i64 200 as i8 wraps to -56", -56i64, 200i64 as i8);
-  s.eqI32("i32 32768 as i16 wraps to the minimum", -32768, 32768 as i16);
-  s.eqI32("i32 70000 as u16 wraps to 4464", 4464, 70000 as u16);
-  s.eqI32("i32 70000 as i16 wraps to 4464", 4464, 70000 as i16);
-  s.eqI32("u16 40000 as byte wraps to 64", 64, 40000u16 as byte);
-  s.eqI32("u16 40000 as i8 wraps to 64", 64, 40000u16 as i8);
-  s.eqI32("u16 65535 as byte wraps to 255", 255, 65535u16 as byte);
-  s.eqI32("byte 255 as i16 stays 255", 255, 255 as byte as i16);
-  s.eqI32("i8 -1 as u16 zero-extends the pattern", 65535, (0 - 1i8) as u16);
-  s.eqI32("i8 -1 as u32 reads the sign-extended pattern", -1, (0 - 1i8) as u32 as i32);
-  s.eqI32("u32 all ones as byte wraps to 255", 255, 4294967295u32 as byte);
-  s.eqI32("u32 all ones as i8 wraps to -1", -1, 4294967295u32 as i8);
-  s.eqI32("u32 all ones as u16 wraps to all ones", 65535, 4294967295u32 as u16);
-  s.eqI32("u32 all ones as i16 wraps to -1", -1, 4294967295u32 as i16);
-  s.eqI32("u32 2147483648 as i16 keeps the low 16 bits", 0, 2147483648u32 as i16);
-  s.eqI32("u64 all ones as byte wraps to 255", 255, 18446744073709551615u64 as byte);
-  s.eqI32("u64 all ones as i8 wraps to -1", -1, 18446744073709551615u64 as i8);
-  s.eqI32("u64 all ones as i16 wraps to -1", -1, 18446744073709551615u64 as i16);
-  s.eqI32("u64 all ones as u16 wraps to all ones", 65535, 18446744073709551615u64 as u16);
-  s.eqI32("u64 all ones as i32 wraps to -1", -1, 18446744073709551615u64 as i32);
+  s.eq("i8 -1 as i64 sign-extends", -1i64, sn);
+  s.eq("i8 -1 as f64 rides the SIGNED conversion", -1.0, sn as f64);
+  s.eq("u16 all ones as i64 zero-extends", 65535i64, 65535u16);
+  s.eq("i8 -1 as byte wraps to 255", 255, sn as byte);
+  s.eq("byte 255 as i8 wraps to -1", -1, 255 as i8);
+  s.eq("u16 40000 as i16 wraps to -25536", -25536, 40000u16 as i16);
+  s.eq("i16 -1 as u16 wraps to all ones", 65535, (0 - 1i16) as u16);
+  s.eq("i32 -2 as byte wraps to 254", 254, (0 - 2) as byte);
+  s.eq("i16 -2 as byte wraps to 254", 254, (0 - 2i16) as byte);
+  s.eq("i16 -2 as u16 wraps to 65534", 65534, (0 - 2i16) as u16);
+  s.eq("i16 -2 as i32 sign-extends", -2, (0 - 2i16) as i32);
+  s.eq("i64 -1 as byte wraps to 255", 255, (0 - 1i64) as byte);
+  s.eq("i64 -1 as i8 stays -1", -1, (0 - 1i64) as i8);
+  s.eq("i64 -1 as i16 stays -1", -1, (0 - 1i64) as i16);
+  s.eq("i64 -1 as u16 wraps to all ones", 65535, (0 - 1i64) as u16);
+  s.eq("i64 -1 as i32 stays -1", -1, (0 - 1i64) as i32);
+  s.eq("byte 200 as i8 wraps to -56", -56, 200 as byte as i8);
+  s.eq("i32 200 as i8 wraps to -56", -56, 200 as i8);
+  s.eq("i64 200 as i8 wraps to -56", -56i64, 200i64 as i8);
+  s.eq("i32 32768 as i16 wraps to the minimum", -32768, 32768 as i16);
+  s.eq("i32 70000 as u16 wraps to 4464", 4464, 70000 as u16);
+  s.eq("i32 70000 as i16 wraps to 4464", 4464, 70000 as i16);
+  s.eq("u16 40000 as byte wraps to 64", 64, 40000u16 as byte);
+  s.eq("u16 40000 as i8 wraps to 64", 64, 40000u16 as i8);
+  s.eq("u16 65535 as byte wraps to 255", 255, 65535u16 as byte);
+  s.eq("byte 255 as i16 stays 255", 255, 255 as byte as i16);
+  s.eq("i8 -1 as u16 zero-extends the pattern", 65535, (0 - 1i8) as u16);
+  s.eq("i8 -1 as u32 reads the sign-extended pattern", -1, (0 - 1i8) as u32 as i32);
+  s.eq("u32 all ones as byte wraps to 255", 255, 4294967295u32 as byte);
+  s.eq("u32 all ones as i8 wraps to -1", -1, 4294967295u32 as i8);
+  s.eq("u32 all ones as u16 wraps to all ones", 65535, 4294967295u32 as u16);
+  s.eq("u32 all ones as i16 wraps to -1", -1, 4294967295u32 as i16);
+  s.eq("u32 2147483648 as i16 keeps the low 16 bits", 0, 2147483648u32 as i16);
+  s.eq("u64 all ones as byte wraps to 255", 255, 18446744073709551615u64 as byte);
+  s.eq("u64 all ones as i8 wraps to -1", -1, 18446744073709551615u64 as i8);
+  s.eq("u64 all ones as i16 wraps to -1", -1, 18446744073709551615u64 as i16);
+  s.eq("u64 all ones as u16 wraps to all ones", 65535, 18446744073709551615u64 as u16);
+  s.eq("u64 all ones as i32 wraps to -1", -1, 18446744073709551615u64 as i32);
 
   // Float -> narrow saturates at each narrow domain (the byte clamp law
   // generalized): 300.9 as i8 clamps to 127, 70000.0 as u16 to 65535. The
   // saturation happens before any wrap: a negative never aliases through
   // the low bits, and the unsigned domains floor at 0.
-  s.eqI32("300.9 as i8 saturates at 127", 127, 300.9 as i8);
-  s.eqI32("1e30 as i16 saturates at the max", 32767, 1e30 as i16);
-  s.eqI32("70000.0 as u16 saturates at 65535", 65535, 70000.0 as u16);
-  s.eqI32("0.5 as u16 truncates to 0", 0, 0.5 as u16);
-  s.eqI32("-300.5 as i8 saturates at the minimum", -128, (0.0 - 300.5) as i8);
-  s.eqI32("1e30 as i8 saturates at 127", 127, 1e30 as i8);
-  s.eqI32("-1e30 as u16 saturates at 0", 0, (0.0 - 1e30) as u16);
-  s.eqI32("255.5 as byte saturates at 255", 255, 255.5 as byte);
-  s.eqI32("70000.0 as u32 stays 70000", 70000, 70000.0 as u32 as i32);
-  s.eqI32("1e30 as u32 saturates at all ones", -1, 1e30 as u32 as i32);
-  s.eqI64("1e30 as u64 saturates at the top", -1i64, 1e30 as u64 as i64);
+  s.eq("300.9 as i8 saturates at 127", 127, 300.9 as i8);
+  s.eq("1e30 as i16 saturates at the max", 32767, 1e30 as i16);
+  s.eq("70000.0 as u16 saturates at 65535", 65535, 70000.0 as u16);
+  s.eq("0.5 as u16 truncates to 0", 0, 0.5 as u16);
+  s.eq("-300.5 as i8 saturates at the minimum", -128, (0.0 - 300.5) as i8);
+  s.eq("1e30 as i8 saturates at 127", 127, 1e30 as i8);
+  s.eq("-1e30 as u16 saturates at 0", 0, (0.0 - 1e30) as u16);
+  s.eq("255.5 as byte saturates at 255", 255, 255.5 as byte);
+  s.eq("70000.0 as u32 stays 70000", 70000, 70000.0 as u32 as i32);
+  s.eq("1e30 as u32 saturates at all ones", -1, 1e30 as u32 as i32);
+  s.eq("1e30 as u64 saturates at the top", -1i64, 1e30 as u64 as i64);
 
   // The interpolation prints the canonical decimal: i8/i16 carry the
   // sign, the unsigned pair prints its non-negative reading, u64 its
   // full 64-bit unsigned decimal.
   let texts = "${sn} ${un} ${tn}";
-  s.eqStr("the narrow words format as their canonical decimal", "-1 32768 -32768", texts);
-  s.eqStr("u64 all ones prints 18446744073709551615", "18446744073709551615", "${q}");
+  s.eq("the narrow words format as their canonical decimal", "-1 32768 -32768", texts);
+  s.eq("u64 all ones prints 18446744073709551615", "18446744073709551615", "${q}");
 
   // The lossless edges i8 -> i64: the sign crosses whole.
-  s.eqI64("i8 -5 widens into an i64 slot sign-extended", -5i64, widenI8(-5i8));
+  s.eq("i8 -5 widens into an i64 slot sign-extended", -5i64, widenI8(-5i8));
 
   println(s.report());
   s.exitCode()

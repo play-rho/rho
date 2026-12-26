@@ -35,12 +35,12 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let mut c = Counter { count: 10, label: "ticks" };
-  s.eqI32("tick answers the new count", 11, c.tick());
-  s.eqI32("tick answers again", 12, c.tick());
-  s.eqI32("the count reads through the value method", 12, c.value());
-  s.eqStr("the label reads through the greet method", "ticks", c.greet());
+  s.eq("tick answers the new count", 11, c.tick());
+  s.eq("tick answers again", 12, c.tick());
+  s.eq("the count reads through the value method", 12, c.value());
+  s.eq("the label reads through the greet method", "ticks", c.greet());
   c.reset();
-  s.eqI32("reset clears the count", 0, c.value());
+  s.eq("reset clears the count", 0, c.value());
 
   println(s.report());
   s.exitCode()

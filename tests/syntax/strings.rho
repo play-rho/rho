@@ -6,52 +6,48 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let greeting = "hei" + "s";
-  s.eqStr("+ concatenates two strings", "heis", greeting);
-  s.eqBool("== compares by content", true, greeting == "heis");
+  s.eq("+ concatenates two strings", "heis", greeting);
+  s.eq("== compares by content", true, greeting == "heis");
 
-  s.eqI32("len counts bytes, not scalars", 6, "héllo".len());
-  s.eqI32("byteLen is len under the byte spelling", 6, "héllo".byteLen());
-  s.eqI32("charsCount counts characters", 5, "héllo".charsCount());
+  s.eq("len counts bytes, not scalars", 6, "héllo".len());
+  s.eq("byteLen is len under the byte spelling", 6, "héllo".byteLen());
+  s.eq("charsCount counts characters", 5, "héllo".charsCount());
 
   let chars = "héllo".chars();
-  s.eqI32("chars() snapshots the scalars as an array", 5, chars.len());
-  s.eqBool("the first char is the first scalar", true, chars.get(0) == 'h');
+  s.eq("chars() snapshots the scalars as an array", 5, chars.len());
+  s.eq("the first char is the first scalar", true, chars.get(0) == 'h');
 
-  s.eqBool("charAt answers Some in range", true, "abc".charAt(1).isSome());
-  s.eqBool("charAt answers None out of range", true, "abc".charAt(9).isNone());
-  s.eqBool("charAt indexes characters, not bytes", true, "héllo".charAt(1).unwrapOr(' ') == 'é');
+  s.eq("charAt answers Some in range", true, "abc".charAt(1).isSome());
+  s.eq("charAt answers None out of range", true, "abc".charAt(9).isNone());
+  s.eq("charAt indexes characters, not bytes", true, "héllo".charAt(1).unwrapOr(' ') == 'é');
 
   let mut word = "héllo";
   word += "!";
-  s.eqStr("+= appends a string in place", "héllo!", word);
+  s.eq("+= appends a string in place", "héllo!", word);
   word += '!';
-  s.eqStr("a bare char appends its UTF-8 bytes", "héllo!!", word);
+  s.eq("a bare char appends its UTF-8 bytes", "héllo!!", word);
 
   // The byte surface: the string's own UTF-8 bytes, read without an
   // intoBytes() round trip. "héllo" is 6 bytes: h, é as C3 A9, l, l, o.
-  s.eqI32("byteAt reads the first byte", 'h' as i32, "héllo".byteAt(0) as i32);
-  s.eqI32("byteAt reads a multi-byte scalar's lead byte", 0xc3, "héllo".byteAt(1) as i32);
-  s.eqI32("byteAt reads a multi-byte scalar's continuation byte", 0xa9, "héllo".byteAt(2) as i32);
-  s.eqI32("byteAt reads the last byte", 'o' as i32, "héllo".byteAt(5) as i32);
+  s.eq("byteAt reads the first byte", 'h' as i32, "héllo".byteAt(0) as i32);
+  s.eq("byteAt reads a multi-byte scalar's lead byte", 0xc3, "héllo".byteAt(1) as i32);
+  s.eq("byteAt reads a multi-byte scalar's continuation byte", 0xa9, "héllo".byteAt(2) as i32);
+  s.eq("byteAt reads the last byte", 'o' as i32, "héllo".byteAt(5) as i32);
 
   // sliceBytes: the byte window copied verbatim, validated at creation.
-  s.eqI32("sliceBytes copies the window's bytes", 3, "héllo".sliceBytes(1, 4).byteLen());
-  s.eqBool("the window is the source's own bytes", true, "héllo".sliceBytes(1, 3) == "é");
-  s.eqI32("an empty window is the empty string", 0, "héllo".sliceBytes(2, 2).byteLen());
-  s.eqI32(
-    "a byte window may cut through a scalar",
-    0xa9,
-    "héllo".sliceBytes(1, 3).byteAt(1) as i32,
-  );
+  s.eq("sliceBytes copies the window's bytes", 3, "héllo".sliceBytes(1, 4).byteLen());
+  s.eq("the window is the source's own bytes", true, "héllo".sliceBytes(1, 3) == "é");
+  s.eq("an empty window is the empty string", 0, "héllo".sliceBytes(2, 2).byteLen());
+  s.eq("a byte window may cut through a scalar", 0xa9, "héllo".sliceBytes(1, 3).byteAt(1) as i32);
 
   // charIndexAt: the byte offset's character index — the reverse of
   // charAt's mapping. The floor names the scalar containing the offset;
   // the end offset answers the count.
-  s.eqI32("charIndexAt at a boundary names that scalar", 2, "héllo".charIndexAt(3));
-  s.eqI32("charIndexAt inside a scalar names the scalar", 1, "héllo".charIndexAt(2));
-  s.eqI32("charIndexAt of 0 is 0", 0, "héllo".charIndexAt(0));
-  s.eqI32("charIndexAt at the end is the count", 5, "héllo".charIndexAt(6));
-  s.eqI32("an ASCII string answers the offset itself", 4, "hello".charIndexAt(4));
+  s.eq("charIndexAt at a boundary names that scalar", 2, "héllo".charIndexAt(3));
+  s.eq("charIndexAt inside a scalar names the scalar", 1, "héllo".charIndexAt(2));
+  s.eq("charIndexAt of 0 is 0", 0, "héllo".charIndexAt(0));
+  s.eq("charIndexAt at the end is the count", 5, "héllo".charIndexAt(6));
+  s.eq("an ASCII string answers the offset itself", 4, "hello".charIndexAt(4));
 
   // The two surfaces agree on one string: every byte offset maps into the
   // char range, the mapping never goes backwards as the offset grows, and
@@ -74,7 +70,7 @@ fn main() -> i32 {
     prev = idx;
     b += 1;
   }
-  s.eqBool("charIndexAt stays in range and never goes backwards", true, ok);
+  s.eq("charIndexAt stays in range and never goes backwards", true, ok);
   let mut scalarSum = 0;
   let mut some = 0;
   let mut i = 0;
@@ -86,56 +82,56 @@ fn main() -> i32 {
     }
     i += 1;
   }
-  s.eqI32("charAt answers every position of the mixed string", 8, some);
-  s.eqI32("the scalars charAt names are the string's own", 50714, scalarSum);
-  s.eqI32("charsCount of the mixed string", 8, mixed.charsCount());
-  s.eqI32("byteLen of the mixed string", 13, mixed.byteLen());
+  s.eq("charAt answers every position of the mixed string", 8, some);
+  s.eq("the scalars charAt names are the string's own", 50714, scalarSum);
+  s.eq("charsCount of the mixed string", 8, mixed.charsCount());
+  s.eq("byteLen of the mixed string", 13, mixed.byteLen());
 
   // The astral plane: one scalar riding four UTF-8 bytes. The char indexes
   // count it once; the byte indexes count all four bytes (F0 9F 98 80);
   // charIndexAt lands every interior offset on the one scalar it came from.
-  s.eqI32("an astral char is four bytes", 4, "😀".byteLen());
-  s.eqI32("an astral char is one character", 1, "😀".charsCount());
-  s.eqBool("charAt(0) names the astral scalar", true, "😀".charAt(0).unwrapOr(' ') == '😀');
-  s.eqBool("charAt(1) on the astral string is None", true, "😀".charAt(1).isNone());
+  s.eq("an astral char is four bytes", 4, "😀".byteLen());
+  s.eq("an astral char is one character", 1, "😀".charsCount());
+  s.eq("charAt(0) names the astral scalar", true, "😀".charAt(0).unwrapOr(' ') == '😀');
+  s.eq("charAt(1) on the astral string is None", true, "😀".charAt(1).isNone());
   let astralChars = "😀".chars();
-  s.eqI32("chars() carries the astral scalar once", 1, astralChars.len());
-  s.eqI32("the astral scalar's code point", 128512, astralChars.get(0) as i32);
-  s.eqI32("byteAt reads the astral lead byte", 0xF0, "😀".byteAt(0) as i32);
-  s.eqI32("byteAt reads the astral's last continuation", 0x80, "😀".byteAt(3) as i32);
-  s.eqI32("charIndexAt starts the astral scalar at 0", 0, "😀".charIndexAt(0));
-  s.eqI32("charIndexAt lands inside the astral scalar on it", 0, "😀".charIndexAt(3));
-  s.eqI32("charIndexAt past the astral scalar is the count", 1, "😀".charIndexAt(4));
+  s.eq("chars() carries the astral scalar once", 1, astralChars.len());
+  s.eq("the astral scalar's code point", 128512, astralChars.get(0) as i32);
+  s.eq("byteAt reads the astral lead byte", 0xF0, "😀".byteAt(0) as i32);
+  s.eq("byteAt reads the astral's last continuation", 0x80, "😀".byteAt(3) as i32);
+  s.eq("charIndexAt starts the astral scalar at 0", 0, "😀".charIndexAt(0));
+  s.eq("charIndexAt lands inside the astral scalar on it", 0, "😀".charIndexAt(3));
+  s.eq("charIndexAt past the astral scalar is the count", 1, "😀".charIndexAt(4));
 
   // A string mixing widths: a, a four-byte scalar, b, a three-byte scalar.
   let widths = "a😀b中";
-  s.eqI32("the width-mixed string's byteLen", 9, widths.byteLen());
-  s.eqI32("the width-mixed string's charsCount", 4, widths.charsCount());
-  s.eqI32("charIndexAt inside the astral scalar names it", 1, widths.charIndexAt(2));
-  s.eqI32("charIndexAt at its last byte still names it", 1, widths.charIndexAt(4));
-  s.eqI32("charIndexAt past it moves to the next scalar", 2, widths.charIndexAt(5));
-  s.eqI32("charIndexAt inside the CJK scalar names it", 3, widths.charIndexAt(7));
-  s.eqI32("charIndexAt at the end is the count", 4, widths.charIndexAt(9));
+  s.eq("the width-mixed string's byteLen", 9, widths.byteLen());
+  s.eq("the width-mixed string's charsCount", 4, widths.charsCount());
+  s.eq("charIndexAt inside the astral scalar names it", 1, widths.charIndexAt(2));
+  s.eq("charIndexAt at its last byte still names it", 1, widths.charIndexAt(4));
+  s.eq("charIndexAt past it moves to the next scalar", 2, widths.charIndexAt(5));
+  s.eq("charIndexAt inside the CJK scalar names it", 3, widths.charIndexAt(7));
+  s.eq("charIndexAt at the end is the count", 4, widths.charIndexAt(9));
 
   // sliceBytes over the astral scalar: the whole window is the character,
   // a window cut through it is the byte-level API — the stray bytes are
   // kept verbatim and the decode law reads each invalid byte as U+FFFD.
-  s.eqBool("sliceBytes takes the whole astral scalar", true, widths.sliceBytes(1, 5) == "😀");
+  s.eq("sliceBytes takes the whole astral scalar", true, widths.sliceBytes(1, 5) == "😀");
   let cut = widths.sliceBytes(2, 4); // the astral scalar's last two continuation bytes
-  s.eqI32("a cut-through window keeps its bytes", 2, cut.byteLen());
-  s.eqI32("each invalid byte decodes as one U+FFFD", 2, cut.charsCount());
+  s.eq("a cut-through window keeps its bytes", 2, cut.byteLen());
+  s.eq("each invalid byte decodes as one U+FFFD", 2, cut.charsCount());
   let cutChars = cut.chars();
-  s.eqI32("the cut bytes carry U+FFFD", 0xFFFD, cutChars.get(0) as i32);
-  s.eqI32("the cut's second byte carries U+FFFD too", 0xFFFD, cutChars.get(1) as i32);
+  s.eq("the cut bytes carry U+FFFD", 0xFFFD, cutChars.get(0) as i32);
+  s.eq("the cut's second byte carries U+FFFD too", 0xFFFD, cutChars.get(1) as i32);
 
   // The empty string: every surface answers its zero law.
-  s.eqI32("the empty string's len", 0, "".len());
-  s.eqI32("the empty string's charsCount", 0, "".charsCount());
-  s.eqI32("chars() on the empty string is empty", 0, "".chars().len());
-  s.eqBool("charAt(0) on the empty string is None", true, "".charAt(0).isNone());
-  s.eqBool("the empty byte window is the empty string", true, "".sliceBytes(0, 0) == "");
-  s.eqI32("charIndexAt(0) on the empty string is 0", 0, "".charIndexAt(0));
-  s.eqBool("the empty string equals itself", true, "" == "");
+  s.eq("the empty string's len", 0, "".len());
+  s.eq("the empty string's charsCount", 0, "".charsCount());
+  s.eq("chars() on the empty string is empty", 0, "".chars().len());
+  s.eq("charAt(0) on the empty string is None", true, "".charAt(0).isNone());
+  s.eq("the empty byte window is the empty string", true, "".sliceBytes(0, 0) == "");
+  s.eq("charIndexAt(0) on the empty string is 0", 0, "".charIndexAt(0));
+  s.eq("the empty string equals itself", true, "" == "");
 
   // Append chains: += accumulates across widths, an empty append changes
   // nothing, and the chain's byte and char counts hold together.
@@ -144,10 +140,10 @@ fn main() -> i32 {
   chain += "😀";
   chain += "";
   chain += "中";
-  s.eqStr("an append chain across widths builds the text", "a😀中", chain);
-  s.eqI32("the chain's byteLen", 8, chain.byteLen());
-  s.eqI32("the chain's charsCount", 3, chain.charsCount());
-  s.eqBool("appending the empty string changes nothing", true, "x" + "" == "x");
+  s.eq("an append chain across widths builds the text", "a😀中", chain);
+  s.eq("the chain's byteLen", 8, chain.byteLen());
+  s.eq("the chain's charsCount", 3, chain.charsCount());
+  s.eq("appending the empty string changes nothing", true, "x" + "" == "x");
 
   println(s.report());
   s.exitCode()

@@ -23,12 +23,12 @@ fn main() -> i32 {
 
   let mut sensor = Sensor { reading: 21 };
   let observer = Weak.new(sensor);
-  s.eqI32("an upgrade answers the live object", 21, read(observer));
+  s.eq("an upgrade answers the live object", 21, read(observer));
 
-  s.eqBool("the upgrade answers an Option over the strong object", true, stillAlive(observer));
+  s.eq("the upgrade answers an Option over the strong object", true, stillAlive(observer));
 
   sensor = Sensor { reading: 99 };
-  s.eqI32("the old object died with its last strong reference", -1, read(observer));
+  s.eq("the old object died with its last strong reference", -1, read(observer));
 
   println(s.report());
   s.exitCode()

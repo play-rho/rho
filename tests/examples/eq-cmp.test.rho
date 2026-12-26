@@ -86,11 +86,11 @@ fn cir5() -> ShapeEx87 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("eq-cmp: seven structural answers", 7, eqCmpEx87());
+  s.eq("eq-cmp: seven structural answers", 7, eqCmpEx87());
 
-  s.eqI32("eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreementEx87());
+  s.eq("eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreementEx87());
 
-  s.eqStr(
+  s.eq(
     "eq-cmp: printed lines",
     "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nSome(75)\ntrue\nthe probed circle's area: 75",
     printedLinesEx87(),

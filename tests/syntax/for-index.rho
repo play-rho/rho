@@ -11,8 +11,8 @@ fn main() -> i32 {
     positions += i;
     elements += v;
   }
-  s.eqI32("the index counts iterations from 0", 3, positions);
-  s.eqI32("the element rides beside the index", 60, elements);
+  s.eq("the index counts iterations from 0", 3, positions);
+  s.eq("the element rides beside the index", 60, elements);
 
   let mut visits = 0;
   let mut values = 0;
@@ -21,14 +21,14 @@ fn main() -> i32 {
     visits += i + 1;
     values += v;
   }
-  s.eqI32("the index composes with pair destructuring", 3, visits);
-  s.eqI32("the pairs' values ride beside their positions", 3, values);
+  s.eq("the index composes with pair destructuring", 3, visits);
+  s.eq("the pairs' values ride beside their positions", 3, values);
 
   let mut text = "";
   for _, c in "xy" {
     text += c as string;
   }
-  s.eqStr("the index may be _ when only the element is wanted", "xy", text);
+  s.eq("the index may be _ when only the element is wanted", "xy", text);
 
   println(s.report());
   s.exitCode()

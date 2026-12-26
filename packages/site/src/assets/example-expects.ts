@@ -105,7 +105,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "mlp-xor.rho": { stdout: "input 0 0 -> 0.0000 (rounds to 0)\ninput 0 1 -> 1.0000 (rounds to 1)\ninput 1 0 -> 1.0000 (rounds to 1)\ninput 1 1 -> 0.0000 (rounds to 0)\n", stderr: "", exit: 0 },
   "nn-train.rho": { stdout: "loss 0.7978 -> 0.0120 over 800 epochs\ninput 0 0 -> 0.0064 (rounds to 0)\ninput 0 1 -> 0.9887 (rounds to 1)\ninput 1 0 -> 0.9881 (rounds to 1)\ninput 1 1 -> 0.0178 (rounds to 0)\ncorrect: 4 of 4\n", stderr: "", exit: 0 },
   "property-testing.rho": { stdout: "add commutes: pass=true in 200 draws\nevery draw is big: pass=false at draw 1\nfirst failure: 1965, shrunk to: 100\nthe shrunk case still fails: true\nlaws: green holds true, red fails true, shrink lands on 100 true\n", stderr: "", exit: 0 },
-  "test-suite.rho": { stdout: "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1\n", stderr: "", exit: 0 },
+  "test-suite.rho": { stdout: "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want hello, got hullo\nso its exit code would be 1\n", stderr: "", exit: 0 },
   "cat.rho": { stdout: "rho is a WebAssembly-first programming language.\nplain text below.\n", stderr: "", exit: 0 },
   "wc.rho": { stdout: "2 8 67 input.txt\n", stderr: "", exit: 0 },
   "grep.rho": { stdout: "1: rho is a WebAssembly-first programming language.\n", stderr: "", exit: 0 },

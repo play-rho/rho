@@ -312,24 +312,24 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let (dartsValue, dartsLines) = seededDartsEx37();
-  s.eqI32("seeded-darts: last batch minus the first (78456 - 77)", 78379, dartsValue);
-  s.eqStr("seeded-darts: printed lines", "seed   : 1\ndarts     in-crop  pi\n100            77  3.0800\n1000          784  3.1360\n10000        7869  3.1476\n100000      78456  3.1382\nreplay : the seed replays, 77 of 100 again\nthe estimate after the last batch: 78456", dartsLines);
+  s.eq("seeded-darts: last batch minus the first (78456 - 77)", 78379, dartsValue);
+  s.eq("seeded-darts: printed lines", "seed   : 1\ndarts     in-crop  pi\n100            77  3.0800\n1000          784  3.1360\n10000        7869  3.1476\n100000      78456  3.1382\nreplay : the seed replays, 77 of 100 again\nthe estimate after the last batch: 78456", dartsLines);
 
   let (xorValue, xorLines) = mlpXorEx43();
-  s.eqI32("mlp-xor: all four predictions land", 4, xorValue);
-  s.eqStr("mlp-xor: printed lines", "input 0 0 -> 0.0000 (rounds to 0)\ninput 0 1 -> 1.0000 (rounds to 1)\ninput 1 0 -> 1.0000 (rounds to 1)\ninput 1 1 -> 0.0000 (rounds to 0)", xorLines);
+  s.eq("mlp-xor: all four predictions land", 4, xorValue);
+  s.eq("mlp-xor: printed lines", "input 0 0 -> 0.0000 (rounds to 0)\ninput 0 1 -> 1.0000 (rounds to 1)\ninput 1 0 -> 1.0000 (rounds to 1)\ninput 1 1 -> 0.0000 (rounds to 0)", xorLines);
 
   let (trainValue, trainLines) = nnTrainEx45();
-  s.eqI32("nn-train: all four predictions land after 800 epochs", 4, trainValue);
-  s.eqStr("nn-train: printed lines", "loss 0.7978 -> 0.0120 over 800 epochs\ninput 0 0 -> 0.0064 (rounds to 0)\ninput 0 1 -> 0.9887 (rounds to 1)\ninput 1 0 -> 0.9881 (rounds to 1)\ninput 1 1 -> 0.0178 (rounds to 0)\ncorrect: 4 of 4", trainLines);
+  s.eq("nn-train: all four predictions land after 800 epochs", 4, trainValue);
+  s.eq("nn-train: printed lines", "loss 0.7978 -> 0.0120 over 800 epochs\ninput 0 0 -> 0.0064 (rounds to 0)\ninput 0 1 -> 0.9887 (rounds to 1)\ninput 1 0 -> 0.9881 (rounds to 1)\ninput 1 1 -> 0.0178 (rounds to 0)\ncorrect: 4 of 4", trainLines);
 
   let (propsValue, propsLines) = propsEx59();
-  s.eqI32("property-testing: green law, red law, shrunk to the floor 100", 1, propsValue);
-  s.eqStr("property-testing: printed lines", "add commutes: pass=true in 200 draws\nevery draw is big: pass=false at draw 1\nfirst failure: 1965, shrunk to: 100\nthe shrunk case still fails: true\nlaws: green holds true, red fails true, shrink lands on 100 true", propsLines);
+  s.eq("property-testing: green law, red law, shrunk to the floor 100", 1, propsValue);
+  s.eq("property-testing: printed lines", "add commutes: pass=true in 200 draws\nevery draw is big: pass=false at draw 1\nfirst failure: 1965, shrunk to: 100\nthe shrunk case still fails: true\nlaws: green holds true, red fails true, shrink lands on 100 true", propsLines);
 
   let (shapesValue, shapesLines) = randomShapesEx71();
-  s.eqI32("random-shapes: two heads in ten Bernoulli trials", 2, shapesValue);
-  s.eqStr("random-shapes: printed lines", "uniforms x1000: 286 98 119\ngauss pair x1000: -337 -272\nexponential x1000: 189 422\nbernoulli p=0.3, 10 trials: 2 heads\ndeck shuffled: 1 4 3 6 2 1 9 5\nreplay: the saved copy redraws its value: true", shapesLines);
+  s.eq("random-shapes: two heads in ten Bernoulli trials", 2, shapesValue);
+  s.eq("random-shapes: printed lines", "uniforms x1000: 286 98 119\ngauss pair x1000: -337 -272\nexponential x1000: 189 422\nbernoulli p=0.3, 10 trials: 2 heads\ndeck shuffled: 1 4 3 6 2 1 9 5\nreplay: the saved copy redraws its value: true", shapesLines);
 
   println(s.report());
   s.exitCode()

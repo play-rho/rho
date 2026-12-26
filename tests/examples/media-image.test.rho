@@ -622,28 +622,28 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let (ipValue, ipLines) = imagePipelineEx40();
-  s.eqI32("image-pipeline: the gray 16x8 plane is 384 bytes", 384, ipValue);
-  s.eqStr("image-pipeline: printed lines", "source  : 32x16, 1536 bytes\npng     : 1113 bytes, decode matches\nresized : 16x8, gray crc32 = f075426b", ipLines);
+  s.eq("image-pipeline: the gray 16x8 plane is 384 bytes", 384, ipValue);
+  s.eq("image-pipeline: printed lines", "source  : 32x16, 1536 bytes\npng     : 1113 bytes, decode matches\nresized : 16x8, gray crc32 = f075426b", ipLines);
 
   let (vmValue, vmLines) = videoMotionEx42();
-  s.eqI32("video-motion: three frames of a walking bar", 3, vmValue);
-  s.eqStr("video-motion: printed lines", "the writer agrees byte for byte: true\nstream: 12x8 at 25:1 fps, 3 frames, 4:2:0\nframe 0 mean luma 43.375\nframe 1 mean luma 43.375\nframe 2 mean luma 43.375\nmotion score 54.75", vmLines);
+  s.eq("video-motion: three frames of a walking bar", 3, vmValue);
+  s.eq("video-motion: printed lines", "the writer agrees byte for byte: true\nstream: 12x8 at 25:1 fps, 3 frames, 4:2:0\nframe 0 mean luma 43.375\nframe 1 mean luma 43.375\nframe 2 mean luma 43.375\nmotion score 54.75", vmLines);
 
   let (ppValue, ppLines) = picturePpmEx46();
-  s.eqI32("picture-ppm: the PPM is 203 bytes", 203, ppValue);
-  s.eqStr("picture-ppm: the raster and the summary line", "P6\n8 8\n255\n!!!,!'7!-B!3M!9X!?c!En!K!,',,-7,3B,9M,?X,Ec,Kn,Q!7-,73779B7?M7EX7Kc7Qn7W!B3,B97B?BBEMBKXBQcBWnB]!M9,M?7MEBMKMMQXMWcM]nMc!X?,XE7XKBXQMXWXX]cXcnXi!cE,cK7cQBcWMc]Xccccinco!nK,nQ7nWBn]MncXnicnonnu\nwrote 8x8 as a PPM: 203 bytes for the playground's canvas", ppLines);
+  s.eq("picture-ppm: the PPM is 203 bytes", 203, ppValue);
+  s.eq("picture-ppm: the raster and the summary line", "P6\n8 8\n255\n!!!,!'7!-B!3M!9X!?c!En!K!,',,-7,3B,9M,?X,Ec,Kn,Q!7-,73779B7?M7EX7Kc7Qn7W!B3,B97B?BBEMBKXBQcBWnB]!M9,M?7MEBMKMMQXMWcM]nMc!X?,XE7XKBXQMXWXX]cXcnXi!cE,cK7cQBcWMc]Xccccinco!nK,nQ7nWBn]MncXnicnonnu\nwrote 8x8 as a PPM: 203 bytes for the playground's canvas", ppLines);
 
   let (vwValue, vwLines) = videoWriteEx63();
-  s.eqI32("video-write: six frames read back", 6, vwValue);
-  s.eqStr("video-write: printed lines", "wrote 6 frames into 3961 bytes\nheader YUV4MPEG2 W24 H18 F12:1 Ip C420mpeg2\nread back 24x18 at 12:1 fps, 6 frames, 4:2:0\nframe 3 mean luma 55.0\nmotion score 10.0\nchecksum 966379983", vwLines);
+  s.eq("video-write: six frames read back", 6, vwValue);
+  s.eq("video-write: printed lines", "wrote 6 frames into 3961 bytes\nheader YUV4MPEG2 W24 H18 F12:1 Ip C420mpeg2\nread back 24x18 at 12:1 fps, 6 frames, 4:2:0\nframe 3 mean luma 55.0\nmotion score 10.0\nchecksum 966379983", vwLines);
 
   let (hsValue, hsLines) = heartSvgEx64();
-  s.eqI32("heart-svg: the fill covered 1360 pixels", 1360, hsValue);
-  s.eqStr("heart-svg: printed lines", "heart fill covered 1360 pixels\ncanvas 56x50, image sum 530800\npng 293 bytes, decode round trip true, checksum 6925742\n............................\n.....######......######.....\n...##########.###########...\n..########################..\n..########################..\n..#######################...\n...#####################....\n.....##################.....\n.......##############.......\n.........##########.........\n...........#####............\n.............#..............\n............................\nred pixels match the fill count: true (ppm 8413 bytes)", hsLines);
+  s.eq("heart-svg: the fill covered 1360 pixels", 1360, hsValue);
+  s.eq("heart-svg: printed lines", "heart fill covered 1360 pixels\ncanvas 56x50, image sum 530800\npng 293 bytes, decode round trip true, checksum 6925742\n............................\n.....######......######.....\n...##########.###########...\n..########################..\n..########################..\n..#######################...\n...#####################....\n.....##################.....\n.......##############.......\n.........##########.........\n...........#####............\n.............#..............\n............................\nred pixels match the fill count: true (ppm 8413 bytes)", hsLines);
 
   let (adValue, adLines) = arcDialEx67();
-  s.eqI32("arc-dial: the ring covered 296 pixels", 296, adValue);
-  s.eqStr("arc-dial: printed lines", "dial ring covered 296 pixels\n12 ticks 92 pixels, gauge sweep 94 pixels, needle 63 pixels\narc endpoints land exactly on their declared points: true\n................................\n.............######.............\n.........##############.........\n......####||...||...@|####......\n.....###..++++++++++@@..###.....\n....##||.++++....@@@+++.||##....\n...##....++.....@@@..++....##...\n...##||........@@@.......|||#...\n...##||........@@........|||#...\n...##......................##...\n....##||................||##....\n.....###................###.....\n......####||...||...||####......\n.........#######|######.........\n.............######.............\n................................\ncanvas 64x64, image sum 523604\npng 488 bytes, decode round trip true, checksum 704264240", adLines);
+  s.eq("arc-dial: the ring covered 296 pixels", 296, adValue);
+  s.eq("arc-dial: printed lines", "dial ring covered 296 pixels\n12 ticks 92 pixels, gauge sweep 94 pixels, needle 63 pixels\narc endpoints land exactly on their declared points: true\n................................\n.............######.............\n.........##############.........\n......####||...||...@|####......\n.....###..++++++++++@@..###.....\n....##||.++++....@@@+++.||##....\n...##....++.....@@@..++....##...\n...##||........@@@.......|||#...\n...##||........@@........|||#...\n...##......................##...\n....##||................||##....\n.....###................###.....\n......####||...||...||####......\n.........#######|######.........\n.............######.............\n................................\ncanvas 64x64, image sum 523604\npng 488 bytes, decode round trip true, checksum 704264240", adLines);
 
   println(s.report());
   s.exitCode()

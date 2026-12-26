@@ -17,7 +17,7 @@ fn main() -> i32 {
       grid += 1;
     }
   }
-  s.eqI32("continue outer restarts the labeled loop", 9, grid);
+  s.eq("continue outer restarts the labeled loop", 9, grid);
 
   let mut passes = 0;
   outerWhile: while passes < 10 {
@@ -29,7 +29,7 @@ fn main() -> i32 {
       break outerWhile;
     }
   }
-  s.eqI32("break outer leaves the labeled loop from any depth", 2, passes);
+  s.eq("break outer leaves the labeled loop from any depth", 2, passes);
 
   let mut spun = 0;
   spin: loop {
@@ -38,7 +38,7 @@ fn main() -> i32 {
       break spin;
     }
   }
-  s.eqI32("a label names a loop the same way on loop", 4, spun);
+  s.eq("a label names a loop the same way on loop", 4, spun);
 
   println(s.report());
   s.exitCode()

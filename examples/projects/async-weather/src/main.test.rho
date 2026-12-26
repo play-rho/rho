@@ -50,23 +50,23 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let rows = forecast(4);
-  s.eqI32("four rows for four days", 4, rows.len());
-  s.eqI32("day 0 high", 12, rows.get(0).high);
-  s.eqI32("day 0 low", 6, rows.get(0).low);
-  s.eqStr("day 0 sky", "sun", rows.get(0).sky);
-  s.eqI32("day 1 high", 19, rows.get(1).high);
-  s.eqStr("day 1 sky", "cloud", rows.get(1).sky);
-  s.eqI32("day 2 high", 26, rows.get(2).high);
-  s.eqStr("day 2 sky", "rain", rows.get(2).sky);
-  s.eqI32("day 3 high", 18, rows.get(3).high);
-  s.eqI32("day 3 low", 12, rows.get(3).low);
-  s.eqStr("day 3 sky", "sun", rows.get(3).sky);
+  s.eq("four rows for four days", 4, rows.len());
+  s.eq("day 0 high", 12, rows.get(0).high);
+  s.eq("day 0 low", 6, rows.get(0).low);
+  s.eq("day 0 sky", "sun", rows.get(0).sky);
+  s.eq("day 1 high", 19, rows.get(1).high);
+  s.eq("day 1 sky", "cloud", rows.get(1).sky);
+  s.eq("day 2 high", 26, rows.get(2).high);
+  s.eq("day 2 sky", "rain", rows.get(2).sky);
+  s.eq("day 3 high", 18, rows.get(3).high);
+  s.eq("day 3 low", 12, rows.get(3).low);
+  s.eq("day 3 sky", "sun", rows.get(3).sky);
 
-  s.eqStr("a cold high advises a coat", "coat", advisory(-5));
-  s.eqStr("the boundary high advises nothing", "none", advisory(12));
-  s.eqStr("a mild high advises nothing", "none", advisory(25));
-  s.eqStr("the rain day's high advises shade", "shade", advisory(26));
-  s.eqStr("a hot high advises shade", "shade", advisory(33));
+  s.eq("a cold high advises a coat", "coat", advisory(-5));
+  s.eq("the boundary high advises nothing", "none", advisory(12));
+  s.eq("a mild high advises nothing", "none", advisory(25));
+  s.eq("the rain day's high advises shade", "shade", advisory(26));
+  s.eq("a hot high advises shade", "shade", advisory(33));
 
   println(s.report());
   s.exitCode()

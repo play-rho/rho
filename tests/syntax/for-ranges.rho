@@ -9,31 +9,31 @@ fn main() -> i32 {
   for x in 0..5 {
     sum += x;
   }
-  s.eqI32("an exclusive range stops before the end", 10, sum);
+  s.eq("an exclusive range stops before the end", 10, sum);
 
   let mut inclusive = 0;
   for x in 1..=4 {
     inclusive += x;
   }
-  s.eqI32("an inclusive range includes its end", 10, inclusive);
+  s.eq("an inclusive range includes its end", 10, inclusive);
 
   let mut visits = 0;
   for x in 3..3 {
     visits += 1;
   }
-  s.eqI32("an empty range runs the body zero times", 0, visits);
+  s.eq("an empty range runs the body zero times", 0, visits);
 
   let mut visits: i64 = 0;
   for i in 9_223_372_036_854_775_805i64..=9_223_372_036_854_775_807i64 {
     visits += 1;
   }
-  s.eqI64("an inclusive i64 range is exact at the top of the type", 3, visits);
+  s.eq("an inclusive i64 range is exact at the top of the type", 3, visits);
 
   let mut down = 0;
   for i in 0..5 {
     down = i;
   }
-  s.eqI32("the loop variable is the range's counter", 4, down);
+  s.eq("the loop variable is the range's counter", 4, down);
 
   println(s.report());
   s.exitCode()

@@ -65,7 +65,7 @@ fn main() -> i32 {
     },
     Err(_) => {},
   }
-  s.eqStr("an Ok flows through the wrap untouched", "0", okShape);
+  s.eq("an Ok flows through the wrap untouched", "0", okShape);
 
   let wrapped = read().context("reading config");
   let mut msg = "";
@@ -81,8 +81,8 @@ fn main() -> i32 {
     },
     Ok(_) => {},
   }
-  s.eqStr("the wrap carries the site's message", "reading config", msg);
-  s.eqStr("the inner error stays matched-able through the layer", "Missing", inner);
+  s.eq("the wrap carries the site's message", "reading config", msg);
+  s.eq("the inner error stays matched-able through the layer", "Missing", inner);
 
   // The chain through three `?` hops, printed newest-message-first.
   let chain = hop3();
@@ -93,7 +93,7 @@ fn main() -> i32 {
     },
     Ok(_) => {},
   }
-  s.eqStr(
+  s.eq(
     "the chain prints through three ? hops, newest message first",
     "boot: staging: reading config: Missing",
     chainText,
@@ -112,7 +112,7 @@ fn main() -> i32 {
     },
     Ok(_) => {},
   }
-  s.eqStr(
+  s.eq(
     "the From bridge lifts a Context-wrapped error at the crossing",
     "reading config",
     liftedShape,

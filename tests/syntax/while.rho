@@ -11,7 +11,7 @@ fn main() -> i32 {
     sum += i;
     i += 1;
   }
-  s.eqI32("a while runs while its condition holds", 45, sum);
+  s.eq("a while runs while its condition holds", 45, sum);
 
   let mut picked = 0;
   let mut n = 0;
@@ -25,8 +25,8 @@ fn main() -> i32 {
     }
     picked += n;
   }
-  s.eqI32("continue skips to the next pass", 0, picked % 2);
-  s.eqI32("break leaves the loop from the middle of a pass", 16, picked);
+  s.eq("continue skips to the next pass", 0, picked % 2);
+  s.eq("break leaves the loop from the middle of a pass", 16, picked);
 
   println(s.report());
   s.exitCode()
