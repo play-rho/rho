@@ -55,11 +55,13 @@
  *   map shape; a body that reads a slot it already wrote this iteration
  *   refuses). The body writes
  *   nothing but the counter's step — and, under the REDUCTION
- *   widening, the one accumulator: a final image whose four lanes add onto
+ *   widening, the one accumulator: a final image whose lanes add onto
  *   the accumulator in the exact scalar order (`total += a[i]`), replacing
- *   the horizontal add the lane vocabulary lacks with four lane extracts
- *   chained in the scalar association (bit-identical for IEEE add and
- *   wrapping i32 add; Bytes refuses — its lanes are packed 4-byte groups —
+ *   the horizontal add the lane vocabulary lacks with lane extracts
+ *   chained in the scalar association — four over the 4-byte slots, two
+ *   over the 8-byte slots (f64x2/i64x2, the two-lane families) —
+ *   bit-identical for IEEE add and
+ *   wrapping integer add; Bytes refuses — its lanes are packed 4-byte groups —
  *   and the debug build's overflow-stamped add refuses with the lane ops).
  *
  * THE SCANS. Both the stretch before the loop (every executed prefix down
@@ -242,8 +244,10 @@
  * THE REDUCTION FAMILIES. The exact-order chain admits every pure binop the
  * scalar vocabulary spells the accumulation with — add, sub, mul over
  * f32/f64/i32/i64 and fmin/fmax over the floats — not just the f32/i32 add:
- * the rewrite replaces one op per iteration with four lane extracts chained
- * onto the accumulator IN THE SCALAR ORDER, so any deterministic,
+ * the rewrite replaces one op per iteration with lane extracts chained
+ * onto the accumulator IN THE SCALAR ORDER (four over the 4-byte slots,
+ * two over the 8-byte slots — the f64x2/i64x2 families ride the same
+ * lowering), so any deterministic,
  * non-trapping op is bit-identical to the scalar loop regardless of
  * associativity (the order is the scalar's own). Wrapping integer ops ride
  * the release law; the debug build's overflow-stamped ops refuse with the
@@ -417,8 +421,9 @@ function heapElementFree(
 
 /**
  * The reduction ops the exact-order chain admits: the rewrite replaces one
- * op per iteration with four lane extracts chained onto the accumulator in
- * the scalar order, so any deterministic non-trapping binop is
+ * op per iteration with lane extracts chained onto the accumulator in
+ * the scalar order (four over the 4-byte slots, two over the 8-byte
+ * slots), so any deterministic non-trapping binop is
  * bit-identical to the scalar loop — the order is the scalar's own, and
  * associativity never enters. Wrapping integer add/sub/mul ride the release
  * law; fmin/fmax are associative to boot. Everything else (division and
@@ -1293,8 +1298,10 @@ function recognize(
   //    accumulator whose source is one binop — one side chases (through
   //    write-once loads) to the accumulator itself, the other is the
   //    iteration's image root, and the op is one REDUCIBLE admits. The main
-  //    loop replaces the op with four lane extracts chained onto the
-  //    accumulator IN THE SCALAR ORDER — bit-identical to the scalar loop
+  //    loop replaces the op with lane extracts chained onto the
+  //    accumulator IN THE SCALAR ORDER (four over the 4-byte slots, two
+  //    over the 8-byte slots — the f64x2/i64x2 families ride the same
+  //    lowering) — bit-identical to the scalar loop
   //    for any deterministic non-trapping op, because the order is the
   //    scalar's own (add/sub/mul over f32/f64/i32/i64, fmin/fmax over the
   //    floats). Byte windows refuse (the lanes are packed 4-byte groups —
@@ -2590,7 +2597,7 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
 
   // -- the window loads first, then the lane ops (vectors maps preserve the
   //    body's producer order), then the window stores — or, in the reduction
-  //    shape, the four lane extracts chained onto the accumulator in the
+  //    shape, the image's lane extracts chained onto the accumulator in the
   //    scalar order.
   for (const [slot, p] of vectors) {
     if (p.kind !== "load") continue;
@@ -2603,11 +2610,13 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
   if (reduce !== undefined) {
     const v = imageOf(reduce.root);
     if (v === undefined) return [plan.loop]; // unreachable
-    // acc op l0 op l1 op l2 op l3 — exactly the scalar loop's order of
-    // operations, so the accumulation is bit-identical for every op the
-    // REDUCIBLE table admits (the order is the scalar's own; associativity
-    // never enters — IEEE add/mul/min/max and the wrapping integer ops all
-    // replay the scalar sequence op for op).
+    // acc op l0 op l1 op ... op l(laneCount - 1) — exactly the scalar
+    // loop's order of operations, so the accumulation is bit-identical for
+    // every op the REDUCIBLE table admits (the order is the scalar's own;
+    // associativity never enters — IEEE add/mul/min/max and the wrapping
+    // integer ops all replay the scalar sequence op for op). The lane
+    // count is two over the 8-byte slots (f64x2/i64x2) and four over the
+    // 4-byte slots (f32x4/i32x4).
     const scalarWasm = scalarWasmOf(flavor);
     // The image's lane count rides the family: four lanes over the 4-byte
     // slots (f32x4/i32x4), two over the 8-byte slots (f64x2/i64x2).

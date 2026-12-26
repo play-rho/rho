@@ -257,6 +257,50 @@ fn main() -> i32 {
   0
 }`;
 
+// The two-lane dot reductions: the same exact-order chain with the product
+// as the iteration's image root — one mul op joins the lane family, the
+// extract chain replays the scalar order, and the reference is the naive
+// scalar twin spelled in the same program.
+const f64DotKernel = (n: number) => `fn f64dot(a: Array[f64], b: Array[f64]) -> f64 {
+  let n = a.len();
+  let mut i = 0;
+  let mut total: f64 = 0.0;
+  while i < n { total += a[i] * b[i]; i += 1; }
+  total
+}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[f64] = Array.new(n, 0.0);
+  let mut b: Array[f64] = Array.new(n, 0.0);
+  let mut i = 0;
+  while i < n { a.set(i, ((i * 13) % 51) as f64 / 8.0); b.set(i, ((i * 7) % 31) as f64 / 4.0); i += 1; }
+  let mut want: f64 = 0.0;
+  let mut j = 0;
+  while j < n { want += a.get(j) * b.get(j); j += 1; }
+  if f64dot(a, b) == want { println("exact"); } else { println("MISMATCH"); }
+  0
+}`;
+
+const i64DotKernel = (n: number) => `fn i64dot(a: Array[i64], b: Array[i64]) -> i64 {
+  let n = a.len();
+  let mut i = 0;
+  let mut total = 0i64;
+  while i < n { total += a[i] * b[i]; i += 1; }
+  total
+}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[i64] = Array.new(n, 0i64);
+  let mut b: Array[i64] = Array.new(n, 0i64);
+  let mut i = 0;
+  while i < n { a.set(i, ((i * 13) % 51) as i64 * 1000000000i64); b.set(i, ((i * 7) % 31) as i64 + 1i64); i += 1; }
+  let mut want = 0i64;
+  let mut j = 0;
+  while j < n { want += a.get(j) * b.get(j); j += 1; }
+  if i64dot(a, b) == want { println("exact"); } else { println("MISMATCH"); }
+  0
+}`;
+
 const subXorReduceKernel = `fn subSum(a: Array[i32]) -> i32 {
   let n = a.len();
   let mut i = 0;
@@ -489,6 +533,24 @@ describe("vec148: the report names the decisions", () => {
     assert.equal(i64rem.shape, "reduce");
   });
 
+  it("the two-lane dot reductions report width=2 reduce with the product op named", () => {
+    // The dot is the exact-order chain over a mul image root: the family
+    // carries the lane mul beside the extract chain's add, and the window
+    // width rides the 8-byte slots (two lanes per image).
+    const f64rem = remarkFor(remarksOf(f64DotKernel(64)), "f64dot");
+    assert.equal(f64rem.vectorized, true);
+    assert.equal(f64rem.width, 2);
+    assert.equal(f64rem.shape, "reduce");
+    assert.ok(f64rem.family!.startsWith("f64x2"), `family: ${f64rem.family}`);
+    assert.ok(f64rem.family!.includes("f64x2_mul"), `family names the mul: ${f64rem.family}`);
+    const i64rem = remarkFor(remarksOf(i64DotKernel(64)), "i64dot");
+    assert.equal(i64rem.vectorized, true);
+    assert.equal(i64rem.width, 2);
+    assert.equal(i64rem.shape, "reduce");
+    assert.ok(i64rem.family!.startsWith("i64x2"), `family: ${i64rem.family}`);
+    assert.ok(i64rem.family!.includes("i64x2_mul"), `family names the mul: ${i64rem.family}`);
+  });
+
   it("a refused loop names its reason", () => {
     assert.equal(remarkFor(remarksOf(paramBoundKernel), "axpy").reason, "bound is not a length");
     assert.equal(remarkFor(remarksOf(intDivKernel), "divBy").reason, "integer division");
@@ -635,6 +697,20 @@ describe("vec148: the exact-order reductions run", () => {
     }
   });
 
+  it("the f64 dot reduction is bit-identical to the scalar order at every sweep size", async () => {
+    for (const n of SIZES) {
+      const lines = await runMain(f64DotKernel(n));
+      assert.equal(lines[0], "exact", `n=${n}: ${lines[0]}`);
+    }
+  });
+
+  it("the i64 dot reduction is exact at every sweep size", async () => {
+    for (const n of SIZES) {
+      const lines = await runMain(i64DotKernel(n));
+      assert.equal(lines[0], "exact", `n=${n}: ${lines[0]}`);
+    }
+  });
+
   it("sub, xor, mul and min reductions replay the scalar order exactly", async () => {
     const lines = await runMain(subXorReduceKernel);
     assert.equal(lines[0], "sub=true");
@@ -696,6 +772,8 @@ describe("vec148: the laws", () => {
       bytesWrapKernel(65),
       f64SumKernel(65),
       i64SumKernel(65),
+      f64DotKernel(65),
+      i64DotKernel(65),
       subXorReduceKernel,
       floatChainKernel,
       heapCopyKernel,
