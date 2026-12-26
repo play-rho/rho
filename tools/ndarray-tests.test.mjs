@@ -46,6 +46,10 @@ const TESTS_DIR = fileURLToPath(new URL("../tests/ndarray/", import.meta.url));
  * alone, because an array allocation lowers to the array-fill
  * intrinsics no alloc walk sees, so a hidden cells copy would be a call
  * into `copied`/`copyInto`/a kernels routine and the sets refuse it.
+ * Since the shared-spine refactor the faces delegate their shape law
+ * and their walks to `ndarray/core`, so the walk reads the `core.`
+ * calls too and every set names the spine helpers that face's source
+ * spells, beside the face's own wrapper spellings.
  * `transpose` and `matmul` answer new arrays: their law is the answer's
  * own struct as the one real allocation, their callees the documented
  * helpers — and matmul's input side rides its own sharpened law: the
@@ -61,7 +65,14 @@ const TESTS_DIR = fileURLToPath(new URL("../tests/ndarray/", import.meta.url));
  * gate `intoJoinErr` and the counter `joinedCells` carry real == 0, and
  * the call-target pin extends to every slice-d function — the windows
  * call their gather core and nothing else, the broadcast family calls
- * the join law and the zip core and nothing else. The copy-taking
+ * the join law and the zip core and nothing else. Since the spine
+ * refactor the faces' walk names are one-line delegates: the bare-loop
+ * law itself lives on the compiled spine bodies (`core.transposeCore__f64`
+ * and siblings, the devirtualized zip specializations included), pinned
+ * to zero calls and zero allocations with the spelling required present,
+ * and the gate wrappers the slice-d paths ride (`validate`, `intoJoinErr`,
+ * `joinedCells`, `shapeErr`) carry their spine call and the `NdErr`
+ * mapper alone. The copy-taking
  * operations (`from`,
  * `zeros`, `filled`, `reshape`, `flatten`, `toArray`, `clone`, `shape`,
  * and the allocating elementwise conveniences: `add` and its scalar
@@ -646,9 +657,12 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
 
     // The slice-c plain cores: no allocation of any kind — the fold is
     // the loop, the answer is a scalar or a write into the caller's
-    // array. (transposeCore's working set is its two O(rank) stride
-    // arrays, which the array-fill intrinsics carve — the cells copy
-    // they must never carry is held by the call-target pin below.)
+    // array. Since the shared-spine refactor the four element walks
+    // (`transposeCore`, `windowCore`, `broadcastCopyCore`,
+    // `broadcastZipCore`) live in `ndarray/core`: the faces' own names
+    // are zero-allocation one-line delegates (the plainCores walk still
+    // holds them to that), and the bare-loop law itself moved to the
+    // compiled spine bodies, pinned below beside the call-target sets.
     const plainCores = [
       "transposeCore",
       "matmulCore",
@@ -665,6 +679,10 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       "broadcastCopyCore",
       "broadcastZipCore",
     ];
+    // The walk names the spine refactor turned into delegates, and the
+    // plain-core names that are still the loops themselves.
+    const spineWalks = ["transposeCore", "windowCore", "broadcastCopyCore", "broadcastZipCore"];
+    const bareCores = plainCores.filter((helper) => !spineWalks.includes(helper));
     for (const unit of ["dense", "densef32", "densei32", "densei64"]) {
       for (const helper of plainCores) {
         const { real, enums } = allocsIn(ir, (name) => name === `${unit}.${helper}`);
@@ -681,9 +699,17 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     // array-fill intrinsics no alloc walk sees. Every slice-c function
     // may call only its own documented helpers: a hidden cells copy
     // would be a call into `copied`/`copyInto`/a kernels routine, and
-    // the sets below refuse it. The delegated names stay allowed beside
-    // the folded body (the inliner may fold the kernels' core in or
-    // leave it a call — both spellings pass; anything else trips).
+    // the sets below refuse it. Since the shared-spine refactor the
+    // faces delegate their shape law and their walks to `ndarray/core`,
+    // so the walk reads the `core.` calls too and each set names the
+    // spine helpers that face's source spells — the face's own wrapper
+    // name beside the folded `core.*` spelling of the same helper (the
+    // inliner folds a one-line wrapper into its caller or leaves the
+    // call; both spellings pass, and a generic spine walk carries the
+    // face's width in the IR name — `core.transposeCore__f64`). The
+    // delegated names stay allowed beside the folded body (the inliner
+    // may fold the kernels' core in or leave it a call — both spellings
+    // pass; anything else trips).
     const kernelCallees = {
       dense: { sum: "vector.sum", min: "vector.min", max: "vector.max", dot: "vector.dot", norm: "vector.dot" },
       densef32: {
@@ -711,7 +737,11 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       normInf: "normInfCore",
       dot: "dotCore",
     };
-    const pkgCall = /^(dense|densef32|densei32|densei64|vector|intvector|vectorf32|gemm)\./;
+    // Each face's generic delegation monomorphizes at its element width,
+    // so the spine helper's IR name carries the suffix
+    // (`core.transposeCore__f64` for `dense`).
+    const spineWidth = { dense: "f64", densef32: "f32", densei32: "i32", densei64: "i64" };
+    const pkgCall = /^(dense|densef32|densei32|densei64|vector|intvector|vectorf32|gemm|core)\./;
     function callTargetsIn(ir, name) {
       const targets = new Set();
       const walk = (instrs) => {
@@ -732,6 +762,10 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       return [...targets].sort();
     }
     for (const unit of ["dense", "densef32", "densei32", "densei64"]) {
+      const width = spineWidth[unit];
+      // The spine spellings a face may ride for one walk: the face's own
+      // wrapper name beside the folded spine spelling of the same walk.
+      const spineOf = (walk) => [`${unit}.${walk}`, `core.${walk}__${width}`];
       const unitKernels = kernelCallees[unit] ?? {};
       // The i64 module's own cores ride the same shape one level in: a
       // public name may call its own core (which the inliner may fold
@@ -749,38 +783,72 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         norm1: allowedOf("norm1"),
         normInf: allowedOf("normInf"),
         dot: allowedOf("dot"),
-        transpose: new Set([`${unit}.transposeCore`]),
-        // The slice-d faces: the windows call their gather cores (row
-        // and col are bare loops), the stretch calls its copy core, the
-        // join law calls the constructor's validator, and the zips call
-        // the join law and the zip core — the inliner may fold any of
-        // them in, so the sets admit the folded names beside the calls.
-        window: new Set([`${unit}.windowCore`, `${unit}.joinedCells`]),
+        // transpose's source: the answer's shape from the spine's
+        // reversedShape, the cells through its own walk name beside the
+        // monomorphized spine body.
+        transpose: new Set([...spineOf("transposeCore"), "core.reversedShape"]),
+        // The slice-d faces, exact to each source: the windows call
+        // their gather walk and the cell counter (row and col are bare
+        // loops over the flat — nothing at all), the join law rides the
+        // spine's broadcastShape (whose body carries the validate
+        // pre-pass), the stretch calls the constructor's validator and
+        // the copy walk, the zips call the join law, the cell counter
+        // and the zip walk — each helper in its wrapper spelling beside
+        // the folded spine spelling, the NdErr mapper riding every
+        // folded validator.
+        window: new Set([...spineOf("windowCore"), `${unit}.joinedCells`, "core.joinedCells"]),
         row: new Set([]),
         col: new Set([]),
-        broadcastShape: new Set([`${unit}.validate`]),
-        broadcastTo: new Set([`${unit}.broadcastCopyCore`, `${unit}.validate`]),
+        broadcastShape: new Set(["core.broadcastShape", "core.validate"]),
+        broadcastTo: new Set([
+          `${unit}.validate`,
+          "core.validate",
+          `${unit}.shapeErr`,
+          "core.broadcastJoinGate",
+          ...spineOf("broadcastCopyCore"),
+        ]),
         addBroadcast: new Set([
           `${unit}.broadcastShape`,
-          `${unit}.broadcastZipCore`,
-          `${unit}.validate`,
+          "core.broadcastShape",
+          "core.validate",
           `${unit}.joinedCells`,
+          "core.joinedCells",
+          ...spineOf("broadcastZipCore"),
         ]),
         subBroadcast: new Set([
           `${unit}.broadcastShape`,
-          `${unit}.broadcastZipCore`,
-          `${unit}.validate`,
+          "core.broadcastShape",
+          "core.validate",
           `${unit}.joinedCells`,
+          "core.joinedCells",
+          ...spineOf("broadcastZipCore"),
         ]),
         mulBroadcast: new Set([
           `${unit}.broadcastShape`,
-          `${unit}.broadcastZipCore`,
-          `${unit}.validate`,
+          "core.broadcastShape",
+          "core.validate",
           `${unit}.joinedCells`,
+          "core.joinedCells",
+          ...spineOf("broadcastZipCore"),
         ]),
-        addBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
-        subBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
-        mulBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
+        addBroadcastInto: new Set([
+          `${unit}.intoJoinErr`,
+          "core.intoJoinErr",
+          `${unit}.shapeErr`,
+          ...spineOf("broadcastZipCore"),
+        ]),
+        subBroadcastInto: new Set([
+          `${unit}.intoJoinErr`,
+          "core.intoJoinErr",
+          `${unit}.shapeErr`,
+          ...spineOf("broadcastZipCore"),
+        ]),
+        mulBroadcastInto: new Set([
+          `${unit}.intoJoinErr`,
+          "core.intoJoinErr",
+          `${unit}.shapeErr`,
+          ...spineOf("broadcastZipCore"),
+        ]),
       };
       // matmul's documented helpers: the kernels' gemm entered with the
       // arrays' own flats (the struct's row-major store is the layout the
@@ -793,18 +861,24 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           : unit === "densef32"
             ? new Set(["gemm.matmulF32"])
             : new Set([`${unit}.matmulCore`]);
-      // The integer widths' divides carry the divisor pre-pass beside
-      // their family's helpers.
+      // The integer widths' divides carry the zero-divisor pre-pass
+      // beside their family's helpers (the source spells it; the
+      // inliner folds it in today, so the admission guards the
+      // unfolded spelling).
       allowed.divBroadcast = new Set([
         `${unit}.broadcastShape`,
-        `${unit}.broadcastZipCore`,
-        `${unit}.validate`,
+        "core.broadcastShape",
+        "core.validate",
         `${unit}.joinedCells`,
+        "core.joinedCells",
+        ...spineOf("broadcastZipCore"),
         ...(unit === "densei32" || unit === "densei64" ? [`${unit}.firstZeroDivisor`] : []),
       ]);
       allowed.divBroadcastInto = new Set([
-        `${unit}.broadcastZipCore`,
         `${unit}.intoJoinErr`,
+        "core.intoJoinErr",
+        `${unit}.shapeErr`,
+        ...spineOf("broadcastZipCore"),
         ...(unit === "densei32" || unit === "densei64" ? [`${unit}.firstZeroDivisor`] : []),
       ]);
       for (const [method, allowedSet] of Object.entries(allowed)) {
@@ -822,9 +896,76 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           `${unit}.${method} calls outside its documented helpers (${stray.join(", ")}) — a hidden copy path`,
         );
       }
-      // The plain cores call nothing of the package's or the kernels':
-      // the walk is the loop, the indexing the intrinsics.
-      for (const helper of plainCores) {
+      // The gate wrappers the slice-d paths delegate through: each
+      // carries its spine call and the NdErr mapper alone. The
+      // method-level walk reads one body only, so a hidden copy inside
+      // a wrapper would evade it — these hold the wrappers to the same
+      // exact law one level in.
+      const wrapperAllowed = {
+        validate: new Set(["core.validate", `${unit}.shapeErr`]),
+        intoJoinErr: new Set(["core.intoJoinErr", `${unit}.shapeErr`]),
+        joinedCells: new Set(["core.joinedCells"]),
+        shapeErr: new Set([]),
+      };
+      for (const [name, allowedSet] of Object.entries(wrapperAllowed)) {
+        const targets = callTargetsIn(ir, `${unit}.${name}`);
+        const stray = targets.filter(
+          (t) => !allowedSet.has(t) && !allowedSet.has(t.replace(/\$d\d+$/, "")),
+        );
+        assert.deepEqual(
+          stray,
+          [],
+          `${unit}.${name} calls outside its documented helpers (${stray.join(", ")}) — a hidden copy path`,
+        );
+      }
+      // The faces' walk names are one-line delegates since the spine
+      // refactor: the wrapper body may call only its spine walk at the
+      // face's width (the inliner may fold the wrapper away entirely —
+      // an absent body carries no call and holds the same law).
+      for (const walk of spineWalks) {
+        const targets = callTargetsIn(ir, `${unit}.${walk}`);
+        const stray = targets.filter((t) => t !== `core.${walk}__${width}`);
+        assert.deepEqual(
+          stray,
+          [],
+          `${unit}.${walk} calls outside its spine delegate (${stray.join(", ")}) — a hidden copy path`,
+        );
+      }
+      // The spine bodies are the walks now: every `core.<walk>__width`
+      // spelling present (the devirtualized zip specializations
+      // included) calls nothing of the package's or the kernels' and
+      // allocates nothing — its stride arrays ride the array-fill
+      // intrinsics. The spelling must BE present: a face that stops
+      // delegating drops the monomorphization, and this pin goes red on
+      // the vanished walk — the premise moving is a red, never a silent
+      // pass.
+      for (const walk of spineWalks) {
+        const spellingRe = new RegExp(`^core\\.${walk}__${width}(\\$d\\d+)?$`);
+        const spellings = ir.funcs.map((f) => f.name).filter((n) => spellingRe.test(n));
+        assert.ok(
+          spellings.length >= 1,
+          `core.${walk}__${width} is missing from the IR — the spine walk vanished`,
+        );
+        for (const spelling of spellings) {
+          const { real, enums } = allocsIn(ir, (name) => name === spelling);
+          assert.equal(
+            real + enums,
+            0,
+            `${spelling} allocates (${real} real, ${enums} enum) — the spine walk allocates`,
+          );
+          const targets = callTargetsIn(ir, spelling);
+          assert.deepEqual(
+            targets,
+            [],
+            `${spelling} calls ${targets.join(", ")} — the spine walk is a bare loop`,
+          );
+        }
+      }
+      // The remaining plain cores call nothing of the package's or the
+      // kernels': the walk is still the loop itself, the indexing the
+      // intrinsics (the four walk names above now ride the delegate and
+      // spine pins instead).
+      for (const helper of bareCores) {
         const targets = callTargetsIn(ir, `${unit}.${helper}`);
         assert.deepEqual(
           targets,
