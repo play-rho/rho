@@ -91,6 +91,10 @@ const SKIP_FILES = new Set([
   // The source-comment dispositions record is the comment-register lane's
   // own audit trail: its rows name the item and the blocks they judged.
   join(REPO, "lab", "notes", "comments153-dispositions.md"),
+  // The scaling-cadence CI-red record is the scaling lane's investigation
+  // note: the branch spellings it sweeps from the CI logs are the data the
+  // verdict rides, not the vocabulary the census polices.
+  join(REPO, "lab", "notes", "scaling-cadence-ci-red.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
