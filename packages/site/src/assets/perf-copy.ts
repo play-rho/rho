@@ -56,9 +56,9 @@ export const PERF_COPY: Copy = {
     "perf.seconds.rule":
       "That refusal is the rule this page's numbers obey: a wall quoted without its load is not evidence. <code>--force</code> overrides, loudly; the committed records never needed it quietly.",
     "perf.seconds.ledger":
-      "When you want a number that outlives your machine's mood, the repository's own yardstick is the walls ledger, <code>lab/walls-ledger.json</code>: every <code>lab/results/</code> record that carries measured timings, one row each naming the record, its harness, and the exact command that re-takes it (<code>retake.command</code>), plus the headline fields a re-take must reproduce. The four-kernel record the perf gate judges is <code>lab/results/baseline.json</code> (taken 2026-12-21 on an Apple M4 Pro at a 1-minute load of 74.16 — the machine block names it beside the numbers); its mandel row is the shape every row shares:",
+      "When you want a number that outlives your machine's mood, the repository's own yardstick is the walls ledger, <code>lab/walls-ledger.json</code>: every <code>lab/results/</code> record that carries measured timings, one row each naming the record, its harness, and the exact command that re-takes it (<code>retake.command</code>), plus the headline fields a re-take must reproduce. The four-kernel record the perf gate judges is <code>lab/results/baseline.json</code> — the machine block at its head names the machine, the day and the load beside the numbers; its mandel row is the shape every row shares:",
     "perf.seconds.baseline":
-      "Mandelbrot escape counts, f64, 1600x1000 grid: rho at 219.01 ms against Rust-on-V8's 198.18 — 1.11x, with the load it rode named in the record. The CLI reads the same records back as regression baselines: <code>rho bench --baseline &lt;record&gt;</code> accepts a lab record's <code>kernels.&lt;name&gt;.rho_ms</code> beside its own <code>--json</code> shape and exits 1 when a kernel regresses beyond the noise bar (the record's <code>noise_bar</code>, else the recipe's 1.50x) — the record's kernels must match the bench set by name, which is exactly the discipline that keeps a baseline honest. The committed records are the machine-checkable answer to &ldquo;how fast is rho supposed to be&rdquo;; your <code>rho bench</code> runs are how you check your program against <em>your</em> machine.",
+      "Mandelbrot escape counts, f64, 1600x1000 grid: the record names rho's wall, Rust-on-V8's wall, the ratio, and the load the walls rode. The CLI reads the same records back as regression baselines: <code>rho bench --baseline &lt;record&gt;</code> accepts a lab record's <code>kernels.&lt;name&gt;.rho_ms</code> beside its own <code>--json</code> shape and exits 1 when a kernel regresses beyond the noise bar (the record's <code>noise_bar</code>, else the recipe's 1.50x) — the record's kernels must match the bench set by name, which is exactly the discipline that keeps a baseline honest. The committed records are the machine-checkable answer to &ldquo;how fast is rho supposed to be&rdquo;; your <code>rho bench</code> runs are how you check your program against <em>your</em> machine.",
 
     "perf.traps.title": "When the run dies on the way: the trap line and the shadow stack",
     "perf.traps.body":
@@ -80,7 +80,7 @@ export const PERF_COPY: Copy = {
     "perf.bytes.body":
       "<code>rho build --report</code> measures the emitted module after the build — the whole answer to &ldquo;where did the bytes go&rdquo; in one text block. The project is <code>lab/perf-walkthrough/bigscan</code> again:",
     "perf.bytes.elided":
-      "(Both <code>...</code> lines hide nothing you need — the first elides the build's output path prefix, the second the twenty runtime-helper lines between <code>__rho_live_objects</code> and the start wrapper, each named with its bytes in the full output — and the weights are the code section's own entry sizes: the entries plus the one count prefix per group sum to the section payload, a sum the compiler checks against a plain decode of the module.) The read:",
+      "(Both <code>...</code> lines hide nothing you need — the first elides the build's output path prefix, the second the runtime-helper lines between <code>__rho_live_objects</code> and the start wrapper, each named with its bytes in the full output — and the weights are the code section's own entry sizes: the entries plus the one count prefix per group sum to the section payload, a sum the compiler checks against a plain decode of the module.) The read:",
     "perf.bytes.fn":
       "<strong><code>fn</code> lines</strong> are the user functions the build kept, each with the chain of reasons tree-shaking kept it. <code>numeric.windowSum</code> is 3,147 bytes because <code>main</code> calls it; <code>main</code> is 410 because it is the entry.",
     "perf.bytes.rt":
@@ -196,9 +196,9 @@ export const PERF_COPY: Copy = {
     "perf.seconds.rule":
       "这条拒绝就是本页所有数字遵守的规则：不带负载引用的墙钟不是证据。<code>--force</code> 可以压过它，而且动静很大；提交的记录从没需要过悄悄的压过。",
     "perf.seconds.ledger":
-      "想要一个活得比机器情绪长的数字，仓库自己的尺子是 walls 账本 <code>lab/walls-ledger.json</code>：<code>lab/results/</code> 里每份带计时测量的记录一行，行里写明记录、它的测试架，以及重取它的确切命令（<code>retake.command</code>），外加重取必须复现的头条字段。性能闸门评判的四内核记录是 <code>lab/results/baseline.json</code>（2026-12-21 取自一台 Apple M4 Pro，一分钟负载 74.16——机器块把它写在数字旁边）；它的 mandel 行是每一行共有的形状：",
+      "想要一个活得比机器情绪长的数字，仓库自己的尺子是 walls 账本 <code>lab/walls-ledger.json</code>：<code>lab/results/</code> 里每份带计时测量的记录一行，行里写明记录、它的测试架，以及重取它的确切命令（<code>retake.command</code>），外加重取必须复现的头条字段。性能闸门评判的四内核记录是 <code>lab/results/baseline.json</code>——头部的机器块把机器、日期和负载写在数字旁边；它的 mandel 行是每一行共有的形状：",
     "perf.seconds.baseline":
-      "Mandelbrot 逃逸计数，f64，1600x1000 网格：rho 219.01 ms 对 Rust-on-V8 的 198.18——1.11x，负载写在记录里。CLI 把同样的记录当回归基线读回：<code>rho bench --baseline &lt;record&gt;</code> 接受实验室记录的 <code>kernels.&lt;name&gt;.rho_ms</code>，与它自己的 <code>--json</code> 形状并列，任何内核越过噪声线（记录的 <code>noise_bar</code>，否则配方的 1.50x）就退出 1——记录的内核必须按名字与基准集对上，这正是让基线保持诚实的纪律。提交的记录是&ldquo;rho 应该多快&rdquo;的机器可查答案；你的 <code>rho bench</code> 运行是你把程序对照<em>你的</em>机器检查的方式。",
+      "Mandelbrot 逃逸计数，f64，1600x1000 网格：记录写明 rho 的墙钟、Rust-on-V8 的墙钟、比率，以及两面墙钟所骑的负载。CLI 把同样的记录当回归基线读回：<code>rho bench --baseline &lt;record&gt;</code> 接受实验室记录的 <code>kernels.&lt;name&gt;.rho_ms</code>，与它自己的 <code>--json</code> 形状并列，任何内核越过噪声线（记录的 <code>noise_bar</code>，否则配方的 1.50x）就退出 1——记录的内核必须按名字与基准集对上，这正是让基线保持诚实的纪律。提交的记录是&ldquo;rho 应该多快&rdquo;的机器可查答案；你的 <code>rho bench</code> 运行是你把程序对照<em>你的</em>机器检查的方式。",
 
     "perf.traps.title": "运行死在半路：陷阱行与影子栈",
     "perf.traps.body":
@@ -220,7 +220,7 @@ export const PERF_COPY: Copy = {
     "perf.bytes.body":
       "<code>rho build --report</code> 在构建之后量出被发射的模块——一整块文本回答&ldquo;字节去哪了&rdquo;。项目还是 <code>lab/perf-walkthrough/bigscan</code>：",
     "perf.bytes.elided":
-      "（两行 <code>...</code> 都没藏你需要的东西——第一行省的是构建的输出路径前缀，第二行是 <code>__rho_live_objects</code> 与启动包装之间二十行运行时助手，完整输出里逐个带字节数——权重是代码段自己的条目大小：各组的条目加上每组的计数前缀，加起来就是段负载，编译器用一个对模块的普通解码检查这个和。）读法：",
+      "（两行 <code>...</code> 都没藏你需要的东西——第一行省的是构建的输出路径前缀，第二行是 <code>__rho_live_objects</code> 与启动包装之间的各条运行时助手行，完整输出里逐个带字节数——权重是代码段自己的条目大小：各组的条目加上每组的计数前缀，加起来就是段负载，编译器用一个对模块的普通解码检查这个和。）读法：",
     "perf.bytes.fn":
       "<strong><code>fn</code> 行</strong>是构建保留的用户函数，各带摇树保留它的理由链。<code>numeric.windowSum</code> 是 3,147 字节，因为 <code>main</code> 调它；<code>main</code> 是 410，因为它是入口。",
     "perf.bytes.rt":
