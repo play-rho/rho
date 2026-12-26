@@ -50,7 +50,7 @@
  */
 
 import { writeFileSync, writeFileSync as writeFs, mkdtempSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, isAbsolute } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import osMod from "node:os";
@@ -65,6 +65,10 @@ const args = parseArgs({
   options: {
     rounds: { type: "string", default: "3" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
+    // The record file's name inside outDir — kernels155.json is the
+    // harness's own default; a lane re-taking the record under its own
+    // name (kernels155a.json) passes --out instead of forking the file.
+    out: { type: "string", default: "kernels155.json" },
     "skip-wasmtime": { type: "boolean", default: false },
     only: { type: "string", default: "" },
     "merge-into": { type: "string", default: "" },
@@ -289,6 +293,28 @@ const COMPARE_NOTE =
   "the compare-shaped arm: V8's scalar compare loop pairs with its own SLP (and a counting loop's branch predicts near-perfectly on the fixed fill), so the V8 readings sit at or below the lane walk while the wasmtime leg shows the walk's win — the declared minimum is the parity floor and both engines' readings stand beside it";
 const DIV_NOTE =
   "division is divider-bound: the lane form feeds the same per-lane divider passes as the scalar chain, so the on/off reading sits near parity on V8 and the lane grouping may show where an engine's divider is per-instruction — the declared minimum is the parity floor and both engines' readings stand beside it";
+// The i32 two-input lane ops' wasmtime-side note: the walk itself compiles
+// to the same window body under both engines (the wasm loop bodies are
+// byte-identical between the called core and the in-driver twin —
+// v128.load/add/store over hoisted pointers), but Cranelift pays the
+// language's per-call semantics in full where TurboFan folds them: one
+// non-inlined core call (the core's body exceeds the inliner's 30-
+// instruction budget), the boxed Result the *Into spelling answers (a
+// 24-byte rho_alloc even when the caller discards or matches it — the
+// escape analysis keeps no cross-call enum on the stack), and the
+// reference-count drop chain for the moved arguments. The probe spelling
+// it directly (20000 passes of the 4096-cell i32 add under wasmtime):
+// the in-driver walk reads 13.6ms, the same walk behind one plain local
+// function's call+drop chain reads 20.3ms, the package call reads
+// 26.6ms — ~0.6 microseconds a pass of call+Result+RC against a 0.4
+// microsecond walk. V8 folds every piece and reads parity (0.9x); on
+// wasmtime the fastest walks expose the language cost most (the i32
+// lane add is ~0.1 ns/cell), the slower walks bury it (min, countEq and
+// the f32/f64 families read parity or better there). The declared
+// minimum is the parity floor on V8 and both engines' readings stand
+// beside it with this note naming the wasmtime gap's cause.
+const I32_CALLCOST_NOTE =
+  "the two-input i32 lane walk is the tier's fastest pass, so wasmtime's per-call language cost (the non-inlined core call, the boxed Result the *Into spelling answers, the moved-argument drop chain — ~0.6 us a pass against a 0.4 us walk; the probe: in-driver 13.6ms, plain-local-function 20.3ms, package call 26.6ms at 20000 passes) shows whole: the V8 reading is the parity reading and the wasmtime vs-hand column names the language cost, not the walk — the loop bodies are byte-identical between the core and the in-driver twin; the declared minimum is the parity floor and both engines' readings stand beside it";
 
 const OPS = [
   // ---- f64 (kernels/vector) ----
@@ -384,6 +410,8 @@ const OPS = [
   { name: "scale", ty: F32, module: "kernels/vectorf32", class: "Accelerated", floor: 1.3, parity: 0.85,
     kern: `vectorf32.scaleInto(z, a, 2.0);`, naiveExpr: `a[i] * 2.0`, hand: (ty) => handScalarOp(ty, "*", "2.0") },
   { name: "axpy", ty: F32, module: "kernels/vectorf32", class: "Accelerated", floor: 2.0, parity: 0.85,
+    engineNote:
+      "the f32 axpy pass is the family's fastest two-input walk (~0.45 us at 4096 cells), so V8's per-call cost for the checked *Into spelling (the wrapper's checks, the boxed Result, the moved-argument drops — ~0.05 us a pass TurboFan mostly folds) reads as the 0.82-0.84x vs-hand column while vs-naive reads 1.35-1.41x; the reading stands beside the declared parity",
     kern: `vectorf32.axpyInto(z, 1.25, a, b);`, naiveExpr: `1.25 * a[i] + b[i]`, hand: handAxpy },
   { name: "add", ty: F32, module: "kernels/vectorf32", class: "Accelerated", floor: 1.3, parity: 0.85,
     kern: `vectorf32.addInto(z, a, b);`, naiveExpr: `a[i] + b[i]`, hand: (ty) => handBin(ty, "+") },
@@ -458,11 +486,11 @@ const OPS = [
     kern: `intvector.fillInto(z, 1);`, naiveKind: "fillI", hand: handFill },
   { name: "copy", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 1.4, parity: 0.85,
     kern: `intvector.copyInto(z, a);`, naiveKind: "copy", hand: handCopy },
-  { name: "add", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 2.0, parity: 0.85,
+  { name: "add", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 2.0, parity: 0.85, engineNote: I32_CALLCOST_NOTE,
     kern: `intvector.addInto(z, a, b);`, naiveExpr: `a[i] + b[i]`, hand: (ty) => handBin(ty, "+"), sizes: [16, 37, 4095] },
-  { name: "sub", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 1.3, parity: 0.85,
+  { name: "sub", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 1.3, parity: 0.85, engineNote: I32_CALLCOST_NOTE,
     kern: `intvector.subInto(z, a, b);`, naiveExpr: `a[i] - b[i]`, hand: (ty) => handBin(ty, "-") },
-  { name: "mul", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 1.3, parity: 0.85,
+  { name: "mul", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 1.3, parity: 0.85, engineNote: I32_CALLCOST_NOTE,
     kern: `intvector.mulInto(z, a, b);`, naiveExpr: `a[i] * b[i]`, hand: (ty) => handBin(ty, "*") },
   { name: "addScalar", ty: I32, module: "kernels/intvector", class: "Accelerated", floor: 1.3, parity: 0.85,
     kern: `intvector.addScalarInto(z, a, 1);`, naiveExpr: `a[i] + 1`, hand: (ty) => handScalarOp(ty, "+", "1") },
@@ -608,7 +636,13 @@ function driverSource(op, side, size, reps, clocked = false) {
     }
   } else {
     for (const l of op.hand(ty)) lines.push(`    ${l}`);
+    // The integer-answer rows carry their value in `cnt` on the kernels
+    // and naive sides (the i32 extremes' doc answers Option, summed into
+    // cnt beside countEq); the hand side accumulates the same cells into
+    // the same name, or the checksum law throws here. The float extremes
+    // ride `acc` on every side.
     if (op.hand === handCountEq) lines.push(`    cnt += c;`);
+    else if (op.intoCnt) lines.push(`    cnt += cur;`);
     else if (op.name === "min" || op.name === "max") lines.push(`    acc += cur;`);
   }
   lines.push(`    r += 1;`);
@@ -702,6 +736,13 @@ function runWasmtime(wasmBytes, slug) {
 // loaded machine than the 500 the first take used.
 const WASMTIME_REP_MULTIPLIER = 100;
 const BULK = 4096;
+// The default size sweep every Accelerated op rides beside its bulk row:
+// the small lane-multiple (8), the small lane-multiple past one window
+// step (16), the requested mid and mid-tail sizes (100, 1000 — the
+// wrapper's one-call-per-pass overhead against real walks), and the
+// non-multiple-of-lane tail (4095; an entry may add its own, merged
+// here). The sub-4095 sizes ride the V8 leg only.
+const DEFAULT_SWEEP = [8, 16, 100, 1000, 4095];
 const CONFIGS = [];
 for (const op of OPS) {
   const reps = op.kern.includes("Into") ? 200 : 400;
@@ -713,7 +754,10 @@ for (const op of OPS) {
     wasmReps: reps * WASMTIME_REP_MULTIPLIER,
     wasmtime: true,
   });
-  for (const size of op.sizes ?? []) {
+  const sweep = op.class === "Accelerated"
+    ? [...new Set([...DEFAULT_SWEEP, ...(op.sizes ?? [])])].sort((a, b) => a - b)
+    : (op.sizes ?? []);
+  for (const size of sweep) {
     if (size === BULK) continue;
     CONFIGS.push({
       name: `${op.name}-${op.ty}-${size}`,
@@ -971,15 +1015,20 @@ for (const config of runConfigs) {
 const loadEnd = osMod.loadavg();
 record.loadAverageAtEnd = loadEnd.map((v) => v.toFixed(2)).join(" ");
 
-const outPath = join(args.values.outDir, "kernels155.json");
+const outPath = join(args.values.outDir, args.values.out);
 if (mergePath) {
   // Splice this subset run's entries back into the taken record. Every
   // number in the merged file is this harness's own output; the merged
   // record names the re-taken rows beside the load window that poisoned
   // their first take. A NaN row left uncovered is refused: the operator
-  // widens --only instead of shipping an unreadable ratio.
+  // widens --only instead of shipping an unreadable ratio. The record
+  // name resolves like --out does — against outDir unless an absolute
+  // or explicitly relative path is spelled.
   const { readFileSync: readFs } = await import("node:fs");
-  const old = JSON.parse(readFs(mergePath, "utf8"));
+  const mergeFull = isAbsolute(mergePath) || mergePath.startsWith("./") || mergePath.startsWith("../")
+    ? mergePath
+    : join(args.values.outDir, mergePath);
+  const old = JSON.parse(readFs(mergeFull, "utf8"));
   const nanRows = Object.entries(old.configs)
     .filter(([, c]) => Object.values(c.v8?.ratios ?? {}).some((r) => Number.isNaN(r)))
     .map(([n]) => n);
@@ -997,10 +1046,14 @@ if (mergePath) {
     ...(old.burstNotes ?? []).filter((n) => !(n.split(":")[0] in record.configs)),
     ...record.burstNotes,
   ];
+  // The re-taken rows ACCUMULATE across merges: a chunk-assembled record
+  // (the foreground-pass law) splices many subsets, and the block names
+  // every row any pass took, not just the last chunk's.
+  const previousRows = old.retaken?.rows ?? [];
   old.retaken = {
     date: new Date().toISOString().slice(0, 10),
-    rows: Object.keys(record.configs),
-    note: "these rows' first take read no healthy round — the burst guard exhausted its attempt budget inside that load window — and were re-taken by a --only pass against a quieter window; every ratio in this file remains lab/kernels155-ab.mjs's own output",
+    rows: [...new Set([...previousRows, ...Object.keys(record.configs)])],
+    note: "these rows were taken by a --only pass of this chunked run and spliced back — either the chunk re-took rows a load window poisoned (a calibration ratio past the burst bar on every attempt) or it extends the record's sweep; every number in this file remains lab/kernels155-ab.mjs's own output, and a foreground pass is the shape that reads healthy (a several-minutes background process reads the machine's background-QoS throttle as ~20x calibration and every round poisons)",
     loadAverageAtRetakeStart: loadStart.map((v) => v.toFixed(2)).join(" "),
     loadAverageAtRetakeEnd: record.loadAverageAtEnd,
   };
