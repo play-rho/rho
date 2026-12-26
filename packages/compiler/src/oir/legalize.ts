@@ -20,7 +20,7 @@
 
 import type { IrInstr, IrLocal, IrFunc } from "../ir.js";
 import { OirBail } from "./form.js";
-import type { OirBlock, OirEdge, OirFunc, OirInstr } from "./form.js";
+import type { OirBlock, OirEdge, OirFunc, OirInstr, OirValue } from "./form.js";
 
 export interface LegalizedOirBody {
   body: IrInstr[];
@@ -32,7 +32,22 @@ export interface LegalizedOirBody {
  * structured MIR. Block arguments become fresh slots; each incoming
  * edge stores its hand-off value into the argument's slot before the
  * edge's terminator; the structured nesting re-materializes from the
- * skeleton the construction preserved. */
+ * skeleton the construction preserved.
+ *
+ * One materialization refinement keeps the loop rewrites' world
+ * unchanged: a back edge's or a structured join's hand-off whose value
+ * is a single-use scalar computation defined in the handing block is
+ * materialized DIRECTLY into the carried slot — the defining
+ * instruction's destination is patched to the argument's row and the
+ * edge store disappears. The naive spelling (`binop` to a fresh temp,
+ * then `storeLocal` into the carrier at the edge) is semantically
+ * identical but is a shape the downstream loop passes never held: the
+ * bounds elision, the LCG rewrite, the counting-loop unroll, the
+ * pre-sizing rewrite and the strength reduction all read the canonical
+ * update spelling (`i = i + 1` written straight into the slot the loop
+ * condition reads), and on the naive spelling they all refuse — a
+ * converted loop loses every downstream loop optimization without this
+ * (the fir kernel's 30x measured exactly that). */
 export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFunc): LegalizedOirBody {
   const locals = func.locals.slice();
   const localOf = new Map<number, IrLocal>();
@@ -51,7 +66,7 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
     // carried storage as per-copy scratch and break the carry chain.
     locals.push({ ...from, index: v.slot, name: `oir$arg${v.id}`, isParam: false, isTemp: false });
   }
-  const body = matInstrs(oir.entryChain);
+  const body = matInstrs(oir, oir.entryChain);
   // Heap block-argument rows need their HOMING record before any edge
   // store. The edge stores are often the slot's first write, and when
   // the first write sits inside an if arm (or any nested frame) rc-insert
@@ -68,15 +83,77 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   return { body: [...homes, ...body], locals };
 }
 
+/** The raw instruction kinds whose destination the direct store may
+ * patch: the scalar producers the emitter spells with one destination
+ * field. Calls are refused (their results are usually heap values and
+ * the store-with-call adjacency is RC-adjacent too), copies add
+ * nothing, and everything else has no destination at all. */
+function patchableDst(raw: IrInstr): boolean {
+  switch (raw.k) {
+    case "const":
+    case "binop":
+    case "unop":
+    case "convert":
+    case "convertInt":
+    case "reinterpret":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** The direct store's decision, taken BEFORE the handing block's
+ * instructions materialize (the patch works by giving the defining
+ * instruction the carried row as its destination, and the instruction
+ * has already spelled itself by the time the edge store would run).
+ * Fired only for a back edge or a structured join: a while-enter edge's
+ * def can sit far from the edge and a brk edge's carrier routing is its
+ * own contract (the spills stay spelled).
+ *
+ * The conditions, each one of them load-bearing:
+ * - the hand-off value is a scalar (`heap` carriers keep the store —
+ *   rc-insert reads the store as the carrier's write);
+ * - it is defined by a live patchable instruction IN THE HANDING BLOCK
+ *   (a def from an outer block would have to move, and moving an
+ *   instruction across anything is not a legalizer's business);
+ * - no live instruction between the def and the edge WRITES the carried
+ *   row. A read is not refused: after the redefinition the SSA env maps
+ *   the carried slot to the def's own value, so a later read of the row
+ *   is a read of the def — exactly what the legacy sequential spelling
+ *   orders (`i = i + 1` written in place, the next statement reading the
+ *   new value). A second write would reorder a store past a store.
+ * The patch then retargets the value's slot: every later reader of the
+ * value — the header's condition, the join's continuation, the other
+ * operands reading it — already looks at that row, and the materializer
+ * spells the def's destination from it. */
+function tryDirectStore(edge: OirEdge, p: OirValue, arg: OirValue): boolean {
+  if (edge.flow !== "latch" && edge.flow !== "fall") return false;
+  if (p.heap || arg.heap) return false;
+  if (arg.kind !== "instr" || arg.instr === undefined || arg.instr.dead) return false;
+  const def = arg.instr;
+  if (def.block !== edge.pred) return false;
+  if (!patchableDst(def.raw)) return false;
+  const from = def.block.instrs.indexOf(def);
+  for (let j = from + 1; j < def.block.instrs.length; j++) {
+    const s = def.block.instrs[j]!;
+    if (s.dead) continue;
+    if (s.dst !== null && s.dst.slot === p.slot) return false;
+  }
+  arg.slot = p.slot;
+  return true;
+}
+
 /** The slot stores one edge's hand-offs before its terminator: the
  * successor's block arguments, plus a brk edge's carrier spills (the
  * loop-exit values the brk path hands through the header's argument
- * rows — see the construction's exit routing in form.ts). */
+ * rows — see the construction's exit routing in form.ts). A hand-off
+ * the direct store took spells nothing (its value already lives in the
+ * carried row). */
 function emitEdgeStores(edge: OirEdge, out: IrInstr[]): void {
   for (let i = 0; i < edge.succ.params.length; i++) {
     const p = edge.succ.params[i]!;
     const arg = edge.args[i]!;
-    if (arg === p) continue; // the identity hand-off stores nothing
+    if (arg === p || arg.slot === p.slot) continue; // the identity hand-off stores nothing
     out.push({ k: "storeLocal", dst: p.slot, src: arg.slot, wasm: p.type });
   }
   for (const s of edge.spill ?? []) {
@@ -122,13 +199,26 @@ function matInstr(s: OirInstr): IrInstr | null {
   }
 }
 
-function matInstrs(chain: OirBlock[]): IrInstr[] {
+function matInstrs(oir: OirFunc, chain: OirBlock[]): IrInstr[] {
   const out: IrInstr[] = [];
-  for (const b of chain) matBlock(b, out);
+  for (const b of chain) matBlock(oir, b, out);
   return out;
 }
 
-function matBlock(b: OirBlock, out: IrInstr[]): void {
+function matBlock(oir: OirFunc, b: OirBlock, out: IrInstr[]): void {
+  const t0 = b.term;
+  // The direct stores are decided before the block's instructions
+  // materialize: the patch retargets the defining instruction's own
+  // destination, and the instruction spells itself during the walk
+  // below.
+  if (t0 !== null && t0.k === "jump" && (t0.edge.flow === "latch" || t0.edge.flow === "fall")) {
+    for (let i = 0; i < t0.edge.succ.params.length; i++) {
+      const p = t0.edge.succ.params[i]!;
+      const arg = t0.edge.args[i]!;
+      if (arg === p) continue;
+      tryDirectStore(t0.edge, p, arg);
+    }
+  }
   for (const s of b.instrs) {
     const m = matInstr(s);
     if (m !== null) out.push(m);
@@ -142,9 +232,9 @@ function matBlock(b: OirBlock, out: IrInstr[]): void {
       // emission); every other edge stores right here.
       if (t.enter === undefined) emitEdgeStores(t.edge, out);
       if (t.enter?.kind === "while") {
-        emitWhile(t.enter.header, out);
+        emitWhile(oir, t.enter.header, out);
       } else if (t.enter?.kind === "scope") {
-        out.push({ k: "blockScope", body: matInstrs(t.enter.bodyChain) });
+        out.push({ k: "blockScope", body: matInstrs(oir, t.enter.bodyChain) });
       } else if (t.edge.flow === "brk") {
         out.push({ k: "brk" });
       } else if (t.edge.flow === "continue") {
@@ -161,8 +251,8 @@ function matBlock(b: OirBlock, out: IrInstr[]): void {
       out.push({
         k: "if",
         cond: t.cond.slot,
-        then: matInstrs(t.thenChain!),
-        else: matInstrs(t.elseChain!),
+        then: matInstrs(oir, t.thenChain!),
+        else: matInstrs(oir, t.elseChain!),
       });
       return;
     }
@@ -177,7 +267,7 @@ function matBlock(b: OirBlock, out: IrInstr[]): void {
   }
 }
 
-function emitWhile(header: OirBlock, out: IrInstr[]): void {
+function emitWhile(oir: OirFunc, header: OirBlock, out: IrInstr[]): void {
   const term = header.term;
   if (term === null || term.k !== "branch" || term.shape !== "while") {
     throw new OirBail("legalize: a loop header without its condition branch");
@@ -191,7 +281,7 @@ function emitWhile(header: OirBlock, out: IrInstr[]): void {
     k: "while",
     condInstrs: header.instrs.map((s) => matInstr(s)).filter((m): m is IrInstr => m !== null),
     cond: term.cond.slot,
-    body: matInstrs(term.bodyChain!),
+    body: matInstrs(oir, term.bodyChain!),
   });
   // The false edge spells NO stores here. Instructions after the `while`
   // run on brk exits too, so a hand-off placed after the loop would

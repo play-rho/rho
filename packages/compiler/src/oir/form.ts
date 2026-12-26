@@ -32,15 +32,20 @@
  *   remainder, an overflow check) is neither folded nor commoned (the
  *   fold and GVN tables refuse it), so a trap's path and record are the
  *   input body's own.
- * - Float and order: every float instruction passes through untouched —
- *   no fold, no common, no reorder (the NaN/-0 law keeps every float
- *   answer bit-for-bit).
+ * - Float and order: float arithmetic folds only by the fold table's
+ *   finiteness law (every operand and the result finite; `-1.0 * 0.0`
+ *   folds to `-0.0`; a NaN operand never folds through) and the
+ *   order-sensitive float ops (`div`, `fmin`, `fmax`, `copysign`) never
+ *   common (the NaN-payload law keeps every float answer bit-for-bit).
  * - Bails: conversion is all-or-nothing per function. An unsupported
  *   instruction kind, a slot read with no incoming definition, a control
  *   shape outside `if`/`while`/`blockScope`/`break`/`continue`/`return`,
  *   a loop condition that carries nested control, or a loop-carried
  *   borrowed receiver throws `OirBail` and the caller keeps the original
- *   body. No partial conversion ever reaches legalization.
+ *   body. No partial conversion ever reaches legalization. (The
+ *   production pass declines `while`-bearing functions before attempting
+ *   the conversion at all — the step-2 surface law at `oirConstprop`,
+ *   a pass-level decision, not a form-level one.)
  *
  * Round-trip law: `legalizeOir(lowerToOir(fn))` re-materializes a
  * structured MIR body that answers identically — same stdout, same exit,
@@ -56,6 +61,20 @@ import { walkInstrs, writerOf } from "../irwalk.js";
 
 /** Thrown by the construction on any shape the modeled surface does not carry. */
 export class OirBail extends Error {}
+
+/** Does the body (nested control included) carry a `while`? The step-2
+ * pass's surface-law pre-scan — see `oirConstprop` for the law and its
+ * measured evidence: the construction models the loop (this form's own
+ * shape evidence and the migration's steps 3-6 stand on it), but the
+ * production pass declines it while the downstream loop passes still
+ * read the lowerer's loop spelling. */
+export function bodyBearsWhile(body: IrInstr[]): boolean {
+  let found = false;
+  walkInstrs(body, (instr) => {
+    if (instr.k === "while") found = true;
+  });
+  return found;
+}
 
 /* ------------------------------------------------------------------ */
 /* The form                                                            */

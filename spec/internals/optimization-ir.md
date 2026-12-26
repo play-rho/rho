@@ -191,24 +191,39 @@ side until the gate clears:
    inside the OIR step), the internal configuration
    (`ProjectOptions.optPipeline`, carried in the pipeline overrides bag)
    selects the engine, and `tools/oir-parity.mjs` is the differential
-   gate. The modeled surface is straight-line + `if` + `while` +
-   `blockScope` over the declared-pure leaves; the OIR fold table is the
-   conservative subset (integers wrap and fold, comparisons fold, floats
-   never fold or common — the NaN/-0 law) until a widening carries its
-   own gate evidence. The gate forced two materialization laws the
-   legalize owns, both pre-RC spelling contracts rc-insert already reads
-   elsewhere: a brk-bearing loop's exit takes no block arguments — its
-   values route through the loop's carrier slots (the header's arguments,
-   whose rows the enter/latch stores maintain), each brk edge spilling
-   its own value into the carrier before the brk, because the
-   instructions after a `while` run on brk exits too and a false-edge
-   hand-off placed there would clobber them; and every heap
-   block-argument row carries a function-entry uninitialized
-   `declareLocal` homing record, because a first store inside a branch
-   frame would home the slot in that frame and rc-insert's frame-end
-   drop would release the carried value while the join still reads it
-   (the contract the inliner obeys by declaring its region carriers
-   before the region).
+   gate. The modeled surface is straight-line + `if` + `blockScope` over
+   the declared-pure leaves; a `while`-bearing body bails until the loop
+   passes themselves read this form (steps 3-6) — the step-2 A/B
+   (`lab/results/oirgvn-round1.json`, `oirgvn-round2.json`) measured the
+   alternative as a cliff: a converted loop re-spells the update and
+   condition the downstream loop passes match (the bounds elision, the
+   pre-sizing rewrite, the LCG unroll, the unroll, the hoist, the
+   strength reduction, the vectorizer — every one a MIR pass keyed to
+   the lowerer's spelling), so the function kept the GVN's intrabody win
+   and lost those passes' whole payoff, up to 30x on the fir kernel.
+   The OIR fold table is the conservative subset (integers wrap and
+   fold, comparisons fold; floats fold under the MIR table's finiteness
+   law — finite operands and result, f32 through `Math.fround` — while
+   the order-sensitive float ops never common; the NaN/-0 law) until a
+   widening carries its own gate evidence. The gate forced two
+   materialization laws the legalize owns, both pre-RC spelling
+   contracts rc-insert already reads elsewhere: a brk-bearing loop's
+   exit takes no block arguments — its values route through the loop's
+   carrier slots (the header's arguments, whose rows the enter/latch
+   stores maintain), each brk edge spilling its own value into the
+   carrier before the brk, because the instructions after a `while` run
+   on brk exits too and a false-edge hand-off placed there would clobber
+   them; and every heap block-argument row carries a function-entry
+   uninitialized `declareLocal` homing record, because a first store
+   inside a branch frame would home the slot in that frame and
+   rc-insert's frame-end drop would release the carried value while the
+   join still reads it (the contract the inliner obeys by declaring its
+   region carriers before the region). The materialization also patches
+   a join's or back edge's single scalar redefinition directly into the
+   carried slot — the naive temp-plus-edge-store spelling is semantically
+   identical but is a shape the loop rewrites' matchers never held, and
+   the direct store keeps the legalized body at the spelling those
+   passes read when the loop surface returns with steps 3-6.
 3. **Bounds and range elision** (today `bounds.ts`). The range analysis
    produces facts once; elision consumes them. The compound-condition
    proofs the MIR pass re-scans per shape become ordinary
@@ -289,6 +304,9 @@ productionized under `src/oir/` and registered in the pipeline behind the
 internal `optPipeline` configuration, with the differential gate
 (`tools/oir-parity.mjs`, fast leg `tools/oir-parity.test.mjs`) comparing
 the corpus under both engines — `legacy` stays the default and the
-byte-identity baseline until a gate clears. Steps 3 and later are planned
-work gated the same way; `--opt none` remains the scalar oracle both
-engines are debugged against.
+byte-identity baseline until a gate clears. The step-2 surface converts
+straight-line, `if` and `blockScope` bodies only; a `while`-bearing
+function bails to the MIR pass until the loop passes migrate (steps
+3-6), per the round-1/round-2 A/B evidence the decision states. Steps 3
+and later are planned work gated the same way; `--opt none` remains the
+scalar oracle both engines are debugged against.

@@ -11,15 +11,19 @@
  * argument, never a stale constant.
  *
  * The tables are deliberately the CONSERVATIVE subset of the MIR pass's:
- * integers wrap and fold; comparisons fold to 0/1; every float op stays
- * an instruction (the NaN/-0 law — the MIR table's finiteness proofs are
- * real, but step 2's gate measures parity first and strength second, so
- * the OIR table starts at the shapes the declared laws state outright);
- * shifts stay instructions (the masking law); division and remainder
- * stay instructions and never common (the trap law — the MIR pass's
- * block-local division CSE is not reproduced here until the trap-path
- * proof carries over). Widening the tables is the record's incremental
- * plan, each widening riding the same differential gate.
+ * integers wrap and fold; comparisons fold to 0/1; floats fold under the
+ * MIR table's own finiteness law (every operand and the result finite, an
+ * f32 answer rounded through `Math.fround`, `-1.0 * 0.0` folding to
+ * `-0.0`, a NaN operand never folding through). The value keys stay
+ * stricter than the fold table: the order-sensitive float ops (`div`,
+ * `fmin`, `fmax`, `copysign` — the NaN-payload law) never common, while
+ * the deterministic ones (`add`/`sub`/`mul`, the comparisons) common
+ * bit-exactly; shifts stay instructions (the masking law); integer
+ * division and remainder stay instructions and never common (the trap
+ * law — the MIR pass's block-local division CSE is not reproduced here
+ * until the trap-path proof carries over). Widening the tables is the
+ * record's incremental plan, each widening riding the same differential
+ * gate.
  *
  * Everything here consumes the declared effects of form.ts's leaf set:
  * the GVN keys cover exactly the pure, non-heap, non-trapping ops, so a
@@ -34,10 +38,12 @@ import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 
 /** The wrap-safe, trap-free binops the fold table takes. Division,
  * remainder and the shifts stay instructions (the trap law and the
- * masking law); every float op stays an instruction (the NaN/-0 law);
- * a narrow-masked result stays an instruction (the byte masking law). */
+ * masking law); a narrow-masked result stays an instruction (the byte
+ * masking law). */
 const FOLDABLE_WRAP = new Set(["add", "sub", "mul", "and", "or", "xor"]);
 const FOLDABLE_CMP = new Set(["eq", "ne", "lt", "le", "gt", "ge"]);
+/** The float arith the MIR table folds under the finiteness law. */
+const FOLDABLE_FLOAT = new Set(["add", "sub", "mul", "div", "fmin", "fmax", "copysign"]);
 
 function foldBinop(op: string, wasm: WasmVal, a: number | bigint, b: number | bigint): number | bigint | undefined {
   if (wasm === "i32") {
@@ -104,7 +110,61 @@ function foldBinop(op: string, wasm: WasmVal, a: number | bigint, b: number | bi
         return undefined;
     }
   }
-  return undefined; // floats never fold (the NaN/-0 law)
+  if (wasm === "f32" || wasm === "f64") {
+    const x = a as number;
+    const y = b as number;
+    // A comparison is exact for any known operands (its answer is a 0/1),
+    // NaNs included — the MIR table's law verbatim.
+    switch (op) {
+      case "eq":
+        return x === y ? 1 : 0;
+      case "ne":
+        return x !== y ? 1 : 0;
+      case "lt":
+        return x < y ? 1 : 0;
+      case "le":
+        return x <= y ? 1 : 0;
+      case "gt":
+        return x > y ? 1 : 0;
+      case "ge":
+        return x >= y ? 1 : 0;
+      default:
+        break;
+    }
+    if (!FOLDABLE_FLOAT.has(op)) return undefined;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined; // NaN/+-Infinity operands keep the instruction
+    let r: number;
+    switch (op) {
+      case "add":
+        r = x + y;
+        break;
+      case "sub":
+        r = x - y;
+        break;
+      case "mul":
+        r = x * y;
+        break;
+      case "div":
+        r = x / y;
+        break; // no trap: a non-finite answer is refused below
+      // The wasm zero law is Math.min/max's own (fmin(+0,-0) = -0,
+      // fmax(+0,-0) = +0); NaN operands never reach here.
+      case "fmin":
+        r = Math.min(x, y);
+        break;
+      case "fmax":
+        r = Math.max(x, y);
+        break;
+      case "copysign":
+        r = y < 0 || Object.is(y, -0) ? -Math.abs(x) : Math.abs(x);
+        break;
+      default:
+        return undefined;
+    }
+    if (!Number.isFinite(r)) return undefined; // NaN/+-Infinity results keep the instruction
+    return wasm === "f32" ? Math.fround(r) : r;
+  }
+  return undefined;
 }
 
 function constOf(v: OirValue): { wasm: WasmVal; value: number | bigint } | undefined {
@@ -112,6 +172,21 @@ function constOf(v: OirValue): { wasm: WasmVal; value: number | bigint } | undef
   const raw = v.instr.raw;
   if (raw.k !== "const") return undefined;
   return { wasm: raw.wasm, value: raw.value };
+}
+
+/** The bit-exact key of a float constant. `String(-0.0)` is `"0"` and a
+ * NaN's payload is invisible to `===`, so the plain-value key would
+ * common a `-0.0` into a `+0.0` def (or one NaN payload into another)
+ * and answer the wrong bits — a distinction the fold table itself can
+ * now create (`-1.0 * 0.0` folds to `-0.0`). */
+function floatConstBits(wasm: WasmVal, v: number): string {
+  const dv = new DataView(new ArrayBuffer(8));
+  if (wasm === "f32") {
+    dv.setFloat32(0, v);
+    return `${dv.getUint32(0)}`;
+  }
+  dv.setFloat64(0, v);
+  return `${dv.getBigUint64(0)}`;
 }
 
 /** The pure, non-heap ops GVN may common, with their value key. */
@@ -122,6 +197,7 @@ function pureKey(s: OirInstr): string | undefined {
   const operandIds = s.operands.map((o) => o.id).join(",");
   switch (raw.k) {
     case "const":
+      if (raw.wasm === "f32" || raw.wasm === "f64") return `const|${raw.wasm}|${floatConstBits(raw.wasm, raw.value as number)}`;
       return `const|${raw.wasm}|${raw.value}`;
     case "binop":
       // Trapping (division, remainder), overflow-checked and

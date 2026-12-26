@@ -179,11 +179,14 @@ describe("the spike the record cites as step 1's evidence", () => {
     const { emitWasm } = await import("../packages/compiler/dist/src/wasm/emit.js");
     const source = [
       "fn main() -> i32 {",
+      "  let mut a: Array[i32] = Array.new(8, 0);",
+      "  a.set(0, 5);",
       "  let mut sum = 0;",
-      "  let mut i = 0;",
-      "  while i < 10 {",
-      "    sum += i * 2;",
-      "    i += 1;",
+      "  let x = a.get(0) * 2;",
+      "  if x > 4 {",
+      "    sum += x + 1;",
+      "  } else {",
+      "    sum += 1;",
       "  }",
       "  print(sum);",
       "  0",

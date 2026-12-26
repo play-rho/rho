@@ -414,8 +414,9 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // structured-SSA form. Per function: lowerToOir -> foldAndGvn ->
     // legalizeOir, the legalized body spliced back in place of the
     // original; a function the conversion bails on (an unmodeled kind,
-    // a control shape outside if/while/blockScope, a loop condition
-    // carrying nested control) takes the MIR constprop pass's own
+    // a control shape outside if/blockScope, a while-bearing body — the
+    // loop rewrites own the loop spelling until they migrate onto the
+    // form, the ADR's steps 3-6) takes the MIR constprop pass's own
     // per-function treatment inside this pass — the ADR's
     // all-or-nothing law, and exactly one constprop path per function.
     // Pure value rewrites only: the legalize re-materializes the same
