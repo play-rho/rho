@@ -10,6 +10,13 @@
  * record, and a runaway export is stopped instead of freezing the page),
  * and rich values cross by the same alloc/write/call/read/free protocol the
  * `rho build --web` glue implements — the worker carries it.
+ *
+ * The worker itself comes from the page's pool (`worker-pool.ts`): the
+ * first call spawns the boundary worker, and every call after rides the
+ * spare the last clean call handed back. The instance per call stays fresh
+ * — the story above is unchanged — and so does the killability law: a call
+ * that ran past its time limit, or a worker that failed to load, is
+ * terminated and never recycled.
  */
 
 import {
@@ -30,9 +37,27 @@ import {
   t,
   tf,
 } from "./i18n.js";
+import { WorkerPool } from "./worker-pool.js";
 
 /** How long one export call may run before its worker is terminated. */
 const CALL_LIMIT_MS = 5000;
+
+/**
+ * The page's boundary-worker pool: one idle spare over the interop worker
+ * script. Exported for the tests that reset the pool between cases; the
+ * page itself rides the module's own instance.
+ */
+export const interopWorkerPool = new WorkerPool(() =>
+  new Worker(new URL("./interop-worker.ts", import.meta.url), { type: "module" }),
+);
+
+/**
+ * How a settled call's worker ends: `"recycle"` — the call answered
+ * cleanly, its worker becomes the next call's spare — or `"kill"`, the
+ * killability law's path (the limit fired, or the worker already errored)
+ * where the worker terminates and is never recycled.
+ */
+type WorkerDisposition = "recycle" | "kill";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -196,28 +221,35 @@ interface BoundaryReply {
 }
 
 /**
- * One call in a fresh worker, stopped after the time limit: the page
- * terminates the worker, so a call that never returns cannot freeze it.
+ * One call on a pooled boundary worker, stopped after the time limit: the
+ * page terminates the worker at the limit (killability — that worker is
+ * never recycled), so a call that never returns cannot freeze the page. A
+ * clean call hands its worker back to the pool as the next call's spare,
+ * which is what keeps the fresh-instance story above while dropping the
+ * per-call worker boot.
  */
-function callInWorker(wasm: Uint8Array, call: BoundaryCallMessage, source?: string): Promise<BoundaryReply> {
+export function callInWorker(wasm: Uint8Array, call: BoundaryCallMessage, source?: string): Promise<BoundaryReply> {
   return new Promise((resolve) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL("./interop-worker.ts", import.meta.url), { type: "module" });
-    } catch {
+    const worker = interopWorkerPool.acquire();
+    if (worker === undefined) {
       resolve({ ok: false, runtimeError: "the boundary worker did not start" });
       return;
     }
-    const finish = (result: BoundaryReply): void => {
+    let finished = false;
+    const finish = (result: BoundaryReply, disposition: WorkerDisposition): void => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
-      worker.terminate();
+      if (disposition === "recycle") interopWorkerPool.release(worker);
+      else interopWorkerPool.kill(worker);
       resolve(result);
     };
-    const timer = setTimeout(() => finish({ ok: false, timedOut: true }), CALL_LIMIT_MS);
-    worker.onmessage = (event: MessageEvent<{ id: number; result: BoundaryReply }>) => finish(event.data.result);
+    const timer = setTimeout(() => finish({ ok: false, timedOut: true }, "kill"), CALL_LIMIT_MS);
+    worker.onmessage = (event: MessageEvent<{ id: number; result: BoundaryReply }>) => finish(event.data.result, "recycle");
     worker.onerror = (event) => {
       event.preventDefault();
-      finish({ ok: false, runtimeError: "the boundary worker failed to load" });
+      interopWorkerPool.kill(worker);
+      finish({ ok: false, runtimeError: "the boundary worker failed to load" }, "kill");
     };
     worker.postMessage({ id: 0, wasm, source, call });
   });

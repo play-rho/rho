@@ -1,12 +1,14 @@
 /**
  * `assets/run-worker.js`: runs one compiled module per message, off the page's
  * thread. The page that owns this worker may terminate it at any time, which
- * is how a program that never returns gets stopped without freezing the page.
- * `input`, when present, is the program's stdin: the page's textarea bytes,
- * served to the module as one chunk followed by end of input. `call`, when
- * present, names an exported `pub fn` to invoke instead of `main`, with its
- * scalar arguments — the exports panel's Run buttons come through here, so
- * an export that never returns is stopped exactly like a program is.
+ * is how a program that never returns gets stopped without freezing the page —
+ * and the page's pool hands this worker back only for messages whose runs
+ * ended cleanly, so every message still meets a fresh instance over a fresh
+ * heap. `input`, when present, is the program's stdin: the page's textarea
+ * bytes, served to the module as one chunk followed by end of input. `call`,
+ * when present, names an exported `pub fn` to invoke instead of `main`, with
+ * its scalar arguments — the exports panel's Run buttons come through here,
+ * so an export that never returns is stopped exactly like a program is.
  *
  * Both paths run through the playground core's `executeProgram`/
  * `callRhoExport`, which bind the built-in host groups for exactly the
