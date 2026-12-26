@@ -1,0 +1,158 @@
+// The MPMC queue's occupancy-visibility proof: one producer publishes N
+// items while one consumer drains them in TWO gated rounds, and main
+// reads the queue's occupancy — through the free function and through the
+// queueAt handle — at deterministic rendezvous points, where no party is
+// mid-exchange and the reading is exact. queueLen's own law names the
+// shape: a reading taken while the parties run can overshoot, but at a
+// quiescent point the two loads answer the true occupancy — the
+// cross-thread visibility only real threads exercise (the single-threaded
+// driver pins the same snapshot on the caller's own thread).
+//
+// The rendezvous discipline is the no-lost-wake handoff: every gate is a
+// signalDone (the store BEFORE the notify) answered by a waitDone (park
+// on zero — the entry-time not-equal check fast-paths a signal that
+// landed first), so no gate depends on the scheduler's timing: a party
+// that has not parked yet fast-paths, a parked party is woken by the
+// notify, and a lost wake would hang the run into the suite's ceiling
+// instead of passing quietly. Producer and consumer touch the queue only
+// inside their gated windows, so at every reading point the head and tail
+// counters are quiescent: full = N (the consumer still parked on its
+// round gate), mid = N - M (round 1 done, round 2 still gated — the
+// consumer's own reading stored beside main's), drained = 0 after round
+// 2. The capacity IS N, so the producer's fullness park never fires and
+// the whole publish side runs to its done flag. One producer feeding one
+// consumer across an unreset queue makes the FIFO law exact, not
+// statistical: the i-th pop over BOTH rounds must answer i — any lost,
+// doubled or reordered item is a bad count and a broken i64 sum.
+//
+// Layout (the program's data area, parallel.dataBase() onward): the queue
+// at +0 (16 header bytes + QUEUE_CAP*8 slot bytes), then the gate block —
+// the producer's done flag at +144, the consumer's round gates at
+// +148/+156, the round flags at +152/+160, the consumer's own occupancy
+// reading at +164, its pop count at +168, its bad count at +172, its i64
+// sum at +176 (8-aligned). Every cell is written by exactly one party and
+// read only after that party's flag answered.
+import "std/atomic";
+import "std/parallel";
+
+const N: i32 = 16;
+
+const M: i32 = 5;
+
+const QUEUE_CAP: i32 = 16;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let q = parallel.dataBase();
+  let producerDone = q + 144;
+  let go1 = q + 148;
+  let round1Done = q + 152;
+  let go2 = q + 156;
+  let consumerDone = q + 160;
+  let clenObs = q + 164;
+  let got = q + 168;
+  let bad = q + 172;
+  let sum = q + 176;
+  if workerId == 0 {
+    // The producer: N pushes through the free functions, the worker law.
+    let mut i = 0;
+    while i < N {
+      parallel.queuePush(q, i);
+      i += 1;
+    }
+    parallel.signalDone(producerDone);
+  } else {
+    // The consumer: round 1 pops exactly M items, reports, parks on the
+    // round-2 gate; round 2 pops the remaining N - M. Each popped value
+    // must be the running index — the FIFO law holds across the two
+    // rounds (one producer, one consumer, no reset between them).
+    parallel.waitDone(go1);
+    let mut expect = 0;
+    let mut count = 0;
+    let mut mistakes = 0;
+    let mut total: i64 = 0;
+    while count < M {
+      let v = parallel.queuePop(q);
+      if v != expect {
+        mistakes += 1;
+      }
+      total += v as i64;
+      expect += 1;
+      count += 1;
+    }
+    // The consumer's own occupancy reading between the rounds: the
+    // producer is done, round 2 still gated — head M, tail N, exact.
+    atomic.storeI32(clenObs, parallel.queueLen(q));
+    parallel.signalDone(round1Done);
+    parallel.waitDone(go2);
+    while count < N {
+      let v = parallel.queuePop(q);
+      if v != expect {
+        mistakes += 1;
+      }
+      total += v as i64;
+      expect += 1;
+      count += 1;
+    }
+    atomic.storeI32(got, count);
+    atomic.storeI32(bad, mistakes);
+    atomic.storeI64(sum, total);
+    parallel.signalDone(consumerDone);
+  }
+  0
+}
+
+fn main() -> i32 {
+  let qbase = parallel.dataBase();
+  // The handle: one address word over the layout main writes through it —
+  // the parties call the free functions (the worker law); the handle is
+  // the main-side reading door, and its law (the address, the stored
+  // capacity, the same counters the free functions move) must hold across
+  // BOTH consumption rounds.
+  let q = parallel.queueAt(qbase);
+  q.init(QUEUE_CAP);
+  let producerDone = qbase + 144;
+  let go1 = qbase + 148;
+  let round1Done = qbase + 152;
+  let go2 = qbase + 156;
+  let consumerDone = qbase + 160;
+  let clenObs = qbase + 164;
+  let gotCell = qbase + 168;
+  let badCell = qbase + 172;
+  let sumCell = qbase + 176;
+  // Rendezvous 1: the producer done, the consumer still parked on go1 —
+  // the queue holds every pushed item, exactly N = the stored capacity,
+  // through the free function and through the handle alike.
+  parallel.waitDone(producerDone);
+  let full = parallel.queueLen(qbase);
+  let fullH = q.len();
+  let capH = q.capacity();
+  let addrH = q.address();
+  // Rendezvous 2: round 1 done, round 2 still gated — N - M consumed,
+  // the rest still held. The handle's reading and the consumer's own
+  // stored reading must agree.
+  parallel.signalDone(go1);
+  parallel.waitDone(round1Done);
+  let mid = q.len();
+  let midW = atomic.loadI32(clenObs);
+  // Rendezvous 3: both rounds done — drained to zero, and the handle
+  // still names the same live queue (the capacity rides along).
+  parallel.signalDone(go2);
+  parallel.waitDone(consumerDone);
+  let drained = parallel.queueLen(qbase);
+  let drainedH = q.len();
+  let capAfter = q.capacity();
+  let got = atomic.loadI32(gotCell);
+  let bad = atomic.loadI32(badCell);
+  let total = atomic.loadI64(sumCell);
+  let want: i64 = (N * (N - 1) / 2) as i64;
+  let mut ok = full == N && fullH == N && capH == QUEUE_CAP && addrH == qbase;
+  ok = ok && mid == N - M && midW == N - M;
+  ok = ok && drained == 0 && drainedH == 0 && capAfter == QUEUE_CAP;
+  ok = ok && got == N && bad == 0 && total == want;
+  println("qocc=${ok} full=${full} mid=${mid} midW=${midW} drained=${drained} got=${got} bad=${bad} sum=${total}");
+  if !ok {
+    return 1;
+  }
+  0
+}

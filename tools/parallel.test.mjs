@@ -309,6 +309,35 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
   });
 });
 
+describe("std/parallel: the MPMC queue's cross-thread occupancy law", () => {
+  it("main reads the workers' occupancy exactly at gated rendezvous points, and the queueAt handle law holds across two consumption rounds (rho run --workers 2)", () => {
+    // tests/threads/queue-occupancy.rho: worker 0 pushes 16 items into a
+    // queue whose capacity IS 16 (the fullness park never fires), worker
+    // 1 drains them in two gated rounds of 5 and 11. Every reading point
+    // is a rendezvous where no party is mid-exchange — the counters are
+    // quiescent, so queueLen's snapshot law answers the exact occupancy
+    // across threads: after the producer's done flag, 16 through BOTH the
+    // free function and the queueAt handle (the consumer still parked on
+    // its round gate); after round 1's flag, 11 through the handle and
+    // through the consumer's own stored reading; after the consumer's
+    // done flag, 0 again through both doors, with the handle's capacity
+    // and address riding along — one live queue across both rounds. One
+    // producer, one consumer, no reset between the rounds: the FIFO law
+    // is exact (each pop must answer the running index — bad stays 0, the
+    // i64 sum 120). The gates are signalDone/waitDone pairs — the
+    // no-lost-wake handoff, no sleeps. Three rounds: a flaky verdict says
+    // so.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "queue-occupancy.rho")]);
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("qocc=true full=16 mid=11 midW=11 drained=0 got=16 bad=0 sum=120"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+});
+
 describe("std/parallel: the capacity-1 ring's two-worker proof", () => {
   it("push blocks until pop on every item through a one-slot ring (rho run --workers 2)", () => {
     // tests/threads/ring-spsc-cap1.rho: at capacity 1 the producer parks

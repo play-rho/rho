@@ -5,8 +5,12 @@
 // refusals: NotFound on a missing path, IsDir on a directory opened for
 // write, BadFd on every call past a close. The open-options vocabulary
 // (writeOpts, readOpts, appendOpts), the append doors (openAppend and the
-// appendOpts spelling) and canonicalPath's resolved spelling ride the
-// same driver. JS asserts the exact lines
+// appendOpts spelling), the literal OpenOpts laws the helpers do not
+// spell — createNew's fresh create and its documented Exists refusal on
+// an existing path, the neither-read-nor-write default that opens for
+// reading and never creates, a truncate asked beside append staying
+// suppressed, the read+write handle's round trip — and canonicalPath's
+// resolved spelling ride the same driver. JS asserts the exact lines
 // over a seeded temporary root it removes.
 import "std/fs";
 import "std/io";
@@ -286,6 +290,164 @@ fn main() -> i32 {
   match fs.remove("fs_api_opts.txt") {
     Ok(_) => println("optsRm ok"),
     Err(e) => println("optsRm ERR ${showErr(e)}"),
+  }
+
+  // The literal OpenOpts laws the three helpers do not spell. createNew:
+  // a fresh path opens for writing and the write lands; the SAME request
+  // on the now-existing path refuses with the documented `Exists` and
+  // leaves the bytes untouched (an exclusive create never truncates).
+  let cnOpts = fs.OpenOpts {
+    read: false,
+    write: true,
+    append: false,
+    create: false,
+    createNew: true,
+    truncate: false,
+  };
+  let mut cn = match fs.open("fs_api_new.txt", cnOpts) {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("cn ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.writeAll[fs.File](cn, "new\n".intoBytes()) {
+    Ok(_) => println("cn1 ok"),
+    Err(e) => println("cn1 ERR ${showErr(e)}"),
+  }
+  match cn.close() {
+    Ok(_) => println("cn1C ok"),
+    Err(e) => println("cn1C ERR ${showErr(e)}"),
+  }
+  match fs.open("fs_api_new.txt", cnOpts) {
+    Err(e) => println("cn2=${showErr(e)}"),
+    Ok(_) => println("cn2=BAD"),
+  }
+  match fs.readText("fs_api_new.txt") {
+    Ok(t) => println("cnT=${t.len()}:${show(Ok(t))}"),
+    Err(e) => println("cnT ERR ${showErr(e)}"),
+  }
+  // The default: a mode with neither `read` nor `write` opens FOR
+  // READING — the bytes come back through the handle — and it never
+  // creates: a missing path refuses NotFound and stays missing.
+  let dflt = fs.OpenOpts {
+    read: false,
+    write: false,
+    append: false,
+    create: false,
+    createNew: false,
+    truncate: false,
+  };
+  let mut df = match fs.open("fs_api_new.txt", dflt) {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("df ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  let mut dbuf = io.buffer(8);
+  match df.read(dbuf) {
+    Ok(n) => println("df=${n}:${string.fromBytesLossy(io.slice(dbuf, 0, n))}"),
+    Err(e) => println("df ERR ${showErr(e)}"),
+  }
+  match df.close() {
+    Ok(_) => println("dfC ok"),
+    Err(e) => println("dfC ERR ${showErr(e)}"),
+  }
+  match fs.open("fs_api_df_missing.txt", dflt) {
+    Err(e) => println("dfMiss=${showErr(e)}"),
+    Ok(_) => println("dfMiss=BAD"),
+  }
+  println("dfStill=${fs.exists("fs_api_df_missing.txt")}");
+  // The truncate law: `truncate` asked BESIDE `append` stays suppressed
+  // (the openRaw composition — append wins), so the write lands at the
+  // end and the file's earlier bytes survive.
+  match fs.writeFile("fs_api_app.txt", "one\ntwo\n".intoBytes()) {
+    Ok(_) => println("appSeed ok"),
+    Err(e) => println("appSeed ERR ${showErr(e)}"),
+  }
+  let taOpts = fs.OpenOpts {
+    read: false,
+    write: true,
+    append: true,
+    create: true,
+    createNew: false,
+    truncate: true,
+  };
+  let mut ta = match fs.open("fs_api_app.txt", taOpts) {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("ta ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.writeAll[fs.File](ta, "3r\n".intoBytes()) {
+    Ok(_) => println("taW ok"),
+    Err(e) => println("taW ERR ${showErr(e)}"),
+  }
+  match ta.close() {
+    Ok(_) => println("taC ok"),
+    Err(e) => println("taC ERR ${showErr(e)}"),
+  }
+  match fs.readText("fs_api_app.txt") {
+    Ok(t) => println("taT=${t.len()}:${show(Ok(t))}"),
+    Err(e) => println("taT ERR ${showErr(e)}"),
+  }
+  // The read+write handle: one descriptor carries both rights — the
+  // write lands, the seek rewinds the same handle, the read returns the
+  // bytes the write put there. The seed comes first on purpose: a
+  // create-without-truncate request is the one open the node shim spells
+  // write-only ("w" — the shim's documented law; wasmtime keeps the
+  // distinction), while an existing path with read+write rights and no
+  // creation flag opens read-write on every host.
+  match fs.writeFile("fs_api_rw.txt", "abcd".intoBytes()) {
+    Ok(_) => println("rwSeed ok"),
+    Err(e) => println("rwSeed ERR ${showErr(e)}"),
+  }
+  let rwOpts = fs.OpenOpts {
+    read: true,
+    write: true,
+    append: false,
+    create: false,
+    createNew: false,
+    truncate: false,
+  };
+  let mut rw = match fs.open("fs_api_rw.txt", rwOpts) {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("rw ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.writeAll[fs.File](rw, "XY".intoBytes()) {
+    Ok(_) => println("rwW ok"),
+    Err(e) => println("rwW ERR ${showErr(e)}"),
+  }
+  match rw.seek(0) {
+    Ok(at) => println("rwS=${at}"),
+    Err(e) => println("rwS ERR ${showErr(e)}"),
+  }
+  let mut rwbuf = io.buffer(4);
+  match rw.read(rwbuf) {
+    Ok(n) => println("rwR=${n}:${string.fromBytesLossy(io.slice(rwbuf, 0, n))}"),
+    Err(e) => println("rwR ERR ${showErr(e)}"),
+  }
+  match rw.close() {
+    Ok(_) => println("rwC ok"),
+    Err(e) => println("rwC ERR ${showErr(e)}"),
+  }
+  // The cleanup: each law's file leaves exists false.
+  match fs.remove("fs_api_new.txt") {
+    Ok(_) => println("cnRm ok"),
+    Err(e) => println("cnRm ERR ${showErr(e)}"),
+  }
+  match fs.remove("fs_api_app.txt") {
+    Ok(_) => println("appRm ok"),
+    Err(e) => println("appRm ERR ${showErr(e)}"),
+  }
+  match fs.remove("fs_api_rw.txt") {
+    Ok(_) => println("rwRm ok"),
+    Err(e) => println("rwRm ERR ${showErr(e)}"),
   }
   0
 }

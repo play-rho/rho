@@ -959,13 +959,16 @@ gatedDescribe("std/stream", () => {
 //
 // std/fs: the file seam over the CLI's own preview1 shim (wasiByteImports
 // with a `root`): the round trip, the File as a Reader feeding the generic
-// free functions and as a Seek, the append law, the metadata helpers, and
-// every positioned refusal — NotFound, IsDir, BadFd, NotDir — with the
-// position the payload carries. The seeded root is a fresh temp dir,
-// removed whatever the verdict.
+// free functions and as a Seek, the append law, the metadata helpers, the
+// literal OpenOpts laws (createNew's fresh create and its documented
+// Exists refusal, the neither-read-nor-write default that opens for
+// reading and never creates, truncate suppressed beside append, the
+// read+write round trip), and every positioned refusal — NotFound, IsDir,
+// BadFd, NotDir, Exists — with the position the payload carries. The
+// seeded root is a fresh temp dir, removed whatever the verdict.
 
 gatedDescribe("std/fs", () => {
-  it("round-trips a file, feeds a File to readLines, seeks, appends, stats, lists, renames, removes — and pins every positioned refusal", async () => {
+  it("round-trips a file, feeds a File to readLines, seeks, appends, stats, lists, renames, removes — pins every positioned refusal and the literal OpenOpts laws (createNew's Exists refusal, the read-by-default open, append-suppressed truncate, the read+write round trip)", async () => {
     const source = readFileSync(join(testsDir, "fs_api.rho"), "utf8");
     const project = compileProject(source, {
       path: join(testsDir, "fs_api.rho"),
@@ -1048,6 +1051,26 @@ gatedDescribe("std/fs", () => {
         "canon=true",
         "canonEmpty ok",
         "optsRm ok",
+        "cn1 ok",
+        "cn1C ok",
+        "cn2=already exists@0",
+        "cnT=4:new\n",
+        "df=4:new\n",
+        "dfC ok",
+        "dfMiss=not found@0",
+        "dfStill=false",
+        "appSeed ok",
+        "taW ok",
+        "taC ok",
+        "taT=11:one\ntwo\n3r\n",
+        "rwSeed ok",
+        "rwW ok",
+        "rwS=0",
+        "rwR=4:XYcd",
+        "rwC ok",
+        "cnRm ok",
+        "appRm ok",
+        "rwRm ok",
       ].join("\n") + "\n",
     );
   });
