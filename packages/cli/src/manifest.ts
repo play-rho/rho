@@ -115,7 +115,7 @@ export interface BuildConfig {
    * `"relaxed-simd"`, `"threads"`, `"tail-call"`, `"memory64"`,
    * `"js-promise-integration"` — see `WASM_FEATURES` in
    * @play-rho/compiler). The spelled list is exact: omitting `"simd"`
-   * rejects every SIMD call at its site with E0213 (the baseline build for
+   * rejects every SIMD call at its site with E0300 (the baseline build for
    * engines without wasm SIMD); naming a reserved tier declares the run
    * target — the module's `rho_abi` section records it, and every host
    * probes the recorded features before instantiating and refuses naming
@@ -228,7 +228,7 @@ export interface BuildConfig {
    * overrides a rebuild applies, so a rebuild with the same inputs (source
    * and overrides) is the same bytes. Each value stringifies as the raw
    * text the compiler parses against the constant's declared type (a
-   * mismatch is the compile error E0233, an unknown name the W0213
+   * mismatch is the compile error E0235, an unknown name the W0204
    * warning): a quoted string rides verbatim, an integer or float spells
    * its decimal form, a boolean `true`/`false`. The command's `--set
    * NAME=value` spellings override the table per key.
@@ -238,7 +238,7 @@ export interface BuildConfig {
    * The comptime evaluation's budgets, spelled as the `[build.comptime]`
    * table: `max-steps` caps the evaluator steps one
    * `const NAME: T = comptime f(args);` evaluation may spend and `max-depth`
-   * its call frames — exceeding either is the compile error E0240 naming
+   * its call frames — exceeding either is the compile error E0236 naming
    * the budget and the raise. Absent: the compiler's defaults apply
    * (4,000,000 steps, 128 frames).
    */
@@ -341,7 +341,7 @@ export interface BuildConfig {
  * The `[host]` section of rho.toml: the host surface the project's builds
  * name. Two keys. `wasi`, the WASI preview1 tiers the module's host
  * offers, spelled `"none" | "streams" | "fs" | "full"` — the compiler
- * enforces the named surface at every need (the E0238 gate): `print` and
+ * enforces the named surface at every need (the E0302 gate): `print` and
  * `readLine` need the streams tier, a status-returning `main`'s `_start`
  * wrapper imports `proc_exit` (the same tier), and std/fs's file functions
  * need the fs tier — a need the setting withholds refuses at its site,
@@ -1343,7 +1343,7 @@ function parseBuildTable(
     } else if (key === "comptime") {
       // The comptime evaluation budgets: a table of `max-steps` and
       // `max-depth` integers (the ceilings one `comptime f(args)` constant
-      // evaluation may spend; E0240 names the budget when one is exceeded).
+      // evaluation may spend; E0236 names the budget when one is exceeded).
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
         throw new ManifestError(
           `${disp(filePath)}: 'comptime' must be a table ([build.comptime] with max-steps and max-depth), found ${typeName(value)}`,
@@ -1827,7 +1827,7 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# dts = false",
       "# The wasm feature tiers the build declares (the default leaves the",
       "# SIMD surface available and everything else baseline). A list that",
-      '# omits "simd" rejects every SIMD call at its site (E0213) — the',
+      '# omits "simd" rejects every SIMD call at its site (E0300) — the',
       "# baseline build for engines without wasm SIMD; a reserved tier",
       '# ("relaxed-simd", "threads", "tail-call", "memory64",',
       '# "js-promise-integration") declares the run target, and the glue',
@@ -2022,7 +2022,7 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
 export function scaffoldLibFiles(projectName: string): Record<string, string> {
   // The names the emitted rho and JS code spell: the module's qualified
   // name is a rho identifier (a bare `import "<name>";` refuses a name the
-  // path's last segment cannot borrow — E0210 names the `as` cure), and
+  // path's last segment cannot borrow — E0201 names the `as` cure), and
   // the loader name is the generated declarations' own (rhoTsPrefix, the
   // same mapper the artifact set's .d.ts uses), so a scaffold of any
   // manifest-legal name spells names that resolve.

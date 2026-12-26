@@ -191,7 +191,7 @@ return class extends Base {
       this.error(
         `SIMD method '${methodName}' on '${famName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
         expr.span,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -224,7 +224,7 @@ return class extends Base {
         this.error(
           `SIMD method '${methodName}' on '${famName}' needs a '${famName}' argument and then sixteen compile-time integer literals in 0..31`,
           expr.span,
-          "E0206",
+          "E0225",
         );
       }
       const bt = this.checkExpr(expr.args[0]!, famType);
@@ -243,7 +243,7 @@ return class extends Base {
         this.error(
           `SIMD method '${methodName}' on '${famName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
           expr.args[0]!.span,
-          "E0206",
+          "E0225",
         );
       }
       const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -255,7 +255,7 @@ return class extends Base {
         this.error(
           `SIMD method '${methodName}' on '${famName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
           expr.args[0]!.span,
-          "E0206",
+          "E0225",
         );
       }
       const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -283,7 +283,7 @@ return class extends Base {
     // `string.intoBytes(s)`). The constructor sugar resolves to the same
     // zero-arg builtins the bare spellings (`array_new()`, `map_new()`, ...)
     // name; those bare names resolve only inside std now (the std-only law,
-    // E0205 elsewhere), so the sugar IS the user surface. A local binding
+    // E0218 elsewhere), so the sugar IS the user surface. A local binding
     // shadowing the type name keeps its meaning — the static route applies
     // only when the receiver names no variable (parameters first, like every
     // identifier). User declarations cannot shadow these type names
@@ -415,7 +415,7 @@ return class extends Base {
     if (mutators !== undefined && mutators.has(methodName)) {
       const placeError = this.mutatorReceiverError(callee.object, methodName);
       if (placeError !== undefined) {
-        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
+        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0212");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -455,7 +455,7 @@ return class extends Base {
         this.error(
           `method '${typeName(recvType)}.${methodName}' expects 0 argument(s), found ${expr.args.length}`,
           callee.fieldSpan,
-          "E0206",
+          "E0225",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
@@ -463,7 +463,7 @@ return class extends Base {
       this.error(
         `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's methods are 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]') and 'show()' (the '[a, b, c]' printer); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
         callee.fieldSpan,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -612,21 +612,21 @@ return class extends Base {
           this.error(
             `SIMD method '${methodName}' is only defined on Array[${want}], found '${typeName(recvType)}'`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
         // Arity before indexing: parser recovery can hand over a call with
         // fewer arguments than the shape wants (an unterminated argument
-        // list), and the same E0206 voice the v128 methods use keeps the
+        // list), and the same E0225 voice the v128 methods use keeps the
         // report graceful instead of reading past the array's end.
         const wantArgs = shape.store ? 2 : 1;
         if (expr.args.length !== wantArgs) {
           this.error(
             `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -717,13 +717,13 @@ return class extends Base {
         const shape = SIMD_BYTES_METHODS.get(methodName)!;
         // Arity before indexing, the Array window's own guard: parser
         // recovery can produce a call with fewer arguments than the shape
-        // wants, and the v128 methods' E0206 voice keeps the report graceful.
+        // wants, and the v128 methods' E0225 voice keeps the report graceful.
         const wantArgs = shape.store ? 2 : 1;
         if (expr.args.length !== wantArgs) {
           this.error(
             `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -816,7 +816,7 @@ return class extends Base {
             wantElem === undefined
               ? `SIMD method '${methodName}' is only defined on Slice[byte] (the byte view reinterprets every lane family), found '${typeName(recvType)}'`
               : `SIMD method '${methodName}' is only defined on Slice[${wantElem}] (and on Slice[byte], which reinterprets every lane family), found '${typeName(recvType)}'`;
-          this.error(carrierVoice, expr.span, "E0206");
+          this.error(carrierVoice, expr.span, "E0225");
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
@@ -824,20 +824,20 @@ return class extends Base {
           this.error(
             `SIMD method '${methodName}' is only defined on Slice[byte] (the extended loads reinterpret an 8-byte window), found '${typeName(recvType)}'`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
         // Arity before indexing: parser recovery can hand over a call with
         // fewer arguments than the shape wants, and the window methods'
-        // E0206 voice keeps the report graceful.
+        // E0225 voice keeps the report graceful.
         const wantArgs = shape.store ? 2 : 1;
         if (expr.args.length !== wantArgs) {
           this.error(
             `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -913,7 +913,7 @@ return class extends Base {
       // next read — and every later one — sees it. The eager spelling
       // (`m.getOrInit(k, expensive())`) refuses at the argument: a value
       // that already exists is not a build step. The insertion makes the
-      // call a mutator: the receiver must be a mutable place (E0218, the
+      // call a mutator: the receiver must be a mutable place (E0212, the
       // same law `set` carries — the mutator table answers before this
       // dispatch).
       if (methodName === "getOrInit" && expr.args.length === 2) {
@@ -926,7 +926,7 @@ return class extends Base {
             this.error(
               `Map.getOrInit's second argument is a 'fn() -> ${typeName(recvType.val)}' evaluated only on a miss, found '${typeName(ft)}' — write the closure spelling ('fn() => …' or 'fn() -> V { … }'); the eager fallback is getOr's`,
               expr.args[1]!.span,
-              "E0205",
+              "E0218",
             );
           } else {
             this.unify(ft.ret, recvType.val, expr.args[1]!.span, "getOrInit build", expr.args[1]!);
@@ -1124,7 +1124,7 @@ return class extends Base {
           this.error(
             `float method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -1139,7 +1139,7 @@ return class extends Base {
           this.error(
             `float method '${methodName}' expects ${binary ? 1 : 0} argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -1172,7 +1172,7 @@ return class extends Base {
           this.error(
             `checked method '${methodName}' expects 1 argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -1199,7 +1199,7 @@ return class extends Base {
           this.error(
             `int method '${methodName}' expects ${bitShape.args} argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -1237,7 +1237,7 @@ return class extends Base {
           this.error(
             `SIMD bridge '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -1263,7 +1263,7 @@ return class extends Base {
           this.error(
             `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
             expr.span,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -1294,7 +1294,7 @@ return class extends Base {
             this.error(
               `SIMD method '${methodName}' needs a V128 argument and then sixteen compile-time integer literals in 0..31`,
               expr.span,
-              "E0206",
+              "E0225",
             );
           }
           const bt = this.checkExpr(expr.args[0]!, this.ctx.v128);
@@ -1314,7 +1314,7 @@ return class extends Base {
             this.error(
               `SIMD method '${methodName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
               expr.args[0]!.span,
-              "E0206",
+              "E0225",
             );
           }
           const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1326,7 +1326,7 @@ return class extends Base {
             this.error(
               `SIMD method '${methodName}' needs a compile-time lane index literal in 0..${bound} as its first argument`,
               expr.args[0]!.span,
-              "E0206",
+              "E0225",
             );
           }
           const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1369,7 +1369,7 @@ return class extends Base {
             this.error(
               `SIMD bridge 'bits' expects 0 argument(s), found ${expr.args.length}`,
               expr.span,
-              "E0206",
+              "E0225",
             );
             for (const a of expr.args) this.checkExpr(a, undefined);
             return { kind: "error" };
@@ -1400,7 +1400,7 @@ return class extends Base {
         this.error(
           `SIMD method '${methodName}' is not defined on '${typeName(recvType)}'; the ${splat.lanes} splat takes an ${splat.recv} receiver`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         return { kind: "error" };
       }
@@ -1408,7 +1408,7 @@ return class extends Base {
         this.error(
           `SIMD method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
@@ -1524,7 +1524,7 @@ return class extends Base {
             this.error(
               `type '${tName}' has no compiler-provided ToJson impl: ${blocker} — write 'impl ${prop.name} for ${tName}' to spell the tree yourself`,
               callee.fieldSpan,
-              "E0206",
+              "E0225",
             );
             for (const a of expr.args) this.checkExpr(a, undefined);
             return { kind: "error" };
@@ -1566,7 +1566,7 @@ return class extends Base {
       // own message first (the count reads builtins-doc's signatures).
       const arityRefusal = this.builtinArityRefusal(recvType, tName, methodName, expr.args.length);
       if (arityRefusal !== undefined) {
-        this.error(arityRefusal, callee.fieldSpan, "E0206");
+        this.error(arityRefusal, callee.fieldSpan, "E0225");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -1580,7 +1580,7 @@ return class extends Base {
           this.error(
             `type '${tName}' has no method '${methodName}' — the unsigned method family retired with the unsigned types: ${retired}`,
             callee.fieldSpan,
-            "E0206",
+            "E0225",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -1590,12 +1590,12 @@ return class extends Base {
       this.error(
         `type '${tName}' has no method '${methodName}'${droppedNote}${this.suggestMethodName(recvType, tName, methodName)}`,
         callee.fieldSpan,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
-    // The stated #[requires] contract on the resolved method (E0213, the
+    // The stated #[requires] contract on the resolved method (E0300, the
     // same law a direct call lives by).
     this.requireCapabilities(sig.name, `${tName}.${methodName}`, callee.fieldSpan, sig);
 
@@ -1614,13 +1614,13 @@ return class extends Base {
             this.error(
               `type parameter '${bounds.typeParam}' has no bound requiring '${methodName}'; add ': ${sig.traitName}'`,
               callee.fieldSpan,
-              "E0206",
+              "E0225",
             );
           } else {
             this.error(
               `type parameter '${bounds.typeParam}' has no bound providing '${methodName}'; a method on a type parameter must come from one of its trait bounds`,
               callee.fieldSpan,
-              "E0206",
+              "E0225",
             );
           }
           for (const a of expr.args) this.checkExpr(a, undefined);
@@ -1635,7 +1635,7 @@ return class extends Base {
         if (sig.mutSelf === true) {
           const placeError = this.mutReceiverPlaceError(callee.object, methodName);
           if (placeError !== undefined) {
-            this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
+            this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0212");
             return sig.returnType;
           }
         }
@@ -1665,7 +1665,7 @@ return class extends Base {
           ? `method '${tName}.${methodName}' must take 'self' (its declaration carries no parameters)`
           : this.methodArityMessage(tName, methodName, sig, expectedArgCount, expr.args.length),
         expr.span,
-        "E0206",
+        "E0225",
       );
     }
     const methodFillable =
@@ -1692,7 +1692,7 @@ return class extends Base {
     // The mut call's place law: the receiver must be a mutable place — a
     // `let mut` binding or a field chain over one — because the callee writes
     // through the caller's object. Every other shape is refused with its own
-    // carrier (E0217), and the mut-ness is recorded only when the place
+    // carrier (E0211), and the mut-ness is recorded only when the place
     // holds, so the lowerer never borrows a receiver the checker refused.
     if (sig.mutSelf === true) {
       // The receiver's own carrier picks the place law: a value struct's or
@@ -1703,7 +1703,7 @@ return class extends Base {
         ? this.mutValueReceiverPlaceError(callee.object, methodName)
         : this.mutReceiverPlaceError(callee.object, methodName);
       if (placeError !== undefined) {
-        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
+        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0212");
         return sig.returnType;
       }
       this.mutMethodCalls.add(expr);
@@ -1762,7 +1762,7 @@ return class extends Base {
    *   adaptation, light-closure inference and per-instantiation bound
    *   re-checking are the qualified call's own; the sugar never forks that
    *   machinery.
-   * - several candidates take the receiver: E0205 naming every candidate's
+   * - several candidates take the receiver: E0218 naming every candidate's
    *   signature — the qualified spelling is the disambiguator.
    * - the name exists on some imported unit but nothing took the receiver
    *   (the receiver's shape refuses it, or the receiver is not one the sugar
@@ -1847,7 +1847,7 @@ return class extends Base {
       this.error(
         `call to '${methodName}' is ambiguous between ${spellings}; the receiver's type has no method of the name and several imported units provide it — call one qualified: '${participating[0]!.spelling}(...)'`,
         callee.fieldSpan,
-        "E0205",
+        "E0218",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -1865,7 +1865,7 @@ return class extends Base {
         candidates.length === 1 ? "is a free function of an imported unit" : "are free functions of imported units"
       }; call it qualified with the receiver first: '${first}(${recvSpelling}, ...)'`,
       callee.fieldSpan,
-      "E0206",
+      "E0225",
       // The singular hint is the quick fix's shape: the rewrite reads the
       // qualified callee from `data` instead of parsing the message (the
       // plural hint stays data-free — an ambiguity is not a mechanical edit).
@@ -1886,7 +1886,7 @@ return class extends Base {
    * delegated call re-runs the same descent with reporting, so the probe
    * cannot accept what the call would refuse. A first parameter the probe
    * cannot settle against the receiver (a fn-of-the-parameters shape, say)
-   * leaves the candidate in, and the call's own inference — or its E0207 —
+   * leaves the candidate in, and the call's own inference — or its E0219 —
    * answers honestly.
    */
   genericFirstParamMayAccept(decl: FnDecl, recvType: RhoType, arity: number): boolean {
@@ -2057,8 +2057,8 @@ return class extends Base {
         }
         return undefined; // a type sugar or an already-reported name
       }
-      if (local.moved) return undefined; // E0208 fired at the receiver read
-      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
+      if (local.moved) return undefined; // E0223 fired at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
       if (!local.mutable) {
         return {
           message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
@@ -2156,8 +2156,8 @@ return class extends Base {
         }
         return undefined; // a type sugar or an already-reported name
       }
-      if (local.moved) return undefined; // E0208 fired at the receiver read
-      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
+      if (local.moved) return undefined; // E0223 fired at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
       if (!local.mutable) {
         return {
           message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
@@ -2211,8 +2211,8 @@ return class extends Base {
       }
       return undefined; // a type sugar or an already-reported name
     }
-    if (local.moved) return undefined; // E0208 fired at the receiver read
-    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
+    if (local.moved) return undefined; // E0223 fired at the receiver read
+    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
     if (!local.mutable) {
       return {
         message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and '${methodName}' writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
@@ -2247,7 +2247,7 @@ return class extends Base {
   checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType {
     const traitDecl = this.traits.get(recvType.traitName);
     if (traitDecl === undefined) {
-      this.error(`unknown trait '${recvType.traitName}'`, callee.fieldSpan, "E0206");
+      this.error(`unknown trait '${recvType.traitName}'`, callee.fieldSpan, "E0225");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -2257,7 +2257,7 @@ return class extends Base {
       this.error(
         `trait '${recvType.traitName}' has no method '${callee.field}'`,
         callee.fieldSpan,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2272,7 +2272,7 @@ return class extends Base {
           ? `method '${recvType.traitName}.${req.name}' must take 'self' (its declaration carries no parameters)`
           : `method '${recvType.traitName}.${req.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
         expr.span,
-        "E0206",
+        "E0225",
       );
     }
     const paramTypes: RhoType[] = [];
@@ -2305,7 +2305,7 @@ return class extends Base {
     if (req.params[0]?.mutSelf === true) {
       const placeError = this.mutReceiverPlaceError(callee.object, req.name);
       if (placeError !== undefined) {
-        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0218");
+        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0212");
         return returnType;
       }
       mutDispatch = true;
@@ -2377,7 +2377,7 @@ return class extends Base {
         this.error(
           `method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         return argError();
       }
@@ -2393,7 +2393,7 @@ return class extends Base {
         this.error(
           `method 'unwrapOr' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         return argError();
       }
@@ -2410,14 +2410,14 @@ return class extends Base {
       // its Err payload is arbitrary, so the trap could not name what it
       // abandons; unwrapOr/mapErr/isErr are Result's vocabulary.
       if (base !== "Option") {
-        this.error(`type '${typeName(recvEnum)}' has no method 'unwrap'`, fieldSpan, "E0206");
+        this.error(`type '${typeName(recvEnum)}' has no method 'unwrap'`, fieldSpan, "E0225");
         return argError();
       }
       if (expr.args.length !== 0) {
         this.error(
           `method 'unwrap' expects 0 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         return argError();
       }
@@ -2432,14 +2432,14 @@ return class extends Base {
       // type, so the inference pins F at the argument and the answer is
       // Result[T, F]. Method form only, Option only.
       if (base !== "Option") {
-        this.error(`type '${typeName(recvEnum)}' has no method 'okOr'`, fieldSpan, "E0206");
+        this.error(`type '${typeName(recvEnum)}' has no method 'okOr'`, fieldSpan, "E0225");
         return argError();
       }
       if (expr.args.length !== 1) {
         this.error(
           `method 'okOr' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         return argError();
       }
@@ -2461,14 +2461,14 @@ return class extends Base {
     if (methodName === "map" || methodName === "mapErr") {
       const isMapErr = methodName === "mapErr";
       if (isMapErr && base === "Option") {
-        this.error(`type '${typeName(recvEnum)}' has no method 'mapErr'`, fieldSpan, "E0206");
+        this.error(`type '${typeName(recvEnum)}' has no method 'mapErr'`, fieldSpan, "E0225");
         return argError();
       }
       if (expr.args.length !== 1) {
         this.error(
           `method '${methodName}' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         return argError();
       }
@@ -2484,7 +2484,7 @@ return class extends Base {
         this.error(
           `method '${methodName}' takes a function '${typeName(fromType)} -> R' (a closure or a first-class fn), found '${typeName(ft)}'`,
           expr.args[0]!.span,
-          "E0206",
+          "E0225",
         );
         return { kind: "error" };
       }
@@ -2492,7 +2492,7 @@ return class extends Base {
         this.error(
           `method '${methodName}' takes a one-parameter function, found ${ft.params.length} parameter(s)`,
           expr.args[0]!.span,
-          "E0206",
+          "E0225",
         );
         return { kind: "error" };
       }
@@ -2522,7 +2522,7 @@ return class extends Base {
         this.error(
           `method 'andThen' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0206",
+          "E0225",
         );
         return argError();
       }
@@ -2536,7 +2536,7 @@ return class extends Base {
         this.error(
           `method 'andThen' takes a one-parameter function '${typeName(payloadType)} -> ${wantRet}', found '${typeName(ft)}'`,
           expr.args[0]!.span,
-          "E0206",
+          "E0225",
         );
         return { kind: "error" };
       }
@@ -2554,7 +2554,7 @@ return class extends Base {
         this.error(
           `method 'andThen' takes a function returning ${wantRet}, found a function returning '${typeName(ft.ret)}'`,
           expr.args[0]!.span,
-          "E0206",
+          "E0225",
         );
         return { kind: "error" };
       }
@@ -2607,7 +2607,7 @@ return class extends Base {
           ? `class '${cls.name}' declares no constructor — its companion surface is: ${surface || "(none)"}`
           : `class '${cls.name}' has no static '${callee.field}' — its companion surface is: ${surface || "(none)"}`,
         callee.fieldSpan,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2618,7 +2618,7 @@ return class extends Base {
       this.error(
         `class '${cls.name}' member '${callee.field}' takes ${arities} argument(s), found ${expr.args.length} — overloads resolve by arity`,
         expr.span,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2645,13 +2645,13 @@ return class extends Base {
     void recvType;
     void expected;
     // `.clone()` on a handle refuses with the capability law's own code
-    // (E0253) before the surface walk — the Clone mixin owns the wording,
+    // (E0304) before the surface walk — the Clone mixin owns the wording,
     // the handle law owns the code.
     if (callee.field === "clone" && expr.args.length === 0) {
       this.error(
-        `cannot clone a value of type '${typeName(recvType)}' — an extern handle is a capability (E0253): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`,
+        `cannot clone a value of type '${typeName(recvType)}' — an extern handle is a capability (E0304): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members`,
         callee.fieldSpan,
-        "E0253",
+        "E0304",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2665,7 +2665,7 @@ return class extends Base {
         this.error(
           `'${cls.name}.${callee.field}' is a getter — read it as a property ('el.${callee.field}'), not a call`,
           callee.fieldSpan,
-          "E0206",
+          "E0225",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
@@ -2677,7 +2677,7 @@ return class extends Base {
       this.error(
         `type '${typeName(recvType)}' has no method '${callee.field}' — the declared surface is: ${surface || "(none)"}`,
         callee.fieldSpan,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2688,7 +2688,7 @@ return class extends Base {
       this.error(
         `class '${cls.name}' method '${callee.field}' takes ${arities} argument(s) beside the receiver, found ${expr.args.length} — overloads resolve by arity`,
         expr.span,
-        "E0206",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -2719,7 +2719,7 @@ return class extends Base {
       this.error(
         `type 'dynamic' has no property '${expr.field}' — the value is held opaque; read through the surface ('d.get("${expr.field}")')`,
         expr.fieldSpan,
-        "E0200",
+        "E0205",
       );
       return { kind: "error" };
     }
@@ -2735,7 +2735,7 @@ return class extends Base {
       this.error(
         `method values are not supported for extern class members: '${expr.field}' must be called, not referenced`,
         expr.fieldSpan,
-        "E0206",
+        "E0225",
       );
       return { kind: "error" };
     }
@@ -2746,7 +2746,7 @@ return class extends Base {
     this.error(
       `type '${typeName(recvType)}' has no property '${expr.field}' — the declared surface is: ${surface || "(none)"}`,
       expr.fieldSpan,
-      "E0200",
+      "E0205",
     );
     return { kind: "error" };
   }
@@ -2769,7 +2769,7 @@ return class extends Base {
         this.error(
           `'${cls.name}.${fieldTarget.field}' declares no setter — the property is read-only (the getter '${getter.mangled}' answers reads only)`,
           fieldTarget.fieldSpan,
-          "E0254",
+          "E0249",
         );
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
@@ -2781,7 +2781,7 @@ return class extends Base {
       this.error(
         `type '${typeName(recvType)}' has no property '${fieldTarget.field}' to write — the declared surface is: ${surface || "(none)"}`,
         fieldTarget.fieldSpan,
-        "E0200",
+        "E0205",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
@@ -2790,7 +2790,7 @@ return class extends Base {
       this.error(
         `cannot '${stmt.op}' a property of '${cls.name}': the setter door writes whole values — read the property into a local first, then write it back`,
         fieldTarget.fieldSpan,
-        "E0254",
+        "E0249",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;

@@ -125,7 +125,7 @@ fn main() -> i32 { 0 }`);
 
   it("the default wire refuses the group signature, naming the flat cure", () => {
     for (const [src, code] of [
-      ["enum Opt2 { Got(i64), Empty }\n#[export]\npub fn takeOpt(o: Opt2) -> i64 { 0 }\nfn main() -> i32 { 0 }", "E0223"],
+      ["enum Opt2 { Got(i64), Empty }\n#[export]\npub fn takeOpt(o: Opt2) -> i64 { 0 }\nfn main() -> i32 { 0 }", "E0217"],
       ["value struct Acc { base: i32 }\n#[export]\npub fn takeAcc(a: Acc) -> i32 { 0 }\nfn main() -> i32 { 0 }", "E0214"],
     ] as const) {
       const result = check(src);

@@ -524,11 +524,11 @@ describe("code actions", () => {
     "",
   ].join("\n");
 
-  it("the missing-doc lint publishes W0207 for the open buffer and its quick fix yields compiling code", () => {
+  it("the missing-doc lint publishes W0208 for the open buffer and its quick fix yields compiling code", () => {
     const h = createHarness();
     h.open(MISSING_DOC_URI, MISSING_DOC_SOURCE);
     const published = h.lastDiagnostics(MISSING_DOC_URI)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "W0207");
+    const hit = published.find((d) => d.code === "W0208");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => d.code)));
     assert.match(hit.message, /'area' carries no doc paragraph/);
 
@@ -544,7 +544,7 @@ describe("code actions", () => {
     // and the lint goes quiet on it.
     const rechecked = check(fixed, { lints: { all: true } });
     assert.equal(
-      rechecked.diagnostics.some((d) => d.code === "W0207"),
+      rechecked.diagnostics.some((d) => d.code === "W0208"),
       false,
       JSON.stringify(rechecked.diagnostics.map((d) => [d.code, d.message])),
     );
@@ -1541,7 +1541,7 @@ describe("code actions: implement the missing trait methods", () => {
     // one request, and the client shows them in the order the server lists
     // them. The typed call lives in an inherent impl method — a trait impl
     // carries only its trait's requirements (the checker refuses an extra
-    // member, E0222), so the second diagnostic's body checks there.
+    // member, E0228), so the second diagnostic's body checks there.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",
@@ -1692,7 +1692,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
     return (published?.diagnostics ?? []).filter((d) => d.code === code);
   }
 
-  it("E0227 (a reached type that is not pub) publishes with both fixes, each applied", () => {
+  it("E0233 (a reached type that is not pub) publishes with both fixes, each applied", () => {
     const h = createHarness();
     const uri = "file:///workspace/export-closure-pub.rho";
     const source = [
@@ -1708,7 +1708,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
       "",
     ].join("\n");
     h.open(uri, source);
-    const hits = diagnosticsOf(h, uri, "E0227");
+    const hits = diagnosticsOf(h, uri, "E0233");
     assert.equal(hits.length, 1, JSON.stringify(hits));
     assert.ok(
       hits[0]!.message.includes("whose export closure reaches 'Image', which is not pub"),
@@ -1738,7 +1738,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
     assert.deepEqual(check(exportFixed).diagnostics.map((d) => d.message), [], "the export fix compiles");
   });
 
-  it("E0225's non-pub shape publishes with the make-pub fix", () => {
+  it("E0231's non-pub shape publishes with the make-pub fix", () => {
     const h = createHarness();
     const uri = "file:///workspace/export-nonpub.rho";
     const source = [
@@ -1751,7 +1751,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
       "",
     ].join("\n");
     h.open(uri, source);
-    const hits = diagnosticsOf(h, uri, "E0225");
+    const hits = diagnosticsOf(h, uri, "E0231");
     assert.equal(hits.length, 1, JSON.stringify(hits));
     assert.ok(hits[0]!.message.includes("'helper' carries #[export] but is not pub"), hits[0]!.message);
 
@@ -1768,7 +1768,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
     assert.deepEqual(check(fixed).diagnostics.map((d) => d.message), [], "the fix compiles");
   });
 
-  it("a type declared in another unit gets the E0227 diagnostic but no fix here", () => {
+  it("a type declared in another unit gets the E0233 diagnostic but no fix here", () => {
     const h = createHarness();
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-export-"));
     try {
@@ -1784,7 +1784,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
         "",
       ].join("\n");
       h.open(uri, source);
-      const hits = diagnosticsOf(h, uri, "E0227");
+      const hits = diagnosticsOf(h, uri, "E0233");
       assert.equal(hits.length, 1, JSON.stringify(hits));
       const line = hits[0]!.range.start.line;
       const actions = h.request("textDocument/codeAction", {
@@ -1837,7 +1837,7 @@ describe("the type-less collection quick fix", () => {
     return result;
   }
 
-  it("the E0232 refusal's fix annotates the binding, and the edited program compiles", () => {
+  it("the E0224 refusal's fix annotates the binding, and the edited program compiles", () => {
     const uri = "file:///workspace/typeless.rho";
     const source = [
       "fn main() -> i32 {",
@@ -1849,7 +1849,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0232");
+    const hit = published.find((d) => d.code === "E0224");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     assert.match(hit.message, /Array\.new\[C\]\(\)/);
     assert.match(hit.message, /let xs: Array\[i32\] = Array\.new\(\)/);
@@ -1877,7 +1877,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0232");
+    const hit = published.find((d) => d.code === "E0224");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     const actions = actionsIn2(h, uri, hit);
     const fix = actions.find((a) => a.title === "Annotate the binding as 'Map[string, i32]'");
@@ -1899,7 +1899,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0232");
+    const hit = published.find((d) => d.code === "E0224");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     const actions = actionsIn2(h, uri, hit);
     assert.equal(

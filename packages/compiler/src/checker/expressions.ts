@@ -108,7 +108,7 @@ return class extends Base {
       this.error(
         `cannot use '${typeName(type)}' as '${typeName(expected)}': '${typeName(type)}' does not implement '${expected.traitName}'`,
         expr.span,
-        "E0206",
+        "E0225",
       );
       return { kind: "error" };
     }
@@ -157,7 +157,7 @@ return class extends Base {
         this.error(
           `method '${req.name}' of the impl '${traitName} for ${typeName(concreteType)}' does not match the trait's parameter types; the trait object's vtable would forward the wrong types`,
           span,
-          "E0206",
+          "E0225",
         );
         return undefined;
       }
@@ -203,7 +203,7 @@ return class extends Base {
       this.error(
         `'${typeName(concreteType)}' has no method '${req.name}' for the '${traitName}' vtable`,
         span,
-        "E0206",
+        "E0225",
       );
       return undefined;
     }
@@ -211,7 +211,7 @@ return class extends Base {
       this.error(
         `method '${req.name}' on '${typeName(concreteType)}' belongs to trait '${sig.traitName}', not '${traitName}'`,
         span,
-        "E0206",
+        "E0225",
       );
       return undefined;
     }
@@ -228,7 +228,7 @@ return class extends Base {
 
       case "FloatLitExpr":
         // The width decision (suffix, expectation, f64 default) and the fit
-        // law (E0234) ride the literal-law helper beside checkIntLiteral.
+        // law (E0208) ride the literal-law helper beside checkIntLiteral.
         return this.checkFloatLiteral(expr, expected);
 
       case "BoolLitExpr":
@@ -321,7 +321,7 @@ return class extends Base {
         this.error(
           "a spread 'xs...' is only legal as the last argument of a call to a variadic function — write the elements where the callee's rest parameter receives them",
           expr.span,
-          "E0205",
+          "E0218",
         );
         this.checkExpr(expr.expr, undefined);
         return { kind: "error" };
@@ -333,9 +333,9 @@ return class extends Base {
         // means the prefix sits inside a larger initializer or a body — the
         // refusal names the whole-initializer spelling.
         this.error(
-          "comptime is a constant-initializer form — write the whole initializer as 'const NAME: T = comptime f(...);' (E0240)",
+          "comptime is a constant-initializer form — write the whole initializer as 'const NAME: T = comptime f(...);' (E0236)",
           expr.span,
-          "E0240",
+          "E0236",
         );
         return { kind: "error" };
       }
@@ -386,7 +386,7 @@ return class extends Base {
     const cnst = this.consts.get(expr.name);
     if (cnst !== undefined) {
       // The stated #[requires] contract on a constant: the use inlines the
-      // value, and a build whose features lack the capability refuses (E0213).
+      // value, and a build whose features lack the capability refuses (E0300).
       if (cnst.requires !== undefined) {
         this.requireStatedTiers(cnst.requires, expr.name, expr.span, "use of constant");
       }
@@ -405,12 +405,12 @@ return class extends Base {
             .map((m) => overloadSigSpelling(set.name, m.sig))
             .join(", ")}); a bare function name cannot pick one — call '${expr.name}' with arguments so a member resolves`,
           expr.span,
-          "E0205",
+          "E0218",
         );
         return { kind: "error" };
       }
       // The stated #[requires] contract rides a first-class use too: taking
-      // the function as a value is a use (E0213).
+      // the function as a value is a use (E0300).
       this.requireCapabilities(fnSig.name, expr.name, expr.span, fnSig, "use of");
       // A variadic function has no first-class type: the fn type is a fixed
       // parameter list, and a rest parameter is the call law's, not the
@@ -420,7 +420,7 @@ return class extends Base {
         this.error(
           `function '${expr.name}' is variadic and has no first-class type — call '${expr.name}' with arguments (every count at or above its ${fnSig.params.length - 1} fixed parameter(s) resolves at the call site)`,
           expr.span,
-          "E0205",
+          "E0218",
         );
         return { kind: "error" };
       }
@@ -436,7 +436,7 @@ return class extends Base {
         this.error(
           `'${expr.name}' is an async fn and has no first-class value — its call runs the state machine and answers the future the call site's 'await' must consume ('await ${expr.name}(...)' or 'let f = ${expr.name}(...); await f;'); a fn value could be copied and called twice, and a second delivery would silently drop the first awaiter`,
           expr.span,
-          "E0255",
+          "E0250",
         );
         return { kind: "error" };
       }
@@ -534,7 +534,7 @@ return class extends Base {
     this.error(
       `undefined variable '${expr.name}'${cfgClause}${suggestion !== undefined ? ` — did you mean '${suggestion}'?` : ""}`,
       expr.span,
-      "E0200",
+      "E0205",
       suggestion !== undefined
         ? { suggestion, data: { fix: "rename", name: expr.name } }
         : { data: { fix: "rename", name: expr.name } },
@@ -676,7 +676,7 @@ return class extends Base {
       this.error(
         `unknown name '${head}' — ${hint} exists but is not imported; add 'import "${hint}";'`,
         headSegmentSpan(span, head),
-        "E0200",
+        "E0205",
         { data: { fix: "rename", name: head } },
       );
       return;
@@ -684,7 +684,7 @@ return class extends Base {
     this.error(
       `path '${segments.join(".")}' has too many segments; at most module.Type.Variant is supported`,
       span,
-      "E0209",
+      "E0200",
     );
   }
 
@@ -704,7 +704,7 @@ return class extends Base {
       const enumName = expr.segments[0]!;
       const variantName = expr.segments[1]!;
       if (enumName === "Option" && variantName === "None") {
-        // The W0217 voice fires only on a directly written two-segment path:
+        // The W0207 voice fires only on a directly written two-segment path:
         // a ctor prefix under further dots arrived here through the split
         // (`Option.None.unwrapOr(d)`), and there the qualification is
         // load-bearing — the bare spelling parses as a path call
@@ -767,7 +767,7 @@ return class extends Base {
               ? `variant '${defDisplay}.${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`
               : `variant '${defDisplay}.${info.def.variants[info.variantIndex]!.name}' has ${count} payloads; call it like a function`,
             expr.span,
-            "E0205",
+            "E0218",
           );
         }
         return { kind: "enum", def: info.def };
@@ -995,7 +995,7 @@ return class extends Base {
       this.error(
         `cannot cast 'dynamic' to '${typeName(targetType)}' — ${leafVoice}`,
         expr.span,
-        "E0202",
+        "E0207",
       );
       return { kind: "error" };
     }
@@ -1170,7 +1170,7 @@ return class extends Base {
             this.error(
               `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': '${tName}' implements '${fromType.traitName}' but not '${targetType.traitName}' — the supertrait law wants an impl of '${targetType.traitName}' for every impl of '${fromType.traitName}'`,
               expr.span,
-              "E0206",
+              "E0225",
             );
             return { kind: "error" };
           }
@@ -1196,7 +1196,7 @@ return class extends Base {
       this.error(
         `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': only a value whose type implements '${targetType.traitName}' can become a trait object`,
         expr.span,
-        "E0206",
+        "E0225",
       );
       return { kind: "error" };
     }
@@ -1214,7 +1214,7 @@ return class extends Base {
       this.error(
         `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': '${typeName(fromType)}' does not implement '${targetType.traitName}'`,
         expr.span,
-        "E0206",
+        "E0225",
       );
       return { kind: "error" };
     }
@@ -1252,7 +1252,7 @@ return class extends Base {
         this.error(
           `cannot infer the type arguments of generic enum '${enumName}' for '${enumName}.${variantName}'; add a type annotation mentioning '${enumName}[...]'`,
           span,
-          "E0207",
+          "E0219",
         );
         return undefined;
       }
@@ -1300,7 +1300,7 @@ return class extends Base {
       this.error(
         message,
         headSegmentSpan(span, enumName),
-        "E0200",
+        "E0205",
         message.startsWith("unknown ") ? { data: { fix: "rename", name: enumName } } : undefined,
       );
       return undefined;

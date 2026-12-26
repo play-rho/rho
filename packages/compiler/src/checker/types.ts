@@ -170,7 +170,7 @@ return class extends Base {
    * width (`1.5f32` is f32), an expected `f32`/`f64` types an unsuffixed
    * literal, and without either the literal is f64 — the same answer the
    * float case of checkExprInner spells. The fit
-   * law (E0234): the digits must round — IEEE round-to-nearest, ties to
+   * law (E0208): the digits must round — IEEE round-to-nearest, ties to
    * even — to a value the width can represent; a literal that rounds to
    * infinity, or a non-zero literal that rounds to zero, refuses instead of
    * silently carrying `inf` or `0.0`.
@@ -227,7 +227,7 @@ return class extends Base {
     this.error(
       `float literal '${lit.raw}' rounds to ${fate} in ${width} — the nearest representable neighbors are '${neighbors[0]}' and '${neighbors[1]}'`,
       lit.span,
-      "E0234",
+      "E0208",
     );
   }
 
@@ -305,7 +305,7 @@ return class extends Base {
   }
 
   /**
-   * The W0211 note, fired where the checker PROVES a written cast redundant:
+   * The W0203 note, fired where the checker PROVES a written cast redundant:
    * `expr` sits in a slot (or under an operator) of type `slot`, and the
    * cast's operand already widens to — or already carries — that type, so
    * removing the cast leaves a program the implicit law types identically.
@@ -382,7 +382,7 @@ return class extends Base {
   }
 
   /**
-   * The W0211 notes for a binary operator's two operands, both carried at
+   * The W0203 notes for a binary operator's two operands, both carried at
    * `slot`. The recording's premise — the operand widens to the slot, so
    * removing the cast leaves the operator typed identically — holds on its
    * own only when the operator's width is not the cast's doing alone. A

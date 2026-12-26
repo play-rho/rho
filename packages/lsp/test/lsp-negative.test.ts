@@ -38,7 +38,7 @@ import {
  * multi-byte characters. The closing block pins the negative paths over
  * whole documents: an empty file, a mid-typing syntax error (every request
  * still answers), an unresolvable qualified member beside its resolving
- * qualifier, and the ambiguous import's E0212 published on the import line.
+ * qualifier, and the ambiguous import's E0203 published on the import line.
  */
 
 function createServer(): LspServer {
@@ -755,7 +755,7 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
     }
   });
 
-  it("the ambiguous import publishes E0212 on the import line, naming both candidates", () => {
+  it("the ambiguous import publishes E0203 on the import line, naming both candidates", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-amb-"));
     try {
       // A sibling geom/vec.rho AND a dependency root that answers the same
@@ -785,8 +785,8 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
 
       const published = h.lastDiagnostics(uri);
       assert.ok(published !== undefined);
-      const hit = published!.diagnostics.find((d) => d.code === "E0212");
-      assert.ok(hit, `an E0212 is published, got: ${JSON.stringify(published!.diagnostics.map((d) => d.code))}`);
+      const hit = published!.diagnostics.find((d) => d.code === "E0203");
+      assert.ok(hit, `an E0203 is published, got: ${JSON.stringify(published!.diagnostics.map((d) => d.code))}`);
       // The range sits exactly on the import's string literal, line 0.
       assert.equal(hit!.range.start.line, 0);
       assert.equal(hit!.range.start.character, 0);
@@ -800,7 +800,7 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
     }
   });
 
-  it("an undeclared route import publishes E0211 with the manifest cure, and completion stays alive", () => {
+  it("an undeclared route import publishes E0202 with the manifest cure, and completion stays alive", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-undeclared-"));
     try {
       // A project whose manifest declares no dependencies: the routed
@@ -817,8 +817,8 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
 
       const published = h.lastDiagnostics(uri);
       assert.ok(published !== undefined);
-      const hit = published!.diagnostics.find((d) => d.code === "E0211");
-      assert.ok(hit, `an E0211 is published, got: ${JSON.stringify(published!.diagnostics.map((d) => d.code))}`);
+      const hit = published!.diagnostics.find((d) => d.code === "E0202");
+      assert.ok(hit, `an E0202 is published, got: ${JSON.stringify(published!.diagnostics.map((d) => d.code))}`);
       assert.equal(
         hit!.message,
         "cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — add 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path) to rho.toml's [dependencies]",

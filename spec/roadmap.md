@@ -141,7 +141,7 @@ element-by-element copies under one copy-and-validation law (`spec/abi.md`
 chapter 5); boundary validation
 that raises a `TypeError` naming the parameter and never lets a rejected call
 cross; generated `.d.ts` and glue that refuse an ABI mismatch; a cyclic composite in
-an export signature refused at compile time (E0201/E0202) instead of walking
+an export signature refused at compile time (E0206/E0207) instead of walking
 to overflow; free-function
 externs with the borrow/alloc law; the `.rho`-import vite plugin; a JS function
 supplied through a scalar extern driving a rho call mid-call (JS into rho);
@@ -286,7 +286,7 @@ the contract or refuses it before the program runs
 `[build].features = ["threads"]` gets an imported shared memory with the
 shared region reserved below the heap, the atomic operations as public
 core builtins callable bare in any source behind the build's `threads`
-feature alone (E0213 at the refused call sites, the SIMD tier's voice;
+feature alone (E0300 at the refused call sites, the SIMD tier's voice;
 `std/atomic`'s typed operations the documented wrapper over them), each
 one wasm atomic instruction over raw i32/i64 words at raw addresses,
 sequentially consistent — the proposal's whole ordering
@@ -301,7 +301,7 @@ function of the input; the SIMD tier as the default surface — `std/simd`'s
 fixed-width families (`f32x4`, `i32x4`, `f64x2`, `i64x2`, `i16x8`, `i8x16`):
 the lanes, the compares, `bitselect`, the convert/trunc_sat/rounding
 families, the extended loads, the dot product — switchable off
-(`features = []`, the call sites refusing by name with E0213); the
+(`features = []`, the call sites refusing by name with E0300); the
 exception-handling tier behind the panic mode (`[build] panic = "unwind"`:
 the trap tag, the `try_table` landing pads, `defer`/`Drop` running on the
 trap and exit paths; the default stays abort); and the engine matrix —

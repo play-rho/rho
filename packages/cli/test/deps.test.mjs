@@ -843,13 +843,13 @@ describe("the transitive walk's route isolation", () => {
       writeIsolatedTree(dir, false);
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 1);
-      // The E0211 fires at ALPHA's file, under alpha's own scope table: the
+      // The E0202 fires at ALPHA's file, under alpha's own scope table: the
       // root's `geom = "vendor/geom"` is not alpha's route, and the cure is
       // the one every undeclared route gets — alpha's own rho.toml must
       // declare it.
       assert.match(
         run.stderr.split("\n")[0],
-        /^node_modules[/\\]alpha[/\\]lib\.rho:1:1: error\[E0211\]: cannot resolve import 'geom\/vec'; tried 'geom\/vec\.rho', 'geom\/vec\/mod\.rho': imports resolve against the importing file's directory; 'geom\/\.\.\.' routes only through \[dependencies\] — add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]$/,
+        /^node_modules[/\\]alpha[/\\]lib\.rho:1:1: error\[E0202\]: cannot resolve import 'geom\/vec'; tried 'geom\/vec\.rho', 'geom\/vec\/mod\.rho': imports resolve against the importing file's directory; 'geom\/\.\.\.' routes only through \[dependencies\] — add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]$/,
       );
     }));
 

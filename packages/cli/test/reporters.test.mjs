@@ -2,7 +2,7 @@
  * The machine reporters' schema pins: `rho test --reporter junit|json`,
  * `rho lint --format sarif|json` and `rho fmt --format json`, asserted
  * field by field on the committed fixture project
- * (test/fixtures/reporters — one clean module, one deliberate W0209
+ * (test/fixtures/reporters — one clean module, one deliberate W0210
  * finding, and five test files: passing, failing a check, not compiling,
  * trapping at runtime, leaking at exit — one fixture per failure family,
  * so every evidence field the reporters carry is populated by some
@@ -69,7 +69,7 @@ function xmlEscape(text) {
  */
 const TYPO_AT = "at tests/typo.test.rho:7:20";
 const TYPO_DIAGNOSTIC = [
-  "tests/typo.test.rho:7:20: error[E0200]: initializing 'count': expected 'i32', found 'string'",
+  "tests/typo.test.rho:7:20: error[E0205]: initializing 'count': expected 'i32', found 'string'",
   "  |",
   '7 |   let count: i32 = "four";',
   "  |                    ^^^^^^",
@@ -288,9 +288,9 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
       // The rules are the diagnostics registry's rows, serialized — never a
       // hand-maintained copy.
       assert.equal(run.tool.driver.rules.length, DIAGNOSTIC_CODES.length);
-      const w0209 = run.tool.driver.rules.find((rule) => rule.id === "W0209");
+      const w0209 = run.tool.driver.rules.find((rule) => rule.id === "W0210");
       assert.deepEqual(w0209, {
-        id: "W0209",
+        id: "W0210",
         name: "manual-index-loop",
         shortDescription: { text: "a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling of the same walk" },
         fullDescription: {
@@ -299,12 +299,12 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
         help: {
           text: "write `for i in 0..xs.len()` — the counter comes with the loop and the body keeps every `xs[i]`; `rho lint --fix` rewrites it when the rewrite is proven safe (no second counter write, no `continue` targeting the loop, the sequence not touched by name, the counter unread after the loop, no comment in the rewritten region)",
         },
-        helpUri: errorsUrl("W0209"),
+        helpUri: errorsUrl("W0210"),
       });
       // One result: the fixture's deliberate finding, warning level, located.
       assert.equal(run.results.length, 1);
       assert.deepEqual(run.results[0], {
-        ruleId: "W0209",
+        ruleId: "W0210",
         level: "warning",
         message: {
           text: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
@@ -391,7 +391,7 @@ describe("rho lint --format json — the plain JSON document's schema", { skip: 
         summary: { files: 2, findings: 1, errors: 0, failedFiles: 0, keptFindings: 0 },
         findings: [
           {
-            code: "W0209",
+            code: "W0210",
             message: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
             file: "src/loop.rho",
             line: 7,

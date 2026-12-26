@@ -36,7 +36,7 @@ return class extends Base {
   // `defaultArgs`; the lowerer lowers it right after the written arguments).
   // The declaration-time laws live in `checkParamDefaults` below:
   //
-  // - the constant law (E0200): the default is one of the forms that name a
+  // - the constant law (E0205): the default is one of the forms that name a
   //   compile-time value — a literal (int, float, bool, char, string, or a
   //   leading `-` on a numeric literal), a `const` item, or an enum
   //   constructor (a unit variant, or a payload variant over constant
@@ -179,7 +179,7 @@ return class extends Base {
   }
 
   /**
-   * The constant law for a default expression (E0200): literals (int, float,
+   * The constant law for a default expression (E0205): literals (int, float,
    * bool, char, string, or a leading `-` on a numeric literal), a `const`
    * item (bare or module-qualified), or an enum constructor — a `Enum.Variant`
    * path, or a call to one whose every payload argument is itself constant.
@@ -212,7 +212,7 @@ return class extends Base {
         // the same over-approximation the qualified path's arm makes).
         if (expr.name === "None") return true;
         this.error(
-          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.name}' names no constant (E0200)`,
+          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.name}' names no constant (E0205)`,
           expr.span,
         );
         return false;
@@ -220,7 +220,7 @@ return class extends Base {
         if (this.consts.has(expr.segments.join("."))) return true;
         if (expr.segments.length >= 2) return true;
         this.error(
-          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.segments.join(".")}' names no constant (E0200)`,
+          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.segments.join(".")}' names no constant (E0205)`,
           expr.span,
         );
         return false;
@@ -250,14 +250,14 @@ return class extends Base {
         break;
     }
     this.error(
-      `${what} must be a constant expression — a literal, a 'const' item or an enum constructor (E0200): a default is inlined into every call site that omits the argument, so a form with a side effect or a runtime value has nothing to inline`,
+      `${what} must be a constant expression — a literal, a 'const' item or an enum constructor (E0205): a default is inlined into every call site that omits the argument, so a form with a side effect or a runtime value has nothing to inline`,
       expr.span,
     );
     return false;
   }
 
   /**
-   * The export fold (E0201): a `pub fn`'s default must fold to a scalar or a
+   * The export fold (E0206): a `pub fn`'s default must fold to a scalar or a
    * string — the `rho_abi` section spells each default's exact value so the
    * generated glue can fill an omitted JS argument, and only these two rows
    * have a boundary spelling. An enum-constructor default stays legal on
@@ -298,9 +298,9 @@ return class extends Base {
       }
     }
     this.error(
-      `exported '${exportName}' takes a parameter whose default is an enum constructor — an export's default must be a scalar or string constant (E0201): the rho_abi section spells each default's value so hosts fill an omitted argument, and a constructor has no value spelling; drop the default from the export or give it a constant one`,
+      `exported '${exportName}' takes a parameter whose default is an enum constructor — an export's default must be a scalar or string constant (E0206): the rho_abi section spells each default's value so hosts fill an omitted argument, and a constructor has no value spelling; drop the default from the export or give it a constant one`,
       expr.span,
-      "E0201",
+      "E0206",
     );
     return undefined;
   }

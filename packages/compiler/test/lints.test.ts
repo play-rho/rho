@@ -15,9 +15,9 @@ import {
 import type { Diagnostic } from "../src/span.js";
 
 /**
- * The lint voice: the documentation-coverage lints (W0207 missing pub-item
- * paragraphs, W0208 a std unit's missing module example) and the
- * manual-index-loop lint (W0209), over the dedicated pass the compiler runs
+ * The lint voice: the documentation-coverage lints (W0208 missing pub-item
+ * paragraphs, W0209 a std unit's missing module example) and the
+ * manual-index-loop lint (W0210), over the dedicated pass the compiler runs
  * when a compile asks for lints (`ProjectOptions.lints`) or whose root is
  * itself a std unit. The laws under test:
  * - a plain compile (`rho check`'s voice) never carries these lints — a
@@ -26,21 +26,21 @@ import type { Diagnostic } from "../src/span.js";
  *   message shapes, once per finding;
  * - the doc lints follow a std unit wherever it is the linted file, and a
  *   documented surface stays silent (the false-positive fixture);
- * - W0209 fires on the exact manual-index-loop shape with a mechanical fix,
+ * - W0210 fires on the exact manual-index-loop shape with a mechanical fix,
  *   the applied fix compiles and runs, and every refusal shape (a
  *   `continue`, a second write, a sequence member touched, a surviving read)
  *   keeps the warning but drops the fix — never a wrong rewrite;
- * - W0211's fix deletes exactly the ` as T` text: a parenthesized operand's
+ * - W0203's fix deletes exactly the ` as T` text: a parenthesized operand's
  *   fix keeps the paren, and a comment inside the kept grouping is kept
  *   text;
- * - W0211 never flags a cast whose removal re-types the operator: a pair of
+ * - W0203 never flags a cast whose removal re-types the operator: a pair of
  *   jointly load-bearing casts (the checked.rho overflow forms, the
  *   font.rho bounds sum), a shift's width-bearing left cast, and a cast the
  *   sibling literal's adaptation leaned on all stand unflagged, while the
  *   sound singles beside them still flag;
  * - non-shapes (a bare counting loop, an immutable counter, a `for` loop)
  *   stay silent;
- * - W0212 fires on the exact two-arm Option/Result match whose absent arm
+ * - W0211 fires on the exact two-arm Option/Result match whose absent arm
  *   answers a plain-value fallback, the applied fix compiles and runs with
  *   the same value, and every near-miss (a computed fallback, a block with a
  *   `return`, a guard, a third arm, an `Err(e)` payload the fallback names,
@@ -83,7 +83,7 @@ describe("the lint voice stays out of a plain compile", () => {
   });
 });
 
-describe("W0207 missing-doc", () => {
+describe("W0208 missing-doc", () => {
   const cases: readonly [string, string, string][] = [
     ["fn", "pub fn area(w: i32, h: i32) -> i32 { w * h }", "area"],
     ["struct", "pub struct Point { x: i32 }", "Point"],
@@ -178,7 +178,7 @@ describe("W0207 missing-doc", () => {
   });
 });
 
-describe("W0208 missing-module-example", () => {
+describe("W0209 missing-module-example", () => {
   // The profile rides the explicit stdProfile roots (the lint command's
   // --std-profile spelling); no directory or route name selects it.
   const STDLINTS = {
@@ -234,7 +234,7 @@ describe("W0208 missing-module-example", () => {
 
   it("a directory unit's entry carries the law: the warning names the unit, not 'mod'", () => {
     // The directory module `std/probe/` documents itself on its entry: the
-    // entry's own header run is the module doc W0208 reads, and the message
+    // entry's own header run is the module doc W0209 reads, and the message
     // names the unit (the segment above `mod.rho`).
     const source = "/// A tiny directory unit.\npub fn id(x: i32) -> i32 { x }\n";
     const result = check(source, {
@@ -317,7 +317,7 @@ function manualLoopSource(): string {
   ].join("\n");
 }
 
-describe("W0209 manual-index-loop", () => {
+describe("W0210 manual-index-loop", () => {
   it("the exact shape warns once and carries the three-edit fix", () => {
     const source = manualLoopSource();
     const result = check(source, { lints: LINTS });
@@ -461,7 +461,7 @@ describe("W0209 manual-index-loop", () => {
 describe("the lint voice rides the documented file wherever it compiles", () => {
   it("no lint rides a plain compile, whatever the root's path names", () => {
     // No lint voice, no lints: a root under a std-named directory gains
-    // nothing by the name — the doc lints follow the eye, and W0208 the
+    // nothing by the name — the doc lints follow the eye, and W0209 the
     // explicit profile, never a path.
     const result = check("pub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }", {
       path: "/stdtree/probe.rho",
@@ -480,7 +480,7 @@ describe("the lint voice rides the documented file wherever it compiles", () => 
   });
 });
 
-describe("W0211 redundant-widening-cast", () => {
+describe("W0203 redundant-widening-cast", () => {
   const redundantCastSource = () =>
     [
       "fn take(v: i64) -> i64 {",
@@ -770,7 +770,7 @@ describe("W0211 redundant-widening-cast", () => {
   });
 });
 
-/** A minimal Option-carrying fn, for the W0212 shapes below. */
+/** A minimal Option-carrying fn, for the W0211 shapes below. */
 const optionSource = (body: string): string =>
   [
     "fn take(v: i32) -> Option[i32] {",
@@ -782,7 +782,7 @@ const optionSource = (body: string): string =>
     "}",
   ].join("\n");
 
-describe("W0212 manual-unwrap-or", () => {
+describe("W0211 manual-unwrap-or", () => {
   it("the exact two-arm shape warns once and the fix compiles, runs and answers the same value", async () => {
     const source = optionSource([
       "  let v = match take(3) {",

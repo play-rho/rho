@@ -1,5 +1,5 @@
-// Naming and cycle lint tables (W0201/W0206) with their suggestion helpers,
-// and the qualified-builtin-constructor style lint (W0217)'s shared pieces.
+// Naming and cycle lint tables (W0201/W0202) with their suggestion helpers,
+// and the qualified-builtin-constructor style lint (W0207)'s shared pieces.
 
 import { KEYWORDS } from "../lexer.js";
 import type { Span } from "../span.js";
@@ -18,7 +18,7 @@ import type { Span } from "../span.js";
  *   capitalized once (`CSVParser` warns, `CsvParser` does not);
  * - an enum member that is not PascalCase.
  * Not checked here: file and module names (the project driver owns module
- * names under E0210), and `extern` names (they mirror the host ABI's own
+ * names under E0201), and `extern` names (they mirror the host ABI's own
  * spellings, WASI's included). Test files lint like any other file.
  */
 export const NAMING_LINT_CODE = "W0201";
@@ -112,7 +112,7 @@ export const RAW_PRIMITIVES: ReadonlyMap<string, string | undefined> = new Map([
 /**
  * The atomic operations: public core builtins, callable bare in any source,
  * each one wasm atomic instruction over the shared region's raw addresses.
- * The gate is the build's `threads` feature alone (the checker's E0213,
+ * The gate is the build's `threads` feature alone (the checker's E0300,
  * the same voice the SIMD surface's off build answers) — a build whose
  * features list omits `threads` refuses every direct call; std/atomic's
  * wrappers carry the same `#[cfg(threads)]` selection as before. Nothing
@@ -158,18 +158,18 @@ export const MEMORY_STATS_PRIMITIVES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The struct-reference-cycle lint (W0206), the checker's voice for the type
+ * The struct-reference-cycle lint (W0202), the checker's voice for the type
  * graph's leak shape: a strongly connected component of size > 1 in the
  * struct field-type graph whose every edge is a strong field. Reference
  * counting frees an object exactly when its strong count reaches zero, so
  * instances linked through mutual strong fields can strand each other forever
  * — the leak `rho run --leak-report` names at exit, caught here at the
- * declaration. The law (see the W0206 registry row for the full exemptions):
+ * declaration. The law (see the W0202 registry row for the full exemptions):
  * edges run from struct S to struct T when S declares a field whose type is
  * the heap struct T; `Weak[T]` fields are the fix and never edges; enum
  * payload references are the data shape (rho's List enum self-references) and
  * never edges; a struct field of its own type is a size-1 component — still
- * able to build acyclic chains, and the write-site lint W0205 catches the
+ * able to build acyclic chains, and the write-site lint W0215 catches the
  * actual self-store — so it stays silent; collections, tuples, fixed arrays
  * and generic instantiations are not graph nodes. The diagnostic names the
  * back edge — the first-declared member's first field pointing inside the
@@ -177,10 +177,10 @@ export const MEMORY_STATS_PRIMITIVES: ReadonlySet<string> = new Set([
  * like every checker lint: the shape permits leaks, it does not force them
  * (a null field breaks any instance graph at runtime).
  */
-export const CYCLE_LINT_CODE = "W0206";
+export const CYCLE_LINT_CODE = "W0202";
 
 /**
- * The qualified-builtin-constructor style lint (W0217), the checker's voice
+ * The qualified-builtin-constructor style lint (W0207), the checker's voice
  * for spec/style.md's constructor law: when a call or pattern spells a
  * built-in Option/Result constructor qualified (`Option.Some(x)`,
  * `Result.Err(e)`, the value spelling `Option.None`) where the bare form
@@ -202,7 +202,7 @@ export const CYCLE_LINT_CODE = "W0206";
  * language server's quick fix rewrites the qualified path only and never
  * parses message text.
  */
-export const QUALIFIED_CTOR_LINT_CODE = "W0217";
+export const QUALIFIED_CTOR_LINT_CODE = "W0207";
 
 /**
  * True for an enum def the checker synthesized for the built-in Option/Result

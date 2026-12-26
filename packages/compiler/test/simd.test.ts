@@ -147,19 +147,19 @@ describe("V128 type", () => {
     const externParam = check(`extern "env" fn take(v: V128) -> unit;\nfn main() -> i32 { return 0; }`);
     assert.equal(externParam.ok, false);
     assert.match(externParam.diagnostics[0]!.message, /V128 parameter/);
-    assert.equal(externParam.diagnostics[0]!.code, "E0202", "the extern boundary family");
+    assert.equal(externParam.diagnostics[0]!.code, "E0207", "the extern boundary family");
 
     const externResult = check(`extern "env" fn give() -> V128;\nfn main() -> i32 { return 0; }`);
     assert.equal(externResult.ok, false);
     assert.match(externResult.diagnostics[0]!.message, /returns V128/);
-    assert.equal(externResult.diagnostics[0]!.code, "E0202", "the extern boundary family");
+    assert.equal(externResult.diagnostics[0]!.code, "E0207", "the extern boundary family");
 
     const pubExport = check(
       "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 { return 0; }",
     );
     assert.equal(pubExport.ok, false);
     assert.match(pubExport.diagnostics[0]!.message, /V128 parameter/);
-    assert.equal(pubExport.diagnostics[0]!.code, "E0201", "the export boundary family");
+    assert.equal(pubExport.diagnostics[0]!.code, "E0206", "the export boundary family");
 
     // A non-pub rho fn is module-internal: fine.
     const internal = check(
@@ -174,14 +174,14 @@ describe("V128 type", () => {
     );
     assert.equal(printed.ok, false);
     assert.match(printed.diagnostics[0]!.message, /cannot write a value of type 'V128'/);
-    assert.equal(printed.diagnostics[0]!.code, "E0205", "the calls & overloads family");
+    assert.equal(printed.diagnostics[0]!.code, "E0218", "the calls & overloads family");
 
     const interp = check(
       'fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let s = "v=${v}"; return 0; }',
     );
     assert.equal(interp.ok, false);
     assert.match(interp.diagnostics[0]!.message, /cannot put a value of type 'V128' in a string/);
-    assert.equal(interp.diagnostics[0]!.code, "E0200", "the types fallback family");
+    assert.equal(interp.diagnostics[0]!.code, "E0205", "the types fallback family");
   });
 
   it("refuses casts touching a SIMD vector in either position (the raw and the typed surface alike)", () => {
@@ -208,14 +208,14 @@ describe("V128 type", () => {
     );
     assert.equal(runtime.ok, false);
     assert.match(runtime.diagnostics[0]!.message, /compile-time lane index literal in 0..3/);
-    assert.equal(runtime.diagnostics[0]!.code, "E0206", "the methods family");
+    assert.equal(runtime.diagnostics[0]!.code, "E0225", "the methods family");
 
     const range = check(
       "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); return if v.f32x4ExtractLane(4) == 1.0 { 1 } else { 0 }; }",
     );
     assert.equal(range.ok, false);
     assert.match(range.diagnostics[0]!.message, /compile-time lane index literal in 0..3/);
-    assert.equal(range.diagnostics[0]!.code, "E0206", "the methods family");
+    assert.equal(range.diagnostics[0]!.code, "E0225", "the methods family");
   });
 
   });
@@ -774,15 +774,15 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
   // the checker a `xs.storeF32x4()` CallExpr with an EMPTY argument list, and
   // the window path must not index `args[0]` unguarded: `TypeError: Cannot
   // read properties of undefined (reading 'kind')` thrown out of compile().
-  // The pin: check() terminates, the earned E0100/E0200 soup stays, and the
-  // window path refuses the wrong arity with the same E0206 voice the v128
+  // The pin: check() terminates, the earned E0100/E0205 soup stays, and the
+  // window path refuses the wrong arity with the same E0225 voice the v128
   // methods use.
   function expectWindowDiag(
     source: string,
     message: string,
     start: number,
     end: number,
-    code = "E0206",
+    code = "E0225",
   ) {
     let result: ReturnType<typeof check> | undefined;
     assert.doesNotThrow(() => {
@@ -811,7 +811,7 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'storeF32x4' writes through the caller's object — change its declaration to 'let mut xs'",
       7,
       9,
-      "E0218",
+      "E0212",
     );
     // The malformed text still earns its parse soup (the recovery is the
     // point — the fix is about not crashing, not about new messages).
@@ -829,7 +829,7 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
       "receiver of a mut call must be a mutable place: 'b' is immutable, and 'storeF32x4' writes through the caller's object — declare the parameter 'mut b: ...' keeping its type",
       13,
       23,
-      "E0218",
+      "E0212",
     );
   });
 
@@ -850,7 +850,7 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'storeF32x4' writes through the caller's object — change its declaration to 'let mut xs'",
       7,
       9,
-      "E0218",
+      "E0212",
     );
     // A plain mutator name under the same recovery: the one mutability law
     // fires first here too (the recovered binding is immutable).
@@ -859,11 +859,11 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
       7,
       9,
-      "E0218",
+      "E0212",
     );
   });
 
-  it("extra arguments on a well-formed window call refuse with the same arity E0206", () => {
+  it("extra arguments on a well-formed window call refuse with the same arity E0225", () => {
     // The other half of the same hole: a window path that checks the two
     // shaped arguments and ignores the rest silently. Every sibling method
     // family (v128, float, int) rejects wrong arity in place.
@@ -1085,7 +1085,7 @@ describe("window loads and stores over slice views", () => {
     }`);
     assert.equal(wrong.ok, false);
     assert.ok(
-      wrong.diagnostics.some((d) => d.code === "E0206" && d.message.includes("only defined on Slice[f32]")),
+      wrong.diagnostics.some((d) => d.code === "E0225" && d.message.includes("only defined on Slice[f32]")),
       JSON.stringify(wrong.diagnostics.map((d) => d.message)),
     );
     // The byte view's twin names the Bytes family's carrier.
@@ -1097,7 +1097,7 @@ describe("window loads and stores over slice views", () => {
       return 0;
     }`);
     assert.equal(byteWrong.ok, false);
-    assert.ok(byteWrong.diagnostics.some((d) => d.code === "E0206"), JSON.stringify(byteWrong.diagnostics.map((d) => d.message)));
+    assert.ok(byteWrong.diagnostics.some((d) => d.code === "E0225"), JSON.stringify(byteWrong.diagnostics.map((d) => d.message)));
   });
 
   it("the store windows obey the one mutability law: a let view refuses, a mut view writes", () => {
@@ -1110,7 +1110,7 @@ describe("window loads and stores over slice views", () => {
       return 0;
     }`);
     assert.equal(imm.ok, false);
-    assert.ok(imm.diagnostics.some((d) => d.code === "E0218" && d.message.includes("'s' is immutable")));
+    assert.ok(imm.diagnostics.some((d) => d.code === "E0212" && d.message.includes("'s' is immutable")));
     const mut = compile(`fn main() -> i32 {
       let mut xs: Array[f32] = Array.new();
       let mut i = 0;
@@ -1143,10 +1143,10 @@ describe("window loads and stores over slice views", () => {
       return 0;
     }`);
     assert.equal(store.ok, false);
-    assert.ok(store.diagnostics.some((d) => d.code === "E0200"), JSON.stringify(store.diagnostics.map((d) => d.message)));
+    assert.ok(store.diagnostics.some((d) => d.code === "E0205"), JSON.stringify(store.diagnostics.map((d) => d.message)));
   });
 
-  it("a build with the simd tier off refuses the slice windows at their call site (E0213)", () => {
+  it("a build with the simd tier off refuses the slice windows at their call site (E0300)", () => {
     const result = check(`fn main() -> i32 {
       let mut xs: Array[f32] = Array.new();
       xs.push(0.0);
@@ -1155,7 +1155,7 @@ describe("window loads and stores over slice views", () => {
       return v.f32x4ExtractLane(0) as i32;
     }`, { build: { features: [] } });
     assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some((d) => d.code === "E0213" && d.message.includes("slice") === false), JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.ok(result.diagnostics.some((d) => d.code === "E0300" && d.message.includes("slice") === false), JSON.stringify(result.diagnostics.map((d) => d.message)));
   });
 
   it("the slice window's emitted expansion is the array twin's, byte for byte past the view words", async () => {
@@ -1307,20 +1307,20 @@ describe("the shuffle: one V128 argument plus sixteen lane literals", () => {
     );
   });
 
-  it("refuses a lane literal past 31, a negative lane, and a non-literal lane (E0206)", () => {
+  it("refuses a lane literal past 31, a negative lane, and a non-literal lane (E0225)", () => {
     for (const lane of ["32", "-1"]) {
       const r = check(
         `fn main() -> i32 { let a = (1.0f32).f32x4Splat(); let s = a.i8x16Shuffle(a, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,${lane}); return 0; }`,
       );
       assert.equal(r.ok, false);
-      assert.equal(r.diagnostics[0]!.code, "E0206");
+      assert.equal(r.diagnostics[0]!.code, "E0225");
       assert.match(r.diagnostics[0]!.message, /sixteen compile-time integer literals in 0\.\.31/);
     }
     const nonLiteral = check(
       `fn main() -> i32 { let a = (1.0f32).f32x4Splat(); let mut k = 16; let s = a.i8x16Shuffle(a, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,k); return 0; }`,
     );
     assert.equal(nonLiteral.ok, false);
-    assert.equal(nonLiteral.diagnostics[0]!.code, "E0206");
+    assert.equal(nonLiteral.diagnostics[0]!.code, "E0225");
     const arity = check(
       `fn main() -> i32 { let a = (1.0f32).f32x4Splat(); let s = a.i8x16Shuffle(a, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14); return 0; }`,
     );

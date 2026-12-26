@@ -27,7 +27,7 @@ return class extends Base {
   // Capabilities — the stated #[requires] contracts and the cfg'd-out names
   // ---------------------------------------------------------------------------
 
-  /** The build's enabled feature set (E0213's gate; absent = the default surface). */
+  /** The build's enabled feature set (E0300's gate; absent = the default surface). */
   enabledFeatureSet(): readonly string[] {
     return this.features ?? DEFAULT_FEATURES;
   }
@@ -45,7 +45,7 @@ return class extends Base {
   }
 
   /**
-   * E0213 at a use of `written` whose function states a `#[requires(...)]`
+   * E0300 at a use of `written` whose function states a `#[requires(...)]`
    * contract this build does not meet. The message names the capability and
    * the flag — the `[build].features` list is what provides one. The item
    * stays defined under every build (a library states contracts); a build
@@ -62,7 +62,7 @@ return class extends Base {
   }
 
   /**
-   * E0213 over an explicit stated-tier list: the tiers the build's features
+   * E0300 over an explicit stated-tier list: the tiers the build's features
    * lack refuse the use, naming each capability and the flag.
    */
   requireStatedTiers(required: readonly string[], written: string, span: Span, useWord = "call"): void {
@@ -74,7 +74,7 @@ return class extends Base {
     this.error(
       `${useWord} '${written}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the ${useWord}`,
       span,
-      "E0213",
+      "E0300",
       {
         help: `the [build].features list lives in rho.toml ([build] features = [${flags}]), a profile's features key, or the host's EmitOptions — the item itself stays defined under every build, so library consumers pick their tier at the build`,
       },
@@ -82,7 +82,7 @@ return class extends Base {
   }
 
   /**
-   * Whether the build's `[host] wasi` setting offers `tier` — the E0238
+   * Whether the build's `[host] wasi` setting offers `tier` — the E0302
    * host-surface gate's one question. `hostWasi` defaults to `full`, so a
    * build that spells nothing (no manifest key, no compiler option) offers
    * every tier and the gate never fires.
@@ -92,7 +92,7 @@ return class extends Base {
   }
 
   /**
-   * The E0238 host-surface refusal: a need whose WASI seam tier the build's
+   * The E0302 host-surface refusal: a need whose WASI seam tier the build's
    * `[host] wasi` setting withholds. `subject` names the refused thing as
    * the source wrote it (`print`, `readLine`, `extern 'path_open'`),
    * `fn` the preview1 function that carries the need, `dropClause` the
@@ -108,7 +108,7 @@ return class extends Base {
     this.error(
       `${subject} needs the WASI ${tierLabel} tier ('${fn}') and this build's [host] wasi = "${this.hostWasi}" setting does not offer it — raise the key to ${raise}, or ${dropClause}`,
       span,
-      "E0238",
+      "E0302",
       {
         help: `the [host] wasi key lives in rho.toml ([host] wasi = "none" | "streams" | "fs" | "full"; the default "full" offers every tier) or the host's EmitOptions ({ host: { wasi } }) — preview1 is declared in exactly std/stream (fd 0/1/2), std/fs (the file functions) and std/clock (the blocking wait)`,
       },
@@ -209,7 +209,7 @@ return class extends Base {
   }
 
   /**
-   * The qualified-builtin-constructor style lint (W0217, see
+   * The qualified-builtin-constructor style lint (W0207, see
    * QUALIFIED_CTOR_LINT_CODE above): one warning per site that spells a
    * built-in Option/Result constructor qualified where the bare form provably
    * resolves to the same constructor. The proof is this checker's own bare
@@ -250,7 +250,7 @@ return class extends Base {
   }
 
   /**
-   * The struct-reference-cycle lint (W0206, see CYCLE_LINT_CODE above): the
+   * The struct-reference-cycle lint (W0202, see CYCLE_LINT_CODE above): the
    * struct field-type graph's SCC check. The graph's nodes are the program's
    * concrete struct declarations (a merged project contributes every file's,
    * module-qualified names included); S has a strong edge to T when one of
@@ -608,7 +608,7 @@ return class extends Base {
         this.error(
           `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
           span,
-          "E0203",
+          "E0209",
         );
         return;
       }
@@ -627,7 +627,7 @@ return class extends Base {
             this.error(
               `cannot use '${name}': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('${name}.len()', '${name}[i]') observe it; re-slice the view ('s[a..b]') instead`,
               span,
-              "E0200",
+              "E0205",
             );
           }
         } else if (binding.movedKind === "await") {
@@ -637,13 +637,13 @@ return class extends Base {
           this.error(
             `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
             span,
-            "E0208",
+            "E0223",
           );
         } else {
           this.error(
             `cannot use '${name}': it was moved into a closure and is no longer usable here`,
             span,
-            "E0208",
+            "E0223",
           );
         }
       }
@@ -658,7 +658,7 @@ return class extends Base {
       this.error(
         `cannot capture 'self' in a closure inside a mut method: 'self' is the borrowed receiver and a struct capture moves its value into the closure — copy the fields the closure needs first (e.g. 'let snapshot = self.n;') and capture that`,
         span,
-        "E0218",
+        "E0212",
       );
       return;
     }
@@ -722,19 +722,19 @@ return class extends Base {
         this.error(
           `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
           span,
-          "E0200",
+          "E0205",
         );
       } else if (binding.movedKind === "await") {
         this.error(
           `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
           span,
-          "E0208",
+          "E0223",
         );
       } else {
         this.error(
           `cannot use '${name}': it was moved into a closure and is no longer usable here`,
           span,
-          "E0208",
+          "E0223",
         );
       }
       return;
@@ -756,7 +756,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a closure inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
           span,
-          "E0208",
+          "E0223",
         );
       }
     }
@@ -826,7 +826,7 @@ return class extends Base {
     this.error(
       `cannot write through captured variable '${name}': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = ${name};')`,
       span,
-      "E0218",
+      "E0212",
     );
     return true;
   }

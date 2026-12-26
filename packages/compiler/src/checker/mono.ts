@@ -142,7 +142,7 @@ return class extends Base {
    * import is the caller, resolved at link time): it roots the dead-code
    * walk and owns a `$name` door in the section's link record, never a
    * host export. A key that names no generic item of the package refuses
-   * with E0240 naming the fix.
+   * with E0236 naming the fix.
    */
   seedLinkInstantiations(keys: readonly string[]): void {
     for (const key of keys) {
@@ -151,7 +151,7 @@ return class extends Base {
         this.error(
           `the [lib.instantiate] key '${key}' is not an instantiation spelling — write the item's name with its type arguments in brackets ('map[i32]', 'Pair[i32, string]') and rebuild the package's library`,
           ZERO_SPAN,
-          "E0242",
+          "E0240",
         );
         continue;
       }
@@ -160,7 +160,7 @@ return class extends Base {
         this.error(
           `the [lib.instantiate] key '${key}' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key`,
           ZERO_SPAN,
-          "E0242",
+          "E0240",
         );
         continue;
       }
@@ -168,7 +168,7 @@ return class extends Base {
         this.error(
           `the [lib.instantiate] key '${key}' carries ${parsed.args.length} type argument(s) but '${parsed.name}' declares ${decl.typeParams.length}`,
           ZERO_SPAN,
-          "E0242",
+          "E0240",
         );
         continue;
       }
@@ -180,7 +180,7 @@ return class extends Base {
           this.error(
             `the [lib.instantiate] key '${key}' spells the type argument ${i + 1} as '${parsed.args[i]}', which does not resolve as a rho type of this package`,
             ZERO_SPAN,
-            "E0242",
+            "E0240",
           );
           bad = true;
           return;
@@ -201,7 +201,7 @@ return class extends Base {
           this.error(
             `the [lib.instantiate] door '${key}' cannot carry '${typeName(value)}' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key`,
             ZERO_SPAN,
-            "E0243",
+            "E0241",
           );
           bad = true;
           break;
@@ -242,7 +242,7 @@ return class extends Base {
       this.error(
         `generic instantiation is runaway: the type name '${key.slice(0, 80)}...' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
         span,
-        "E0229",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -254,7 +254,7 @@ return class extends Base {
       this.error(
         `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${key}'; a generic type or function recurses without converging`,
         span,
-        "E0229",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -580,7 +580,7 @@ return class extends Base {
         this.error(
         `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
         method.nameSpan,
-        "E0206",
+        "E0225",
       );
       }
       return existing; // already materialized for this instance
@@ -594,7 +594,7 @@ return class extends Base {
     if (traitDecl === undefined) return undefined;
     // The materializer answers requirement names only. A name the trait
     // does not declare is an extra impl method — refused at the declaration
-    // (E0222) — and materializing it would dereference a requirement
+    // (E0228) — and materializing it would dereference a requirement
     // signature that does not exist; fall through instead, and the call
     // site reads the ordinary no-method diagnostic.
     const req = traitDecl.methods.find((m) => m.name === methodName);
@@ -665,7 +665,7 @@ return class extends Base {
       this.error(
         `method '${methodName}' of the generic impl '${traitName} for ${base}[${genericDecl.typeParams!.join(", ")}]' returns '${typeName(sig.returnType)}', but trait '${traitName}' expects '${typeName(reqRet)}'`,
         span,
-        "E0206",
+        "E0225",
       );
     }
 
@@ -708,7 +708,7 @@ return class extends Base {
       this.error(
         `generic instantiation is runaway: the instance name of '${decl.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
         decl.nameSpan,
-        "E0229",
+        "E0221",
       );
       // Reuse (or fabricate) an instance so checking can continue without it.
       const fallback = this.functions.get(`${decl.name}__<runaway>`);
@@ -806,7 +806,7 @@ return class extends Base {
         this.error(
           `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${instance.mangled}'; a generic type or function recurses without converging`,
           instance.decl.nameSpan,
-          "E0229",
+          "E0221",
         );
         continue;
       }
@@ -936,7 +936,7 @@ return class extends Base {
           ? `function '${decl.name}' expects between ${firstDefault} and ${decl.params.length} argument(s), found ${expr.args.length} — the trailing parameters with '= expr' defaults may be omitted`
           : `function '${decl.name}' expects ${decl.params.length} argument(s), found ${expr.args.length}`,
         expr.span,
-        "E0205",
+        "E0218",
       );
     }
     let genericFills: Expr[] | undefined;
@@ -972,7 +972,7 @@ return class extends Base {
       const mentions = te !== undefined && typeExprMentionsAny(te, paramNames);
       // An empty collection literal — or the type-less constructor sugar
       // call — defers like the light closure: context-free it names no
-      // element type (E0229), and a later argument binds the parameter the
+      // element type (E0221), and a later argument binds the parameter the
       // real check reads.
       const typelessCollection =
         (arg.kind === "ArrayLitExpr" && arg.elems.length === 0) ||
@@ -982,7 +982,7 @@ return class extends Base {
         // Deferred even when the parameters are not resolvable yet: a later
         // non-closure argument may still bind what this closure needs (the
         // array may follow the closure), and phase two answers honestly
-        // (E0207, the inference wall) when nothing ever binds it.
+        // (E0219, the inference wall) when nothing ever binds it.
         deferred.push(i);
         continue;
       }
@@ -1025,7 +1025,7 @@ return class extends Base {
       if (arg.kind !== "ClosureExpr") {
         // The deferred empty literal or type-less constructor reads the
         // substituted parameter type whole (a bound T names its element
-        // type; an unbound one leaves the ordinary E0229, and the
+        // type; an unbound one leaves the ordinary E0221, and the
         // cannot-infer valve right after names the valve).
         const argType = this.checkExpr(arg, this.resolveTypeExprPartial(te, bindings, constPins));
         this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, undefined, arg, binders, constCtx);
@@ -1046,7 +1046,7 @@ return class extends Base {
         this.error(
           `cannot infer type parameter '${name}' at this call; pass it explicitly — write '${decl.name}[${paramNames.join(", ")}](...)' — or annotate the arguments`,
           expr.span,
-          "E0207",
+          "E0219",
         );
         bindings.set(name, this.ctx.i32);
       }
@@ -1060,7 +1060,7 @@ return class extends Base {
         this.error(
           `const parameter '${name}' has no argument at this call — a constant is never inferred: pass it in the list, '${decl.name}[..., ${name}: ${scalar}, ...](...)' spells the shape (write the value, not the parameter)`,
           expr.span,
-          "E0207",
+          "E0219",
         );
         constPins.set(name, { type: this.ctx.i32, value: 0 });
       }
@@ -1115,7 +1115,7 @@ return class extends Base {
     // The generic-shape mismatch voice (`te` names the expected generic).
     const mismatch = (): void => {
       const spelled = te.kind === "NamedType" ? te.name : "<type>";
-      this.error(`${what}: expected '${spelled}[...]', found '${typeName(actual)}'`, span, "E0207");
+      this.error(`${what}: expected '${spelled}[...]', found '${typeName(actual)}'`, span, "E0219");
     };
 
     // A function type: descend into params and the return type so a generic
@@ -1233,7 +1233,7 @@ return class extends Base {
             ? `type parameter '${te.name}' is pinned to '${typeName(bound)}' by the explicit type arguments, but ${what} gives '${typeName(actual)}'`
             : `type parameter '${te.name}' cannot be both '${typeName(bound)}' and '${typeName(actual)}'`,
           span,
-          "E0207",
+          "E0219",
         );
       }
       return;
@@ -1299,7 +1299,7 @@ return class extends Base {
         this.error(
           `${what}: expected an instantiation of '${te.name}', found '${typeName(actual)}'`,
           span,
-          "E0207",
+          "E0219",
         );
         return;
       }
@@ -1320,7 +1320,7 @@ return class extends Base {
               this.error(
                 `${what}: expected '${te.name}[${te.typeArgs.map((t) => (t.kind === "ConstArgTypeExpr" ? constArgText(wanted!) : "...")).join(", ")}]' at this position, found '${actual.def.name}' — the constant is part of the type`,
                 span,
-                "E0207",
+                "E0219",
               );
               return;
             }
@@ -1341,7 +1341,7 @@ return class extends Base {
               this.error(
                 `const parameter '${name}' cannot be both ${constArgText(bound)} and ${constArgText(recorded)} — the instantiation '${actual.def.name}' disagrees with what an earlier argument pinned`,
                 span,
-                "E0207",
+                "E0219",
               );
               return;
             }
@@ -1352,9 +1352,9 @@ return class extends Base {
           // a value, not a type — the declaration spells the const head.
           if (argTe.kind === "NamedType" && argTe.typeArgs.length === 0 && !constNames.has(argTe.name)) {
             this.error(
-              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0244)`,
+              `'${argTe.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of the declaration — a dimension is a value, not a type: declare it 'const ${argTe.name}: i32' on the declaration to take the constant (E0237)`,
               argTe.span,
-              "E0244",
+              "E0237",
             );
             return;
           }
@@ -1379,7 +1379,7 @@ return class extends Base {
    * binds U. Undefined answers "the closure's parameters cannot be decided
    * here" (a parameter slot still mentions an unbound parameter, or the
    * parameter is no fn type at all): the caller checks the closure without
-   * an expectation and the honest E0207 wall fires.
+   * an expectation and the honest E0219 wall fires.
    */
   partialFnExpected(
     te: TypeExpr,
@@ -1502,7 +1502,7 @@ return class extends Base {
    */
   collectExternSignature(decl: ExternDecl, ordinal: number): void {
     if (decl.optional === true) this.optionalExternsDeclared = true;
-    // The host-surface gate (E0238): a preview1 declaration IS the import
+    // The host-surface gate (E0302): a preview1 declaration IS the import
     // need — the declared function rides the module's import section when
     // reachable — so a declaration whose seam tier the build's `[host]
     // wasi` setting withholds refuses here, naming the setting. The tier
@@ -1531,7 +1531,7 @@ return class extends Base {
       this.error(
         `extern '${decl.name}' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it`,
         decl.nameSpan,
-        "E0205",
+        "E0218",
       );
       return;
     }
@@ -1550,7 +1550,7 @@ return class extends Base {
           "collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
         ),
         decl.nameSpan,
-        "E0202",
+        "E0207",
       );
       return;
     }
@@ -1565,14 +1565,14 @@ return class extends Base {
           "must not take type parameters — a generic extern has no host function to monomorphize to",
         ),
         decl.nameSpan,
-        "E0202",
+        "E0207",
       );
       return;
     }
 
     // A host import has a fixed signature: the variadic parameter is the
     // direct-call law's, so an extern never carries one.
-    this.refuseVariadicCarrier(decl.params, "an extern", decl.nameSpan, "E0202");
+    this.refuseVariadicCarrier(decl.params, "an extern", decl.nameSpan, "E0207");
     const params = this.collectParamSignatures(decl.params);
 
     // The `throws` mark's laws, before anything registers. (1) The optional
@@ -1594,7 +1594,7 @@ return class extends Base {
             "cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
           ),
           decl.nameSpan,
-          "E0247",
+          "E0244",
         );
         return;
       }
@@ -1607,14 +1607,14 @@ return class extends Base {
             )}) and let the mark add the Result`,
           ),
           decl.returnType?.span ?? decl.nameSpan,
-          "E0246",
+          "E0243",
         );
         return;
       }
     // The wrap's Ok arm must be spellable: a unit return wraps into
     // Result[unit, JsError], and the boundary's edge alphabet has no unit
     // spelling — the section could not record the composite, and the
-    // wrapper could not build the Ok arm it answers (E0248).
+    // wrapper could not build the Ok arm it answers (E0245).
     if (declaredReturnType.kind === "prim" && declaredReturnType.name === "unit") {
       this.error(
         externRestriction(
@@ -1622,7 +1622,7 @@ return class extends Base {
           "returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
         ),
         decl.returnType?.span ?? decl.nameSpan,
-        "E0248",
+        "E0245",
       );
         return;
       }
@@ -1636,7 +1636,7 @@ return class extends Base {
     // Result[T, JsError] the `throws` mark would build — both marks wrap
     // the same answer, and a double wrap has no meaning. (3) A unit return
     // has no boundary spelling for the section's import row (the same law
-    // the throws mark's unit refusal states, E0248).
+    // the throws mark's unit refusal states, E0245).
     if (decl.async === true) {
       if (decl.optional === true) {
         this.error(
@@ -1645,7 +1645,7 @@ return class extends Base {
             "cannot be both 'optional' and 'async' — an optional extern dispatches through the module's exported rho_optional table inside the module, and the dispatch's bridge answers synchronously: no boundary drives a Promise to resolve the completion; drop one of the two marks",
           ),
           decl.nameSpan,
-          "E0255",
+          "E0250",
         );
         return;
       }
@@ -1656,7 +1656,7 @@ return class extends Base {
             "cannot be both 'throws' and 'async' — the async delivery already answers Result[T, JsError] to the completion (the host's resolve builds the Ok arm, its rejection the Err arm), so a throws wrap would wrap twice; the async mark alone spells the boundary's catch law",
           ),
           decl.nameSpan,
-          "E0255",
+          "E0250",
         );
         return;
       }
@@ -1667,7 +1667,7 @@ return class extends Base {
             "returns unit — an async extern's delivery carries the declared Ok type to the completion closure, and a unit Ok arm has no boundary spelling for the section's import row; declare a value return (-> bool, answering true) or drop the mark",
           ),
           decl.returnType?.span ?? decl.nameSpan,
-          "E0255",
+          "E0250",
         );
         return;
       }
@@ -1706,7 +1706,7 @@ return class extends Base {
             `is optional and takes an 'fn' parameter ('${param.name}') — an optional extern dispatches through its funcref-table slot, an fn value crosses the import section as the registration pair the required import carries; drop 'optional', or change the parameter to a boundary kind`,
           ),
           param.nameSpan,
-          "E0202",
+          "E0207",
         );
       }
     }
@@ -1759,7 +1759,7 @@ return class extends Base {
   }
 
   /**
-   * The `#[export]` attribute's placement law (E0225), run before anything
+   * The `#[export]` attribute's placement law (E0231), run before anything
    * registers: the mode is explicit once any root item carries the mark, the
    * item kinds with no export slot (a trait, a constant, an extern, an impl
    * or trait method) refuse it, and a non-pub fn or type carrying it
@@ -1776,7 +1776,7 @@ return class extends Base {
       if (item.kind === "ImplDecl") {
         for (const method of item.methods) {
           if (exportAttrOf(method) !== undefined) {
-            this.error(exportMethodMessage(method.name), method.nameSpan, "E0225");
+            this.error(exportMethodMessage(method.name), method.nameSpan, "E0231");
           }
         }
         continue;
@@ -1790,18 +1790,18 @@ return class extends Base {
         // requirements, dispatched inside the module — the grammar gives
         // trait methods no attribute position at all, so the item-level mark
         // is the only spelling to refuse).
-        this.error(exportKindMessage(item.name, "a trait"), item.nameSpan, "E0225");
+        this.error(exportKindMessage(item.name, "a trait"), item.nameSpan, "E0231");
         continue;
       }
       if (item.kind === "ConstDecl") {
-        this.error(exportKindMessage(item.name, "a constant"), item.nameSpan, "E0225");
+        this.error(exportKindMessage(item.name, "a constant"), item.nameSpan, "E0231");
         continue;
       }
       if (item.kind === "ExternDecl") {
         this.error(
           `'${item.name}' carries #[export] — an extern imports a host function; the host boundary is this module's own surface — drop the attribute`,
           item.nameSpan,
-          "E0225",
+          "E0231",
         );
         continue;
       }
@@ -1820,11 +1820,11 @@ return class extends Base {
           this.error(
             `#[export(${attr.mode})] on '${item.name}' — the face form names a TYPE's crossing (how an annotated struct's instances cross the boundary); a function export has one form — drop the parentheses, or rename with #[export("jsName")]`,
             item.nameSpan,
-            "E0225",
+            "E0231",
           );
         }
         if (!item.isPub) {
-          this.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0225", {
+          this.error(exportNotPubMessage(item.name, "function"), item.nameSpan, "E0231", {
             data: { fix: "make-pub", name: item.name, kind: "function" },
           });
         }
@@ -1838,7 +1838,7 @@ return class extends Base {
         this.error(
           `#[export("${attr.rename}")] on '${item.name}' — the rename form names a function export; a type's JavaScript name is its own declared name — use the bare #[export]`,
           item.nameSpan,
-          "E0225",
+          "E0231",
         );
       }
       // The handle face is a heap struct's face: an enum's instances are
@@ -1850,13 +1850,13 @@ return class extends Base {
           this.error(
             `#[export(handle)] on '${item.name}' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face`,
             item.nameSpan,
-            "E0225",
+            "E0231",
           );
         } else if (item.kind === "StructDecl" && (item as StructDecl).isValue === true) {
           this.error(
             `#[export(handle)] on '${item.name}' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face`,
             item.nameSpan,
-            "E0225",
+            "E0231",
           );
         }
       }
@@ -1866,19 +1866,19 @@ return class extends Base {
         this.error(
           `#[export(worker)] on '${item.name}' — the worker form names a function export (the long-running call a worker instance answers); a type crosses by value and carries no worker mode — drop the mark`,
           item.nameSpan,
-          "E0225",
+          "E0231",
         );
       }
       if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
         if (!item.isPub) {
-          this.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0225", {
+          this.error(exportNotPubMessage(item.name, "type"), item.nameSpan, "E0231", {
             data: { fix: "make-pub", name: item.name, kind: "type" },
           });
         } else if (this.isGenericDecl(item.typeParams)) {
           this.error(
             `'${item.name}' carries #[export] but is generic — an export carries one concrete shape the host ABI records, and a generic type has none until its call sites instantiate it: export a concrete struct or enum instead`,
             item.nameSpan,
-            "E0225",
+            "E0231",
           );
         }
       }
@@ -1927,13 +1927,13 @@ return class extends Base {
         // "an export has none" objection does not apply, and the door keys,
         // not the host export surface, carry the concrete surface.
         if (this.fnWantsExport(decl) && !(this.libInstantiateKeys ?? []).some((k) => k === decl.name || k.startsWith(`${decl.name}[`) || k.startsWith(`${decl.name}__`))) {
-          this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none (a library build that ships the generic item lists its instantiations under [lib.instantiate])"), decl.nameSpan, "E0201");
+          this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none (a library build that ships the generic item lists its instantiations under [lib.instantiate])"), decl.nameSpan, "E0206");
         }
         if (decl.async === true) {
           this.error(
             `async fn '${decl.name}' must not be generic — the state machine's frame is one per-source-function shape, and a generic async fn has no single frame layout to lower; spell the generic work in a plain generic fn and keep the async fn concrete`,
             decl.nameSpan,
-            "E0255",
+            "E0250",
           );
           continue;
         }
@@ -1946,7 +1946,7 @@ return class extends Base {
           this.error(
             `cannot overload a generic function: '${decl.name}' takes type parameters and compiles one specialized copy per call site, so its name must stay unique`,
             decl.nameSpan,
-            "E0205",
+            "E0218",
           );
           continue;
         }
@@ -1998,7 +1998,7 @@ return class extends Base {
         this.error(
           `cannot overload a generic function: '${decl.name}' takes type parameters and compiles one specialized copy per call site, so its name must stay unique`,
           decl.nameSpan,
-          "E0205",
+          "E0218",
         );
         continue;
       }
@@ -2007,7 +2007,7 @@ return class extends Base {
           this.error(
             `function '${decl.name}' cannot overload 'extern ${decl.name}': an extern imports a single fixed host function and cannot join an overload set`,
             decl.nameSpan,
-            "E0205",
+            "E0218",
           );
           continue;
         }
@@ -2047,7 +2047,7 @@ return class extends Base {
               .map((p) => typeName(p.type))
               .join(", ")}) -> ${typeName(returnType)}; an overload must differ in arity or parameter types`,
             decl.nameSpan,
-            "E0205",
+            "E0218",
           );
           continue;
         }
@@ -2065,7 +2065,7 @@ return class extends Base {
           this.error(
             `cannot overload '${decl.name}' while default parameters are in play: resolution reads only the written arguments, so a default inside a set would never fill — write one function whose trailing parameters carry '= expr' and every call omits them there`,
             decl.nameSpan,
-            "E0205",
+            "E0218",
           );
           continue;
         }
@@ -2073,7 +2073,7 @@ return class extends Base {
           (decl.isPub && !decl.name.includes(".")) ||
           priorMembers.some((m) => m.sig.isExport === true)
         ) {
-          this.error(pubOverloadMessage(decl.name), decl.nameSpan, "E0201");
+          this.error(pubOverloadMessage(decl.name), decl.nameSpan, "E0206");
           continue;
         }
         // Join: the first member keeps the plain name; this member takes the
@@ -2165,7 +2165,7 @@ return class extends Base {
             }
           }
         }
-        // The host-surface gate (E0238): a status-returning main's `_start`
+        // The host-surface gate (E0302): a status-returning main's `_start`
         // wrapper calls WASI's proc_exit (a unit main's wrapper returns to
         // the engine and imports nothing), so a PROGRAM build whose
         // `[host] wasi` setting withholds the streams tier refuses at the
@@ -2193,7 +2193,7 @@ return class extends Base {
 
       // The async fn's registration laws, before the signature exists. The
       // state machine frame is one per-source-function shape: a generic
-      // async fn has no single frame layout to lower (E0249 names the fix).
+      // async fn has no single frame layout to lower (E0246 names the fix).
       // A value-struct return has no frame field to buffer through (the
       // group members ride the call ABI, not a heap field). `main` has no
       // driver for a future answer. And an export answers the host, whose
@@ -2210,7 +2210,7 @@ return class extends Base {
           this.error(
             "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",
             decl.nameSpan,
-            "E0255",
+            "E0250",
           );
           continue;
         }
@@ -2233,7 +2233,7 @@ return class extends Base {
             this.error(
               `async fn '${decl.name}' cannot carry the export mark with this answer type — the Promise face carries the scalars, string and unit, and '${typeName(returnType)}' has no single face word; spell the answer as a scalar, or keep the fn unexported and drive it through an exported synchronous starter (the callback form)`,
               decl.nameSpan,
-              "E0255",
+              "E0250",
             );
             continue;
           }
@@ -2281,24 +2281,24 @@ return class extends Base {
         if (rename !== undefined) {
           // The JS-facing name must be declarable: a legal, unreserved
           // JavaScript identifier that no module plumbing entry takes (the
-          // reserved set's E0201 voice, the shape law's E0225).
+          // reserved set's E0206 voice, the shape law's E0231).
           if (!TS_IDENTIFIER.test(rename) || TS_RESERVED.has(rename)) {
             this.error(
               `'${rename}' cannot name a JavaScript export (#[export("${rename}")]) — an export name must be a legal JavaScript identifier outside the language's reserved words: pick another name, or drop the parentheses for the rho name`,
               decl.nameSpan,
-              "E0225",
+              "E0231",
             );
           } else if (RESERVED_EXPORT_NAMES.has(rename)) {
             this.error(
               exportRestriction(decl.name, `renames to '${rename}', which collides with a name the compiled module exports; pick another`),
               decl.nameSpan,
-              "E0201",
+              "E0206",
             );
           } else if (exportJsNames.has(rename)) {
             this.error(
               exportCollisionMessage(decl.name, exportJsNames.get(rename)!.name, rename),
               decl.nameSpan,
-              "E0226",
+              "E0232",
             );
           } else {
             exportJsNames.set(rename, { name: decl.name, nameSpan: decl.nameSpan });
@@ -2309,7 +2309,7 @@ return class extends Base {
           this.error(
             exportCollisionMessage(decl.name, exportJsNames.get(decl.name)!.name, decl.name),
             decl.nameSpan,
-            "E0226",
+            "E0232",
           );
         } else {
           exportJsNames.set(decl.name, { name: decl.name, nameSpan: decl.nameSpan });
@@ -2374,7 +2374,7 @@ return class extends Base {
           this.error(
           `method '${methodName}' is already defined on '${base}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
           nameSpan,
-          "E0206",
+          "E0225",
         );
           return;
         }
@@ -2388,7 +2388,7 @@ return class extends Base {
       }
     }
 
-    // The worker export's module law (E0252): a `#[export(worker)]` export
+    // The worker export's module law (E0248): a `#[export(worker)]` export
     // needs a module a worker instance can instantiate — the worker binds
     // the WASI shims and the built-in groups' defaults, but a REQUIRED
     // extern is a host FUNCTION, and a JS function cannot cross postMessage.
@@ -2415,7 +2415,7 @@ return class extends Base {
         this.error(
           `#[export(worker)] on '${sig.exportName ?? name}' — the module imports the host function${requiredExterns.length === 1 ? "" : "s"} ${requiredExterns.map((e) => `'${e}'`).join(", ")}, and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make ${requiredExterns.length === 1 ? "that extern" : "those externs"} optional`,
           sig.nameSpan,
-          "E0252",
+          "E0248",
         );
       }
     }
@@ -2428,7 +2428,7 @@ return class extends Base {
    * expression copies to every use site); every other accepted shape — an
    * array, struct, enum or tuple literal of the declared type, nested, or a
    * constant expression over other constants of scalar type — EVALUATES here
-   * into the def's compile-time value (E0217 refuses the rest). Runs after
+   * into the def's compile-time value (E0211 refuses the rest). Runs after
    * the type and fn collections and before any body check, so every function
    * body sees every constant. A constant collides with nothing else in the
    * value namespace: functions, overload sets and other constants refuse a
@@ -2452,7 +2452,7 @@ return class extends Base {
       // check, so both const families read the build's value — the
       // scalar-literal family inlines the literal at every use site and the
       // folded family evaluates it here. A value that does not fit the
-      // declared type refuses with E0233 naming both sides, and the source
+      // declared type refuses with E0235 naming both sides, and the source
       // initializer stays (the compile fails anyway; the diagnostic keeps
       // the const's own site pointed).
       const overrideRaw = this.define?.[decl.name];
@@ -2467,7 +2467,7 @@ return class extends Base {
           this.error(
             `build-time override '${decl.name}' = '${overrideRaw}' does not fit the declared type '${typeName(
               type,
-            )}' — ${overridden.message} (E0233); spell a value the declared type accepts, or drop the override`,
+            )}' — ${overridden.message} (E0235); spell a value the declared type accepts, or drop the override`,
             decl.nameSpan,
             DEFINE_MISMATCH_CODE,
           );
@@ -2498,13 +2498,13 @@ return class extends Base {
       // checks in the body pass that follows, so the def joins the
       // comptime queue and `runComptimeEvals` fills `value` once every
       // body has checked. A refused evaluation is the compile's error
-      // (E0240), so the def never lowers value-less.
+      // (E0236), so the def never lowers value-less.
       let comptime = false;
       if (decl.init.kind === "ComptimeExpr") {
         if (decl.init.expr.kind !== "CallExpr") {
           if (type.kind !== "error" && initType.kind !== "error") {
             this.error(
-              `the comptime prefix wraps one call — write 'const ${decl.name}: ${typeName(type)} = comptime f(...);' (E0240); the evaluation needs a function to evaluate`,
+              `the comptime prefix wraps one call — write 'const ${decl.name}: ${typeName(type)} = comptime f(...);' (E0236); the evaluation needs a function to evaluate`,
               decl.init.expr.span,
               COMPTIME_CODE,
             );
@@ -2526,7 +2526,7 @@ return class extends Base {
         // The comptime family's value lands later; the registration below
         // carries the `comptime` mark so the queue and the def agree.
       } else if (decl.name.startsWith("rho_")) {
-        this.error(`constant name '${decl.name}' is reserved`, decl.nameSpan, "E0217");
+        this.error(`constant name '${decl.name}' is reserved`, decl.nameSpan, "E0211");
       } else if (
         this.functions.has(decl.name) ||
         this.genericFns.has(decl.name) ||
@@ -2535,13 +2535,13 @@ return class extends Base {
         this.error(
           `constant '${decl.name}' collides with a function of the same name — a name cannot be both a constant and a function, since every use site must resolve to one value`,
           decl.nameSpan,
-          "E0217",
+          "E0211",
         );
         // The function owns the name: every use site keeps resolving to it,
         // so the declaration never registers.
         continue;
       } else if (this.consts.has(decl.name)) {
-        this.error(`constant '${decl.name}' is already defined`, decl.nameSpan, "E0217");
+        this.error(`constant '${decl.name}' is already defined`, decl.nameSpan, "E0211");
         // The first declaration owns the name and is already registered.
         continue;
       } else if (!this.constInitShape(decl.init) && decl.init.kind !== "ComptimeExpr") {
@@ -2550,16 +2550,16 @@ return class extends Base {
           if (outcome.ok) {
             folded = outcome.value;
           } else if (!outcome.reported) {
-            this.error(CONST_INIT_LAW_MESSAGE, decl.init.span, "E0217");
+            this.error(CONST_INIT_LAW_MESSAGE, decl.init.span, "E0211");
           }
         }
       }
       // Every non-colliding declaration registers, its initializer refused or
       // not: a refused one still answers its declared annotation at the use
-      // sites, so the one E0217 reports per root cause and the sites never
+      // sites, so the one E0211 reports per root cause and the sites never
       // re-report the declaration as an undefined name (the same
       // poison-or-answer law an error-typed annotation already follows).
-      // The declaration's stated #[requires] contract rides the def (E0213
+      // The declaration's stated #[requires] contract rides the def (E0300
       // at the uses; capabilities.ts carries the vocabulary).
       const stated = statedRequires(decl.attributes);
       this.consts.set(decl.name, {
@@ -2575,7 +2575,7 @@ return class extends Base {
     }
     // The override table's unknown keys: the whole merged program's
     // constants are registered by now, so a key nothing answered names a
-    // constant the source does not declare — the W0213 warning names it,
+    // constant the source does not declare — the W0204 warning names it,
     // once per unknown key (the source never sees it, and a silent override
     // would read as applied). Sorted, so the report order is an identity
     // fact the same inputs always produce.
@@ -2583,7 +2583,7 @@ return class extends Base {
       for (const key of Object.keys(this.define).sort()) {
         if (!this.consts.has(key)) {
           this.warning(
-            `build-time override names '${key}', which no constant in this program declares — the value compiles nowhere (W0213); check the spelling (another module's constant is its qualified name) or drop the override`,
+            `build-time override names '${key}', which no constant in this program declares — the value compiles nowhere (W0204); check the spelling (another module's constant is its qualified name) or drop the override`,
             makeSpan(0, 0),
             DEFINE_UNKNOWN_CODE,
           );
@@ -2623,7 +2623,7 @@ return class extends Base {
 }
 
 /**
- * The E0217 refusal for an initializer shape the constant law does not
+ * The E0211 refusal for an initializer shape the constant law does not
  * accept. The message states the whole accepted set: the literals of the
  * declared type (scalars and aggregates, nested) and the constant
  * expressions over other constants of scalar type.

@@ -8,7 +8,7 @@
  *   whose result passes — the fixed file compiles and `rho run` answers
  *   the same sum the while loop computed;
  * - `rho lint` reports findings, exits 1, and names each code's anchor;
- * - a file carrying any finding without a mechanical fix (W0208 among
+ * - a file carrying any finding without a mechanical fix (W0209 among
  *   them: an example must compile, so no skeleton inserts) is left
  *   untouched byte-for-byte and the run still exits 1;
  * - the fixed file's bytes never lose a comment;
@@ -71,7 +71,7 @@ describe("rho lint --fix rewrites the manual index loop", () => {
       writeFileSync(file, LOOP_SOURCE, "utf8");
       const before = rhoIn(dir, "lint", "loops.rho");
       assert.equal(before.status, 1, `lint must report findings:\n${before.stderr}`);
-      assert.match(before.stderr, /W0209/);
+      assert.match(before.stderr, /W0210/);
 
       const fixed = rhoIn(dir, "lint", "--fix", "loops.rho");
       assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
@@ -151,7 +151,7 @@ describe("rho lint --fix keeps a fixed file really compiling", () => {
       writeFileSync(file, PROGRAM_CASTS, "utf8");
       const before = rhoIn(dir, "lint", "casts.rho");
       assert.equal(before.status, 1, `lint must report findings:\n${before.stderr}`);
-      assert.match(before.stderr, /W0211/);
+      assert.match(before.stderr, /W0203/);
 
       const fixed = rhoIn(dir, "lint", "--fix", "casts.rho");
       assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
@@ -275,8 +275,8 @@ describe("rho lint leaves the unfixable untouched", () => {
         "utf8",
       );
       const fixed = rhoIn(dir, "lint", "--fix", "--std-profile", "std");
-      assert.equal(fixed.status, 1, `W0208 has no mechanical fix:\n${fixed.stdout}`);
-      assert.match(fixed.stderr, /W0208/);
+      assert.equal(fixed.status, 1, `W0209 has no mechanical fix:\n${fixed.stdout}`);
+      assert.match(fixed.stderr, /W0209/);
       assert.match(fixed.stderr, /left unchanged/);
       assert.equal(
         readFileSync(file, "utf8"),
@@ -286,7 +286,7 @@ describe("rho lint leaves the unfixable untouched", () => {
     });
   });
 
-  it("a mixed file (fixable W0207 beside unfixable W0208) is never half-edited", async () => {
+  it("a mixed file (fixable W0208 beside unfixable W0209) is never half-edited", async () => {
     await inScratch((dir) => {
       const unitDir = join(dir, "std");
       mkdirSync(unitDir, { recursive: true });
@@ -323,8 +323,8 @@ describe("rho lint reports and exits", () => {
       writeFileSync(join(dir, "bare.rho"), "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n", "utf8");
       const run = rhoIn(dir, "lint");
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /warning\[W0207\]/);
-      assert.match(run.stderr, /docs\/errors\.md#W0207/);
+      assert.match(run.stderr, /warning\[W0208\]/);
+      assert.match(run.stderr, /docs\/errors\.md#W0208/);
       assert.match(run.stdout, /1 finding in 1 file/);
     });
   });
@@ -342,7 +342,7 @@ describe("rho lint reports and exits", () => {
   it("--list prints the lint registry and exits 0", () => {
     const run = rhoIn(process.cwd(), "lint", "--list");
     assert.equal(run.status, 0);
-    for (const code of ["W0200", "W0201", "W0202", "W0202", "W0203", "W0204", "W0205", "W0206", "W0207", "W0208", "W0209"]) {
+    for (const code of ["W0200", "W0201", "W0212", "W0212", "W0213", "W0214", "W0215", "W0202", "W0208", "W0209", "W0210"]) {
       assert.ok(run.stdout.includes(code), `the registry lists ${code}`);
     }
     assert.ok(run.stdout.includes("missing-doc"));
@@ -430,7 +430,7 @@ describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
         [
           "# The teaching example keeps the match form.",
           "[keep.teaching-match]",
-          'code = "W0212"',
+          'code = "W0211"',
           'path = "use.rho"',
           "line = 6",
           'reason = "the doc example shows the match form beside the method form"',
@@ -440,7 +440,7 @@ describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
       );
       const run = rhoIn(dir, "lint");
       assert.equal(run.status, 0, `the keep must silence the finding:\n${run.stdout}\n${run.stderr}`);
-      assert.ok(!run.stderr.includes("warning[W0212]"), `the finding must not print:\n${run.stderr}`);
+      assert.ok(!run.stderr.includes("warning[W0211]"), `the finding must not print:\n${run.stderr}`);
       assert.match(run.stdout, /1 keep honored .*lint-keeps\.toml/, run.stdout);
     });
   });
@@ -450,13 +450,13 @@ describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
       writeFileSync(join(dir, "use.rho"), UNWRAP_SOURCE, "utf8");
       writeFileSync(
         join(dir, "lint-keeps.toml"),
-        ["[keep.teaching-match]", 'code = "W0212"', 'path = "use.rho"', "line = 99", 'reason = "drifted"', ""].join("\n"),
+        ["[keep.teaching-match]", 'code = "W0211"', 'path = "use.rho"', "line = 99", 'reason = "drifted"', ""].join("\n"),
         "utf8",
       );
       const run = rhoIn(dir, "lint");
       assert.equal(run.status, 1, `a stale keep must fail the run:\n${run.stdout}\n${run.stderr}`);
-      assert.match(run.stderr, /warning\[W0212\]/, "the unkept finding still prints");
-      assert.match(run.stderr, /stale keep .*W0212 use\.rho:99/, run.stderr);
+      assert.match(run.stderr, /warning\[W0211\]/, "the unkept finding still prints");
+      assert.match(run.stderr, /stale keep .*W0211 use\.rho:99/, run.stderr);
     });
   });
 
@@ -465,7 +465,7 @@ describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
       writeFileSync(join(dir, "use.rho"), UNWRAP_SOURCE, "utf8");
       writeFileSync(
         join(dir, "lint-keeps.toml"),
-        ["[keep.broken]", 'code = "W0212"', 'path = "use.rho"', ""].join("\n"),
+        ["[keep.broken]", 'code = "W0211"', 'path = "use.rho"', ""].join("\n"),
         "utf8",
       );
       const run = rhoIn(dir, "lint");
@@ -479,7 +479,7 @@ describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
       writeFileSync(join(dir, "use.rho"), UNWRAP_SOURCE, "utf8");
       writeFileSync(
         join(dir, "lint-keeps.toml"),
-        ["[keep.escape]", 'code = "W0212"', 'path = "../use.rho"', "line = 6", ""].join("\n"),
+        ["[keep.escape]", 'code = "W0211"', 'path = "../use.rho"', "line = 6", ""].join("\n"),
         "utf8",
       );
       const run = rhoIn(dir, "lint");
@@ -515,7 +515,7 @@ describe("rho lint honors a tree's deliberate keeps (lint-keeps.toml)", () => {
       );
       writeFileSync(
         join(dir, "lint-keeps.toml"),
-        ["[keep.teaching]", 'code = "W0212"', 'path = "use.rho"', "line = 6", 'reason = "doc example"', ""].join("\n"),
+        ["[keep.teaching]", 'code = "W0211"', 'path = "use.rho"', "line = 6", 'reason = "doc example"', ""].join("\n"),
         "utf8",
       );
       const run = rhoIn(dir, "lint", "--fix");

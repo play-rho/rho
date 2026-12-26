@@ -5,7 +5,7 @@
  * undefined-name error naming the variant), the stated-contract law
  * (`#[requires]` / `#![requires]` — the item stays defined under every
  * build, and a build whose features lack the capability refuses the use
- * with E0213 naming the capability and the flag), the capability inference
+ * with E0300 naming the capability and the flag), the capability inference
  * (extern namespaces -> host groups, V128 -> simd, stated contracts ->
  * recorded tiers), and the ABI v6 recording (features then capabilities in
  * canonical order in the `rho_abi` section).
@@ -80,9 +80,9 @@ fn main() -> i32 { readConfig() }
       { build: { target: "wasm" } },
     );
     // Both arms drop under wasm, so the name has no surviving declaration;
-    // the coverage refusal (E0239) names the arms and the build's target.
+    // the coverage refusal (E0303) names the arms and the build's target.
     assert.equal(dropped.ok, false);
-    const cover = dropped.diagnostics.find((d) => d.code === "E0239");
+    const cover = dropped.diagnostics.find((d) => d.code === "E0303");
     assert.ok(cover, dropped.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
     assert.match(cover.message, /no arm of 'shim' survives this build/);
     assert.match(cover.message, /target\(browser\), target\(node\)/);
@@ -163,8 +163,8 @@ fn main() -> i32 { pick() }
       build: { features: [] },
     });
     assert.equal(gone.ok, false);
-    const diag = gone.diagnostics.find((d) => d.code === "E0205");
-    assert.ok(diag, `expected an E0205, got: ${gone.diagnostics.map((d) => d.code).join(", ")}`);
+    const diag = gone.diagnostics.find((d) => d.code === "E0218");
+    assert.ok(diag, `expected an E0218, got: ${gone.diagnostics.map((d) => d.code).join(", ")}`);
     assert.match(diag.message, /^undefined function 'fast'/);
     assert.match(diag.message, /declared only under #\[cfg\(simd\)\], which this build does not select/);
     assert.match(diag.message, /\[build\]\.features list omits 'simd'/);
@@ -178,7 +178,7 @@ fn main() -> i32 { pick() }
       build: { features: [] },
     });
     assert.equal(result.ok, false);
-    const diag = result.diagnostics.find((d) => d.code === "E0205");
+    const diag = result.diagnostics.find((d) => d.code === "E0218");
     assert.ok(diag);
     assert.match(diag.message, /declared only under #\[cfg\(simd\)\]/);
     // The same project under a simd build compiles and runs clean.
@@ -198,7 +198,7 @@ impl W {
 fn main() -> i32 { let w = W { x: 5 }; w.n(); 0 }`;
     const gone = compile(src, { build: { features: [] } });
     assert.equal(gone.ok, false);
-    const diag = gone.diagnostics.find((d) => d.code === "E0206");
+    const diag = gone.diagnostics.find((d) => d.code === "E0225");
     assert.ok(diag);
     assert.match(diag.message, /type 'W' has no method 'n'/);
     assert.match(diag.message, /declared only under #\[cfg\(simd\)\]/);
@@ -236,14 +236,14 @@ fn main() -> i32 { let w = Wide { n: 3 }; 0 }`;
   });
 });
 
-describe("capabilities: the stated-contract law (E0213)", () => {
+describe("capabilities: the stated-contract law (E0300)", () => {
   it("a call whose function states an unmet #[requires] refuses, naming the capability and the flag", () => {
     const off = compile("#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { fast() }", {
       build: { features: [] },
     });
     assert.equal(off.ok, false);
-    const diag = off.diagnostics.find((d) => d.code === "E0213");
-    assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+    const diag = off.diagnostics.find((d) => d.code === "E0300");
+    assert.ok(diag, `expected an E0300, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
     assert.match(diag.message, /'fast' states #\[requires\(simd\)\]/);
     assert.match(diag.message, /does not provide 'simd'/);
     assert.match(diag.message, /add "simd" to the build's \[build\]\.features list/);
@@ -262,18 +262,18 @@ describe("capabilities: the stated-contract law (E0213)", () => {
     });
   });
 
-  it("a first-class fn use and a method value are uses (E0213)", () => {
+  it("a first-class fn use and a method value are uses (E0300)", () => {
     const fnValue = compile("#[requires(simd)]\nfn fast() -> i32 { 1 }\nfn main() -> i32 { let f = fast; 0 }", {
       build: { features: [] },
     });
     assert.equal(fnValue.ok, false);
-    assert.ok(fnValue.diagnostics.some((d) => d.code === "E0213"));
+    assert.ok(fnValue.diagnostics.some((d) => d.code === "E0300"));
     const methodValue = compile(
       "#[requires(simd)]\nstruct W { x: i32 }\nimpl W {\n  fn n(self) -> i32 { self.x }\n}\nfn main() -> i32 { let w = W { x: 1 }; let m = w.n; 0 }",
       { build: { features: [] } },
     );
     assert.equal(methodValue.ok, false);
-    assert.ok(methodValue.diagnostics.some((d) => d.code === "E0213"));
+    assert.ok(methodValue.diagnostics.some((d) => d.code === "E0300"));
   });
 
   it("a constant's contract refuses at the use that inlines it", () => {
@@ -281,7 +281,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
       build: { features: [] },
     });
     assert.equal(off.ok, false);
-    assert.ok(off.diagnostics.some((d) => d.code === "E0213" && /K/.test(d.message)));
+    assert.ok(off.diagnostics.some((d) => d.code === "E0300" && /K/.test(d.message)));
     compileOk("#[requires(simd)]\nconst K: i32 = 5;\nfn main() -> i32 { 0 }", { features: [] });
   });
 
@@ -290,7 +290,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
       build: { features: [] },
     });
     assert.equal(off.ok, false);
-    const diag = off.diagnostics.find((d) => d.code === "E0213");
+    const diag = off.diagnostics.find((d) => d.code === "E0300");
     assert.ok(diag);
     assert.match(diag.message, /struct 'Wide' states #\[requires\(simd\)\]/);
     compileOk("#[requires(simd)]\nstruct Wide { n: i32 }\nfn main() -> i32 { 0 }");
@@ -301,7 +301,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
       build: { features: [] },
     });
     assert.equal(off.ok, false);
-    const diag = off.diagnostics.find((d) => d.code === "E0213");
+    const diag = off.diagnostics.find((d) => d.code === "E0300");
     assert.ok(diag);
     assert.match(diag.message, /this module states #!\[requires\(threads\)\]/);
     assert.match(diag.message, /add "threads" to the build's \[build\]\.features list/);
@@ -319,7 +319,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
       build: { features: [] },
     });
     assert.equal(result.ok, false);
-    const diag = result.diagnostics.find((d) => d.code === "E0213");
+    const diag = result.diagnostics.find((d) => d.code === "E0300");
     assert.ok(diag);
     assert.match(diag.message, /this module states #!\[requires\(threads\)\]/);
     // Met under a threads build (and the tier rides the abi section).
@@ -331,7 +331,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
     assert.deepEqual(readRhoAbi(met.result.wasm!)!.features, ["threads"]);
   });
 
-  it("the E0213 use-site law holds through an import: the call names the imported fn", () => {
+  it("the E0300 use-site law holds through an import: the call names the imported fn", () => {
     const { result } = compileProject(
       'import "s";\nfn main() -> i32 { println("${s.fast()}"); 0 }',
       {
@@ -340,7 +340,7 @@ describe("capabilities: the stated-contract law (E0213)", () => {
       },
     );
     assert.equal(result.ok, false);
-    const diag = result.diagnostics.find((d) => d.code === "E0213");
+    const diag = result.diagnostics.find((d) => d.code === "E0300");
     assert.ok(diag);
     assert.match(diag.message, /s\.fast/);
     assert.match(diag.message, /#\[requires\(simd\)\]/);

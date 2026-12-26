@@ -896,7 +896,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   // "SIMDOFF <source>" compiles with build.features = [] — the exact empty
   // list — and pins the two laws the off build owns:
   //  - wantOut === "DIAG": the source must REFUSE to compile with a
-  //    diagnostic naming wantRet.message — the E0213 gate's voice at the
+  //    diagnostic naming wantRet.message — the E0300 gate's voice at the
   //    use site, the typed and raw SIMD spellings alike;
   //  - otherwise: the scalar program compiles clean, its rho_abi section
   //    records NO feature (the recording is per byte, so an empty record is
@@ -917,7 +917,7 @@ for (const [name, src, wantOut, wantRet] of P) {
         console.log("RED " + name + " — rejected, but no diagnostic names " + JSON.stringify(wantRet.message) + ": " + JSON.stringify(pc.diagnostics.map((d) => d.message)).slice(0, 200));
       } else {
         red++; reds.push(name);
-        console.log("RED " + name + " — expected the E0213 refusal, compiled fine");
+        console.log("RED " + name + " — expected the E0300 refusal, compiled fine");
       }
       continue;
     }
@@ -4137,7 +4137,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     if (live !== 0) why.push("end live " + live + ", want 0 (the From bridge must move the payload, not leak it)");
   }
   // The refusal: the same ? without any From impl in scope names both
-  // error types and the header that would bridge them (E0200, the ? site).
+  // error types and the header that would bridge them (E0205, the ? site).
   const bad = compile(src.replace("impl From[ParseErr] for NetErr {", "impl From[ParseErr] for NetErrX {"), { path: "probe-errgo-neg.rho" });
   if (bad.ok) {
     why.push("the mismatched ? compiled without any From[ParseErr] for NetErr impl");
@@ -4449,7 +4449,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     if (live !== 0) why.push("end live " + live + ", want 0 (the From bridge must move the payload, not leak it)");
   }
   // The refusal: the same ? without any From impl in scope names both
-  // error types and the header that would bridge them (E0200, the ? site).
+  // error types and the header that would bridge them (E0205, the ? site).
   const bad = compile(src.replace("impl From[ParseErr] for NetErr {", "impl From[ParseErr] for NetErrX {"), { path: "probe-errgo-neg.rho" });
   if (bad.ok) {
     why.push("the mismatched ? compiled without any From[ParseErr] for NetErr impl");
@@ -5110,7 +5110,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 // constants of scalar type (N * 2, -N, a cast chain) folds once in the
 // checker; the read path answers the folded values, a division by zero
 // in the expression refuses at compile time, and a non-constant
-// initializer (a call) still refuses with the E0217 law message.
+// initializer (a call) still refuses with the E0211 law message.
 {
   const name = "consts/constant-expressions-fold";
   const src = [
@@ -5140,14 +5140,14 @@ for (const [name, src, wantOut, wantRet] of P) {
   else if (!/divides by zero/.test(div.diagnostics[0].message)) why.push("div refusal " + JSON.stringify(div.diagnostics[0].message));
   const callSrc = "fn one() -> i32 { 1 }\nconst N: i32 = one();\nfn main() -> i32 { N }\n";
   const call = compile(callSrc, { path: "probe-const-call.rho" });
-  if (call.ok) why.push("call initializer compiled, want the E0217 refusal");
-  else if (!/\(E0217\)/.test(call.diagnostics[0].message)) why.push("call refusal " + JSON.stringify(call.diagnostics[0].message));
+  if (call.ok) why.push("call initializer compiled, want the E0211 refusal");
+  else if (!/\(E0211\)/.test(call.diagnostics[0].message)) why.push("call refusal " + JSON.stringify(call.diagnostics[0].message));
   if (why.length > 0) {
     red++; reds.push(name);
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> N * 2 / -N / cast-chain constant expressions fold to exact values (0), division by zero refuses at compile time, a call initializer refuses with the E0217 law message");
+    console.log("OK  " + name + " -> N * 2 / -N / cast-chain constant expressions fold to exact values (0), division by zero refuses at compile time, a call initializer refuses with the E0211 law message");
   }
 }
 
@@ -5441,7 +5441,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 }
 
 // COMPTIME REFUSALS: the impure builtin, the extern (binary-package)
-// callee, and a budget exceeded each refuse with E0240 naming the reason —
+// callee, and a budget exceeded each refuse with E0236 naming the reason —
 // through the real pipeline, at the site.
 {
   const name = "comptime/refusals";
@@ -5461,9 +5461,9 @@ for (const [name, src, wantOut, wantRet] of P) {
       why.push(label + ": compiled, want refusal");
       continue;
     }
-    const hit = pc.diagnostics.find((d) => d.code === "E0240" && d.message.includes(fragment));
+    const hit = pc.diagnostics.find((d) => d.code === "E0236" && d.message.includes(fragment));
     if (hit === undefined) {
-      why.push(label + ": no E0240 naming '" + fragment + "' in " + JSON.stringify(pc.diagnostics.map((d) => d.code)));
+      why.push(label + ": no E0236 naming '" + fragment + "' in " + JSON.stringify(pc.diagnostics.map((d) => d.code)));
     }
   }
   if (why.length > 0) {
@@ -5471,7 +5471,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0240 naming the reason");
+    console.log("OK  " + name + " -> the impure builtin, the extern callee, the step budget and the compile-time trap each refuse with E0236 naming the reason");
   }
 }
 
@@ -5625,7 +5625,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     if (live !== 0) why.push("end live " + live + ", want 0");
   }
   const mv = compile(movedSrc, { path: "probe-inlcoll-capture-move.rho" });
-  if (mv.ok || !mv.diagnostics.some((d) => d.code === "E0208" && /moved into a closure/.test(d.message))) {
+  if (mv.ok || !mv.diagnostics.some((d) => d.code === "E0223" && /moved into a closure/.test(d.message))) {
     why.push("the capture must move: " + (mv.ok ? "compiled" : mv.diagnostics[0] && mv.diagnostics[0].code));
   }
   if (why.length > 0) {
@@ -5633,7 +5633,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> an inline enum and a value struct capture member-wise (the i64 payload bit-exact), the let mut capture's cell write-through lands, the method value copies the receiver, the move law invalidates the original (E0208), leak counter 0");
+    console.log("OK  " + name + " -> an inline enum and a value struct capture member-wise (the i64 payload bit-exact), the let mut capture's cell write-through lands, the method value copies the receiver, the move law invalidates the original (E0223), leak counter 0");
   }
 }
 
@@ -5681,15 +5681,15 @@ for (const [name, src, wantOut, wantRet] of P) {
     const live = instance.exports.__rho_live_objects();
     if (live !== 0) why.push("end live " + live + ", want 0");
   }
-  if (setRefused.ok || !setRefused.diagnostics.some((d) => d.code === "E0223" && /collection slots are reference-sized/.test(d.message))) {
-    why.push("the Map value side must keep the E0223 refusal: " + (setRefused.ok ? "compiled" : setRefused.diagnostics[0] && setRefused.diagnostics[0].code));
+  if (setRefused.ok || !setRefused.diagnostics.some((d) => d.code === "E0217" && /collection slots are reference-sized/.test(d.message))) {
+    why.push("the Map value side must keep the E0217 refusal: " + (setRefused.ok ? "compiled" : setRefused.diagnostics[0] && setRefused.diagnostics[0].code));
   }
   if (why.length > 0) {
     red++; reds.push(name);
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> inline-enum elements answer ==/contains/indexOf structurally (the member-wise walk), a fixed array of them reads and writes through the dispatch law (205), a Set takes them as elements (the key law) while the Map value side keeps its E0223, leak counter 0");
+    console.log("OK  " + name + " -> inline-enum elements answer ==/contains/indexOf structurally (the member-wise walk), a fixed array of them reads and writes through the dispatch law (205), a Set takes them as elements (the key law) while the Map value side keeps its E0217, leak counter 0");
   }
 }
 
@@ -5743,7 +5743,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     if (instance.exports.__rho_live_objects() !== 0) why.push("flat run leaks");
   }
   const defaultRefused = compile(src, { path: "probe-inlcoll-flat-default.rho" });
-  if (defaultRefused.ok || !defaultRefused.diagnostics.some((d) => (d.code === "E0223" || d.code === "E0214") && /canonical = "flat"/.test(d.message))) {
+  if (defaultRefused.ok || !defaultRefused.diagnostics.some((d) => (d.code === "E0217" || d.code === "E0214") && /canonical = "flat"/.test(d.message))) {
     why.push("the default wire must refuse naming the flat cure");
   }
   if (why.length > 0) {

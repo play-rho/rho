@@ -143,7 +143,7 @@ return class extends Base {
       `'${param.name}: ${typeExprSpell(param.type)}${"..."}` +
         ` — a variadic parameter is a free function's trailing parameter only; ${what} cannot carry one`,
       span,
-      code ?? "E0205",
+      code ?? "E0218",
     );
   }
 
@@ -325,7 +325,7 @@ return class extends Base {
       this.error(
         `function '${calleeName}' expects at least ${required} argument(s), found ${expr.args.length}`,
         expr.span,
-        "E0205",
+        "E0218",
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
@@ -433,7 +433,7 @@ return class extends Base {
           this.error(
             `a spread argument must carry an array or a slice, found '${typeName(srcType)}' — 'xs...' spreads an 'Array[${spelled}]' or a 'Slice[${spelled}]' over the rest parameter of '${calleeName}'`,
             arg.expr.span,
-            "E0205",
+            "E0218",
           );
           continue;
         }
@@ -467,7 +467,7 @@ return class extends Base {
           this.error(
             `cannot infer type parameter '${name}' at this call; pass it explicitly — write '${calleeName}[${(decl.typeParams ?? []).join(", ")}](...)' — or annotate the arguments`,
             expr.span,
-            "E0207",
+            "E0219",
           );
           bindings.set(name, this.ctx.i32);
         }

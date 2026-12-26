@@ -325,7 +325,7 @@ export interface RhoAnalysisConfig {
   analysisTimeoutMs: number;
   /** How long a request may wait behind an in-flight analysis before it answers cancelled. */
   requestTimeoutMs: number;
-  /** The document size above which analysis is skipped (W0214) rather than served half-way. */
+  /** The document size above which analysis is skipped (W0216) rather than served half-way. */
   maxDocumentBytes: number;
 }
 
@@ -1294,12 +1294,12 @@ function groupPublish(group: ImportedGroup): ImportedPublished {
 // ---------------------------------------------------------------------------
 
 /**
- * The diagnostic code (W0214, the W02 block's next slot) the server publishes
+ * The diagnostic code (W0216, the W02 block's next slot) the server publishes
  * — alone — for a document above the size budget: the analysis is skipped
  * rather than served half-way. The registry row lives in the compiler's
  * diagnostics table like every W02xx code; this is its only raise site.
  */
-export const DOCUMENT_TOO_LARGE_CODE = "W0214";
+export const DOCUMENT_TOO_LARGE_CODE = "W0216";
 
 /**
  * The server-to-client notification that carries the degraded latch's state:
@@ -1393,7 +1393,7 @@ export interface LspServerOptions {
   requestTimeoutMs?: number;
   /**
    * The document size above which analysis is skipped (bytes, UTF-8): the
-   * document publishes the single W0214 too-large diagnostic instead of a
+   * document publishes the single W0216 too-large diagnostic instead of a
    * half-served analysis. 0 disables. The client's
    * `rho.analysis.maxDocumentBytes` overrides this for the session.
    */
@@ -2175,7 +2175,7 @@ export class LspServer {
     const generation = (this.analysisGenerations.get(uri) ?? 0) + 1;
     this.analysisGenerations.set(uri, generation);
     // The size law: a document above the budget is skipped, not served
-    // half-way — one W0214 diagnostic instead of an analysis that would
+    // half-way — one W0216 diagnostic instead of an analysis that would
     // dominate every keystroke. The live layer still tracks the text (the
     // dependents' overlay law), and the document's previous imported-file
     // publishes go dark: this document's project is no longer being
@@ -2309,7 +2309,7 @@ export class LspServer {
     }
   }
 
-  /** The size law's publish: exactly one W0214 diagnostic spanning the
+  /** The size law's publish: exactly one W0216 diagnostic spanning the
    * document's first line, nothing else analyzed or served. */
   private publishTooLarge(uri: string, generation: number, text: string): void {
     if (this.analysisGenerations.get(uri) !== generation) return;

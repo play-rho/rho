@@ -559,7 +559,7 @@ export class Checker {
   /**
    * The types whose `Eq` impl is a compiler-provided structural walk (see
    * `ensureEqDefault`), keyed by the type's `typeName` spelling. The key
-   * law reads it: the user-`impl Eq` wall (E0231) must not fire for a
+   * law reads it: the user-`impl Eq` wall (E0213) must not fire for a
    * synthesized walk — the table's field-walk hash and the synthesized
    * equality agree by construction, and the set is how the two synthesis
    * machines tell each other's impls from a user's.
@@ -797,7 +797,7 @@ export class Checker {
    * templates alike), keyed by the declaration's merged name, recording
    * whether it was declared `pub`. The export-closure walk reads it — a type
    * an exported signature reaches must be pub so the host ABI can name and
-   * shape it (E0227) — and monomorphized instances resolve through
+   * shape it (E0233) — and monomorphized instances resolve through
    * `genericBase` back to the template's entry.
    */
   readonly typeDecls = new Map<string, { isPub: boolean; kind: "struct" | "enum" | "extern type" }>();
@@ -972,7 +972,7 @@ export class Checker {
   /**
    * The build's SIMD feature gate (the `features` list's law, default on):
    * when false, every SIMD builtin call — the V128 arithmetic methods, the
-   * splats and the window loads/stores — is rejected with E0213 at its call
+   * splats and the window loads/stores — is rejected with E0300 at its call
    * site, so a profile that turns the surface off cannot be defeated by
    * program code. A pure check-time gate: no emit-time rewrite exists to
    * strip v128 ops.
@@ -982,7 +982,7 @@ export class Checker {
   /**
    * The build's enabled feature set (the `[build].features` list spelled
    * exactly; absent = the default surface). The
-   * E0213 capability gate reads it: a stated `#[requires(...)]` contract
+   * E0300 capability gate reads it: a stated `#[requires(...)]` contract
    * whose tier the set lacks refuses at every use. Only the wasm tiers are
    * features — the host groups are imports the host binds, never build
    * gates.
@@ -991,7 +991,7 @@ export class Checker {
 
   /**
    * The build's `[host] wasi` setting (EmitOptions.host.wasi, the manifest's
-   * `[host]` table; absent = `full`). The E0238 host-surface gate reads it:
+   * `[host]` table; absent = `full`). The E0302 host-surface gate reads it:
    * a need whose WASI seam tier the setting withholds — a `print` under
    * `none`, an fs-tier extern declaration under `streams`, a
    * status-returning `main`'s `proc_exit` under `none` — refuses at its
@@ -1024,8 +1024,8 @@ export class Checker {
    * keyed by the constant's merged name, valued by the raw override text.
    * The const collection consults it: a key naming a declared constant
    * replaces that constant's initializer with the parsed literal (a
-   * mismatch is E0233, naming both), and a key naming nothing declared is
-   * the W0213 warning after the collection. Absent: every constant keeps
+   * mismatch is E0235, naming both), and a key naming nothing declared is
+   * the W0204 warning after the collection. Absent: every constant keeps
    * its source initializer.
    */
   readonly define: Readonly<Record<string, string>> | undefined;
@@ -1079,7 +1079,7 @@ export class Checker {
    * (RAW_PRIMITIVES) consults this: a bare snake_case primitive resolves
    * only at a site inside one of these ranges — keyed on the load's own
    * intrinsic mark, never on a path, a route or a file name; everywhere
-   * else the name is refused (E0205), naming the user-surface twin or the
+   * else the name is refused (E0218), naming the user-surface twin or the
    * `core/raw` import. Undefined or empty: the compile carries no
    * intrinsic module (a single user file that imports nothing), and no
    * primitive resolves. The ranges ride composite coordinates, the same
@@ -1094,7 +1094,7 @@ export class Checker {
    * learn whether the call carrying it is in an error state (an error was
    * emitted inside the frame before the closure's site): its parameter sites
    * then register as open expectations keyed to that primary error instead
-   * of firing the closure wall (E0230) — the user fixes the real problem and the
+   * of firing the closure wall (E0222) — the user fixes the real problem and the
    * closure infers on the retry, so the wall there would be noise on top of
    * the real diagnostic. One diagnostic per root cause, the established law.
    * A call with no error in its frame keeps the pointed wall exactly as
@@ -1106,7 +1106,7 @@ export class Checker {
    * The open expectations themselves: the light-closure sites whose parameter
    * types could not be derived because the call carrying them was already
    * refused, each keyed to the index of the primary diagnostic that covers
-   * the root cause. The sites answer to that diagnostic — the E0230 wall
+   * the root cause. The sites answer to that diagnostic — the E0222 wall
    * stays suppressed for the whole life of the report, because fixing the
    * primary is what re-opens the closure's derivation on the retry. The
    * register-anyway-then-let-sites-answer shape (the `collectConsts`
@@ -1210,7 +1210,7 @@ export class Checker {
   error(
     message: string,
     span: Span,
-    code = "E0200",
+    code = "E0205",
     extra?: DiagnosticExtra,
   ): Diagnostic | undefined {
     // Counted before the limit guard: a refusal the list had to drop still
@@ -1262,7 +1262,7 @@ export class Checker {
    * The simd-off build gate, shared by every SIMD surface entry (the V128
    * arithmetic methods, the splats, and the window loads/stores over
    * Array/Bytes): when the build disabled the surface, the call is rejected
-   * here with the pointed E0213 diagnostic and the receiver's arguments are
+   * here with the pointed E0300 diagnostic and the receiver's arguments are
    * still checked so the report keeps flowing. `note` names the site's own
    * shape where the bare method name alone under-describes it — the bitcast
    * bridges pass the direction (which family, which way), so the refusal
@@ -1275,7 +1275,7 @@ export class Checker {
     this.error(
       `SIMD method '${methodName}' is disabled by this build${shape} — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
       expr.span,
-      "E0213",
+      "E0300",
       {
         help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
       },
@@ -1291,7 +1291,7 @@ export class Checker {
    * call, so on an off build an accepted annotation is dead weight at best —
    * and a reachable v128 local slips a v128 slot into the emitted module,
    * whose `rho_abi` section then records the `simd` tier the build asked to
-   * omit. The gate refuses the spelling with the same E0213 voice the calls
+   * omit. The gate refuses the spelling with the same E0300 voice the calls
    * use, so a `features = []` build cannot produce a module that needs the
    * tier through a type annotation alone. Returns true when the gate fired;
    * the caller stops resolving the annotation.
@@ -1301,7 +1301,7 @@ export class Checker {
     this.error(
       `the SIMD vector type 'V128' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every use of the raw SIMD surface, its type spelling included; drop the annotation, or add 'simd' to the build's features`,
       span,
-      "E0213",
+      "E0300",
       {
         help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
       },
@@ -1313,7 +1313,7 @@ export class Checker {
   namingWarned = new Set<string>();
 
   /**
-   * Site spans the qualified-builtin-constructor lint (W0217) already
+   * Site spans the qualified-builtin-constructor lint (W0207) already
    * reported (one warning per site, keyed like the naming lint above): a
    * generic body checks once per monomorphized instance, and each replay
    * would re-report the same written text.

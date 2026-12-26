@@ -123,7 +123,7 @@ export interface StructDef {
    * fields — and the dead-code walk roots the hook at every reachable
    * `allocStruct` of the struct (the hook is dispatched by the runtime, so
    * no IR call edge can vouch for it). Value structs, enums and the
-   * compiler's cells never carry one (E0221 refuses the impls).
+   * compiler's cells never carry one (E0227 refuses the impls).
    */
   dropFunc?: string;
   /**
@@ -2361,9 +2361,9 @@ export class TypeContext {
  * `rho_abi` section spells so the generated glue can fill an omitted JS
  * argument with the same constant the rho source's call sites evaluate.
  * Scalars and strings only — a const item's initializer is itself a scalar
- * or string literal (E0217's law), so every constant a default can name
+ * or string literal (E0211's law), so every constant a default can name
  * folds to one of these rows; an enum-constructor default is a legal
- * non-export default but has no boundary spelling (E0201 refuses it on an
+ * non-export default but has no boundary spelling (E0206 refuses it on an
  * export).
  */
 export type ParamDefault =
@@ -2479,7 +2479,7 @@ export interface FnSignature {
    * the generated glue answers the export's call with a `Promise` — the call
    * runs on a worker instance of the same module (its own memory, its own
    * heap), the result crossing by value. Refused at the module level when
-   * any REQUIRED extern is declared (E0252): a worker instance binds no host
+   * any REQUIRED extern is declared (E0248): a worker instance binds no host
    * function, and a JS function cannot cross postMessage.
    */
   workerExport?: boolean;
@@ -2498,7 +2498,7 @@ export interface FnSignature {
    * slot state instead of `"owned"`), and the body's `self` is a mutable,
    * never-moveable binding (every mention is a read; `return self` dups).
    * Refused on the carriers the mut-self design reserves: trait requirements
-   * and impls, operator-trait impls, enums, and value structs (E0217).
+   * and impls, operator-trait impls, enums, and value structs (E0211).
    */
   mutSelf?: boolean;
   /**
@@ -2589,7 +2589,7 @@ export interface FnSignature {
    * (capabilities.ts carries the vocabulary). Set ONLY where the signature
    * has no AST node riding `fnDecls` — the externs; every body-carrying
    * function's contract is read off its `FnDecl.attributes` at the use site
-   * and in the lowering. The checker's E0213 enforces the contract at the
+   * and in the lowering. The checker's E0300 enforces the contract at the
    * uses, and the emitter records the kept functions' contracts into the
    * `rho_abi` section's feature list.
    */

@@ -429,11 +429,11 @@ describe("typed SIMD: the placement law names the family", () => {
     ["fn main() -> i32 { let m: Map[i32, I32x4] = Map.new(); return 0; }", /values cannot hold I32x4/, "E0214"],
     ["fn main() -> i32 { let s: Set[F64x2] = Set.new(); return 0; }", /Set\[F64x2\] elements cannot hold F64x2/, "E0214"],
     // The host boundary's own voices: the extern and export restriction codes.
-    ["extern \"env\" fn put(v: I8x16) -> unit;\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0202"],
-    ["pub fn put(v: I8x16) -> unit { return (); }\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0201"],
+    ["extern \"env\" fn put(v: I8x16) -> unit;\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0207"],
+    ["pub fn put(v: I8x16) -> unit { return (); }\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0206"],
     // The host boundary through a composite: a member of an exported type
     // refuses with the closure walk's own voice.
-    ["#[export]\npub struct Image { origin: F32x4 }\nfn main() -> i32 { return 0; }", /exported type 'Image' carries a member/, "E0228"],
+    ["#[export]\npub struct Image { origin: F32x4 }\nfn main() -> i32 { return 0; }", /exported type 'Image' carries a member/, "E0234"],
   ];
   for (const [src, pattern, code] of cases) {
     it(`refuses (${code}): ${pattern}`, () => {
@@ -586,7 +586,7 @@ describe("typed SIMD: the operators", () => {
     `);
     assert.equal(eq.ok, false);
     assert.match(eq.diagnostics[0]!.message, /a SIMD compare answers the family's lane mask, not bool/);
-    assert.equal(eq.diagnostics[0]!.code, "E0206");
+    assert.equal(eq.diagnostics[0]!.code, "E0225");
     const lt = check(`
       fn main() -> i32 {
         let a = F32x4.splat(2.0);
@@ -639,7 +639,7 @@ describe("typed SIMD: the operators", () => {
     `);
     assert.equal(result.ok, false);
     assert.match(result.diagnostics[0]!.message, /mismatched operand types for '\*': 'F32x4' and 'I32x4'/);
-    assert.equal(result.diagnostics[0]!.code, "E0200", "the operand-law voice");
+    assert.equal(result.diagnostics[0]!.code, "E0205", "the operand-law voice");
   });
 
   it("the v128.const fold survives the operator spelling", () => {

@@ -165,20 +165,20 @@ describe("audit: the packed-element array's views", () => {
     // Slice[byte], ...)").
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[f16] = [];\n  xs.push(f16.fromBits(0));\n  let s = xs[0..1];\n  let v = s.loadI16x8(0);\n  return 0;\n}",
-      "E0206",
+      "E0225",
       "SIMD method 'loadI16x8' is only defined on Slice[byte] (the byte view reinterprets every lane family), found 'Slice[f16]'",
     );
     // An element view answers its own family beside the byte view.
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[f32] = [];\n  xs.push(1.0);\n  let s = xs[0..1];\n  let v = s.loadI16x8(0);\n  return 0;\n}",
-      "E0206",
+      "E0225",
       "SIMD method 'loadI16x8' is only defined on Slice[byte] (the byte view reinterprets every lane family), found 'Slice[f32]'",
     );
     // A packed-element view carries no element family of its own: the
     // f32x4 window names the family the view lacks.
     expectError(
       "#[repr(packed)] struct V { x: f32, y: f16 }\nfn main() -> i32 {\n  let mut xs: Array[V] = Array.new();\n  xs.push(V { x: 1.0, y: f16.fromBits(0) });\n  let s = xs[0..1];\n  let v = s.loadF32x4(0);\n  return 0;\n}",
-      "E0206",
+      "E0225",
       "SIMD method 'loadF32x4' is only defined on Slice[f32] (and on Slice[byte], which reinterprets every lane family), found 'Slice[V]'",
     );
   });
@@ -255,7 +255,7 @@ describe("audit: the const-argument grammar's edges", () => {
     // happens at the caller, where no N exists.
     expectError(
       "fn f[const N: i32](x: i32 = N) -> i32 { return x; }\nfn main() -> i32 { return 0; }",
-      "E0200",
+      "E0205",
       "must be a constant expression",
     );
   });
@@ -278,7 +278,7 @@ describe("audit: the const-argument grammar's edges", () => {
   it("the scalar family law names the half float and drives bool and char slots", () => {
     expectError(
       "fn f[const H: f16]() -> i32 { return 0; }\nfn main() -> i32 { return f[f16.fromBits(0)](); }",
-      "E0244",
+      "E0237",
       "a const parameter takes an integer type, bool or char",
     );
     // The char family drives a slice window per instantiation.
@@ -321,7 +321,7 @@ describe("audit: the const-argument grammar's edges", () => {
   it("a trait impl's fixed const position refuses beside the free pattern (coherence)", () => {
     expectError(
       "trait Tag { fn tag(self) -> i32; }\nstruct Tile[const N: i32] { v: i32 }\nimpl Tag for Tile[8] { fn tag(self) -> i32 { return 100; } }\nimpl Tag for Tile[N] { fn tag(self) -> i32 { return N; } }\nfn main() -> i32 { return 0; }",
-      "E0200",
+      "E0205",
       "overlap",
     );
   });
@@ -502,7 +502,7 @@ describe("audit: the lint voice over the new spellings", () => {
       { lints: LINTS },
     );
     assert.equal(moveResult.ok, false);
-    assert.ok(moveResult.diagnostics.some((d) => d.code === "E0200" && d.message.includes("moved into a slice view")));
+    assert.ok(moveResult.diagnostics.some((d) => d.code === "E0205" && d.message.includes("moved into a slice view")));
     assert.deepEqual(lintCodes(moveResult.diagnostics), []);
     // The unused constants keep the surface's row set honest.
     assert.equal(typeof REDUNDANT_CAST_LINT_CODE, "string");

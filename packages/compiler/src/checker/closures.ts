@@ -38,7 +38,7 @@ return class extends Base {
     const params: FnSignature["params"] = [];
     for (const param of expr.params) {
       if (seenParams.has(param.name)) {
-        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0208");
+        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0223");
         continue;
       }
       seenParams.add(param.name);
@@ -109,7 +109,7 @@ return class extends Base {
       this.error(
         `expected '${typeName(expected)}', found a '=>' closure — the expected type is no fn type, so the closure has no parameter types to take; write the typed form 'fn(x: T) -> R { ... }'`,
         expr.span,
-        "E0230",
+        "E0222",
       );
       return { kind: "error" };
     }
@@ -119,7 +119,7 @@ return class extends Base {
           ? `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn parameter list takes ${expected.params.length}`
           : `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn type '${typeName(expected)}' takes ${expected.params.length}`,
         expr.span,
-        "E0208",
+        "E0223",
       );
       return { kind: "error" };
     }
@@ -128,7 +128,7 @@ return class extends Base {
     for (let i = 0; i < expr.params.length; i++) {
       const param = expr.params[i]!;
       if (seenParams.has(param.name)) {
-        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0208");
+        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0223");
         continue;
       }
       seenParams.add(param.name);
@@ -155,7 +155,7 @@ return class extends Base {
    * exactly "the callee resolution is in an error state". When it holds, the
    * closure's parameter sites register as an open expectation keyed to the
    * primary (the first error inside the frame — the diagnostic that owns the
-   * root cause) and the caller checks on without the closure wall (E0230): the site
+   * root cause) and the caller checks on without the closure wall (E0222): the site
    * answers to that diagnostic, which fixing the primary re-opens on the
    * retry. Warnings never count (a deprecation lint is not a refusal), and a
    * call with no error in its frame returns false — the honest wall path.
@@ -275,7 +275,7 @@ return class extends Base {
       this.error(
         `closure must return a value of type '${typeName(returnType)}'`,
         expr.body.span,
-        "E0208",
+        "E0223",
       );
     }
 

@@ -475,12 +475,12 @@ describe("value structs: the E0214 refusal set", () => {
     // fields keep), the creation stores them member-wise, and every read
     // copies them back out — the old E0214 capture refusal turned into
     // acceptance. The capture moves: a later use of the binding is the
-    // moved error (E0208).
+    // moved error (E0223).
     const errs = errorsOf(
       "value struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P { x: 1, y: 2 };\n  let c = fn() -> i32 { p.x + p.y };\n  let v = c();\n  if p.x == 1 { return 1; }\n  v\n}",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0208" && e.message.includes("moved into a closure")),
+      errs.some((e) => e.code === "E0223" && e.message.includes("moved into a closure")),
       `the capture moves, got: ${JSON.stringify(errs)}`,
     );
     const { ret, liveObjects } = await run(

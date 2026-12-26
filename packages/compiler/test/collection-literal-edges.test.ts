@@ -81,14 +81,14 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("[] under no annotation refuses with the type-information error (E0232)", async () => {
+  it("[] under no annotation refuses with the type-information error (E0224)", async () => {
     // Nothing defaults silently to i32: the empty literal needs the
     // annotation (or the constructor spellings' type arguments) to build.
     const diag = reject(
       `fn main() -> i32 { let mut a = []; return 0; }`,
       "an empty array literal has no element type",
     );
-    assert.equal(diag.code, "E0232", JSON.stringify(diag));
+    assert.equal(diag.code, "E0224", JSON.stringify(diag));
     // The annotation names it, and the push then takes an i32 and refuses a
     // string — the spelled type is the law, not a fallback.
     await runMain(
@@ -138,14 +138,14 @@ describe("literals: the empty spellings", () => {
     );
   });
 
-  it("{} under no annotation refuses with the type-information error (E0232)", async () => {
+  it("{} under no annotation refuses with the type-information error (E0224)", async () => {
     // The empty braces are the empty map once an annotation types it — and
     // nothing is chosen for the author without one.
     const diag = reject(
       `fn main() -> i32 { let mut m = {}; return 0; }`,
       "an empty map literal has no key or value type",
     );
-    assert.equal(diag.code, "E0232", JSON.stringify(diag));
+    assert.equal(diag.code, "E0224", JSON.stringify(diag));
     await runMain(
       `fn main() -> i32 {
         let mut m: Map[i32, i32] = {};
@@ -177,7 +177,7 @@ describe("literals: pointed heterogeneity diagnostics", () => {
   it("the array element error underlines the offending element", () => {
     const diag = reject(ARRAY_SRC, "array literal element: expected 'i32', found 'string'");
     assert.equal(spanText(ARRAY_SRC, diag), '"s"');
-    assert.equal(diag.code, "E0200");
+    assert.equal(diag.code, "E0205");
   });
 
   it("the set element error underlines the offending element", () => {
@@ -527,7 +527,7 @@ describe("literals: the fixed-array literal type laws, pinned exactly", () => {
     expectDiag(src, {
       message:
         "a '[v; 4]' literal for '[i32; 3]' repeats the wrong count: the element count is part of the type — write '[v; 3]'",
-      code: "E0200",
+      code: "E0205",
       start: 38,
       end: 44,
     });
@@ -538,7 +538,7 @@ describe("literals: the fixed-array literal type laws, pinned exactly", () => {
     expectDiag(src, {
       message:
         "a fixed-array literal for '[i32; 3]' needs exactly 3 element(s), found 4 — the element count is part of the type",
-      code: "E0200",
+      code: "E0205",
       start: 38,
       end: 50,
     });

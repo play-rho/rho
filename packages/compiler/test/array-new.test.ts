@@ -176,7 +176,7 @@ describe("Array.new(count, fill): the fill constructor", () => {
   });
 
   it("an inline enum fill paints every slot (the element law's lift)", async () => {
-    // The element boxing law answers the old E0223: an inline enum element
+    // The element boxing law answers the old E0217: an inline enum element
     // rides the group array, so the fill constructor paints the packed
     // member words into every slot — one allocation, the array's own.
     await runMain(
@@ -302,7 +302,7 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
         return 0;
       }`,
       "takes a one-parameter function",
-      "E0205",
+      "E0218",
     );
     reject(
       `value struct V { x: i32 }
@@ -311,11 +311,11 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
         return 0;
       }`,
       "expected 'Array[i32]', found 'Array[V]'",
-      "E0200",
+      "E0205",
     );
   });
 
-  it("pins the tabulate form's exact type law, on the closure and the fn value alike (E0205)", () => {
+  it("pins the tabulate form's exact type law, on the closure and the fn value alike (E0218)", () => {
     // The message names the one-parameter shape and the count it found; the
     // span is the fill argument itself — both spellings the tabulate reading
     // covers (a typed closure literal, a first-class fn value).
@@ -323,7 +323,7 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
     const closure = "fn main() -> i32 { let a = Array.new(3, fn(a: i32, b: i32) -> i32 { return a; }); return 0; }";
     const hit = check(closure).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(closure).diagnostics)}`);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0218");
     const fill = "fn(a: i32, b: i32) -> i32 { return a; }";
     const fillStart = closure.indexOf(fill);
     assert.equal(hit.start, fillStart);
@@ -332,7 +332,7 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
     const fnValue = "fn pick(a: i32, b: i32) -> i32 { return a; }\nfn main() -> i32 { let a = Array.new(3, pick); return 0; }";
     const hit2 = check(fnValue).diagnostics.find((d) => d.message === message);
     assert.ok(hit2 !== undefined, `expected '${message}' in: ${JSON.stringify(check(fnValue).diagnostics)}`);
-    assert.equal(hit2.code, "E0205");
+    assert.equal(hit2.code, "E0218");
     assert.equal(hit2.start, fnValue.indexOf("pick)"));
     assert.equal(hit2.end, fnValue.indexOf("pick)") + "pick".length);
   });
@@ -509,7 +509,7 @@ describe("the fixed-array repeat literal [v; N]", () => {
     // carries (the const-generic-argument family's bound).
     reject(
       `fn main() -> i32 { let a = [0; -1]; return 0; }`,
-      "the repeat count folds to -1 — a fixed array holds at least one element (E0244)",
+      "the repeat count folds to -1 — a fixed array holds at least one element (E0237)",
     );
   });
 });

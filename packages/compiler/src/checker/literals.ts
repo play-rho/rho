@@ -79,7 +79,7 @@ return class extends Base {
    * element unifies against it. There is no heterogeneous fallback — mixed
    * element types are reported against the second mismatching element, and
    * an empty literal with no expectation refuses with the constructor's own
-   * type-information error (E0232) — the two spellings answer identically,
+   * type-information error (E0224) — the two spellings answer identically,
    * and nothing defaults silently to i32.
    */
   checkArrayLitExpr(expr: ArrayLitExpr, expected: RhoType | undefined): RhoType {
@@ -130,9 +130,9 @@ return class extends Base {
       // family's wording.
       if (count < 0) {
         this.error(
-          `the repeat count folds to ${count} — a fixed array holds at least one element (E0244)`,
+          `the repeat count folds to ${count} — a fixed array holds at least one element (E0237)`,
           expr.span,
-          "E0244",
+          "E0237",
         );
         this.checkExpr(expr.elems[0]!, undefined);
         return { kind: "error" };
@@ -213,12 +213,12 @@ return class extends Base {
     if (expr.elems.length === 0) {
       // No type information, no allocation: the empty literal needs the
       // annotation (or the constructor spellings' explicit type arguments) —
-      // nothing defaults silently to i32 (E0229).
+      // nothing defaults silently to i32 (E0221).
       if (expected === undefined) {
         this.error(
           "an empty array literal has no element type: collections do not default to i32 — annotate the binding ('let xs: Array[i32] = []'), or write the elements",
           expr.span,
-          "E0232",
+          "E0224",
         );
         return { kind: "error" };
       }
@@ -258,7 +258,7 @@ return class extends Base {
    * the array literal's element type: the expectation's `Map[K, V]` when one
    * is written, otherwise the FIRST entry's key and value types; every other
    * entry unifies against those. The empty `{}` with no expectation refuses
-   * with `map_new()`'s own type-information error (E0229). Entries insert in
+   * with `map_new()`'s own type-information error (E0221). Entries insert in
    * written order, so a repeated key leaves the last write in the map —
    * exactly what the equivalent `set` calls produce.
    */
@@ -270,12 +270,12 @@ return class extends Base {
     if (expr.entries.length === 0) {
       // The empty braces are the empty map — with the annotation typing it.
       // Without one nothing names the key or value type and nothing is
-      // allocated: no silent i32 default (E0229).
+      // allocated: no silent i32 default (E0221).
       if (expected === undefined) {
         this.error(
           "an empty map literal has no key or value type: collections do not default to i32 — annotate the binding ('let m: Map[string, i32] = {}'), or write the entries",
           expr.span,
-          "E0232",
+          "E0224",
         );
         return { kind: "error" };
       }
@@ -538,7 +538,7 @@ return class extends Base {
             this.error(
               `cannot infer the type arguments of generic struct '${expr.name}' from its fields; add a type annotation such as 'let p: ${expr.name}[${params}]' or write '${expr.name}[${params}] { ... }'`,
               expr.nameSpan,
-              "E0207",
+              "E0219",
             );
           }
           const instantiated = this.instantiateUserType(

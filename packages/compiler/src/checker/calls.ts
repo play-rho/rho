@@ -145,7 +145,7 @@ return class extends Base {
       if (genericFn !== undefined && !this.functions.has(name)) {
         // (A variadic template answered above.)
         // The template's stated #[requires] contract gates every
-        // instantiation (E0213 before the instance is even queued). The
+        // instantiation (E0300 before the instance is even queued). The
         // template lives in `genericFns`, not `fnDecls`, so its attribute
         // run is read directly.
         const required = statedRequires(genericFn.attributes).filter(
@@ -159,7 +159,7 @@ return class extends Base {
           this.error(
             `call '${name}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the call`,
             expr.callee.span,
-            "E0213",
+            "E0300",
           );
         }
         return this.checkGenericFnCall(expr, genericFn, expected);
@@ -264,7 +264,7 @@ return class extends Base {
         this.error(
           `value of type '${typeName(calleeType)}' is not callable`,
           expr.callee.span,
-          "E0205",
+          "E0218",
         );
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
@@ -296,13 +296,13 @@ return class extends Base {
           this.error(
             `value of type '${typeName(local.type)}' is not callable`,
             expr.callee.span,
-            "E0205",
+            "E0218",
           );
         } else if (this.consts.get(name) !== undefined) {
           this.error(
             `'${name}' is a constant, not a function — a constant is an inlined value and cannot be called`,
             expr.callee.span,
-            "E0205",
+            "E0218",
           );
         } else {
           // A typo one edit from a callable name earns the did-you-mean
@@ -321,7 +321,7 @@ return class extends Base {
               : closestName(name, this.functions.keys(), this.genericFns.keys(), this.overloadSets.keys(), this.consts.keys());
           // A link dependency's generic item called through an unlisted
           // spelling (the door surface offers only the listed
-          // instantiations, under their `__`-mangled names): E0239 names the
+          // instantiations, under their `__`-mangled names): E0303 names the
           // two fixes — depend on the package's sources, or ask its owner to
           // list the instantiation — instead of a plain undefined name.
           const dot = name.indexOf(".");
@@ -333,7 +333,7 @@ return class extends Base {
               this.error(
                 `'${item}' is a generic item of the binary dependency '${head}', and no listed instantiation answers this call — a binary package offers only the instantiations its [lib.instantiate] lists, each under its own mangled door name. Fix one of two ways: depend on the package's sources (a source dependency compiles the instantiation into your program), or ask its owner to list it under [lib.instantiate] in its rho.toml and rebuild`,
                 expr.callee.span,
-                "E0241",
+                "E0239",
               );
               for (const arg of expr.args) this.checkExpr(arg, undefined);
               return { kind: "error" };
@@ -342,21 +342,21 @@ return class extends Base {
           this.error(
             `undefined function '${name}'${this.cfgClause(name)}${suggestion !== undefined ? ` — did you mean '${suggestion}'?` : ""}`,
             expr.callee.span,
-            "E0205",
+            "E0218",
             suggestion !== undefined
               ? { suggestion, data: { fix: "rename", name } }
               : { data: { fix: "rename", name } },
           );
         }
       } else {
-        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0205");
+        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0218");
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
     }
 
     // The stated #[requires] contract: a build whose features lack the
-    // capability refuses the call here (E0213), naming capability and flag.
+    // capability refuses the call here (E0300), naming capability and flag.
     this.requireCapabilities(name, name, expr.callee.span, sig);
     // The async surfaces leave the ordinary argument law before it applies:
     // an async fn's call answers the fn's future, an async extern's call
@@ -406,7 +406,7 @@ return class extends Base {
         ? Checker.requiredArgCount(decl.params)
         : sig.params.length;
     if (expr.args.length < required || expr.args.length > sig.params.length) {
-      this.error(this.plainCallArityMessage(name, sig, expr.args.length), expr.span, "E0205");
+      this.error(this.plainCallArityMessage(name, sig, expr.args.length), expr.span, "E0218");
     }
     let fills: Expr[] | undefined;
     if (
@@ -455,7 +455,7 @@ return class extends Base {
       this.error(
         `the FromJson conversion takes exactly one argument — write '${head}::fromJson(tree)' with the parsed Json value`,
         expr.span,
-        "E0205",
+        "E0218",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -468,7 +468,7 @@ return class extends Base {
       this.error(
         `'${typeName(concrete)}' has no FromJson impl to call: write 'impl ${prop.name} for ${typeName(concrete)}' or take the compiler-provided form (every member type must decode)`,
         expr.callee.span,
-        "E0206",
+        "E0225",
       );
       this.checkExpr(expr.args[0]!, undefined);
       return { kind: "error" };
