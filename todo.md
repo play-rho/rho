@@ -110,38 +110,6 @@ no stale hand-copied test/benchmark counts, commit hashes or dates; the
 generated API pages render cleanly and the style-guide check plus a
 fresh-reader sample review are green.
 
-### 154. Release pipeline hardening: self-contained artifacts and real install gates
-
-**Why.** The release path still has known holes that cannot be deferred
-as debt. `packages/vscode` depends on `vscode-languageclient` while the
-release workflow packages it with `vsce package --no-dependencies`, so
-the VSIX can ship without its runtime dependency. Tag builds run only a
-fast subset rather than the full release gate; publish jobs time out at
-fifteen minutes while every one of the thirteen library manifests runs a
-workspace-wide `prepublishOnly`; there is no dry-run, resumable publish
-or post-publish registry installation check. CI installs neither
-wasmtime nor wasm-tools/wasm-opt, so those tests silently skip.
-
-**Change.** Make every published artifact self-contained: bundle or
-whitelist the VS Code client runtime, pin the vsce version, and add a
-clean-profile VSIX install/activation smoke. Pin and install the wasm
-toolchain in CI so parity/component/opt tests execute or fail loudly.
-Run the complete release gate (browser, soak, Electron, engine matrix
-where available) for a release candidate, not only the fast suite.
-Replace per-package workspace-wide prepublish hooks with a per-package
-prepack build, split publish into bounded resumable jobs with a
-dry-run, and add a fresh-registry install/import smoke that verifies
-every public package. Update release docs and tests to match the real
-workflow; these are release blockers, not post-release debts.
-
-**Acceptance.** A clean machine can install the VSIX and activate the
-language server; packed artifacts contain their runtime dependencies;
-CI fails or runs the wasm-tool tests with the pinned tools; a dry-run
-rehearses the full publish without network credentials, a resumed
-publish skips already-published versions safely, and the registry smoke
-installs and imports every public package from the real registry; tag
-release runs the full gate.
-
 ### 155. Make @rho-libs/kernels and @rho-libs/ndarray genuinely fast, with guaranteed accelerated paths
 
 **Why.** `@rho-libs/kernels` is meant to be the shared performance
