@@ -13,7 +13,7 @@
 
 import { ByteWriter, ValType } from "./encoder.js";
 
-export type WasmType = "i32" | "i64" | "f32" | "f64";
+type WasmType = "i32" | "i64" | "f32" | "f64";
 
 const TYPE_BYTE: Record<WasmType, number> = {
   i32: ValType.I32,

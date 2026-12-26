@@ -33,9 +33,9 @@ import { isPlainIntegerDivision } from "./traps.js";
 // ---------------------------------------------------------------------------
 
 /** Which slot layout the accessed collection uses (see the slot law above). */
-export type AccessSlot = "word" | "i64" | "f64" | "byte" | "half";
+type AccessSlot = "word" | "i64" | "f64" | "byte" | "half";
 
-export type ElementAccessShape =
+type ElementAccessShape =
   | { kind: "get"; slot: AccessSlot }
   | { kind: "getBytes" }
   | { kind: "set"; slot: AccessSlot }
@@ -88,7 +88,7 @@ export type ElementAccessShape =
 /** The bounds window of a SIMD access shape, in the length's own units: 4
  * elements over the 4-byte-slot arrays, 2 over the 8-byte-slot arrays, 16
  * bytes over Bytes (every family's reinterpret), 8 for the extended loads. */
-export const SIMD_WINDOW_OF: Record<SimdLanes, { array: number; bytes: number }> = {
+const SIMD_WINDOW_OF: Record<SimdLanes, { array: number; bytes: number }> = {
   f32x4: { array: 4, bytes: 16 },
   i32x4: { array: 4, bytes: 16 },
   f64x2: { array: 2, bytes: 16 },
@@ -422,7 +422,7 @@ export interface FnPlan {
  * index argument first (the expansion computes the offset before the data
  * load), so its index folds like a first operand.
  */
-export function consumerFirstRead(instr: IrInstr, elementInline: Map<IrInstr, InlineAccess>): number | undefined {
+function consumerFirstRead(instr: IrInstr, elementInline: Map<IrInstr, InlineAccess>): number | undefined {
   switch (instr.k) {
     case "binop":
       return instr.lhs;
