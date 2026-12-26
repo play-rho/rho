@@ -2043,6 +2043,10 @@ function writeLibPackage(
           exports: exportsMap,
           types: `./${dtsName}`,
           files,
+          // The floor is the generated package's own, not the toolchain's:
+          // the glue reads its sibling wasm through process.getBuiltinModule,
+          // which the v20 line first ships in v20.16.0 — a consumer runs the
+          // package there even though building it needs Node >= 24.
           engines: { node: ">=20.16.0" },
           sideEffects: false,
           license: meta.license ?? "UNLICENSED",

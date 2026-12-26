@@ -1221,12 +1221,11 @@ return class extends Base {
     if (recvType.kind === "prim" && recvType.name === "v128") {
       // The bitcast bridges: `v.asF32x4()` and its five twins re-type the
       // raw value as a family value — no instruction, the same bits under
-      // the typed surface's name. They exist for the mid-migration arms
-      // (the raw module's wrappers compose with the typed values through
-      // them) and for the raw module's bit-level reads of a family value's
-      // twin direction (`v.bits()` on the family value answers the raw
-      // V128 back). No instruction exists for either: the lowering moves
-      // the value's local.
+      // the typed surface's name. They are what lets the raw and typed SIMD
+      // surfaces compose: a raw value feeds a typed call through the `as*()`
+      // twins, and a family value answers the raw V128 back via `bits()` —
+      // the raw surface's bit-level read of a family value. No instruction
+      // exists for either: the lowering moves the value's local.
       const bridgeTo = BRIDGE_FAMILY_METHODS.get(methodName);
       if (bridgeTo !== undefined) {
         // The refusal names the op and the family together (the direction
