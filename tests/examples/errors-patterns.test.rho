@@ -20,7 +20,7 @@ fn quarterEx03(a: i32, b: i32) -> Result[i32, string] {
   divideEx03(half, b)
 }
 
-// --- match-guards.rho: literal, or, range and guarded arms ---
+// --- match-guards.rho: literal, or, range, guarded and at-bound arms ---
 
 enum StrokeEx14 {
   Dot,
@@ -53,6 +53,31 @@ fn matchGuardsEx14() -> i32 {
   }
   total * 10 + strengthEx14(StrokeEx14.Line(4, 4)) + strengthEx14(StrokeEx14.Line(2, 9)) +
     strengthEx14(StrokeEx14.Dot)
+}
+
+// The at-binding, `pat @ sub`: the range both admits and binds the first
+// end, and across the or-alternatives the shared name binds whichever
+// side carries the 4.
+fn anchorEx14(line: StrokeEx14) -> i32 {
+  match line {
+    StrokeEx14.Line(a @ 2..=9, b) => a * 100 + b,
+    StrokeEx14.Line(_, b) => 0 - b,
+    StrokeEx14.Dot => 0,
+  }
+}
+
+fn pairedEx14(line: StrokeEx14) -> i32 {
+  match line {
+    StrokeEx14.Line(x @ 4, _) | StrokeEx14.Line(_, x @ 4) => x * 10,
+    StrokeEx14.Line(a, b) => a + b,
+    StrokeEx14.Dot => 0 - 1,
+  }
+}
+
+fn atBindingsEx14() -> i32 {
+  anchorEx14(StrokeEx14.Line(2, 9)) * 1000 + anchorEx14(StrokeEx14.Line(10, 3)) * 100 +
+    anchorEx14(StrokeEx14.Dot) * 10 +
+    pairedEx14(StrokeEx14.Line(4, 8))
 }
 
 // --- tuples-and-operators.rho: positional tuples, + and == impls ---
@@ -124,7 +149,13 @@ fn main() -> i32 {
 
   s.eq("result: quarter(80, 2) -> Ok(20)", 20, quarterEx03(80, 2).unwrapOr(-1));
 
-  s.eq("match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());
+  s.eq("match-guards: buckets 0+1+1+1+2+2=7, strengths 100+2+0", 172, matchGuardsEx14());
+
+  s.eq(
+    "match-guards: the at-binding's anchors 209, -3, 0 and the shared-name pair 40",
+    208740,
+    atBindingsEx14(),
+  );
 
   s.eq("tuples-and-operators: 300 + 4 + 48 + 11 + 22", 385, tuplesAndOperatorsEx22());
 

@@ -161,17 +161,16 @@ module.exports = grammar({
       ),
 
     // `#[cfg(simd)]`, `#[cfg(not(simd))]`, `#[requires(threads)]` — the
-    // attribute word and its parenthesized predicate. A hyphenated
-    // capability name (`relaxed-simd`) reads as one name: identifiers carry
-    // no `-` anywhere else, so the join is unambiguous.
+    // attribute word and its parenthesized predicate, the parenthesized
+    // part itself optional beside the bare marks (`#[real_time]`). A
+    // hyphenated capability name (`relaxed-simd`) reads as one name:
+    // identifiers carry no `-` anywhere else, so the join is unambiguous.
     attribute: ($) =>
       seq(
         "#",
         "[",
         field("word", $.identifier),
-        "(",
-        optional(field("predicate", $.attribute_predicate)),
-        ")",
+        optional(seq("(", optional(field("predicate", $.attribute_predicate)), ")")),
         "]",
       ),
 

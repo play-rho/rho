@@ -146,7 +146,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   {
     file: "function-overloads.rho",
     group: "functions",
-    title: { en: "Function overloads", zh: "函数重载" },
+    title: { en: "Function overloads and variadics", zh: "函数重载与变长参数" },
   },
   // types
   {
@@ -214,6 +214,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "ext-methods.rho",
+    group: "types",
+    title: {
+      en: "Methods on types you don't own — ext blocks add them from any module",
+      zh: "不属于你的类型上的方法 —— ext 块从任意模块添加",
+    },
+  },
+  {
     file: "typed-args.rho",
     group: "types",
     title: {
@@ -238,20 +246,23 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   {
     file: "for-and-patterns.rho",
     group: "patterns",
-    title: { en: "For loops and match patterns", zh: "for 循环与 match 模式" },
+    title: {
+      en: "For loops, match patterns and let-else",
+      zh: "for 循环、match 模式与 let-else",
+    },
   },
   {
     file: "match-guards.rho",
     group: "patterns",
     title: {
-      en: "Match guards, or and range patterns",
-      zh: "match 守卫、或模式与范围模式",
+      en: "Match guards, or, range and at patterns",
+      zh: "match 守卫、或模式、范围模式与 at 绑定",
     },
   },
   {
     file: "struct-patterns.rho",
     group: "patterns",
-    title: { en: "Struct patterns", zh: "结构体模式" },
+    title: { en: "Struct and slice patterns", zh: "结构体模式与切片模式" },
   },
   {
     file: "patterns-strings.rho",
@@ -333,8 +344,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "defer-cleanup.rho",
     group: "errors",
     title: {
-      en: "Cleanup with defer — an action the block replays at every exit",
-      zh: "用 defer 清理：块在每次退出时重放的动作",
+      en: "Cleanup with defer — and the Drop hook the type carries",
+      zh: "用 defer 清理，以及类型自带的 Drop 钩子",
     },
   },
   // memory
@@ -360,6 +371,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: {
       en: "Deterministic lifetimes with Weak[T]",
       zh: "Weak[T] 与确定的生命周期",
+    },
+  },
+  {
+    file: "clone.rho",
+    group: "memory",
+    title: {
+      en: "Deep copies with clone — the retain and the rebuilt copy",
+      zh: "clone 深拷贝 —— 保留与重建的副本",
     },
   },
   {
@@ -528,8 +547,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "bitset.rho",
     group: "compute",
     title: {
-      en: "Bitset — a presence map in 64-bit words",
-      zh: "位数组：64 位字里的在场表",
+      en: "Bitset — a presence map in 64-bit words, sieved at run time and at compile time",
+      zh: "位图：64 位字内的存在表，运行时与编译时各筛一遍",
     },
   },
   {
@@ -593,8 +612,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "sine-tone.rho",
     group: "media",
     title: {
-      en: "A sine tone as a WAV file — wav and bytesio together",
-      zh: "正弦波 WAV：wav 与 bytesio",
+      en: "A sine tone as a WAV file — the real-time render, wav and bytesio together",
+      zh: "正弦波 WAV：实时渲染与 wav、bytesio",
     },
   },
   {
@@ -749,8 +768,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "async-timeout.rho",
     group: "interop",
     title: {
-      en: "Async — the recorded fetch raced against the clock",
-      zh: "异步 —— 录制的网络请求与时钟的赛跑",
+      en: "Async — the timeout race and the awaited fetch",
+      zh: "异步 —— 超时赛跑与 await 请求",
     },
   },
   {

@@ -36,6 +36,11 @@ lab/.perfhot-old-dist/
 # (lab/csvsize-writer-ab.mjs's header carries the rebuild recipe)
 lab/.csvsize-old/
 
+# The mem audit's per-run save target (lab/mem/run.mjs --save): a working
+# measurement, rewritten per run, not a provenance record — the committed
+# record JSONs beside it stay tracked.
+lab/mem/results/run.json
+
 # The canvas interop probe generated artifacts (the test writes them fresh per run)
 demo/interop/canvas-host/bad-call.mjs
 demo/interop/canvas-host/tsconfig.bad.json

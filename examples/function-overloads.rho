@@ -1,4 +1,4 @@
-// title: Function overloads
+// title: Function overloads and variadics
 
 // Several `fn` declarations sharing a name in one module form an
 // overload set. A call resolves at compile time: candidates with the
@@ -47,6 +47,22 @@ fn twice(f: (i64) -> i64, v: i64) -> i64 {
   f(v)
 }
 
+// A variadic member joins the set under the same compile-time rule: one
+// argument finds the fixed member at its own arity, a wider call falls
+// to the variadic one, and a spread call gathers an Array's elements in
+// the rest's place.
+fn priced(cents: i32) -> string {
+  "${cents}c flat"
+}
+
+fn priced(cents: i32, rest: i32...) -> i32 {
+  let mut sum = cents;
+  for v in rest {
+    sum += v;
+  }
+  sum
+}
+
 fn main() {
   // Both one-argument `volume`s fit a plain `3`, so each call names its
   // member with a suffix: 27 + 64.
@@ -61,7 +77,16 @@ fn main() {
   // the `3i64` only the i64 one: 5 -> 6 -> 7, and 3 * 10.
   let applied = twice(fn(x) => x + 1, 5i32) + twice(fn(x) => x * 10, 3i64) as i32;
 
+  // The variadic member joins the set under the same rule: one argument
+  // names the fixed member, the wider call falls to the variadic one,
+  // and the spread gathers the array's elements in the rest's place.
+  let flat = priced(45);
+  let gathered = priced(45, 10, 5);
+  let extras: Array[i32] = [10, 5, 1];
+  let spread = priced(45, extras...);
+
   println("cube ${cube}, volume ${pack}");
   println("labels: ${short} / ${long}");
   println("twice applied: ${applied}");
+  println("priced: ${flat}, gathered ${gathered}, spread ${spread}");
 }

@@ -1,4 +1,4 @@
-// title: Match guards, or and range patterns
+// title: Match guards, or, range and at patterns
 
 enum Stroke {
   Dot,
@@ -28,6 +28,29 @@ fn strength(line: Stroke) -> i32 {
   }
 }
 
+// The at-binding, `pat @ sub`, names what matched while the sub-pattern
+// still checks it: the range below both admits and binds the first end,
+// and a value outside it falls to the next arm — the check and the
+// binding are one pattern, no guard behind it.
+fn anchor(line: Stroke) -> i32 {
+  match line {
+    Stroke.Line(a @ 2..=9, b) => a * 100 + b,
+    Stroke.Line(_, b) => 0 - b,
+    Stroke.Dot => 0,
+  }
+}
+
+// Across or-alternatives the at-binding's name is shared: either end
+// being 4 binds it, and the arm reads the value whichever alternative
+// matched.
+fn paired(line: Stroke) -> i32 {
+  match line {
+    Stroke.Line(x @ 4, _) | Stroke.Line(_, x @ 4) => x * 10,
+    Stroke.Line(a, b) => a + b,
+    Stroke.Dot => 0 - 1,
+  }
+}
+
 fn main() {
   let mut total = 0;
   for n in 0..6 {
@@ -38,4 +61,12 @@ fn main() {
   // what makes `strength` cover every value.
   println("bucket sum: ${total}");
   println("strengths: ${strength(Stroke.Line(4, 4))}, ${strength(Stroke.Line(2, 9))}, ${strength(Stroke.Dot)}");
+
+  // The at-binding arms on its sub-pattern's answer: the range admits
+  // and binds the first end (10 falls through to the catch-all's arm),
+  // and the literal pair binds whichever side carries the 4.
+  println(
+    "anchors: ${anchor(Stroke.Line(2, 9))}, ${anchor(Stroke.Line(10, 3))}, ${anchor(Stroke.Dot)}",
+  );
+  println("paired: ${paired(Stroke.Line(4, 8))}, ${paired(Stroke.Line(8, 4))}, ${paired(Stroke.Line(2, 5))}, ${paired(Stroke.Dot)}");
 }

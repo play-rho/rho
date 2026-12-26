@@ -356,6 +356,46 @@ describe("audit: the const-argument grammar's edges", () => {
     assert.equal(modest.ret, 100);
     assert.equal(modest.liveObjects, 0);
   });
+
+  it("huge heap literal: the same engine boundary answers at the second spelling's width", async () => {
+    // The un-annotated `[0, 1, ...]` spelling lowers one push pair of IR
+    // temps per element, so it crosses the engine's own local budget at a
+    // far narrower width than the `[T; N]` repeat twin above. The compiler
+    // imposes no budget at either spelling and no rho diagnostic names a
+    // size; the pin is the boundary AS IT IS: a width the engine accepts
+    // runs exact and leak-free, a width past it compiles green and dies at
+    // instantiate in the engine's own voice.
+    const elems = Array.from({ length: 20000 }, (_, i) => i % 97);
+    const sum = elems.reduce((s, v) => s + v, 0);
+    const ok = await run(`
+      fn main() -> i32 {
+        let a = [${elems.join(", ")}];
+        let mut s = 0;
+        for v in a { s += v; }
+        return s;
+      }
+    `);
+    assert.equal(ok.ret, sum);
+    assert.equal(ok.liveObjects, 0);
+    const wide = Array.from({ length: 30000 }, (_, i) => i % 97);
+    const compiled = compile(
+      `
+      fn main() -> i32 {
+        let a = [${wide.join(", ")}];
+        let mut s = 0;
+        for v in a { s += v; }
+        return s;
+      }
+    `,
+      { path: "wide-literal.rho" },
+    );
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.ok(compiled.wasm !== undefined);
+    await assert.rejects(
+      () => instantiateRho(compiled.wasm!.slice(), () => {}),
+      /local count too large/,
+    );
+  });
 });
 
 describe("audit: the instrumented build over the new spellings", () => {

@@ -1,4 +1,4 @@
-// title: Cleanup with defer — an action the block replays at every exit
+// title: Cleanup with defer — and the Drop hook the type carries
 
 // A ledger transfer reserves against one account, moves the amount through
 // the audit trail, and leaves the account exactly as it found it: the
@@ -6,6 +6,12 @@
 // block leaves — the natural end, an early `return`, a `?` carrying a
 // failure out — the actions replay last-registered first, and their
 // operands are the values they captured when the `defer` lines ran.
+//
+// The contrast is the Drop hook: a `defer` is spelled at ONE acquisition
+// site, while `impl Drop` travels with the TYPE — every frame that holds
+// a Lease releases it at the frame's end, hooks firing in reverse
+// declaration order, exactly the order the defers above replayed. The
+// cleanup site moves from the acquirer to the type's own module.
 
 struct Account {
   name: string,
@@ -58,6 +64,30 @@ fn wrap(mut audit: Audit) -> Result[i64, string] {
   Ok(handed)
 }
 
+// The Drop half of the story: a shared-equipment lease. The audit trail
+// rides in the handle, so the hook's line lands where the defers' lines
+// did — the hook runs while the Lease's own fields are alive, and it
+// records into the array they share with main.
+struct Lease {
+  name: string,
+  audit: Audit,
+}
+
+impl Drop for Lease {
+  fn drop(mut self) {
+    self.audit.write("release: ${self.name} back to the pool");
+  }
+}
+
+// Two leases in one frame, no `defer` in sight: the scope ends and the
+// hooks fire newest first — the type's cleanup, spelled once on the
+// type, not once per acquisition site.
+fn borrowBoth(mut audit: Audit) {
+  let plotter = Lease { name: "plotter", audit: audit };
+  let kiln = Lease { name: "kiln", audit: audit };
+  audit.write("both leases held");
+}
+
 fn main() {
   let mut audit = Audit { lines: Array.new[string]() };
 
@@ -72,6 +102,10 @@ fn main() {
   // The `?` path: the transfer declines inside wrap, and the wrap's own
   // checkpoint replays after the transfer's trail, on the way out.
   let ok = wrap(audit);
+
+  // The Drop contrast: the leases release at borrowBoth's frame end,
+  // before main prints the trail they joined.
+  borrowBoth(audit);
 
   for line in audit.lines {
     println(line);

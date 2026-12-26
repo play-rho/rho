@@ -1,18 +1,42 @@
-// title: Async — the recorded fetch raced against the clock
+// title: Async — the timeout race and the awaited fetch
 //
-// An async extern's call returns at once and delivers a Result to the
-// completion closure on the host's turn — never re-entrantly inside a rho
-// frame. That delivery law is what makes a timeout a LIBRARY function:
-// std/future's `withTimeout` takes the operation in its completion-form
-// spelling, races it against the clock's async member, and the first
-// delivery decides. Here the recorded host answers the greeting page (the
-// operation wins the race and the answer reaches the consumer) and holds
-// the missing page (the clock's span wins instead). The losing delivery's
-// turn is a no-op — the decided flag — so a late answer costs nothing and
-// the run leaks nothing.
+// The same recorded fetch in both spellings the language carries. The
+// callback form: an async extern's call returns at once and delivers a
+// Result to the completion closure on the host's turn — never
+// re-entrantly inside a rho frame. That delivery law is what makes a
+// timeout a LIBRARY function: std/future's `withTimeout` takes the
+// operation in its completion-form spelling, races it against the
+// clock's async member, and the first delivery decides. Here the
+// recorded host answers the greeting page (the operation wins the race
+// and the answer reaches the consumer) and holds the missing page (the
+// clock's span wins instead). The losing delivery's turn is a no-op —
+// the decided flag — so a late answer costs nothing and the run leaks
+// nothing.
+//
+// The `async fn` + `await` form spells the same delivery as
+// straight-line code: the call lowers to a state machine, the `await`
+// suspends it at the statement, and the delivery's turn resumes it —
+// one delivery per future, `await` legal only as a statement shape
+// inside an `async fn`. The recorded page's Ok arm answers on the
+// microtask turn; the missing page's ticket stays pending until the
+// host's end-of-run sweep settles it with a rejection, and that Err
+// arm runs then. (`export`ed async fns answer the HOST instead — the
+// Promise face — but this example stays on the caller's side.)
 import "std/future";
 
 extern "rho_fetch" async fn fetch(url: string) -> string;
+
+// The awaited spelling: one `await` per future, the match on the
+// delivered Result. `JsError` is spellable from the async extern's
+// declaration above; the recorded host's sweep rejection carries no
+// refusal facts, so the Err arm names the situation instead.
+async fn showFetch(url: string) {
+  let r = await fetch(url);
+  match r {
+    Ok(v) => println("await: got ${v}"),
+    Err(_) => println("await: refused — no recorded page by that name"),
+  }
+}
 
 fn main() {
   // The recorded page: the operation's delivery wins the race.
@@ -34,4 +58,10 @@ fn main() {
       future.Timed.TimedOut => println("timed out"),
     }
   });
+
+  // The same recorded net, awaited: the greeting page's delivery
+  // resumes the state machine on the host's turn, the missing page's
+  // rejection arrives with the end-of-run sweep.
+  showFetch("https://rho.example/greeting");
+  showFetch("https://rho.example/missing");
 }

@@ -243,3 +243,36 @@ Post-apply checks: `pnpm build && pnpm test` (the fast suite covers the
 tools glob — the deleted pair was never in it), plus
 `node lab/mem/run.mjs --only word-frequency` and
 `node lab/cliboot-ab.mjs --help` as the two touched drivers' smoke.
+
+### Applied (2026-12-27)
+
+The plan executed on the dead-file apply branch, as three independently
+revertible commits plus one cure the apply-time smoke surfaced:
+
+1. The two-file deletion landed (ff5fec38c); the note's re-proof greps
+   now read this decision record alone.
+2. The two broken references cured (c70153f61): the mem audit's
+   real-workload list rides `bigint-counting.rho` — the byte-identical
+   rename the examples reorganization gave `big-integer.rho` — and the
+   cliboot A/B's fmt leg points at `greet.rho` with the guard inverted to
+   a loud throw (the leg can never silently drop out of the identity
+   battery again).
+3. The hygiene observation cured (d214570b8): `lab/mem/results/run.json`
+   is gitignored; the committed record JSONs beside it stay tracked.
+4. The smoke found a third breakage this file's scan class could not see
+   (a program's std symbol resolution, not a file path): the mem driver's
+   hand-rolled resolver answered a directory-module entry probe
+   (`std/text`'s `mod.rho`) with the single file's string, hiding the
+   sibling units and stranding their pub functions — the unfiltered run
+   died at probe 25 on E0218 `text.padStart`, a break that postdates the
+   round-3 record (the std units' directory-module split). The driver now
+   rides `tools/import-resolver.mjs`'s shared disk resolver, the spelling
+   every other repo driver uses (964b4084d).
+
+Post-apply, as run: `pnpm build` and the fast suite green; the mem
+audit's unfiltered run exits 0 — all 31 probes judged clean (ret 0, live
+0, no CHECK flag), all four workloads measured, the 30/31 pair law held;
+the cliboot driver boots to its guard (exit 2, the usage message) and the
+fmt leg's fixture formats byte-identically through the built CLI. The
+full cliboot A/B — the before-root snapshot plus its timed rounds —
+remains the wall leg it was, not part of this apply.

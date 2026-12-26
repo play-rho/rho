@@ -1,0 +1,60 @@
+// title: Deep copies with clone — the retain and the rebuilt copy
+
+// Assignment is the retain: the new name binds the same heap object and
+// raises its count — a write through either name is seen through both.
+// `x.clone()` is the deep copy the compiler synthesizes on demand: a
+// struct's composite fields rebuilt member-wise, an Array rebuilt around
+// cloned elements, strings retained. A write through the copy never
+// reaches the original, and a copy made inside a scope outlives it with
+// its own objects.
+
+struct Log {
+  unit: string,
+  readings: Array[i32],
+}
+
+// One line per log: the unit and its three readings.
+fn line(log: Log) -> string {
+  "${log.unit} [${log.readings.get(0)}, ${log.readings.get(1)}, ${log.readings.get(2)}]"
+}
+
+fn main() {
+  // The retain: `alias` binds the same object `mast` does, so the write
+  // through the alias is the original's own line.
+  let mast = Log { unit: "mast", readings: [10, 20, 30] };
+  let mut alias = mast;
+  alias.readings.set(0, 99);
+  println("retained — one object behind both names:");
+  println("  ${line(mast)}");
+
+  // The deep copy: the copy's Array is its own, so the write lands in
+  // the copy alone and the original keeps its value.
+  let shore = Log { unit: "shore", readings: [4, 5, 6] };
+  let mut copy = shore.clone();
+  copy.readings.set(0, 44);
+  println("cloned — the write through the copy misses the original:");
+  println("  ${line(shore)}");
+  println("  ${line(copy)}");
+
+  // An Array of composites clones its elements: the container rebuilt
+  // around cloned members, so replacing one element leaves the
+  // original's standing.
+  let fleet = [
+    Log { unit: "skiff", readings: [1, 2, 3] },
+    Log { unit: "barge", readings: [7, 8, 9] },
+  ];
+  let mut fleetCopy = fleet.clone();
+  fleetCopy.set(0, Log { unit: "dinghy", readings: [0, 0, 0] });
+  println(
+    "array cloned — original first ${line(fleet.get(0))}, copy first ${fleetCopy.get(0).unit}",
+  );
+
+  // A copy made inside a scope outlives it: the original died with its
+  // block, the copy answers with its own heap objects.
+  let kept: Log;
+  {
+    let inner = Log { unit: "tide", readings: [7, 7, 7] };
+    kept = inner.clone();
+  }
+  println("outlived — the scope is gone, the copy stands: ${line(kept)}");
+}

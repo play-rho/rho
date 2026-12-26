@@ -24,8 +24,11 @@ fn push[T](mut s: Stack[T], v: T) -> Stack[T] {
 }
 
 // Mixed pinning: `T` is pinned by the list, `U` still infers from the
-// argument (the list may be a prefix of the parameters).
-fn packed[T, U](t: T, u: U) -> i64 {
+// argument (the list may be a prefix of the parameters). A defaulted
+// tail goes one further: the omission call names no second argument at
+// all, and `U` is the DEFAULT EXPRESSION's own type — the parameter no
+// written argument mentions is still typed.
+fn packed[T, U](t: T, u: U = 0i64) -> i64 {
   u
 }
 
@@ -55,6 +58,10 @@ fn main() {
   // A prefix of the list pins T = string; U comes from the argument.
   let u = packed[string](words.items.get(0), 12i64);
 
+  // The omitted tail: no argument names U, so the default fills it —
+  // the call is the zero-sample shape with the default as the typer.
+  let omitted = packed[string]("cache");
+
   // The constructor sugar names the key/value types outright — no
   // annotation, no expected type, no i32 defaults.
   let mut cache = Map.new[string, i32]();
@@ -81,5 +88,5 @@ fn main() {
 
   println("[${words.items.get(0)}, ${words.items.get(1)}]");
   println("${note} depth=${depth}");
-  println("packed's u: ${u}, typed numbers: ${nums.items.len()}");
+  println("packed's u: ${u}, typed numbers: ${nums.items.len()}, omitted's: ${omitted}");
 }

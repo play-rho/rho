@@ -1,0 +1,107 @@
+// title: Methods on types you don't own — ext blocks add them from any module
+
+// The queue lives in @rho-libs/collections: its module ships the deque
+// algebra — push, pop, the two-end views — and can never import this file
+// back, because the ext edge is one-way: the ext module imports the
+// type's module to spell the target, and the type's own module never
+// imports the ext one. So this file plays the consumer every real
+// program becomes — the one that needs two surfaces the vendor never
+// shipped: a report line rendered from any queue, and the queue's
+// heaviest item under the caller's own measure. The header binds the
+// target's parameter positionally (`ext[T] deque.Deque[T]`), so the
+// methods see the element type as `T`; dispatch rides the ordinary
+// static method lookup, found after the type's own surface misses, and
+// a call on the concrete instance infers `T` from the receiver.
+import "collections/deque";
+
+// A manifest entry: the kind and its load in grams.
+struct Item {
+  kind: string,
+  grams: i32,
+}
+
+// The consumer's methods, spelled exactly like an inherent impl's —
+// `self` first, `pub` on each method (the block itself carries no
+// visibility; its methods join the target's surface through the
+// ordinary lookup). What the block may NOT do is specialize:
+// `ext deque.Deque[i32]` refuses — a fixed-argument ext is
+// specialization, and that belongs to the inherent impls, which only
+// the type's own module writes.
+ext[T] deque.Deque[T] {
+  // The report line: every item through the caller's renderer, joined
+  // with the caller's separator. The separator is a defaulted
+  // parameter — a trailing `= expr` the call may omit; the omission
+  // fills from the default at the call site.
+  pub fn report(self, show: (T) -> string, sep: string = " | ") -> string {
+    let items = self.toFrontArray();
+    let mut line = "";
+    let mut i = 0;
+    while i < items.len() {
+      if i > 0 {
+        line += sep;
+      }
+      line += show(items[i]);
+      i += 1;
+    }
+    line
+  }
+
+  // The heaviest item under the caller's own measure: the queue has no
+  // idea what a crate weighs — the consumer's closure does. None reads
+  // the empty queue.
+  pub fn heaviest(self, weight: (T) -> i32) -> Option[T] {
+    let items = self.toFrontArray();
+    let mut best: Option[T] = None;
+    let mut bestW = 0;
+    for v in items {
+      let w = weight(v);
+      if w > bestW {
+        bestW = w;
+        best = Some(v);
+      }
+    }
+    best
+  }
+}
+
+// The entry's board line: kind over grams, the renderer the report
+// takes.
+fn itemLine(item: Item) -> string {
+  "${item.kind} ${item.grams}g"
+}
+
+fn main() {
+  // The loading queue, front first: the generator goes on before the
+  // pallets and the crate behind it, then one more pallet joins at the
+  // back — the deque's own surface, unchanged by the ext block.
+  let mut q = deque.from(
+    [
+      Item { kind: "generator", grams: 410 },
+      Item { kind: "pallet", grams: 80 },
+      Item { kind: "crate", grams: 210 },
+    ],
+  );
+  q.pushBack(Item { kind: "pallet", grams: 95 });
+
+  // The vendor's method answers as always.
+  println(
+    "queue: ${q.len()} items, front ${itemLine(q.front().unwrapOr(Item { kind: "?", grams: 0 }))}",
+  );
+
+  // The ext methods read like the vendor shipped them. The report's
+  // separator rides its default here; heaviest takes the light closure
+  // the call's expectation types.
+  println("board: ${q.report(itemLine)}");
+  let heavy = q.heaviest(fn(item) => item.grams);
+  println("heaviest: ${itemLine(heavy.unwrapOr(Item { kind: "?", grams: 0 }))}");
+
+  // The generic surface is the queue's, not this file's: a deque of a
+  // different element type dispatches the same methods, `T` inferred
+  // per call site.
+  let names = deque.from(["anchor", "boiler", "capstan"]);
+  println("names: ${names.report(fn(s: string) -> string {
+    s
+  })} — heaviest word ${names.heaviest(fn(s: string) -> i32 {
+    s.len()
+  }).unwrapOr("?")}");
+}
