@@ -66,10 +66,38 @@ function isNan32(b: number): boolean {
 }
 
 /**
- * The wasm NaN propagation law: a canonical NaN in gives a canonical NaN out;
- * an arithmetic NaN (payload) in gives the same payload quieted in place.
- * This is exactly what V8 and wasmtime implement for min/max and the
- * non-arithmetic float ops.
+ * The strongest pin the wasm spec holds for a NaN the engine produced (a
+ * generated NaN, or a NaN result over a NaN operand): the canonical
+ * payload, with the sign left to the engine — x86 hardware answers the
+ * negative canonical NaN where ARM answers the positive one.
+ */
+function assertCanonicalNan64(got: bigint, what: string): void {
+  const u = BigInt.asUintN(64, got);
+  assert.ok(
+    u === CANON_NAN_64 || u === (CANON_NAN_64 | SIGN_64),
+    `${what}: canonical NaN, either sign, got 0x${u.toString(16)}`,
+  );
+}
+function assertCanonicalNan32(got: number, what: string): void {
+  const u = got >>> 0;
+  assert.ok(
+    u === CANON_NAN_32 || u === (CANON_NAN_32 | SIGN_32) >>> 0,
+    `${what}: canonical NaN, either sign, got 0x${u.toString(16)}`,
+  );
+}
+
+/**
+ * The operand-NaN propagation the unary engines implement: a canonical NaN
+ * in gives a canonical NaN out; an arithmetic NaN (payload) in gives the
+ * same payload quieted in place. The wasm spec guarantees only the first
+ * half's payload (canonical in, canonical payload out) and leaves the sign
+ * non-deterministic — an arbitrary payload in may answer any arithmetic
+ * NaN — so the suite pins only from_bits-fed quiet NaNs here, whose
+ * payload and sign V8 and wasmtime carry through the unary ops (sqrt and
+ * the roundings) verbatim. min/max over a NaN operand and every NaN the
+ * ENGINE generates (`0.0 / 0.0`, sqrt of a negative) answer the canonical
+ * payload with the engine's own sign and are pinned by the either-sign
+ * assertions, never by exact bits.
  */
 function nanOut64(inBits: bigint): bigint {
   return (inBits & MANT_64) === QUIET_64 ? (inBits & SIGN_64) | CANON_NAN_64 : inBits | QUIET_64;
@@ -226,15 +254,21 @@ async function runI32(source: string): Promise<number> {
 // ---- operand tables ----------------------------------------------------------
 
 // f64: exact literals (signed zeros, ties, subnormals), infinities and the
-// canonical NaN built arithmetically, plus one payload NaN via from_bits.
-// Each entry pairs the rho spelling with the JS value it must denote.
+// canonical NaN built through from_bits. Each entry pairs the rho spelling
+// with the JS value it must denote. The NaN is NOT spelled `0.0 / 0.0`: a
+// NaN an operation generates carries the engine's own sign — the wasm spec
+// leaves a generated NaN's sign non-deterministic (x86 hardware answers the
+// negative indefinite NaN where ARM answers the positive canonical one) —
+// while a from_bits NaN has the pattern the reference model below
+// propagates (V8 and wasmtime carry an operand NaN's payload and sign
+// through these ops verbatim).
 const F64_OPS = ["sqrt", "abs", "floor", "ceil", "trunc", "nearest"] as const;
 const F64_SPECIAL_LITS: [string, number][] = [
   ["0.0", 0],
   ["-0.0", -0],
   ["1.0 / 0.0", Infinity],
   ["-1.0 / 0.0", -Infinity],
-  ["0.0 / 0.0", NaN],
+  ["f64.fromBits(9221120237041090560i64)", NaN],
 ];
 const F64_LITS = [
   "1.5",
@@ -267,7 +301,9 @@ const F32_SPECIAL_LITS: [string, number][] = [
   ["-0.0f32", -0],
   ["1.0f32 / 0.0f32", Infinity],
   ["-1.0f32 / 0.0f32", -Infinity],
-  ["0.0f32 / 0.0f32", NaN],
+  // 0x7FC00000 through from_bits — never `0.0f32 / 0.0f32` (a generated
+  // NaN's sign is the engine's word; see the f64 table's note).
+  ["f32.fromBits(2143289344)", NaN],
 ];
 const F32_LITS = [
   "1.5f32",
@@ -333,25 +369,33 @@ describe("float intrinsics: f64 min/max/copysign laws", () => {
     ["-0.0", "-0.0"],
     ["0.0", "0.0"],
     ["1.0 / 0.0", "-1.0 / 0.0"],
-    ["0.0 / 0.0", "2.5"],
-    ["2.5", "0.0 / 0.0"],
+    ["f64.fromBits(9221120237041090560i64)", "2.5"],
+    ["2.5", "f64.fromBits(9221120237041090560i64)"],
     ["-1.0", "5e-324"],
     ["1e300", "-1e300"],
   ];
   for (const [a, b] of PAIRS) {
     const ab = bitsOfF64(value64(a));
     const bb = bitsOfF64(value64(b));
-    it(`min(${a}, ${b}) is bit-exact`, async () => {
+    const nanPair = isNan64(ab) || isNan64(bb);
+    // min/max over a NaN operand answer a canonical NaN whose sign the spec
+    // leaves non-deterministic: x86 answers the negative canonical NaN where
+    // ARM propagates the operand's sign — the either-sign assertion is the
+    // strongest pin the spec holds, so the NaN pairs are not bit-exact.
+    const minName = `min(${a}, ${b}) ${nanPair ? "answers the canonical NaN, either sign" : "is bit-exact"}`;
+    it(minName, async () => {
       const got = await runI64(
         `fn main() -> i64 { let x = ${a}; let y = ${b}; return x.min(y).toBits(); }`,
       );
-      assert.equal(got, refMin64(ab, bb), `min(${a}, ${b}) bits`);
+      if (nanPair) assertCanonicalNan64(got, `min(${a}, ${b})`);
+      else assert.equal(got, refMin64(ab, bb), `min(${a}, ${b}) bits`);
     });
-    it(`max(${a}, ${b}) is bit-exact`, async () => {
+    it(`max(${a}, ${b}) ${nanPair ? "answers the canonical NaN, either sign" : "is bit-exact"}`, async () => {
       const got = await runI64(
         `fn main() -> i64 { let x = ${a}; let y = ${b}; return x.max(y).toBits(); }`,
       );
-      assert.equal(got, refMax64(ab, bb), `max(${a}, ${b}) bits`);
+      if (nanPair) assertCanonicalNan64(got, `max(${a}, ${b})`);
+      else assert.equal(got, refMax64(ab, bb), `max(${a}, ${b}) bits`);
     });
     it(`copysign(${a}, ${b}) is bit-exact`, async () => {
       const got = await runI64(
@@ -405,23 +449,29 @@ describe("float intrinsics: f32 min/max/copysign laws", () => {
     ["0.0f32", "-0.0f32"],
     ["-0.0f32", "0.0f32"],
     ["1.0f32 / 0.0f32", "-1.0f32 / 0.0f32"],
-    ["0.0f32 / 0.0f32", "2.5f32"],
+    ["f32.fromBits(2143289344)", "2.5f32"],
     ["-1.0f32", "0.5f32"],
   ];
   for (const [a, b] of PAIRS) {
     const ab = bitsOfF32(value32(a));
     const bb = bitsOfF32(value32(b));
-    it(`min(${a}, ${b}) is bit-exact`, async () => {
+    const nanPair = isNan32(ab) || isNan32(bb);
+    // Same law as the f64 min/max pairs: a NaN operand answers a canonical
+    // NaN whose sign the spec leaves non-deterministic (x86 answers the
+    // negative canonical NaN where ARM propagates the operand's sign).
+    it(`min(${a}, ${b}) ${nanPair ? "answers the canonical NaN, either sign" : "is bit-exact"}`, async () => {
       const got = await runI32(
         `fn main() -> i32 { let x = ${a}; let y = ${b}; return x.min(y).toBits(); }`,
       );
-      assert.equal(got, refMin32(ab, bb), `min(${a}, ${b}) bits`);
+      if (nanPair) assertCanonicalNan32(got, `min(${a}, ${b})`);
+      else assert.equal(got, refMin32(ab, bb), `min(${a}, ${b}) bits`);
     });
-    it(`max(${a}, ${b}) is bit-exact`, async () => {
+    it(`max(${a}, ${b}) ${nanPair ? "answers the canonical NaN, either sign" : "is bit-exact"}`, async () => {
       const got = await runI32(
         `fn main() -> i32 { let x = ${a}; let y = ${b}; return x.max(y).toBits(); }`,
       );
-      assert.equal(got, refMax32(ab, bb), `max(${a}, ${b}) bits`);
+      if (nanPair) assertCanonicalNan32(got, `max(${a}, ${b})`);
+      else assert.equal(got, refMax32(ab, bb), `max(${a}, ${b}) bits`);
     });
     it(`copysign(${a}, ${b}) is bit-exact`, async () => {
       const got = await runI32(
@@ -540,11 +590,42 @@ describe("float intrinsics: call shapes", () => {
     assert.equal(nz, BigInt.asIntN(64, SIGN_64)); // -0, sign preserved
   });
 
-  it("sqrt of a negative is the canonical NaN, sqrt keeps subnormals exact", async () => {
-    const nanBits = await runI64(`fn main() -> i64 { return (-1.0).sqrt().toBits(); }`);
-    assert.equal(nanBits, BigInt.asIntN(64, CANON_NAN_64));
+  it("sqrt of a negative answers the canonical NaN, either sign, and keeps subnormals exact", async () => {
+    // sqrt(-1.0) GENERATES a NaN: the spec pins the canonical payload and
+    // leaves the sign to the engine (x86 hardware answers the negative
+    // indefinite NaN where ARM answers the positive canonical one), so the
+    // exact bits are not a test expectation — either canonical sign holds.
+    const nanBits = BigInt.asUintN(
+      64,
+      await runI64(`fn main() -> i64 { return (-1.0).sqrt().toBits(); }`),
+    );
+    assert.ok(
+      nanBits === 0x7ff8000000000000n || nanBits === 0xfff8000000000000n,
+      `sqrt(-1.0) canonical NaN, got 0x${nanBits.toString(16)}`,
+    );
     const sub = await runI64(`fn main() -> i64 { return 2.25.sqrt().toBits(); }`);
     assert.equal(sub, BigInt.asIntN(64, bitsOfF64(1.5)));
+  });
+
+  it("a division's generated NaN answers the canonical payload, either sign", async () => {
+    // `0.0 / 0.0` keeps its runtime instruction (the constprop table never
+    // folds a NaN-producing operation) and the wasm spec leaves the
+    // generated NaN's sign non-deterministic — the engine's word, pinned
+    // here by the payload only.
+    const div = BigInt.asUintN(
+      64,
+      await runI64(`fn main() -> i64 { return (0.0 / 0.0).toBits(); }`),
+    );
+    assert.ok(
+      div === 0x7ff8000000000000n || div === 0xfff8000000000000n,
+      `0.0/0.0 canonical either sign, got 0x${div.toString(16)}`,
+    );
+    const f32div = await runI32(`fn main() -> i32 { return (0.0f32 / 0.0f32).toBits(); }`);
+    const u32 = f32div >>> 0;
+    assert.ok(
+      u32 === 0x7fc00000 || u32 === 0xffc00000,
+      `0.0f32/0.0f32 canonical either sign, got 0x${u32.toString(16)}`,
+    );
   });
 
   it("abs clears the sign bit only: abs(-0.0) is +0.0, NaN payload survives", async () => {
