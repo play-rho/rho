@@ -3,7 +3,10 @@
 // descriptor) and as a Seek, the append law, the metadata helpers
 // (stat/exists/mkdir/mkdirAll/listDir/rename/remove), and the positioned
 // refusals: NotFound on a missing path, IsDir on a directory opened for
-// write, BadFd on every call past a close. JS asserts the exact lines
+// write, BadFd on every call past a close. The open-options vocabulary
+// (writeOpts, readOpts, appendOpts), the append doors (openAppend and the
+// appendOpts spelling) and canonicalPath's resolved spelling ride the
+// same driver. JS asserts the exact lines
 // over a seeded temporary root it removes.
 import "std/fs";
 import "std/io";
@@ -19,6 +22,23 @@ fn show(v: Result[string, io.IoError]) -> string {
 
 fn showErr(e: io.IoError) -> string {
   "${io.errMsg(e)}@${io.errPos(e)}"
+}
+
+// canonicalPath's answer is the host's own spelling of the preopen root —
+// the shim's `.` passes the path through as given, a wasmtime preopen
+// joins its directory name — so the host-independent law is the shape:
+// the answer IS the path, or it ends with "/path".
+fn namesThePath(p: string, path: string) -> bool {
+  if p == path {
+    return true;
+  }
+  if p.len() <= path.len() + 1 {
+    return false;
+  }
+  if p.byteAt(p.len() - path.len() - 1) != 47 {
+    return false;
+  }
+  p.sliceBytes(p.len() - path.len(), p.len()) == path
 }
 
 fn main() -> i32 {
@@ -182,6 +202,90 @@ fn main() -> i32 {
   match fs.remove("nope.txt") {
     Err(e) => println("ref5=${showErr(e)}"),
     Ok(_) => println("ref5=BAD"),
+  }
+
+  // The options vocabulary and the append doors, by name: writeOpts
+  // creates or truncates, readOpts reads back, openAppend and the
+  // appendOpts spelling both put every write at the end without
+  // truncating, and canonicalPath answers the host root's resolved
+  // spelling — pinned by the shape law (namesThePath above), never the
+  // host's own root bytes, so both engines answer identically.
+  let mut wo = match fs.open("fs_api_opts.txt", fs.writeOpts()) {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("wo ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.writeAll[fs.File](wo, "one\n".intoBytes()) {
+    Ok(_) => println("wo ok"),
+    Err(e) => println("wo ERR ${showErr(e)}"),
+  }
+  match wo.close() {
+    Ok(_) => println("woC ok"),
+    Err(e) => println("woC ERR ${showErr(e)}"),
+  }
+  let mut ro = match fs.open("fs_api_opts.txt", fs.readOpts()) {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("ro ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  let mut rbuf = io.buffer(16);
+  match ro.read(rbuf) {
+    Ok(n) => println("ro=${n}:${string.fromBytesLossy(io.slice(rbuf, 0, n))}"),
+    Err(e) => println("ro ERR ${showErr(e)}"),
+  }
+  match ro.close() {
+    Ok(_) => println("roC ok"),
+    Err(e) => println("roC ERR ${showErr(e)}"),
+  }
+  let mut oa = match fs.openAppend("fs_api_opts.txt") {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("oa ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.writeAll[fs.File](oa, "two\n".intoBytes()) {
+    Ok(_) => println("oa ok"),
+    Err(e) => println("oa ERR ${showErr(e)}"),
+  }
+  match oa.close() {
+    Ok(_) => println("oaC ok"),
+    Err(e) => println("oaC ERR ${showErr(e)}"),
+  }
+  let mut ao = match fs.open("fs_api_opts.txt", fs.appendOpts()) {
+    Ok(fh) => fh,
+    Err(e) => {
+      println("ao ERR ${showErr(e)}");
+      return 1;
+    },
+  };
+  match io.writeAll[fs.File](ao, "3r\n".intoBytes()) {
+    Ok(_) => println("ao ok"),
+    Err(e) => println("ao ERR ${showErr(e)}"),
+  }
+  match ao.close() {
+    Ok(_) => println("aoC ok"),
+    Err(e) => println("aoC ERR ${showErr(e)}"),
+  }
+  match fs.readText("fs_api_opts.txt") {
+    Ok(t) => println("opts=${t.len()}:${show(Ok(t))}"),
+    Err(e) => println("opts ERR ${showErr(e)}"),
+  }
+  match fs.canonicalPath("fs_api_opts.txt") {
+    Ok(p) => println("canon=${namesThePath(p, "fs_api_opts.txt")}"),
+    Err(e) => println("canon ERR ${showErr(e)}"),
+  }
+  match fs.canonicalPath("") {
+    Ok(_) => println("canonEmpty ok"),
+    Err(e) => println("canonEmpty ERR ${showErr(e)}"),
+  }
+  match fs.remove("fs_api_opts.txt") {
+    Ok(_) => println("optsRm ok"),
+    Err(e) => println("optsRm ERR ${showErr(e)}"),
   }
   0
 }

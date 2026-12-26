@@ -72,6 +72,20 @@ fn main() -> i32 {
   parallel.queueInit(data + 200, 1);
   let floor1 = parallel.queueCap(data + 200);
   println("capFloor=${floor0 == 2 && floor1 == 2}");
+  // The MPMC queue's occupancy snapshot and the main-side handle, on the
+  // caller's own thread: a fresh layout answers length 0, one published
+  // push answers 1 (the free function), and the handle carries the same
+  // laws through its address word (init, push, len, capacity, address —
+  // the pop's own law rides the two-worker proof). A push that cannot
+  // fill the ring never parks, so the single-threaded run is total.
+  parallel.queueInit(data + 200, 2);
+  println("qlen0=${parallel.queueLen(data + 200) == 0}");
+  parallel.queuePush(data + 200, 5);
+  println("qlen1=${parallel.queueLen(data + 200)}");
+  let q = parallel.queueAt(data + 200);
+  q.init(2);
+  q.push(7);
+  println("qhandle=${q.len() == 1 && q.capacity() == 2 && q.address() == data + 200} popped=${q.pop() == 7} empty=${q.len() == 0}");
   // The handshake's fast paths, all on the caller's own thread.
   parallel.publishChunk(7, 64);
   let seq = parallel.waitGo(0);

@@ -978,6 +978,8 @@ gatedDescribe("std/props", () => {
       "str pass=true n=200", // the UTF-16 round trip over seeded strings
       "arr pass=true n=150", // the array size-cap law
       "pair pass=true n=100",
+      "char pass=true n=200", // every draw a constructible character (32..=255)
+      "charShrink pass=false min=32", // ">= 'a'" shrinks a sub-'a' draw to ' '
       "",
     ]);
   });

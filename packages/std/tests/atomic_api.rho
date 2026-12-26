@@ -86,6 +86,10 @@ fn main() -> i32 {
   println("packed=${atomic.loadI32(base + 96)}");
   let rawHandle = atomic.rawI32(base + 0);
   println("raw=${rawHandle.address() == base} load=${rawHandle.load()}");
+  // The wide handle's raw constructor: the same worker-body form over the
+  // wide cell (base + 8 holds 42 after the cas chain above).
+  let rawWide = atomic.rawI64(base + 8);
+  println("raw64=${rawWide.address() == base + 8} load64=${rawWide.load()}");
   // The pattern library's single-threaded laws: the handoff answers its
   // woken count (zero waiters here), the generation wait answers through
   // the fast path in both widths, and the barrier releases a single party
