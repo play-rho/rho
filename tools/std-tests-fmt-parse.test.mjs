@@ -1500,8 +1500,26 @@ fn main() -> i32 {
     const out = await runDriver(src, join(testsDir, "math_fma_gen.rho"));
     const lines = out.split("\n").filter((l) => l !== "").map((l) => (BigInt(l) & ((1n << 64n) - 1n)).toString());
     assert.equal(lines.length, expected.length, "one line per fma point");
+    // The NaN corners (a NaN operand, or infinity minus infinity) hold the
+    // NaN class, not the sign bit: IEEE leaves which sign a fused path
+    // propagates or synthesizes implementation-defined, and it answers
+    // machine-dependently — the engine-matrix workflow's first CI run red
+    // point 6 (inf - inf) with -qNaN where this twin answers +qNaN on the
+    // same bytes (run 51914150299). An expected NaN accepts any quiet NaN;
+    // every non-NaN value still compares exactly.
+    const isNan64 = (v) => ((v >> 52n) & 0x7ffn) === 0x7ffn && (v & ((1n << 52n) - 1n)) !== 0n;
+    const isQuiet64 = (v) => (v & (1n << 51n)) !== 0n;
     for (let i = 0; i < expected.length; i++) {
-      assert.equal(lines[i], expected[i], `fma point ${i} (${JSON.stringify(all[i])}): rho ${lines[i]} vs ref ${expected[i]}`);
+      const got = BigInt(lines[i]);
+      const want = BigInt(expected[i]);
+      if (isNan64(want)) {
+        assert.ok(
+          isNan64(got) && isQuiet64(got),
+          `fma point ${i} (${JSON.stringify(all[i])}): expected a quiet NaN, rho answered ${lines[i]}`,
+        );
+      } else {
+        assert.equal(got, want, `fma point ${i} (${JSON.stringify(all[i])}): rho ${lines[i]} vs ref ${expected[i]}`);
+      }
     }
   });
 
