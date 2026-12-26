@@ -8,12 +8,20 @@
  "probes": {
   "node": { "exception-handling": true },
   "chrome": { "exception-handling": true },
-  "wasmtime": { "exception-handling": false }
+  "wasmtime": { "exception-handling": false },
+  "wasmtimePinned": { "exception-handling": true }
+ },
+ "wasmtime_pinned": {
+  "version": "52.0.1",
+  "answer": "the probe validates — the pinned CI runtime (the release download ci.yml installs with its digest) carries the exception-handling proposal; the probe answers yes on the runner",
+  "source": "the CI leg itself: the first engine-matrix run carrying the pinned install red-ed the committed row's stale NO — the live probe answered true where the committed cell said false (engine-matrix run 51924678881, the CI suite's node-26 leg); the committed row flipped to the pinned runtime's answer in the same landing that keeps this floor record",
+  "floor_note": "the landscape floor is wasmtime 47 (docs/engine-matrix.md's landscape table): installs below it still refuse the probe, and a published default serves the floor, not the pinned runtime"
  },
  "firefox": "not installed on this machine — unmeasured here; the CI leg measures it",
  "safari": "no driver on this machine — unmeasured here; the CI leg measures it",
  "decision": "abort everywhere",
- "decision_reason": "the panic mode's default is unwind only where every target engine carries the exception-handling proposal; wasmtime 40.0.0 — a target engine on this machine — refuses the probe's bytes (exception-handling: NO), so an unwind module would not even instantiate under `rho run --wasmtime`. One failing engine is enough: the default stays abort until wasmtime ships the proposal and the matrix answers yes for every engine, engines this record does not measure included",
+ "decision_reason": "the panic mode's default is unwind only where every target engine carries the exception-handling proposal. The pinned runtime now measures clean (wasmtime 52.0.1 answers yes — see wasmtime_pinned), and the pinned wasmtime 40.0.0 on the floor-measuring machine still refuses (exception-handling: NO on that install). The default serves the landscape floor, not the newest pin: installs below wasmtime 47 refuse the probe, an unwind module would not instantiate under them, and the matrix does not yet answer yes for every engine — no Safari probe row exists in the feature grid, and no CI leg probes Safari's engine. Until both close, the default stays abort",
  "consequence": "[build] panic = \"unwind\" stays an explicit opt-in; default and unset builds are abort and byte-identical to the pre-item emitter; an unwind build records the exception-handling tier in its rho_abi section so every host probes before instantiate and refuses by name",
- "recheck_law": "when wasmtime gains the proposal, re-run `node tools/enginematrix.mjs --chrome`, flip this record's probes and decision, and flip the compiler's default panic mode in the same commit"
+ "recheck_law": "when wasmtime gains the proposal, re-run `node tools/enginematrix.mjs --chrome`, flip this record's probes and decision, and flip the compiler's default panic mode in the same commit",
+ "recheck_status": "the wasmtime arm has measured: the pinned v52.0.1 answers yes and the committed rows read yes (the floor reading stays beside them for installs below 47). The flip itself waits on the condition's remaining arms — a Safari probe row in the feature grid (the safari-contract leg drives boundary suites, not the feature probes) and the floor answer for published defaults (installs below wasmtime 47 refuse). The next landing that adds the Safari row or moves the floor re-opens this law with the default flip in its commit"
 }

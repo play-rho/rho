@@ -74,11 +74,14 @@ export const ENGINE_GRID = [
       "relaxed-simd": true,
       threads: true,
       "tail-call": true,
-      // The floor measurement (lab/results/exception-handling.json): plain
-      // wasmtime 40 on the measuring machine refuses the probe. A panic =
-      // "unwind" build records the tier, so this row's refusal is what the
-      // glue names — and why the panic default stays abort.
-      "exception-handling": false,
+      // The pinned runtime answers yes: CI installs wasmtime v52.0.1 (the
+      // ci.yml digest pin), and its first leg red-ed this cell's stale NO —
+      // the live probe validated where the committed row said false (run
+      // 51924678881). The floor reading stays in
+      // lab/results/exception-handling.json: plain wasmtime 40 refuses the
+      // probe, the landscape floor is 47, and older installs still refuse —
+      // which is why the panic default stays abort even with this cell yes.
+      "exception-handling": true,
       memory64: true,
     },
   },

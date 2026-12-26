@@ -308,7 +308,7 @@ machine.
 | Engine | simd | relaxed-simd | threads | tail-call | exception-handling | memory64 | js-promise-integration |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Node (in-process WebAssembly) | yes | yes | yes | yes | yes | yes | n/a — no probe |
-| wasmtime (the parity sweep's reference runtime) | yes | yes | yes | yes | NO | yes | n/a — no probe |
+| wasmtime (the parity sweep's reference runtime) | yes | yes | yes | yes | yes | yes | n/a — no probe |
 | Chrome / Chromium (headless, the browser legs) | yes | yes | yes | yes | yes | yes | n/a — no probe |
 
 - **Node (in-process WebAssembly)** — every unit in the matrix runs: the row answers yes to every tier the units name (the pure rows instantiate from the empty import object).
