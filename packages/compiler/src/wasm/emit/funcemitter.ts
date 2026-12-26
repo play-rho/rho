@@ -1,14 +1,14 @@
 // FuncEmitter's state core — fields, constructor and the shared emit helpers. The fragment contract is a type-only interface merged into the class, so any fragment calls any other through `this`.
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
-import { ByteWriter, valTypeByte } from "../encoder.js";
+import { ByteWriter, encodeLocals, valTypeByte } from "../encoder.js";
 import { DebugStepLocal, IrFunc, IrInstr, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../../ir.js";
 import { EmitStep } from "./reach.js";
 import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
 import { FnPlan, InlineAccess } from "./plan.js";
 import { BOUNDARY_SAVE_DEPTH, BOUNDARY_SAVE_SLOTS, BOUNDARY_SAVE_STACK, ENTRY_SAVED_STACK, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
-import { TypeTable, encodeLocals } from "./typetable.js";
+import { TypeTable } from "./typetable.js";
 import { WasmVal, groupTypeMembers } from "../../types.js";
 import { boundaryRegionEmit, covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit, unwindEmit } from "./state.js";
 
