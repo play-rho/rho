@@ -10,7 +10,7 @@
 [package]
 name = "@rho-libs/nn"
 version = "0.1.0"
-description = "The neural-network kit: dense layers with the ReLU/softmax activations, the training half (gradients, backward passes, optimizers) and the SIMD-accelerated matmul."
+description = "The neural-network kit: dense layers with the ReLU/softmax activations, the training half (gradients, backward passes, optimizers) and the hot numeric paths (matmul, the elementwise family, the SGD steps, denseBackward) riding the shared @rho-libs/kernels cores."
 license = "MIT"
 
 [dependencies]

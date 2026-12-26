@@ -61,44 +61,44 @@
       "checksum": "175.0",
       "reps": 100,
       "minMs": {
-        "old/on": 0.0833,
-        "old/off": 0.4566,
-        "kernels/on": 0.0862,
-        "kernels/off": 0.3568
+        "old/on": 0.0889,
+        "old/off": 0.5005,
+        "kernels/on": 0.0946,
+        "kernels/off": 0.3918
       },
       "ratios": {
-        "kernels over old (default build)": 1.0345,
-        "kernels over old (pair build)": 0.7815
+        "kernels over old (default build)": 1.0647,
+        "kernels over old (pair build)": 0.7829
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 0.48070799999993596,
-            "kernels/on": 0.08616599999993468,
-            "kernels/off": 0.35683400000004895,
-            "old/on": 0.08329100000003109
+            "old/off": 0.5212499999997817,
+            "kernels/on": 0.10416600000007747,
+            "kernels/off": 0.40337499999986903,
+            "old/on": 0.09845799999993687
           },
-          "cal": 0.993,
+          "cal": 1.088,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.09975000000008549,
-            "kernels/off": 0.36437499999999545,
-            "old/on": 0.09333300000002964,
-            "old/off": 0.45658400000002075
+            "kernels/on": 0.11566700000003038,
+            "kernels/off": 0.3917919999998958,
+            "old/on": 0.11070799999970404,
+            "old/off": 0.5122089999999844
           },
-          "cal": 0.992,
+          "cal": 1.089,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 0.4336249999998927,
-            "old/on": 0.10154199999999491,
-            "old/off": 0.47662500000001273,
-            "kernels/on": 0.08904199999994944
+            "kernels/off": 0.39870799999971496,
+            "old/on": 0.08887499999991633,
+            "old/off": 0.5004589999998643,
+            "kernels/on": 0.09462500000017826
           },
-          "cal": 0.984,
+          "cal": 1.09,
           "counted": true
         }
       ],
@@ -106,17 +106,17 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 0.993,
+          "ratio": 1.088,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 0.992,
+          "ratio": 1.089,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 0.984,
+          "ratio": 1.09,
           "verdict": "healthy",
           "counted": true
         }
@@ -127,44 +127,44 @@
       "checksum": "350.0",
       "reps": 200,
       "minMs": {
-        "old/on": 0.0857,
-        "old/off": 0.4722,
-        "kernels/on": 0.0972,
-        "kernels/off": 0.3708
+        "old/on": 0.0859,
+        "old/off": 0.4625,
+        "kernels/on": 0.0998,
+        "kernels/off": 0.3746
       },
       "ratios": {
-        "kernels over old (default build)": 1.1337,
-        "kernels over old (pair build)": 0.7853
+        "kernels over old (default build)": 1.1621,
+        "kernels over old (pair build)": 0.81
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 0.4854169999998703,
-            "kernels/on": 0.1142090000000735,
-            "kernels/off": 0.41537500000004,
-            "old/on": 0.09583299999985684
+            "old/off": 0.5198749999999563,
+            "kernels/on": 0.11441699999977573,
+            "kernels/off": 0.3891670000002705,
+            "old/on": 0.10604100000000471
           },
-          "cal": 1.045,
+          "cal": 1.049,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.11395799999991141,
-            "kernels/off": 0.3707919999999376,
-            "old/on": 0.08570799999984047,
-            "old/off": 0.4996249999999236
+            "kernels/on": 0.11850000000049477,
+            "kernels/off": 0.3745840000001408,
+            "old/on": 0.0858749999997599,
+            "old/off": 0.46245900000030815
           },
-          "cal": 1.031,
+          "cal": 1.049,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 0.3831249999998363,
-            "old/on": 0.08762499999966167,
-            "old/off": 0.47216600000001563,
-            "kernels/on": 0.09716600000001563
+            "kernels/off": 0.38416699999925186,
+            "old/on": 0.08779099999992468,
+            "old/off": 0.4640420000005179,
+            "kernels/on": 0.09979199999997945
           },
-          "cal": 1.024,
+          "cal": 1.04,
           "counted": true
         }
       ],
@@ -172,17 +172,17 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 1.045,
+          "ratio": 1.049,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.031,
+          "ratio": 1.049,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.024,
+          "ratio": 1.04,
           "verdict": "healthy",
           "counted": true
         }
@@ -193,176 +193,44 @@
       "checksum": "93.75",
       "reps": 100,
       "minMs": {
-        "old/on": 0.0765,
-        "old/off": 0.2893,
-        "kernels/on": 0.0805,
-        "kernels/off": 0.1586
+        "old/on": 0.0774,
+        "old/off": 0.2917,
+        "kernels/on": 0.0823,
+        "kernels/off": 0.1556
       },
       "ratios": {
-        "kernels over old (default build)": 1.0529,
-        "kernels over old (pair build)": 0.5482
+        "kernels over old (default build)": 1.063,
+        "kernels over old (pair build)": 0.5336
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 0.30412499999965803,
-            "kernels/on": 0.08520799999996598,
-            "kernels/off": 0.2002079999997477,
-            "old/on": 0.07666700000027049
-          },
-          "cal": 1.034,
-          "counted": true
-        },
-        {
-          "ms": {
-            "kernels/on": 0.09279199999991761,
-            "kernels/off": 0.15858300000036252,
-            "old/on": 0.0911670000000413,
-            "old/off": 0.2912910000000011
-          },
-          "cal": 1.038,
-          "counted": true
-        },
-        {
-          "ms": {
-            "kernels/off": 0.21500000000014552,
-            "old/on": 0.07645899999988615,
-            "old/off": 0.28929100000004837,
-            "kernels/on": 0.0805000000000291
-          },
-          "cal": 1.031,
-          "counted": true
-        }
-      ],
-      "healthyRounds": 3,
-      "attempts": 3,
-      "calibrationRatios": [
-        {
-          "ratio": 1.034,
-          "verdict": "healthy",
-          "counted": true
-        },
-        {
-          "ratio": 1.038,
-          "verdict": "healthy",
-          "counted": true
-        },
-        {
-          "ratio": 1.031,
-          "verdict": "healthy",
-          "counted": true
-        }
-      ]
-    },
-    "nn-sgd-momentum-4096": {
-      "reason": "the momentum step: the unit's fused velocity-then-step walk against the two kernels axpyInto calls (velocity', then the step)",
-      "checksum": "49.649933",
-      "reps": 100,
-      "minMs": {
-        "old/on": 0.1412,
-        "old/off": 0.818,
-        "kernels/on": 0.1676,
-        "kernels/off": 0.7192
-      },
-      "ratios": {
-        "kernels over old (default build)": 1.1868,
-        "kernels over old (pair build)": 0.8793
-      },
-      "rounds": [
-        {
-          "ms": {
-            "old/off": 0.8214170000001104,
-            "kernels/on": 0.16758300000037707,
-            "kernels/off": 0.7606660000001284,
-            "old/on": 0.1442909999996118
-          },
-          "cal": 1.04,
-          "counted": true
-        },
-        {
-          "ms": {
-            "kernels/on": 0.18495800000027884,
-            "kernels/off": 0.7192090000003191,
-            "old/on": 0.14120899999988978,
-            "old/off": 0.8179589999999735
-          },
-          "cal": 1.042,
-          "counted": true
-        },
-        {
-          "ms": {
-            "kernels/off": 0.7409999999999854,
-            "old/on": 0.18029200000000856,
-            "old/off": 0.8203750000002401,
-            "kernels/on": 0.16866700000036872
-          },
-          "cal": 1.043,
-          "counted": true
-        }
-      ],
-      "healthyRounds": 3,
-      "attempts": 3,
-      "calibrationRatios": [
-        {
-          "ratio": 1.04,
-          "verdict": "healthy",
-          "counted": true
-        },
-        {
-          "ratio": 1.042,
-          "verdict": "healthy",
-          "counted": true
-        },
-        {
-          "ratio": 1.043,
-          "verdict": "healthy",
-          "counted": true
-        }
-      ]
-    },
-    "nn-matmul-64": {
-      "reason": "the product at 64x64x64: the unit's f32x4 column walk against the kernels gemm f32 core the adoption would call",
-      "checksum": "800.0",
-      "reps": 20,
-      "minMs": {
-        "old/on": 0.9297,
-        "old/off": 13.6737,
-        "kernels/on": 0.3809,
-        "kernels/off": 5.8207
-      },
-      "ratios": {
-        "kernels over old (default build)": 0.4097,
-        "kernels over old (pair build)": 0.4257
-      },
-      "rounds": [
-        {
-          "ms": {
-            "old/off": 13.769000000000233,
-            "kernels/on": 0.3898750000007567,
-            "kernels/off": 5.820749999999862,
-            "old/on": 0.9478330000001733
+            "old/off": 0.2987919999995938,
+            "kernels/on": 0.08225000000038563,
+            "kernels/off": 0.15562500000032742,
+            "old/on": 0.0773749999998472
           },
           "cal": 1.033,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.45345799999995506,
-            "kernels/off": 5.866500000000087,
-            "old/on": 0.9643749999995634,
-            "old/off": 13.96570900000006
+            "kernels/on": 0.0999999999994543,
+            "kernels/off": 0.19583300000067538,
+            "old/on": 0.09683300000051531,
+            "old/off": 0.2916660000000775
           },
-          "cal": 1.037,
+          "cal": 1.028,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 5.963083999999981,
-            "old/on": 0.9296659999999974,
-            "old/off": 13.673749999999927,
-            "kernels/on": 0.38091699999949924
+            "kernels/off": 0.1865829999997004,
+            "old/on": 0.08333299999958399,
+            "old/off": 0.2922920000000886,
+            "kernels/on": 0.08491700000013225
           },
-          "cal": 1.038,
+          "cal": 1.036,
           "counted": true
         }
       ],
@@ -375,12 +243,174 @@
           "counted": true
         },
         {
-          "ratio": 1.037,
+          "ratio": 1.028,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.036,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-sgd-momentum-4096": {
+      "reason": "the momentum step: the unit's fused velocity-then-step walk against the two kernels axpyInto calls (velocity', then the step)",
+      "checksum": "49.649933",
+      "reps": 100,
+      "minMs": {
+        "old/on": 0.138,
+        "old/off": 0.793,
+        "kernels/on": 0.1679,
+        "kernels/off": 0.7165
+      },
+      "ratios": {
+        "kernels over old (default build)": 1.2164,
+        "kernels over old (pair build)": 0.9036
+      },
+      "rounds": [
+        {
+          "ms": {
+            "old/off": 0.820625000000291,
+            "kernels/on": 0.16791600000033213,
+            "kernels/off": 0.7267089999995733,
+            "old/on": 0.14766699999927368
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/on": 0.19008300000041345,
+            "kernels/off": 0.7165420000001177,
+            "old/on": 0.1380410000001575,
+            "old/off": 0.7930000000005748
+          },
+          "cal": 1.038,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 0.7331669999994119,
+            "old/on": 0.13941699999941193,
+            "old/off": 0.8123329999998532,
+            "kernels/on": 0.1689169999999649
+          },
+          "cal": 1.056,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 3,
+      "attempts": 3,
+      "calibrationRatios": [
+        {
+          "ratio": 1.04,
           "verdict": "healthy",
           "counted": true
         },
         {
           "ratio": 1.038,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.056,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "nn-matmul-64": {
+      "reason": "the product at 64x64x64: the unit's f32x4 column walk against the kernels gemm f32 core the adoption would call",
+      "checksum": "800.0",
+      "reps": 20,
+      "minMs": {
+        "old/on": 1.012,
+        "old/off": 16.0764,
+        "kernels/on": 0.4101,
+        "kernels/off": 6.301
+      },
+      "ratios": {
+        "kernels over old (default build)": 0.4052,
+        "kernels over old (pair build)": 0.3919
+      },
+      "rounds": [
+        {
+          "ms": {
+            "old/off": 69.30024999999932,
+            "kernels/on": 0.41570800000044983,
+            "kernels/off": 23.726166999999805,
+            "old/on": 23.01966700000048
+          },
+          "cal": 2.573,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/on": 0.44574999999986176,
+            "kernels/off": 63.01745799999935,
+            "old/on": 1.032416999999441,
+            "old/off": 35.796875
+          },
+          "cal": 1.496,
+          "counted": true
+        },
+        {
+          "ms": {
+            "kernels/off": 50.68120799999997,
+            "old/on": 74.90195800000038,
+            "old/off": 110.19608299999982,
+            "kernels/on": 0.4321669999999358
+          },
+          "cal": 1.781,
+          "counted": true
+        },
+        {
+          "ms": {
+            "old/on": 1.0120000000006257,
+            "old/off": 28.780749999999898,
+            "kernels/on": 0.4390000000003056,
+            "kernels/off": 74.46858300000167
+          },
+          "cal": 2.148,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/off": 16.076375000000553,
+            "kernels/on": 0.4100829999988491,
+            "kernels/off": 6.3009579999998095,
+            "old/on": 1.0255840000008902
+          },
+          "cal": 1.562,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 3,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 2.573,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.496,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.781,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 2.148,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.562,
           "verdict": "healthy",
           "counted": true
         }
@@ -391,53 +421,66 @@
       "checksum": "64000.0",
       "reps": 100,
       "minMs": {
-        "old/on": 0.0789,
-        "kernels/on": 0.0952
+        "old/on": 0.089,
+        "kernels/on": 0.0837
       },
       "ratios": {
-        "kernels over old (default build)": 1.2071
+        "kernels over old (default build)": 0.9406
       },
       "rounds": [
         {
           "ms": {
-            "kernels/on": 0.09520799999972951,
-            "old/on": 0.0788750000001528
+            "kernels/on": 0.10512500000004366,
+            "old/on": 0.08904199999960838
           },
-          "cal": 1.052,
+          "cal": 1.05,
           "counted": true
         },
         {
           "ms": {
-            "old/on": 0.10300000000006548,
-            "kernels/on": 0.1104589999995369
+            "old/on": 0.10016599999926257,
+            "kernels/on": 0.08374999999978172
           },
-          "cal": 1.036,
+          "cal": 1.049,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.09575000000040745,
-            "old/on": 0.07929200000035053
+            "kernels/on": 0.1405830000003334,
+            "old/on": 0.24408300000050076
           },
-          "cal": 1.035,
+          "cal": 5.633,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/on": 0.12320799999997689,
+            "kernels/on": 0.08670799999981682
+          },
+          "cal": 1.085,
           "counted": true
         }
       ],
       "healthyRounds": 3,
-      "attempts": 3,
+      "attempts": 4,
       "calibrationRatios": [
         {
-          "ratio": 1.052,
+          "ratio": 1.05,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.036,
+          "ratio": 1.049,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.035,
+          "ratio": 5.633,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.085,
           "verdict": "healthy",
           "counted": true
         }
@@ -448,35 +491,35 @@
       "checksum": "1024000.0",
       "reps": 200,
       "minMs": {
-        "old/on": 0.4763,
-        "kernels/on": 0.4666
+        "old/on": 0.5008,
+        "kernels/on": 0.497
       },
       "ratios": {
-        "kernels over old (default build)": 0.9796
+        "kernels over old (default build)": 0.9925
       },
       "rounds": [
         {
           "ms": {
-            "kernels/on": 0.4971660000001066,
-            "old/on": 0.4913750000005166
+            "kernels/on": 0.5329579999997804,
+            "old/on": 0.5202089999993404
           },
-          "cal": 1.03,
+          "cal": 1.05,
           "counted": true
         },
         {
           "ms": {
-            "old/on": 0.47925000000032014,
-            "kernels/on": 0.46662500000002183
+            "old/on": 0.5107920000000377,
+            "kernels/on": 0.4970419999999649
           },
-          "cal": 1.042,
+          "cal": 1.067,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.5669580000003407,
-            "old/on": 0.47633399999995163
+            "kernels/on": 0.5120830000005299,
+            "old/on": 0.5007919999998194
           },
-          "cal": 1.04,
+          "cal": 1.078,
           "counted": true
         }
       ],
@@ -484,17 +527,17 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 1.03,
+          "ratio": 1.05,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.042,
+          "ratio": 1.067,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.04,
+          "ratio": 1.078,
           "verdict": "healthy",
           "counted": true
         }
@@ -512,8 +555,8 @@
       "nn-dot-col-1024",
       "nn-sum-4096"
     ],
-    "note": "every row of this record was re-taken chunk-wise by --only passes against the kernels worktree's current package sources (the SIMD window cores plus the kernels155a countEq dual-accumulator fix) and spliced back, one foreground chunk per config — every number in this file remains lab/kernelcons-ab.mjs's own output under its per-config calibration guard",
-    "loadAverageAtRetakeStart": "43.81 40.23 28.07",
-    "loadAverageAtRetakeEnd": "43.10 40.15 28.11"
+    "note": "these rows were re-taken by a --only pass against the kernels worktree's current package sources and spliced back — every number in this file remains lab/kernelcons-ab.mjs's own output",
+    "loadAverageAtRetakeStart": "39.84 31.14 28.02",
+    "loadAverageAtRetakeEnd": "37.05 30.70 27.89"
   }
 }
