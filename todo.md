@@ -78,38 +78,6 @@ per-commit artifact, and the Firefox cells land in
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 in `docs/engine-matrix.md` from the green run.
 
-### 153. Source comments and public module docs: caller contracts, not engineering chronicles
-
-**Why.** Item 147 landed only a diet and a style-guide rule; the prose
-audit explicitly excludes every source file's comments, so long
-development narratives, measurement history and reviewer-directed prose
-still sit above compiler passes, std modules and rho-libs sources. The
-same commit-history voice appears in internal notes. A comment should
-explain the invariant or non-obvious why beside the code it governs, and
-public `///` docs should state the caller's contract; neither is a diary.
-
-**Change.** Audit every public `///` block and the largest compiler,
-std and rho-libs comment headers against spec/style.md's two shapes.
-Keep one-sentence contracts, arguments, returns, errors and lifetimes on
-public APIs; move proofs, alternatives considered and measured history
-to the reference chapter or `lab/notes/`; delete self-narration and
-stale counts. Treat copied measurements in comments as data that must be
-removed or generated. Extend the mechanical prose audit with a
-source-comment register check (banned historical/ledger markers in
-comments, publishable `///` pages rendered by `rho doc`), while keeping
-an allowlist for ordinary technical uses. Record a per-area
-disposition for the largest comment blocks and have a fresh reader
-verify the public API pages read as contracts without consulting the
-compiler source.
-
-**Acceptance.** No public `///` module/function page narrates history,
-test runs or reviewer commentary; the largest comment blocks are
-shortened, moved or justified as invariants; every normative sentence
-that was removed lands in the owning reference page; comments contain
-no stale hand-copied test/benchmark counts, commit hashes or dates; the
-generated API pages render cleanly and the style-guide check plus a
-fresh-reader sample review are green.
-
 ### 155. Make @rho-libs/kernels and @rho-libs/ndarray genuinely fast, with guaranteed accelerated paths
 
 **Why.** `@rho-libs/kernels` is meant to be the shared performance
