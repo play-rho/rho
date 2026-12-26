@@ -1295,6 +1295,31 @@ export function planFunc(fn: IrFunc): FnPlan {
         return [];
     }
   };
+  // `headReads(x).every(...)` and `headReads(x).filter((l) => l !== tip)
+  // .every(...)` without the arrays: the same predicate, walked in the same
+  // operand order, with `skip` standing for the filtered-out ride tip (-1 =
+  // no skip; local indices are never negative). A head reads at most two
+  // locals, so the old form's array-per-call was one or two slots of
+  // allocator churn per candidate per window step.
+  const headReadsHold = (instr: IrInstr, skip: number): boolean => {
+    switch (instr.k) {
+      case "binop":
+        if (instr.lhs !== skip && !holdsRide(instr, instr.lhs)) return false;
+        if (instr.rhs !== skip && !holdsRide(instr, instr.rhs)) return false;
+        return true;
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        return instr.src === skip || holdsRide(instr, instr.src);
+      case "enumTag":
+      case "loadField":
+      case "loadPayload":
+        return instr.local === skip || holdsRide(instr, instr.local);
+      default:
+        return true;
+    }
+  };
   for (const instrs of lists) {
     for (let i = 0; i < instrs.length; i++) {
       const head = instrs[i]!;
@@ -1308,15 +1333,19 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (isSaturatedByteCast(head)) continue;
       if (isPlainIntegerDivision(head)) continue;
       if (!memberPushes(head)) continue;
-      if (!headReads(head).every((l) => holdsRide(head, l))) continue;
+      if (!headReadsHold(head, -1)) continue;
       // Walk the chain forward to the consuming store. `tip` is the local
       // the next member (or the store) reads; every member writes it once
       // and is read once.
-      const chain: IrInstr[] = [head];
+      // The claimed chain is born only when the first link attaches — most
+      // candidates walk to no store, and the `[head]` birth per candidate
+      // was pure allocator churn. A store claimed with zero links uses the
+      // head-only form.
+      let chain: IrInstr[] | null = null;
       let tip = headDst;
       let last = i;
       let store: Extract<IrInstr, { k: "call" }> | undefined;
-      for (let j = last + 1; j < instrs.length && chain.length < 6; ) {
+      for (let j = last + 1; j < instrs.length && (chain === null || chain.length < 6); ) {
         // Stack-neutral mids (and never-emitting instructions) are
         // transparent within the walk's window; so are whole pure one-push
         // sibling segments and unchecked element stores (see the scan
@@ -1357,7 +1386,7 @@ export function planFunc(fn: IrFunc): FnPlan {
             !isSaturatedByteCast(mid) &&
             !isPlainIntegerDivision(mid) &&
             memberPushes(mid) &&
-            headReads(mid).every((l) => holdsRide(mid, l))
+            headReadsHold(mid, -1)
           ) {
             continue;
           }
@@ -1395,9 +1424,9 @@ export function planFunc(fn: IrFunc): FnPlan {
           if (plan.skipInstr.has(member) || plan.deferSet.has(member)) break;
           if (!memberPushes(member)) break;
           if (consumerFirstRead(member, plan.elementInline) !== tip) break;
-          const rideReads = headReads(member).filter((l) => l !== tip);
-          if (!rideReads.every((l) => holdsRide(member, l))) break;
-          chain.push(member);
+          if (!headReadsHold(member, tip)) break;
+          if (chain === null) chain = [head, member];
+          else chain.push(member);
           tip = linkDst;
           last = next;
           j = next + 1;
@@ -1419,12 +1448,13 @@ export function planFunc(fn: IrFunc): FnPlan {
         break;
       }
       if (store === undefined) continue;
-      for (let m = 0; m < chain.length; m++) {
-        const member = chain[m]!;
+      const claimed = chain ?? [head];
+      for (let m = 0; m < claimed.length; m++) {
+        const member = claimed[m]!;
         plan.skipInstr.add(member);
         plan.deferSet.add(member);
         if (m > 0) {
-          const prevDst = producerDst(chain[m - 1]!)!;
+          const prevDst = producerDst(claimed[m - 1]!)!;
           let pairs = plan.skipGet.get(member);
           if (pairs === undefined) {
             pairs = [];
@@ -1433,7 +1463,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           pairs.push({ producer: member, local: prevDst, second: false });
         }
       }
-      plan.rideValue.set(store, chain);
+      plan.rideValue.set(store, claimed);
     }
   }
 
@@ -1521,7 +1551,9 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;
       // Walk forward over pure stack-neutral instructions (and chain links)
       // to the reader.
-      const links: IrInstr[] = [];
+      // The walk admits at most one link, so a scalar stands where the
+      // per-candidate array was (same answers, no birth).
+      let link: IrInstr | undefined = undefined;
       let j = i + 1;
       for (; j < instrs.length && j <= i + 3; j++) {
         const mid = instrs[j]!;
@@ -1533,8 +1565,8 @@ export function planFunc(fn: IrFunc): FnPlan {
         // An instruction that READS dst is the natural consumer: stop here
         // (a link must not consume the value it was supposed to carry past).
         if (instrReadsLocal(mid, dst)) break;
-        if (links.length === 0 && isLink(mid)) {
-          links.push(mid);
+        if (link === undefined && isLink(mid)) {
+          link = mid;
           continue;
         }
         break;
@@ -1635,8 +1667,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       // the single-pair second fold uses). Anything else keeps the plain
       // spelling: the link's own `local.set` empties the frame before the
       // consumer runs, so the primary cannot fold past it alone.
-      if (links.length === 1) {
-        const link = links[0]!;
+      if (link !== undefined) {
         if (
           consumer.k === "binop" &&
           consumerEmits(consumer, consumer.lhs) &&
