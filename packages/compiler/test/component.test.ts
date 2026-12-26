@@ -871,6 +871,122 @@ describe("component face: the memory mode (the 16-word budget)", () => {
     assert.equal(d.live(), 0);
   });
 
+  it("the signed narrow cells cross as the flat wire words do (the two modes agree)", async () => {
+    // The same parameters over both spellings: the flat twin rides one i32
+    // word per narrow (the flat wire word carries the sign-extension), the
+    // packed twin rides the 1- and 2-byte cells past the 16-word budget.
+    // The two answers must agree bit-for-bit: the loaded cell reaches the
+    // body exactly as the flat slot does.
+    const body = "  lo as i32 + sh as i32 + s.len() as i32\n}";
+    const fillers = Array.from({ length: 15 }, (_, i) => `${String.fromCharCode(97 + i)}: i32`).join(", ");
+    const d = await drive(
+      compileComponent(
+        [
+          "pub fn narrowFlat(lo: i8, sh: i16, s: string) -> i32 {",
+          body,
+          `pub fn narrowPacked(${fillers}, s: string, lo: i8, sh: i16) -> i32 {`,
+          body,
+        ].join("\n"),
+      ),
+    );
+    const enc = new TextEncoder().encode("pack");
+    const sp = d.pack(enc);
+    const flat = d.call(core("narrow-flat"), -56, -300, sp, enc.length) as number;
+    assert.equal(flat, -352, "the flat wire words carry the signed narrows sign-extended");
+    // The packed twin's layout: fifteen i32 words at 0..56, the string pair
+    // at 60 (8 bytes), the i8 cell at 68, the i16 cell at 70 — memLayout's
+    // own walk.
+    const base = d.alloc(4, 72);
+    for (let i = 0; i < 15; i++) viewOf(d).setInt32(base + i * 4, i + 1, true);
+    viewOf(d).setInt32(base + 60, sp, true);
+    viewOf(d).setInt32(base + 64, enc.length, true);
+    viewOf(d).setInt8(base + 68, -56);
+    viewOf(d).setInt16(base + 70, -300, true);
+    const packed = d.call(core("narrow-packed"), base) as number;
+    assert.equal(packed, flat, "the packed cells deliver the same words the flat slots do");
+    // The flat door's bands keep their teeth on the 32-bit wire words. The
+    // packed cell cannot even spell an out-of-band narrow — its bits ARE
+    // the two's-complement value, the wrap the next test pins — so these
+    // refusals live on the flat side alone.
+    const over = d.trapOf(() => d.call(core("narrow-flat"), 200, -300, sp, enc.length));
+    assert.equal(over.trapped, true, "an i8 wire word past 127 traps on the flat door");
+    assert.equal(over.kind, TRAP_KIND_BOUNDARY_SPAN);
+    const under = d.trapOf(() => d.call(core("narrow-flat"), -129, -300, sp, enc.length));
+    assert.equal(under.trapped, true, "an i8 wire word under -128 traps on the flat door");
+    assert.equal(under.kind, TRAP_KIND_BOUNDARY_SPAN);
+    const wide = d.trapOf(() => d.call(core("narrow-flat"), -56, 40000, sp, enc.length));
+    assert.equal(wide.trapped, true, "an i16 wire word past 32767 traps on the flat door");
+    assert.equal(wide.kind, TRAP_KIND_BOUNDARY_SPAN);
+    const deep = d.trapOf(() => d.call(core("narrow-flat"), -56, -32769, sp, enc.length));
+    assert.equal(deep.trapped, true, "an i16 wire word under -32768 traps on the flat door");
+    assert.equal(deep.kind, TRAP_KIND_BOUNDARY_SPAN);
+    d.free(sp, enc.length);
+    d.free(base, 72);
+    assert.equal(d.live(), 0);
+  });
+
+  it("the narrow bands hold at the packed width's edges (signed wrap, unsigned zero-extend)", async () => {
+    // Sixteen fillers put every narrow past the budget: the cell sits at 64.
+    const words = Array.from({ length: 16 }, (_, i) => `${String.fromCharCode(97 + i)}: i32`).join(", ");
+    const d = await drive(
+      compileComponent(
+        [
+          `pub fn sign8(${words}, lo: i8) -> i32 { lo as i32 }`,
+          `pub fn sign16(${words}, sh: i16) -> i32 { sh as i32 }`,
+          `pub fn unsign8(${words}, v8: byte) -> i32 { v8 as i32 }`,
+          `pub fn unsign16(${words}, v16: u16) -> i32 { v16 as i32 }`,
+        ].join("\n"),
+      ),
+    );
+    const cell = (): number => {
+      const base = d.alloc(4, 68);
+      for (let i = 0; i < 16; i++) viewOf(d).setInt32(base + i * 4, i, true);
+      return base;
+    };
+    // The signed narrows cross their full bands, and a packed pattern in the
+    // positive half's top bit reads as its two's-complement value: the
+    // cell's bits ARE the value, so the packed surface has no unspellable
+    // narrow — the bands' teeth are the flat door's, pinned in the test
+    // above.
+    const b8 = cell();
+    viewOf(d).setInt8(b8 + 64, -128);
+    assert.equal(d.call(core("sign8"), b8), -128, "the i8 cell's low edge crosses");
+    viewOf(d).setInt8(b8 + 64, -127);
+    assert.equal(d.call(core("sign8"), b8), -127, "one step inside the band crosses");
+    viewOf(d).setInt8(b8 + 64, 127);
+    assert.equal(d.call(core("sign8"), b8), 127, "the i8 cell's high edge crosses");
+    viewOf(d).setUint8(b8 + 64, 128);
+    assert.equal(d.call(core("sign8"), b8), -128, "packed 0x80 reads as its two's-complement value");
+    const b16 = cell();
+    viewOf(d).setInt16(b16 + 64, -32768, true);
+    assert.equal(d.call(core("sign16"), b16), -32768, "the i16 cell's low edge crosses");
+    viewOf(d).setInt16(b16 + 64, 32767, true);
+    assert.equal(d.call(core("sign16"), b16), 32767, "the i16 cell's high edge crosses");
+    viewOf(d).setUint16(b16 + 64, 32768, true);
+    assert.equal(d.call(core("sign16"), b16), -32768, "packed 0x8000 reads as its two's-complement value");
+    // The unsigned narrows keep the raw loads' zero-extension: the cell's
+    // bits are the whole word and the whole band passes. The packer's own
+    // wrap (256 into a byte cell is 0) is the packing surface's law, not a
+    // crossing refusal.
+    const u8base = cell();
+    viewOf(d).setUint8(u8base + 64, 0);
+    assert.equal(d.call(core("unsign8"), u8base), 0, "the byte cell's low edge crosses");
+    viewOf(d).setUint8(u8base + 64, 255);
+    assert.equal(d.call(core("unsign8"), u8base), 255, "the byte cell's high edge crosses");
+    viewOf(d).setUint8(u8base + 64, 256);
+    assert.equal(d.call(core("unsign8"), u8base), 0, "256 packs as the byte 0 — the cell's bits are the value");
+    const u16base = cell();
+    viewOf(d).setUint16(u16base + 64, 65535, true);
+    assert.equal(d.call(core("unsign16"), u16base), 65535, "the u16 cell's high edge crosses");
+    viewOf(d).setUint16(u16base + 64, 65536, true);
+    assert.equal(d.call(core("unsign16"), u16base), 0, "65536 packs as the halfword 0 — the cell's bits are the value");
+    d.free(b8, 68);
+    d.free(b16, 68);
+    d.free(u8base, 68);
+    d.free(u16base, 68);
+    assert.equal(d.live(), 0);
+  });
+
   it("the kind-13 record names the boundary declaration's offset, not the call site", async () => {
     const source = [
       "pub fn anchor() -> i32 { 0 }",

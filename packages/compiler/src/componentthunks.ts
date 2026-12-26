@@ -226,6 +226,20 @@ export class ComponentThunkSynth {
     return dst;
   }
 
+  /**
+   * The signed narrow word's sign-extension: `shl`/`shr_s` rebuilds what the
+   * flat wire word carries for the same argument. The raw loads zero-extend
+   * (`i32.load8_u`/`i32.load16_u` — the raw group has no signed spelling),
+   * so the packed cell's narrow bits would reach the range check's signed
+   * bands and the body as 200/-shaped words the flat door never sees; both
+   * modes must deliver the same i32 to the same call.
+   */
+  private signExtend(out: IrInstr[], v: number, width: 8 | 16): number {
+    const shift = this.c32(out, 32 - width);
+    const wide = this.op(out, "shl", "i32", v, shift);
+    return this.op(out, "shr_s", "i32", wide, shift);
+  }
+
   private storeRaw(out: IrInstr[], width: 8 | 16 | 32 | 64, addr: number, src: number, srcWasm: IrWasmType): void {
     const func =
       width === 64 ? "rho_raw_store64" : width === 32 ? "rho_raw_store32" : width === 16 ? "rho_raw_store16" : "rho_raw_store8";
@@ -621,13 +635,19 @@ export class ComponentThunkSynth {
     }
     const addr = this.addrOf(out, src.base!, src.offset!);
     switch (shape.name) {
+      // The signed narrows rebuild the flat wire word's sign-extension before
+      // the range check's signed bands read them (the unsigned narrows and
+      // bool keep the raw loads' zero-extension — their bands are the
+      // unsigned ones, and the packed cell's bits are already that word).
+      case "i8":
+        return this.signExtend(out, this.loadRaw(out, 8, addr), 8);
+      case "i16":
+        return this.signExtend(out, this.loadRaw(out, 16, addr), 16);
       case "byte":
       case "u8":
-      case "i8":
       case "bool":
         return this.loadRaw(out, 8, addr);
       case "u16":
-      case "i16":
         return this.loadRaw(out, 16, addr);
       case "f32": {
         const bits = this.loadRaw(out, 32, addr);
