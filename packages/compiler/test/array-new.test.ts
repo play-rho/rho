@@ -314,6 +314,28 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
       "E0200",
     );
   });
+
+  it("pins the tabulate form's exact type law, on the closure and the fn value alike (E0205)", () => {
+    // The message names the one-parameter shape and the count it found; the
+    // span is the fill argument itself — both spellings the tabulate reading
+    // covers (a typed closure literal, a first-class fn value).
+    const message = "Array.new's tabulate form takes a one-parameter function '(i32) -> T', found 2 parameter(s)";
+    const closure = "fn main() -> i32 { let a = Array.new(3, fn(a: i32, b: i32) -> i32 { return a; }); return 0; }";
+    const hit = check(closure).diagnostics.find((d) => d.message === message);
+    assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(closure).diagnostics)}`);
+    assert.equal(hit.code, "E0205");
+    const fill = "fn(a: i32, b: i32) -> i32 { return a; }";
+    const fillStart = closure.indexOf(fill);
+    assert.equal(hit.start, fillStart);
+    assert.equal(hit.end, fillStart + fill.length);
+
+    const fnValue = "fn pick(a: i32, b: i32) -> i32 { return a; }\nfn main() -> i32 { let a = Array.new(3, pick); return 0; }";
+    const hit2 = check(fnValue).diagnostics.find((d) => d.message === message);
+    assert.ok(hit2 !== undefined, `expected '${message}' in: ${JSON.stringify(check(fnValue).diagnostics)}`);
+    assert.equal(hit2.code, "E0205");
+    assert.equal(hit2.start, fnValue.indexOf("pick)"));
+    assert.equal(hit2.end, fnValue.indexOf("pick)") + "pick".length);
+  });
 });
 
 describe("Bytes.new(count, fill)", () => {

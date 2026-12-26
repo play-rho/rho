@@ -386,6 +386,31 @@ describe("dyn trait objects: errors", () => {
     );
   });
 
+  it("pins the dyn-to-concrete cast refusal exactly: the downcast match's spelling, E0200, the cast's span", () => {
+    const source = `
+      trait Shape {
+        fn area(self) -> i32;
+      }
+      struct Circle { r: i32 }
+      impl Shape for Circle {
+        fn area(self) -> i32 { return 3 * self.r * self.r; }
+      }
+      fn main() -> i32 {
+        let d: dyn Shape = Circle { r: 1 };
+        let c = d as Circle;
+        return c.area();
+      }
+    `;
+    const message =
+      "cannot cast 'dyn Shape' to 'Circle': a trait object's concrete type is tested with the downcast match, not a cast — write 'match obj { c: Circle => ..., _ => ... }'";
+    const hit = check(source).diagnostics.find((d) => d.message === message);
+    assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
+    assert.equal(hit.code, "E0200");
+    const start = source.indexOf("d as Circle");
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + "d as Circle".length);
+  });
+
   it("rejects an upcast between unrelated traits (no supertrait chain)", () => {
     expectError(
       `

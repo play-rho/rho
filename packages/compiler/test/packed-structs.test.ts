@@ -331,6 +331,21 @@ describe("packed structs: the refusals", () => {
     );
   });
 
+  it("refuses offsetOf's value form: the field name is a compile-time question (E0251)", () => {
+    // A value in the field-name slot has no constant to answer: the refusal
+    // names the quoted-literal spelling, spanned on the callee the caller
+    // wrote.
+    const source = 'struct Vertex { x: f32, u: u16 }\nfn main() -> i32 { let x = 1; println(offsetOf(Vertex, x)); 0 }';
+    const message =
+      "'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, \"u\"); the field name is a compile-time question, no string value crosses here";
+    const hit = check(source).diagnostics.find((d) => d.message === message);
+    assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
+    assert.equal(hit.code, "E0251");
+    const start = source.indexOf("offsetOf");
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + "offsetOf".length);
+  });
+
   it("refuses the repr mark off a struct and an unknown layout name", () => {
     const errs = errorsOf("#[repr(packed)] fn f() -> i32 { 0 }\nfn main() -> i32 { 0 }");
     assert.ok(

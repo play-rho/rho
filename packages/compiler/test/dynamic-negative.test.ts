@@ -167,6 +167,20 @@ describe("checker: the dynamic surface's refusals", () => {
     assert.match(r.message, /cannot clone a value of type 'dynamic' — a dynamic is a capability \(E0253\)/);
   });
 
+  it("a dynamic 'for' with an index binding refuses exactly: the stream has no index (E0204)", () => {
+    // The streaming walk binds the element alone — the host iterator counts
+    // nothing. The refusal is spanned on the index binding the loop wrote.
+    const source = `${LOAD}fn main() -> i32 { for i, v in load() { break; } return 0; }\n`;
+    const message =
+      "a dynamic 'for' binds the element alone: a host iterator streams values with no index — count your own iterations in the body, or take the host's array as a boundary Array[T] parameter";
+    const hit = check(source).diagnostics.find((d) => d.message === message);
+    assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
+    assert.equal(hit.code, "E0204");
+    const start = source.indexOf(" i, v") + 1;
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + 1);
+  });
+
   it("a method outside the door set names the whole surface", () => {
     const r = refused(`${LOAD}fn main() -> i32 { let d = load(); d.weak(); return 0; }\n`);
     assert.equal(r.code, "E0206");

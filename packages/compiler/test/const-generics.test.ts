@@ -291,6 +291,23 @@ describe("const generics: the argument grammar", () => {
     );
   });
 
+  it("a form the const-argument law cannot fold refuses in type position (E0244)", () => {
+    // The declaration-time walk: a constant expression in a type position
+    // may read the literals, a const item, a const parameter, or arithmetic
+    // over those — anything else (a string literal here) refuses with the
+    // form voice, spanned on the offending form, even on a dead declaration
+    // no use site ever instantiates.
+    const source = 'struct Row[const N: i32] { xs: [f64; N * "x"] }\nfn main() -> i32 { 0 }';
+    const message =
+      "this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0244)";
+    const hit = check(source).diagnostics.find((d) => d.message === message);
+    assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
+    assert.equal(hit.code, "E0244");
+    const start = source.indexOf('"x"');
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + '"x"'.length);
+  });
+
   it("a constant of the wrong family refuses, and an out-of-range value names the width", () => {
     expectCode(
       `struct Row[const N: i32] { xs: [f64; N] }
