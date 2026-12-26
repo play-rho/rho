@@ -518,10 +518,7 @@ types a copy was materialized for.
   (the compiled insert logic is byte-identical; see the `lit/*` probes).
 - Constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()` and
   `Weak.new(v)` are static-call spellings on the builtin type names — the only
-  spellings the collections have (the bare `array_new()`-style aliases left
-  the language: the pre-release carries no deprecations, so they were removed
-  with the lint that warned on them, and the bare name refuses everywhere
-  with the sugar named). `Weak.new(v)`'s bare twin (`weak_new()`) is a runtime
+  spellings the collections have. `Weak.new(v)`'s bare twin (`weak_new()`) is a runtime
   primitive that resolves only inside the standard library's own files
   (spec/internals/primitives.md), so the sugar IS the user surface. The element/key/value types
   come from the context's expected type (`let m: Map[string, i32] = Map.new();`), with

@@ -63,9 +63,6 @@ through `rho build --web`.
   builtin pages. `Weak[T]` is the weak-reference type's only spelling —
   the type names are PascalCase like every other type, and the lowercase
   `weak[T]` form refuses with the pointed error naming `Weak[T]`. The
-  four bare constructor spellings (`array_new()`, `map_new()`,
-  `set_new()`, `bytes_new()`) left the language outright, and the
-  name refuses everywhere (std included) with the sugar named. The
   checker's naming lint (W0201) warns on the
   underscore shapes this section outlaws.
 
@@ -365,14 +362,6 @@ through `rho build --web`.
   once. The warning cites this file's naming laws and never fails a
   compile — naming stays convention in 0.1.x, reported rather than
   rejected. File and module names stay with the project driver.
-- The legacy bare constructor spellings are gone: the pre-release carries
-  no deprecations (nothing is published, so there is nothing to carry),
-  so `array_new`, `map_new`, `set_new` and `bytes_new` are removed
-  outright — the constructor sugar
-  (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) is the only
-  spelling, and the bare name refuses everywhere (E0205) with the sugar
-  named. The deprecation lint returns with the 0.1.0 freeze, when there
-  is a published surface to deprecate against.
 - The camelCase spelling of functions, methods, parameters and local
   bindings is checked by the language server's lint, warning `W0202`: a
   declared name that starts uppercase (`fn Double(...)`, `let Total = ...`)
