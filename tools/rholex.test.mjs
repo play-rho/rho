@@ -432,12 +432,12 @@ describe("rholex malformed input", () => {
     ["unknown suffix", Buffer.from("let x = 12q;"), /unknown numeric literal suffix 'q'/],
     ["unknown escape", Buffer.from('let s = "\\q";'), /unknown escape sequence/],
     ["bad hex escape", Buffer.from('let s = "\\xZZ";'), /invalid hex escape sequence/],
-    ["stray byte", Buffer.from("let x = 1 @ 2;"), /unexpected character '@'|'\\u\{40\}'/],
+    ["stray byte", Buffer.from("let x = 1 ` 2;"), /unexpected character '`'|'\\u\{60\}'/],
     ["empty char literal", Buffer.from("let c = '';"), /empty character literal/],
     ["multi char literal", Buffer.from("let c = 'ab';"), /may only contain a single character/],
     [
       "all of them at once, still no trap",
-      Buffer.from('let s = "abc\nlet x = 0x;\n@'),
+      Buffer.from('let s = "abc\nlet x = 0x;\n`'),
       /unterminated string literal/,
     ],
   ];
@@ -463,9 +463,10 @@ describe("rholex malformed input", () => {
 
   it("diagnostics are capped with a note, and a 400,000-byte hostile input does not trap", async () => {
     const wasm = await compileTool();
-    // 400k stray bytes, each an unexpected-character diagnostic ('@' —
-    // '#' is the attribute marker now, a valid Hash token).
-    const big = Buffer.alloc(400_000, 0x40); // '@'
+    // 400k stray bytes, each an unexpected-character diagnostic ('`' —
+    // '@' is the at-binding now and '#' the attribute marker, both
+    // valid tokens).
+    const big = Buffer.alloc(400_000, 0x60); // '`'
     const run = await runLexer(wasm, big);
     assert.equal(run.value, 1);
     const notes = run.stderrText.split("\n").filter((l) => l !== "");

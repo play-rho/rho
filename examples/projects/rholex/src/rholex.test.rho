@@ -76,6 +76,7 @@ fn main() -> i32 {
   section(s, "B suffixed floats and i64 max", "FloatLit@1:1[2.0f32]\nFloatLit@1:8[0xFFf32]\nIntLit@1:16[9_223_372_036_854_775_807i64]\nEof@2:1[]\n", dumpAll(oneLine("2.0f32 0xFFf32 9_223_372_036_854_775_807i64")));
   section(s, "B unsigned and narrow signed suffixes", "IntLit@1:1[0xEDB88320u32]\nIntLit@1:15[1u64]\nIntLit@1:20[5u16]\nIntLit@1:25[7i8]\nIntLit@1:29[9i16]\nEof@2:1[]\n", dumpAll(oneLine("0xEDB88320u32 1u64 5u16 7i8 9i16")));
   section(s, "B attribute marker", "Hash@1:1[#]\nLBracket@1:2[[]\nIdent@1:3[cfg]\nLParen@1:6[(]\nIdent@1:7[simd]\nRParen@1:11[)]\nRBracket@1:12[]]\nEof@2:1[]\n", dumpAll(oneLine("#[cfg(simd)]")));
+  section(s, "B at-binding", "Ident@1:1[Some]\nLParen@1:5[(]\nIdent@1:6[v]\nAt@1:8[@]\nIntLit@1:10[1]\nDotDotEq@1:11[..=]\nIntLit@1:14[9]\nRParen@1:15[)]\nEof@2:1[]\n", dumpAll(oneLine("Some(v @ 1..=9)")));
 
   // C. Strings and characters: an interpolation carrying a nested
   // string with braces, an escape, and a char literal. (`\$` keeps the
@@ -92,14 +93,43 @@ fn main() -> i32 {
     dumpAll(oneLine("let s = \"a$" + "{ \"b{x\" }z\\n\";")),
   );
 
+  // C. Raw strings: the verbatim triple-quoted literal is one StringLit
+  // token — the single-line form, the multi-line form spanning to its
+  // closing delimiter with the line accounting the span implies, and
+  // the `\"""` guard whose quote is the content's own.
+  section(
+    s,
+    "C raw string single line",
+    "StringLit@1:1[\\\"\\\"\\\"a\\\"b\\\\c\\\"\\\"\\\"]\nEof@2:1[]\n",
+    dumpAll(oneLine("\"\"\"a\"b\\c\"\"\"")),
+  );
+  section(
+    s,
+    "C raw string multi line",
+    "StringLit@1:1[\\\"\\\"\\\"\\nx\\n\\\"\\\"\\\"]\nLet@3:5[let]\nEof@4:1[]\n",
+    dumpAll(threeLines("\"\"\"", "x", "\"\"\" let")),
+  );
+  section(
+    s,
+    "C raw string guard",
+    "StringLit@1:1[\\\"\\\"\\\"ab\\\\\\\"\\\"\\\"\\\"]\nEof@2:1[]\n",
+    dumpAll(oneLine("\"\"\"ab\\\"\"\"\"")),
+  );
+
   // D. Comments: a line comment, and a block comment spanning two
   // lines — the token after it must land on the right line and column.
   section(s, "D comments", "LineComment@1:1[// hi]\nBlockComment@2:1[/* start\\nmid */]\nFn@3:8[fn]\nIdent@3:11[f]\nLParen@3:12[(]\nRParen@3:13[)]\nLBrace@3:15[{]\nEof@4:1[]\n", dumpAll(threeLines("// hi", "/* start", "mid */ fn f() {")));
 
-  // E. Recovery: an unterminated string, an unknown suffix, an unknown
-  // byte, and an empty character literal. Each reports one diagnostic
-  // and the scan continues.
+  // E. Recovery: an unterminated string, an unterminated raw string, an
+  // unknown suffix, an unknown byte, and an empty character literal.
+  // Each reports one diagnostic and the scan continues.
   section(s, "E unterminated string", "Let@1:1[let]\nIdent@1:5[s]\nEq@1:7[=]\nStringLit@1:9[\\\"abc]\nerr: unterminated string literal\nEof@2:1[]\n", dumpAll(oneLine("let s = \"abc")));
+  section(
+    s,
+    "E unterminated raw string",
+    "StringLit@1:1[\\\"\\\"\\\"abc\\n]\nerr: unterminated raw string\nEof@2:1[]\n",
+    dumpAll(oneLine("\"\"\"abc")),
+  );
   section(
     s,
     "E unknown suffix",
@@ -109,8 +139,8 @@ fn main() -> i32 {
   section(
     s,
     "E unknown byte",
-    "Error@1:1[@]\nerr: unexpected character '@'\nEof@2:1[]\n",
-    dumpAll(oneLine("@")),
+    "Error@1:1[`]\nerr: unexpected character '`'\nEof@2:1[]\n",
+    dumpAll(oneLine("`")),
   );
   section(s, "E empty character literal", "Let@1:1[let]\nIdent@1:5[c]\nEq@1:7[=]\nCharLit@1:9['']\nerr: empty character literal\nSemi@1:11[;]\nEof@2:1[]\n", dumpAll(oneLine("let c = '';")));
 

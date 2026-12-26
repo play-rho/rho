@@ -16,11 +16,15 @@
 //   same operator table with maximal munch, the same attribute marker
 //   (`#` is one Hash token; the parser reads the attribute form), the
 //   same string law (interpolation `${...}` is one StringLit token whose body
-//   may itself carry strings, character literals and comments), and the
+//   may itself carry strings, character literals and comments, and the raw
+//   triple-quoted literal `"""..."""` is one StringLit token spanning to its
+//   closing delimiter — a backslash directly before a quote there is the
+//   `\"""` guard, that quote's own spelling, never a close), and the
 //   same comment law (// to end of line, /* */ nesting).
-// - A string literal never spans a raw newline; an interpolation body
-//   may span lines. Block comments span lines. Those are the only
-//   multi-line tokens; `line` and `col` always name the first byte.
+// - A plain string literal never spans a raw newline; the raw
+//   triple-quoted literal, an interpolation body and a block comment may
+//   span lines. Those are the only multi-line tokens; `line` and `col`
+//   always name the first byte.
 // - `line` is 1-based; `col` is the 1-based BYTE column within the line
 //   as the tool receives it (input arrives over readLine, so a CRLF
 //   pair arrives as one LF and a UTF-8 BOM stays 3 bytes at the head of
@@ -130,6 +134,7 @@ pub enum Kind {
   RBracket,
   Question,
   Hash,
+  At,
   Error,
   Eof,
 }
@@ -969,6 +974,42 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
   Raw { kind: kind, end: pos, msg: msg }
 }
 
+// The raw triple-quoted literal: one StringLit token spanning to the
+// closing `"""`, newlines and all. No escape is decoded — a backslash
+// is an ordinary character except directly before a quote that would
+// open the closing delimiter: the `\"""` guard is that quote's own
+// spelling, so the scanner consumes the pair and lets the remaining
+// quotes answer the close. An unterminated literal rides to the end of
+// the input (it spans lines by law) and reports there.
+fn scanRawString(src: Bytes, start: i32) -> Raw {
+  let mut pos = start + 3;
+  let mut terminated = false;
+  let mut scanning = true;
+  while scanning {
+    let c = bytesio.peek(src, pos);
+    if c < 0 {
+      scanning = false;
+    } else {
+      if c == 0x22 && bytesio.peek(src, pos + 1) == 0x22 && bytesio.peek(src, pos + 2) == 0x22 {
+        pos += 3;
+        terminated = true;
+        scanning = false;
+      } else {
+        if c == 0x5C && bytesio.peek(src, pos + 1) == 0x22 {
+          pos += 2;
+        } else {
+          pos += 1;
+        }
+      }
+    }
+  }
+  let mut msg = "";
+  if !terminated {
+    msg = "unterminated raw string";
+  }
+  Raw { kind: Kind.StringLit, end: pos, msg: msg }
+}
+
 // An outer character literal: the compiler's exact shape rules, so the
 // empty and multi-character diagnostics come out where his do. (Inside
 // interpolations character literals go through scanDelimited, where
@@ -1092,7 +1133,11 @@ pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
       raw = scanNumber(src, start);
     } else {
       if ch == 0x22 {
-        raw = scanDelimited(src, start, Kind.StringLit);
+        if bytesio.peek(src, start + 1) == 0x22 && bytesio.peek(src, start + 2) == 0x22 {
+          raw = scanRawString(src, start);
+        } else {
+          raw = scanDelimited(src, start, Kind.StringLit);
+        }
       } else {
         if ch == 0x27 {
           raw = scanChar(src, start);
@@ -1274,6 +1319,10 @@ fn scanOpTable(src: Bytes, start: i32) -> Raw {
   if c == 0x3F {
     return Raw { kind: Kind.Question, end: start + 1, msg: "" };
   }
+  if c == 0x40 {
+    // @ — the at-binding of a pattern (`Some(v @ 1..=9)`).
+    return Raw { kind: Kind.At, end: start + 1, msg: "" };
+  }
   if c == 0x3B {
     return Raw { kind: Kind.Semi, end: start + 1, msg: "" };
   }
@@ -1383,6 +1432,7 @@ pub fn kindName(k: Kind) -> string {
     Kind.RBracket => "RBracket",
     Kind.Question => "Question",
     Kind.Hash => "Hash",
+    Kind.At => "At",
     Kind.Error => "Error",
     Kind.Eof => "Eof",
   }
