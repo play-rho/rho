@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, compileProject, instantiateRho, insertRc, inlineFunctions, lowerCheckedForTest, type IrInstr } from "../src/index.js";
+import { check, compile, compileProject, instantiateRho, lowerCheckedForTest, type IrInstr } from "../src/index.js";
+import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
+import type { IrModule } from "../src/ir.js";
 
 /**
  * The RC discipline over an inlined early-return region (`blockScope` +
@@ -304,13 +306,17 @@ function carriesKinds(instrs: IrInstr[], kinds: ReadonlySet<string>): boolean {
 }
 
 /** Lower, inline, and RC-insert one checked module — the same pass order the
- * full compile runs, driven here so a test can assert the IR's shape. */
-function insertRcAfterInline(source: string): ReturnType<typeof insertRc> {
+ * full compile runs, driven here so a test can assert the IR's shape: the
+ * registered passes through the manager's selection, never a hand-rolled
+ * call list. */
+function insertRcAfterInline(source: string): IrModule {
   const checked = check(source);
   assert.equal(checked.ok, true, `check failed: ${JSON.stringify(checked.diagnostics, null, 2)}`);
   const lowered = lowerCheckedForTest(checked);
-  inlineFunctions(lowered);
-  return insertRc(lowered);
+  runPassPipeline(lowered, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+    only: ["inline", "rc-insert"],
+  });
+  return lowered;
 }
 
 describe("rc: the stamp law's control-flow shapes", () => {
