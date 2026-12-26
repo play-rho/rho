@@ -25,11 +25,40 @@ with
 ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }
 ```
 
+```sh
+npm install @rho-libs/ndarray
+```
+
 resolves import "ndarray/<module>"; under node_modules/@rho-libs/ndarray/
 (npm installs; the compiler never fetches). The modules' kernels imports
 ride the kernels route the package's own manifest declares — npm installs
 kernels beside it — and the package's version is the toolchain's one
-version (spec/versions.md).
+version. The generated API reference is on the
+[package page](https://play-rho.github.io/rho/libs/ndarray/).
+
+## Example
+
+```rho
+import "ndarray/dense";
+
+fn main() -> i32 {
+  let mut a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("${a}");
+  match a.set([1, 2], 9.0) {
+    Ok(_) => println("${a.get([1, 2]).unwrapOr(0.0)} ${a.len()}"),
+    Err(_) => println("refused"),
+  }
+  let flat = a.flatten();
+  println("${flat} ${flat.rank()}");
+  0
+}
+```
+
+Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `9.0 6`, then
+`[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1`.
 
 ## The design
 
@@ -160,30 +189,6 @@ unchanged. The type-specific rules stay in the faces: the arithmetic
 and its per-function orders, the division rule (IEEE at the float
 widths, `Err(NdErr.DivZero)` at the integer widths), the kernels
 delegations and the widths the kernels do not ship.
-
-## Example
-
-```rho
-import "ndarray/dense";
-
-fn main() -> i32 {
-  let mut a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  println("${a}");
-  match a.set([1, 2], 9.0) {
-    Ok(_) => println("${a.get([1, 2]).unwrapOr(0.0)} ${a.len()}"),
-    Err(_) => println("refused"),
-  }
-  let flat = a.flatten();
-  println("${flat} ${flat.rank()}");
-  0
-}
-```
-
-Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `9.0 6`, then
-`[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1`.
 
 ## Elementwise operations
 
@@ -489,6 +494,16 @@ payload with the nothing-written proofs, the wrap and NaN corners, and
 the Into walk held to a rank-shaped cost — the tools leg's IR walker
 pins every `*BroadcastInto` form and every broadcast core to the same
 zero-real-allocation contract the rest of the family carries.
+
+## Compatibility
+
+The package's version is the rho toolchain's version: a project pins the
+library and the toolchain
+([`@play-rho/cli`](https://www.npmjs.com/package/@play-rho/cli)) to the same
+release. The sources compile to standard WebAssembly and run on any engine —
+Node and the browsers included; the float and i32 arithmetic rides the
+shared [`@rho-libs/kernels`](https://www.npmjs.com/package/@rho-libs/kernels)
+cores, which npm installs beside this package.
 
 ## License
 

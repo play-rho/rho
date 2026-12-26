@@ -30,6 +30,15 @@
  *   into GitHub trees cannot be verified offline (tests fetch nothing)
  *   and are skipped by name in GITHUB_TREE_SKIPS below, so the gap stays
  *   visible and the skip list cannot rot silently.
+ * - the npm-first catalog law: every package in
+ *   `tools/public-packages.mjs`'s PUBLIC list has a README whose install
+ *   block installs that package from the registry by name, carries no
+ *   parent-relative path (the `../` spellings presume a checkout tree;
+ *   the maintainer tarball recipes live in CONTRIBUTING.md, pinned here)
+ *   and no source-build workaround, and every relative link resolves. The
+ *   `@rho-libs/*` READMEs' rho examples compile and run clean through the
+ *   real compiler over the real package sources, and each example prints
+ *   exactly the lines its prose states.
  *
  * Deliberately out of scope here, because the suites that own them check
  * it for real: the vite-plugin's actual vite-build behavior
@@ -51,13 +60,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { unitNames } from "./package-catalog.mjs";
-import { resolveCandidate } from "./import-resolver.mjs";
+import { repoDependencyTable, unitNames } from "./package-catalog.mjs";
+import { diskResolver, resolveCandidate } from "./import-resolver.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { PUBLIC, npmName } from "./public-packages.mjs";
 import * as compiler from "../packages/compiler/dist/src/index.js";
-const { compile, compileProject, instantiateRho, VERSION } = compiler;
+const { compile, compileProject, instantiateRho, rhoCanvasGroupFor, VERSION } = compiler;
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
@@ -262,6 +272,19 @@ describe("CONTRIBUTING.md, the maintainer tarball recipe (the package READMEs ca
       assert.ok(!user.includes("pack-destination"), `packages/${pkg}/README.md still teaches the maintainer pack recipe`);
       assert.ok(!user.includes("Before the packages are on a registry"), `packages/${pkg}/README.md still carries the pre-registry narration`);
     }
+  });
+
+  it("carries the library-tarball consumer recipe the user README no longer does", () => {
+    // The `mkdir ../consumer` spellings presume a checkout tree, so they
+    // are maintainer workflow: the recipe lives here and the user README
+    // teaches the registry path instead (pinned by tools/readme.test.mjs).
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("npm install ../sample/dist/sample-0.1.0.tgz"));
+    assert.ok(block, "the local library-tarball consumer recipe is missing from CONTRIBUTING.md");
+    assert.ok(block.code.includes("npm run pack"), "the recipe packs the --lib artifact set first");
+    assert.ok(
+      fencedBlocks(readme("rho-libs/decimal")).every((b) => !b.code.includes("../")),
+      "a @rho-libs README teaches the parent-relative consumer install",
+    );
   });
 
   it("the reduced recipe runs: one npm command installs the registry-free tarballs, the inter-package ^0.1.0 ranges resolve against them, and the installed compiler answers", () => {
@@ -575,6 +598,59 @@ describe("@play-rho/cli README", () => {
 
   it("links only to files that exist beside it", () => {
     assertLinksResolve("cli", markdown);
+  });
+});
+
+describe("the root README's library session, run for real", () => {
+  // The front door's walkthrough — scaffold, test, build, pack — is the
+  // session a fresh user types, so it runs here exactly as documented,
+  // `rho` served by a shim over the repo's own CLI. The publish step
+  // itself is the owner's action and stays out of the gates; the session
+  // is proven up to the tarball it would publish.
+  const rootMarkdown = readFileSync(join(ROOT, "README.md"), "utf8");
+  const s = scratch("root-lib-session");
+  after(() => s.clean());
+
+  it("the documented session block scaffolds, tests, builds and packs the tarball", () => {
+    const block = fencedBlocks(rootMarkdown).find((b) => b.code.startsWith("rho init --lib sample"));
+    assert.ok(block, "the README carries no library session block — rewrite the check");
+    // The session's last line is `npm publish` — the author's own action
+    // against the real registry, which a gate never performs. The run
+    // here is everything up to it: the steps whose products this gate
+    // can verify honestly.
+    assert.ok(
+      block.code.includes("npm publish"),
+      "the session no longer ends in the publish step — rewrite the check",
+    );
+    const session = block.code
+      .split("\n")
+      .filter((line) => !line.startsWith("npm publish"))
+      .join("\n");
+    const bin = join(s.dir, "bin");
+    mkdirSync(bin, { recursive: true });
+    const shim = join(bin, "rho");
+    writeFileSync(shim, `#!/bin/sh\nexec node ${JSON.stringify(CLI)} "$@"\n`);
+    chmodSync(shim, 0o755);
+    const run = spawnSync("sh", ["-c", session], {
+      cwd: s.dir,
+      encoding: "utf8",
+      // Hermetic like the std release check's run: npm keeps its cache
+      // under this test's scratch dir, so the session never needs a
+      // writable ~/.npm.
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        npm_config_cache: join(s.dir, "npm-cache"),
+      },
+    });
+    assert.equal(run.status, 0, `the documented session failed:\n${run.stdout}\n${run.stderr}`);
+    const version = sourceVersion();
+    const tarball = join(s.dir, "sample", "dist", `sample-${version}.tgz`);
+    assert.ok(
+      existsSync(tarball),
+      `the session's pack step did not land dist/sample-${version}.tgz — the README's tarball name drifted`,
+    );
+    assert.match(run.stdout, /1 passed/, "the scaffold's own test suite passes before a line is written");
   });
 });
 
@@ -1137,4 +1213,170 @@ describe("every package README, the user install path", () => {
       );
     }
   });
+});
+
+describe("every public package README (the release catalog), the npm-first law", () => {
+  // tools/public-packages.mjs's PUBLIC list is the one catalog the release
+  // surfaces read, so it is the one catalog this walk reads: a package a
+  // user must be able to npm install teaches exactly that, with a README
+  // whose instructions never presume the checkout tree.
+  const SOURCE_BUILD_BANNED = [
+    "pnpm install",
+    "pnpm build",
+    "pnpm pack",
+    "pnpm --filter",
+    "npm link",
+    "not on a registry yet",
+    "Before the packages are on a registry",
+  ];
+
+  for (const pkg of PUBLIC) {
+    const name = npmName(pkg);
+    const path = join(ROOT, "packages", pkg, "README.md");
+
+    it(`${name}: the README exists beside the manifest`, () => {
+      assert.ok(existsSync(path), `packages/${pkg}/README.md is missing — a public package teaches its own install`);
+    });
+
+    const markdown = existsSync(path) ? readFileSync(path, "utf8") : "";
+
+    it(`${name}: the install block installs this package from the registry`, () => {
+      const block = fencedBlocks(markdown).find((b) => b.code.startsWith("npm install"));
+      assert.ok(block, "no fenced npm install block — the README must teach the registry install");
+      assert.ok(
+        block.code.includes(name),
+        `the install block does not name ${name}: ${block.code.split("\n")[0]}`,
+      );
+      assert.ok(
+        !block.code.includes("tgz"),
+        "the install block installs a tarball instead of the published package",
+      );
+    });
+
+    it(`${name}: no parent-relative path and no source-build workaround`, () => {
+      assert.ok(
+        !markdown.includes("../"),
+        "a `../` path is a checkout-tree instruction — spell the registry path (maintainer recipes live in CONTRIBUTING.md)",
+      );
+      for (const banned of SOURCE_BUILD_BANNED) {
+        assert.ok(!markdown.includes(banned), `carries '${banned}' — the source-build recipe belongs in CONTRIBUTING.md`);
+      }
+    });
+
+    it(`${name}: links only to files that exist beside it`, () => {
+      assertLinksResolve(pkg, markdown);
+    });
+  }
+});
+
+describe("the @rho-libs package READMEs: the examples compile, run and print what the prose states", () => {
+  // The libraries' README examples are user-facing usage: each block
+  // compiles against the real package sources over the catalog's
+  // dependency table, runs to a leak-free exit, and prints exactly the
+  // lines its prose states — pinned here the way tools/readme.test.mjs
+  // pins the root README's blocks. A new example states its result in the
+  // prose and adds its pin below; a block with a main that matches no pin
+  // fails the coverage law.
+  const LIB_EXAMPLE_OUTPUTS = [
+    { pkg: "rho-libs/collections", marker: "d.pushFront(0);", stdout: "0 2 1\n" },
+    { pkg: "rho-libs/binary", marker: "e.varint(1, 1337);", stdout: "field 1 = 1337\nend of fields\n" },
+    {
+      pkg: "rho-libs/crypto",
+      marker: 'crypto.sha256Str("abc")',
+      stdout: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n",
+    },
+    { pkg: "rho-libs/csv", marker: "csv.parse(doc).mapErr", stdout: "2 records, first name: Ada\n" },
+    { pkg: "rho-libs/ini", marker: "ini.valueBytes(doc, p, 0, 0)", stdout: "port = 8080\n" },
+    { pkg: "rho-libs/xml", marker: 'xml.overStr("<p>hi</p>")', stdout: "0 open p\n3 text hi\n5 close p\nother\n" },
+    { pkg: "rho-libs/graphics", marker: "image.combineAlpha(255, 190)", stdout: "128\n190\n" },
+    { pkg: "rho-libs/audio", marker: "dsp.magnitude(re, im)", stdout: "2.0 0.0\n0.0 1.0 0.0 -1.0\n" },
+    {
+      pkg: "rho-libs/web",
+      marker: "canvas.pixelsBuffer(4, 2);",
+      stdout: "at 1,0: 255 0 0 255\nat 0,0: 0 0 0 0\n",
+    },
+    { pkg: "rho-libs/nn", marker: "a.matmul(b)", stdout: "17.0 39.0\n" },
+    {
+      pkg: "rho-libs/kernels",
+      marker: "gemm.matmul(a, b, 2, 2, 2)",
+      stdout: "120.0 300.0\n19.0 22.0 43.0 50.0\n",
+    },
+    { pkg: "rho-libs/decimal", marker: 'decimal.fromString("1.005")', stdout: "0.3\n1.01\n" },
+    { pkg: "rho-libs/ndarray", marker: "let flat = a.flatten();", stdout: "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]\n9.0 6\n[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1\n" },
+    { pkg: "rho-libs/ndarray", marker: "dense.mulAddInto(c, a, b, c)", stdout: "[[10.0, 40.0], [90.0, 160.0]]\n[[0.0, 1.0], [0.0, 1.0]]\n[[11.0, 22.0], [33.0, 44.0]]\n[[22.0, 44.0], [66.0, 88.0]] 4\n" },
+    { pkg: "rho-libs/ndarray", marker: "${dense.norm(v)} ${dense.norm1(a)} ${dense.normInf(a)}", stdout: "35.0 9450.0 1.0 10.0\n[[1.0, 0.0, 1.0], [0.0, 0.0, 1.0]] 3\n5.0 35.0 10.0\n" },
+    { pkg: "rho-libs/ndarray", marker: "dense.dot(x, x)", stdout: "[[58.0, 64.0], [139.0, 154.0]]\n14.0\n[[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]\n" },
+    { pkg: "rho-libs/ndarray", marker: "dense.window(a, [0, 1], [2, 2])", stdout: "[4.0, 5.0, 6.0]\n[1.0, 4.0]\n[[2.0, 3.0], [5.0, 6.0]]\nrefused 1 3 3\n" },
+    { pkg: "rho-libs/ndarray", marker: "dense.mulBroadcastInto(out, col, row)", stdout: "[[11.0, 21.0, 31.0, 41.0], [12.0, 22.0, 32.0, 42.0], [13.0, 23.0, 33.0, 43.0]]\n[[10.0, 20.0, 30.0, 40.0], [20.0, 40.0, 60.0, 80.0], [30.0, 60.0, 90.0, 120.0]] 12\n3 4\n" },
+  ];
+
+  const resolveImport = diskResolver();
+  const scopes = [{ dir: ROOT, dependencies: repoDependencyTable() }];
+
+  const LIB_PKGS = PUBLIC.filter((p) => p.startsWith("rho-libs/"));
+  for (const pkg of LIB_PKGS) {
+    const markdown = readme(pkg);
+    const blocks = fencedBlocks(markdown).filter((b) => b.language === "rho");
+
+    it(`packages/${pkg}/README.md carries an example at all`, () => {
+      assert.ok(blocks.length >= 1, "the README teaches no usage — a source library shows a program that runs");
+    });
+
+    for (const [at, block] of blocks.entries()) {
+      const pin = LIB_EXAMPLE_OUTPUTS.find((entry) => entry.pkg === pkg && block.code.includes(entry.marker));
+      it(`packages/${pkg}/README.md example ${at + 1}: compiles, runs clean, prints the prose's lines`, async () => {
+        const project = compileProject(block.code, { path: `${pkg.replace("/", "-")}-${at}.rho`, resolve: resolveImport, scopes });
+        const compiled = project.result;
+        assert.equal(
+          compiled.ok,
+          true,
+          `the README example does not compile:\n${compiled.ok ? "" : compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}\n---\n${block.code}`,
+        );
+        // The canvas group is the one host binding a README example
+        // reaches today (web/canvas); a new host-bound example makes the
+        // instantiate below refuse naming the missing group, and the
+        // harness gains that binding beside the example that needs it.
+        const canvas = rhoCanvasGroupFor(compiled.wasm);
+        const stdout = { text: "" };
+        const instance = await instantiateRho(
+          compiled.wasm.slice(),
+          (chunk, fd) => {
+            if (fd === 1) stdout.text += chunk;
+          },
+          undefined,
+          canvas ? { imports: canvas.imports } : undefined,
+        );
+        canvas?.attach(instance);
+        let trapped = null;
+        try {
+          instance.exports.main();
+        } catch (err) {
+          trapped = err instanceof Error ? err.message : String(err);
+        }
+        assert.equal(trapped, null, `the README example traps: ${trapped}`);
+        assert.equal(instance.exports.__rho_live_objects(), 0, "the example left heap objects alive");
+        if (pin) {
+          assert.equal(stdout.text, pin.stdout, "the example does not print the lines its prose states");
+        }
+      });
+    }
+
+    it(`packages/${pkg}/README.md pins a documented result for every example`, () => {
+      for (const block of blocks) {
+        if (!/\bfn main\(\)/.test(block.code)) continue;
+        assert.ok(
+          LIB_EXAMPLE_OUTPUTS.some((entry) => entry.pkg === pkg && block.code.includes(entry.marker)),
+          `an example states no pinned result:\n${block.code}`,
+        );
+      }
+      // Every pin matches a live block, so a moved or rewritten example
+      // re-keys its pin instead of rotting into a dead entry.
+      for (const pin of LIB_EXAMPLE_OUTPUTS.filter((entry) => entry.pkg === pkg)) {
+        assert.ok(
+          blocks.some((block) => block.code.includes(pin.marker)),
+          `the result pin keyed on ${JSON.stringify(pin.marker)} matches no block — the example moved; re-key the pin`,
+        );
+      }
+    });
+  }
 });

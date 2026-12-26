@@ -320,7 +320,8 @@ export function encodeSection(id: SectionId, payload: ArrayLike<number>): Uint8A
 /**
  * The locals declaration a function body starts with: runs of equal types
  * collapsed the way the section spells them (count + type byte per run).
- * Shared by the emitter and the boundary-adapter bodies (wasm/abiwrappers.ts).
+ * The one locals encoder — the emitter (wasm/emit/*) and the boundary-adapter
+ * bodies (wasm/abiwrappers.ts) all import it from here.
  */
 export function encodeLocals(localTypes: number[]): Uint8Array {
   const writer = new ByteWriter();

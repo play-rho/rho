@@ -86,8 +86,11 @@ function stripComment(rawLine: string): string {
   return rawLine;
 }
 
-/** One basic string at the start of `rest`, with the unscanned tail, or null. */
-function scanBasicString(rest: string): { value: string; tail: string } | null {
+/** One basic string at the start of `rest`, with the unscanned tail, or null.
+ * Exported as the narrow scanner's one lexical door: the LSP manifest reader
+ * delegates its basic-string branch here (its literal-string branch stays
+ * its own). */
+export function scanBasicString(rest: string): { value: string; tail: string } | null {
   if (!rest.startsWith('"')) return null;
   let value = "";
   let i = 1;

@@ -195,14 +195,7 @@ return class extends Base {
    * the way up.
    */
   lowerBreak(stmt: BreakStmt): void {
-    const ctx = this.loopStack[this.loopStack.length - 1];
-    let targetCtx = ctx;
-    if (stmt.label !== undefined) {
-      const target = this.check.labelTargets.get(stmt);
-      if (target !== undefined) {
-        targetCtx = this.loopStack.find((c) => c.node === target) ?? ctx;
-      }
-    }
+    const { ctx, targetCtx, target } = this.labeledJumpTargetOf(stmt);
     // `break EXPR;` — the value moves into the target loop's result local
     // BEFORE the branch: the loop's join reads it after the `while`. A valued
     // break is never labeled (the parser's label resolution owns the lone
@@ -220,13 +213,7 @@ return class extends Base {
     // frames up to and including the target loop's body, each
     // last-registered first.
     this.emitDefersForJump(targetCtx);
-    if (stmt.label !== undefined) {
-      const target = this.check.labelTargets.get(stmt);
-      if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
-        const flags = this.labelFlags.get(stmt.label);
-        if (flags?.brk !== undefined) this.emitFlagSet(flags.brk);
-      }
-    }
+    this.labeledJumpCrosses(stmt, ctx, target);
     this.emit({ k: "brk" });
   }
 
@@ -253,26 +240,11 @@ return class extends Base {
    * condition — the exact semantics of jumping straight to that loop's head.
    */
   lowerContinue(stmt: ContinueStmt): void {
-    const ctx = this.loopStack[this.loopStack.length - 1];
-    let targetCtx = ctx;
-    if (stmt.label !== undefined) {
-      const target = this.check.labelTargets.get(stmt);
-      if (target !== undefined) {
-        targetCtx = this.loopStack.find((c) => c.node === target) ?? ctx;
-      }
-    }
+    const { ctx, targetCtx, target } = this.labeledJumpTargetOf(stmt);
     // The iteration this continue ends replays its defers first: the frames
     // up to and including the target loop's body, each last-registered first.
     this.emitDefersForJump(targetCtx);
-    let plain = true;
-    if (stmt.label !== undefined) {
-      const target = this.check.labelTargets.get(stmt);
-      if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
-        plain = false;
-        const flags = this.labelFlags.get(stmt.label);
-        if (flags?.cont !== undefined) this.emitFlagSet(flags.cont);
-      }
-    }
+    const plain = !this.labeledJumpCrosses(stmt, ctx, target);
     if (plain) {
       if (ctx !== undefined && ctx.kind !== "while") {
         this.emitForStep(ctx);

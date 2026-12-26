@@ -8,7 +8,7 @@
 // leaks its registrations — visible in `__rho_live_objects`, named by the
 // boundary security review's finding, and pinned by the boundary tests.
 
-import { ByteWriter, ValType } from "../encoder.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import {
   BOUNDARY_REG_CAP,
   BOUNDARY_REG_DATA,
@@ -74,24 +74,6 @@ function saveDepthAddress(base: number): number {
 
 /** The save stack's capacity, the re-entrancy bound the entry law traps past. */
 export { BOUNDARY_SAVE_SLOTS };
-
-function encodeLocals(localTypes: number[]): Uint8Array {
-  const groups: { count: number; type: number }[] = [];
-  for (const t of localTypes) {
-    const last = groups[groups.length - 1];
-    if (last !== undefined && last.type === t) {
-      last.count++;
-    } else {
-      groups.push({ count: 1, type: t });
-    }
-  }
-  const w = new ByteWriter();
-  w.u32(groups.length);
-  for (const g of groups) {
-    w.u32(g.count).byte(g.type);
-  }
-  return w.bytes;
-}
 
 /**
  * Emit `__rho_closure_register(env)`: append one registration of `env` to

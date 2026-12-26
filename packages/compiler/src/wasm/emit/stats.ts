@@ -7,8 +7,7 @@
 // STATS_BASE_ADDR in ir.ts for the region's layout and the counting law).
 
 import { OP_END, OP_ELSE, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_SHL, OP_I32_STORE, OP_I32_SUB, OP_I32_LT_U, OP_I64_ADD, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_GT_S, OP_I64_LOAD, OP_I64_STORE, OP_I64_SUB, OP_LOCAL_GET, OP_LOCAL_SET, OP_MEMORY_SIZE, OP_CALL, OP_RETURN, BLOCK_VOID, OP_IF } from "./ops.js";
-import { ByteWriter, ValType } from "../encoder.js";
-import { encodeLocals } from "./typetable.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { STATS_ALLOCS_OFFSET, STATS_FREES_OFFSET, STATS_HIST_OFFSET, STATS_HIGH_WATER_OFFSET, STATS_LIVE_BYTES_OFFSET, STATS_REGION_BYTES } from "../../ir.js";
 import { STATS_BASE } from "./layout.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE } from "./ordinals.js";
