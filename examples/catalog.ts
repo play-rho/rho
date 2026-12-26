@@ -246,7 +246,10 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   {
     file: "for-and-patterns.rho",
     group: "patterns",
-    title: { en: "For loops, match patterns and let-else", zh: "for 循环、match 模式与 let-else" },
+    title: {
+      en: "For loops, match patterns and let-else",
+      zh: "for 循环、match 模式与 let-else",
+    },
   },
   {
     file: "match-guards.rho",
