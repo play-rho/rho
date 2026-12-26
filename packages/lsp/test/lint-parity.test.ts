@@ -146,7 +146,7 @@ describe("the lint rule table: CLI/LSP parity", () => {
           assert.equal(fix.proof, "shape", `${rule.code}: a carried edit is the diagnostic's own span`);
         }
       }
-      // Per-row shape: the dispositions item 160 declared.
+      // Per-row shape: the disposition table's declared rows.
       const byCode = new Map(LINT_RULES.map((r) => [r.code, r]));
       assert.deepEqual(byCode.get("W0203")!.fixes.map((f) => f.surface), ["carried"]);
       assert.deepEqual(byCode.get("W0208")!.fixes.map((f) => f.surface), ["carried"]);
