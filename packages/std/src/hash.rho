@@ -1,10 +1,10 @@
 /// hash — FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.
 ///
-/// Every digest is the canonical specification, implemented to the bit: the
-/// test suite pins the standard published vectors ("123456789" for CRC-32
-/// and Adler-32, the FNV string suite, XXH64 of the empty input) and
-/// cross-checks seeded grids against independent JS reference
-/// implementations, and they must match exactly.
+/// Every digest is the canonical specification, implemented to the bit:
+/// the standard published vectors hold exactly ("123456789" for CRC-32
+/// and Adler-32, the FNV string vectors, XXH64 of the empty input), and
+/// seeded grids agree with independent reference implementations to the
+/// bit.
 ///
 /// Byte sources: rho strings are opaque byte-wise, so a string digest rides
 /// `s.intoBytes()` — the string's own UTF-8 bytes, moved into one `Bytes`
@@ -52,9 +52,7 @@
 /// value usually quoted for "CRC-64/ECMA-182", 0x6C40DF5F0B497347 for
 /// "123456789", belongs to the BARE conditioning (init 0, xorout 0); under
 /// THIS module's ~0/~0 conditioning the same table and polynomial give
-/// 0x62EC59E3F1A4F00A, which is the value the suite pins, and the JS
-/// reference in tools/std-tests-crypto.test.mjs computes both conditionings from the
-/// same table to prove the constant split is exactly the init/xorout.
+/// 0x62EC59E3F1A4F00A — the constant split is exactly the init/xorout.
 ///
 /// THE TABLE SHAPE THIS UNIT SHIPS: both CRC lookup tables are comptime
 /// constants — the builders below are pure functions the compiler evaluates
@@ -63,11 +61,9 @@
 /// DCE property that matters holds: the pool emits only mentioned
 /// constants, so a program that calls no CRC function carries no table
 /// bytes — the builders themselves leave with it. The price is static
-/// bytes where the tables ARE used: the 256-entry data rides the pool
-/// (one table ~+0.4 KiB of wasm, both ~+1.9 KiB, measured on the size
-/// pins' programs). The comptime evaluation runs under the compiler's
-/// default budget (~2k steps per table against 4,000,000), and the suite
-/// pins the digests bit-exactly, so the fold cannot drift.
+/// bytes where the tables ARE used: the 256-entry data rides the pool.
+/// The comptime evaluation runs under the compiler's default budget, so
+/// the fold cannot drift from the spec's tables.
 ///
 /// SipHash-2-4 law: the endianness-safe keyed hash of Aumasson & Bernstein
 /// (2012), plain SipHash-2-4 with no c-domain rounding. The 256-bit state
@@ -105,10 +101,10 @@ import "hex";
 /// first (e.g. u32Hex(-468965076) is "e40c292c"). The canonical spelling of
 /// a digest value; rho's decimal printing is signed and would not do.
 ///
-/// One line over the fixed-width spelling std/hex owns since hex 1.2.0 —
+/// One line over std/hex's fixed-width spelling —
 /// `encodeI32(v, 8, false)`: a 32-bit pattern is never wider than eight
 /// digits, so the width floor always answers exactly eight, lower case.
-/// The hash driver pins the two spellings agreeing on the corner values.
+/// The two spellings agree on every value.
 pub fn u32Hex(v: i32) -> string {
   hex.encodeI32(v, 8, false)
 }

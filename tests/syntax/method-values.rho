@@ -29,10 +29,10 @@ fn main() -> i32 {
 
   let c = Counter { n: 4 };
   let step = c.bumped;
-  s.eqI32("a method value is a closure over a copy of the receiver", 5, step().n);
-  s.eqI32("each call copies the same captured receiver afresh", 5, step().n);
+  s.eq("a method value is a closure over a copy of the receiver", 5, step().n);
+  s.eq("each call copies the same captured receiver afresh", 5, step().n);
 
-  s.eqI32("a single-payload variant is its enum's constructor value", 8, apply(Tag.Id, 8));
+  s.eq("a single-payload variant is its enum's constructor value", 8, apply(Tag.Id, 8));
 
   println(s.report());
   s.exitCode()

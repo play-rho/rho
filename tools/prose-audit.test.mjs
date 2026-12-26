@@ -21,7 +21,15 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { auditUserProse, probeLine, probeRhoFence, PENDING_CURES, fullScopePaths } from "./prose-audit.mjs";
+import {
+  auditUserProse,
+  auditSourceComments,
+  probeLine,
+  probeRhoFence,
+  probeCommentBlock,
+  PENDING_CURES,
+  fullScopePaths,
+} from "./prose-audit.mjs";
 
 describe("prose audit: the user documentation register holds", () => {
   it("reports no findings over the wired scope", () => {
@@ -125,5 +133,79 @@ describe("prose audit: every check catches its violation", () => {
     assert.deepEqual(probeRhoFence(status), [], "a checked-return main is the test's verdict, not a stale scaffold");
     const value = ['fn main() -> i32 {', '  println("hi");', '  2 * 21', '}'].join("\n");
     assert.deepEqual(probeRhoFence(value), [], "a value-returning main is a real status main");
+  });
+});
+
+describe("prose audit: the source-comment register holds", () => {
+  it("reports no findings over the five source trees", () => {
+    const findings = auditSourceComments();
+    assert.deepEqual(
+      findings,
+      [],
+      `the source-comment register found ${findings.length} finding(s):\n` +
+        findings.map((f) => `  ${f.file}:${f.line} [${f.rule}] ${f.text}`).join("\n"),
+    );
+  });
+
+  it("every comment rule catches its chronicle shape", () => {
+    const doc = [
+      "/// SINCE 1.2 the surface carries X.",
+      "/// The suite pins every answer.",
+      "/// The driver pins the two routes within 1e-9.",
+      "/// Leak-free (the test drivers end at zero live objects).",
+    ].join("\n");
+    const rules = probeCommentBlock(doc, true).map((f) => f.rule);
+    assert.ok(rules.includes("version-since"), `version-since missing from ${JSON.stringify(rules)}`);
+    assert.equal(rules.filter((r) => r === "doc-test-narration").length, 3, `doc-test-narration undercounted: ${JSON.stringify(rules)}`);
+
+    const plain = [
+      "// The old gate consulted mere presence.",
+      "// The walk the scan used to re-derive it.",
+      "// The historical behavior of the scanner.",
+      "// MEASURED (2026-12-13, Node 24.1.0): 5-14 ms per call.",
+      "// Measured on the reference machine.",
+      "// observed 2026-12-22 bands set the bar.",
+    ].join("\n");
+    const plainRules = probeCommentBlock(plain, false).map((f) => f.rule);
+    assert.ok(plainRules.includes("old-thing"), `old-thing missing: ${JSON.stringify(plainRules)}`);
+    assert.ok(plainRules.includes("used-to"), `used-to missing: ${JSON.stringify(plainRules)}`);
+    assert.ok(plainRules.includes("historical"), `historical missing: ${JSON.stringify(plainRules)}`);
+    assert.equal(plainRules.filter((r) => r === "measurement").length, 3, `measurement undercounted: ${JSON.stringify(plainRules)}`);
+  });
+
+  it("the context allowlists keep the ordinary technical senses legal", () => {
+    const plain = [
+      "// A slot is used to hold the flag.",
+      "// Move one count from used to tombstones.",
+      "// The frame size is measured from the emitted bytes.",
+      "// Measured per function from its bytes, the prologue charges it.",
+      "// the old buffer goes back to its free list; the rmw op answers the old value.",
+      "// A map's member order is the table's history.",
+      "// LAW (pinned by std/tests/hash_api.rho): the digests are exact.",
+      "// since the receiver is a value struct, its words never alias.",
+    ].join("\n");
+    assert.deepEqual(
+      probeCommentBlock(plain, false),
+      [],
+      `the ordinary senses must not fire: ${JSON.stringify(probeCommentBlock(plain, false))}`,
+    );
+
+    const doc = [
+      "/// One line over std/hex's fixed-width spelling.",
+      "/// The two spellings agree on every value; `has` answers what `test` answers.",
+    ].join("\n");
+    assert.deepEqual(probeCommentBlock(doc, true), [], "a contract doc must not fire");
+  });
+
+  it("the doc-test-narration rule reads /// runs only", () => {
+    const plain = [
+      "// The receiver rewrite landed with its tests pinning the window law,",
+      "// and the suite pins nothing here — this is a plain comment.",
+    ].join("\n");
+    assert.deepEqual(
+      probeCommentBlock(plain, false).filter((f) => f.rule === "doc-test-narration"),
+      [],
+      "the doc-only rule must not fire on a plain comment run",
+    );
   });
 });

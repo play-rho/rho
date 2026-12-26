@@ -62,7 +62,7 @@ struct Row {
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 

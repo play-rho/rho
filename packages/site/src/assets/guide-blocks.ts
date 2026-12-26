@@ -1145,11 +1145,11 @@ fn digit(c: char) -> i32 {
 
 fn main() -> i32 {
   let mut s = test.suite();
-  s.eqI32("'0' is 0", digit('0'), 0);
-  s.eqI32("'9' is 9", digit('9'), 9);
-  s.eqI32("'z' clamps to 0", digit('z'), 0);
+  s.eq("'0' is 0", digit('0'), 0);
+  s.eq("'9' is 9", digit('9'), 9);
+  s.eq("'z' clamps to 0", digit('z'), 0);
   let line = "\${s.checked()} checks, all passed";
-  s.eqStr("tally", "3 checks, all passed", line);
+  s.eq("tally", "3 checks, all passed", line);
   println(line);
   if s.failed() {
     println(s.report());

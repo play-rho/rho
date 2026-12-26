@@ -41,8 +41,8 @@
 /// it a no-op — so a late answer costs nothing and the balance holds.
 ///
 /// Deterministic behavior: the race's outcome is the delivery ORDER the
-/// host chooses, never a wall reading; the recorded harnesses order the
-/// deliveries, so a test pins each outcome exactly.
+/// host chooses, never a wall reading; over a recorded harness the
+/// deliveries arrive in the transcript's order, so each outcome is exact.
 ///
 /// # Example
 ///

@@ -145,10 +145,10 @@ const MAX_CALLER_GROWTH = 2;
 const GLOBAL_INSTR_BUDGET = 25_000;
 
 /**
- * The engines' function-local ceiling, measured: V8 instantiates a function
- * with exactly 50,000 declared locals and refuses 50,001 with `local count
- * too large` — the product bug this gate cures compiled a 69,496-local
- * `main`, a module no real engine accepts.
+ * The engines' function-local ceiling: V8 instantiates a function with
+ * exactly 50,000 declared locals and refuses 50,001 with `local count too
+ * large`, so this gate keeps every emitted function inside the one ceiling
+ * every engine accepts.
  */
 export const ENGINE_MAX_FUNCTION_LOCALS = 50_000;
 
@@ -1080,8 +1080,9 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
 /**
  * Run user-function inlining over every function of the module, to a fixpoint
  * or until a budget closes. Mutates function bodies and caller local lists in
- * place, like the other IR passes. `budgetScale` (default 1) scales both the
- * per-caller growth caps and the global instruction budget down — the size
+ * place, like the other IR passes. `budgetScale` (default 1) scales the
+ * global instruction budget down — the per-caller growth caps stay at the
+ * unscaled constant — so the size
  * level passes 0.5 ("the inline budgets down"): the same pass, the same
  * deterministic order, fewer sites admitted.
  */

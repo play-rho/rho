@@ -28,7 +28,7 @@ import "std/test";
 fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -43,7 +43,7 @@ fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[
 fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -58,7 +58,7 @@ fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Arr
 fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -73,7 +73,7 @@ fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Ar
 fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -87,7 +87,7 @@ fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Ar
 
 fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
   if got.len() != want.len() {
-    s.eqI32("${label}: rank", want.len(), got.len());
+    s.eq("${label}: rank", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -129,40 +129,40 @@ fn main() -> i32 {
   match dense.broadcastShape([2, 4], [3, 4]) {
     Ok(_) => s.isTrue("f64 join conflict answered Err", false),
     Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eqI32("f64 join conflict x", 2, x);
-      s.eqI32("f64 join conflict y", 3, y);
+      s.eq("f64 join conflict x", 2, x);
+      s.eq("f64 join conflict y", 3, y);
     },
     Err(_) => s.isTrue("f64 join conflict: wrong variant", false),
   }
   match dense.broadcastShape([3], [4]) {
     Ok(_) => s.isTrue("f64 join rank-1 conflict answered Err", false),
     Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eqI32("f64 join rank-1 conflict x", 3, x);
-      s.eqI32("f64 join rank-1 conflict y", 4, y);
+      s.eq("f64 join rank-1 conflict x", 3, x);
+      s.eq("f64 join rank-1 conflict y", 4, y);
     },
     Err(_) => s.isTrue("f64 join rank-1 conflict: wrong variant", false),
   }
   match dense.broadcastShape([0, 2], [3, 2]) {
     Ok(_) => s.isTrue("f64 join bad dim answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("f64 join bad dim dim", 0, dim);
-      s.eqI32("f64 join bad dim value", 0, value);
+      s.eq("f64 join bad dim dim", 0, dim);
+      s.eq("f64 join bad dim value", 0, value);
     },
     Err(_) => s.isTrue("f64 join bad dim: wrong variant", false),
   }
   match dense.broadcastShape([], [2]) {
     Ok(_) => s.isTrue("f64 join empty answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 join empty want", 1, want);
-      s.eqI32("f64 join empty got", 0, got);
+      s.eq("f64 join empty want", 1, want);
+      s.eq("f64 join empty got", 0, got);
     },
     Err(_) => s.isTrue("f64 join empty: wrong variant", false),
   }
   match dense.broadcastShape([46341, 46341], [46341, 46341]) {
     Ok(_) => s.isTrue("f64 join overflow answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("f64 join overflow dim", 1, dim);
-      s.eqI32("f64 join overflow value", 46341, value);
+      s.eq("f64 join overflow dim", 1, dim);
+      s.eq("f64 join overflow value", 46341, value);
     },
     Err(_) => s.isTrue("f64 join overflow: wrong variant", false),
   }
@@ -310,8 +310,8 @@ fn main() -> i32 {
   match dense.broadcastTo(colB, [3]) {
     Ok(_) => s.isTrue("f64 broadcastTo rank shortfall answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 broadcastTo rank shortfall want", 2, want);
-      s.eqI32("f64 broadcastTo rank shortfall got", 1, got);
+      s.eq("f64 broadcastTo rank shortfall want", 2, want);
+      s.eq("f64 broadcastTo rank shortfall got", 1, got);
     },
     Err(_) => s.isTrue("f64 broadcastTo rank shortfall: wrong variant", false),
   }
@@ -325,24 +325,24 @@ fn main() -> i32 {
   match dense.broadcastTo(v34, [4, 4]) {
     Ok(_) => s.isTrue("f64 broadcastTo dim conflict answered Err", false),
     Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eqI32("f64 broadcastTo dim conflict src", 3, x);
-      s.eqI32("f64 broadcastTo dim conflict tgt", 4, y);
+      s.eq("f64 broadcastTo dim conflict src", 3, x);
+      s.eq("f64 broadcastTo dim conflict tgt", 4, y);
     },
     Err(_) => s.isTrue("f64 broadcastTo dim conflict: wrong variant", false),
   }
   match dense.broadcastTo(rowB, [1, 1]) {
     Ok(_) => s.isTrue("f64 broadcastTo shrink answered Err", false),
     Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eqI32("f64 broadcastTo shrink src", 4, x);
-      s.eqI32("f64 broadcastTo shrink tgt", 1, y);
+      s.eq("f64 broadcastTo shrink src", 4, x);
+      s.eq("f64 broadcastTo shrink tgt", 1, y);
     },
     Err(_) => s.isTrue("f64 broadcastTo shrink: wrong variant", false),
   }
   match dense.broadcastTo(rowB, [0]) {
     Ok(_) => s.isTrue("f64 broadcastTo bad shape answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("f64 broadcastTo bad shape dim", 0, dim);
-      s.eqI32("f64 broadcastTo bad shape value", 0, value);
+      s.eq("f64 broadcastTo bad shape dim", 0, dim);
+      s.eq("f64 broadcastTo bad shape value", 0, value);
     },
     Err(_) => s.isTrue("f64 broadcastTo bad shape: wrong variant", false),
   }
@@ -428,8 +428,8 @@ fn main() -> i32 {
   match dense.addBroadcastInto(out34, r234, rowB) {
     Ok(_) => s.isTrue("f64 gate rank answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 gate rank want", 2, want);
-      s.eqI32("f64 gate rank got", 3, got);
+      s.eq("f64 gate rank want", 2, want);
+      s.eq("f64 gate rank got", 3, got);
     },
     Err(_) => s.isTrue("f64 gate rank: wrong variant", false),
   }
@@ -440,8 +440,8 @@ fn main() -> i32 {
   match dense.addBroadcastInto(out34, a21, rowB) {
     Ok(_) => s.isTrue("f64 gate a dim answered Err", false),
     Err(dense.NdErr.SizeMismatch(od, xd)) => {
-      s.eqI32("f64 gate a dim out", 3, od);
-      s.eqI32("f64 gate a dim operand", 2, xd);
+      s.eq("f64 gate a dim out", 3, od);
+      s.eq("f64 gate a dim operand", 2, xd);
     },
     Err(_) => s.isTrue("f64 gate a dim: wrong variant", false),
   }
@@ -452,16 +452,16 @@ fn main() -> i32 {
   match dense.addBroadcastInto(out34, colB, b32) {
     Ok(_) => s.isTrue("f64 gate b dim answered Err", false),
     Err(dense.NdErr.SizeMismatch(od, yd)) => {
-      s.eqI32("f64 gate b dim out", 4, od);
-      s.eqI32("f64 gate b dim operand", 2, yd);
+      s.eq("f64 gate b dim out", 4, od);
+      s.eq("f64 gate b dim operand", 2, yd);
     },
     Err(_) => s.isTrue("f64 gate b dim: wrong variant", false),
   }
   match dense.addBroadcastInto(out34, colB, colB) {
     Ok(_) => s.isTrue("f64 gate all-ones answered Err", false),
     Err(dense.NdErr.SizeMismatch(od, joined)) => {
-      s.eqI32("f64 gate all-ones out", 4, od);
-      s.eqI32("f64 gate all-ones joined", 1, joined);
+      s.eq("f64 gate all-ones out", 4, od);
+      s.eq("f64 gate all-ones joined", 1, joined);
     },
     Err(_) => s.isTrue("f64 gate all-ones: wrong variant", false),
   }
@@ -532,8 +532,8 @@ fn main() -> i32 {
   ) {
     Ok(_) => s.isTrue("f32 subBroadcast conflict answered Err", false),
     Err(densef32.NdErr.SizeMismatch(x, y)) => {
-      s.eqI32("f32 subBroadcast conflict x", 3, x);
-      s.eqI32("f32 subBroadcast conflict y", 2, y);
+      s.eq("f32 subBroadcast conflict x", 3, x);
+      s.eq("f32 subBroadcast conflict y", 2, y);
     },
     Err(_) => s.isTrue("f32 subBroadcast conflict: wrong variant", false),
   }
@@ -571,7 +571,7 @@ fn main() -> i32 {
   }
   // The wrap corner: the joined (1,1) square's product wraps per the
   // language's own law — 65536 * 65536 leaves i32 and lands 0.
-  s.eqI32("the i32 product wrap premise", 0, 65536 * 65536);
+  s.eq("the i32 product wrap premise", 0, 65536 * 65536);
   let wideI = match densei32.from([65536], [1, 1]) {
     Ok(v) => v,
     Err(_) => return 1,
@@ -589,7 +589,7 @@ fn main() -> i32 {
   match densei32.divBroadcast(colI, rowZeroI) {
     Ok(_) => s.isTrue("i32 divBroadcast zero answered Err", false),
     Err(densei32.NdErr.DivZero(cell)) => {
-      s.eqI32("i32 divBroadcast zero cell", 1, cell);
+      s.eq("i32 divBroadcast zero cell", 1, cell);
     },
     Err(_) => s.isTrue("i32 divBroadcast zero: wrong variant", false),
   }
@@ -600,7 +600,7 @@ fn main() -> i32 {
   match densei32.divBroadcast(rowI, colZeroI) {
     Ok(_) => s.isTrue("i32 divBroadcast col zero answered Err", false),
     Err(densei32.NdErr.DivZero(cell)) => {
-      s.eqI32("i32 divBroadcast col zero cell", 0, cell);
+      s.eq("i32 divBroadcast col zero cell", 0, cell);
     },
     Err(_) => s.isTrue("i32 divBroadcast col zero: wrong variant", false),
   }
@@ -618,7 +618,7 @@ fn main() -> i32 {
   match densei32.divBroadcastInto(outI, colI, rowZeroI) {
     Ok(_) => s.isTrue("i32 divBroadcastInto zero answered Err", false),
     Err(densei32.NdErr.DivZero(cell)) => {
-      s.eqI32("i32 divBroadcastInto zero cell", 1, cell);
+      s.eq("i32 divBroadcastInto zero cell", 1, cell);
     },
     Err(_) => s.isTrue("i32 divBroadcastInto zero: wrong variant", false),
   }
@@ -655,16 +655,16 @@ fn main() -> i32 {
   }, rowI) {
     Ok(_) => s.isTrue("i32 gate rank answered Err", false),
     Err(densei32.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("i32 gate rank want", 2, want);
-      s.eqI32("i32 gate rank got", 3, got);
+      s.eq("i32 gate rank want", 2, want);
+      s.eq("i32 gate rank got", 3, got);
     },
     Err(_) => s.isTrue("i32 gate rank: wrong variant", false),
   }
   match densei32.addBroadcastInto(outI, colI, colI) {
     Ok(_) => s.isTrue("i32 gate all-ones answered Err", false),
     Err(densei32.NdErr.SizeMismatch(od, joined)) => {
-      s.eqI32("i32 gate all-ones out", 4, od);
-      s.eqI32("i32 gate all-ones joined", 1, joined);
+      s.eq("i32 gate all-ones out", 4, od);
+      s.eq("i32 gate all-ones joined", 1, joined);
     },
     Err(_) => s.isTrue("i32 gate all-ones: wrong variant", false),
   }
@@ -698,7 +698,7 @@ fn main() -> i32 {
   }
   // The wrap corner: 4294967296 squared leaves i64 and lands 0.
   let wide: i64 = 4294967296;
-  s.eqI64("the i64 product wrap premise", 0, wide * wide);
+  s.eq("the i64 product wrap premise", 0, wide * wide);
   match densei64.mulBroadcast(wideW, wideW) {
     Ok(r) => cellsMatchI64(s, "i64 mulBroadcast wrap corner", r, [0]),
     Err(_) => s.isTrue("i64 mulBroadcast wrap answered Ok", false),
@@ -783,7 +783,7 @@ fn main() -> i32 {
     densei64.addBroadcastInto(bigOut, bigCol, bigRow);
   }
   let midBig = memory.allocations();
-  s.eqI64(
+  s.eq(
     "the Into walk's cost is the rank's, not the cells'",
     midSmall - beforeSmall,
     midBig - beforeBig,

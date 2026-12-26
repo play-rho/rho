@@ -117,37 +117,37 @@ fn translateNegativeInPlace() -> (i32, i32, i32) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqStr(
+  s.eq(
     "the two lines (twice the area 32, the translated origin)",
     "square: twice the area 32\ntranslated first point: (1, 1)",
     lines(),
   );
 
-  s.eqI32("the translation preserves the area", 32, twiceAreaAfterTranslate());
+  s.eq("the translation preserves the area", 32, twiceAreaAfterTranslate());
 
-  s.eqI32(
+  s.eq(
     "the clockwise square answers the exact negative — the sign states the winding",
     -32,
     clockwiseSquareArea(),
   );
 
-  s.eqI32("three collinear points have no area to double", 0, collinearArea());
+  s.eq("three collinear points have no area to double", 0, collinearArea());
 
-  s.eqI32("the triangle walked clockwise answers -10", -10, triangleClockwiseArea());
-  s.eqI32("the same triangle walked the other way answers +10", 10, triangleCounterclockwiseArea());
+  s.eq("the triangle walked clockwise answers -10", -10, triangleClockwiseArea());
+  s.eq("the same triangle walked the other way answers +10", 10, triangleCounterclockwiseArea());
 
-  s.eqI32("two points wrap and cancel to zero", 0, twoPointArea());
+  s.eq("two points wrap and cancel to zero", 0, twoPointArea());
 
-  s.eqI32("one point crosses itself to zero", 0, onePointArea());
+  s.eq("one point crosses itself to zero", 0, onePointArea());
 
   let (firstEx, lastEx, areaEx) = translateNegativeInPlace();
-  s.eqI32(
+  s.eq(
     "the negative translation moves the first point to (-1, -1) in the caller's array",
     -101,
     firstEx,
   );
-  s.eqI32("the last point moved with it, to (-1, 3)", -97, lastEx);
-  s.eqI32("the shift preserves the area", 32, areaEx);
+  s.eq("the last point moved with it, to (-1, 3)", -97, lastEx);
+  s.eq("the shift preserves the area", 32, areaEx);
 
   println(s.report());
   s.exitCode()

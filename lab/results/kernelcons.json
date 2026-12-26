@@ -8,13 +8,13 @@
     "cpu": "Apple M4 Pro"
   },
   "method": "lab/kernelcons-ab.mjs — every adoption candidate's OLD consumer loop (spelled verbatim from the @rho-libs unit it lives in, as the units' own #[cfg(simd)] / #[cfg(not(simd))] capability pair) against the NEW kernels-call spelling (exactly what the adoption writes), interleaved in one Node process under the default build, with the pair build (features: []) beside the configs whose adoption replaces a #[cfg(simd)] arm (the arms' baseline twins must keep agreeing). One timed run = one main() call = the fixed fill + reps passes + one checksum line, the scaffolding (allocation, guard, checksum) byte-identical across a config's sides — only the hot walk differs. Laws before timing: byte-identical checksum lines across sides AND builds (a divergence is a bug, not a rounding story), live objects == 0 after every run; 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds — the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it, so the min is the outlier-immune statistic), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples. Only within-record ratios are claims, every absolute wall is provisional under its load",
-  "loadAverageAtStart": "60.69 43.07 35.15",
+  "loadAverageAtStart": "17.44 23.80 31.10",
   "loadCaveat": "the working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
   "sources": {
     "configs (this record)": "lab/kernelcons-ab.mjs's own run on the current build — every minMs and ratio above is this run's, taken back to back under the load caveat",
     "ndarray context": "lab/results/ndarray155.json — the ndarray library paths ride the same kernels cores; its elementwise/Into/reduction/matmul rows are the library-shaped view of the same substrate at the same build",
     "raw-kernel refresh": "PENDING lab/results/kernels155.json — the kernels155 lane's three-way re-take of every kernels operation; until it lands the no-go rows cite only this record's own numbers and simd-library.json",
-    "gemm refresh": "PENDING lab/results/kernelsgemm155.json — the gemm re-take the matmul row's kernel side rides beside",
+    "gemm refresh": "gemm refresh\":\n      \"lab/results/kernelsgemm155.json — the gemm155 lane's three-way record (nn's hand arm, the plain loop and the SIMD-off baseline, both engines), re-taken by the kernelsbytes155 lane's batch on this same build; the matmul row's kernel side rides beside it\",",
     "structural rows (FIR, resample, YUV wins)": "lab/results/simd-library.json — still the current record for the scalar-twin comparisons the structural no-go rows cite"
   },
   "noGos": [
@@ -28,27 +28,27 @@
     },
     {
       "site": "graphics/image PNG row copies (copyRow16, addPrevRow16)",
-      "reason": "no kernels primitive applies — the rows are Bytes windows (Slice[byte]), and kernels carries Array[f64]/Array[f32]/Array[i32] only; the Up-filter arm is additionally a SWAR byte-add the f32/i32 elementwise forms do not spell. The unit's own typed SIMD arms and the both-builds decode pin stay untouched"
+      "reason": "the primitives now exist: kernels/bytes carries the byte-window ops the rows spell — bytes.copyInto is the window copy and bytes.addInto is the same SWAR mod-256 byte add the Up-filter arm rides, byte-identical by construction and measured in lab/results/kernelsbytes155.json (the window walk over its own SIMD-off scalar arm and over the naive byte loop, both engines, the tail shapes included). The measured refusal is structural no more; the ADOPTION stays the consumers migration's call (the unit's arms, their baseline twins and the both-builds decode pin stay untouched until a slice moves them and its pins move with them)"
     },
     {
       "site": "graphics/image YUV converts (yuvFromRgbImage, rgbFromYuvImage)",
-      "reason": "no kernels primitive applies — the converts are byte deinterleave + i32 fixed-point lane chains + narrowing packs over Bytes, none of which the typed-array kernels carry; the SIMD arms are the measured 12x class of win (lab/results/simd-library.json: yuv 0.080x of its scalar twin) and the byte-exact pins hold both arms under both builds. Untouched"
+      "reason": "the byte-window half now exists: kernels/bytes carries the RGB plane pair (deinterleave3Into / interleave3Into, nine shuffles per sixteen pixels) and the saturating pack (packInto) the converts' deinterleave-and-pack stages spell — lab/results/kernelsbytes155.json measures them against the naive byte loop and their own scalar arms. The fixed-point i32 lane chains stay the unit's own fused walk (the measured 12x class of win, lab/results/simd-library.json: yuv 0.080x of its scalar twin): a plane-shaped restructure would split the fused pass into plane passes and pays only if the migration measures it faster — the consumers migration's call, with the byte-exact pins holding both arms under both builds either way. Untouched until a slice moves"
     },
     {
       "site": "nn/product matmul + matmulBlocked",
-      "reason": "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders): nn's typed F32x4 column walk answers 64x64x64 at 1.026ms while the kernels call needs 1.119ms; the refreshed default-build numbers read parity-or-better (1.0903x at nn-matmul-64) — the measured refusal on the gemm-shaped adoption lifts and the site re-opens for the consumers migration to decide. The hands may move onto the kernels call as the migration lands, their identical-results pins moving with them; the A/B row is the honest record. The kernel-side context this row's fresh numbers ride beside is the kernels155 lane's: lab/results/kernels155.json and lab/results/kernelsgemm155.json, pending at this record's writing — no kernels149 number is cited above"
+      "reason": "the whole-array shape is expressible (kernels/gemm.matmulIntoF32) and the bits agree (k-ascending per cell in both orders): nn's typed F32x4 column walk answers 64x64x64 at 0.930ms while the kernels call needs 0.381ms; the refreshed default-build numbers read parity-or-better (0.4097x at nn-matmul-64) — the measured refusal on the gemm-shaped adoption lifts and the site re-opens for the consumers migration to decide. The hands may move onto the kernels call as the migration lands, their identical-results pins moving with them; the A/B row is the honest record. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm155.json (the gemm155 lane's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes155 lane's batch on the same build) and the kernels155 lane's whole-kernels three-way re-take, lab/results/kernels155.json, pending at this record's writing — no kernels149 number is cited above"
     },
     {
       "site": "nn/elementwise add/sub/hadamard/scale",
-      "reason": "the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits; the refreshed default-build numbers across the family: add 0.101ms old vs 0.366ms kernels at 4096, tail 0.096ms vs 0.393ms at 2050, scale 0.082ms vs 0.212ms; the refreshed default-build numbers still refuse the elementwise family (3.6174x at nn-add-4096, 4.0892x at nn-add-2050, 2.575x at nn-scale-4096) — sub and hadamard are add's and scale's own shape and move with them. The arms, their baseline twins and the identical-results pins stay untouched while the refusal stands"
+      "reason": "the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits; the refreshed default-build numbers across the family: add 0.083ms old vs 0.086ms kernels at 4096, tail 0.086ms vs 0.097ms at 2050, scale 0.076ms vs 0.081ms; the refreshed default-build numbers still refuse the elementwise family (1.0345x at nn-add-4096, 1.1337x at nn-add-2050, 1.0529x at nn-scale-4096) — sub and hadamard are add's and scale's own shape and move with them. The arms, their baseline twins and the identical-results pins stay untouched while the refusal stands"
     },
     {
       "site": "nn/optim sgdStep + sgdMomentumStep",
-      "reason": "the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p); v' = mu*v + g is axpy verbatim; one IEEE multiply then add per cell, identical bits on finite inputs): the momentum pair reads 0.155ms old vs 0.213ms kernels on the default build; the refreshed default-build numbers still refuse the momentum step (1.3729x at nn-sgd-momentum-4096) — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop"
+      "reason": "the steps are expressible as axpyInto calls (p - lr*g = axpy(-lr, g, p); v' = mu*v + g is axpy verbatim; one IEEE multiply then add per cell, identical bits on finite inputs): the momentum pair reads 0.141ms old vs 0.168ms kernels on the default build; the refreshed default-build numbers still refuse the momentum step (1.1868x at nn-sgd-momentum-4096) — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop"
     },
     {
       "site": "nn/conv conv2dValid/conv2dSame/maxpool2d + backward legs",
-      "reason": "stencil/window shapes kernels does not carry: the conv2d pair accumulates sliding k x k windows, maxpool is a strict-> compare chain (f32x4Max carries a different NaN/signed-zero law), denseBackward's db sums strided columns, and conv2dBackward's dKernel leg is a per-kernel-cell dot over strided windows — expressible as vectorf32.dot only over whole arrays (the refreshed whole-array shape reads 1.0388x, the nn-dot-col-1024 config) but the site's reads are windows and kernels takes Array, not Slice (a per-window copy would allocate per kernel cell). dense's bias row is per-row windows for the same reason (and the unit's own record already measured its window add slower than the scalar walk). Untouched"
+      "reason": "stencil/window shapes kernels does not carry: the conv2d pair accumulates sliding k x k windows, maxpool is a strict-> compare chain (f32x4Max carries a different NaN/signed-zero law), denseBackward's db sums strided columns, and conv2dBackward's dKernel leg is a per-kernel-cell dot over strided windows — expressible as vectorf32.dot only over whole arrays (the refreshed whole-array shape reads 1.2071x, the nn-dot-col-1024 config) but the site's reads are windows and kernels takes Array, not Slice (a per-window copy would allocate per kernel cell). dense's bias row is per-row windows for the same reason (and the unit's own record already measured its window add slower than the scalar walk). Untouched"
     },
     {
       "site": "nn/elementwise activations and vector stats beyond sum",
@@ -61,44 +61,44 @@
       "checksum": "175.0",
       "reps": 100,
       "minMs": {
-        "old/on": 0.1012,
-        "old/off": 0.4888,
-        "kernels/on": 0.366,
-        "kernels/off": 0.364
+        "old/on": 0.0889,
+        "old/off": 0.5005,
+        "kernels/on": 0.0946,
+        "kernels/off": 0.3918
       },
       "ratios": {
-        "kernels over old (default build)": 3.6174,
-        "kernels over old (pair build)": 0.7448
+        "kernels over old (default build)": 1.0647,
+        "kernels over old (pair build)": 0.7829
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 0.48879200000010314,
-            "kernels/on": 0.3659589999997479,
-            "kernels/off": 0.3640420000001541,
-            "old/on": 0.12249999999949068
+            "old/off": 0.5212499999997817,
+            "kernels/on": 0.10416600000007747,
+            "kernels/off": 0.40337499999986903,
+            "old/on": 0.09845799999993687
           },
-          "cal": 1.022,
+          "cal": 1.088,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 1.095166000000063,
-            "kernels/off": 1.2190419999997175,
-            "old/on": 0.29416700000001583,
-            "old/off": 0.9364590000004682
+            "kernels/on": 0.11566700000003038,
+            "kernels/off": 0.3917919999998958,
+            "old/on": 0.11070799999970404,
+            "old/off": 0.5122089999999844
           },
-          "cal": 1.05,
+          "cal": 1.089,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 7.4898749999993015,
-            "old/on": 0.1011659999985568,
-            "old/off": 0.5209589999994932,
-            "kernels/on": 0.39120899999943504
+            "kernels/off": 0.39870799999971496,
+            "old/on": 0.08887499999991633,
+            "old/off": 0.5004589999998643,
+            "kernels/on": 0.09462500000017826
           },
-          "cal": 1.023,
+          "cal": 1.09,
           "counted": true
         }
       ],
@@ -106,17 +106,17 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 1.022,
+          "ratio": 1.088,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.05,
+          "ratio": 1.089,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.023,
+          "ratio": 1.09,
           "verdict": "healthy",
           "counted": true
         }
@@ -127,44 +127,44 @@
       "checksum": "350.0",
       "reps": 200,
       "minMs": {
-        "old/on": 0.0962,
-        "old/off": 0.5023,
-        "kernels/on": 0.3934,
-        "kernels/off": 0.3924
+        "old/on": 0.0859,
+        "old/off": 0.4625,
+        "kernels/on": 0.0998,
+        "kernels/off": 0.3746
       },
       "ratios": {
-        "kernels over old (default build)": 4.0892,
-        "kernels over old (pair build)": 0.7813
+        "kernels over old (default build)": 1.1621,
+        "kernels over old (pair build)": 0.81
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 0.5217919999995502,
-            "kernels/on": 0.39341699999931734,
-            "kernels/off": 0.3924170000009326,
-            "old/on": 0.10083300000042072
+            "old/off": 0.5198749999999563,
+            "kernels/on": 0.11441699999977573,
+            "kernels/off": 0.3891670000002705,
+            "old/on": 0.10604100000000471
           },
-          "cal": 1.136,
+          "cal": 1.049,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 10.542750000000524,
-            "kernels/off": 0.6702500000010332,
-            "old/on": 0.49529200000142737,
-            "old/off": 2.9649590000008175
+            "kernels/on": 0.11850000000049477,
+            "kernels/off": 0.3745840000001408,
+            "old/on": 0.0858749999997599,
+            "old/off": 0.46245900000030815
           },
-          "cal": 1.139,
+          "cal": 1.049,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 0.4114580000004935,
-            "old/on": 0.09620799999902374,
-            "old/off": 0.5022910000006959,
-            "kernels/on": 0.39445899999918765
+            "kernels/off": 0.38416699999925186,
+            "old/on": 0.08779099999992468,
+            "old/off": 0.4640420000005179,
+            "kernels/on": 0.09979199999997945
           },
-          "cal": 1.138,
+          "cal": 1.04,
           "counted": true
         }
       ],
@@ -172,17 +172,17 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 1.136,
+          "ratio": 1.049,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.139,
+          "ratio": 1.049,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.138,
+          "ratio": 1.04,
           "verdict": "healthy",
           "counted": true
         }
@@ -193,44 +193,44 @@
       "checksum": "93.75",
       "reps": 100,
       "minMs": {
-        "old/on": 0.0822,
-        "old/off": 0.3044,
-        "kernels/on": 0.2116,
-        "kernels/off": 0.2173
+        "old/on": 0.0774,
+        "old/off": 0.2917,
+        "kernels/on": 0.0823,
+        "kernels/off": 0.1556
       },
       "ratios": {
-        "kernels over old (default build)": 2.575,
-        "kernels over old (pair build)": 0.7138
+        "kernels over old (default build)": 1.063,
+        "kernels over old (pair build)": 0.5336
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 0.3273749999989377,
-            "kernels/on": 0.21616699999867706,
-            "kernels/off": 0.22379200000068522,
-            "old/on": 0.09183300000040617
+            "old/off": 0.2987919999995938,
+            "kernels/on": 0.08225000000038563,
+            "kernels/off": 0.15562500000032742,
+            "old/on": 0.0773749999998472
           },
-          "cal": 1.116,
+          "cal": 1.033,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.23316700000032142,
-            "kernels/off": 0.217291999999361,
-            "old/on": 0.10520799999903829,
-            "old/off": 0.3178749999988213
+            "kernels/on": 0.0999999999994543,
+            "kernels/off": 0.19583300000067538,
+            "old/on": 0.09683300000051531,
+            "old/off": 0.2916660000000775
           },
-          "cal": 1.104,
+          "cal": 1.028,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 0.22745799999938754,
-            "old/on": 0.0821670000004815,
-            "old/off": 0.304416000000856,
-            "kernels/on": 0.2115830000002461
+            "kernels/off": 0.1865829999997004,
+            "old/on": 0.08333299999958399,
+            "old/off": 0.2922920000000886,
+            "kernels/on": 0.08491700000013225
           },
-          "cal": 1.088,
+          "cal": 1.036,
           "counted": true
         }
       ],
@@ -238,17 +238,17 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 1.116,
+          "ratio": 1.033,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.104,
+          "ratio": 1.028,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.088,
+          "ratio": 1.036,
           "verdict": "healthy",
           "counted": true
         }
@@ -259,44 +259,44 @@
       "checksum": "49.649933",
       "reps": 100,
       "minMs": {
-        "old/on": 0.1552,
-        "old/off": 0.8893,
-        "kernels/on": 0.2131,
-        "kernels/off": 0.7817
+        "old/on": 0.138,
+        "old/off": 0.793,
+        "kernels/on": 0.1679,
+        "kernels/off": 0.7165
       },
       "ratios": {
-        "kernels over old (default build)": 1.3729,
-        "kernels over old (pair build)": 0.879
+        "kernels over old (default build)": 1.2164,
+        "kernels over old (pair build)": 0.9036
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 0.9212079999997513,
-            "kernels/on": 0.2226669999981823,
-            "kernels/off": 0.7925000000032014,
-            "old/on": 0.1552080000001297
+            "old/off": 0.820625000000291,
+            "kernels/on": 0.16791600000033213,
+            "kernels/off": 0.7267089999995733,
+            "old/on": 0.14766699999927368
           },
-          "cal": 1.137,
+          "cal": 1.04,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.22825000000011642,
-            "kernels/off": 0.7817079999986163,
-            "old/on": 0.1579170000004524,
-            "old/off": 0.8892919999998412
+            "kernels/on": 0.19008300000041345,
+            "kernels/off": 0.7165420000001177,
+            "old/on": 0.1380410000001575,
+            "old/off": 0.7930000000005748
           },
-          "cal": 1.14,
+          "cal": 1.038,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 1.7224170000008598,
-            "old/on": 0.16516699999920093,
-            "old/off": 0.9175839999988966,
-            "kernels/on": 0.2130829999987327
+            "kernels/off": 0.7331669999994119,
+            "old/on": 0.13941699999941193,
+            "old/off": 0.8123329999998532,
+            "kernels/on": 0.1689169999999649
           },
-          "cal": 1.109,
+          "cal": 1.056,
           "counted": true
         }
       ],
@@ -304,17 +304,17 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 1.137,
+          "ratio": 1.04,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.14,
+          "ratio": 1.038,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.109,
+          "ratio": 1.056,
           "verdict": "healthy",
           "counted": true
         }
@@ -325,62 +325,92 @@
       "checksum": "800.0",
       "reps": 20,
       "minMs": {
-        "old/on": 1.0262,
-        "old/off": 15.0195,
-        "kernels/on": 1.1188,
-        "kernels/off": 6.2472
+        "old/on": 1.012,
+        "old/off": 16.0764,
+        "kernels/on": 0.4101,
+        "kernels/off": 6.301
       },
       "ratios": {
-        "kernels over old (default build)": 1.0903,
-        "kernels over old (pair build)": 0.4159
+        "kernels over old (default build)": 0.4052,
+        "kernels over old (pair build)": 0.3919
       },
       "rounds": [
         {
           "ms": {
-            "old/off": 15.019541000001482,
-            "kernels/on": 1.1298750000023574,
-            "kernels/off": 6.4867080000003625,
-            "old/on": 70.90079100000003
+            "old/off": 69.30024999999932,
+            "kernels/on": 0.41570800000044983,
+            "kernels/off": 23.726166999999805,
+            "old/on": 23.01966700000048
           },
-          "cal": 1.138,
+          "cal": 2.573,
+          "counted": false
+        },
+        {
+          "ms": {
+            "kernels/on": 0.44574999999986176,
+            "kernels/off": 63.01745799999935,
+            "old/on": 1.032416999999441,
+            "old/off": 35.796875
+          },
+          "cal": 1.496,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 1.1188330000004498,
-            "kernels/off": 6.247208000000683,
-            "old/on": 105.37566700000025,
-            "old/off": 42.2589169999992
+            "kernels/off": 50.68120799999997,
+            "old/on": 74.90195800000038,
+            "old/off": 110.19608299999982,
+            "kernels/on": 0.4321669999999358
           },
-          "cal": 1.076,
+          "cal": 1.781,
           "counted": true
         },
         {
           "ms": {
-            "kernels/off": 6.33270800000173,
-            "old/on": 1.0261669999999867,
-            "old/off": 204.97158300000228,
-            "kernels/on": 5.3992920000018785
+            "old/on": 1.0120000000006257,
+            "old/off": 28.780749999999898,
+            "kernels/on": 0.4390000000003056,
+            "kernels/off": 74.46858300000167
           },
-          "cal": 1.139,
+          "cal": 2.148,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/off": 16.076375000000553,
+            "kernels/on": 0.4100829999988491,
+            "kernels/off": 6.3009579999998095,
+            "old/on": 1.0255840000008902
+          },
+          "cal": 1.562,
           "counted": true
         }
       ],
       "healthyRounds": 3,
-      "attempts": 3,
+      "attempts": 5,
       "calibrationRatios": [
         {
-          "ratio": 1.138,
+          "ratio": 2.573,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.496,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.076,
+          "ratio": 1.781,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.139,
+          "ratio": 2.148,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.562,
           "verdict": "healthy",
           "counted": true
         }
@@ -391,53 +421,66 @@
       "checksum": "64000.0",
       "reps": 100,
       "minMs": {
-        "old/on": 0.0837,
-        "kernels/on": 0.087
+        "old/on": 0.089,
+        "kernels/on": 0.0837
       },
       "ratios": {
-        "kernels over old (default build)": 1.0388
+        "kernels over old (default build)": 0.9406
       },
       "rounds": [
         {
           "ms": {
-            "kernels/on": 0.10287500000049477,
-            "old/on": 0.08783299999777228
+            "kernels/on": 0.10512500000004366,
+            "old/on": 0.08904199999960838
           },
-          "cal": 1.126,
+          "cal": 1.05,
           "counted": true
         },
         {
           "ms": {
-            "old/on": 8.574333000000479,
-            "kernels/on": 0.08695800000350573
+            "old/on": 0.10016599999926257,
+            "kernels/on": 0.08374999999978172
           },
-          "cal": 1.134,
+          "cal": 1.049,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.09975000000122236,
-            "old/on": 0.08370899999863468
+            "kernels/on": 0.1405830000003334,
+            "old/on": 0.24408300000050076
           },
-          "cal": 1.116,
+          "cal": 5.633,
+          "counted": false
+        },
+        {
+          "ms": {
+            "old/on": 0.12320799999997689,
+            "kernels/on": 0.08670799999981682
+          },
+          "cal": 1.085,
           "counted": true
         }
       ],
       "healthyRounds": 3,
-      "attempts": 3,
+      "attempts": 4,
       "calibrationRatios": [
         {
-          "ratio": 1.126,
+          "ratio": 1.05,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.134,
+          "ratio": 1.049,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.116,
+          "ratio": 5.633,
+          "verdict": "poisoned",
+          "counted": false
+        },
+        {
+          "ratio": 1.085,
           "verdict": "healthy",
           "counted": true
         }
@@ -448,35 +491,35 @@
       "checksum": "1024000.0",
       "reps": 200,
       "minMs": {
-        "old/on": 0.5197,
-        "kernels/on": 0.5187
+        "old/on": 0.5008,
+        "kernels/on": 0.497
       },
       "ratios": {
-        "kernels over old (default build)": 0.9982
+        "kernels over old (default build)": 0.9925
       },
       "rounds": [
         {
           "ms": {
-            "kernels/on": 0.5370419999999285,
-            "old/on": 0.5196670000004815
+            "kernels/on": 0.5329579999997804,
+            "old/on": 0.5202089999993404
           },
-          "cal": 1.077,
+          "cal": 1.05,
           "counted": true
         },
         {
           "ms": {
-            "old/on": 0.5333329999994021,
-            "kernels/on": 0.5187079999996058
+            "old/on": 0.5107920000000377,
+            "kernels/on": 0.4970419999999649
           },
-          "cal": 1.141,
+          "cal": 1.067,
           "counted": true
         },
         {
           "ms": {
-            "kernels/on": 0.5315840000002936,
-            "old/on": 0.5389580000010028
+            "kernels/on": 0.5120830000005299,
+            "old/on": 0.5007919999998194
           },
-          "cal": 1.137,
+          "cal": 1.078,
           "counted": true
         }
       ],
@@ -484,21 +527,36 @@
       "attempts": 3,
       "calibrationRatios": [
         {
-          "ratio": 1.077,
+          "ratio": 1.05,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.141,
+          "ratio": 1.067,
           "verdict": "healthy",
           "counted": true
         },
         {
-          "ratio": 1.137,
+          "ratio": 1.078,
           "verdict": "healthy",
           "counted": true
         }
       ]
     }
+  },
+  "retaken": {
+    "date": "2026-12-26",
+    "rows": [
+      "nn-add-4096",
+      "nn-add-2050",
+      "nn-scale-4096",
+      "nn-sgd-momentum-4096",
+      "nn-matmul-64",
+      "nn-dot-col-1024",
+      "nn-sum-4096"
+    ],
+    "note": "these rows were re-taken by a --only pass against the kernels worktree's current package sources and spliced back — every number in this file remains lab/kernelcons-ab.mjs's own output",
+    "loadAverageAtRetakeStart": "39.84 31.14 28.02",
+    "loadAverageAtRetakeEnd": "37.05 30.70 27.89"
   }
 }

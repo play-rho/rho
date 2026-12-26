@@ -362,6 +362,19 @@ is a small bignum on 30-bit limbs.
 
 ## std/test — the ulp metric, the assert composition, the skip derivation
 
+**One equality check.** The suite's equality surface is `eq[T]` alone:
+one generic check over every type whose `==` the language defines — a
+bool, an i64, a string, `Bytes`, a tuple, a struct with a user `impl
+Eq` all ride the same method, and the failure line renders both sides
+through Show. The per-type spellings an earlier draft carried
+(`eqBool`/`eqI32`/`eqStr`/`eqBytes`/`eqF64`/`eqShow`) are gone; what a
+generic `==` cannot express stays explicit beside it: `isTrue` for a
+bare condition, and the tolerance helpers `approx` (the Suite method)
+plus the free `approxF64`/`ulpDiff64` pair. `eq` over f64 is plain IEEE
+`==` — NaN equals nothing — so a pin that must answer on a NaN spells
+`s.isTrue(label, got != got)` and a pin that needs a tolerance spells
+`approx`.
+
 **The ulp distance derivation.** `ulpDiff64` reads each double's IEEE
 bits (the language's `toBits()`, one instruction — nothing here
 reimplements bit plumbing), strips the sign, and the distance is

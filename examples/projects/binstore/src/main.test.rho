@@ -99,26 +99,26 @@ fn main() -> i32 {
   // move law shapes the reads: one root view, the record views re-sliced
   // from it.
   let buf = ledger();
-  s.eqI32("the append-only store holds six 8-byte records", 6, record.count(buf));
-  s.eqI32("the buffer carries the exact bytes", 48, buf.len());
+  s.eq("the append-only store holds six 8-byte records", 6, record.count(buf));
+  s.eq("the buffer carries the exact bytes", 48, buf.len());
   // The library's whole-buffer walk takes the buffer, so it runs before
   // the root view below takes the ownership.
-  s.eqI64("the store walk totals 3820", 3820, record.totalWeight(buf));
+  s.eq("the store walk totals 3820", 3820, record.totalWeight(buf));
   let all = buf[0..buf.len()];
   let first = all[0..8];
-  s.eqI32("record 0 decodes as appended (1001, 3, 550)", 1001, record.idAt(first));
-  s.eqI32("record 0's quantity", 3, record.qtyAt(first));
-  s.eqI32("record 0's weight", 550, record.weightAt(first));
+  s.eq("record 0 decodes as appended (1001, 3, 550)", 1001, record.idAt(first));
+  s.eq("record 0's quantity", 3, record.qtyAt(first));
+  s.eq("record 0's weight", 550, record.weightAt(first));
   let last = all[40..48];
-  s.eqI32("record 5 decodes as appended (1006, 30, 15)", 1006, record.idAt(last));
-  s.eqI32("record 5's quantity", 30, record.qtyAt(last));
-  s.eqI32("record 5's weight", 15, record.weightAt(last));
+  s.eq("record 5 decodes as appended (1006, 30, 15)", 1006, record.idAt(last));
+  s.eq("record 5's quantity", 30, record.qtyAt(last));
+  s.eq("record 5's weight", 15, record.weightAt(last));
 
   // The big-endian bytes themselves: 1001 is 0x000003E9, 550 is 0x0226.
-  s.eqI32("the id's most significant byte leads", 0, first[0]);
-  s.eqI32("the id's low byte is 0xE9", 0xE9, first[3]);
-  s.eqI32("the weight's high byte is 0x02", 2, first[6]);
-  s.eqI32("the weight's low byte is 0x26", 0x26, first[7]);
+  s.eq("the id's most significant byte leads", 0, first[0]);
+  s.eq("the id's low byte is 0xE9", 0xE9, first[3]);
+  s.eq("the weight's high byte is 0x02", 2, first[6]);
+  s.eq("the weight's low byte is 0x26", 0x26, first[7]);
 
   // The report's own walk — per-record views — answers the same total.
   let mut reportWeight = 0i64;
@@ -127,15 +127,15 @@ fn main() -> i32 {
     reportWeight += record.weightAt(all[r * 8..r * 8 + 8]);
     r += 1;
   }
-  s.eqI64("the per-record views total the same 3820", 3820, reportWeight);
+  s.eq("the per-record views total the same 3820", 3820, reportWeight);
 
   // The lookups, both sides of the boundary.
-  s.eqStr("the hit answers the row's fields", "qty 7, weight 125", lookup(all, 1004));
-  s.eqStr("the miss answers absent", "absent", lookup(all, 9999));
+  s.eq("the hit answers the row's fields", "qty 7, weight 125", lookup(all, 1004));
+  s.eq("the miss answers absent", "absent", lookup(all, 9999));
 
   // The entry's exact lines and answer.
-  s.eqStr("the report renders byte for byte", "ledger: 6 records, 48 bytes\n   id qty  weight\n1001  3  550\n1002 12   40\n1003  1 2100\n1004  7  125\n1005  2  990\n1006 30   15\ntotals: qty 55, weight 3820 (store walk 3820)\nheaviest: 1003 at 2100\nlookup 1004: qty 7, weight 125\nlookup 9999: absent", lines());
-  s.eqI32("main() answers the heaviest part's id", 1003, heaviestId());
+  s.eq("the report renders byte for byte", "ledger: 6 records, 48 bytes\n   id qty  weight\n1001  3  550\n1002 12   40\n1003  1 2100\n1004  7  125\n1005  2  990\n1006 30   15\ntotals: qty 55, weight 3820 (store walk 3820)\nheaviest: 1003 at 2100\nlookup 1004: qty 7, weight 125\nlookup 9999: absent", lines());
+  s.eq("main() answers the heaviest part's id", 1003, heaviestId());
 
   println(s.report());
   s.exitCode()

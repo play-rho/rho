@@ -28,13 +28,13 @@ fn main() -> i32 {
   vs.push(0.000061);
   vs.push(3.14159);
   let bits = linalg.f32ArrayToF16Bits(vs);
-  s.eqI64("half array length", vs.len(), bits.len());
-  s.eqI32("half array 1.0", 15360, bits[0]);
-  s.eqI32("half array -2.0", 49152, bits[1]);
-  s.eqI32("half array max keeps the value", 31743, bits[3]);
-  s.eqI32("half array zero", 0, bits[4]);
+  s.eq("half array length", vs.len(), bits.len());
+  s.eq("half array 1.0", 15360, bits[0]);
+  s.eq("half array -2.0", 49152, bits[1]);
+  s.eq("half array max keeps the value", 31743, bits[3]);
+  s.eq("half array zero", 0, bits[4]);
   let back = linalg.f16ArrayToF32(bits);
-  s.eqI64("half round trip length", vs.len(), back.len());
+  s.eq("half round trip length", vs.len(), back.len());
   // The identity on the half-EXACT values (the storage's lossless set);
   // the spread's general values ride the scalar twins' own conversion —
   // the half format is lossy past its 10 mantissa bits, and the array
@@ -80,7 +80,7 @@ fn main() -> i32 {
   // (their offsets zero), left and right lean opposite ways.
   s.isTrue("frustum left leans in", f.left.n.x > 0.0);
   s.isTrue("frustum right leans out", f.right.n.x < 0.0);
-  s.eqF64("frustum side planes pass the origin", 0.0, f.left.d);
+  s.eq("frustum side planes pass the origin", 0.0, f.left.d);
   let inside = linalg.Vec3[f64] { x: 0.0, y: 0.0, z: 0.0 - 1.0 };
   // The plane law the tests compose: n . p + d >= 0 on all six — the
   // point ahead passes each (the fields are the law's own words).
@@ -168,23 +168,23 @@ fn main() -> i32 {
   // The ground grid: (cols+1)*(rows+1) vertices, two triangles per cell,
   // +Y normals, the UV corners exact, the XZ span symmetric.
   let g = mesh.gridMesh(2, 2, 1.0);
-  s.eqI64("grid vertex count", 9i64, g.vertexCount());
-  s.eqI64("grid triangle count", 8i64, g.triangleCount());
-  s.eqF64("grid first normal is +y", 1.0, g.nrm[1]);
-  s.eqF64("grid first corner x", 0.0 - 0.5, g.pos[0]);
-  s.eqF64("grid first corner z", 0.0 - 0.5, g.pos[2]);
-  s.eqF64("grid last corner x", 0.5, g.pos[24]);
-  s.eqF64("grid last corner z", 0.5, g.pos[26]);
-  s.eqF64("grid uv starts at 0", 0.0, g.uv[0]);
-  s.eqF64("grid uv ends at 1", 1.0, g.uv[17]);
+  s.eq("grid vertex count", 9i64, g.vertexCount());
+  s.eq("grid triangle count", 8i64, g.triangleCount());
+  s.eq("grid first normal is +y", 1.0, g.nrm[1]);
+  s.eq("grid first corner x", 0.0 - 0.5, g.pos[0]);
+  s.eq("grid first corner z", 0.0 - 0.5, g.pos[2]);
+  s.eq("grid last corner x", 0.5, g.pos[24]);
+  s.eq("grid last corner z", 0.5, g.pos[26]);
+  s.eq("grid uv starts at 0", 0.0, g.uv[0]);
+  s.eq("grid uv ends at 1", 1.0, g.uv[17]);
   let g2 = mesh.gridMesh(4, 3, 2.0);
-  s.eqI64("grid counts scale", 5 * 4, g2.vertexCount());
-  s.eqI64("grid triangles scale", 4 * 3 * 2, g2.triangleCount());
+  s.eq("grid counts scale", 5 * 4, g2.vertexCount());
+  s.eq("grid triangles scale", 4 * 3 * 2, g2.triangleCount());
   // The box: 24 vertices (four per face), 12 triangles, the corners on
   // the +-half walls, every normal an axis unit.
   let b = mesh.boxMesh(2.0, 2.0, 2.0);
-  s.eqI64("box vertex count", 24i64, b.vertexCount());
-  s.eqI64("box triangle count", 12i64, b.triangleCount());
+  s.eq("box vertex count", 24i64, b.vertexCount());
+  s.eq("box triangle count", 12i64, b.triangleCount());
   let mut axisNormals = true;
   let mut nrmIdx = 0;
   while nrmIdx < 24 {
@@ -214,10 +214,10 @@ fn main() -> i32 {
   // The UV sphere: (lat+1)*(lon+1) vertices, lat*lon*2 triangles, the
   // poles exact (+-y), every normal the unit length the lighting wants.
   let sp = mesh.sphereMesh(1.0, 4, 8);
-  s.eqI64("sphere vertex count", 5 * 9, sp.vertexCount());
-  s.eqI64("sphere triangle count", 4 * 8 * 2, sp.triangleCount());
-  s.eqF64("sphere top pole is +y", 1.0, sp.nrm[1]);
-  s.eqF64("sphere top pole rides the radius", 1.0, sp.pos[1]);
+  s.eq("sphere vertex count", 5 * 9, sp.vertexCount());
+  s.eq("sphere triangle count", 4 * 8 * 2, sp.triangleCount());
+  s.eq("sphere top pole is +y", 1.0, sp.nrm[1]);
+  s.eq("sphere top pole rides the radius", 1.0, sp.pos[1]);
   let mut unitNormals = true;
   let mut vi = 0;
   while vi < sp.vertexCount() {
@@ -234,9 +234,9 @@ fn main() -> i32 {
   // Degenerate arguments take the shortest legal shape (the clamp law,
   // not a trap): the counts hold at the clamped sizes.
   let dg = mesh.gridMesh(0, 0, 1.0);
-  s.eqI64("grid clamps to one cell", 4i64, dg.vertexCount());
+  s.eq("grid clamps to one cell", 4i64, dg.vertexCount());
   let nb = mesh.boxMesh(0.0 - 1.0, 1.0, 1.0);
-  s.eqI64("box clamps a negative width", 24i64, nb.vertexCount());
+  s.eq("box clamps a negative width", 24i64, nb.vertexCount());
   let code = s.exitCode();
   if code != 0 {
     println(s.report());

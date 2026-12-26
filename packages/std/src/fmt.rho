@@ -29,8 +29,8 @@
 ///
 /// SIGNEDNESS LAW (integers). Values print SIGNED in every radix: -255 in
 /// radix 16 is "-ff", never "ffffff01" — the same law as JavaScript's
-/// Number.prototype.toString(radix), which is exactly what the test suite
-/// checks against. Zero-padding and width apply to the signed string as
+/// Number.prototype.toString(radix) answers. Zero-padding and width apply
+/// to the signed string as
 /// a whole.
 ///
 /// THE F64 LAWS. The three f64 spellings are defined to agree with

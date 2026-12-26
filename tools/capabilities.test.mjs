@@ -37,8 +37,8 @@ import {
 } from "./capabilities-page.mjs";
 import {
   nodeProbeGrid,
-  wasmtimeOnPath,
   wasmtimeProbeGrid,
+  wasmtimeProbeSkipReason,
 } from "./enginematrix.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -521,7 +521,7 @@ describe("capabilities: the page's engine cross is the probes' own answers", () 
     }
   });
 
-  it("the committed wasmtime row answers exactly what the probes answer, when one is on PATH", { skip: !wasmtimeOnPath() ? "no wasmtime on PATH" : false }, () => {
+  it("the committed wasmtime row answers exactly what the probes answer, when one is on PATH", { skip: wasmtimeProbeSkipReason() }, () => {
     const live = wasmtimeProbeGrid();
     // The committed row spells the engine's role, not the binary path; the
     // name starts with the engine.

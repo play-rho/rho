@@ -93,15 +93,15 @@ fn outlivesScopeEx() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("clone: struct isolation (original 10, copy 99)", 1099, structIsolationEx());
+  s.eq("clone: struct isolation (original 10, copy 99)", 1099, structIsolationEx());
 
-  s.eqI32("clone: Array elements cloned (original 1, copy 99)", 199, arrayElementsEx());
+  s.eq("clone: Array elements cloned (original 1, copy 99)", 199, arrayElementsEx());
 
-  s.eqI32("clone: Map elements cloned (len 2, original 1, copy 99)", 309, mapElementsEx());
+  s.eq("clone: Map elements cloned (len 2, original 1, copy 99)", 309, mapElementsEx());
 
-  s.eqI32("clone: enum variant rebuilt (r 7, equal)", 8, enumWalkEx());
+  s.eq("clone: enum variant rebuilt (r 7, equal)", 8, enumWalkEx());
 
-  s.eqI32("clone: the copy outlives the original's scope (id 2, val 5)", 205, outlivesScopeEx());
+  s.eq("clone: the copy outlives the original's scope (id 2, val 5)", 205, outlivesScopeEx());
 
   println(s.report());
   s.exitCode()

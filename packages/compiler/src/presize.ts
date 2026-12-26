@@ -16,9 +16,8 @@
  * — which pays one push call per element: three header loads (len, cap,
  * data), the capacity compare-and-branch, the store, the length bump, and —
  * across the fill — the whole doubling growth chain, whose retired buffers
- * push the peak bump high-water to roughly twice the final buffer (the lab
- * fir kernel measured +685 pages against the ~256 its algorithm minimally
- * needs; fnv +45 against ~17). The rewrite replaces the allocation call with
+ * push the peak bump high-water to roughly twice the final buffer. The
+ * rewrite replaces the allocation call with
  * the preallocating constructor the language already exposes
  * (`Type.new(n)` — the `rho_array_new_cap*` / `rho_bytes_new_cap`
  * prealloc constructors), and each push with the bounds-proven

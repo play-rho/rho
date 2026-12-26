@@ -2,7 +2,7 @@
 //
 // The std doc-comment examples' real checks for the check harnesses. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
-// pins it with eqStr, and the line prints after the check — the expectation
+// pins it with eq, and the line prints after the check — the expectation
 // lives in code, never in a comment header. std/bench's example reads the
 // host clock inside bench.bench, so `rho test`'s deterministic engine
 // cannot run it; the Node doc-examples leg supplies the clock group there
@@ -14,7 +14,7 @@ import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 
@@ -35,11 +35,11 @@ fn exPropsCheck() -> string {
   out
 }
 
-fn exTestEqI32() -> string {
+fn exTestEqContinues() -> string {
   let mut out = "";
   let mut s = test.suite();
-  s.eqI32("add", 3, 4);
-  s.eqI32("add ok", 2, 2);
+  s.eq("add", 3, 4);
+  s.eq("add ok", 2, 2);
   out += s.report() + "\n";
   out += "${s.checked()}\n";
   out += "${s.failed()}\n";
@@ -81,7 +81,7 @@ fn exTestApprox() -> string {
 fn main() -> i32 {
   let mut s = test.suite();
   check(s, "props.check shrinks", "fail\n-487825820\n-1\n", exPropsCheck());
-  check(s, "test.eqI32 continues", "add: want 3, got 4\n2\ntrue\n1\n", exTestEqI32());
+  check(s, "test.eq continues", "add: want 3, got 4\n2\ntrue\n1\n", exTestEqContinues());
   check(
     s,
     "test.eq generic",

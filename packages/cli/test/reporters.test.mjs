@@ -292,12 +292,12 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
       assert.deepEqual(w0209, {
         id: "W0210",
         name: "manual-index-loop",
-        shortDescription: { text: "a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand, where `for i in 0..xs.len()` is the language's own spelling of the same walk" },
+        shortDescription: { text: "a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand — a report-only style warning, never an automatic rewrite" },
         fullDescription: {
-          text: "a `let mut` counter starts at 0 and a `while` compares it against a `.len()` whose sequence the body indexes by that counter, stepping it with a trailing `i += 1` — the manual spelling of the range loop. The lints ride `rho lint` and the language server, never a plain compile; a loop whose body lacks the `xs[i]` read (a bare counting loop) is not the shape and stays silent",
+          text: "a `let mut` counter starts at 0 and a `while` compares it against a `.len()` whose sequence the body indexes by that counter, stepping it with a trailing `i += 1` — the manual spelling of an indexed walk. The lints ride `rho lint` and the language server, never a plain compile; a loop whose body lacks the `xs[i]` read (a bare counting loop) is not the shape and stays silent",
         },
         help: {
-          text: "write `for i in 0..xs.len()` — the counter comes with the loop and the body keeps every `xs[i]`; `rho lint --fix` rewrites it when the rewrite is proven safe (no second counter write, no `continue` targeting the loop, the sequence not touched by name, the counter unread after the loop, no comment in the rewritten region)",
+          text: "rewrite by hand only after checking that `for i in 0..xs.len()` preserves meaning: a range evaluates its bounds once, while the `while` re-evaluates `xs.len()` every iteration. Arrays alias, so a call or another binding may grow the sequence; a user-defined `len`, `Index.get` or `Index.set` may also have effects, and the counter may be read after the loop or captured by a closure. `rho lint --fix` deliberately never rewrites W0210",
         },
         helpUri: errorsUrl("W0210"),
       });
@@ -307,7 +307,7 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
         ruleId: "W0210",
         level: "warning",
         message: {
-          text: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
+          text: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)",
         },
         locations: [
           {
@@ -392,11 +392,11 @@ describe("rho lint --format json — the plain JSON document's schema", { skip: 
         findings: [
           {
             code: "W0210",
-            message: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (write 'for i in 0..xs.len()' instead; 'rho lint --fix' rewrites it)",
+            message: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)",
             file: "src/loop.rho",
             line: 7,
             column: 3,
-            fixable: true,
+            fixable: false,
           },
         ],
         errors: [],

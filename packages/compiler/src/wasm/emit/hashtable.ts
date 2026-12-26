@@ -367,7 +367,7 @@ export function emitHtProbe(
   w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(L.tomb);
   w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(L.won);
   // The start slot settles the common probe without walking, the two laws
-  // the old per-slot probe's first iteration carried:
+  // a probe's first iteration carries:
   //  - the start slot holds this exact hash word: the key check decides (a
   //    hit answers before the scan runs; a false byte-word match falls in),
   //  - the start slot is empty: nothing on the probe sequence sits past it,
@@ -413,8 +413,8 @@ export function emitHtProbe(
   // compact array is the walk's only resident (empty and tombstone tests
   // never touch the slot array; the cached-hash word loads only when the
   // byte says the slot may hold the key). The stop is the first empty byte,
-  // the tombstone pick the first 0x01 byte before it, exactly the old
-  // per-slot walk's laws.
+  // the tombstone pick the first 0x01 byte before it — the per-slot walk's
+  // own laws.
   w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID); // B_SCAN > L_SCAN
   // byte = ctrls[idx]: 0 = empty (the stop), 1 = tombstone, else occupied.
   w.byte(OP_LOCAL_GET).u32(L.ctrls).byte(OP_LOCAL_GET).u32(L.idx).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0).byte(OP_LOCAL_TEE).u32(L.mask).byte(OP_I32_EQZ);
@@ -452,7 +452,7 @@ export function emitHtProbe(
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(L.found);
   // idx already addresses the walked slot — the remove paths tombstone the
-  // control BYTE at ctrls + idx (the old per-slot probe's contract: idx is
+  // control BYTE at ctrls + idx (the probe's contract: idx is
   // the resolved slot's index on every exit path).
   w.byte(OP_BR).u32(3); // eq-if < hash-if < L_SCAN < B_SCAN
   w.byte(OP_END);

@@ -21,7 +21,7 @@ import "std/test";
 fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -36,7 +36,7 @@ fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[
 fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -51,7 +51,7 @@ fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Arr
 fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -66,7 +66,7 @@ fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Ar
 fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -80,7 +80,7 @@ fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Ar
 
 fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
   if got.len() != want.len() {
-    s.eqI32("${label}: rank", want.len(), got.len());
+    s.eq("${label}: rank", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -177,59 +177,59 @@ fn main() -> i32 {
   match dense.window(a23, [0], [2, 3]) {
     Ok(_) => s.isTrue("f64 window start rank answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 window start rank want", 2, want);
-      s.eqI32("f64 window start rank got", 1, got);
+      s.eq("f64 window start rank want", 2, want);
+      s.eq("f64 window start rank got", 1, got);
     },
     Err(_) => s.isTrue("f64 window start rank: wrong variant", false),
   }
   match dense.window(a23, [0, 0], [2]) {
     Ok(_) => s.isTrue("f64 window size rank answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 window size rank want", 2, want);
-      s.eqI32("f64 window size rank got", 1, got);
+      s.eq("f64 window size rank want", 2, want);
+      s.eq("f64 window size rank got", 1, got);
     },
     Err(_) => s.isTrue("f64 window size rank: wrong variant", false),
   }
   match dense.window(a23, [0, 0], [0, 3]) {
     Ok(_) => s.isTrue("f64 window zero extent answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("f64 window zero extent dim", 0, dim);
-      s.eqI32("f64 window zero extent value", 0, value);
+      s.eq("f64 window zero extent dim", 0, dim);
+      s.eq("f64 window zero extent value", 0, value);
     },
     Err(_) => s.isTrue("f64 window zero extent: wrong variant", false),
   }
   match dense.window(a23, [0, 0], [2, -1]) {
     Ok(_) => s.isTrue("f64 window negative extent answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("f64 window negative extent dim", 1, dim);
-      s.eqI32("f64 window negative extent value", -1, value);
+      s.eq("f64 window negative extent dim", 1, dim);
+      s.eq("f64 window negative extent value", -1, value);
     },
     Err(_) => s.isTrue("f64 window negative extent: wrong variant", false),
   }
   match dense.window(a23, [-1, 0], [1, 3]) {
     Ok(_) => s.isTrue("f64 window negative start answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f64 window negative start dim", 0, dim);
-      s.eqI32("f64 window negative start index", -1, index);
-      s.eqI32("f64 window negative start size", 2, size);
+      s.eq("f64 window negative start dim", 0, dim);
+      s.eq("f64 window negative start index", -1, index);
+      s.eq("f64 window negative start size", 2, size);
     },
     Err(_) => s.isTrue("f64 window negative start: wrong variant", false),
   }
   match dense.window(a23, [2, 0], [1, 3]) {
     Ok(_) => s.isTrue("f64 window start overshoot answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f64 window start overshoot dim", 0, dim);
-      s.eqI32("f64 window start overshoot index", 2, index);
-      s.eqI32("f64 window start overshoot size", 2, size);
+      s.eq("f64 window start overshoot dim", 0, dim);
+      s.eq("f64 window start overshoot index", 2, index);
+      s.eq("f64 window start overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f64 window start overshoot: wrong variant", false),
   }
   match dense.window(a23, [0, 2], [2, 2]) {
     Ok(_) => s.isTrue("f64 window extent overshoot answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f64 window extent overshoot dim", 1, dim);
-      s.eqI32("f64 window extent overshoot index", 3, index);
-      s.eqI32("f64 window extent overshoot size", 3, size);
+      s.eq("f64 window extent overshoot dim", 1, dim);
+      s.eq("f64 window extent overshoot index", 3, index);
+      s.eq("f64 window extent overshoot size", 3, size);
     },
     Err(_) => s.isTrue("f64 window extent overshoot: wrong variant", false),
   }
@@ -291,43 +291,43 @@ fn main() -> i32 {
   match dense.row(x3, 0) {
     Ok(_) => s.isTrue("f64 row rank-1 answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 row rank want", 2, want);
-      s.eqI32("f64 row rank got", 1, got);
+      s.eq("f64 row rank want", 2, want);
+      s.eq("f64 row rank got", 1, got);
     },
     Err(_) => s.isTrue("f64 row rank-1: wrong variant", false),
   }
   match dense.col(x3, 0) {
     Ok(_) => s.isTrue("f64 col rank-1 answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 col rank want", 2, want);
-      s.eqI32("f64 col rank got", 1, got);
+      s.eq("f64 col rank want", 2, want);
+      s.eq("f64 col rank got", 1, got);
     },
     Err(_) => s.isTrue("f64 col rank-1: wrong variant", false),
   }
   match dense.row(a23, 2) {
     Ok(_) => s.isTrue("f64 row overshoot answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f64 row overshoot dim", 0, dim);
-      s.eqI32("f64 row overshoot index", 2, index);
-      s.eqI32("f64 row overshoot size", 2, size);
+      s.eq("f64 row overshoot dim", 0, dim);
+      s.eq("f64 row overshoot index", 2, index);
+      s.eq("f64 row overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f64 row overshoot: wrong variant", false),
   }
   match dense.row(a23, -1) {
     Ok(_) => s.isTrue("f64 row negative answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f64 row negative dim", 0, dim);
-      s.eqI32("f64 row negative index", -1, index);
-      s.eqI32("f64 row negative size", 2, size);
+      s.eq("f64 row negative dim", 0, dim);
+      s.eq("f64 row negative index", -1, index);
+      s.eq("f64 row negative size", 2, size);
     },
     Err(_) => s.isTrue("f64 row negative: wrong variant", false),
   }
   match dense.col(a23, 3) {
     Ok(_) => s.isTrue("f64 col overshoot answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f64 col overshoot dim", 1, dim);
-      s.eqI32("f64 col overshoot index", 3, index);
-      s.eqI32("f64 col overshoot size", 3, size);
+      s.eq("f64 col overshoot dim", 1, dim);
+      s.eq("f64 col overshoot index", 3, index);
+      s.eq("f64 col overshoot size", 3, size);
     },
     Err(_) => s.isTrue("f64 col overshoot: wrong variant", false),
   }
@@ -376,17 +376,17 @@ fn main() -> i32 {
   match densef32.row(a2332, 5) {
     Ok(_) => s.isTrue("f32 row overshoot answered Err", false),
     Err(densef32.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f32 row overshoot dim", 0, dim);
-      s.eqI32("f32 row overshoot index", 5, index);
-      s.eqI32("f32 row overshoot size", 2, size);
+      s.eq("f32 row overshoot dim", 0, dim);
+      s.eq("f32 row overshoot index", 5, index);
+      s.eq("f32 row overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f32 row overshoot: wrong variant", false),
   }
   match densef32.window(a2332, [0, 0], [2]) {
     Ok(_) => s.isTrue("f32 window size rank answered Err", false),
     Err(densef32.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f32 window size rank want", 2, want);
-      s.eqI32("f32 window size rank got", 1, got);
+      s.eq("f32 window size rank want", 2, want);
+      s.eq("f32 window size rank got", 1, got);
     },
     Err(_) => s.isTrue("f32 window size rank: wrong variant", false),
   }
@@ -445,17 +445,17 @@ fn main() -> i32 {
   match densei32.window(a22i, [0, 2], [2, 1]) {
     Ok(_) => s.isTrue("i32 window overshoot answered Err", false),
     Err(densei32.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("i32 window overshoot dim", 1, dim);
-      s.eqI32("i32 window overshoot index", 2, index);
-      s.eqI32("i32 window overshoot size", 2, size);
+      s.eq("i32 window overshoot dim", 1, dim);
+      s.eq("i32 window overshoot index", 2, index);
+      s.eq("i32 window overshoot size", 2, size);
     },
     Err(_) => s.isTrue("i32 window overshoot: wrong variant", false),
   }
   match densei32.window(a22i, [0, 0], [1, 0]) {
     Ok(_) => s.isTrue("i32 window zero extent answered Err", false),
     Err(densei32.NdErr.BadShape(dim, value)) => {
-      s.eqI32("i32 window zero extent dim", 1, dim);
-      s.eqI32("i32 window zero extent value", 0, value);
+      s.eq("i32 window zero extent dim", 1, dim);
+      s.eq("i32 window zero extent value", 0, value);
     },
     Err(_) => s.isTrue("i32 window zero extent: wrong variant", false),
   }
@@ -504,9 +504,9 @@ fn main() -> i32 {
   match densei64.window(a22w, [2, 0], [1, 2]) {
     Ok(_) => s.isTrue("i64 window start overshoot answered Err", false),
     Err(densei64.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("i64 window start overshoot dim", 0, dim);
-      s.eqI32("i64 window start overshoot index", 2, index);
-      s.eqI32("i64 window start overshoot size", 2, size);
+      s.eq("i64 window start overshoot dim", 0, dim);
+      s.eq("i64 window start overshoot index", 2, index);
+      s.eq("i64 window start overshoot size", 2, size);
     },
     Err(_) => s.isTrue("i64 window start overshoot: wrong variant", false),
   }

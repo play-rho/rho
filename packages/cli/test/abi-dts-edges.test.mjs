@@ -65,15 +65,12 @@ describe("rho abi — the module-file refusals", () => {
       assert.equal(result.stdout, "");
     }));
 
-  it("a missing module file names the file and the OS read error, exit 1", () =>
+  it("a missing module file does not resolve — the usage refusal's 2, the words every source command speaks", () =>
     inScratch((dir) => {
       const ghost = join(dir, "ghost.wasm");
       const result = rho("abi", ghost);
-      assert.equal(result.status, 1);
-      assert.equal(
-        result.stderr,
-        `error: failed to read '${ghost}': ENOENT: no such file or directory, open '${ghost}'\n`,
-      );
+      assert.equal(result.status, 2);
+      assert.equal(result.stderr, `error: '${ghost}' does not exist\n`);
     }));
 
   it("a source file named where a module belongs refuses with the section verdict", () =>

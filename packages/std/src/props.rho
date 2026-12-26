@@ -29,8 +29,7 @@
 /// character range U+0020..U+00FF: rho cannot synthesize a character above
 /// U+00FF (`byte as char` is the only cast into char), the same law
 /// std/text documents. Strings are therefore Latin-1 printable text; the
-/// generator laws (length, shrinks, round trips) hold over that range and
-/// the suite pins them there.
+/// generator laws (length, shrinks, round trips) hold over that range.
 ///
 /// Deterministic behavior: every function is a pure function of its
 /// inputs; the same seed and arguments always produce the same values,

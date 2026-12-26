@@ -32,20 +32,20 @@ fn depth[T](s: Stack[T]) -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("a generic function instantiates per call site", 5, id(5));
-  s.eqStr("the same name is its own copy per type", "five", id("five"));
+  s.eq("a generic function instantiates per call site", 5, id(5));
+  s.eq("the same name is its own copy per type", "five", id("five"));
 
   let p = Pair[bool] { first: true, second: false };
-  s.eqBool("a generic inherent impl method returns its own type", false, p.swapped().first);
+  s.eq("a generic inherent impl method returns its own type", false, p.swapped().first);
 
   let deep: Stack[i32] = Stack.Top(3, Stack.Top(2, Stack.Top(1, Stack.Bottom)));
-  s.eqI32("generic enums recurse like any enum", 3, depth(deep));
+  s.eq("generic enums recurse like any enum", 3, depth(deep));
 
   let deeper: Stack[string] = Stack.Top(
     "a",
     Stack.Top("b", Stack.Top("c", Stack.Top("d", Stack.Bottom))),
   );
-  s.eqI32("monomorphic self-recursion compiles per instantiation", 4, depth(deeper));
+  s.eq("monomorphic self-recursion compiles per instantiation", 4, depth(deeper));
 
   println(s.report());
   s.exitCode()

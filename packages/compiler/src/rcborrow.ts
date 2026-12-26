@@ -885,18 +885,18 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
 // callee's frame-end drop of the parameter. The design note
 // (lab/notes/escape-analysis.md, the "What the prototype does NOT take" section's first design note)
 // spells the lever; the census (lab/results/borrowparams-census.json) sizes
-// it: 102 heap params across 115 units, 89 borrowable, 24 dup-opened call
-// sites, 18 convertible — an honest modest win, ~2 RC calls per read-heavy
-// use. The landed receiver rewrite above covers position 0 only (its sites
-// ride `borrowRecv`); positions >= 1 need the FULLY-borrowed call marking —
+// the win across the std corpus. The receiver rewrite above covers
+// position 0 only (its sites ride `borrowRecv`); positions >= 1 need the
+// FULLY-borrowed call marking —
 // `borrowArgs` reads every heap argument, so no per-position mask exists and
 // the ABI is all-or-nothing per callee: EVERY heap param of the callee
 // converts, and EVERY direct call site marks `borrowArgs`.
 //
-// The classification law, per callee (the census's verdict, mirrored):
+// The classification law, per callee:
 //
 // - Position 0 must already ride the borrowed convention when it is
-//   heap-typed — a mut receiver's own lowering mark or the landed rewrite's.
+//   heap-typed — a mut receiver's own lowering mark or the receiver
+//   rewrite's.
 //   `borrowArgs` skips its consumption too, so an owned first parameter
 //   would release the caller's reference the site no longer duplicates for.
 // - Every mention of every candidate parameter rides a borrow position: a
@@ -917,7 +917,7 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
 // - The cross-function checks are direct flag reads, not a separate
 //   fixpoint iteration. A `borrowRecv` mention of the parameter at an inner
 //   call's position 0 requires the inner callee's own parameter to be
-//   `borrowedRecv` (a mut receiver's lowering mark, or the landed rewrite's
+//   `borrowedRecv` (a mut receiver's lowering mark, or the receiver rewrite's
 //   — both completed before this sweep); a `borrowArgs` mention requires the
 //   inner callee's every heap parameter borrowed. A module body's flags are
 //   checkable; an extern's ABI is the host's (the boundary law and the
@@ -927,14 +927,14 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
 //   self-contained over the post-RC body — a dup from a borrowed parameter
 //   is a real bump regardless of where the copy goes — and because the only
 //   cross-function facts the law reads are flags that are final by
-//   placement (the lowering's and the landed rewrite's). The sweep's own
+//   placement (the lowering's and the receiver rewrite's). The sweep's own
 //   markings compose order-independently: a site rewritten for an
 //   earlier-processed callee presents its `borrowArgs` mention to a later
 //   candidate's verdict, which the mention law admits with the same flag
 //   check; a site rewritten for a later callee still reads as the
 //   dup-opened shape the original list carries (the splices defer to the
 //   sweep's end). A second sweep would find nothing new: position 0 is the
-//   landed rewrite's alone, so no flag this sweep could set unlocks a
+//   receiver rewrite's alone, so no flag this sweep could set unlocks a
 //   candidate it refused.
 // - Recursion needs no special refusal under this law: a recursive site is
 //   just another site, judged by the same window shape, and the converted

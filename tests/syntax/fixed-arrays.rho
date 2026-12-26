@@ -10,28 +10,28 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let arr: [i32; 3] = [1, 2, 3];
-  s.eqI32("the literal spelling fills the fixed array under the expectation", 2, arr[1]);
+  s.eq("the literal spelling fills the fixed array under the expectation", 2, arr[1]);
 
   let mut copy = arr;
   copy[0] = 9;
-  s.eqI32("a copy is element-wise and independent", 9, copy[0]);
-  s.eqI32("the source keeps its elements", 1, arr[0]);
+  s.eq("a copy is element-wise and independent", 9, copy[0]);
+  s.eq("the source keeps its elements", 1, arr[0]);
 
-  s.eqBool("two same-typed fixed arrays compare member-wise", true, [1, 2, 3] == [1, 2, 3]);
-  s.eqBool("a differing member decides", true, arr != [1, 2, 4]);
+  s.eq("two same-typed fixed arrays compare member-wise", true, [1, 2, 3] == [1, 2, 3]);
+  s.eq("a differing member decides", true, arr != [1, 2, 4]);
 
   let mut walked = 0;
   for v in arr {
     walked = walked * 10 + v;
   }
-  s.eqI32("for visits every element in order", 123, walked);
+  s.eq("for visits every element in order", 123, walked);
 
   let heap = arr.toArray();
-  s.eqI32("toArray is the copying escape to a heap array", 3, heap.len());
-  s.eqI32("the fixed array keeps its elements", 3, arr[2]);
+  s.eq("toArray is the copying escape to a heap array", 3, heap.len());
+  s.eq("the fixed array keeps its elements", 3, arr[2]);
 
   let row = Row { cells: [4, 5, 6] };
-  s.eqI32("a fixed-array field embeds its members inline", 5, row.cells[1]);
+  s.eq("a fixed-array field embeds its members inline", 5, row.cells[1]);
 
   println(s.report());
   s.exitCode()

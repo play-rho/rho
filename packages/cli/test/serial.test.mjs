@@ -214,7 +214,7 @@ describe("rho run: the built-in host serial ports", () => {
           "    Err(e) => serial.errMsg(e),",
           "    Ok(_) => \"opened\",",
           "  };",
-          '  s.eqStr("would block before its exchange", empty, "would block");',
+          '  s.eq("would block before its exchange", empty, "would block");',
           "  println(s.report());",
           "  s.exitCode()",
           "}",

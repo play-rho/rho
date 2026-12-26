@@ -5,31 +5,31 @@ import "std/test";
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("& binds tighter than ^, which binds tighter than |", 3, 1 | 2 ^ 3 & 4);
-  s.eqI32("+ binds tighter than <<", 32, 1 << 2 + 3);
-  s.eqI32("* binds tighter than +", 14, 2 + 3 * 4);
-  s.eqBool("comparisons bind tighter than equality", true, 1 < 2 == true);
+  s.eq("& binds tighter than ^, which binds tighter than |", 3, 1 | 2 ^ 3 & 4);
+  s.eq("+ binds tighter than <<", 32, 1 << 2 + 3);
+  s.eq("* binds tighter than +", 14, 2 + 3 * 4);
+  s.eq("comparisons bind tighter than equality", true, 1 < 2 == true);
 
   let negative = -8;
-  s.eqI32(">> is arithmetic on signed types", -4, negative >> 1);
-  s.eqBool("unary ! negates bools", true, !false);
-  s.eqI32("unary - is prefix", -5, -5);
-  s.eqI32("the cast binds tighter than unary minus", -2147483647, -1e21 as i32);
+  s.eq(">> is arithmetic on signed types", -4, negative >> 1);
+  s.eq("unary ! negates bools", true, !false);
+  s.eq("unary - is prefix", -5, -5);
+  s.eq("the cast binds tighter than unary minus", -2147483647, -1e21 as i32);
 
   let mut hits = 0;
   let bump = fn() -> bool {
     hits += 1;
     true
   };
-  s.eqBool("&& skips its right side when the left is false", false, false && bump());
-  s.eqI32("the skipped side never ran", 0, hits);
-  s.eqBool("|| answers without its right side when it can", true, true || bump());
-  s.eqI32("still nothing ran", 0, hits);
-  s.eqBool("the right side runs when the left asks for it", true, false || bump());
-  s.eqI32("the closure's shared cell took the write", 1, hits);
+  s.eq("&& skips its right side when the left is false", false, false && bump());
+  s.eq("the skipped side never ran", 0, hits);
+  s.eq("|| answers without its right side when it can", true, true || bump());
+  s.eq("still nothing ran", 0, hits);
+  s.eq("the right side runs when the left asks for it", true, false || bump());
+  s.eq("the closure's shared cell took the write", 1, hits);
 
-  s.eqI32("division truncates toward zero", -3, -7 / 2);
-  s.eqI32("remainder keeps the dividend's sign", -1, -7 % 2);
+  s.eq("division truncates toward zero", -3, -7 / 2);
+  s.eq("remainder keeps the dividend's sign", -1, -7 % 2);
 
   println(s.report());
   s.exitCode()

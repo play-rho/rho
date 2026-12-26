@@ -745,7 +745,7 @@ class RcInserter {
   /**
    * Push-order stamps of the live `loop` and `scope` frames, one stack per
    * kind. `dropFramesUpTo`'s boundary is the top of the kind's stack — the
-   * same frame the full-stack backward scan used to find — so the walk
+   * same frame the full-stack backward scan finds — so the walk
    * needs no stack scan at all (that scan was the other per-exit O(depth)
    * term, paid per `break`/`continue`/`leaveBlock`).
    */
@@ -1002,7 +1002,7 @@ class RcInserter {
    * declares it before the block), so it survives a region exit.
    *
    * The boundary is the kind's top frame (`frameTops` holds the stamps) —
-   * the same frame the full-stack backward scan used to find — and the drops
+   * the same frame the full-stack backward scan finds — and the drops
    * iterate the slot-bearing list at or above it: frames without homes
    * contribute nothing, and the list's order makes the emitted sequence
    * identical to the stack scan's. Returns the boundary frame itself,

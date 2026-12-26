@@ -43,22 +43,22 @@ fn main() -> i32 {
   let a = Vec2 { x: 1, y: 2 };
   let b = Vec2 { x: 10, y: 20 };
   let sum = a + b;
-  s.eqI32("+ lowers to the impl's add", 11, sum.x);
+  s.eq("+ lowers to the impl's add", 11, sum.x);
   let diff = b - a;
-  s.eqI32("- lowers to the impl's sub", 9, diff.x);
+  s.eq("- lowers to the impl's sub", 9, diff.x);
   let flipped = -a;
-  s.eqI32("unary - lowers to the impl's neg", -1, flipped.x);
+  s.eq("unary - lowers to the impl's neg", -1, flipped.x);
 
-  s.eqBool("== routes through Eq, != is its negation", true, a + b == b + a);
-  s.eqBool("a differing vector is unequal", true, a != b);
+  s.eq("== routes through Eq, != is its negation", true, a + b == b + a);
+  s.eq("a differing vector is unequal", true, a != b);
 
-  s.eqBool("< compares the cmp method's sign", true, a < b);
-  s.eqBool("the other three compare against zero too", true, b > a && a <= a && b >= b);
+  s.eq("< compares the cmp method's sign", true, a < b);
+  s.eq("the other three compare against zero too", true, b > a && a <= a && b >= b);
 
   let mut acc = Vec2 { x: 0, y: 0 };
   acc += a;
   acc += b;
-  s.eqI32("compound assignment rides the same impl", 33, acc.x + acc.y);
+  s.eq("compound assignment rides the same impl", 33, acc.x + acc.y);
 
   println(s.report());
   s.exitCode()

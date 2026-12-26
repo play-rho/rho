@@ -11,8 +11,8 @@ const HIDDEN: i32 = 7;
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("a pub fn in the root file exports to the host", 8, visible(4));
-  s.eqI32("the module's own code uses every name plainly", 14, visible(HIDDEN));
+  s.eq("a pub fn in the root file exports to the host", 8, visible(4));
+  s.eq("the module's own code uses every name plainly", 14, visible(HIDDEN));
 
   println(s.report());
   s.exitCode()

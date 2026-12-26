@@ -515,7 +515,7 @@ queries, runs the declared-law fold + GVN rewrite, and legalizes back to
 structured MIR that the production emitter spells — the loop's stdout,
 exit and live-object answers identical to the compile's own module on
 every leg. Verdict, honest micro-costs and re-run commands:
-`notes/ssa-spike.md`; record: `results/ssa-spike.json`.
+`results/ssa-spike.json` (the driver's clean run re-answers every check).
 
 Re-running the driver: `pnpm build && node lab/ssa-spike/run.mjs`
 (`--out` records elsewhere, `--rounds N` sets the timing sample size).

@@ -7,8 +7,7 @@
 /// list; the last point implicitly joins the first): the ray to the right
 /// of (px, py) counts boundary crossings with the same half-open vertex
 /// law the fill uses, so the two agree on every ring. A point exactly ON
-/// an edge answers either way — the test is a sampling test,
-/// deterministically for a given input; a caller needing edge-exact
+/// an edge answers either way, deterministically for a given input; a caller needing edge-exact
 /// answers clips lines instead. Fewer than three points answers false.
 pub fn pointInPolygon(px: f64, py: f64, ring: Array[f64]) -> bool {
   let n = ring.len() / 2;

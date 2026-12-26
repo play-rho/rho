@@ -35,10 +35,10 @@ fn main() -> i32 {
 
   s.isTrue("add", 2 + 3 == 5 && -1 + 1 == 0);
   s.isTrue("both", true && true && !(true && false));
-  s.eqI64("widen", 3689348814741910323, widen(1229782938247303441));
-  s.eqF64("shrink", 0.30000000000000004, shrink(0.1));
-  s.eqStr("greet", "hello, host", "hello, " + "host");
-  s.eqF64("dot", 7.0, dot(3.0, 4.0, 1.0, 1.0));
+  s.eq("widen", 3689348814741910323i64, widen(1229782938247303441i64));
+  s.eq("shrink", 0.30000000000000004, shrink(0.1));
+  s.eq("greet", "hello, host", "hello, " + "host");
+  s.eq("dot", 7.0, dot(3.0, 4.0, 1.0, 1.0));
   s.isTrue("maybe some", 3 > 0);
   s.isTrue("maybe none", !(0 > 0));
   s.isTrue("divide ok", 8 / 2 == 4 && 8 % 2 == 0);

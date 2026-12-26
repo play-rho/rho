@@ -205,7 +205,7 @@ describe("@play-rho/register", () => {
         ].join("\n"),
       );
       installPackage(f.dir, "@play-rho/std", STD_PKG_ROOT);
-      f.write("hexy.rho", `import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n`);
+      f.write("hexy.rho", `import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeInt(v as i64, 8, false) }\n\nfn main() -> i32 { 0 }\n`);
       f.write(
         "app.mjs",
         [

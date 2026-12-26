@@ -282,7 +282,7 @@ describe("rho run: the built-in host WebGL contexts", () => {
           "    Err(e) => webgl.errMsg(e),",
           "    Ok(_) => \"created\",",
           "  };",
-          '  s.eqStr("mismatch before its command", empty, "replay mismatch");',
+          '  s.eq("mismatch before its command", empty, "replay mismatch");',
           "  println(s.report());",
           "  s.exitCode()",
           "}",

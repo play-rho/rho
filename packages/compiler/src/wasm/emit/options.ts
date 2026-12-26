@@ -165,9 +165,10 @@ export interface EmitOptions {
    *
    * The fixed overhead stands in for the engine's own per-frame native cost
    * (return address, saved registers, frame setup): it is calibrated so the
-   * budget fires while the engine still has stack to give — Node's wasm
-   * stack fits roughly 1,900 ten-local frames (about 531 bytes each), a size
-   * this check counts at 552 bytes, so a 512 KiB budget holds ~950 of them.
+   * budget fires while the engine still has stack to give — a runaway
+   * recursion dies on rho's record instead of the engine's raw stack
+   * overflow (the contract spec/reference/modules.md states). A 512 KiB
+   * budget holds roughly nine hundred such frames.
    * `stackBudget: false` restores the check-free behavior exactly — no
    * global, no prologue work, and runaway recursion is the engine's stack
    * overflow alone.

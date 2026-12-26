@@ -162,16 +162,16 @@ fn main() -> i32 {
   match a.get([0]) {
     Ok(_) => s.isTrue("get [0] answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("get [0] want", 2, want);
-      s.eqI32("get [0] got", 1, got);
+      s.eq("get [0] want", 2, want);
+      s.eq("get [0] got", 1, got);
     },
     Err(_) => s.isTrue("get [0]: wrong variant", false),
   }
   match a.get([0, 0, 0]) {
     Ok(_) => s.isTrue("get [0,0,0] answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("get [0,0,0] want", 2, want);
-      s.eqI32("get [0,0,0] got", 3, got);
+      s.eq("get [0,0,0] want", 2, want);
+      s.eq("get [0,0,0] got", 3, got);
     },
     Err(_) => s.isTrue("get [0,0,0]: wrong variant", false),
   }
@@ -183,8 +183,8 @@ fn main() -> i32 {
   match dense.from([1.0], empty) {
     Ok(_) => s.isTrue("from empty shape answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("from empty shape want", 1, want);
-      s.eqI32("from empty shape got", 0, got);
+      s.eq("from empty shape want", 1, want);
+      s.eq("from empty shape got", 0, got);
     },
     Err(_) => s.isTrue("from empty shape: wrong variant", false),
   }
@@ -201,8 +201,8 @@ fn main() -> i32 {
   match a.reshape(empty) {
     Ok(_) => s.isTrue("reshape empty shape answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("reshape empty shape want", 1, want);
-      s.eqI32("reshape empty shape got", 0, got);
+      s.eq("reshape empty shape want", 1, want);
+      s.eq("reshape empty shape got", 0, got);
     },
     Err(_) => s.isTrue("reshape empty shape: wrong variant", false),
   }
@@ -213,24 +213,24 @@ fn main() -> i32 {
   match dense.from([1.0, 2.0], [2, 0]) {
     Ok(_) => s.isTrue("from zero dim answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("from zero dim position", 1, dim);
-      s.eqI32("from zero dim value", 0, value);
+      s.eq("from zero dim position", 1, dim);
+      s.eq("from zero dim value", 0, value);
     },
     Err(_) => s.isTrue("from zero dim: wrong variant", false),
   }
   match dense.from([1.0, 2.0], [0, 2]) {
     Ok(_) => s.isTrue("from leading zero answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("from leading zero position", 0, dim);
-      s.eqI32("from leading zero value", 0, value);
+      s.eq("from leading zero position", 0, dim);
+      s.eq("from leading zero value", 0, value);
     },
     Err(_) => s.isTrue("from leading zero: wrong variant", false),
   }
   match dense.from([1.0, 2.0], [2, -3]) {
     Ok(_) => s.isTrue("from negative dim answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("from negative dim position", 1, dim);
-      s.eqI32("from negative dim value", -3, value);
+      s.eq("from negative dim position", 1, dim);
+      s.eq("from negative dim value", -3, value);
     },
     Err(_) => s.isTrue("from negative dim: wrong variant", false),
   }
@@ -242,8 +242,8 @@ fn main() -> i32 {
   match dense.filled([2, 2, 0], 1.0) {
     Ok(_) => s.isTrue("filled zero dim answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("filled zero dim position", 2, dim);
-      s.eqI32("filled zero dim value", 0, value);
+      s.eq("filled zero dim position", 2, dim);
+      s.eq("filled zero dim value", 0, value);
     },
     Err(_) => s.isTrue("filled zero dim: wrong variant", false),
   }
@@ -253,8 +253,8 @@ fn main() -> i32 {
   match dense.zeros([2147483647, 2]) {
     Ok(_) => s.isTrue("overflow shape answered Err", false),
     Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eqI32("overflow shape position", 1, dim);
-      s.eqI32("overflow shape value", 2, value);
+      s.eq("overflow shape position", 1, dim);
+      s.eq("overflow shape value", 2, value);
     },
     Err(_) => s.isTrue("overflow shape: wrong variant", false),
   }
@@ -271,41 +271,41 @@ fn main() -> i32 {
   match a.get([2, 0]) {
     Ok(_) => s.isTrue("get row overshoot answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("get row overshoot dim", 0, dim);
-      s.eqI32("get row overshoot index", 2, index);
-      s.eqI32("get row overshoot size", 2, size);
+      s.eq("get row overshoot dim", 0, dim);
+      s.eq("get row overshoot index", 2, index);
+      s.eq("get row overshoot size", 2, size);
     },
     Err(_) => s.isTrue("get row overshoot: wrong variant", false),
   }
   match a.get([0, 3]) {
     Ok(_) => s.isTrue("get column overshoot answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("get column overshoot dim", 1, dim);
-      s.eqI32("get column overshoot index", 3, index);
-      s.eqI32("get column overshoot size", 3, size);
+      s.eq("get column overshoot dim", 1, dim);
+      s.eq("get column overshoot index", 3, index);
+      s.eq("get column overshoot size", 3, size);
     },
     Err(_) => s.isTrue("get column overshoot: wrong variant", false),
   }
   match a.get([0, -1]) {
     Ok(_) => s.isTrue("get negative index answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("get negative index dim", 1, dim);
-      s.eqI32("get negative index index", -1, index);
-      s.eqI32("get negative index size", 3, size);
+      s.eq("get negative index dim", 1, dim);
+      s.eq("get negative index index", -1, index);
+      s.eq("get negative index size", 3, size);
     },
     Err(_) => s.isTrue("get negative index: wrong variant", false),
   }
   match a.get([9, 9]) {
     Ok(_) => s.isTrue("get double overshoot answered Err", false),
     Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("get double overshoot names the FIRST offender", 0, dim);
-      s.eqI32("get double overshoot index", 9, index);
-      s.eqI32("get double overshoot size", 2, size);
+      s.eq("get double overshoot names the FIRST offender", 0, dim);
+      s.eq("get double overshoot index", 9, index);
+      s.eq("get double overshoot size", 2, size);
     },
     Err(_) => s.isTrue("get double overshoot: wrong variant", false),
   }
   match a.get([1, 2]) {
-    Ok(v) => s.eqF64("the in-shape corner still reads", 5.0, v),
+    Ok(v) => s.eq("the in-shape corner still reads", 5.0, v),
     Err(_) => s.isTrue("get [1,2] answered Ok", false),
   }
 
@@ -317,32 +317,32 @@ fn main() -> i32 {
   match dense.from([1.0, 2.0, 3.0, 4.0], [2, 3]) {
     Ok(_) => s.isTrue("from short data answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("from short data want", 6, want);
-      s.eqI32("from short data got", 4, got);
+      s.eq("from short data want", 6, want);
+      s.eq("from short data got", 4, got);
     },
     Err(_) => s.isTrue("from short data: wrong variant", false),
   }
   match dense.from(noCells, [3]) {
     Ok(_) => s.isTrue("from empty data answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("from empty data want", 3, want);
-      s.eqI32("from empty data got", 0, got);
+      s.eq("from empty data want", 3, want);
+      s.eq("from empty data got", 0, got);
     },
     Err(_) => s.isTrue("from empty data: wrong variant", false),
   }
   match a.reshape([5]) {
     Ok(_) => s.isTrue("reshape short answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("reshape short want", 5, want);
-      s.eqI32("reshape short got", 6, got);
+      s.eq("reshape short want", 5, want);
+      s.eq("reshape short got", 6, got);
     },
     Err(_) => s.isTrue("reshape short: wrong variant", false),
   }
   match a.reshape([2, 4]) {
     Ok(_) => s.isTrue("reshape long answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("reshape long want", 8, want);
-      s.eqI32("reshape long got", 6, got);
+      s.eq("reshape long want", 8, want);
+      s.eq("reshape long got", 6, got);
     },
     Err(_) => s.isTrue("reshape long: wrong variant", false),
   }
@@ -368,25 +368,21 @@ fn main() -> i32 {
   match s1.reshape([7]) {
     Ok(_) => s.isTrue("reshape size refusal answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("reshape size refusal want", 7, want);
-      s.eqI32("reshape size refusal got", 6, got);
+      s.eq("reshape size refusal want", 7, want);
+      s.eq("reshape size refusal got", 6, got);
     },
     Err(_) => s.isTrue("reshape size refusal: wrong variant", false),
   }
   sentinelIntact64(s, "refused reshape leaves the cells", s1);
-  s.eqI32("refused reshape leaves the rank", 2, s1.rank());
+  s.eq("refused reshape leaves the rank", 2, s1.rank());
 
   // ------------------------------------------------------ the error text --
 
   // The display strings; matching stays on the variants.
-  s.eqStr("rank mismatch text", "rank mismatch", dense.errMsg(dense.NdErr.RankMismatch(2, 1)));
-  s.eqStr("bad shape text", "bad shape", dense.errMsg(dense.NdErr.BadShape(1, 0)));
-  s.eqStr(
-    "out of shape text",
-    "index out of shape",
-    dense.errMsg(dense.NdErr.OutOfBounds(0, 5, 2)),
-  );
-  s.eqStr("size mismatch text", "size mismatch", dense.errMsg(dense.NdErr.SizeMismatch(6, 4)));
+  s.eq("rank mismatch text", "rank mismatch", dense.errMsg(dense.NdErr.RankMismatch(2, 1)));
+  s.eq("bad shape text", "bad shape", dense.errMsg(dense.NdErr.BadShape(1, 0)));
+  s.eq("out of shape text", "index out of shape", dense.errMsg(dense.NdErr.OutOfBounds(0, 5, 2)));
+  s.eq("size mismatch text", "size mismatch", dense.errMsg(dense.NdErr.SizeMismatch(6, 4)));
 
   // ------------------------------------------------------------- widths --
 
@@ -401,33 +397,33 @@ fn main() -> i32 {
   match f32a.get([0]) {
     Ok(_) => s.isTrue("f32 get [0] answered Err", false),
     Err(densef32.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f32 rank mismatch want", 2, want);
-      s.eqI32("f32 rank mismatch got", 1, got);
+      s.eq("f32 rank mismatch want", 2, want);
+      s.eq("f32 rank mismatch got", 1, got);
     },
     Err(_) => s.isTrue("f32 get [0]: wrong variant", false),
   }
   match densef32.zeros([2, 0]) {
     Ok(_) => s.isTrue("f32 zeros zero dim answered Err", false),
     Err(densef32.NdErr.BadShape(dim, value)) => {
-      s.eqI32("f32 bad shape dim", 1, dim);
-      s.eqI32("f32 bad shape value", 0, value);
+      s.eq("f32 bad shape dim", 1, dim);
+      s.eq("f32 bad shape value", 0, value);
     },
     Err(_) => s.isTrue("f32 zeros zero dim: wrong variant", false),
   }
   match f32a.get([3, 0]) {
     Ok(_) => s.isTrue("f32 overshoot answered Err", false),
     Err(densef32.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("f32 overshoot dim", 0, dim);
-      s.eqI32("f32 overshoot index", 3, index);
-      s.eqI32("f32 overshoot size", 2, size);
+      s.eq("f32 overshoot dim", 0, dim);
+      s.eq("f32 overshoot index", 3, index);
+      s.eq("f32 overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f32 overshoot: wrong variant", false),
   }
   match f32a.reshape([7]) {
     Ok(_) => s.isTrue("f32 reshape refusal answered Err", false),
     Err(densef32.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("f32 size mismatch want", 7, want);
-      s.eqI32("f32 size mismatch got", 6, got);
+      s.eq("f32 size mismatch want", 7, want);
+      s.eq("f32 size mismatch got", 6, got);
     },
     Err(_) => s.isTrue("f32 reshape refusal: wrong variant", false),
   }
@@ -449,33 +445,33 @@ fn main() -> i32 {
   match i32a.get([0]) {
     Ok(_) => s.isTrue("i32 get [0] answered Err", false),
     Err(densei32.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("i32 rank mismatch want", 2, want);
-      s.eqI32("i32 rank mismatch got", 1, got);
+      s.eq("i32 rank mismatch want", 2, want);
+      s.eq("i32 rank mismatch got", 1, got);
     },
     Err(_) => s.isTrue("i32 get [0]: wrong variant", false),
   }
   match densei32.zeros([0, 3]) {
     Ok(_) => s.isTrue("i32 zeros zero dim answered Err", false),
     Err(densei32.NdErr.BadShape(dim, value)) => {
-      s.eqI32("i32 bad shape dim", 0, dim);
-      s.eqI32("i32 bad shape value", 0, value);
+      s.eq("i32 bad shape dim", 0, dim);
+      s.eq("i32 bad shape value", 0, value);
     },
     Err(_) => s.isTrue("i32 zeros zero dim: wrong variant", false),
   }
   match i32a.get([0, 7]) {
     Ok(_) => s.isTrue("i32 overshoot answered Err", false),
     Err(densei32.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("i32 overshoot dim", 1, dim);
-      s.eqI32("i32 overshoot index", 7, index);
-      s.eqI32("i32 overshoot size", 3, size);
+      s.eq("i32 overshoot dim", 1, dim);
+      s.eq("i32 overshoot index", 7, index);
+      s.eq("i32 overshoot size", 3, size);
     },
     Err(_) => s.isTrue("i32 overshoot: wrong variant", false),
   }
   match i32a.reshape([4]) {
     Ok(_) => s.isTrue("i32 reshape refusal answered Err", false),
     Err(densei32.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i32 size mismatch want", 4, want);
-      s.eqI32("i32 size mismatch got", 6, got);
+      s.eq("i32 size mismatch want", 4, want);
+      s.eq("i32 size mismatch got", 6, got);
     },
     Err(_) => s.isTrue("i32 reshape refusal: wrong variant", false),
   }
@@ -497,33 +493,33 @@ fn main() -> i32 {
   match i64a.get([0]) {
     Ok(_) => s.isTrue("i64 get [0] answered Err", false),
     Err(densei64.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("i64 rank mismatch want", 2, want);
-      s.eqI32("i64 rank mismatch got", 1, got);
+      s.eq("i64 rank mismatch want", 2, want);
+      s.eq("i64 rank mismatch got", 1, got);
     },
     Err(_) => s.isTrue("i64 get [0]: wrong variant", false),
   }
   match densei64.zeros([2, -4]) {
     Ok(_) => s.isTrue("i64 zeros negative dim answered Err", false),
     Err(densei64.NdErr.BadShape(dim, value)) => {
-      s.eqI32("i64 bad shape dim", 1, dim);
-      s.eqI32("i64 bad shape value", -4, value);
+      s.eq("i64 bad shape dim", 1, dim);
+      s.eq("i64 bad shape value", -4, value);
     },
     Err(_) => s.isTrue("i64 zeros negative dim: wrong variant", false),
   }
   match i64a.get([1, 5]) {
     Ok(_) => s.isTrue("i64 overshoot answered Err", false),
     Err(densei64.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eqI32("i64 overshoot dim", 1, dim);
-      s.eqI32("i64 overshoot index", 5, index);
-      s.eqI32("i64 overshoot size", 3, size);
+      s.eq("i64 overshoot dim", 1, dim);
+      s.eq("i64 overshoot index", 5, index);
+      s.eq("i64 overshoot size", 3, size);
     },
     Err(_) => s.isTrue("i64 overshoot: wrong variant", false),
   }
   match i64a.reshape([3, 3]) {
     Ok(_) => s.isTrue("i64 reshape refusal answered Err", false),
     Err(densei64.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i64 size mismatch want", 9, want);
-      s.eqI32("i64 size mismatch got", 6, got);
+      s.eq("i64 size mismatch want", 9, want);
+      s.eq("i64 size mismatch got", 6, got);
     },
     Err(_) => s.isTrue("i64 reshape refusal: wrong variant", false),
   }

@@ -60,7 +60,7 @@
  * re-derivation the body walk protects; a slice access elides by DELETING
  * its inline check group, the same fixpoint the counting law's slice
  * deletion runs). It runs only on loops the counting-loop proof rejected,
- * so every shape above keeps the historical law — and the tests pinning
+ * so every shape above keeps the counting-loop law — and the tests pinning
  * it — untouched.
  *
  * The counting-loop law also admits a second BOUND shape: the len word of a
@@ -606,7 +606,7 @@ export function elideBoundsChecks(
      * stack is LIFO), each with one fresh chain node holding this list's map
      * limited to the spawn position, so producers after a nested block never
      * flow into it. At each `while`: the counting-loop proof first (it keeps
-     * its historical law on the shapes it accepts), then — on a bounce — the
+     * its law on the shapes it accepts), then — on a bounce — the
      * interval analysis over the knowledge at the loop.
      */
     const rootMap = buildMap(fn.body);
@@ -887,7 +887,7 @@ function analyzeLoop(
 ): boolean {
   // -- condition shape: `counter < end`, in two spellings the lowerer emits --
   //
-  // (a) the historical exact three-instruction form over two fresh loads;
+  // (a) the exact three-instruction form over two fresh loads;
   // (b) the compound short-circuit spine `counter < end && REST` — filter,
   //     take and search loops spell it (`while i < n && (limit < 0 || seen <
   //     limit)` is every std/iter terminal's fused walk). The lowerer emits
@@ -956,7 +956,7 @@ function analyzeLoop(
   // -- the bound names the accessed receiver's length, in the loop's own ----
   //    list, before the loop. Two shapes:
   //
-  //    heap (the historical law): `rho_array_len` / `rho_bytes_len` on the
+  //    heap (the header-length law): `rho_array_len` / `rho_bytes_len` on the
   //    receiver X. The length lives in the heap object's header, so the scans
   //    below must also prove nothing can change it (pushes, aliases).
   //
@@ -1413,7 +1413,7 @@ function deleteSliceRuns(
 // induction variables, `buf.get(base + 1)` over an affine offset local — so
 // this section adds a sound interval analysis over loop-carried integer
 // state. It runs ONLY on loops the counting-loop proof rejected; the shapes
-// that proof accepts keep their historical law, and the tests pinning it,
+// that proof accepts keep the counting-loop law, and the tests pinning it,
 // untouched. Every gate below that cannot be made exact keeps the check: a
 // wrong proof is silent in-sandbox UB, so when in doubt, keep the check.
 //
@@ -1527,8 +1527,8 @@ function deleteSliceRuns(
 //   that receives it, or a rebinding of its local drops the knowledge; a
 //   `get`/`set`/`len` — which preserve the length — keeps it.
 //
-//   The zip conjunction `i < a.len() && i < b.len()`: the sketch recorded
-//   here for years ("every body entry observed BOTH comparisons true, so
+//   The zip conjunction `i < a.len() && i < b.len()`: the sketch ("every
+//   body entry observed BOTH comparisons true, so
 //   i <= min(len(a), len(b)) - 1 and each array's own length bounds its
 //   sites") is `recognizeZip` below — a structural min law
 //   (either bound's length dominates the min; pre-step bare-counter sites

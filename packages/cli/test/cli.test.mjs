@@ -1046,7 +1046,7 @@ describe("rho CLI", () => {
 
   it("test: a failing suite exits 1 and its report prints under the result line", () =>
     inScratch((dir) => {
-      // Expectations live in code: the suite's eqStr check records the
+      // Expectations live in code: the suite's eq check records the
       // failure, main returns the suite's exit code, and the report line —
       // naming the broken check and both sides — prints indented under the
       // result line, on stderr so the result lines stay one per test. The
@@ -1055,7 +1055,7 @@ describe("rho CLI", () => {
       declareStdDependency(dir);
       writeFileSync(
         join(dir, "suite.test.rho"),
-        'import "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqStr( "greet", "world", "whirled");\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
+        'import "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eq( "greet", "world", "whirled");\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);

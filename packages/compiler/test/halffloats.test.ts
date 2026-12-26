@@ -63,10 +63,15 @@ describe("f16/bf16: the conversion surface", () => {
         println(f16.fromF32(2.98023223876953125e-08).toBits()); // 0x0000
         println(f16.fromF32(1.5 * 2.98023223876953125e-08).toBits()); // 0x0001
         println(f16.fromF32(3.0517578125e-05).toBits());        // 0x0200
-        // A NaN input answers the canonical quiet NaN of the sign, no payload.
-        let nanF32: f32 = 0.0 / 0.0;
-        println(f16.fromF32(nanF32).toBits());          // 0x7E00
-        println(f16.fromF32(-nanF32).toBits());         // 0xFE00
+        // A NaN input answers the canonical quiet NaN of the sign, no
+        // payload — pinned for both signs through from_bits (a NaN an
+        // operation generates carries the engine's own sign — the wasm
+        // spec leaves a generated NaN's sign non-deterministic, x86
+        // answering the negative indefinite NaN where ARM answers the
+        // positive canonical one — so the engine's word is not a test
+        // expectation).
+        println(f16.fromF32(f32.fromBits(2143289344)).toBits()); // 0x7E00
+        println(f16.fromF32(f32.fromBits(-4194303)).toBits());   // 0xFE00
         println(f16.fromBits(0x7C01).toF32().toBits()); // 0x7FC00000
         println(f16.fromBits(0xFC01).toF32().toBits()); // 0xFFC00000
         // The f32 NaN whose payload sits ONLY in the dropped low half is

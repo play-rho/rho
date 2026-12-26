@@ -11,10 +11,8 @@ change arrived — the per-landing history lives in the commit log.
 
 ## [0.1.0] - Unreleased
 
-The first language release. rho was restarted from scratch — the two earlier
-lines of the project are kept on the branches `backup/first-pass` and
-`backup/second-pass` — and this entry describes the language and its tools as
-they stand after that restart: a statically typed language compiled to standard
+The first language release. This entry describes the language and its tools
+as they stand: a statically typed language compiled to standard
 WebAssembly, a standard library written in rho, npm-first packaging, and a full
 editor and debugging surface around them. One version covers every package;
 the toolchain packages are prepared for npm, with a pack-level release gate
@@ -66,10 +64,10 @@ proving the installed flow end to end.
 - **Audio and video** — `@rho-libs/audio`: audio processing, DSP filters and convolution, WAV files, and `video` writing y4m frames.
 - **The web bindings** — `@rho-libs/web`: canvas 2D drawing, WebGL, WebGPU, WebAudio, serial ports, WebCodecs and Web MIDI, each shipped with a recorded-transcript host so suites run without the device attached.
 - **The system seams** — `std/fs`, `std/process` (exit, cancellation, interrupt registration), `std/env`, `std/clock` and `std/time`, `std/log`, `std/random` (seeded core, `Rng` objects, distributions), `std/memory` heap statistics, `std/stream` over fd 0/1/2, `std/net` sockets, and `std/future` for awaited sleeps and timeouts.
-- **Math and bits** — `std/math` with the exact-op family (software `fma`, correctly-rounded division and square root under five rounding modes), `std/bits` integer bit intrinsics, `std/hash` (SipHash-2-4, CRC-64), `std/bigint` arbitrary-precision integers, `@rho-libs/decimal` and `@rho-libs/nn`.
+- **Math and bits** — `std/math` with the exact-op family (software `fma`, correctly-rounded division and square root under five rounding modes), `std/checked` whose Option-returning family is one generic form per operation (`checked.add[T]` over both integer widths through the builtin `checked_add` seam; the wrapping and saturating forms keep their width names — their bodies are width-specific), `std/parse` with the defaulted radix (`parseI32(s, radix = 10)` — one spelling per target width), `std/bits` integer bit intrinsics, `std/hash` (SipHash-2-4, CRC-64), `std/bigint` arbitrary-precision integers, `@rho-libs/decimal` and `@rho-libs/nn`.
 - **Numeric arrays** — `@rho-libs/ndarray`: dense arrays over the four integer and float widths, with elementwise arithmetic and comparisons beside no-temporary `Into` twins that fill an array the caller hands over, reductions that state their own order and NaN behavior, `dot`, `matmul` and norms, a transposing copy, and windows and right-aligned broadcasting (the borrow model carries no strided view, so a window answers a fresh array and the copy is explicit); integer division walks the divisor cells first and refuses naming the zero cell before any write. The heavy cores ride `@rho-libs/kernels`.
 - **SIMD** — the six lane-typed vector primitives (`F32x4`, `I8x16`, …) are builtin: their methods, operators, conversions and collection windows ride a value like `f32` does, `std/simd` is the family's map and documentation, and the raw `V128` mnemonic wrappers stay beneath as `std/simd/raw` for hand-tuned kernels — every accelerated library arm is written on the typed layer.
-- **Testing** — `std/test` suites with `skip(label, reason)`, the `mut self` method form and a generic `eq[T]`; `std/props` property-based testing over seeded generators; `std/bench` kernels measured by `rho bench`.
+- **Testing** — `std/test` suites with `skip(label, reason)`, the `mut self` method form and ONE equality check — the generic `eq[T]` over every `==`-carrying type, beside `isTrue` and the tolerance helpers (`approx`, `approxF64`, `ulpDiff64`; no per-type spellings: a bool, a string and a struct ride the same `eq`, a NaN pin spells `isTrue(got != got)`); `std/props` property-based testing over seeded generators; `std/bench` kernels measured by `rho bench`.
 - **Documentation** — doc comments on every unit with module docs, named sections and cross-links that must resolve (a link-integrity check fails the build), and `rho doc` rendering the reference.
 
 ### Toolchain and CLI
@@ -124,7 +122,7 @@ proving the installed flow end to end.
 
 ### Docs and site
 
-- **The documentation hub** — `docs/hosts.md` (the host matrix: which artifact runs on which host, with the exact commands), `docs/libraries.md` (writing and publishing a library), `docs/engine-matrix.md` (the feature tiers and engine floors), `docs/ecosystem.md`, `docs/capabilities.md`, `docs/release-gates.md`, and the generated `docs/status.md` and `docs/errors.md`, with the performance walkthrough and the glossary living on the site (`/docs/perf/`, `/docs/glossary/`).
+- **The documentation hub** — `docs/hosts.md` (the host matrix: which artifact runs on which host, with the exact commands), the site's library-author pages (`/docs/start/`, `/docs/publishing/`, `/docs/modules/`), `docs/engine-matrix.md` (the feature tiers and engine floors), `docs/ecosystem.md`, `docs/capabilities.md`, `docs/release-gates.md`, and the generated `docs/status.md` and `docs/errors.md`, with the performance walkthrough and the glossary living on the site (`/docs/perf/`, `/docs/glossary/`).
 - **The guide and the spec** — a guide that teaches the shipped surface (slices, lazy views, error conventions, build profiles), a reference spec with per-chapter status, and a style guide whose rules the checker speaks (the bare built-in constructors, the error convention, the one mutability rule).
 - **The reading path** — an eight-page information architecture walks a newcomer from an empty directory to a published, JS-consumed library with every link working in both languages, a glossary defines each term a newcomer meets (English and Chinese in lockstep), a writing standard keeps the documentation's technical and tutorial voices apart, and a prose audit in the test suite reads zero findings over every user-facing page; every install step is the published npm install (`@play-rho/cli`, `@play-rho/std`), and the repository build lives in CONTRIBUTING.md.
 - **The README is the landing page** — what and why, two compiled snippets, install and get started; the long material moved to its homes in the spec and the docs.
@@ -135,5 +133,5 @@ proving the installed flow end to end.
 
 ### Known limitations
 
-See the README's Status section (`README.md#status`). In short: guards, range
+See the generated status page (`docs/status.md`). In short: guards, range
 patterns and float literals never satisfy exhaustiveness.

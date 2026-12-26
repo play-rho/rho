@@ -1,49 +1,45 @@
 #!/usr/bin/env node
 /**
- * The nn-matmul consumer A/B (lab/results/nnmig159.json) — the nnmig159
- * lane's consumer record: the MIGRATED paths (the real @rho-libs/nn
- * public API — Matrix.matmul and Matrix.matmulBlocked, whose bodies are
- * one call into @rho-libs/kernels' gemm f32 core since the migration)
- * against the OLD hand arms they replaced, spelled verbatim from the
- * pre-migration nn/product.rho capability pairs (the #[cfg(simd)] F32x4
- * walk and its #[cfg(not(simd))] scalar twin behind matmul, the
- * register-tiled tile walk and its scalar twin behind matmulBlocked).
+ * The nn consumers-migration record (lab/results/nnmig159.json) — the
+ * nnmig159 lane's consumer A/B: the MIGRATED paths (the real
+ * @rho-libs/nn public API, whose bodies are calls into @rho-libs/kernels'
+ * public cores since the migration) against the OLD hand arms they
+ * replaced, spelled verbatim from the pre-migration unit sources (the
+ * #[cfg(simd)] F32x4 walks and their #[cfg(not(simd))] scalar twins)
+ * around the same public-call shape (shape checks, fresh-output
+ * construction and call boundary inside the timed call).
  *
- * The comparison is consumer-level BY DESIGN: the migrated arm rides the
- * unit's own shape checks, the fresh-output Matrix construction and the
- * kernels call boundary — wrapper and shape-check overhead included —
- * while the hand arm spells the same pre-migration public-call shape
- * (shape check, built(), the walk, the Matrix construction) around its
- * verbatim walk. The kernel already beat the hand walk standalone 2.4-10.7x
- * on both engines (lab/results/kernelsgemm155.json); this record proves the
- * call boundary does not eat it: parity-or-better required at every config.
+ * Two record halves share the counting basis:
  *
- * Shapes are the ones nn's own tests, examples and bench records use:
- * the nn_api driver's square, non-square, single-row and blocked-twin
- * grids, mlp-xor's first dense layer, the nn_scale driver's second tile,
- * and the 64^3 consumer shape the kernelcons and ndarray records bench.
+ *   - the matmul half (the `matmul*` configs): Matrix.matmul and
+ *     Matrix.matmulBlocked against the pre-migration nn/product.rho
+ *     pairs, on both engines;
+ *   - the op half (the `ew-`/`opt-`/`bwd-` configs): the elementwise
+ *     family, the two SGD steps and denseBackward against the
+ *     pre-migration nn/elementwise.rho, nn/optim.rho and nn/backward.rho
+ *     pairs. This is the post-migration shape the kernelcons nn rows
+ *     anticipated: kernelcons.json's nn rows time the bare hand walk
+ *     against the bare kernels call; these rows time the whole public
+ *     call — nn's own wrapper (shape guards, fresh Matrix) plus the
+ *     kernels call it now spells — against the whole pre-migration
+ *     public call.
  *
- * Two engines: the V8 bench harness (in-process, one instance per arm held
- * across every timed call; 3 warm-ups, then min-of-3 interleaved rounds,
- * order rotated per round, one calibrationReading() between rounds, a
- * calibration ratio past the 1.8x burst bar naming the round poisoned in
- * the record while its samples still ride the min) and wasmtime
- * (`wasmtime run <module.wasm>`, per-arm pass counts sized to clear the
- * spawn overhead, each arm's own two-pass spawn wall subtracted, the same
- * interleaved-rounds-and-calibration counting). One timed run = one main()
- * call = the fixed fill + the passes + one checksum line; the checksum
- * reads the LAST pass's last cell (a per-pass value, so the wasmtime leg's
- * per-arm pass counts answer identical lines).
+ * The comparison is consumer-level BY DESIGN. Laws before timing on both
+ * engines: byte-identical checksum lines across every arm AND both builds
+ * (a divergence is a bug, not a rounding story) and zero live objects
+ * after every V8 run. Timing: 3 warm-ups, then min-of-3 interleaved
+ * rounds, order rotated per round, one calibrationReading() between
+ * rounds, a calibration ratio past the 1.8x burst bar naming the round
+ * poisoned in the record while its samples still ride the min. Only
+ * within-record ratios are claims, every absolute wall is provisional
+ * under its load.
  *
- * Laws before timing on both engines: byte-identical checksum lines across
- * every arm AND both builds (both sides accumulate k ascending in the
- * exact scalar order — a divergence is a bug, not a rounding story), and
- * zero live objects after every V8 run. Only within-record ratios are
- * claims, every absolute wall is provisional under its load. Usage:
- * pnpm build && node lab/nnmig159-ab.mjs [--rounds 3] [--skip-wasmtime]
+ * Usage: pnpm build && node lab/nnmig159-ab.mjs [--rounds 3]
+ *   [--skip-wasmtime] [--only nnmig159-ew,nnmig159-opt]
+ *   [--merge-into nnmig159.json]
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -60,6 +56,14 @@ const args = parseArgs({
     rounds: { type: "string", default: "3" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
     "skip-wasmtime": { type: "boolean", default: false },
+    // The re-take filter: `--only ew,opt` runs a subset of the configs
+    // (comma-separated name substrings) so a lane refreshing the rows its
+    // work touched can re-take just those, and `--merge-into
+    // nnmig159.json` splices the subset back into the taken record — every
+    // number in the merged file stays this harness's own output and the
+    // merged record names the re-taken rows.
+    only: { type: "string", default: "" },
+    "merge-into": { type: "string", default: "" },
   },
 });
 
@@ -90,13 +94,11 @@ const OFF_BUILD = { features: [] };
 
 // ---------------------------------------------------------- sources --
 
-// The scaffolding every side of a config shares: the fixed input fill and
-// the checksum-of-the-last-pass shape (per-pass value, so the wasmtime
-// leg's per-arm pass counts still answer byte-identical lines). The
-// per-rep output allocation is NOT shared text — it is part of the
-// measured public-call shape on each side (the migrated arm allocates
-// through the unit's own fresh-output law, the hand arm through the
-// pre-migration built() walk it shipped).
+// The matmul half's scaffolding (unchanged from the record's first take):
+// the fixed input fill and the checksum-of-the-last-pass shape (per-pass
+// value, so the wasmtime leg's per-arm pass counts still answer
+// byte-identical lines). The per-rep output allocation is NOT shared text
+// — it is part of the measured public-call shape on each side.
 const HEAD = [
   "${importLine}",
   "",
@@ -124,10 +126,10 @@ const TAIL = [
   "",
 ];
 
-// The migrated side: the real public API. The matrices adopt their storage
-// through nn.ofShape (the unit's own constructor law) and each pass calls
-// the method the unit offers — every shape check, fresh-output allocation
-// and the kernels gemm call boundary ride inside the timed call.
+// The migrated matmul side: the real public API. The matrices adopt their
+// storage through nn.ofShape (the unit's own constructor law) and each pass
+// calls the method the unit offers — every shape check, fresh-output
+// allocation and the kernels gemm call boundary ride inside the timed call.
 const MIGRATED_BUILD = [
   "  let a = match nn.ofShape(m, kk, aData) {",
   "    Ok(v) => v,",
@@ -146,12 +148,12 @@ const MIGRATED_CALL = [
   "    acc = out.data[m * n - 1];",
 ];
 
-// The hand side: the pre-migration public-call shape. The matrices are the
-// plain struct literal (the fields were public then and are public now),
-// and the call is a local fn spelling the pre-migration pair VERBATIM —
-// shape check, built(), the walk, the Matrix construction. The Matrix and
-// NnErr names of the unit stand in as M and a plain Err code; the walk
-// text is character-for-character the old arm's (renamed only).
+// The hand matmul side: the pre-migration public-call shape. The matrices
+// are the plain struct literal (the fields were public then and are public
+// now), and the call is a local fn spelling the pre-migration pair
+// VERBATIM — shape check, built(), the walk, the Matrix construction. The
+// Matrix and NnErr names of the unit stand in as M and a plain Err code;
+// the walk text is character-for-character the old arm's (renamed only).
 const HAND_BUILD = [
   "  let a = M { rows: m, cols: kk, data: aData };",
   "  let b = M { rows: kk, cols: n, data: bData };",
@@ -166,9 +168,7 @@ const HAND_CALL = [
 
 // The pre-migration nn/product.rho matmulImpl pair, spelled verbatim
 // (renamed handMatmul; Matrix -> M, built() -> local builtM, the Err
-// twin -> a plain Err(1)). The #[cfg(simd)] arm is what the default build
-// ran, the #[cfg(not(simd))] twin what features: [] ran — the pair law
-// the old unit carried.
+// twin -> a plain Err(1)).
 const HAND_MATMUL = [
   "struct M {",
   "  rows: i32,",
@@ -363,16 +363,576 @@ const HAND_BLOCKED = [
   "",
 ];
 
-// The config list: the shapes nn's own tests, examples and bench records
-// use. `blocked: true` runs the second pair (matmulBlocked against the old
-// matmulBlockedImpl) beside the plain one — the shapes whose drivers pin
-// the blocked twin. `reps` is the V8 leg's pass count (identical across
-// the config's arms); `repsWt` is the wasmtime leg's per-arm pass count,
-// sized per arm class so the work clears the spawn overhead.
-const CONFIGS = [
+// ----------------------------------------------------- op-half sources --
+
+// The op half's scaffolding: the same fixed-fill and per-pass checksum
+// shape, the fills the kernelcons nn rows used (a = 1.25, b = 0.5, the
+// scale k = 0.75; p = 0.5, g = 0.125, v = 0.25, mu = 0.9, lr = 0.01), the
+// checksum the LAST cell of the pass's primary answer (a per-pass value).
+// Both sides build their matrices ONCE before the loop — the timed call is
+// the op call only, on both sides.
+function opHead(builds) {
+  return [
+    'import "nn/nn";',
+    "",
+    "fn main() -> i32 {",
+    ...builds,
+    "  let mut acc: f32 = 0.0;",
+    "  let mut r = 0;",
+    "  while r < ${reps} {",
+  ];
+}
+
+// The migrated op side: the real public call, its Result unwrapped where
+// the API answers one, the checksum the primary answer's last cell.
+
+// The per-config op specs: the migrated call text, the hand call text, the
+// verbatim hand walks, and the fills. The sides share everything but the
+// call and the walks, so the checksum law holds by construction.
+const NN_HELPER_FNS = [
+  "fn builtM(rows: i32, cols: i32) -> nn.Matrix {",
+  "  let mut data: Array[f32] = Array.new();",
+  "  let n = rows * cols;",
+  "  let mut i = 0;",
+  "  while i < n {",
+  "    data.push(0.0);",
+  "    i += 1;",
+  "  }",
+  "  nn.Matrix { rows: rows, cols: cols, data: data }",
+  "}",
+  "",
+  "fn sameShapeM(a: nn.Matrix, b: nn.Matrix) -> bool {",
+  "  a.rows == b.rows && a.cols == b.cols",
+  "}",
+  "",
+];
+
+// The pre-migration nn/elementwise.rho binary-map arms, verbatim over
+// nn.Matrix (the Err twins spelled plain). The #[cfg(simd)] arms are what
+// the default build ran, the twins what features: [] ran. One generator,
+// the operator spelled once — add and hadamard are the same walk.
+function handBinaryArm(fnName, op) {
+  return [
+    "#[cfg(simd)]",
+    `fn ${fnName}(a: nn.Matrix, b: nn.Matrix) -> Result[nn.Matrix, i32] {`,
+    "  if !sameShapeM(a, b) {",
+    "    return Err(1);",
+    "  }",
+    "  let mut out = builtM(a.rows, a.cols);",
+    "  let n = a.rows * a.cols;",
+    "  let mut i = 0;",
+    "  while i + 4 <= n {",
+    `    out.data.storeF32x4Unchecked(i, a.data.loadF32x4Unchecked(i) ${op} b.data.loadF32x4Unchecked(i));`,
+    "    i += 4;",
+    "  }",
+    "  while i < n {",
+    `    out.data[i] = a.data[i] ${op} b.data[i];`,
+    "    i += 1;",
+    "  }",
+    "  Ok(out)",
+    "}",
+    "",
+    "#[cfg(not(simd))]",
+    `fn ${fnName}(a: nn.Matrix, b: nn.Matrix) -> Result[nn.Matrix, i32] {`,
+    "  if !sameShapeM(a, b) {",
+    "    return Err(1);",
+    "  }",
+    "  let mut out = builtM(a.rows, a.cols);",
+    "  let n = a.rows * a.cols;",
+    "  let mut i = 0;",
+    "  while i < n {",
+    `    out.data[i] = a.data[i] ${op} b.data[i];`,
+    "    i += 1;",
+    "  }",
+    "  Ok(out)",
+    "}",
+    "",
+  ];
+}
+
+const HAND_ADD_WALK = [...NN_HELPER_FNS, ...handBinaryArm("handAdd", "+")];
+const HAND_HADAMARD_WALK = [...NN_HELPER_FNS, ...handBinaryArm("handHadamard", "*")];
+
+const HAND_SCALE = [
+  ...NN_HELPER_FNS,
+  "#[cfg(simd)]",
+  "fn handScale(m: nn.Matrix, k: f32) -> nn.Matrix {",
+  "  let mut out = builtM(m.rows, m.cols);",
+  "  let n = m.rows * m.cols;",
+  "  let kv = F32x4.splat(k);",
+  "  let mut i = 0;",
+  "  while i + 4 <= n {",
+  "    out.data.storeF32x4Unchecked(i, m.data.loadF32x4Unchecked(i) * kv);",
+  "    i += 4;",
+  "  }",
+  "  while i < n {",
+  "    out.data[i] = m.data[i] * k;",
+  "    i += 1;",
+  "  }",
+  "  out",
+  "}",
+  "",
+  "#[cfg(not(simd))]",
+  "fn handScale(m: nn.Matrix, k: f32) -> nn.Matrix {",
+  "  let mut out = builtM(m.rows, m.cols);",
+  "  let n = m.rows * m.cols;",
+  "  let mut i = 0;",
+  "  while i < n {",
+  "    out.data[i] = m.data[i] * k;",
+  "    i += 1;",
+  "  }",
+  "  out",
+  "}",
+  "",
+];
+
+// The pre-migration nn/optim.rho pairs, verbatim.
+const HAND_SGD = [
+  ...NN_HELPER_FNS,
+  "#[cfg(simd)]",
+  "fn handSgdStep(param: nn.Matrix, grad: nn.Matrix, lr: f32) -> Result[nn.Matrix, i32] {",
+  "  if !sameShapeM(param, grad) {",
+  "    return Err(1);",
+  "  }",
+  "  let mut out = builtM(param.rows, param.cols);",
+  "  let n = param.rows * param.cols;",
+  "  let lrV = F32x4.splat(lr);",
+  "  let mut i = 0;",
+  "  while i + 4 <= n {",
+  "    out.data.storeF32x4Unchecked(",
+  "      i,",
+  "      param.data.loadF32x4Unchecked(i) - lrV * grad.data.loadF32x4Unchecked(i),",
+  "    );",
+  "    i += 4;",
+  "  }",
+  "  while i < n {",
+  "    out.data[i] = param.data[i] - lr * grad.data[i];",
+  "    i += 1;",
+  "  }",
+  "  Ok(out)",
+  "}",
+  "",
+  "#[cfg(not(simd))]",
+  "fn handSgdStep(param: nn.Matrix, grad: nn.Matrix, lr: f32) -> Result[nn.Matrix, i32] {",
+  "  if !sameShapeM(param, grad) {",
+  "    return Err(1);",
+  "  }",
+  "  let mut out = builtM(param.rows, param.cols);",
+  "  let n = param.rows * param.cols;",
+  "  let mut i = 0;",
+  "  while i < n {",
+  "    out.data[i] = param.data[i] - lr * grad.data[i];",
+  "    i += 1;",
+  "  }",
+  "  Ok(out)",
+  "}",
+  "",
+];
+
+const HAND_MOMENTUM = [
+  ...NN_HELPER_FNS,
+  "#[cfg(simd)]",
+  "fn handMomentumStep(",
+  "  param: nn.Matrix,",
+  "  grad: nn.Matrix,",
+  "  velocity: nn.Matrix,",
+  "  lr: f32,",
+  "  mu: f32,",
+  ") -> Result[(nn.Matrix, nn.Matrix), i32] {",
+  "  if !sameShapeM(param, grad) || !sameShapeM(param, velocity) {",
+  "    return Err(1);",
+  "  }",
+  "  let mut nextV = builtM(param.rows, param.cols);",
+  "  let mut nextP = builtM(param.rows, param.cols);",
+  "  let n = param.rows * param.cols;",
+  "  let muV = F32x4.splat(mu);",
+  "  let lrV = F32x4.splat(lr);",
+  "  let mut i = 0;",
+  "  while i + 4 <= n {",
+  "    let vel = muV * velocity.data.loadF32x4Unchecked(i) + grad.data.loadF32x4Unchecked(i);",
+  "    nextV.data.storeF32x4Unchecked(i, vel);",
+  "    nextP.data.storeF32x4Unchecked(i, param.data.loadF32x4Unchecked(i) - lrV * vel);",
+  "    i += 4;",
+  "  }",
+  "  while i < n {",
+  "    let v = mu * velocity.data[i] + grad.data[i];",
+  "    nextV.data[i] = v;",
+  "    nextP.data[i] = param.data[i] - lr * v;",
+  "    i += 1;",
+  "  }",
+  "  Ok((nextP, nextV))",
+  "}",
+  "",
+  "#[cfg(not(simd))]",
+  "fn handMomentumStep(",
+  "  param: nn.Matrix,",
+  "  grad: nn.Matrix,",
+  "  velocity: nn.Matrix,",
+  "  lr: f32,",
+  "  mu: f32,",
+  ") -> Result[(nn.Matrix, nn.Matrix), i32] {",
+  "  if !sameShapeM(param, grad) || !sameShapeM(param, velocity) {",
+  "    return Err(1);",
+  "  }",
+  "  let mut nextV = builtM(param.rows, param.cols);",
+  "  let mut nextP = builtM(param.rows, param.cols);",
+  "  let n = param.rows * param.cols;",
+  "  let mut i = 0;",
+  "  while i < n {",
+  "    let v = mu * velocity.data[i] + grad.data[i];",
+  "    nextV.data[i] = v;",
+  "    nextP.data[i] = param.data[i] - lr * v;",
+  "    i += 1;",
+  "  }",
+  "  Ok((nextP, nextV))",
+  "}",
+  "",
+];
+
+// The pre-migration nn/backward.rho denseBackwardImpl pair, verbatim over
+// the REAL Matrix type — the dW and dX legs already rode the migrated
+// matmul before this lane (the unit's own public method), so the hand arm
+// calls it exactly as the old source did and the comparison isolates the
+// db leg: the F32x4 lane walk against the migrated matmul(transpose, ones)
+// shape, everything else identical text.
+const HAND_DENSE_BACKWARD = [
+  "#[cfg(simd)]",
+  "fn handDenseBackward(",
+  "  input: nn.Matrix,",
+  "  weights: nn.Matrix,",
+  "  gradOut: nn.Matrix,",
+  ") -> Result[(nn.Matrix, Array[f32], nn.Matrix), i32] {",
+  "  if weights.rows != input.cols {",
+  "    return Err(1);",
+  "  }",
+  "  if gradOut.rows != input.rows || gradOut.cols != weights.cols {",
+  "    return Err(2);",
+  "  }",
+  "  let dW = match input.transpose().matmul(gradOut) {",
+  "    Ok(v) => v,",
+  "    Err(_) => return Err(3),",
+  "  };",
+  "  let mut db: Array[f32] = Array.new();",
+  "  let cols = gradOut.cols;",
+  "  let rows = gradOut.rows;",
+  "  let mut j = 0;",
+  "  while j + 4 <= cols {",
+  "    let mut acc = F32x4.splat(0.0);",
+  "    let mut idx = j;",
+  "    let mut r = 0;",
+  "    while r < rows {",
+  "      acc = acc + gradOut.data.loadF32x4Unchecked(idx);",
+  "      idx += cols;",
+  "      r += 1;",
+  "    }",
+  "    db.push(acc.lane(0));",
+  "    db.push(acc.lane(1));",
+  "    db.push(acc.lane(2));",
+  "    db.push(acc.lane(3));",
+  "    j += 4;",
+  "  }",
+  "  while j < cols {",
+  "    let mut acc: f32 = 0.0;",
+  "    let mut r = 0;",
+  "    while r < rows {",
+  "      acc += gradOut.data[r * cols + j];",
+  "      r += 1;",
+  "    }",
+  "    db.push(acc);",
+  "    j += 1;",
+  "  }",
+  "  let dX = match gradOut.matmul(weights.transpose()) {",
+  "    Ok(v) => v,",
+  "    Err(_) => return Err(4),",
+  "  };",
+  "  Ok((dW, db, dX))",
+  "}",
+  "",
+  "#[cfg(not(simd))]",
+  "fn handDenseBackward(",
+  "  input: nn.Matrix,",
+  "  weights: nn.Matrix,",
+  "  gradOut: nn.Matrix,",
+  ") -> Result[(nn.Matrix, Array[f32], nn.Matrix), i32] {",
+  "  if weights.rows != input.cols {",
+  "    return Err(1);",
+  "  }",
+  "  if gradOut.rows != input.rows || gradOut.cols != weights.cols {",
+  "    return Err(2);",
+  "  }",
+  "  let dW = match input.transpose().matmul(gradOut) {",
+  "    Ok(v) => v,",
+  "    Err(_) => return Err(3),",
+  "  };",
+  "  let mut db: Array[f32] = Array.new();",
+  "  let cols = gradOut.cols;",
+  "  let rows = gradOut.rows;",
+  "  let mut j = 0;",
+  "  while j < cols {",
+  "    let mut acc: f32 = 0.0;",
+  "    let mut r = 0;",
+  "    while r < rows {",
+  "      acc += gradOut.data[r * cols + j];",
+  "      r += 1;",
+  "    }",
+  "    db.push(acc);",
+  "    j += 1;",
+  "  }",
+  "  let dX = match gradOut.matmul(weights.transpose()) {",
+  "    Ok(v) => v,",
+  "    Err(_) => return Err(4),",
+  "  };",
+  "  Ok((dW, db, dX))",
+  "}",
+  "",
+];
+
+// The op config list: the kernelcons nn rows' shapes (4096 cells, the 2050
+// tail) at the public-call level, plus the momentum step, the plain step,
+// the hadamard, and denseBackward at a training batch shape. `reps` is the
+// V8 leg's pass count; `repsWt` the wasmtime leg's per-arm pass counts,
+// sized to clear the spawn overhead.
+const OPS_CONFIGS = [
+  {
+    name: "nnmig159-ew-add-4096",
+    reason:
+      "elementwise add at the kernelcons nn-add-4096 shape (64x64): the migrated public call (shape guard + vectorf32.add + fresh Matrix) against the pre-migration addImpl pair around the same call shape",
+    kind: "op",
+    builds: [
+      "  let n = 4096;",
+      "  let a = match nn.ofShape(64, 64, Array.new(4096, 1.25)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let b = match nn.ofShape(64, 64, Array.new(4096, 0.5)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+    ],
+    migrated: [
+      "    let out = match a.add(b) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    hand: [
+      "    let out = match handAdd(a, b) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    walks: [HAND_ADD_WALK],
+    reps: 1500,
+    repsWt: { migrated: 150000, hand: 100000 },
+  },
+  {
+    name: "nnmig159-ew-add-2050",
+    reason:
+      "the tail shape the kernelcons nn-add-2050 row holds (41x50 = 2050 = 4*512 + 2): the pre-migration stride-4 walk paid its scalar tail, the kernels call walks one loop",
+    kind: "op",
+    builds: [
+      "  let n = 2050;",
+      "  let a = match nn.ofShape(41, 50, Array.new(2050, 1.25)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let b = match nn.ofShape(41, 50, Array.new(2050, 0.5)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+    ],
+    migrated: [
+      "    let out = match a.add(b) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    hand: [
+      "    let out = match handAdd(a, b) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    walks: [HAND_ADD_WALK],
+    reps: 2000,
+    repsWt: { migrated: 150000, hand: 100000 },
+  },
+  {
+    name: "nnmig159-ew-scale-4096",
+    reason:
+      "the scale at the kernelcons nn-scale-4096 shape (64x64): the migrated public call (vectorf32.scale) against the pre-migration scaleImpl pair",
+    kind: "op",
+    builds: [
+      "  let n = 4096;",
+      "  let a = match nn.ofShape(64, 64, Array.new(4096, 1.25)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+    ],
+    migrated: ["    let out = a.scale(0.75);", "    acc = out.data[n - 1];"],
+    hand: ["    let out = handScale(a, 0.75);", "    acc = out.data[n - 1];"],
+    walks: [HAND_SCALE],
+    reps: 1500,
+    repsWt: { migrated: 150000, hand: 100000 },
+  },
+  {
+    name: "nnmig159-ew-hadamard-4096",
+    reason:
+      "the Hadamard product (64x64) — sub and hadamard are add's own shape and ride it: the migrated public call (vectorf32.mul) against the pre-migration hadamardImpl pair",
+    kind: "op",
+    builds: [
+      "  let n = 4096;",
+      "  let a = match nn.ofShape(64, 64, Array.new(4096, 1.25)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let b = match nn.ofShape(64, 64, Array.new(4096, 0.5)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+    ],
+    migrated: [
+      "    let out = match a.hadamard(b) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    hand: [
+      "    let out = match handHadamard(a, b) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    walks: [HAND_HADAMARD_WALK],
+    reps: 1500,
+    repsWt: { migrated: 150000, hand: 100000 },
+  },
+  {
+    name: "nnmig159-opt-sgd-4096",
+    reason:
+      "the plain SGD step (64x64, lr 0.01): the migrated public call (axpy with alpha = -lr) against the pre-migration sgdStepImpl pair",
+    kind: "op",
+    builds: [
+      "  let n = 4096;",
+      "  let p = match nn.ofShape(64, 64, Array.new(4096, 0.5)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let g = match nn.ofShape(64, 64, Array.new(4096, 0.125)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+    ],
+    migrated: [
+      "    let out = match p.sgdStep(g, 0.01) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    hand: [
+      "    let out = match handSgdStep(p, g, 0.01) {",
+      "      Ok(v) => v,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = out.data[n - 1];",
+    ],
+    walks: [HAND_SGD],
+    reps: 1500,
+    repsWt: { migrated: 150000, hand: 100000 },
+  },
+  {
+    name: "nnmig159-opt-momentum-4096",
+    reason:
+      "the momentum step at the kernelcons nn-sgd-momentum-4096 shape (64x64, mu 0.9 lr 0.01): the migrated public call (two chained axpy passes) against the pre-migration fused walk",
+    kind: "op",
+    builds: [
+      "  let n = 4096;",
+      "  let p = match nn.ofShape(64, 64, Array.new(4096, 0.5)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let g = match nn.ofShape(64, 64, Array.new(4096, 0.125)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let v = match nn.ofShape(64, 64, Array.new(4096, 0.25)) {",
+      "    Ok(m) => m,",
+      "    Err(_) => return 1,",
+      "  };",
+    ],
+    migrated: [
+      "    let pair = match p.sgdMomentumStep(g, v, 0.01, 0.9) {",
+      "      Ok(x) => x,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = pair.0.data[n - 1];",
+    ],
+    hand: [
+      "    let pair = match handMomentumStep(p, g, v, 0.01, 0.9) {",
+      "      Ok(x) => x,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = pair.0.data[n - 1];",
+    ],
+    walks: [HAND_MOMENTUM],
+    reps: 1000,
+    repsWt: { migrated: 100000, hand: 60000 },
+  },
+  {
+    name: "nnmig159-bwd-dense-16",
+    reason:
+      "denseBackward at a training batch shape (input 64x32, weights 32x16, upstream 64x16): the migrated three-leg call (db as transpose(dY) x ones) against the pre-migration pair whose dW/dX legs already rode the migrated matmul — the comparison isolates the db leg",
+    kind: "op",
+    builds: [
+      "  let x = match nn.ofShape(64, 32, Array.new(64 * 32, 1.25)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let w = match nn.ofShape(32, 16, Array.new(32 * 16, 0.5)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+      "  let gy = match nn.ofShape(64, 16, Array.new(64 * 16, 0.5)) {",
+      "    Ok(v) => v,",
+      "    Err(_) => return 1,",
+      "  };",
+    ],
+    migrated: [
+      "    let triple = match x.denseBackward(w, gy) {",
+      "      Ok(t) => t,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = triple.2.data[64 * 32 - 1];",
+    ],
+    hand: [
+      "    let triple = match handDenseBackward(x, w, gy) {",
+      "      Ok(t) => t,",
+      "      Err(_) => return 1,",
+      "    };",
+      "    acc = triple.2.data[64 * 32 - 1];",
+    ],
+    walks: [HAND_DENSE_BACKWARD],
+    reps: 400,
+    repsWt: { migrated: 8000, hand: 4000 },
+  },
+];
+
+// The matmul config list (the record's first half — the shapes nn's own
+// tests, examples and bench records use). `blocked: true` runs the second
+// pair beside the plain one.
+const MATMUL_CONFIGS = [
   {
     name: "nnmig159-api-sq3",
-    reason: "nn_api.rho's square pin shape: gridM(3,3) x gridM(3,3) — one row panel, one scalar column tail",
+    reason:
+      "nn_api.rho's square pin shape: gridM(3,3) x gridM(3,3) — one row panel, one scalar column tail",
+    kind: "matmul",
     m: 3,
     kk: 3,
     n: 3,
@@ -382,7 +942,9 @@ const CONFIGS = [
   },
   {
     name: "nnmig159-api-ns",
-    reason: "nn_api.rho's non-square pin shape: gridM(2,3) x gridM(3,4) — a remainder row panel, all-vector columns",
+    reason:
+      "nn_api.rho's non-square pin shape: gridM(2,3) x gridM(3,4) — a remainder row panel, all-vector columns",
+    kind: "matmul",
     m: 2,
     kk: 3,
     n: 4,
@@ -392,7 +954,9 @@ const CONFIGS = [
   },
   {
     name: "nnmig159-api-rowcol",
-    reason: "nn_api.rho's single-row pin shape: gridM(1,3) x gridM(3,2) — m % 4 and n % 4 tails both walk",
+    reason:
+      "nn_api.rho's single-row pin shape: gridM(1,3) x gridM(3,2) — m % 4 and n % 4 tails both walk",
+    kind: "matmul",
     m: 1,
     kk: 3,
     n: 2,
@@ -402,7 +966,9 @@ const CONFIGS = [
   },
   {
     name: "nnmig159-api-blocked",
-    reason: "nn_api.rho's blocked-twin shape: gridM(5,7) x gridM(7,6) — both pairs timed (the driver pins the twins bit-equal here)",
+    reason:
+      "nn_api.rho's blocked-twin shape: gridM(5,7) x gridM(7,6) — both pairs timed (the driver pins the twins bit-equal here)",
+    kind: "matmul",
     m: 5,
     kk: 7,
     n: 6,
@@ -412,7 +978,9 @@ const CONFIGS = [
   },
   {
     name: "nnmig159-mlp-dense",
-    reason: "mlp-xor.rho's first dense layer: the 4x2 input against the 2x2 layer — the example the site showcases",
+    reason:
+      "mlp-xor.rho's first dense layer: the 4x2 input against the 2x2 layer — the example the site showcases",
+    kind: "matmul",
     m: 4,
     kk: 2,
     n: 2,
@@ -422,7 +990,9 @@ const CONFIGS = [
   },
   {
     name: "nnmig159-scale-tile",
-    reason: "nn_scale_api.rho's second tile: gridM(40,33) x gridM(33,37) — every blocked dimension splits; both pairs timed",
+    reason:
+      "nn_scale_api.rho's second tile: gridM(40,33) x gridM(33,37) — every blocked dimension splits; both pairs timed",
+    kind: "matmul",
     m: 40,
     kk: 33,
     n: 37,
@@ -432,7 +1002,9 @@ const CONFIGS = [
   },
   {
     name: "nnmig159-bench-64",
-    reason: "the 64x64x64 consumer shape the kernelcons and ndarray records bench — both pairs timed",
+    reason:
+      "the 64x64x64 consumer shape the kernelcons and ndarray records bench — both pairs timed",
+    kind: "matmul",
     m: 64,
     kk: 64,
     n: 64,
@@ -441,6 +1013,8 @@ const CONFIGS = [
     repsWt: { migrated: 6000, hand: 1200 },
   },
 ];
+
+const ALL_CONFIGS = [...MATMUL_CONFIGS, ...OPS_CONFIGS];
 
 function fill(s, vars) {
   let out = s;
@@ -452,11 +1026,21 @@ function fillLines(lines, vars) {
   return lines.map((l) => fill(l, vars));
 }
 
-/** The per-side source text: HEAD + the side's matrix build + the side's
- * per-pass call + TAIL + the hand walk definitions, the same input fill
- * and checksum everywhere, only the public-call shape differing. */
+/** The per-side source text: the config's head + the side's per-pass call +
+ * TAIL + the hand walk definitions, the same input fill and checksum
+ * everywhere, only the public-call shape differing. */
 function sourceFor(config, arm, reps) {
-  const base = { m: config.m, kk: config.kk, n: config.n, reps };
+  const repsFilled = String(reps);
+  if (config.kind === "op") {
+    const migrated = arm.startsWith("migrated");
+    const callLines = migrated ? config.migrated : config.hand;
+    const walks = migrated ? [] : config.walks;
+    return [
+      ...fillLines([...opHead(config.builds), ...callLines, ...TAIL], { reps: repsFilled }),
+      ...walks.flat(),
+    ];
+  }
+  const base = { m: config.m, kk: config.kk, n: config.n, reps: repsFilled };
   const blocked = arm.startsWith("migratedBlocked") || arm.startsWith("handBlocked");
   let importLine;
   let matrixBuild;
@@ -523,9 +1107,10 @@ async function instantiateArm(wasm) {
 
 async function runV8Leg(config) {
   const sides = ["migrated", "hand"];
+  const pairs = config.kind === "matmul" && config.blocked ? ["", "Blocked"] : [""];
   const arms = {};
   for (const side of sides) {
-    for (const pair of config.blocked ? ["", "Blocked"] : [""]) {
+    for (const pair of pairs) {
       const name = `${side}${pair}`;
       arms[`${name}/on`] = await instantiateArm(
         await compileDriver(sourceFor(config, name, config.reps), `${config.name}-${name}-on`),
@@ -612,9 +1197,10 @@ function wasmtimeRun(bin, wasmPath) {
 
 async function runWasmtimeLeg(bin, config) {
   const sides = ["migrated", "hand"];
+  const pairs = config.kind === "matmul" && config.blocked ? ["", "Blocked"] : [""];
   const armNames = [];
   for (const side of sides) {
-    for (const pair of config.blocked ? ["", "Blocked"] : [""]) armNames.push(`${side}${pair}`);
+    for (const pair of pairs) armNames.push(`${side}${pair}`);
   }
   // Per-arm pass counts (the config's repsWt table): each arm's work is
   // sized to clear the spawn overhead; the checksum is a per-pass value so
@@ -747,14 +1333,14 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/nnmig159-ab.mjs — the nn-matmul migration's consumer record: the MIGRATED paths (the real @rho-libs/nn public API — Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm's matmulF32 since the migration, shape checks, fresh-output allocation and call boundary inside the timed call) against the OLD hand arms they replaced, spelled verbatim from the pre-migration nn/product.rho capability pairs (the #[cfg(simd)] F32x4 walk and its #[cfg(not(simd))] scalar twin behind matmul, the register-tiled tile walk and its scalar twin behind matmulBlocked) around the same public-call shape. Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads the LAST pass's last cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (both sides accumulate k ascending in the exact scalar order — a divergence is a bug, not a rounding story) and zero live objects after every V8 run. Shapes are nn's own tests', examples' and bench records'. Only within-record ratios are claims, every absolute wall is provisional under its load",
+    "lab/nnmig159-ab.mjs — the nn consumers-migration lane's consumer record, two halves on one counting basis. The matmul half: the migrated paths (Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm's matmulF32 since that migration) against the OLD hand arms they replaced, spelled verbatim from the pre-migration nn/product.rho capability pairs (the register-tiled vector walk and its scalar twin). The op half (the elementwise/optimizer/backward migration's post-take — the shape the kernelcons nn rows anticipated): the migrated paths (Matrix.add / sub / hadamard / scale, sgdStep, sgdMomentumStep, denseBackward — one call each into kernels' public vectorf32 elementwise cores, axpy with alpha = -lr for the plain step, two chained axpy passes reading the already-written velocity' for the momentum step, and the migrated matmul for all three denseBackward legs, db as transpose(dY) x ones) against the OLD hand arms spelled verbatim from the pre-migration nn/elementwise.rho, nn/optim.rho and nn/backward.rho capability pairs — at the whole public-call level (nn's own shape guards, fresh-output construction and the kernels call boundary inside the timed call, both sides alike). Both engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads the LAST pass's primary answer's last cell (a per-pass value, so the wasmtime leg's per-arm pass counts answer identical lines). Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (a divergence is a bug, not a rounding story — the bit-law probe tests/nnmig159/probes/bitlaw.test.rho holds every equivalence on adversarial inputs: signed zeros, infinities, subnormals, NaNs) and zero live objects after every V8 run. Only within-record ratios are claims, every absolute wall is provisional under its load",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
     "the working-day machine shared with sibling lanes; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
   gate: {
     statement:
-      "parity-or-better required of the migrated paths against the old hand arms on both engines (migrated/on over hand/on at or under the 1.10 parity bar kernelcons uses for consumer-level wrapper comparisons) at every shape where the product is a measured cost center — the api-blocked, scale-tile and bench-64 configs, the shapes whose drivers and bench records pin the matmul as work — where the kernel already beat the hand walk standalone 2.4-10.7x (lab/results/kernelsgemm155.json); this record proves the call boundary does not eat it. The three one-panel pin shapes (api-sq3, api-ns, api-rowcol) and mlp-dense exist in the tests as correctness pins, not cost centers: there the migrated path pays the shared kernel's fixed per-call boundary (wrapper checks, overwrite fill, core dispatch — measured ~80-100ns absolute against the hand call's ~100-125ns whole cost), and the record names that premium as the measured miss it is instead of tuning it away with a threshold carve-out that would re-add a second walk to the unit",
-    source: "the kernelcons record's parity bar, applied to the consumer-level cost-center shapes",
+      "the matmul half's gate stands as its take recorded it (parity-or-better required of the migrated paths against the old hand arms on both engines at every shape where the product is a measured cost center — the api-blocked, scale-tile and bench-64 configs — where the kernel already beat the hand walk standalone; the three one-panel pin shapes and mlp-dense carry the shared kernel's fixed per-call boundary premium, named as the measured miss it is). The op half's rows are the post-migration consumer record the kernelcons nn rows anticipated: the migrated op rides the same vector walk the hand arm spelled (the capability pair moved into the kernel verbatim), so the honest reading is the whole-call boundary premium beside the pair-build GAIN — under features = [] the migrated side answers with the kernels scalar core while the hand side ran the unit's own scalar twin, and both must stay the same bits. No threshold is carved out and no walk is re-added to the unit: a named premium on a same-bits walk is the price of one shared substrate",
+    source: "the kernelcons record's parity bar, applied to the consumer-level shapes",
   },
   v8: { configs: {} },
   wasmtime: { configs: {} },
@@ -766,7 +1352,18 @@ if (!wasmtimeBin) {
   record.wasmtime.skipped = "no wasmtime binary on PATH";
 }
 
-for (const config of CONFIGS) {
+// The re-take filter (see --only above): a subset run re-takes only the
+// named rows; `--merge-into` splices them back into the taken record.
+const onlyParts = args.values.only ? args.values.only.split(",").map((s) => s.trim()).filter(Boolean) : [];
+const runConfigs = onlyParts.length
+  ? ALL_CONFIGS.filter((c) => onlyParts.some((s) => c.name.includes(s)))
+  : ALL_CONFIGS;
+if (onlyParts.length && !runConfigs.length) {
+  throw new Error(`--only matched no configs: ${args.values.only}`);
+}
+const mergePath = args.values["merge-into"];
+
+for (const config of runConfigs) {
   const v8 = await runV8Leg(config);
   record.v8.configs[config.name] = {
     reason: config.reason,
@@ -799,44 +1396,101 @@ for (const config of CONFIGS) {
   }
 }
 
-// The consumer ratios: migrated over hand, per pair, on both engines — the
-// default build (both arms ride their accelerated walk) and the features=[]
-// pair (gemm's scalar arm against nn's old scalar walk, the SIMD-off
-// consumer experience) beside them.
-for (const config of CONFIGS) {
+// The consumer ratios: migrated over hand, on both engines — the default
+// build (both arms ride their accelerated walk) and the features=[] pair
+// (the kernels scalar arm against the unit's old scalar twin, the
+// SIMD-off consumer experience) beside them.
+function labelFor(config) {
+  if (config.kind === "op") {
+    if (config.name.includes("sgd") && !config.name.includes("momentum")) return "sgdStep";
+    if (config.name.includes("momentum")) return "sgdMomentumStep";
+    if (config.name.includes("dense")) return "denseBackward";
+    if (config.name.includes("scale")) return "scale";
+    if (config.name.includes("hadamard")) return "hadamard";
+    return "add";
+  }
+  return null;
+}
+
+for (const config of runConfigs) {
   const v8c = record.v8.configs[config.name];
   const ratios = {};
-  const pairs = config.blocked ? ["", "Blocked"] : [""];
-  for (const pair of pairs) {
-    const mig = `migrated${pair}`;
-    const hand = `hand${pair}`;
-    const label = pair === "" ? "matmul" : "matmulBlocked";
-    ratios[`migrated ${label} over hand (default build, v8)`] = Number(
-      (v8c.minMs[`${mig}/on`] / v8c.minMs[`${hand}/on`]).toFixed(4),
-    );
-    ratios[`migrated ${label} over hand (features=[], v8)`] = Number(
-      (v8c.minMs[`${mig}/off`] / v8c.minMs[`${hand}/off`]).toFixed(4),
-    );
-  }
-  v8c.ratios = ratios;
-  if (wasmtimeBin) {
-    const wtc = record.wasmtime.configs[config.name];
-    const wr = {};
+  const label = labelFor(config);
+  if (config.kind === "matmul") {
+    const pairs = config.blocked ? ["", "Blocked"] : [""];
     for (const pair of pairs) {
       const mig = `migrated${pair}`;
       const hand = `hand${pair}`;
-      const label = pair === "" ? "matmul" : "matmulBlocked";
+      const name = pair === "" ? "matmul" : "matmulBlocked";
+      ratios[`migrated ${name} over hand (default build, v8)`] = Number(
+        (v8c.minMs[`${mig}/on`] / v8c.minMs[`${hand}/on`]).toFixed(4),
+      );
+      ratios[`migrated ${name} over hand (features=[], v8)`] = Number(
+        (v8c.minMs[`${mig}/off`] / v8c.minMs[`${hand}/off`]).toFixed(4),
+      );
+    }
+  } else {
+    ratios[`migrated ${label} over hand (default build, v8)`] = Number(
+      (v8c.minMs["migrated/on"] / v8c.minMs["hand/on"]).toFixed(4),
+    );
+    ratios[`migrated ${label} over hand (features=[], v8)`] = Number(
+      (v8c.minMs["migrated/off"] / v8c.minMs["hand/off"]).toFixed(4),
+    );
+  }
+  v8c.ratios = ratios;
+  if (wasmtimeBin && record.wasmtime.configs[config.name]) {
+    const wtc = record.wasmtime.configs[config.name];
+    const wr = {};
+    if (config.kind === "matmul") {
+      const pairs = config.blocked ? ["", "Blocked"] : [""];
+      for (const pair of pairs) {
+        const mig = `migrated${pair}`;
+        const hand = `hand${pair}`;
+        const name = pair === "" ? "matmul" : "matmulBlocked";
+        wr[`migrated ${name} over hand (default build, wasmtime)`] = Number(
+          (wtc.perPassUs[`${mig}/on`] / wtc.perPassUs[`${hand}/on`]).toFixed(4),
+        );
+        wr[`migrated ${name} over hand (features=[], wasmtime)`] = Number(
+          (wtc.perPassUs[`${mig}/off`] / wtc.perPassUs[`${hand}/off`]).toFixed(4),
+        );
+      }
+    } else {
       wr[`migrated ${label} over hand (default build, wasmtime)`] = Number(
-        (wtc.perPassUs[`${mig}/on`] / wtc.perPassUs[`${hand}/on`]).toFixed(4),
+        (wtc.perPassUs["migrated/on"] / wtc.perPassUs["hand/on"]).toFixed(4),
       );
       wr[`migrated ${label} over hand (features=[], wasmtime)`] = Number(
-        (wtc.perPassUs[`${mig}/off`] / wtc.perPassUs[`${hand}/off`]).toFixed(4),
+        (wtc.perPassUs["migrated/off"] / wtc.perPassUs["hand/off"]).toFixed(4),
       );
     }
     wtc.ratios = wr;
   }
 }
 
-const outPath = join(args.values.outDir, "nnmig159.json");
-writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
-console.log(`wrote ${outPath}`);
+const outPath = join(args.values.outDir, mergePath ?? "nnmig159.json");
+if (mergePath) {
+  const old = JSON.parse(readFileSync(join(args.values.outDir, mergePath), "utf8"));
+  for (const [name, entry] of Object.entries(record.v8.configs)) {
+    old.v8.configs[name] = entry;
+  }
+  for (const [name, entry] of Object.entries(record.wasmtime.configs)) {
+    old.wasmtime.configs[name] = entry;
+  }
+  // The re-taken rows ACCUMULATE across merges: a chunk-assembled record
+  // (one foreground chunk per config, the background-QoS law) splices many
+  // subsets, and the block names every row any pass took beside the load
+  // each pass named.
+  const previous = old.retaken ?? { rows: [] };
+  const rows = [...new Set([...(previous.rows ?? []), ...Object.keys(record.v8.configs)])];
+  old.retaken = {
+    date: new Date().toISOString().slice(0, 10),
+    rows,
+    note: "these rows were re-taken by --only passes of lab/nnmig159-ab.mjs against the current package sources and spliced back — every number in this file remains that harness's own output under its per-config calibration guard; the op rows are the post-migration shape (migrated = the public API riding kernels, hand = the pre-migration pairs verbatim)",
+    loadAverageAtRetakeStart: loadStart.map((v) => v.toFixed(2)).join(" "),
+    loadAverageAtRetakeEnd: osMod.loadavg().map((v) => v.toFixed(2)).join(" "),
+  };
+  writeFileSync(outPath, `${JSON.stringify(old, null, 2)}\n`);
+  console.log(`wrote ${outPath} (merged ${Object.keys(record.v8.configs).length} re-taken rows)`);
+} else {
+  writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
+  console.log(`wrote ${outPath}`);
+}

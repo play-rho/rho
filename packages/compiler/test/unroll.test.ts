@@ -555,9 +555,15 @@ describe("fold: static constant-index sites", () => {
   });
 
   it("f32 elements round-trip bit-exactly through set/get at constant indexes", async () => {
-    // The f32 slot stores raw bits: negative zero, a negative value, a
-    // subnormal and NaN survive the direct f32.load/f32.store path with
-    // their bit patterns intact (read back through toBits).
+    // The f32 slot stores raw bits: negative zero, a negative value, two
+    // subnormals and a NaN survive the direct f32.load/f32.store path with
+    // their bit patterns intact (read back through toBits). The NaN comes
+    // from fromBits: a NaN an operation generates (`0.0 / 0.0`) carries the
+    // engine's own sign — the wasm spec leaves a generated NaN's sign
+    // non-deterministic (x86 hardware answers the negative indefinite NaN
+    // where ARM answers the positive canonical one), so the engine's word
+    // is not a test expectation; the next test pins the generated NaN
+    // relationally.
     const { printed, live } = await runMain(`fn main() -> i32 {
   let mut a: Array[f32] = Array.new();
   let mut i = 0;
@@ -567,7 +573,7 @@ describe("fold: static constant-index sites", () => {
   }
   a.set(0, -1.5);
   a.set(1, 1e-40);
-  a.set(2, 0.0 / 0.0);
+  a.set(2, f32.fromBits(2143289344));
   a.set(3, -0.0);
   a.set(4, 16777216.0);
   a.set(5, 2.0e-38);
@@ -586,9 +592,40 @@ describe("fold: static constant-index sites", () => {
   0
 }`);
     assert.equal(live, 0, "leaked objects");
-    // -1.5 = 0xBFC00000, 1e-40 rounds to 0x000116C2, NaN = 0x7FC00000,
-    // -0.0 = 0x80000000, 2^24 = 0x4B800000, 2e-38 rounds to 0x00D9C7DD.
+    // -1.5 = 0xBFC00000, 1e-40 rounds to 0x000116C2, the fromBits NaN is
+    // 0x7FC00000, -0.0 = 0x80000000, 2^24 = 0x4B800000, 2e-38 rounds to
+    // 0x00D9C7DD — every pattern is written by the test, so the sum is
+    // exact by construction on every engine.
     assert.equal(printed[0], "8788827807");
+  });
+
+  it("a NaN the engine generates keeps its own bits through set/get at constant indexes", async () => {
+    // `0.0 / 0.0` keeps its runtime instruction (the constprop table never
+    // folds a NaN-producing operation) and the wasm spec leaves the
+    // generated NaN's sign to the engine. The storage path's obligation is
+    // preservation: whatever pattern the engine answered, the set and get
+    // at constant indexes carry it through unchanged — compared against
+    // the bits captured before the store, on the same engine. The
+    // fromBits NaNs ride the same path with their exact sign and payload
+    // pinned (a negative sign and a non-canonical payload included).
+    const { printed, live } = await runMain(`fn main() -> i32 {
+  let nan: f32 = 0.0 / 0.0;
+  let mut a: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < 3 {
+    a.push(0.0);
+    i += 1;
+  }
+  a.set(0, nan);
+  a.set(1, f32.fromBits(-4194303));
+  a.set(2, f32.fromBits(2143294004));
+  println("\${a.get(0).toBits() == nan.toBits()}");
+  println("\${a.get(1).toBits() == -4194303}");
+  println("\${a.get(2).toBits() == 2143294004}");
+  0
+}`);
+    assert.equal(live, 0, "leaked objects");
+    assert.deepEqual(printed.slice(0, 3), ["true", "true", "true"]);
   });
 });
 

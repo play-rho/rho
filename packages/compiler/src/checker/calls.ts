@@ -96,15 +96,12 @@ return class extends Base {
       // files its Some/None under the shared bare name, while the CALLING
       // unit's own Option[Q] instantiation — created later, at fn-signature
       // and body time, straight through `getOrCreateOption` — never enters
-      // the table at all. The old gate consulted mere presence in it
-      // (`variantIndex.has(name)`), which flipped every unit's bare
-      // `Some(x)` to candidate lookup over that stale, foreign-only set;
-      // the expected type's def was not a candidate, so
-      // `checkEnumCtorCall` fell through to arity matching and resolved the
-      // call against whichever unit had registered first, failing with
-      // `payload 1 of 'Option[text.Utf8Err].Some': expected
-      // 'text.Utf8Err', found 'Array[byte]'` for an Array[byte] payload.
-      // Only a user fn or a user enum variant visible in the module being
+      // the table at all. Presence in that table therefore proves nothing
+      // about the site: a bare `Some(x)` resolved through it would match the
+      // foreign-only entry of whichever unit registered first, with the
+      // expected type's own def not even a candidate. The gate never consults
+      // it: the expected type the site carries decides, and only a user fn or
+      // a user enum variant visible in the module being
       // checked (`hasUserVariantNamed`) may shadow the built-ins: a bare
       // `Some(x)`/`Ok(x)`/`Err(e)` is not a nominal name and always
       // resolves by the expected type its own site carries. The law is the

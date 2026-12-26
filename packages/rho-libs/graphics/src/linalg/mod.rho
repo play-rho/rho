@@ -55,12 +55,11 @@
 /// THE NUMBERS. Every operation is plain IEEE arithmetic on the fields: an
 /// operation whose inputs are exact is itself exact (addition, scaling,
 /// transpose, the quaternion sandwich, the matrix constructors), and those
-/// results are pinned bit-for-bit via `toBits` in the driver. Operations
+/// results reproduce the scalar formulas bit for bit. Operations
 /// through a transcendental or a division are exact only where the value is
 /// exactly representable (a quarter turn about z sends (1, 0, 0) to
 /// (cos 90, sin 90, 0) — the trig is not exact, the zeros are), and the
-/// driver pins those against the JS twin's same-formula values within ulp
-/// bounds. The unit never manufactures a NaN from finite input: normalizing
+/// those agree with the same-formula reference values within ulp bounds. The unit never manufactures a NaN from finite input: normalizing
 /// a zero-length vector answers it unchanged, a degenerate lookAt (eye ==
 /// center, or up parallel to the view) answers the identity, and an
 /// axis-angle with a zero axis answers the identity. The fallbacks are the

@@ -16,12 +16,11 @@
 /// not this unit.
 ///
 /// WHAT IS EXACT. Both hashes are the canonical specifications to the bit
-/// (FIPS 180-4): the suite pins the published vectors for both algorithms —
-/// the empty message, "abc", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmn
+/// (FIPS 180-4): the published vectors for both algorithms reproduce
+/// exactly — the empty message, "abc", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmn
 /// lmnomnopnopq", the two-block chain "abcdefghbcdefghi..." through
 /// "...nopqrstu", and the one-million-'a' long input — and RFC 4231's
-/// published HMAC test cases for both widths, with an independent JS
-/// reference (the host's own crypto module) recomputing every value. HMAC
+/// published HMAC test cases for both widths. HMAC
 /// is RFC 2104 exactly: the key hashed first when longer than the block
 /// (64 bytes for SHA-256, 128 for SHA-512), zero-padded to the block,
 /// XORed with ipad (0x36) for the inner and opad (0x5C) for the outer

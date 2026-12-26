@@ -302,9 +302,8 @@ boundary's contract.
 - **[Standard library](https://play-rho.github.io/rho/std/)** and
   **[extension libraries](https://play-rho.github.io/rho/libs/)** — generated
   API reference for every published package.
-- **[Status](https://play-rho.github.io/rho/docs/status/)** and the
-  [changelog](CHANGELOG.md) — what is verified in this tree, and how the
-  language has moved between releases.
+- **[Status](docs/status.md)** and the [changelog](CHANGELOG.md) — what is
+  verified in this tree, and how the language has moved between releases.
 
 ## Contributing
 

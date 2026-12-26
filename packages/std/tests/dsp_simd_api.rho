@@ -68,8 +68,9 @@ fn refConvolve(a: Array[f64], b: Array[f64]) -> Array[f64] {
 }
 
 // The first index where the two runs differ, -1 when they never do (the
-// exactness probe's counting basis: every element, bit for bit — eqF64
-// compares exactly, and the zero-sign probes cover the ±0 corner == hides).
+// exactness probe's counting basis: every element, bit for bit — the f64
+// walks compare exactly, and the zero-sign probes cover the ±0 corner
+// == hides).
 fn firstDiff(want: Array[f64], got: Array[f64]) -> i32 {
   if want.len() != got.len() {
     return -2;
@@ -87,11 +88,11 @@ fn firstDiff(want: Array[f64], got: Array[f64]) -> i32 {
 fn pinPair(mut s: test.Suite, label: string, a: Array[f64], b: Array[f64]) {
   let want = refConvolve(a, b);
   let got = dsp.convolve(a, b);
-  s.eqI32("${label} length", want.len(), got.len());
-  s.eqI32("${label} bits", -1, firstDiff(want, got));
+  s.eq("${label} length", want.len(), got.len());
+  s.eq("${label} bits", -1, firstDiff(want, got));
   if want.len() > 0 {
-    s.eqF64("${label} first", want[0], got[0]);
-    s.eqF64("${label} last", want[want.len() - 1], got[got.len() - 1]);
+    s.eq("${label} first", want[0], got[0]);
+    s.eq("${label} last", want[want.len() - 1], got[got.len() - 1]);
   }
 }
 
@@ -114,11 +115,11 @@ fn main() -> i32 {
   // The documented example: [1,2] convolved with [3,4,5] answers
   // [3, 10, 13, 10] — pinned element-wise, exact.
   let doc = dsp.convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
-  s.eqI32("doc length", 4, doc.len());
-  s.eqF64("doc [0]", 3.0, doc[0]);
-  s.eqF64("doc [1]", 10.0, doc[1]);
-  s.eqF64("doc [2]", 13.0, doc[2]);
-  s.eqF64("doc [3]", 10.0, doc[3]);
+  s.eq("doc length", 4, doc.len());
+  s.eq("doc [0]", 3.0, doc[0]);
+  s.eq("doc [1]", 10.0, doc[1]);
+  s.eq("doc [2]", 13.0, doc[2]);
+  s.eq("doc [3]", 10.0, doc[3]);
 
   // The tails: output lengths that put 1..3 cells past the 4-cell blocks
   // (11 = 2 blocks + 3; 9 = 2 blocks + 1; 5 = 1 block + 1), and the exact
@@ -143,7 +144,7 @@ fn main() -> i32 {
   // Every product -0.0 (negative tap times zero sample): the walk starts
   // at +0.0 and round-to-nearest keeps it there.
   let negZeros = dsp.convolve([0.0 - 1.0, 0.0 - 2.0], [0.0, 0.0]);
-  s.eqI32("neg zeros length", 3, negZeros.len());
+  s.eq("neg zeros length", 3, negZeros.len());
   s.isTrue(
     "neg zeros all +0",
     isPosZero(negZeros[0]) && isPosZero(negZeros[1]) && isPosZero(negZeros[2]),
@@ -155,9 +156,9 @@ fn main() -> i32 {
   // Exact cancellation sums to +0.0 in round-to-nearest from a +0.0
   // start: cell 1 is 1.0 + (-1.0).
   let cancel = dsp.convolve([1.0, 0.0 - 1.0], [1.0, 1.0]);
-  s.eqF64("cancel [0]", 1.0, cancel[0]);
+  s.eq("cancel [0]", 1.0, cancel[0]);
   s.isTrue("cancel [1] +0", isPosZero(cancel[1]));
-  s.eqF64("cancel [2]", 0.0 - 1.0, cancel[2]);
+  s.eq("cancel [2]", 0.0 - 1.0, cancel[2]);
 
   let code = s.exitCode();
   if code != 0 {

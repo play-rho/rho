@@ -294,7 +294,7 @@ describe("the host's mode decides debug", () => {
           "  let mut s = test.suite();",
           "  let v = 1.0f32.f32x4Splat();",
           "  let lane = v.f32x4ExtractLane(0);",
-          '  s.eqF64("splat", lane, 1.0);',
+          '  s.eq("splat", lane, 1.0);',
           "  if s.failed() { println(s.report()); }",
           "  s.exitCode()",
           "}",

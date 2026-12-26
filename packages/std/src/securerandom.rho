@@ -30,9 +30,9 @@
 /// host — the clamp law `arrays.repeat` states, so a degenerate request
 /// is deterministic on every host instead of a host-specific refusal.
 /// `n >= 1` reaches the host exactly once and answers exactly `n` bytes;
-/// the bytes are whatever the host's CSPRNG drew (the suite pins the
-/// length, the range-free byte shape and the draws-are-uncorrelated
-/// sanity, never the values — the values are the point).
+/// the bytes are whatever the host's CSPRNG drew — the guarantees are the
+/// length, the range-free byte shape and uncorrelated draws, never
+/// particular values (the values are the point).
 ///
 /// THE HONEST LAW. The security lives in the host's CSPRNG, not here:
 /// this wrapper adds the clamp and the import-section hygiene, nothing

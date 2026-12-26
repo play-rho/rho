@@ -1,0 +1,823 @@
+/// conv — the convolution kernels: the 2-D valid and same convolutions
+/// over f32 matrices and the FIR full convolution over f64, written in
+/// rho.
+///
+/// THE LAYOUT. A matrix is its flat array plus two dimensions: `inRows`
+/// rows, `inCols` columns, element `(r, c)` at `data[r * inCols + c]` —
+/// the row-major layout every other rho matrix surface spells. The 2-D
+/// kernels read the input through that row stride, so a caller whose
+/// matrix is a window of a larger buffer spells the stride it walks; the
+/// kernel is square `k x k` row-major. The FIR takes two one-dimensional
+/// arrays: `a` the taps, `b` the signal — the FIR shape law (taps in `a`,
+/// the long signal in `b`) is where the accelerated arm wins.
+///
+/// THE ORDER. Every output cell is one ascending tap chain: the 2-D
+/// convolutions accumulate `ky` then `kx` ascending (the machine-learning
+/// correlation order — the kernel is NOT flipped), one IEEE multiply and
+/// one IEEE add per tap, from an accumulator that started at `+0.0`; the
+/// FIR accumulates the taps ascending, the same one-multiply-one-add per
+/// tap from `+0.0`. The answer is one fixed bit pattern for one input
+/// under every build, engine and vectorizer. The vector walks move no
+/// arithmetic: each output cell still takes exactly the scalar chain,
+/// held in a register accumulator whose lane IS that cell, so both arms
+/// of a core answer the same bits.
+///
+/// THE ZERO-SIGN LAW. Two laws keep the answers one fixed bit pattern
+/// where zeros are concerned. The same convolution's out-of-range taps
+/// stay SKIPPED, never added: a padded-then-valid reimplementation would
+/// fold `weight * zero` terms into every rim cell's chain, and a chain
+/// that starts from a negative zero product answers `-0.0` where the
+/// skipped chain answers `+0.0` — so the padded rim walks the scalar
+/// skip-tap cell and the vector walk covers only the interior whose every
+/// tap is in bounds. The FIR's padded walk is the mirror case: its
+/// out-of-range reads answer the padded `0.0`, and adding a `+0.0` or
+/// `-0.0` term moves no bit of a chain that started at `+0.0`
+/// (round-to-nearest answers `+0.0` for every exact zero sum of a `+0.0`
+/// start), so both arms agree with the skipping reference bit for bit.
+///
+/// THE SPEED. The 2-D vector walk covers sixteen output cells per step
+/// with four `F32x4` register accumulators (one kernel splat feeds all
+/// four, the four input windows ride unchecked loads), falls to one
+/// accumulator for the four-column remainder and to the plain scalar cell
+/// for the last `w % 4`; the FIR walks eight output cells per step on
+/// four `F64x2` accumulators (one splat feeds all four over the padded
+/// signal) and the last `outLen % 8` cells stay scalar. Under a build
+/// whose features list omits `simd` every core is the plain scalar walk —
+/// the capability-pair law the package spells. The measured three-way
+/// records against nn's hand conv walks, audio's hand FIR arm, the naive
+/// scalar loops and the SIMD-off baselines, on both engines and across
+/// the size sweep, live in `lab/results/kernelsconv159.json`.
+///
+/// THE SHAPE LAWS. The 2-D dimensions are zero or positive
+/// (`NegativeDim` names an offender); the valid output is
+/// `(inRows - k + 1) x (inCols - k + 1)` cells and a kernel larger than
+/// its input answers the empty output — nothing to write. The same
+/// output is `inRows x inCols` — the same padding keeps the shape, the
+/// pad being `(k - 1) / 2` on every side (an odd kernel centers it, the
+/// shape nn's surface admits; an even one leans the pad top-left). Each
+/// buffer must have room for its shape
+/// (`BufferTooSmall(need, have)` naming the length the shape needs and
+/// the buffer's own; the check names the first short buffer: `input`,
+/// then `kernel`, then `out`); an output longer than the answer keeps
+/// its extra cells. `k == 0` is legal and answers the empty-sum output —
+/// every cell `+0.0` (the valid shape grows by one row and column, the
+/// same shape keeps its own). The FIR answers `a.len() + b.len() - 1`
+/// samples; an empty argument answers an empty array.
+///
+/// THE ALIASING LAW — read before writing into a view you hold elsewhere.
+/// The `*Into` 2-D kernels may not alias: the same convolution's rim
+/// reads rows the walk has already written (its output is the input's own
+/// shape), so `out` must be a THIRD array — not `input`, not `kernel`,
+/// not an alias of either (rho has no identity test, so this is a
+/// documented caller obligation, not a runtime branch; the allocating
+/// forms are the safe default and never have the question). The FIR
+/// allocates both of its arrays — no aliasing question exists.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/conv";
+///
+/// fn main() -> i32 {
+///   let input: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+///   let kernel: Array[f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+///   match conv.conv2dValidF32(input, 3, 3, kernel, 3) {
+///     Ok(c) => println("${c[0]} ${c.len()}"),
+///     Err(_) => println("shape law refused"),
+///   }
+///   let c2 = conv.convolveF64([1.0, 2.0], [3.0, 4.0, 5.0]);
+///   println("${c2.len()} ${c2[0]} ${c2[3]}");
+///   0
+/// }
+/// ```
+///
+/// Prints `5 1` — the identity kernel's window is the center cell — then
+/// `4 3 10`, the FIR's length and end cells.
+
+import "vector";
+
+// The core-arm comment every accelerated core below shares, stated once
+// here: each `*Core` name is declared twice — the `#[cfg(simd)]` arm walks
+// the lane-typed register accumulators over unchecked windows (the loop
+// guards put every window inside the buffers it touches, so the width
+// checks the stride walk would carry are dead) plus the scalar loops for
+// the tails; the `#[cfg(not(simd))]` arm is the plain scalar walk alone.
+// A lane operation is the same IEEE operation per cell as the scalar loop
+// — each accumulator's lane is one output cell taking the documented
+// ascending chain — so the two arms land the same bits; the package's
+// pins run every driver under both builds and hold the outputs
+// byte-identical. The arms are prose-for-maintainers law, not a
+// machine-readable convention: the perf-class manifest in the tools leg
+// is what checks them.
+
+// ------------------------------------------------------- conv2d valid --
+
+// The accelerated arm of the valid core: per output row, sixteen cells
+// per step on four F32x4 accumulators (one kernel splat per tap feeds all
+// four, each lane its own output cell), then the four-column remainder on
+// one accumulator, then the last `w % 4` cells scalar. Every cell's
+// accumulation runs ky then kx ascending, one f32 multiply and one f32
+// add per tap, from an accumulator that started at +0.0 — the scalar
+// walk's exact chain, so the arms are bit-identical by construction.
+//
+// The Unchecked window spellings carry every vector load and store; the
+// wrapper validated the buffer lengths and `h`, `w >= 1` before the call.
+// The widest block starts at `x <= w - 16`, so its last tap's last lane
+// reads column `x + k - 1 + 15 <= w + k - 2 = inCols - 1` of a row below
+// `inRows` — inside the input — and stores columns `x + 15 <= w - 1` of
+// the output row. The four-column walk's windows are the same shape at
+// +3. Every unchecked access is provably in bounds from the wrapper's
+// checks — the checks are dead here, not missing.
+#[cfg(simd)]
+fn conv2dValidCore(
+  mut out: Array[f32],
+  input: Array[f32],
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+  h: i32,
+  w: i32,
+) -> unit {
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x + 16 <= w {
+      let mut acc0 = F32x4.splat(0.0);
+      let mut acc1 = F32x4.splat(0.0);
+      let mut acc2 = F32x4.splat(0.0);
+      let mut acc3 = F32x4.splat(0.0);
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * inCols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          let wv = F32x4.splat(kernel[kBase + kx]);
+          acc0 = acc0 + wv * input.loadF32x4Unchecked(iBase + kx);
+          acc1 = acc1 + wv * input.loadF32x4Unchecked(iBase + kx + 4);
+          acc2 = acc2 + wv * input.loadF32x4Unchecked(iBase + kx + 8);
+          acc3 = acc3 + wv * input.loadF32x4Unchecked(iBase + kx + 12);
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.storeF32x4Unchecked(oBase + x, acc0);
+      out.storeF32x4Unchecked(oBase + x + 4, acc1);
+      out.storeF32x4Unchecked(oBase + x + 8, acc2);
+      out.storeF32x4Unchecked(oBase + x + 12, acc3);
+      x += 16;
+    }
+    while x + 4 <= w {
+      let mut acc = F32x4.splat(0.0);
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * inCols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc = acc + F32x4.splat(kernel[kBase + kx]) * input.loadF32x4Unchecked(iBase + kx);
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.storeF32x4Unchecked(oBase + x, acc);
+      x += 4;
+    }
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * inCols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel[kBase + kx] * input[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+}
+
+// The baseline arm of the valid core: under a build whose features list
+// omits `simd` this is the walk conv2dValidIntoF32 runs — the plain
+// scalar double loop for every cell, the same ky-then-kx ascending
+// multiply-add chain the accelerated arm's lanes take, spelled straight
+// in the core (a per-cell helper call would tax the k == 1 walks the
+// scalar arms are the whole answer for). Bit-identical to the vector arm
+// by construction (same chain, same order).
+#[cfg(not(simd))]
+fn conv2dValidCore(
+  mut out: Array[f32],
+  input: Array[f32],
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+  h: i32,
+  w: i32,
+) -> unit {
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * inCols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel[kBase + kx] * input[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+}
+
+// ------------------------------------------------------- conv2d same --
+
+// One same-padding cell the scalar way — the padded rim and, under a
+// build without `simd`, every cell. The bounds checks ARE the zero-sign
+// law: a tap whose row or column falls outside the input is SKIPPED, not
+// added — the chain keeps the +0.0 start instead of folding weight-times-
+// zero terms into it.
+fn sameCellF32(
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+  pad: i32,
+  y: i32,
+  x: i32,
+) -> f32 {
+  let mut acc: f32 = 0.0;
+  let mut ky = 0;
+  while ky < k {
+    let sy = y + ky - pad;
+    if sy >= 0 && sy < inRows {
+      let iBase = sy * inCols;
+      let kBase = ky * k;
+      let mut kx = 0;
+      while kx < k {
+        let sx = x + kx - pad;
+        if sx >= 0 && sx < inCols {
+          acc += kernel[kBase + kx] * input[iBase + sx];
+        }
+        kx += 1;
+      }
+    }
+    ky += 1;
+  }
+  acc
+}
+
+// The accelerated arm of the same core: the walk nn's hand arm spells,
+// with the interior widened — the rows whose every window sits inside the
+// input (rows `pad..vecY1`) and the columns left of `vecX1` walk sixteen
+// cells per step on four F32x4 accumulators, then four, then the scalar
+// cell; the padded rim stays `sameCellF32` (a masked add would cost more
+// than the rim's cells and the zero-sign law wants the taps skipped
+// outright, not added as zeros). Each interior cell's accumulation is the
+// same ky-then-kx ascending chain — a block boundary moves no arithmetic
+// — so the arms are bit-identical by construction.
+//
+// The Unchecked windows: on a vecRow, `x >= pad` keeps every lane's
+// column `x - pad + kx + t >= 0`, `x + 15 <= vecX1 - 1 = w - k` keeps
+// `x - pad + kx + 15 <= w - 1 - pad < w` (pad >= 0), and the row
+// `sy = y + ky - pad` sits in `0..inRows` on a vecRow — every window
+// inside the input; the stores end at column `x + 15 <= w - 1`. The
+// wrapper validated the buffer lengths before the call — the checks are
+// dead here, not missing.
+#[cfg(simd)]
+fn conv2dSameCore(
+  mut out: Array[f32],
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+  pad: i32,
+) -> unit {
+  let h = inRows;
+  let w = inCols;
+  // A window wholly inside: rows pad..h-k+pad, columns ..w-k (each lane
+  // of every tap then reads in bounds and the tap set per lane is the
+  // full kernel — no skipped tap, no per-lane zero decision).
+  let vecY1 = h - k + pad + 1;
+  let vecX1 = w - k + 1;
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let vecRow = y >= pad && y < vecY1;
+    let vecStart = if vecRow {
+      pad
+    } else {
+      w
+    };
+    let mut x = 0;
+    while x < vecStart {
+      out[oBase + x] = sameCellF32(input, inRows, inCols, kernel, k, pad, y, x);
+      x += 1;
+    }
+    if vecRow {
+      while x + 16 <= vecX1 {
+        let mut acc0 = F32x4.splat(0.0);
+        let mut acc1 = F32x4.splat(0.0);
+        let mut acc2 = F32x4.splat(0.0);
+        let mut acc3 = F32x4.splat(0.0);
+        let mut ky = 0;
+        while ky < k {
+          let iBase = (y + ky - pad) * w + x - pad;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let wv = F32x4.splat(kernel[kBase + kx]);
+            acc0 = acc0 + wv * input.loadF32x4Unchecked(iBase + kx);
+            acc1 = acc1 + wv * input.loadF32x4Unchecked(iBase + kx + 4);
+            acc2 = acc2 + wv * input.loadF32x4Unchecked(iBase + kx + 8);
+            acc3 = acc3 + wv * input.loadF32x4Unchecked(iBase + kx + 12);
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.storeF32x4Unchecked(oBase + x, acc0);
+        out.storeF32x4Unchecked(oBase + x + 4, acc1);
+        out.storeF32x4Unchecked(oBase + x + 8, acc2);
+        out.storeF32x4Unchecked(oBase + x + 12, acc3);
+        x += 16;
+      }
+      while x + 4 <= vecX1 {
+        let mut acc = F32x4.splat(0.0);
+        let mut ky = 0;
+        while ky < k {
+          let iBase = (y + ky - pad) * w + x - pad;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            acc = acc + F32x4.splat(kernel[kBase + kx]) * input.loadF32x4Unchecked(iBase + kx);
+            kx += 1;
+          }
+          ky += 1;
+        }
+        out.storeF32x4Unchecked(oBase + x, acc);
+        x += 4;
+      }
+    }
+    while x < w {
+      out[oBase + x] = sameCellF32(input, inRows, inCols, kernel, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+}
+
+// The baseline arm of the same core: under a build whose features list
+// omits `simd` this is the walk conv2dSameIntoF32 runs — `sameCellF32`
+// for every cell, the skip-tap chain the zero-sign law spells.
+#[cfg(not(simd))]
+fn conv2dSameCore(
+  mut out: Array[f32],
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+  pad: i32,
+) -> unit {
+  let h = inRows;
+  let w = inCols;
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x < w {
+      out[oBase + x] = sameCellF32(input, inRows, inCols, kernel, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+}
+
+// ------------------------------------------------------------- FIR --
+
+// The accelerated arm of the FIR core: the padded-signal walk eight
+// output cells per step on four F64x2 accumulators — one tap splat feeds
+// all four, the four sliding windows ride unchecked loads — and the last
+// `outLen % 8` cells scalar over the same padded signal.
+//
+// The padded signal: `na + nb - 2` zeros, then `b` — cell `n` reads
+// `xp[n + front - t]` for tap `t` in `0..na-1` (front = na + nb - 2), and
+// the reads landing on `b` are exactly the taps `0 <= n - t < nb`; every
+// other read lands on a padded zero. The one trailing zero keeps the last
+// window load inside `xp`. Each lane accumulates its cell's taps in the
+// ascending order the reference spells, the padded ±0.0 terms moving no
+// bit of a chain that started at +0.0 (the zero-sign law, the module
+// header's statement). Bounds, from the wrapper's lengths: min load
+// index `base - (na - 1) = k + nb - 1 >= 0`, max load index
+// `base + 7 <= front + outLen - 1 = xLen - 2`, max store index
+// `k + 7 <= outLen - 1` — every window in bounds, the checks dead.
+#[cfg(simd)]
+fn convolveCore(
+  mut out: Array[f64],
+  mut xp: Array[f64],
+  a: Array[f64],
+  b: Array[f64],
+  na: i32,
+  nb: i32,
+  outLen: i32,
+) -> unit {
+  let front = na + nb - 2;
+  // The padded signal's fill: `b` copied at `front`, two lanes per step,
+  // the odd tail scalar (the zeros are the buffer's own initial state).
+  let mut i = 0;
+  while i + 2 <= nb {
+    xp.storeF64x2Unchecked(front + i, b.loadF64x2Unchecked(i));
+    i += 2;
+  }
+  if i < nb {
+    xp[front + i] = b[i];
+  }
+  let zeros = F64x2.splat(0.0);
+  let mut n = 0;
+  while n + 8 <= outLen {
+    let base = front + n;
+    let mut acc0 = zeros;
+    let mut acc1 = zeros;
+    let mut acc2 = zeros;
+    let mut acc3 = zeros;
+    let mut t = 0;
+    while t < na {
+      let w = F64x2.splat(a[t]);
+      acc0 = acc0 + w * xp.loadF64x2Unchecked(base - t);
+      acc1 = acc1 + w * xp.loadF64x2Unchecked(base + 2 - t);
+      acc2 = acc2 + w * xp.loadF64x2Unchecked(base + 4 - t);
+      acc3 = acc3 + w * xp.loadF64x2Unchecked(base + 6 - t);
+      t += 1;
+    }
+    out.storeF64x2Unchecked(n, acc0);
+    out.storeF64x2Unchecked(n + 2, acc1);
+    out.storeF64x2Unchecked(n + 4, acc2);
+    out.storeF64x2Unchecked(n + 6, acc3);
+    n += 8;
+  }
+  while n < outLen {
+    let mut acc = 0.0;
+    let mut t = 0;
+    while t < na {
+      acc += a[t] * xp[front + n - t];
+      t += 1;
+    }
+    out[n] = acc;
+    n += 1;
+  }
+}
+
+// The baseline arm of the FIR core: under a build whose features list
+// omits `simd` this is the walk convolveF64 runs — the direct skipping
+// walk the FIR has always shipped (cell `i + j` accumulates `a[i] * b[j]`
+// over the whole pair, ascending taps, +0.0 start). The padded buffer
+// rides in unused: the wrapper allocates the same scaffolding under both
+// arms so the call boundary stays one shape, and the padded ±0.0 terms
+// the accelerated walk adds are bit-invisible by the zero-sign law (the
+// module header's statement) — the arms agree bit for bit, which the
+// package's pins hold on both builds.
+#[cfg(not(simd))]
+fn convolveCore(
+  mut out: Array[f64],
+  mut xp: Array[f64],
+  a: Array[f64],
+  b: Array[f64],
+  na: i32,
+  nb: i32,
+  outLen: i32,
+) -> unit {
+  for i, ai in a {
+    for j, bv in b {
+      out.set(i + j, out[i + j] + ai * bv);
+    }
+  }
+}
+
+/// The k x k convolution over a row-major f32 input, VALID padding, into
+/// the caller's output: a `(inRows - k + 1) x (inCols - k + 1)` result
+/// whose cell `(y, x)` sums the input window at `(y, x)` weighted by the
+/// kernel — WITHOUT flipping the kernel (the machine-learning
+/// convention; a DSP convolution flips). Each cell's accumulation runs
+/// `ky` then `kx` ascending, one f32 multiply and one f32 add per tap,
+/// from an accumulator that started at `+0.0` — the plain double loop's
+/// exact chain. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `F32x4` register
+///   accumulators over sixteen output cells per step (the valid core
+///   pair's comment carries the walk); a `features = []` build answers
+///   with the scalar walk alone. Identical bits under every build. The
+///   measured records live in `lab/results/kernelsconv159.json`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for `(inRows - k + 1) *
+///   (inCols - k + 1)` cells (a kernel larger than its input needs none),
+///   whose answer cells the call overwrites (extras keep their values).
+///   Must be a third array — not `input`, not `kernel`, not an alias of
+///   either (the module header's aliasing law).
+/// - input: the input matrix, `inRows` rows of `inCols` cells, read only
+/// - inRows: the input's row count; zero or positive
+/// - inCols: the input's column count (the row stride); zero or positive
+/// - kernel: the square kernel, `k` rows of `k` cells, read only
+/// - k: the kernel's edge; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(())`,
+///   `Err(vector.KerErr.NegativeDim(d))` for a negative dimension,
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` when a buffer lacks
+///   its shape's room (the check names the first short buffer: `input`,
+///   then `kernel`, then `out`) — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidIntoF32(
+  mut out: Array[f32],
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+) -> Result[unit, vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if input.len() < inRows * inCols {
+    return Err(vector.KerErr.BufferTooSmall(inRows * inCols, input.len()));
+  }
+  if kernel.len() < k * k {
+    return Err(vector.KerErr.BufferTooSmall(k * k, kernel.len()));
+  }
+  let h = inRows - k + 1;
+  let w = inCols - k + 1;
+  if h > 0 && w > 0 {
+    if out.len() < h * w {
+      return Err(vector.KerErr.BufferTooSmall(h * w, out.len()));
+    }
+    conv2dValidCore(out, input, inCols, kernel, k, h, w);
+  }
+  Ok(())
+}
+
+/// A fresh `(inRows - k + 1) x (inCols - k + 1)` row-major f32 result of
+/// the valid convolution — the cells conv2dValidIntoF32 writes, in a new
+/// array; a kernel larger than its input answers an empty array.
+///
+/// # Performance
+///
+/// - **Accelerated** — through `conv2dValidIntoF32`'s window walk.
+///
+/// # Params
+///
+/// - input: the input matrix, `inRows` rows of `inCols` cells, read only
+/// - inRows: the input's row count; zero or positive
+/// - inCols: the input's column count (the row stride); zero or positive
+/// - kernel: the square kernel, `k` rows of `k` cells, read only
+/// - k: the kernel's edge; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of exactly the answer's cells, or the
+///   `conv2dValidIntoF32` refusals (`NegativeDim`, `BufferTooSmall`)
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dValidF32(
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+) -> Result[Array[f32], vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if input.len() < inRows * inCols {
+    return Err(vector.KerErr.BufferTooSmall(inRows * inCols, input.len()));
+  }
+  if kernel.len() < k * k {
+    return Err(vector.KerErr.BufferTooSmall(k * k, kernel.len()));
+  }
+  let h = inRows - k + 1;
+  let w = inCols - k + 1;
+  if h <= 0 || w <= 0 {
+    return Ok(Array.new());
+  }
+  let mut out: Array[f32] = Array.new(h * w, 0.0);
+  conv2dValidCore(out, input, inCols, kernel, k, h, w);
+  Ok(out)
+}
+
+/// The k x k convolution with SAME padding into the caller's output: the
+/// input reads `(k - 1) / 2` zeros on every side the window overhangs and
+/// the output keeps the input's `inRows x inCols` shape. The same
+/// convolution's out-of-range taps are SKIPPED, never added — the
+/// zero-sign law (the module header's statement: a padded-then-valid
+/// reimplementation answers `-0.0` on the rim where the skipped chain
+/// answers `+0.0`). The accumulation order matches conv2dValidIntoF32's,
+/// bit for bit against a naive zero-padding loop that skips the same
+/// taps. The pad leans top-left for an even kernel (`(k - 1) / 2`
+/// floored); the shape nn's surface admits — the centered odd kernel —
+/// leans not at all. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `F32x4` register
+///   accumulators over the interior and keeps the padded rim scalar (the
+///   same core pair's comment carries the partition); a `features = []`
+///   build answers with the scalar skip-tap walk for every cell. Identical
+///   bits under every build. The measured records live in
+///   `lab/results/kernelsconv159.json`.
+///
+/// # Params
+///
+/// - out: the output array; needs room for `inRows * inCols` cells,
+///   whose answer cells the call overwrites (extras keep their values).
+///   Must be a third array — not `input`, not `kernel`, not an alias of
+///   either (the module header's aliasing law).
+/// - input: the input matrix, `inRows` rows of `inCols` cells, read only
+/// - inRows: the input's row count; zero or positive
+/// - inCols: the input's column count (the row stride); zero or positive
+/// - kernel: the square kernel, `k` rows of `k` cells, read only
+/// - k: the kernel's edge; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(())`,
+///   `Err(vector.KerErr.NegativeDim(d))` for a negative dimension,
+///   `Err(vector.KerErr.BufferTooSmall(need, have))` when a buffer lacks
+///   its shape's room (the check names the first short buffer: `input`,
+///   then `kernel`, then `out`) — nothing written on any error
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameIntoF32(
+  mut out: Array[f32],
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+) -> Result[unit, vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if input.len() < inRows * inCols {
+    return Err(vector.KerErr.BufferTooSmall(inRows * inCols, input.len()));
+  }
+  if kernel.len() < k * k {
+    return Err(vector.KerErr.BufferTooSmall(k * k, kernel.len()));
+  }
+  if inRows > 0 && inCols > 0 {
+    if out.len() < inRows * inCols {
+      return Err(vector.KerErr.BufferTooSmall(inRows * inCols, out.len()));
+    }
+    conv2dSameCore(out, input, inRows, inCols, kernel, k, (k - 1) / 2);
+  }
+  Ok(())
+}
+
+/// A fresh `inRows x inCols` row-major f32 result of the same convolution
+/// — the cells conv2dSameIntoF32 writes, in a new array.
+///
+/// # Performance
+///
+/// - **Accelerated** — through `conv2dSameIntoF32`'s window walk.
+///
+/// # Params
+///
+/// - input: the input matrix, `inRows` rows of `inCols` cells, read only
+/// - inRows: the input's row count; zero or positive
+/// - inCols: the input's column count (the row stride); zero or positive
+/// - kernel: the square kernel, `k` rows of `k` cells, read only
+/// - k: the kernel's edge; zero or positive
+///
+/// # Returns
+///
+/// - `Ok(new Array[f32])` of exactly the answer's cells, or the
+///   `conv2dSameIntoF32` refusals (`NegativeDim`, `BufferTooSmall`)
+///
+/// # Panics
+///
+/// - never
+pub fn conv2dSameF32(
+  input: Array[f32],
+  inRows: i32,
+  inCols: i32,
+  kernel: Array[f32],
+  k: i32,
+) -> Result[Array[f32], vector.KerErr] {
+  if inRows < 0 {
+    return Err(vector.KerErr.NegativeDim(inRows));
+  }
+  if inCols < 0 {
+    return Err(vector.KerErr.NegativeDim(inCols));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  if input.len() < inRows * inCols {
+    return Err(vector.KerErr.BufferTooSmall(inRows * inCols, input.len()));
+  }
+  if kernel.len() < k * k {
+    return Err(vector.KerErr.BufferTooSmall(k * k, kernel.len()));
+  }
+  if inRows <= 0 || inCols <= 0 {
+    return Ok(Array.new());
+  }
+  let mut out: Array[f32] = Array.new(inRows * inCols, 0.0);
+  conv2dSameCore(out, input, inRows, inCols, kernel, k, (k - 1) / 2);
+  Ok(out)
+}
+
+/// The direct real convolution — the FIR: the fresh full convolution of
+/// the taps `a` with the signal `b`, `a.len() + b.len() - 1` samples,
+/// cell `n` summing `a[t] * b[n - t]` over the valid taps ascending `t`,
+/// one f64 multiply and one f64 add per tap from an accumulator that
+/// started at `+0.0`. Either argument empty answers an empty array.
+/// O(n*m) — the honest baseline the FFT route must beat.
+///
+/// THE SHAPE LAW: the accelerated arm walks `a` as the taps (one splat
+/// and four windows per tap, sliding through the padded `b`), so the FIR
+/// shape — taps in `a`, the long signal in `b` — is where it wins; a call
+/// whose `a` is the longer array walks the long array per output block
+/// and pays the padded traffic — the same bits, several times the
+/// scalar's wall (the record's fir-reversed row is the honest no-go).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks four `F64x2` register
+///   accumulators over the zero-padded signal (the FIR core pair's
+///   comment carries the walk and the zero-sign law that keeps the padded
+///   terms bit-invisible); a `features = []` build answers with the
+///   direct skipping walk spelled scalar. Identical bits under every
+///   build, and bit-identical to the skipping reference — the padded
+///   ±0.0 terms move no bit of a chain that started at `+0.0`. The
+///   measured records live in `lab/results/kernelsconv159.json`.
+///
+/// # Params
+///
+/// - a: the FIR taps, read only
+/// - b: the signal, read only
+///
+/// # Returns
+///
+/// - a new `Array[f64]` of `a.len() + b.len() - 1` samples (empty when
+///   either argument is empty)
+///
+/// # Panics
+///
+/// - never
+pub fn convolveF64(a: Array[f64], b: Array[f64]) -> Array[f64] {
+  let na = a.len();
+  let nb = b.len();
+  if na == 0 || nb == 0 {
+    return Array.new();
+  }
+  let outLen = na + nb - 1;
+  let front = na + nb - 2;
+  let mut xp: Array[f64] = Array.new(front + outLen + 1, 0.0);
+  let mut out: Array[f64] = Array.new(outLen, 0.0);
+  convolveCore(out, xp, a, b, na, nb, outLen);
+  out
+}

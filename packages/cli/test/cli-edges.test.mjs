@@ -111,7 +111,7 @@ describe("rho test: the in-process engine's failure kinds", () => {
           "",
           "fn main() -> i32 {",
           "  let mut s = test.suite();",
-          '  s.eqI32( "adds", 5, 2 + 2);',
+          '  s.eq( "adds", 5, 2 + 2);',
           "  if s.failed() {",
           "    println(s.report());",
           "  }",

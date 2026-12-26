@@ -255,11 +255,15 @@ fn main() -> i32 { println("\${fill(6)} \${fill(0)}"); 0 }
     assert.equal(out.trim(), "606 0"); // i = 6, len = 6 -> 606; n = 0 -> i = 0, len = 0
   });
 
-  it("every slot width fires: f64 (the 8f constructor), Array[byte] (the 1 constructor), bool and char (word tags) (hole: the constructor family's untested members — i32/i64/f32/Bytes were pinned, these four never ran; class a)", async () => {
+  it("every constructor family member fires and runs: f64 (the 8f constructor), Array[byte] (the 1 constructor), bool and char (word tags), i64 (the 8 constructor), f32 (word slots) and Bytes", async () => {
+    // The full family, each member driven through the same rewrite+run shape:
     // Array[f64] lowers to rho_array_new_cap8f / rho_array_set8f_unchecked;
     // Array[byte] to the `1` twins (distinct from the Bytes fill the fnv
     // shape pins); bool and char ride the unsuffixed word helpers with their
-    // own element tags.
+    // own element tags; Array[i64] to the `8` twins (distinct from 8f);
+    // Array[f32] to the unsuffixed word helpers beside i32; Bytes to
+    // rho_bytes_new_cap / rho_bytes_set_unchecked. The run pins every
+    // member's rewritten fill bit-exact against its push semantics.
     const f64Fill = `fn fill(n: i32) -> f64 {
   let mut a: Array[f64] = Array.new();
   let mut i = 0;
@@ -315,10 +319,55 @@ fn main() -> i32 { 0 }
 }
 fn main() -> i32 { 0 }
 `;
+    const i64Fill = `fn fill(n: i32) -> i64 {
+  let mut a: Array[i64] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i as i64 * 3);
+    i += 1;
+  }
+  let mut s: i64 = 0;
+  for v in a { s += v; }
+  s
+}
+fn main() -> i32 { 0 }
+`;
+    const f32Fill = `fn fill(n: i32) -> f32 {
+  let mut a: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i as f32 * 0.5);
+    i += 1;
+  }
+  let mut s: f32 = 0.0;
+  for v in a { s += v; }
+  s
+}
+fn main() -> i32 { 0 }
+`;
+    const bytesFill = `fn fill(n: i32) -> i32 {
+  let mut b: Bytes = Bytes.new();
+  let mut i = 0;
+  while i < n {
+    b.push((i * 7) & 255);
+    i += 1;
+  }
+  let mut s = 0;
+  for x in b { s += x as i32; }
+  s
+}
+fn main() -> i32 { 0 }
+`;
     assert.equal(fired(f64Fill), true, "the f64 fill pre-sizes through the 8f constructor");
     assert.equal(fired(byteFill), true, "the Array[byte] fill pre-sizes through the 1 constructor");
     assert.equal(fired(boolFill), true, "the bool fill pre-sizes through the word constructor");
     assert.equal(fired(charFill), true, "the char fill pre-sizes through the word constructor");
+    // The exact names, not just the _new_cap substring: the i64 fill must
+    // land on the `8` constructor (distinct from 8f), f32 on the unsuffixed
+    // word constructor beside i32, Bytes on rho_bytes_new_cap.
+    assert.equal(callsOf(compileOk(i64Fill).ir!).includes("rho_array_new_cap8"), true, "the i64 fill pre-sizes through the 8 constructor");
+    assert.equal(callsOf(compileOk(f32Fill).ir!).includes("rho_array_new_cap"), true, "the f32 fill pre-sizes through the word constructor");
+    assert.equal(callsOf(compileOk(bytesFill).ir!).includes("rho_bytes_new_cap"), true, "the Bytes fill pre-sizes through rho_bytes_new_cap");
     // The rewritten fills are bit-exact against the push semantics: f64 sums
     // exact halves, the byte sum is the seeded ring, the bool count and the
     // char code-point sum match the loop.
@@ -366,17 +415,54 @@ fn fillChar(n: i32) -> i32 {
   for c in a { s += c as i32; }
   s
 }
+fn fillI64(n: i32) -> i64 {
+  let mut a: Array[i64] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i as i64 * 3);
+    i += 1;
+  }
+  let mut s: i64 = 0;
+  for v in a { s += v; }
+  s
+}
+fn fillF32(n: i32) -> f32 {
+  let mut a: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i as f32 * 0.5);
+    i += 1;
+  }
+  let mut s: f32 = 0.0;
+  for v in a { s += v; }
+  s
+}
+fn fillBytes(n: i32) -> i32 {
+  let mut b: Bytes = Bytes.new();
+  let mut i = 0;
+  while i < n {
+    b.push((i * 7) & 255);
+    i += 1;
+  }
+  let mut s = 0;
+  for x in b { s += x as i32; }
+  s
+}
 fn main() -> i32 {
-  let f: f64 = fillF64(9);
-  println("\${fillByte(300)} \${fillBool(7)} \${fillChar(5)} \${f == 18.0}");
+  let w: i64 = fillI64(10);
+  let d: f64 = fillF64(9);
+  let f: f32 = fillF32(9);
+  println("\${fillByte(300)} \${fillBool(7)} \${fillChar(5)} \${fillBytes(10)} \${w} \${d == 18.0} \${f == 18.0}");
   0
 }
 `;
     const out = await runMain(src);
     // bytes: sum(i%251, i in 0..299) = 31375 (0..250) + 1176 (0..48) = 32551;
     // bools in 0..6: i=0,2,4,6 -> 4; chars: (i%26) over i=0..4 sums 10;
-    // f64 fill(9) = 0+0.5+...+4.0 = 18.0
-    assert.equal(out.trim(), "32551 4 10 true");
+    // Bytes: (i*7)&255 over i=0..9, every term below 256, sums 315;
+    // i64: 3 * (0+..+9) = 135; the f64 and f32 fills over 0..8 are both
+    // 0+0.5+...+4.0 = 18.0 (exact halves in either width)
+    assert.equal(out.trim(), "32551 4 10 315 135 true true");
   });
 });
 

@@ -59,6 +59,36 @@ export function wasmtimeOnPath() {
 }
 
 /**
+ * The probe floor the record documents (lab/results/exception-handling.json,
+ * the engine-matrix pins' own comments): plain wasmtime 40 refuses the
+ * exception-handling probe's bytes, the landscape floor is 47, and the CI
+ * pin is v52.0.1 — the version the committed grid row answers for. A PATH
+ * wasmtime below the floor cannot validate the cells the pins hold, so the
+ * probe legs skip with the version named (the engine legs' skip law) instead
+ * of red-ing against an engine that cannot answer the probe. At or above the
+ * floor the legs run and the pins bite exactly as before.
+ */
+export const WASMTIME_PROBE_FLOOR = 47;
+
+/** The wasmtime major version on PATH, or null when none answers. */
+export function wasmtimeMajorOnPath() {
+  const probe = spawnSync("wasmtime", ["--version"], { encoding: "utf8", timeout: 10000 });
+  if (probe.status !== 0) return null;
+  const match = /wasmtime (\d+)\./.exec(probe.stdout ?? "");
+  return match ? Number(match[1]) : null;
+}
+
+/** The named skip reason for the wasmtime probe legs, or false when they run. */
+export function wasmtimeProbeSkipReason() {
+  const major = wasmtimeMajorOnPath();
+  if (major === null) return "no wasmtime on PATH";
+  if (major < WASMTIME_PROBE_FLOOR) {
+    return `wasmtime ${major} on PATH is below the probe floor ${WASMTIME_PROBE_FLOOR} (the CI pin is v52.0.1) — this engine cannot validate the probe bytes the committed row answers for`;
+  }
+  return false;
+}
+
+/**
  * The wasmtime engine's grid: `wasmtime compile <probe>` per feature — a
  * module that only validates where the feature exists fails compilation
  * exactly there. Returns { engine, probes } where a false cell means

@@ -94,9 +94,8 @@
 /// is ASCII (the escape law above is why), so a string's length is its
 /// byte count and the offsets are exact by construction. Same document
 /// in, same bytes out, bit for bit — graphics/image's encode determinism law;
-/// the suite pins whole documents as text and the JS oracle re-parses
-/// them (xref offsets resolve, stream lengths match, the page tree
-/// closes). The writer is TOTAL: it never refuses, and whatever the
+/// a written document re-parses (xref offsets resolve, stream lengths
+/// match, the page tree closes). The writer is TOTAL: it never refuses, and whatever the
 /// builder holds writes deterministically.
 ///
 /// THE ERROR LAW. Every failure is `Result[_, PdfErr]`; the variant is

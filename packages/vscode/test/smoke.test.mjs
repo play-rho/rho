@@ -216,7 +216,7 @@ const TEST_SUITE_SOURCE = [
   "",
   "fn main() -> i32 {",
   "  let mut s = test.suite();",
-  '  s.eqI32( "two", 1 + 1, 2);',
+  '  s.eq( "two", 1 + 1, 2);',
   "  if s.failed() {",
   "    println(s.report());",
   "  }",

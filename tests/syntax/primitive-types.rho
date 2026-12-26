@@ -17,16 +17,16 @@ fn main() -> i32 {
   let flag: bool = true;
   let letter: char = 'x';
   let word: string = "wasm";
-  s.eqI32("i32 is the 32-bit signed type", -12, i);
-  s.eqI64("i64 reaches past i32's range", -4000000000, big);
-  s.eqF64("f32 keeps single precision", 0.5, single as f64);
-  s.eqF64("f64 is the default float type", 3.5, double);
-  s.eqBool("bool is true or false", true, flag);
-  s.eqBool("char compares by code point", true, letter == 'x');
-  s.eqStr("string is immutable UTF-8", "wasm", word);
-  s.eqBool("integer types never mix implicitly", true, i as i64 == big + 3_999_999_988i64);
+  s.eq("i32 is the 32-bit signed type", -12, i);
+  s.eq("i64 reaches past i32's range", -4000000000i64, big);
+  s.eq("f32 keeps single precision", 0.5, single as f64);
+  s.eq("f64 is the default float type", 3.5, double);
+  s.eq("bool is true or false", true, flag);
+  s.eq("char compares by code point", true, letter == 'x');
+  s.eq("string is immutable UTF-8", "wasm", word);
+  s.eq("integer types never mix implicitly", true, i as i64 == big + 3_999_999_988i64);
 
-  s.eqI32("a unit call's value is (), fit for effects", 2, sideEffectCounter());
+  s.eq("a unit call's value is (), fit for effects", 2, sideEffectCounter());
 
   println(s.report());
   s.exitCode()

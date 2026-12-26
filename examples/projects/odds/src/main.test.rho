@@ -29,9 +29,9 @@ fn classicAsI32() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqStr("the three odds lines (C(49,6), C(90,5), C(67,33))", "pick 6 of 49  : 13983816 ways, 1 in 13983816\npick 5 of 90  : 43949268 ways, 1 in 43949268\npick 33 of 67 : 14226520737620288370 ways - past any machine word", lines());
+  s.eq("the three odds lines (C(49,6), C(90,5), C(67,33))", "pick 6 of 49  : 13983816 ways, 1 in 13983816\npick 5 of 90  : 43949268 ways, 1 in 43949268\npick 33 of 67 : 14226520737620288370 ways - past any machine word", lines());
 
-  s.eqI32("C(49, 6) rides home through toI64", 13983816, classicAsI32());
+  s.eq("C(49, 6) rides home through toI64", 13983816, classicAsI32());
 
   println(s.report());
   s.exitCode()

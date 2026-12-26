@@ -33,8 +33,8 @@
 ///     let v = r.nextInt(1, 6);   // the four words advance in place, the
 ///     let u = r.nextF64();       // mut-self law requiring the `let mut`
 /// The methods and the pure functions are STREAM-IDENTICAL: built from the
-/// same seed, both answer the same value sequence draw for draw (the std
-/// suite pins the equivalence over every method), because each method is
+/// same seed, both answer the same value sequence draw for draw, because
+/// each method is
 /// the same arithmetic wrapped — zero drift by construction. `r.save()`
 /// answers the `Xo` snapshot and `random.restore(snap)` resumes it: the
 /// saved object replays exactly like a saved `Xo` value. The pure

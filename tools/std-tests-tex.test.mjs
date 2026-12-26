@@ -196,8 +196,11 @@ gatedDescribe("graphics/font", () => {
     it(`real font (${font.note}): parses identically to the JS oracle`, async function () {
       if (!existsSync(font.path)) {
         // The system fonts are not committed; a machine without them
-        // skips. On a stock macOS host every leg runs and pins.
-        this.skip();
+        // skips. On a stock macOS host every leg runs and pins. The
+        // return matters: this.skip() marks the test skipped but does
+        // not stop its body, and the read below would throw ENOENT on
+        // a Linux runner (the CI red of run 51932678926's node 26 leg).
+        return this.skip();
       }
       const bytes = readFileSync(font.path);
       const face = parseFace(bytes);

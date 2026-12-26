@@ -37,15 +37,15 @@ fn errText(r: Result[i32, string]) -> string {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("? unwraps the ok payload exactly once per path", 8, double("abcd").unwrapOr(0));
-  s.eqStr("an Err rides ? out of the caller untouched", "empty", errText(double("")));
+  s.eq("? unwraps the ok payload exactly once per path", 8, double("abcd").unwrapOr(0));
+  s.eq("an Err rides ? out of the caller untouched", "empty", errText(double("")));
 
-  s.eqStr(
+  s.eq(
     "? rides Option same-kind: Some unwraps to the payload",
     "hi ada",
     greet(1).unwrapOr("nobody"),
   );
-  s.eqStr("a None answers the caller's own None", "nobody", greet(2).unwrapOr("nobody"));
+  s.eq("a None answers the caller's own None", "nobody", greet(2).unwrapOr("nobody"));
 
   println(s.report());
   s.exitCode()

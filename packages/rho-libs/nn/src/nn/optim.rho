@@ -1,15 +1,25 @@
 // The optimizers: sgd, its momentum form and adam, each state-passing
 // and deterministic.
 
-import "std/math";
+// The SGD pair rides @rho-libs/kernels' public axpy (`vectorf32.axpy` /
+// `axpyInto`) — no lane-typed vector surface and no `#[cfg]` pair lives in
+// this unit any more. The capability pair moved into the substrate:
+// kernels' axpy core is its window walk beside a scalar twin, the build's
+// features list picking the arm, the same call answering the vector walk
+// under the default build and the scalar walk under a build whose features
+// list omits `simd` — identical bits either way, every cell one IEEE
+// multiply then one IEEE add in the scalar order. The identical-results
+// pins run under both builds (tools/capabilities.test.mjs and
+// tools/std-tests-nn.test.mjs), and the consumer record that holds the
+// migrated paths against the hand arms they replaced is
+// lab/results/nnmig159.json. adamStep stays the scalar fused loop on
+// purpose: its per-cell chain (m', v', the bias-corrected division, the
+// sqrt with the epsilon outside) has no kernels form, and a decomposition
+// is five passes with three temp arrays where the unit spells one fused
+// loop.
 
-// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
-// builtin methods, operators and collection windows) — no import: the
-// family values are builtin surface. Under a build whose features list
-// omits `simd` the gated arms drop out (the unit compiles pure — every
-// accelerated kernel below carries its baseline arm) and a family value
-// refuses by name through the feature gate. Identical results under both
-// arms are pinned in tools/capabilities.test.mjs.
+import "kernels/vectorf32";
+import "std/math";
 
 // -------------------------------------------------------- optimizers --
 
@@ -35,14 +45,14 @@ impl Matrix {
   /// arguments are never touched — the NEW parameter is the answer, the old
   /// one stays exactly as it was.
   ///
-  /// The loop walks FOUR elements at a time through the F32x4 window
-  /// lanes: the rate splat once, then the lane multiply and subtract — the
-  /// same two IEEE operations per lane in the scalar order, so every cell
-  /// lands the scalar bits. The
-  /// last n % 4 cells stay scalar (the add doc carries the window law the
-  /// walk shares). The accelerated arm of the capability pair: the body is
-  /// one call into the private `sgdStepImpl` pair, whose baseline arm is the
-  /// plain scalar loop.
+  /// The body is one call into @rho-libs/kernels' public `vectorf32.axpy`
+  /// with alpha = -lr: axpy computes alpha * x + y, and the negation of an
+  /// f32 is exact (a sign flip, no rounding), while IEEE subtraction IS
+  /// the addition of the negated right operand — so `-lr * grad + self`
+  /// lands `self - lr * grad`'s exact bits, one IEEE multiply then one IEEE
+  /// add per cell in the scalar order, under every build. The measured
+  /// consumer record against the hand walks this call replaced is
+  /// lab/results/nnmig159.json.
   pub fn sgdStep(self, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
     sgdStepImpl(self, grad, lr)
   }
@@ -54,16 +64,14 @@ impl Matrix {
   /// of (self', velocity') replays the identical trajectory. The three
   /// shapes must agree (`ShapeMismatch`); mu and lr have no invalid value.
   ///
-  /// The loop walks FOUR elements at a time through the F32x4 window
-  /// lanes: the rate and momentum splats once, then the lane
-  /// multiply/add for the velocity and multiply/subtract for the step —
-  /// the same IEEE operations per lane in
-  /// the scalar order (the updated velocity lane feeds the step lane), so
-  /// both answers land the scalar bits. The last n % 4 cells stay scalar
-  /// (the add doc carries the window law the walk shares). The accelerated
-  /// arm of the capability pair: the body is one call into the private
-  /// `sgdMomentumStepImpl` pair, whose baseline arm is the plain scalar
-  /// loop.
+  /// The body is two chained calls into @rho-libs/kernels' public
+  /// `vectorf32.axpy`: the full velocity' (`mu * velocity + grad`, axpy
+  /// verbatim) lands first, then the step reads the already-written
+  /// velocity' (`-lr * velocity' + self`) — the pre-migration fused walk's
+  /// own ordering (the step took the updated velocity from the cell the
+  /// walk had just written), so both answers keep the fused walk's exact
+  /// bits: the same two IEEE operations per cell in the same order, the
+  /// negation exact (the sgdStep doc carries that law).
   pub fn sgdMomentumStep(
     self,
     grad: Matrix,
@@ -137,56 +145,32 @@ impl Matrix {
   }
 }
 
-// The accelerated/baseline pair behind `sgdStep` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `sgdStep` (the capability pair lives in the
+// substrate): one `vectorf32.axpy` call with alpha = -lr over the
+// operands' flat storage. The shape law stays nn's own — the shapes-agree
+// guard answers before anything is built — and the kernel's refusals
+// cannot fire on a builder-pinned matrix (exactly-shaped storage is every
+// constructor's law); they map to `ShapeMismatch` without touching the
+// operands if one ever could.
 fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
   if !sameShape(param, grad) {
     return shapeM("shapes differ");
   }
-  let mut out = built(param.rows, param.cols);
-  let n = param.rows * param.cols;
-  let lrV = F32x4.splat(lr);
-  let mut i = 0;
-  while i + 4 <= n {
-    out.data.storeF32x4Unchecked(
-      i,
-      param.data.loadF32x4Unchecked(i) - lrV * grad.data.loadF32x4Unchecked(i),
-    );
-    i += 4;
+  match vectorf32.axpy(0.0 - lr, grad.data, param.data) {
+    Ok(data) => Ok(Matrix { rows: param.rows, cols: param.cols, data: data }),
+    Err(_) => shapeM("step buffers do not fill their shapes"),
   }
-  while i < n {
-    out.data[i] = param.data[i] - lr * grad.data[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
-// The baseline arm of the `sgdStep` pair: under a build whose features
-// list omits `simd` this is the `sgdStep` the unit offers — the plain
-// scalar loop, the same scale-then-subtract per cell.
-#[cfg(not(simd))]
-fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
-  if !sameShape(param, grad) {
-    return shapeM("shapes differ");
-  }
-  let mut out = built(param.rows, param.cols);
-  let n = param.rows * param.cols;
-  let mut i = 0;
-  while i < n {
-    out.data[i] = param.data[i] - lr * grad.data[i];
-    i += 1;
-  }
-  Ok(out)
-}
-
-// The accelerated/baseline pair behind `sgdMomentumStep` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `sgdMomentumStep`: two chained `vectorf32.axpyInto`
+// passes in the training law's order — the FULL velocity' lands first
+// (`mu * velocity + grad`, axpy verbatim), then the step pass reads the
+// already-written velocity' (`-lr * velocity' + param`). The pre-migration
+// fused walk took the updated velocity from the cell it had just written,
+// so the pass boundary preserves its data dependencies exactly, and each
+// pass is the same two IEEE operations per cell in the scalar order (the
+// negation exact — the sgdStep doc carries that law): the fused walk's
+// bits, every build, every engine.
 fn sgdMomentumStepImpl(
   param: Matrix,
   grad: Matrix,
@@ -197,51 +181,13 @@ fn sgdMomentumStepImpl(
   if !sameShape(param, grad) || !sameShape(param, velocity) {
     return shapeDD("shapes differ");
   }
-  let mut nextV = built(param.rows, param.cols);
-  let mut nextP = built(param.rows, param.cols);
-  let n = param.rows * param.cols;
-  let muV = F32x4.splat(mu);
-  let lrV = F32x4.splat(lr);
-  let mut i = 0;
-  while i + 4 <= n {
-    let vel = muV * velocity.data.loadF32x4Unchecked(i) + grad.data.loadF32x4Unchecked(i);
-    nextV.data.storeF32x4Unchecked(i, vel);
-    nextP.data.storeF32x4Unchecked(i, param.data.loadF32x4Unchecked(i) - lrV * vel);
-    i += 4;
-  }
-  while i < n {
-    let v = mu * velocity.data[i] + grad.data[i];
-    nextV.data[i] = v;
-    nextP.data[i] = param.data[i] - lr * v;
-    i += 1;
-  }
-  Ok((nextP, nextV))
-}
-
-// The baseline arm of the `sgdMomentumStep` pair: under a build whose
-// features list omits `simd` this is the `sgdMomentumStep` the unit
-// offers — the plain scalar loop, the same velocity-then-step chain per
-// cell (the updated velocity drives the step).
-#[cfg(not(simd))]
-fn sgdMomentumStepImpl(
-  param: Matrix,
-  grad: Matrix,
-  velocity: Matrix,
-  lr: f32,
-  mu: f32,
-) -> Result[(Matrix, Matrix), NnErr] {
-  if !sameShape(param, grad) || !sameShape(param, velocity) {
-    return shapeDD("shapes differ");
-  }
-  let mut nextV = built(param.rows, param.cols);
-  let mut nextP = built(param.rows, param.cols);
-  let n = param.rows * param.cols;
-  let mut i = 0;
-  while i < n {
-    let v = mu * velocity.data[i] + grad.data[i];
-    nextV.data[i] = v;
-    nextP.data[i] = param.data[i] - lr * v;
-    i += 1;
-  }
+  let nextV = match vectorf32.axpy(mu, velocity.data, grad.data) {
+    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data: data },
+    Err(_) => return shapeDD("step buffers do not fill their shapes"),
+  };
+  let nextP = match vectorf32.axpy(0.0 - lr, nextV.data, param.data) {
+    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data: data },
+    Err(_) => return shapeDD("step buffers do not fill their shapes"),
+  };
   Ok((nextP, nextV))
 }

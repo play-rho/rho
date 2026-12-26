@@ -8,20 +8,20 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let n = 7;
-  s.eqStr("a primitive interpolates through its print form", "n=7", "n=${n}");
-  s.eqStr("an expression rides the braces", "n=14", "n=${n * 2}");
-  s.eqStr("bools and chars interpolate too", "x=true c=q", "x=${true} c=${'q'}");
+  s.eq("a primitive interpolates through its print form", "n=7", "n=${n}");
+  s.eq("an expression rides the braces", "n=14", "n=${n * 2}");
+  s.eq("bools and chars interpolate too", "x=true c=q", "x=${true} c=${'q'}");
 
   let blockValue = "x=${ {5} }";
-  s.eqStr("braces inside the body are depth-counted", "x=5", blockValue);
+  s.eq("braces inside the body are depth-counted", "x=5", blockValue);
 
   let name = "rho";
-  s.eqStr("a method call on an interpolated binding", "rho=3", "${name}=${name.len()}");
+  s.eq("a method call on an interpolated binding", "rho=3", "${name}=${name.len()}");
 
-  s.eqStr("a path in the body never reads as a format spec", "10", "${hex.digitVal('a' as i32)}");
+  s.eq("a path in the body never reads as a format spec", "10", "${hex.digitVal('a' as i32)}");
 
   let csv = "a,b,c";
-  s.eqStr(
+  s.eq(
     "a dot chain through a module's item carries a spec",
     "00000003",
     "${text.split(csv, ",").len():08}",

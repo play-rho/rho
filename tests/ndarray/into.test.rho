@@ -44,7 +44,7 @@ fn sentinel64(n: i32) -> Array[f64] {
 fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -59,7 +59,7 @@ fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[
 fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -74,7 +74,7 @@ fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Arr
 fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -89,7 +89,7 @@ fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Ar
 fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -279,24 +279,24 @@ fn main() -> i32 {
   match dense.addInto(outS, s23, s22) {
     Ok(_) => s.isTrue("addInto operand mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("addInto operand mismatch want", 6, want);
-      s.eqI32("addInto operand mismatch got", 4, got);
+      s.eq("addInto operand mismatch want", 6, want);
+      s.eq("addInto operand mismatch got", 4, got);
     },
     Err(_) => s.isTrue("addInto operand mismatch: wrong variant", false),
   }
   match dense.addInto(outS, s23, s32) {
     Ok(_) => s.isTrue("addInto shape swap answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("addInto shape swap want", 6, want);
-      s.eqI32("addInto shape swap got", 6, got);
+      s.eq("addInto shape swap want", 6, want);
+      s.eq("addInto shape swap got", 6, got);
     },
     Err(_) => s.isTrue("addInto shape swap: wrong variant", false),
   }
   match dense.addInto(out22, s23, s23) {
     Ok(_) => s.isTrue("addInto out mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("addInto out mismatch want", 6, want);
-      s.eqI32("addInto out mismatch got", 4, got);
+      s.eq("addInto out mismatch want", 6, want);
+      s.eq("addInto out mismatch got", 4, got);
     },
     Err(_) => s.isTrue("addInto out mismatch: wrong variant", false),
   }
@@ -306,32 +306,32 @@ fn main() -> i32 {
   match dense.subInto(outS, s23, s32) {
     Ok(_) => s.isTrue("subInto mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("subInto mismatch want", 6, want);
-      s.eqI32("subInto mismatch got", 6, got);
+      s.eq("subInto mismatch want", 6, want);
+      s.eq("subInto mismatch got", 6, got);
     },
     Err(_) => s.isTrue("subInto mismatch: wrong variant", false),
   }
   match dense.mulInto(outS, s23, s22) {
     Ok(_) => s.isTrue("mulInto mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("mulInto mismatch want", 6, want);
-      s.eqI32("mulInto mismatch got", 4, got);
+      s.eq("mulInto mismatch want", 6, want);
+      s.eq("mulInto mismatch got", 4, got);
     },
     Err(_) => s.isTrue("mulInto mismatch: wrong variant", false),
   }
   match dense.addScalarInto(out22, s23, 1.0) {
     Ok(_) => s.isTrue("addScalarInto mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("addScalarInto mismatch want", 6, want);
-      s.eqI32("addScalarInto mismatch got", 4, got);
+      s.eq("addScalarInto mismatch want", 6, want);
+      s.eq("addScalarInto mismatch got", 4, got);
     },
     Err(_) => s.isTrue("addScalarInto mismatch: wrong variant", false),
   }
   match dense.subScalarInto(outS, s32, 1.0) {
     Ok(_) => s.isTrue("subScalarInto out mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("subScalarInto out mismatch want", 6, want);
-      s.eqI32("subScalarInto out mismatch got", 6, got);
+      s.eq("subScalarInto out mismatch want", 6, want);
+      s.eq("subScalarInto out mismatch got", 6, got);
     },
     Err(_) => s.isTrue("subScalarInto out mismatch: wrong variant", false),
   }
@@ -348,24 +348,24 @@ fn main() -> i32 {
   match dense.mulAddInto(outS, s23, s22, s23) {
     Ok(_) => s.isTrue("mulAddInto b mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("mulAddInto b mismatch want", 6, want);
-      s.eqI32("mulAddInto b mismatch got", 4, got);
+      s.eq("mulAddInto b mismatch want", 6, want);
+      s.eq("mulAddInto b mismatch got", 4, got);
     },
     Err(_) => s.isTrue("mulAddInto b mismatch: wrong variant", false),
   }
   match dense.mulAddInto(outS, s23, s23, s22) {
     Ok(_) => s.isTrue("mulAddInto c mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("mulAddInto c mismatch want", 6, want);
-      s.eqI32("mulAddInto c mismatch got", 4, got);
+      s.eq("mulAddInto c mismatch want", 6, want);
+      s.eq("mulAddInto c mismatch got", 4, got);
     },
     Err(_) => s.isTrue("mulAddInto c mismatch: wrong variant", false),
   }
   match dense.mulAddInto(out22, s23, s23, s23) {
     Ok(_) => s.isTrue("mulAddInto out mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("mulAddInto out mismatch want", 6, want);
-      s.eqI32("mulAddInto out mismatch got", 4, got);
+      s.eq("mulAddInto out mismatch want", 6, want);
+      s.eq("mulAddInto out mismatch got", 4, got);
     },
     Err(_) => s.isTrue("mulAddInto out mismatch: wrong variant", false),
   }
@@ -396,7 +396,7 @@ fn main() -> i32 {
     }
   }
   let after = memory.allocations();
-  s.eqI64("the steady-state loop allocates nothing", before, after);
+  s.eq("the steady-state loop allocates nothing", before, after);
   // The scaled cells confirm the loop did its work: 2 * 2 warm, then one
   // doubling inside the loop — 8 per cell.
   let t = pin.toArray();
@@ -453,8 +453,8 @@ fn main() -> i32 {
   match densef32.addInto(outS32, s32f, small32) {
     Ok(_) => s.isTrue("f32 addInto mismatch answered Err", false),
     Err(densef32.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("f32 addInto mismatch want", 4, want);
-      s.eqI32("f32 addInto mismatch got", 2, got);
+      s.eq("f32 addInto mismatch want", 4, want);
+      s.eq("f32 addInto mismatch got", 2, got);
     },
     Err(_) => s.isTrue("f32 addInto mismatch: wrong variant", false),
   }
@@ -518,13 +518,13 @@ fn main() -> i32 {
   };
   match densei32.divInto(outSentI, ai, bzI) {
     Ok(_) => s.isTrue("i32 divInto zero divisor answered Err", false),
-    Err(densei32.NdErr.DivZero(cell)) => s.eqI32("i32 divInto zero divisor cell", 1, cell),
+    Err(densei32.NdErr.DivZero(cell)) => s.eq("i32 divInto zero divisor cell", 1, cell),
     Err(_) => s.isTrue("i32 divInto zero divisor: wrong variant", false),
   }
   cellsMatchI32(s, "i32 refused divInto wrote nothing", outSentI, sentinelI32(4));
   match densei32.divScalarInto(outSentI, ai, 0) {
     Ok(_) => s.isTrue("i32 divScalarInto zero answered Err", false),
-    Err(densei32.NdErr.DivZero(cell)) => s.eqI32("i32 divScalarInto zero payload", -1, cell),
+    Err(densei32.NdErr.DivZero(cell)) => s.eq("i32 divScalarInto zero payload", -1, cell),
     Err(_) => s.isTrue("i32 divScalarInto zero: wrong variant", false),
   }
   cellsMatchI32(s, "i32 refused divScalarInto wrote nothing", outSentI, sentinelI32(4));
@@ -556,8 +556,8 @@ fn main() -> i32 {
   match densei32.addInto(outS2I, s22I, smallI) {
     Ok(_) => s.isTrue("i32 addInto mismatch answered Err", false),
     Err(densei32.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i32 addInto mismatch want", 4, want);
-      s.eqI32("i32 addInto mismatch got", 2, got);
+      s.eq("i32 addInto mismatch want", 4, want);
+      s.eq("i32 addInto mismatch got", 2, got);
     },
     Err(_) => s.isTrue("i32 addInto mismatch: wrong variant", false),
   }
@@ -600,13 +600,13 @@ fn main() -> i32 {
   };
   match densei64.divInto(outSentW, aw, bwz) {
     Ok(_) => s.isTrue("i64 divInto zero divisor answered Err", false),
-    Err(densei64.NdErr.DivZero(cell)) => s.eqI32("i64 divInto zero divisor cell", 2, cell),
+    Err(densei64.NdErr.DivZero(cell)) => s.eq("i64 divInto zero divisor cell", 2, cell),
     Err(_) => s.isTrue("i64 divInto zero divisor: wrong variant", false),
   }
   cellsMatchI64(s, "i64 refused divInto wrote nothing", outSentW, sentinelI64(4));
   match densei64.divScalarInto(outSentW, aw, 0) {
     Ok(_) => s.isTrue("i64 divScalarInto zero answered Err", false),
-    Err(densei64.NdErr.DivZero(cell)) => s.eqI32("i64 divScalarInto zero payload", -1, cell),
+    Err(densei64.NdErr.DivZero(cell)) => s.eq("i64 divScalarInto zero payload", -1, cell),
     Err(_) => s.isTrue("i64 divScalarInto zero: wrong variant", false),
   }
   cellsMatchI64(s, "i64 refused divScalarInto wrote nothing", outSentW, sentinelI64(4));
@@ -639,8 +639,8 @@ fn main() -> i32 {
   match densei64.addInto(outS2W, s22W, smallW) {
     Ok(_) => s.isTrue("i64 addInto mismatch answered Err", false),
     Err(densei64.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i64 addInto mismatch want", 4, want);
-      s.eqI32("i64 addInto mismatch got", 2, got);
+      s.eq("i64 addInto mismatch want", 4, want);
+      s.eq("i64 addInto mismatch got", 2, got);
     },
     Err(_) => s.isTrue("i64 addInto mismatch: wrong variant", false),
   }

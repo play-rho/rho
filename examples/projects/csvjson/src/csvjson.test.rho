@@ -29,7 +29,7 @@ fn runCase(mut s: test.Suite, label: string, want: string, src: Bytes) {
     },
   }
   let line = "${label}: ${out}";
-  s.eqStr(label, want, line);
+  s.eq(label, want, line);
   println(line);
 }
 
@@ -58,7 +58,7 @@ fn main() -> i32 {
     },
   }
   let parseLine = "A parses: ${gotA}";
-  s.eqStr("A parses", "A parses: true", parseLine);
+  s.eq("A parses", "A parses: true", parseLine);
   println(parseLine);
   let mut docA = "";
   if gotA {
@@ -68,7 +68,7 @@ fn main() -> i32 {
   }
   // The std writer's bytes are the document, trailing newline included;
   // the check pins them and print adds none.
-  s.eqStr("A document", "{\"header\":[\"id\",\"note\",\"extra\"],\"rows\":[[\"1\",\"has, comma\",\"\"],[\"2\",\"has \\\"quotes\\\" and\\nnewline\",\"x\"]]}\n", docA);
+  s.eq("A document", "{\"header\":[\"id\",\"note\",\"extra\"],\"rows\":[[\"1\",\"has, comma\",\"\"],[\"2\",\"has \\\"quotes\\\" and\\nnewline\",\"x\"]]}\n", docA);
   print(docA);
 
   // B. Error shapes, each with its position.
@@ -129,7 +129,7 @@ fn main() -> i32 {
     rtOk = json.bytesEqual(v.serialize(), doc.intoBytes());
   }
   let rtLine = "format reparses and round-trips: ${rtOk}";
-  s.eqStr("format reparses and round-trips", "format reparses and round-trips: true", rtLine);
+  s.eq("format reparses and round-trips", "format reparses and round-trips: true", rtLine);
   println(rtLine);
 
   // The failure lines name the broken check and both sides of it; `rho

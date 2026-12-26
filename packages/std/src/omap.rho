@@ -1,13 +1,11 @@
 /// omap — an ordered map: a key-to-value table kept in key order, written in
 /// rho on top of std/sort's binary searches.
 ///
-/// SINCE 1.2 the surface carries the fallback read: `getOr`, the builtin
-/// Map's spelling in this unit's voice — the value at a key, or the
-/// caller's fallback when no equivalent key is present, the counting
-/// read the showcases kept spelling `m.get(k).unwrapOr(fb)` per line.
-/// SINCE 1.1 the surface carried the two members the builtin Map's
-/// vocabulary has and this unit lacked: `has`, the presence test
-/// (equivalence is the stored `less`, never `==`), and `at`, the
+/// THE MAP VOCABULARY. The surface carries the builtin Map's spellings where
+/// they fit: `getOr` — the value at a key, or the caller's fallback when no
+/// equivalent key is present (the read a caller would otherwise spell
+/// `m.get(k).unwrapOr(fb)` per line) — and `has`, the presence test
+/// (equivalence is the stored `less`, never `==`), plus `at`, the
 /// entry at a slot, which turns `lowerBound`/`upperBound`'s slot
 /// answers into range scans without copying the whole map out
 /// through `pairs` first.

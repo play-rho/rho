@@ -143,11 +143,11 @@
 /// THE MEDIA FILL-INS. `blurBox` is the separable two-pass box blur: the
 /// row sums and the column sums stay exact integers and the ONE division
 /// happens at the end, so the two-pass answer IS the direct 2D box
-/// average, bit for bit (the separability law its probes pin).
+/// average, bit for bit (the separability law).
 /// `erode3x3`/`dilate3x3` are the per-channel min/max over the same
 /// edge-clamped 3x3 window `convolve3x3` reads, and `open3x3`/`close3x3`
 /// are their composites — a constant image passes through all four
-/// unchanged, the boundary laws the driver pins by hand. `histogramGray`
+/// unchanged, boundary included. `histogramGray`
 /// and `histogramRgb` are the fixed 256-bin counts (the luma bins ride
 /// toGray's weights; the RGB bins are three consecutive channel runs),
 /// each histogram's total the pixel count by construction. `yuvFromRgb`
@@ -170,8 +170,7 @@
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same image, bytes or error; no input
-/// traps, and every run is leak-free (the test drivers end at zero live
-/// objects).
+/// traps, and every run is leak-free.
 ///
 /// # Example
 ///
@@ -189,11 +188,13 @@
 /// ```
 
 // THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
-// buffer: the PNG defilter's row fetch (copyRow16 — one of the unit's two
-// baseline-plus-accelerated pairs, the accelerated arm under #[cfg(simd)]
-// through 16-byte lane-typed I32x4 windows into `cur`, the baseline under
-// #[cfg(not(simd))] byte for byte identical; the other pair is the Up-row
-// add addPrevRow16 beside it). The push-built copies — the PPM raster,
+// buffer: the PNG defilter's row fetch (copyRow16) and the Up-row add
+// (addPrevRow16) are one-call wrappers over @rho-libs/kernels' byte-window
+// primitives — the accelerated arm lives in the kernel (bytes.copyInto /
+// bytes.addInto), the units carry no cfg pair of their own, and the
+// capability record rides lab/results/kernelsbytes155.json. The unit's own
+// remaining pair is the YUV chain core (yuvChainInto / rgbChainInto). The
+// push-built copies — the PPM raster,
 // `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window
 // stores (filling the output so the window stores have their length costs
 // about as much as the copy itself, ~0.7x end to end), so they keep the

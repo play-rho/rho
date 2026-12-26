@@ -52,19 +52,19 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let shelves = catalog();
-  s.eqI32("the walk's gross total", 15780, gross(shelves));
-  s.eqI32(
+  s.eq("the walk's gross total", 15780, gross(shelves));
+  s.eq(
     "the net total the host method rounds",
     14202,
     (gross(shelves) as f64 * 0.9).nearest() as i32,
   );
-  s.eqI32("the rope shelf's subtotal", 5100, gross([shelves.get(0)]));
-  s.eqI32("the canvas shelf's subtotal", 10680, gross([shelves.get(1)]));
+  s.eq("the rope shelf's subtotal", 5100, gross([shelves.get(0)]));
+  s.eq("the canvas shelf's subtotal", 10680, gross([shelves.get(1)]));
 
   // The lines main prints — the rho-side story of the same three totals.
-  s.eqStr("the gross line", "gross: 15780", "gross: ${gross(shelves)}");
-  s.eqStr("the net line", "net: 14202", "net: ${(gross(shelves) as f64 * 0.9).nearest() as i32}");
-  s.eqStr("the label line", "label: harbor-goods", "label: harbor-goods");
+  s.eq("the gross line", "gross: 15780", "gross: ${gross(shelves)}");
+  s.eq("the net line", "net: 14202", "net: ${(gross(shelves) as f64 * 0.9).nearest() as i32}");
+  s.eq("the label line", "label: harbor-goods", "label: harbor-goods");
 
   println(s.report());
   s.exitCode()

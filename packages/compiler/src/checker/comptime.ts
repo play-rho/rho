@@ -18,12 +18,12 @@
 // - BUDGET. One evaluation spends at most `maxSteps` evaluator steps and
 //   `maxDepth` call frames (defaults stated below, overridable per build
 //   through `EmitOptions.comptime` / `[build.comptime]`); exceeding either
-//   refuses, naming the budget. The depth default is the honest ceiling,
-//   measured, not a nominal one: one rho call frame costs about ten host
-//   frames to evaluate (callFrame, runBody, and the body's statement and
-//   expression walk), and a default Node/V8 stack dies around 220 such
-//   frames in a cold process — 128 refuses with margin, so the budget
-//   refusal names its number instead of the host dying first. Where a
+//   refuses, naming the budget. The depth default is a real ceiling, not a
+//   nominal one: one rho call frame costs about ten host frames to evaluate
+//   (callFrame, runBody, and the body's statement and expression walk), and
+//   a default Node/V8 stack dies around 220 such frames in a cold process —
+//   128 refuses with margin, so the budget refusal names its number instead
+//   of the host dying first. Where a
 //   program multiplies the costs the budgets bound separately (deep
 //   recursion whose frames carry deep expression nesting: the live cost is
 //   depth x nesting, and no pair of independent budgets bounds a product),
@@ -126,16 +126,13 @@ export const COMPTIME_DEFAULT_MAX_STEPS = 4_000_000;
  * non-terminating recursion a fast refusal instead of a host stack
  * overflow.
  *
- * The number is the honest ceiling, not a nominal one. One rho call frame
+ * The number is a real ceiling, not a nominal one. One rho call frame
  * costs about ten host frames to evaluate (callFrame, runBody, and the
- * body's statement and expression walk — measured with a stack snapshot
- * mid-recursion: 515 live host frames at rho depth 50 over a 25-frame
- * baseline, ten per frame), and a default Node/V8 stack dies between 226
- * and 230 such frames in a cold process. The once-nominal 256 let
- * `comptime count(230)` die with an uncaught RangeError before any budget
- * fired. 128 keeps a ~1.7x margin under the measured crash point for the
- * leaner dispatch shapes too (generic and method calls measured no
- * heavier), so the walk a budget allows is a walk the host carries.
+ * body's statement and expression walk), and a default Node/V8 stack dies
+ * between 226 and 230 such frames in a cold process. 128 keeps a wide
+ * margin under that crash point for the leaner dispatch shapes too
+ * (generic and method calls cost no more per frame), so the walk a budget
+ * allows is a walk the host carries.
  */
 export const COMPTIME_DEFAULT_MAX_DEPTH = 128;
 

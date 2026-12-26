@@ -35,38 +35,42 @@
 /// THE NUMBER LAW. Storage and accumulation are f32: matmul, the elementwise
 /// ops, dense, conv2d and maxpool2d multiply and add in f32 exactly as
 /// written, so a naive reference looping in the same order reproduces them
-/// bit for bit (the test drivers do). The transcendentals — sigmoid, tanh
+/// bit for bit. The transcendentals — sigmoid, tanh
 /// and softmax's exponentials — are f64 functions in std/math, so each
 /// operand widens, computes, and rounds to f32 once, on store. Xavier's
 /// limit and He's sigma are f64 math for the same reason, rounded once per
 /// weight.
 ///
-/// THE SIMD WALK. matmul and matmulBlocked ride the shared numeric
-/// substrate: the body of each is one call into @rho-libs/kernels' gemm
-/// f32 core (kernels/gemm's own `#[cfg(simd)]` register-tiled vector walk
-/// beside its `#[cfg(not(simd))]` scalar twin — the capability pair lives
-/// in the kernel, this unit carries no lane-typed vector surface on the
-/// product path, and the consumer record lab/results/nnmig159.json holds
-/// the migrated paths against the hand arms they replaced). The conv2d
-/// pair, the elementwise family, the two SGD steps and denseBackward's db
-/// still walk FOUR output cells (or four elements) per step through the
-/// lane-typed F32x4 windows in this unit: each
-/// lane carries its own
-/// output through the same f32 operations in the same order as the scalar
-/// loop — one IEEE op per lane for the elementwise family and the steps,
-/// one ascending-row (or ascending-k) accumulator per lane for the walk
-/// kernels — so the vector form is bit-identical to the scalar one for
-/// EVERY input, NaN payloads and signed zeros included: the width comes
-/// from independent outputs, never from reassociating one sum (dense rides
-/// matmul's walk; its own bias row measured slower as a window add and
-/// stays scalar). What stays scalar, on purpose: softmax's and mse's
-/// reductions and every single-chain sum (reassociation would change the
-/// bits — measured on denseBackward's db shape, whose four-column walk
-/// lands only 1.1x because the accumulator chain, not the loads, sets the
-/// pace), and maxpool2d's `if >` chain (f32x4Max carries the wasm
-/// NaN/signed-zero law, not the strict-`>` law, and the surface still has
-/// no lane compare or blend to reproduce it — relu's strict law is refused
-/// for the same reason).
+/// THE SIMD WALK. The hot numeric paths ride the shared numeric substrate,
+/// not this unit's own vector code: matmul and matmulBlocked are one call
+/// into @rho-libs/kernels' gemm f32 core, the elementwise family
+/// (add/sub/hadamard/scale) one call into kernels' vectorf32 elementwise
+/// cores, the two SGD steps calls into kernels' axpy (`-lr * grad + self`
+/// for the plain step — the f32 negation exact — and velocity' then the
+/// step as two chained passes reading the already-written velocity' for
+/// the momentum step), and denseBackward's three legs ride the migrated
+/// matmul, db included (the column sums as ones(1 x rows) x dY, each cell
+/// one ascending-row chain from a +0.0 accumulator). Every one of those
+/// kernels carries its own register-tiled vector walk beside its scalar
+/// twin — the capability pair lives in the kernel, the build's features
+/// list picks the arm, and this unit carries no lane-typed vector surface
+/// and no cfg pair of its own on any of those paths. The vector forms are
+/// bit-identical to the scalar ones for EVERY input, NaN payloads and
+/// signed zeros included: the width comes from independent outputs, never
+/// from reassociating one sum. The consumer record lab/results/nnmig159.json
+/// holds the migrated paths against the hand arms they replaced. What
+/// stays in this unit, on purpose: the conv2d pair's strided-window walks
+/// (no kernels primitive expresses a stencil — each lane carries its own
+/// output cell through the same f32 operations in the same order as the
+/// scalar loop, so the vector form is bit-identical to the scalar one),
+/// softmax's and mse's reductions and every single-chain sum
+/// (reassociation would change the bits — the accumulator chain, not the
+/// loads, sets the pace, so a lane split buys nothing), adam's fused
+/// per-cell chain (a decomposition is five passes with three temp arrays
+/// where one loop spells it), and maxpool2d's `if >` chain (the lane max
+/// carries the wasm NaN/signed-zero law, not the strict-`>` law, and the
+/// surface still has no lane compare or blend to reproduce it — relu's
+/// strict law is refused for the same reason).
 ///
 /// THE ERROR LAW. Every call that can fail answers `Result[_, NnErr]`; the
 /// four variants classify the failure and carry a short message (the

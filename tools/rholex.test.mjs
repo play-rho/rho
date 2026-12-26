@@ -189,8 +189,9 @@ describe("rholex programs", () => {
       assert.match(run.stdout, /✘ rholex fixtures .* — main\(\) returned 1/);
       // The suite's report embeds the whole rendered text of both sides;
       // the runner indents every payload line with two spaces, so the
-      // continuation lines carry that indent.
-      assert.match(run.stderr, /A keywords and spans: want "Let@1:1\[let\]\n {2}Mut@1:6\[mut\]/);
+      // continuation lines carry that indent. std/test renders the sides
+      // unquoted (the one-equality law's Show spellings).
+      assert.match(run.stderr, /A keywords and spans: want Let@1:1\[let\]\n {2}Mut@1:6\[mut\]/);
     } finally {
       rmSync(scratchDir, { recursive: true, force: true });
     }
