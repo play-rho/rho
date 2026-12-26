@@ -31,7 +31,7 @@ impl Matrix {
   /// Elementwise self + b into self fresh matrix. Shapes must agree exactly.
   ///
   /// The body is one call into @rho-libs/kernels' public `vectorf32.add`:
-  /// the substrate's lane-add window walk under the default build, its
+  /// the substrate's SIMD add window walk under the default build, its
   /// plain scalar loop under `features = []` — the capability pair lives in
   /// the kernel, not here. Every cell takes the same one IEEE addition the
   /// scalar loop performs, so the answer is one fixed bit pattern for one

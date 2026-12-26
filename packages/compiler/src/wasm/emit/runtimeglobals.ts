@@ -13,7 +13,7 @@ import { ByteWriter, ValType } from "../encoder.js";
 import { OP_END, OP_I32_CONST } from "./ops.js";
 
 /** Input of `buildGlobalSectionPayload` — the build facts the payload's shape follows. */
-export interface GlobalSectionInput {
+interface GlobalSectionInput {
   /** The dynamic-core shape: the count byte stays unwritten (the section is omitted). */
   dynamicCore: boolean;
   /** The stack-budget check on: g_stack joins the base globals. */

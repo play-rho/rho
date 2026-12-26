@@ -21,7 +21,7 @@ import { rt, sharedRegionEmit } from "./state.js";
  * and their arities (the intrinsic module's own law); this type carries
  * only the emission.
  */
-export type RawInlineOp =
+type RawInlineOp =
   | { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte"; offset?: number }
   | { op: "size" | "grow" };
 

@@ -83,7 +83,7 @@ export function emitRhoPrintBody(): Uint8Array {
  * same way rho_print walks a heap string. A failing or stalled write traps.
  * `param0` is the fd; `total`/`cursor`/`written` are i32 locals.
  */
-export function emitPrintScratchFlush(w: ByteWriter, total: number, cursor: number, written: number): void {
+function emitPrintScratchFlush(w: ByteWriter, total: number, cursor: number, written: number): void {
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(cursor);
   w.byte(OP_BLOCK).byte(BLOCK_VOID);
   w.byte(OP_LOOP).byte(BLOCK_VOID);

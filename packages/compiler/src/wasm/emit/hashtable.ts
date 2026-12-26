@@ -39,18 +39,18 @@ import { rt } from "./state.js";
 // ---------------------------------------------------------------------------
 
 // The xxhash64 primes, spelled as their signed i64 readings for s64().
-export const HT_HASH_P1 = BigInt.asIntN(64, 0x9e3779b185ebca87n);
-export const HT_HASH_P2 = BigInt.asIntN(64, 0xc2b2ae3d27d4eb4fn);
-export const HT_HASH_P3 = BigInt.asIntN(64, 0x165667b19e3779f9n);
-export const HT_HASH_P5 = BigInt.asIntN(64, 0x27d4eb2f165667c5n);
-export const HT_HASH_AVAL2 = BigInt.asIntN(64, 0xc2b2ae3d27d4eb4fn);
-export const HT_HASH_AVAL3 = BigInt.asIntN(64, 0x165667b19e3779f9n);
+const HT_HASH_P1 = BigInt.asIntN(64, 0x9e3779b185ebca87n);
+const HT_HASH_P2 = BigInt.asIntN(64, 0xc2b2ae3d27d4eb4fn);
+const HT_HASH_P3 = BigInt.asIntN(64, 0x165667b19e3779f9n);
+const HT_HASH_P5 = BigInt.asIntN(64, 0x27d4eb2f165667c5n);
+const HT_HASH_AVAL2 = BigInt.asIntN(64, 0xc2b2ae3d27d4eb4fn);
+const HT_HASH_AVAL3 = BigInt.asIntN(64, 0x165667b19e3779f9n);
 
 /**
  * One xxhash64 round on the accumulator in local `h`: `h = rotl(h + chunk * P1, 31) * P2`.
  * The chunk (i64) sits on the operand stack when this runs.
  */
-export function emitHashRound(w: ByteWriter, h: number): void {
+function emitHashRound(w: ByteWriter, h: number): void {
   w.byte(OP_I64_CONST).s64(HT_HASH_P1);
   w.byte(OP_I64_MUL);
   w.byte(OP_LOCAL_GET).u32(h);
@@ -162,7 +162,7 @@ export function emitRhoHashBody(): Uint8Array {
 }
 
 /** Local slots the shared hash-table probe emitter reads and writes. */
-export interface HtProbeLocals {
+interface HtProbeLocals {
   h: number;
   cap: number;
   data: number;
@@ -237,7 +237,7 @@ export function htScratch(first: number): Pick<HtInsertLocals, "ctrls" | "mask" 
  * a raw 8-byte staging of (lo, hi). The result is forced to >= 2 so the
  * empty/tombstone sentinels stay free.
  */
-export function emitComputeKeyHash(w: ByteWriter, keyLo: number, keyHi: number, isStr: number, dst: number): void {
+function emitComputeKeyHash(w: ByteWriter, keyLo: number, keyHi: number, isStr: number, dst: number): void {
   w.byte(OP_LOCAL_GET).u32(isStr).byte(OP_I32_CONST).s32(1).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID);
   // String key: hash(ptr + STR_DATA, *(ptr + STR_LEN)).
   w.byte(OP_LOCAL_GET).u32(keyLo).byte(OP_I32_CONST).s32(STR_DATA).byte(OP_I32_ADD);
@@ -649,7 +649,7 @@ export function emitHashTableNewBody(wideTable: boolean): Uint8Array {
  * lands on the same honest OOM the growth chain would hit — never on a
  * wrapped size.
  */
-export const HT_MAX_HINT_CAP = 1 << 26;
+const HT_MAX_HINT_CAP = 1 << 26;
 
 /**
  * Emit the body shared by `rho_map_new_cap(typeTag, n)`,

@@ -52,7 +52,7 @@ export function reserveClosurePool(module: IrModule): number {
   return bytes;
 }
 
-export interface ClosurePoolAssignment {
+interface ClosurePoolAssignment {
   /** Each kept non-capturing site's instruction -> its block's address. */
   addrs: Map<IrInstr, number>;
   /** The serialized blocks, one segment's payload (empty never returns). */

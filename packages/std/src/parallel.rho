@@ -328,12 +328,19 @@ pub fn currentCount() -> i32 {
 /// `lastSeen`, answering the new sequence (`currentCount` then reads the
 /// chunk's count). The pool's park, not a spin: between chunks a worker
 /// holds no core. A negative answer is the shutdown (see `shutdown`) —
-/// the worker stores its partial and returns.
+/// the worker stores its partial and returns. The wait RE-CHECKS after
+/// every park (the same law std/atomic's waitPast carries): a park may
+/// answer without the sequence having moved, and an unchecked answer
+/// would run one chunk's kernel twice.
 #[cfg(threads)]
 pub fn waitGo(lastSeen: i32) -> i32 {
   let go = atomic.regionBase();
-  atomic.pollI32(go, lastSeen);
-  atomic.loadI32(go)
+  let mut fresh = atomic.loadI32(go);
+  while fresh == lastSeen {
+    atomic.pollI32(go, lastSeen);
+    fresh = atomic.loadI32(go);
+  }
+  fresh
 }
 
 /// Report one worker's arrival for the current chunk: the last of the
@@ -352,10 +359,16 @@ pub fn arrive(workers: i32) {
 
 /// Park the main thread until every worker reported this chunk (the last
 /// arrival wakes it). Returns once per `publishChunk`; the chunk's region
-/// bytes are complete for the copy-out.
+/// bytes are complete for the copy-out. The wait RE-CHECKS after every
+/// park (the same law std/atomic's waitPast carries): a park may answer
+/// without the done flag having risen, and an unchecked return would copy
+/// a chunk's bytes out mid-flight.
 #[cfg(threads)]
 pub fn waitChunk() {
-  atomic.pollI32(atomic.regionBase() + 8, 0);
+  let done = atomic.regionBase() + 8;
+  while atomic.loadI32(done) == 0 {
+    atomic.pollI32(done, 0);
+  }
 }
 
 /// Request cancellation: store 1 into the run's cancellation flag — the
@@ -410,10 +423,15 @@ pub fn signalDone(addr: i32) {
 
 /// Park until the flag at `addr` holds 1 (see `signalDone`). Main calls
 /// this once per worker flag after `shutdown`, before reading any partial
-/// cell — the parked form, so an unhurried worker costs no core.
+/// cell — the parked form, so an unhurried worker costs no core. The wait
+/// RE-CHECKS after every park (the same law std/atomic's waitPast
+/// carries): a park may answer without the flag having risen, and an
+/// unchecked return would read a partial cell mid-store.
 #[cfg(threads)]
 pub fn waitDone(addr: i32) {
-  atomic.pollI32(addr, 0);
+  while atomic.loadI32(addr) == 0 {
+    atomic.pollI32(addr, 0);
+  }
 }
 
 // ----------------------------------------------------------------- fold ---

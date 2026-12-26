@@ -55,7 +55,7 @@ export interface UnreachableState {
 }
 
 /** The bucket of earlier variant coverers for `def`'s `variantIndex` slot. */
-export function variantBucket(st: UnreachableState, def: EnumDef, variantIndex: number): PatternInfo[] {
+function variantBucket(st: UnreachableState, def: EnumDef, variantIndex: number): PatternInfo[] {
   let perVariant = st.variantBuckets.get(def);
   if (perVariant === undefined) {
     perVariant = def.variants.map(() => []);
@@ -258,7 +258,7 @@ export function patternCovers(coverer: PatternInfo, target: PatternInfo, type: R
  * conservative: nested literals and ranges only partially cover a variant, so
  * a plain pattern (or catch-all) for that variant is still required.
  */
-export function armCoversVariant(info: PatternInfo, index: number, def: EnumDef): boolean {
+function armCoversVariant(info: PatternInfo, index: number, def: EnumDef): boolean {
   switch (info.kind) {
     case "wildcard":
     case "bind":
@@ -462,7 +462,7 @@ export interface ExhaustBudget {
 }
 
 /** One row of the pattern matrix: one pattern per column, aligned to `types`. */
-export type MatrixRow = PatternInfo[];
+type MatrixRow = PatternInfo[];
 
 /**
  * The shape one matrix column takes in the uncovered value a refusal names.
@@ -471,7 +471,7 @@ export type MatrixRow = PatternInfo[];
  * surviving row constrains (an empty matrix matches nothing, so any value
  * works there).
  */
-export type WitnessEntry =
+type WitnessEntry =
   | { kind: "wildcard" }
   | { kind: "bool"; value: boolean }
   | { kind: "variant"; def: EnumDef; variantIndex: number; payloads: WitnessEntry[] }

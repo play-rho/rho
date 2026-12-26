@@ -6,7 +6,14 @@
 // verdict posted, which is what makes the report the per-worker record
 // rather than whatever the shared cells held last. The CLI renders it the
 // way main's traps render, naming the worker and the fault.
+//
+// Main's done-flag spin rides std/atomic's WATCHDOG pattern
+// (spinPastI32): a budget orders of magnitude past any healthy run, and
+// a spent budget names the stuck flag on stderr and traps instead of
+// hanging the suite silently.
 import "std/atomic";
+
+const SPINS: i32 = 500000000;
 
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
@@ -30,7 +37,10 @@ pub fn workerMain(workerId: i32) -> i32 {
 
 fn main() -> i32 {
   let base = atomic.regionBase();
-  while atomic.loadI32(base + 8) == 0 {}
+  if atomic.spinPastI32(base + 8, 0, SPINS) == 0 {
+    eprintln("watchdog done0 counter=${atomic.loadI32(base + 0)} flag=${atomic.loadI32(base + 8)}");
+    unreachable("watchdog");
+  }
   let total = atomic.loadI32(base + 0);
   print("worker0=${total}");
   if total != 100 {

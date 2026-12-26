@@ -10,7 +10,7 @@ import { ByteWriter } from "../encoder.js";
 import { WasmImport } from "./threads.js";
 
 /** Input of `buildNameSection` — the assembled build's names. */
-export interface NameSectionInput {
+interface NameSectionInput {
   /** The module name subsection, when the build was given one. */
   moduleName?: string;
   /** The module's imports, in import order (functions first, indices 0..). */
