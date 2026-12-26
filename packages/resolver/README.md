@@ -33,3 +33,36 @@ resolves packages imports, so no consumer re-invents discovery.
 
 This package reads the filesystem and is Node-only by design; the compiler
 stays free of Node APIs and receives the resolution as data.
+
+## Install
+
+```bash
+npm install @play-rho/resolver
+```
+
+You rarely type the install line yourself: the CLI and the language server
+declare this package, and npm installs it with them. A host that walks rho
+projects directly installs it explicitly.
+
+## Use
+
+The manifest grammar and the route resolution are plain function calls over
+the declaring project's Node tree:
+
+```js
+import { parseToml, resolveDependency } from "@play-rho/resolver";
+
+const manifest = parseToml('[package]\nname = "hello"\nversion = "0.1.0"\n');
+console.log(manifest.ok ? manifest.root.package.name : "refused"); // hello
+```
+
+`parseToml` never throws — a refusal is a positioned `TomlError`. The
+`[dependencies]` table's entries resolve through `resolveDependency` to the
+physical package or directory its imports answer under, and
+`publicationProjection` projects the manifest one-way onto the
+`package.json` a publication carries.
+
+The package's version is the rho toolchain's version: a host pins it beside
+the [`@play-rho/cli`](https://www.npmjs.com/package/@play-rho/cli) and
+[`@play-rho/compiler`](https://www.npmjs.com/package/@play-rho/compiler)
+releases it serves.

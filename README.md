@@ -23,10 +23,6 @@ hosts such as wasmtime.
 
 Node.js 24 or newer is required.
 
-> 0.1.0 is being prepared for its first npm release. The commands below are
-> the install path for the published release; until it is published, build
-> the CLI from source as described in [CONTRIBUTING.md](CONTRIBUTING.md).
-
 ```sh
 npm install -g @play-rho/cli
 rho --version
@@ -42,7 +38,7 @@ npm install @rho-libs/ndarray
 
 The [getting-started guide](https://play-rho.github.io/rho/docs/start/)
 walks through installing a library, publishing it, and calling it from
-TypeScript. To build rho itself from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
+TypeScript.
 
 ## Quick start
 
@@ -137,15 +133,10 @@ ordinary rho sources your imports resolve — `import "std/json";` pulls the
 JSON module in one line.
 
 Control flow is expression-shaped: `for n in 1..5` walks a range, `for x in xs`
-walks arrays, strings and slices, and `for (key, value) in map` walks the
-pairs; `if let` and `while let` unwrap one pattern; `let ... else`
-binds one and leaves on a miss. `struct` and `enum` support payloads,
-generics and exhaustive `match`; traits dispatch statically or through
-`dyn Trait`, and methods take `mut self` when they mutate the receiver;
-operator traits make `+` and `==` work on your own types.
-Fixed arrays `[T; N]`, `Slice[T]` views over borrowed data, closures,
-`Show` printers and top-level
-`const` round out the surface. The [language overview](spec/overview.md)
+walks arrays, strings and slices, and `if let`, `while let` and `let ... else`
+unwrap one pattern at a time. `struct` and `enum` support payloads, generics
+and exhaustive `match`; traits dispatch statically or through `dyn Trait`.
+The [language overview](spec/overview.md)
 covers the rules, and the
 [guide](https://play-rho.github.io/rho/docs/guide/) teaches them one
 runnable step at a time.
@@ -153,8 +144,7 @@ runnable step at a time.
 ## Write a library, call it from TypeScript
 
 `rho init --lib` scaffolds a library project — the public module, its test
-suite and the npm scripts. Test it, build it, and pack it for a local
-install:
+suite and the npm scripts. Test it, build it, publish it:
 
 ```sh
 rho init --lib sample
@@ -162,6 +152,7 @@ cd sample
 npm test         # runs rho test: the suite passes before you write a line
 npm run build    # rho build --lib: the artifact set lands in dist/
 npm run pack     # build, then npm pack: dist/sample-0.1.0.tgz
+npm publish dist/sample-0.1.0.tgz   # the manifest's [package] version is the npm version
 ```
 
 The scaffold's public module is the smallest honest surface, and every `pub
@@ -213,13 +204,12 @@ and the generated `package.json` — the manifest the consumer's npm reads:
 ```
 
 The tarball is a complete npm package; consumers do not receive rho sources.
-In a fresh directory, install it and call the library — plain ES module,
-plain types, `tsc --strict` green with no extra configuration:
+Once it is published, any consumer installs it by package name and calls it —
+plain ES module, plain types, `tsc --strict` green with no extra
+configuration:
 
 ```sh
-mkdir ../consumer && cd ../consumer
-npm init -y
-npm install ../sample/dist/sample-0.1.0.tgz
+npm install sample
 ```
 
 ```ts
@@ -242,23 +232,12 @@ console.log(sample.liveObjects()); // 0
 ```
 
 A mis-typed call is refused by `tsc` before any wasm runs; a wrong value is
-refused by the glue at the call, naming the parameter. Publish with
-`npm publish dist/sample-<version>.tgz` after a version bump — the manifest's
-`[package] version` is the npm version. The
+refused by the glue at the call, naming the parameter. The
 [publishing guide](https://play-rho.github.io/rho/docs/publishing/) covers
-the library shapes, versioning and consumer spellings.
-
-The boundary works in both directions, and every crossing is validated by
-name before anything moves: an `extern` parameter hands the host a rho
-closure as a real callable, `#[export(handle)]` gives a struct's instances a
-generated JavaScript class that holds the live object, `#[export(worker)]`
-runs a long call on a worker and answers a Promise, and `rho externs from`
-reads a package's `.d.ts` and writes the extern declarations as ordinary
-rho, in the formatter's own shape. The glue exposes the module's exit-time
-leak counter as `liveObjects()`; a crossing that leaves nothing behind reads
-`0`. The [interop page](https://play-rho.github.io/rho/docs/interop/) walks
-both directions with full hosts, and [spec/abi.md](spec/abi.md) is the
-boundary's contract.
+the library shapes, versioning and consumer spellings, and the
+[interop page](https://play-rho.github.io/rho/docs/interop/) walks the
+boundary in both directions — host functions in, handles and workers out;
+[spec/abi.md](spec/abi.md) is the boundary's contract.
 
 ## Why rho
 
@@ -307,9 +286,9 @@ boundary's contract.
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md): repository layout, build and
-test commands, and the rules for examples, docs and tests. The working list
-is [todo.md](todo.md); the long-term direction is in
+Start with [CONTRIBUTING.md](CONTRIBUTING.md): how to build the tree, the
+repository layout, test commands, and the rules for examples, docs and
+tests. The working list is [todo.md](todo.md); the long-term direction is in
 [spec/roadmap.md](spec/roadmap.md) and [spec/charter.md](spec/charter.md).
 
 ## License
