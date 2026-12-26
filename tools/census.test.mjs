@@ -88,6 +88,9 @@ const SKIP_FILES = new Set([
   // record: it names the branch and master commit it audited and cites
   // working-list items as evidence for its proposals.
   join(REPO, "lab", "notes", "examples-audit-2026-12.md"),
+  // The source-comment dispositions record is the comment-register lane's
+  // own audit trail: its rows name the item and the blocks they judged.
+  join(REPO, "lab", "notes", "comments153-dispositions.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
@@ -96,6 +99,7 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-blind",
   "lane-exact",
   "lane-exactly",
+  "lane-face",
   "lane-mappable",
   "lane-width",
   "lane-immediate",
