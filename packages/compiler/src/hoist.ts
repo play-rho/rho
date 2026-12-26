@@ -120,6 +120,7 @@
  */
 
 import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
+import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
 import { walkInstrs, writerOf } from "./irwalk.js";
 
 /** Element-access helpers whose call can never write an object header. */
@@ -420,10 +421,10 @@ function readsPtr(func: string): boolean {
   return !func.includes("_len");
 }
 
-export function hoistInvariantAccess(module: IrModule): void {
+export function hoistInvariantAccess(module: IrModule, analyses?: AnalysisCache): void {
   // A user function sharing a helper's name would make the scan treat a
   // mutating call as a header-neutral read; such a module is not hoisted.
-  const userFns = new Set(module.funcs.map((fn) => fn.name));
+  const userFns = userFnNamesOf(module, analyses);
   for (const fn of module.funcs) {
     // The write counts and producers the stage-C alias chase follows (the
     // same write-once walk the unroll and unswitch passes run per function).

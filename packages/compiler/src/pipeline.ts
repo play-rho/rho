@@ -26,6 +26,7 @@
  * one registry entry; `compileChecked`'s body never edits for it.
  */
 
+import { AnalysisCache } from "./analyses.js";
 import type { FnDecl } from "./ast.js";
 import { injectCanonicalThunks } from "./canonical.js";
 import { injectComponentThunks } from "./componentthunks.js";
@@ -139,12 +140,18 @@ export interface PipelineConfig {
   vectorizeRemarks?: VectorizeRemark[];
 }
 
-/** Everything the manager hands a pass: the module, the config, the outputs bag. */
+/** Everything the manager hands a pass: the module, the config, the cache, the outputs bag. */
 export interface PassRunContext {
   /** The module the pass mutates in place — every pass's contract. */
   module: IrModule;
   /** The resolved configuration; a pass reads it, never writes it. */
   config: PipelineConfig;
+  /**
+   * The shared-analyses cache (analyses.ts): a pass reads its facts through
+   * it; the manager invalidates it after every mutating pass, so a fact a
+   * pass reads was computed against the module exactly as the pass sees it.
+   */
+  analyses: AnalysisCache;
   /**
    * The outputs bag: the passes whose results the caller's result carries
    * (the constant folder's counters, the balance verifier's verdict, the
@@ -194,6 +201,15 @@ export interface PassDescriptor {
   readonly requires?: readonly string[];
   /** The configuration gate: absent = the pass runs at every level. */
   readonly included?: (config: PipelineConfig) => boolean;
+  /**
+   * Whether the pass mutates the module (default true — every rewrite
+   * does). The manager invalidates the whole analysis cache after every
+   * mutating pass: a fact computed before a rewrite may name instructions
+   * the rewrite moved or deleted, and a stale fact is a wrong proof. A
+   * read-only pass (the balance verifier) declares false and the cache
+   * survives it.
+   */
+  readonly mutating?: boolean;
   /** The pass's own work: mutate `ctx.module` in place, record outputs. */
   readonly run: (ctx: PassRunContext) => void;
 }
@@ -364,9 +380,10 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // The bulk-fill rewrite also matches lowerer shapes and produces an
     // ordinary heap-producing call for rc-insert to see, so it sits between
     // the bounds elision and rc-insert for the same reason.
+    consumes: ["write-facts"],
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      rewriteBulkFills(ctx.module);
+      rewriteBulkFills(ctx.module, ctx.analyses);
     },
   },
   {
@@ -377,9 +394,10 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // `_unchecked` names ARE its bounds proof) and emits an ordinary
     // borrowed runtime call for rc-insert, so it sits in the same window as
     // the bulk-fill rewrite.
+    consumes: ["write-facts"],
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      rewriteBulkCopies(ctx.module);
+      rewriteBulkCopies(ctx.module, ctx.analyses);
     },
   },
   {
@@ -393,9 +411,10 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // computed shapes this pass takes are exactly the ones bulkfill refuses)
     // and BEFORE rc-insert, whose borrowed-call fold treats the rewritten
     // stores like any elided set.
+    consumes: ["write-facts"],
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      presizeComputedFills(ctx.module);
+      presizeComputedFills(ctx.module, ctx.analyses);
     },
   },
   {
@@ -492,9 +511,10 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // The loop hoist reads `borrowRecv`, so it sits after rc-insert and
     // before the balance verifier, which re-checks the module including the
     // hoists' two plain non-heap field loads per receiver.
+    consumes: ["user-fn-names"],
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      hoistInvariantAccess(ctx.module);
+      hoistInvariantAccess(ctx.module, ctx.analyses);
     },
   },
   {
@@ -587,6 +607,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // over whatever shape its passes left, and its failure branch maps to
     // the E0900 diagnostics. A failed verdict stops the pipeline (the
     // manager's law): nothing downstream may run on unbalanced IR.
+    mutating: false,
     run: (ctx) => {
       ctx.outputs.rcVerify = verifyRcBalance(ctx.module);
     },
@@ -673,9 +694,14 @@ export function runPassPipeline(
 ): PassOutputs {
   const passes = buildPipeline(config, extra);
   const outputs: PassOutputs = {};
-  const ctx: PassRunContext = { module, config, outputs };
+  const analyses = new AnalysisCache();
+  const ctx: PassRunContext = { module, config, analyses, outputs };
   for (const pass of passes) {
     pass.run(ctx);
+    // The invalidation law: a mutating pass drops every cached fact — a
+    // fact computed before the rewrite may name instructions the rewrite
+    // moved or deleted. A read-only pass leaves the cache standing.
+    if (pass.mutating !== false) analyses.invalidateAll();
     if (outputs.rcVerify !== undefined && !outputs.rcVerify.ok) break;
   }
   return outputs;

@@ -81,6 +81,8 @@
  */
 
 import { IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
+import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
+import { walkInstrs } from "./irwalk.js";
 
 /** Element-access helpers the pass may rename to their `_unchecked` twins. */
 const ELIDABLE: ReadonlySet<string> = new Set([
@@ -327,23 +329,6 @@ function readOutside(
   return visit(root, root === list, false);
 }
 
-function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
-  const stack: IrInstr[][] = [instrs];
-  while (stack.length > 0) {
-    for (const instr of stack.pop()!) {
-      visit(instr);
-      if (instr.k === "if") stack.push(instr.then, instr.else);
-      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
-      else if (instr.k === "switch") {
-        // The case bodies then the fallback, in the order the mapped-and-
-        // concatenated list held — no per-switch arrays.
-        for (const c of instr.cases) stack.push(c.body);
-        stack.push(instr.fallback);
-      } else if (instr.k === "blockScope") stack.push(instr.body);
-    }
-  }
-}
-
 /**
  * Follow `local`'s copy chain (loadLocal/declareLocal edges only, through
  * locals written exactly once in the whole function — a rebound local must
@@ -541,10 +526,14 @@ function matchSliceCheckGroup(
   return undefined;
 }
 
-export function elideBoundsChecks(module: IrModule, compoundConditions = true): void {
+export function elideBoundsChecks(
+  module: IrModule,
+  compoundConditions = true,
+  analyses?: AnalysisCache,
+): void {
   // A user function sharing a helper's name would make a rename redirect the
   // call into user code; such a module simply keeps its checks.
-  const userFns = new Set(module.funcs.map((fn) => fn.name));
+  const userFns = userFnNamesOf(module, analyses);
   for (const fn of module.funcs) {
     const counts: number[] = [];
     walkInstrs(fn.body, (instr) => {
