@@ -116,5 +116,22 @@ fn main() -> i32 {
     v.0 <= v.0 && v.1 >= v.1
   }, props.genPair(props.genI32().draw, props.genI32().shrink, props.genI32().draw, props.genI32().shrink), 100, 29);
   println("pair pass=${r10.pass} n=${r10.attempts}");
+  // The char generator: every draw is a printable, constructible
+  // character (the string-limit law, 32..=255).
+  let r11 = props.check(fn(v: char) -> bool {
+    let code = v as i32;
+    code >= 32 && code <= 255
+  }, props.genChar(), 200, 31);
+  println("char pass=${r11.pass} n=${r11.attempts}");
+  // Char shrinking: the property "at least 'a'" fails on any sub-'a'
+  // draw and shrinks stepwise to ' ' (the generator's last-resort
+  // candidate, the one candidate that still fails).
+  let r12 = props.check(fn(v: char) -> bool {
+    v as i32 >= 97
+  }, props.genChar(), 50, 37);
+  match r12.shrunk {
+    Some(c) => println("charShrink pass=${r12.pass} min=${c as i32}"),
+    None => println("charShrink none"),
+  }
   0
 }

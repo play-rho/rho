@@ -1036,6 +1036,18 @@ gatedDescribe("std/fs", () => {
         "rm ok",
         "ex5=false",
         "ref5=not found@0",
+        "wo ok",
+        "woC ok",
+        "ro=4:one\n",
+        "roC ok",
+        "oa ok",
+        "oaC ok",
+        "ao ok",
+        "aoC ok",
+        "opts=11:one\ntwo\n3r\n",
+        "canon=true",
+        "canonEmpty ok",
+        "optsRm ok",
       ].join("\n") + "\n",
     );
   });
