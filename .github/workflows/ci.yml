@@ -20,7 +20,13 @@ jobs:
   test:
     name: Build, type-check and test (node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The cap is hang headroom, not a duration target: the first attempt at
+    # a full green run (PR run 51990013071) was killed by this 15m cap
+    # mid-suite on both nodes — install/build/typecheck took 64s and
+    # `pnpm test` alone ran 14m+ and was still inside the cli package's
+    # fast suite (the tools leg alone measured 8m40s). A full green run
+    # needs ~18-21m on the hosted runners; 40 carries about twice that.
+    timeout-minutes: 40
     # The suite runs on the engines.node floor (24) and the newest Node line
     # (26) so a forward incompatibility surfaces while 24 is still supported.
     # Raising the floor is a separate decision.
