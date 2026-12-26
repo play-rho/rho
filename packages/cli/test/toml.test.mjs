@@ -123,4 +123,12 @@ describe("toml subset parser", () => {
     // The error must sit on the third line, at the 'z'.
     rejected('# one\n# two\nx = "a"\nz!\n', /expected '=' after key 'z'/, 4, 2);
   });
+
+  it("a leading UTF-8 BOM is an encoding mark, not content", () => {
+    // Editors add the mark silently; the compiler's own lexer skips it for
+    // .rho sources, and the manifest reads the same way. Only a mark AT THE
+    // START is skipped — anywhere else it stays an unexpected character.
+    assert.deepEqual(ok("\uFEFF[package]\nname = \"bommed\"\n"), { package: { name: "bommed" } });
+    rejected("x = 1\n\uFEFFy = 2\n", /expected a key, found/, 2, 1);
+  });
 });

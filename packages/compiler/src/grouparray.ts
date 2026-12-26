@@ -5,7 +5,10 @@
  * An `Array[T]` whose element `T` is an inline group — a value struct (or a
  * fixed array, the anonymous value struct) or an inline enum — stores
  * elements INLINE in the array's own data buffer, one packed group per
- * element, no header and no RC word per element. The ELEMENT layout is the
+ * element, no header and no RC word per element. A SIMD vector element
+ * (the raw `V128` or one of the six lane-typed family primitives) rides
+ * the same family as a one-member group: the whole element is one 16-byte
+ * slot at stride 16. The ELEMENT layout is the
  * packed member law `layoutFromWidths` spells: each flat member of
  * `groupTypeMembers(T)` at its width-aligned offset from the element's
  * start, the stride the aligned total rounded to the strictest member
@@ -36,7 +39,7 @@
  * member words are variant-independent by construction.
  */
 
-import { alignTo, groupTypeMembers, wasmOf, type RhoType, type WasmVal } from "./types.js";
+import { alignTo, groupTypeMembers, isVecValue, wasmOf, type RhoType, type WasmVal } from "./types.js";
 
 /** One flattened member of a group element: its width and byte offset. */
 export interface GroupArrayMember {
@@ -83,6 +86,8 @@ function widthLetter(wasm: WasmVal): string {
       return "f";
     case "f64":
       return "d";
+    case "v128":
+      return "v";
     default:
       return "i";
   }
@@ -97,6 +102,8 @@ function letterWidth(letter: string): WasmVal {
       return "f32";
     case "d":
       return "f64";
+    case "v":
+      return "v128";
     default:
       return "i32";
   }
@@ -105,13 +112,17 @@ function letterWidth(letter: string): WasmVal {
 /**
  * Whether this element type rides an inline group array: a value struct or
  * fixed array — the `def.value` groups that are not the slice view (a
- * representational value struct that borrows its owner) — or an inline
- * enum (its tag word plus payload words, the same flat member law). Slices
+ * representational value struct that borrows its owner) — an inline
+ * enum (its tag word plus payload words, the same flat member law), or a
+ * SIMD vector value (the raw `V128` or one of the six lane-typed family
+ * primitives — a one-member group whose single slot is the 16-byte vector;
+ * the layout law and the helper bodies are the group family's own). Slices
  * keep their collection-element refusal (a view cannot ride a slot it
  * would outlive); heap-typed elements ride the pointer-array families as
  * before.
  */
 export function isGroupArrayElem(elem: RhoType): boolean {
+  if (isVecValue(elem)) return true;
   if (elem.kind === "enum") return elem.def.inline === true;
   return (
     elem.kind === "struct" &&
@@ -123,6 +134,9 @@ export function isGroupArrayElem(elem: RhoType): boolean {
 /** The inline layout of a group element, or undefined for any other type. */
 export function groupArrayLayout(elem: RhoType): GroupArrayLayout | undefined {
   if (!isGroupArrayElem(elem)) return undefined;
+  // A vector element is a one-member group: the whole element IS the
+  // 16-byte slot, at stride 16 (the layout the widths law derives below).
+  if (isVecValue(elem)) return layoutFromWidths([wasmOf(elem) as WasmVal]);
   const group = groupTypeMembers(elem);
   if (group === undefined || group.length === 0) return undefined;
   // A PACKED element rides the packed family: byte offsets (the member walk
@@ -144,6 +158,7 @@ export function groupArrayLayout(elem: RhoType): GroupArrayLayout | undefined {
  */
 function memberBytes(wasm: WasmVal, packedSize: number | undefined): number {
   if (packedSize !== undefined) return packedSize;
+  if (wasm === "v128") return 16;
   return wasm === "i64" || wasm === "f64" ? 8 : 4;
 }
 
@@ -166,22 +181,24 @@ export function memberWithSign(m: { wasm: WasmVal; offset?: number; size?: numbe
  * The layout one flat width list speaks — the single source both the
  * lowering (from the element type) and the emitter (from the parsed helper
  * name) read, so the two can never disagree. Every scalar member occupies
- * its width's slot at the alignment the width dictates (i64/f64 8, all
- * other widths 4 — a byte, bool or char member rides a full word slot in a
- * group, the same law `valueStructMembers` lays out), and the stride is the
- * packed size rounded up to the strictest member alignment, never below one
- * word (the disposal walk's cap*4 understatement relies on that floor).
+ * its width's slot at the alignment the width dictates (i64/f64 8, a
+ * v128 member 16, all other widths 4 — a byte, bool or char member rides a
+ * full word slot in a group, the same law `valueStructMembers` lays out),
+ * and the stride is the packed size rounded up to the strictest member
+ * alignment, never below one word (the disposal walk's cap*4 understatement
+ * relies on that floor).
  */
 export function layoutFromWidths(widths: WasmVal[]): GroupArrayLayout {
   const members: GroupArrayMember[] = [];
   let cursor = 0;
   for (const wasm of widths) {
-    const slot = wasm === "i64" || wasm === "f64" ? 8 : 4;
+    const slot = wasm === "v128" ? 16 : wasm === "i64" || wasm === "f64" ? 8 : 4;
     const offset = alignTo(cursor, slot);
     members.push({ wasm, offset, bytes: slot });
     cursor = offset + slot;
   }
-  const stride = Math.max(4, alignTo(cursor, cursor > 0 && (members.some((m) => m.wasm === "i64" || m.wasm === "f64")) ? 8 : 4));
+  const align = members.some((m) => m.wasm === "v128") ? 16 : members.some((m) => m.wasm === "i64" || m.wasm === "f64") ? 8 : 4;
+  const stride = Math.max(4, alignTo(cursor, align));
   return {
     suffix: "g" + members.map((m) => widthLetter(m.wasm)).join(""),
     members,
@@ -279,7 +296,7 @@ export function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
   if (!suffix.startsWith("g") || suffix.length < 2) return undefined;
   const widths: WasmVal[] = [];
   for (const letter of suffix.slice(1)) {
-    if (!"ijfd".includes(letter)) return undefined;
+    if (!"ijfdv".includes(letter)) return undefined;
     widths.push(letterWidth(letter));
   }
   return widths;
@@ -419,7 +436,11 @@ export function fixArrayHelperName(kind: FixArrayHelperKind, members: { wasm: Wa
  * bytes and never assumes.
  */
 function fixFamilyLetters(members: { wasm: WasmVal; bytes: number }[]): string {
-  const allSlot = members.every((m) => m.bytes === (m.wasm === "i64" || m.wasm === "f64" ? 8 : 4));
+  // The word-slotted law: a member whose byte width IS its natural slot
+  // width (4, 8 for the wide scalars, 16 for a vector member). A v128
+  // member never rides the packed family — the packed walk has no 16-byte
+  // packed width — so its natural slot is the only spelling.
+  const allSlot = members.every((m) => m.bytes === (m.wasm === "v128" ? 16 : m.wasm === "i64" || m.wasm === "f64" ? 8 : 4));
   if (allSlot) return "g" + members.map((m) => widthLetter(m.wasm)).join("");
   return "p" + members.map((m) => packedLetter(m.bytes, m.wasm)).join("");
 }

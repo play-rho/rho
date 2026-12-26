@@ -260,18 +260,27 @@
           </p>
           <p>
             A <code>V128</code> is a pure value type, like <code>f64</code>: it never lives on the
-            heap and is invisible to the reference counter. The checker refuses every placement
-            that would put one in memory or behind a pointer — <code>Array[V128]</code>,
-            <code>Map</code>/<code>Set</code> members, struct fields, enum payloads (so no
-            <code>match</code> pattern can ever bind one), tuple elements, closure captures.
+            heap and is invisible to the reference counter. Field layout admits the 16-byte
+            slot, so a vector rides the value placements: struct fields and tuple elements
+            (one whole 16-byte member at its natural alignment), <code>[T; N]</code> elements,
+            <code>Array[T]</code> elements (a vector rides the inline-group family as the
+            one-member group — one 16-byte slot per element at stride 16, loaded and stored
+            with <code>v128.load</code>/<code>v128.store</code>), enum payload slots (a
+            <code>match</code> pattern binds one), and closure captures (the env object's
+            capture span packs the 16-byte word). The refusals are the placements whose slot
+            is a reference-sized word or a packed span — <code>Map</code>/<code>Set</code>
+            members and <code>#[repr(packed)]</code> struct fields — plus every carrier that
+            would box or point at one (<code>Weak[T]</code>, a <code>dyn</code> box).
           </p>
           <p>
             The host boundary refuses it in both directions: no <code>extern</code> parameter or
-            result, no <code>pub fn</code> export signature, no print, no string interpolation
-            (<code>f32x4ExtractLane</code> is how a lane reaches text). What remains — locals,
-            rho function parameters and returns, and the operand stack between them — is exactly
-            the wasm machine model, which is why every operation lowers to ONE wasm SIMD
-            instruction with no runtime call anywhere.
+            result, no <code>pub fn</code> export signature (a member of an exported type
+            included — the lane fields cross as scalars instead), no print, no string
+            interpolation (<code>f32x4ExtractLane</code> is how a lane reaches text). The
+            carried placements stay allocation-free — locals, rho function parameters and
+            returns, the operand stack between them, and the memory slots above — which is why
+            every operation still lowers to ONE wasm SIMD instruction with no runtime call
+            anywhere.
           </p>
           <p>
             A host that cannot run the fixed-width SIMD proposal fails before instantiate:
@@ -661,8 +670,12 @@ fn main() -> i32 {
             (<code>value struct Wrap[T]</code> instantiated at a heap <code>T</code> is refused
             at that instantiation, naming the field). A value struct cannot contain itself,
             directly or through other value structs; a field-less one is allowed (the zero-width
-            group, with the plain struct's no-fields warning). <code>V128</code> keeps its
-            present refusal inside struct fields until field layout admits 16-byte fields.
+            group, with the plain struct's no-fields warning). The field layout admits the
+            16-byte slot: a SIMD vector field (the raw <code>V128</code> or one of the six
+            lane-typed family primitives) rides as one whole 16-byte member at its natural
+            alignment, in value structs and plain structs alike; a
+            <code>#[repr(packed)]</code> struct keeps the refusal (the packed law has no
+            16-byte width).
           </p>
           <p>
             Lowering is exactly one thing: the struct literal emits no allocation — the fields
@@ -700,11 +713,13 @@ fn main() -> i32 {
             and the <code>pub fn</code> export / <code>extern</code> boundary unless the build
             states <code>[abi] canonical = "flat"</code> (the flat wire carries the group as
             its own member expansion; the pointer wire keeps the refusal, its wording naming
-            the flat cure). Slices keep their own refusal set (E0216 — a view cannot ride a
+            the flat cure; a group whose member list holds a SIMD vector keeps the refusal
+            under every policy — no flat wire carries a 128-bit value). Slices keep their own
+            refusal set (E0216 — a view cannot ride a
             slot it would outlive; a slice never captures, never keys a table, and returns
             only over a parameter — the parameter law the slices section states). Out of
             scope for 0.1.x, each a named follow-up: slice returns over an owner other than
-            a parameter, and <code>V128</code> fields; inline enums landed as the section
+            a parameter; inline enums landed as the section
             below.
           </p>
 
@@ -1012,8 +1027,13 @@ fn main() -> i32 {
             the alignment rule — copied by value, never allocated, never counted by the RC pass.
             The eligibility law is checked at the declaration and re-stamped at every generic
             instantiation: every payload must be non-heap (scalars, value structs and tuples,
-            fixed arrays, other inline enums; <code>V128</code> excepted) and the widest
-            variant's flat word count two or fewer; a payload-less enum qualifies trivially. One
+            fixed arrays, other inline enums, SIMD vector values) and the widest
+            variant's flat word count two or fewer; a payload-less enum qualifies trivially.
+            One further law keeps the inline slot words honest: a slot position any variant
+            fills with a vector word must be vector-filled by EVERY variant that reaches it —
+            the slot words are variant-independent and the word cast between them is
+            bit-preserving among the 4/8-byte scalars only, so a mixed spelling keeps the
+            boxed layout (whose slots are per-variant). One
             heap payload anywhere keeps the whole enum on the boxed layout, byte-for-byte the
             bytes the pre-inline compiler emitted (pinned).
           </p>

@@ -1,6 +1,7 @@
 // Wasm opcode bytes and the instruction-encoding picks (loadOp, storeOp, binOpOpcode).
 
 import { IrBinOp, IrUnOp } from "../../ir.js";
+import { ByteWriter } from "../encoder.js";
 import { WasmVal } from "../../types.js";
 
 // Wasm opcodes
@@ -648,8 +649,8 @@ export function loadOp(wasm: WasmVal): { op: number; align: number } {
       return { op: OP_F32_LOAD, align: 2 };
     case "f64":
       return { op: OP_F64_LOAD, align: 3 };
-    // v128 values never load through the scalar slot law (V128 is refused
-    // inside heap objects); the SIMD window loads emit their own opcode.
+    // v128 values never load through the scalar slot law; the field and
+    // placement paths take `emitMemLoad`, the SIMD window loads their own.
     case "v128":
       throw new Error("internal: no scalar load for v128");
   }
@@ -668,6 +669,34 @@ export function storeOp(wasm: WasmVal): { op: number; align: number } {
     case "v128":
       throw new Error("internal: no scalar store for v128");
   }
+}
+
+/**
+ * Emit one whole memory load of `wasm` width at `offset` — the scalar slot
+ * ops through `loadOp`, a v128 width through the prefixed SIMD form
+ * (`v128.load`, 0xFD 0, natural-width alignment hint). The address sits on
+ * the stack; the loaded value is the answer. The memarg alignment is an
+ * optimization HINT — wasm keeps a misaligned access well defined — so a
+ * vector member in an object whose base is only 8-aligned (the class
+ * allocator's floor) stays sound.
+ */
+export function emitMemLoad(w: ByteWriter, wasm: WasmVal, offset: number): void {
+  if (wasm === "v128") {
+    w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(4).u32(offset >>> 0);
+    return;
+  }
+  const ld = loadOp(wasm);
+  w.byte(ld.op).u32(ld.align).u32(offset >>> 0);
+}
+
+/** The store twin of `emitMemLoad` (`v128.store`, 0xFD 11, for a v128 width). */
+export function emitMemStore(w: ByteWriter, wasm: WasmVal, offset: number): void {
+  if (wasm === "v128") {
+    w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(4).u32(offset >>> 0);
+    return;
+  }
+  const st = storeOp(wasm);
+  w.byte(st.op).u32(st.align).u32(offset >>> 0);
 }
 
 export function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {

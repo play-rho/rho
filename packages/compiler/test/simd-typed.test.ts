@@ -363,15 +363,77 @@ describe("typed SIMD: family mixing is the type error", () => {
 });
 
 describe("typed SIMD: the placement law names the family", () => {
+  // The layout widening carried the field placements: a struct field, an
+  // Array element (the stride-16 group family), a tuple element, a closure
+  // capture and a fixed array all embed a vector value now — each pin runs
+  // the placement through the real pipeline and reads the value back. The
+  // refusals that remain keep their voices: the Map/Set reference-sized
+  // slots, the Weak inner, and the host boundary (the extern and export
+  // restriction codes).
+  it("a struct field carries F32x4, read back through the object", async () => {
+    const { value } = await runMain(
+      "struct S { v: F32x4, w: F32x4 }\nfn main() -> i32 { let mut s = S { v: F32x4.splat(2.0), w: F32x4.splat(3.0) }; s.v = F32x4.splat(5.0); return (s.v.lane(0) * s.w.lane(0)) as i32; }",
+    );
+    assert.equal(value, 15);
+  });
+  it("an Array[I32x4] element rides the group family at stride 16", async () => {
+    const { value } = await runMain(
+      "fn main() -> i32 { let mut a: Array[I32x4] = Array.new(); a.push(I32x4.splat(7)); a.set(0, a.get(0).add(I32x4.splat(1))); return a.get(0).lane(1); }",
+    );
+    assert.equal(value, 8);
+  });
+  it("a tuple element carries F64x2", async () => {
+    const { value } = await runMain(
+      "fn main() -> i32 { let t: (F64x2, i32) = (F64x2.splat(6.0), 1); return t.0.lane(0) as i32 + t.1; }",
+    );
+    assert.equal(value, 7);
+  });
+  it("a closure capture reads the captured vector back", async () => {
+    const { value } = await runMain(
+      "fn main() -> i32 { let c = I64x2.splat(9); let f = fn() -> i64 { return c.lane(1); }; return f() as i32; }",
+    );
+    assert.equal(value, 9);
+  });
+  it("a fixed array carries I16x8 elements", async () => {
+    const { value } = await runMain(
+      "fn main() -> i32 { let a: [I16x8; 2] = [I16x8.splat(3), I16x8.splat(4)]; return a[1].laneU(0) as i32 * 10 + a[0].laneU(0) as i32; }",
+    );
+    assert.equal(value, 43);
+  });
+  it("a struct-of-vectors kernel stays allocation-free in a hot loop", async () => {
+    // The IR-level value law: the widened placements still move pure values
+    // — the whole kernel (a struct carrying two vectors, read through the
+    // object every iteration) ends at zero live objects.
+    const { value, live } = await runMain(
+      `struct Ray { origin: F32x4, dir: F32x4 }
+      fn dot(a: F32x4, b: F32x4) -> f32 {
+        let m = a.mul(b);
+        return m.lane(0) + m.lane(1) + m.lane(2) + m.lane(3);
+      }
+      fn main() -> i32 {
+        let r = Ray { origin: F32x4.splat(1.0), dir: F32x4.splat(2.0) };
+        let mut acc = 0.0;
+        let mut i = 0;
+        while i < 10000 {
+          acc += dot(r.origin, r.dir);
+          i += 1;
+        }
+        return acc as i32;
+      }`,
+    );
+    assert.equal(value, 80000);
+    assert.equal(live, 0, "the vector placements allocate nothing");
+  });
   const cases: [string, RegExp, string][] = [
-    ["struct S { v: F32x4 }\nfn main() -> i32 { return 0; }", /field 'v' of struct 'S' cannot hold F32x4/, "E0214"],
-    ["fn main() -> i32 { let a: Array[I32x4] = Array.new(); return 0; }", /Array\[I32x4\] elements cannot hold I32x4/, "E0214"],
-    ["fn main() -> i32 { let t: (F64x2, i32) = (F64x2.splat(1.0), 1); return 0; }", /tuple element 0 .* cannot hold F64x2/, "E0214"],
-    ["fn main() -> i32 { let f = fn() -> I64x2 { let c = I64x2.splat(1); return fn() -> I64x2 { c }; }; return 0; }", /cannot capture 'c'.*I64x2/, "E0214"],
-    ["fn main() -> i32 { let a: [I16x8; 2] = [I16x8.splat(1), I16x8.splat(2)]; return 0; }", /elements cannot hold I16x8/, "E0214"],
+    ["fn main() -> i32 { let m: Map[F32x4, i32] = Map.new(); return 0; }", /Map\[F32x4, i32\] keys cannot hold F32x4/, "E0214"],
+    ["fn main() -> i32 { let m: Map[i32, I32x4] = Map.new(); return 0; }", /values cannot hold I32x4/, "E0214"],
+    ["fn main() -> i32 { let s: Set[F64x2] = Set.new(); return 0; }", /Set\[F64x2\] elements cannot hold F64x2/, "E0214"],
     // The host boundary's own voices: the extern and export restriction codes.
     ["extern \"env\" fn put(v: I8x16) -> unit;\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0202"],
     ["pub fn put(v: I8x16) -> unit { return (); }\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0201"],
+    // The host boundary through a composite: a member of an exported type
+    // refuses with the closure walk's own voice.
+    ["#[export]\npub struct Image { origin: F32x4 }\nfn main() -> i32 { return 0; }", /exported type 'Image' carries a member/, "E0228"],
   ];
   for (const [src, pattern, code] of cases) {
     it(`refuses (${code}): ${pattern}`, () => {

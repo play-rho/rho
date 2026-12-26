@@ -14,11 +14,10 @@ import { compile, compileProject, type EmitOptions } from "../src/index.js";
  * lane-typed families whole — the associated splats, the family methods,
  * the builtin operators (binary, compound and unary), the conversions, the
  * bitcast bridges and the family-typed windows — each refusing BY NAME
- * through the same E0213 (a raw `V128` receiver's own annotation is a raw
- * use the off build refuses at the type spelling before any method is
- * named; the bridges' own E0213, reachable on the family receivers'
- * `bits()` side, names the op and the direction — `F32x4→V128 bitcast
- * bridge`). The default (the SIMD tier available) compiles
+ * through the same E0213; the family receivers' `bits()` bridge back — the
+ * one direction whose method gate an off build still reaches — names the op
+ * and the direction in its E0213 (`F32x4→V128 bitcast bridge`). The default
+ * (the SIMD tier available) compiles
  * every one of them, and the gate must not disturb any other build option's
  * behavior.
  */
@@ -115,7 +114,11 @@ describe("build gates: the SIMD tier off", () => {
   // The sources take the family values as PARAMETERS (the type surface is
   // not gated — the producers are), so the E0213 each pin reads names THAT
   // surface, not a gated producer feeding it.
-  const TYPED_SURFACES: { name: string; source: string; message: RegExp }[] = [
+  // `clause` overrides the shared features-clause assert for the one shape
+  // whose FIRST SIMD use is the type spelling itself (the receiver's
+  // annotation): the type-spelling gate answers there, with its own
+  // wording of the same omission.
+  const TYPED_SURFACES: { name: string; source: string; message: RegExp; clause?: RegExp }[] = [
     {
       name: "an associated splat",
       source: `fn main() -> i32 { let v = F32x4.splat(1.0); 0 }`,
@@ -167,13 +170,13 @@ describe("build gates: the SIMD tier off", () => {
       message: /SIMD method 'I16x8\.narrowI32x4S' is disabled by this build/,
     },
     {
-      // The raw type spelling refuses before any raw method can be named
-      // (the annotation is a raw-surface use under the off build's gate),
-      // so this shape's by-name record is the type refusal; the method
-      // refusals carry by-name on the family receivers beside it.
-      name: "a bitcast bridge to a family (the raw receiver's type spelling)",
+      name: "a bitcast bridge to a family",
       source: `fn probe(raw: V128) -> i32 { let r = raw.asF32x4(); return 0; }\nfn main() -> i32 { 0 }`,
+      // The receiver's annotation is the first SIMD use in this shape, so
+      // the type-spelling gate answers first (E0213, the same code the
+      // method gates carry) — the type wording IS the named refusal here.
       message: /the SIMD vector type 'V128' is disabled by this build/,
+      clause: /'features' list omits 'simd' rejects every use of the raw SIMD surface/,
     },
     {
       name: "the bitcast bridge back",
@@ -251,13 +254,7 @@ describe("build gates: the SIMD tier off", () => {
         const diag = off.diagnostics.find((d) => d.code === "E0213");
         assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
         assert.match(diag.message, surface.message);
-        // The method refusals and the raw type spelling carry two voices of
-        // the same gate: the simd builtin call's phrasing and the raw
-        // surface's own (its type spelling included).
-        assert.match(
-          diag.message,
-          /'features' list omits 'simd' rejects every (SIMD builtin call|use of the raw SIMD surface)/,
-        );
+        assert.match(diag.message, surface.clause ?? /'features' list omits 'simd' rejects every SIMD builtin call/);
       });
 
       it(`compiles ${surface.name} with the default and with simd spelled explicitly`, () => {
@@ -295,7 +292,7 @@ describe("build gates: the SIMD tier off", () => {
       const sources = AS_BRIDGES.map(
         (bridge) => `fn probe(raw: V128) -> i32 { let r = raw.${bridge}(); return 0; }\nfn main() -> i32 { 0 }`,
       );
-      for (const options of [undefined, { build: { features: ["simd"] } }] as const) {
+      for (const options of [undefined, { build: { features: ["simd"] } }]) {
         for (const source of sources) {
           const on = compile(source, options);
           assert.equal(
@@ -312,7 +309,7 @@ describe("build gates: the SIMD tier off", () => {
       const sources = FAMILIES.map(
         (family) => `fn probe(v: ${family}) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
       );
-      for (const options of [undefined, { build: { features: ["simd"] } }] as const) {
+      for (const options of [undefined, { build: { features: ["simd"] } }]) {
         for (const source of sources) {
           const on = compile(source, options);
           assert.equal(
