@@ -538,7 +538,7 @@ fn resampleImpl(c: Clip, toRate: i32, n: i32, nOut: i32) -> Result[Clip, AudioEr
   // at every frame count the i32 domain allows.
   let step = F64x2.splat(0.0).withLane(1, 1.0);
   let one = F32x4.splat(1.0);
-  let negOne = F32x4.splat(0.0 - 1.0);
+  let negOne = F32x4.splat(-1.0);
   let mut ch = 0;
   while ch < c.channels {
     let mut k = 0;

@@ -37,11 +37,6 @@
 /// minor pre-publication. `new` stays a free function: a constructor has
 /// no receiver to take.
 ///
-/// STYLE NOTE (as in std/bytesio and collections/deque): bare `None` in a
-/// target-typed position defaults its parameter to i32, and tuple types are
-/// not rewritten through imports, so every None is bound through an
-/// annotated local; results travel in `Option[T]` return types.
-///
 /// # Example
 ///
 /// ```rho

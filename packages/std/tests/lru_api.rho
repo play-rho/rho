@@ -7,7 +7,7 @@ import "collections/lru";
 fn main() -> i32 {
   // law1 — the LRU eviction: a get re-stamps, so the third put evicts the
   // entry whose use is oldest, not the one inserted first.
-  let mut c1 = lru.newLru(2, "");
+  let mut c1 = lru.newLru[string](2);
   c1.put("a", "alpha");
   c1.put("b", "beta");
   let _ = c1.get("a");
@@ -16,7 +16,7 @@ fn main() -> i32 {
   // law2 — pairs is eviction order, victim first, and the re-stamp moves
   // an entry behind the puts that follow it: stamps a@1 b@2 c@3, the get
   // re-stamps a@4, then d@5 — oldest first: b, c, a, d.
-  let mut c2 = lru.newLru(4, 0);
+  let mut c2 = lru.newLru[i32](4);
   c2.put("a", 1);
   c2.put("b", 2);
   c2.put("c", 3);
@@ -30,7 +30,7 @@ fn main() -> i32 {
   // law3 — the LFU victim: the smallest hit count first; among equal
   // counts the older stamp. x was re-used (hits 2), y was not; the third
   // put evicts y even though x is older.
-  let mut c3 = lru.newLfu(2, 0);
+  let mut c3 = lru.newLfu[i32](2);
   c3.put("x", 1);
   c3.put("y", 2);
   let _ = c3.get("x");
@@ -38,20 +38,20 @@ fn main() -> i32 {
   println("law3=${c3.has("x")} ${c3.has("y")} ${c3.has("z")}");
   // law4 — the LFU tie-break: two entries at one use each, the older
   // stamp evicts (p, not q).
-  let mut c4 = lru.newLfu(2, 0);
+  let mut c4 = lru.newLfu[i32](2);
   c4.put("p", 1);
   c4.put("q", 2);
   c4.put("r", 3);
   println("law4=${c4.has("p")} ${c4.has("q")} ${c4.has("r")}");
   // law5 — a replace keeps the entry (one storage): len stays 1 and the
   // peek (which records no use) sees the new value.
-  let mut c5 = lru.newLru(3, "");
+  let mut c5 = lru.newLru[string](3);
   c5.put("k", "old");
   c5.put("k", "new");
   println("law5=${c5.len()} ${c5.peek("k").unwrapOr("gone")}");
   // law6 — a replace counts as a use under LFU: m was got once and then
   // replaced (hits 3), n sits at hits 1 — n evicts first.
-  let mut c6 = lru.newLfu(2, 0);
+  let mut c6 = lru.newLfu[i32](2);
   c6.put("m", 1);
   c6.put("n", 2);
   let _ = c6.get("m");
@@ -60,27 +60,27 @@ fn main() -> i32 {
   println("law6=${first6}");
   // law7 — remove answers whether an entry was dropped; the second remove
   // is the documented no-op.
-  let mut c7 = lru.newLru(4, 0);
+  let mut c7 = lru.newLru[i32](4);
   c7.put("r", 1);
   let r1 = c7.remove("r");
   let r2 = c7.remove("r");
   println("law7=${r1} ${r2} ${c7.len()}");
   // law8 — clear empties in place; capacity and policy survive.
-  let mut c8 = lru.newLfu(5, 0);
+  let mut c8 = lru.newLfu[i32](5);
   c8.put("a", 1);
   c8.put("b", 2);
   c8.clear();
   println("law8=${c8.len()} ${c8.isEmpty()} ${c8.capacity()} ${c8.isLru()}");
   // law9 — the degenerate cap: a cache that holds nothing answers None
   // everywhere and never traps, LRU and LFU alike.
-  let mut c9 = lru.newLru(0, 0);
+  let mut c9 = lru.newLru[i32](0);
   c9.put("v", 1);
-  let mut c9b = lru.newLfu(0 - 3, 0);
+  let mut c9b = lru.newLfu[i32](0 - 3);
   c9b.put("v", 1);
   println("law9=${c9.len()} ${c9.get("v").isNone()} ${c9b.len()} ${c9b.get("v").isNone()}");
   // law10 — peek and has record no use: after both, "a" still carries the
   // oldest stamp and evicts first.
-  let mut c10 = lru.newLru(2, 0);
+  let mut c10 = lru.newLru[i32](2);
   c10.put("a", 1);
   c10.put("b", 2);
   let _ = c10.peek("a");
@@ -89,15 +89,15 @@ fn main() -> i32 {
   println("law10=${c10.has("a")} ${c10.has("b")} ${c10.has("cc")}");
   // law11 — an empty cache: the readers answer their empties, the snapshot
   // is empty.
-  let mut c11 = lru.newLru(2, 0);
+  let mut c11 = lru.newLru[i32](2);
   println("law11=${c11.len()} ${c11.isEmpty()} ${c11.get("k").isNone()} ${c11.pairs().len()}");
   // law12 — a use cannot push the cache over capacity: three puts into a
   // cap-2 cache end at two entries, LRU and LFU alike.
-  let mut c12 = lru.newLru(2, 0);
+  let mut c12 = lru.newLru[i32](2);
   c12.put("a", 1);
   c12.put("b", 2);
   c12.put("cc", 3);
-  let mut c12b = lru.newLfu(2, 0);
+  let mut c12b = lru.newLfu[i32](2);
   c12b.put("a", 1);
   c12b.put("b", 2);
   c12b.put("cc", 3);

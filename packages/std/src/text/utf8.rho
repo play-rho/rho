@@ -216,8 +216,7 @@ impl Utf8Feed {
         }
       }
     }
-    let none: Option[Utf8Err] = None;
-    Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: none }
+    Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: None }
   }
 
   /// End of stream: Ok (no error, no code points) when nothing is pending, the

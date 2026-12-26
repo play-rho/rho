@@ -305,8 +305,7 @@ impl Duration {
       }
       s += 1;
     }
-    let some: Option[Duration] = Some(mk(s, nanos));
-    some
+    Some(mk(s, nanos))
   }
 
   /// Subtraction, same checked law.
@@ -326,8 +325,7 @@ impl Duration {
       }
       s -= 1;
     }
-    let some: Option[Duration] = Some(mk(s, nanos));
-    some
+    Some(mk(s, nanos))
   }
 
   /// Saturating addition: pinned at the i64 second bounds instead of None.
@@ -374,8 +372,7 @@ impl Duration {
     if carry < 0 && secK < -9223372036854775807i64 - 1i64 - carry {
       return None;
     }
-    let some: Option[Duration] = Some(mk(secK + carry, rest));
-    some
+    Some(mk(secK + carry, rest))
   }
 }
 

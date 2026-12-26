@@ -207,7 +207,7 @@ fn main() -> i32 {
 
   // The ordered map: std/omap keeps ITS keys under the comparison given,
   // and every walk answers that order.
-  let mut ranked = omap.new[string, i32](0, fn(a: string, b: string) -> bool {
+  let mut ranked = omap.new[string, i32](fn(a: string, b: string) -> bool {
     text.compare(a, b) < 0
   });
   ranked = ranked.insert("durian", 4);

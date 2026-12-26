@@ -317,7 +317,7 @@ fn main() -> i32 {
   ["lru/lru-laws-leakfree", "STDDEP " + `import "collections/lru";
 
 fn main() -> i32 {
-  let mut c = lru.newLru(2, 0);
+  let mut c = lru.newLru[i32](2);
   c.put("a", 1);
   c.put("b", 2);
   if c.get("a").unwrapOr(0 - 1) != 1 { return 1; }
@@ -329,7 +329,7 @@ fn main() -> i32 {
   if ps[0].0 != "a" || ps[0].1 != 1 { return 5; }
   if ps[1].0 != "cc" || ps[1].1 != 3 { return 6; }
   // peek and has recorded no use: "a" still carries the oldest stamp.
-  let mut c2 = lru.newLru(2, 0);
+  let mut c2 = lru.newLru[i32](2);
   c2.put("a", 1);
   c2.put("b", 2);
   let _ = c2.peek("a");
@@ -345,7 +345,7 @@ fn main() -> i32 {
   ["lru/lfu-victim-law-leakfree", "STDDEP " + `import "collections/lru";
 
 fn main() -> i32 {
-  let mut c = lru.newLfu(2, 0);
+  let mut c = lru.newLfu[i32](2);
   c.put("x", 1);
   c.put("y", 2);
   let _ = c.get("x");
@@ -354,14 +354,14 @@ fn main() -> i32 {
   if c.has("y") { return 1; }
   if !c.has("x") || !c.has("z") { return 2; }
   // The tie-break: two entries at one use each, the older stamp evicts.
-  let mut c2 = lru.newLfu(2, 0);
+  let mut c2 = lru.newLfu[i32](2);
   c2.put("p", 1);
   c2.put("q", 2);
   c2.put("r", 3);
   if c2.has("p") || !c2.has("q") { return 3; }
   // A replace counts as a use: m was got once and then replaced (hits 3),
   // n sits at one — n is the next victim, pairs' first slot.
-  let mut c3 = lru.newLfu(2, 0);
+  let mut c3 = lru.newLfu[i32](2);
   c3.put("m", 1);
   c3.put("n", 2);
   let _ = c3.get("m");
@@ -377,12 +377,12 @@ fn main() -> i32 {
   ["lru/cap-zero-law-leakfree", "STDDEP " + `import "collections/lru";
 
 fn main() -> i32 {
-  let mut c = lru.newLru(0, 0);
+  let mut c = lru.newLru[i32](0);
   c.put("v", 1);
   if c.len() != 0 { return 1; }
   if !c.get("v").isNone() { return 2; }
   if c.pairs().len() != 0 { return 3; }
-  let mut f = lru.newLfu(0 - 3, 0);
+  let mut f = lru.newLfu[i32](0 - 3);
   f.put("v", 1);
   f.put("w", 2);
   if f.len() != 0 { return 4; }

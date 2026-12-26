@@ -19,7 +19,7 @@ fn main() -> i32 {
   s.eqStr("each pass re-evaluates and binds afresh", "rho", seen);
   s.eqI32("the non-match is the loop's normal exit", 3, i);
 
-  let mut line = deque.new(0);
+  let mut line = deque.new[i32]();
   line.pushBack(1);
   line.pushBack(2);
   line.pushBack(3);

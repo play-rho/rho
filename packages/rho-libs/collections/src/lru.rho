@@ -3,10 +3,10 @@
 /// but not worth keeping forever. Written in rho; the hash table is the
 /// builtin `Map`, the policy is this unit's.
 ///
-/// THE POLICIES. `lru.newLru(cap, sample)` builds the LEAST-RECENTLY-USED
+/// THE POLICIES. `lru.newLru[V](cap)` builds the LEAST-RECENTLY-USED
 /// cache: every use (a get hit, a put) re-stamps the entry, and eviction
-/// takes the smallest stamp — the entry untouched longest. `lru.newLfu(cap,
-/// sample)` builds the LEAST-FREQUENTLY-USED cache: every use also bumps the
+/// takes the smallest stamp — the entry untouched longest. `lru.newLfu[V](cap)`
+/// builds the LEAST-FREQUENTLY-USED cache: every use also bumps the
 /// entry's hit count, and eviction takes the smallest (hits, stamp) pair —
 /// the least-used entry, ties broken toward the older stamp. One struct, one
 /// impl, two constructors: the policies differ only in their victim law, so
@@ -47,12 +47,13 @@
 /// module-private by convention: build caches with `newLru`/`newLfu`, touch
 /// entries only through the impl's methods.
 ///
-/// THE WITNESS. `sample` is the value-type witness and is never stored —
-/// rho 0.1 rejects a type parameter that appears in no parameter type, and
-/// `V` appears only in the cache's value type, so the type rides in on a
-/// value: `lru.newLru(64, "")` is a `Cache[string]`, exactly `deque.new`'s
-/// law. Keys are `string` — the web cache shape (URLs, resource keys,
-/// request ids) — because the builtin Map hashes primitive keys only.
+/// THE TYPE ARGUMENTS. `newLru`/`newLfu` take no sample value: the call
+/// site spells the value type explicitly — `lru.newLru[string](64)` is a
+/// `Cache[string]`, exactly `deque.new`'s law. `V` appears in no parameter
+/// type, so no argument could infer it; the explicit list is what names
+/// the instantiation. Keys are `string` — the web cache shape (URLs,
+/// resource keys, request ids) — because the builtin Map hashes primitive
+/// keys only.
 ///
 /// Deterministic behavior: every operation is a pure function of the cache
 /// and its arguments; eviction order, pair order and every answer are
@@ -67,7 +68,7 @@
 /// fn main() -> i32 {
 ///   // The cache holds two entries; the third put evicts the least
 ///   // recently used one — "a", whose use is oldest after "b" was re-read.
-///   let mut c = lru.newLru(2, "");
+///   let mut c = lru.newLru[string](2);
 ///   c.put("a", "alpha");
 ///   c.put("b", "beta");
 ///   if let Some(v) = c.get("a") {
@@ -113,13 +114,14 @@ pub struct Cache[V] {
 }
 
 /// An empty LEAST-RECENTLY-USED cache with room for `cap` entries: every
-/// use re-stamps its entry and eviction takes the smallest stamp.
+/// use re-stamps its entry and eviction takes the smallest stamp. The call
+/// site names the value type explicitly (`lru.newLru[string](3)`; the
+/// module header has the law).
 ///
 /// # Params
 ///
 /// - cap: the entry bound; `cap <= 0` holds nothing — every put inserts
 ///   and immediately evicts, so the cache answers `None` everywhere
-/// - sample: the value-type witness, never stored (module header has the law)
 ///
 /// # Returns
 ///
@@ -135,7 +137,7 @@ pub struct Cache[V] {
 /// import "collections/lru";
 ///
 /// fn main() -> i32 {
-///   let mut c = lru.newLru(3, "");
+///   let mut c = lru.newLru[string](3);
 ///   c.put("k", "v");
 ///   println(c.capacity());
 ///   println(c.len());
@@ -145,19 +147,19 @@ pub struct Cache[V] {
 /// ```
 ///
 /// Prints `3`, then `1`, then `true` — room for three, one held, LRU policy.
-pub fn newLru[V](cap: i32, sample: V) -> Cache[V] {
+pub fn newLru[V](cap: i32) -> Cache[V] {
   let m: Map[string, Cell[V]] = Map.new();
   Cache { cap: cap, lru: true, m: m, tick: 0i64 }
 }
 
 /// An empty LEAST-FREQUENTLY-USED cache with room for `cap` entries: every
 /// use bumps its entry's hit count and eviction takes the smallest
-/// (hits, stamp) pair — least used first, older stamp breaking ties.
+/// (hits, stamp) pair — least used first, older stamp breaking ties. The
+/// call site names the value type explicitly (the newLru law).
 ///
 /// # Params
 ///
 /// - cap: the entry bound; `cap <= 0` holds nothing (the newLru law)
-/// - sample: the value-type witness, never stored
 ///
 /// # Returns
 ///
@@ -166,7 +168,7 @@ pub fn newLru[V](cap: i32, sample: V) -> Cache[V] {
 /// # Panics
 ///
 /// - never
-pub fn newLfu[V](cap: i32, sample: V) -> Cache[V] {
+pub fn newLfu[V](cap: i32) -> Cache[V] {
   let m: Map[string, Cell[V]] = Map.new();
   Cache { cap: cap, lru: false, m: m, tick: 0i64 }
 }
@@ -253,7 +255,7 @@ impl Cache[V] {
   /// fn main() -> i32 {
   ///   // A hit re-stamps: after the get, "old" is the freshest entry and
   ///   // the eviction below takes "new" instead. The miss answers None.
-  ///   let mut c = lru.newLru(2, 0);
+  ///   let mut c = lru.newLru[i32](2);
   ///   c.put("old", 1);
   ///   c.put("new", 2);
   ///   println(c.get("old").unwrapOr(0 - 1));
@@ -274,13 +276,9 @@ impl Cache[V] {
         let mut c = cell;
         c.stamp = self.tick;
         c.hits += 1;
-        let some: Option[V] = Some(c.v);
-        some
+        Some(c.v)
       },
-      None => {
-        let none: Option[V] = None;
-        none
-      },
+      None => None,
     }
   }
 
@@ -300,16 +298,7 @@ impl Cache[V] {
   ///
   /// - never
   pub fn peek(self, k: string) -> Option[V] {
-    match self.m.get(k) {
-      Some(cell) => {
-        let some: Option[V] = Some(cell.v);
-        some
-      },
-      None => {
-        let none: Option[V] = None;
-        none
-      },
-    }
+    self.m.get(k).map(fn(c) => c.v)
   }
 
   /// Is `k` held? The builtin tables' `has`, recording no use (the `peek`
@@ -354,7 +343,7 @@ impl Cache[V] {
   /// fn main() -> i32 {
   ///   // The third put evicts the smallest stamp — "a"; the LFU twin of
   ///   // the same program evicts the smallest hit count instead.
-  ///   let mut c = lru.newLru(2, 0);
+  ///   let mut c = lru.newLru[i32](2);
   ///   c.put("a", 1);
   ///   c.put("b", 2);
   ///   c.put("c", 3);
@@ -438,7 +427,7 @@ impl Cache[V] {
   /// fn main() -> i32 {
   ///   // The dump a debug page wants: eviction order, victim first —
   ///   // "a" (untouched since insert), then "b" (re-used once).
-  ///   let mut c = lru.newLru(4, 0);
+  ///   let mut c = lru.newLru[i32](4);
   ///   c.put("a", 1);
   ///   c.put("b", 2);
   ///   println(c.get("b").unwrapOr(0 - 1));

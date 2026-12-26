@@ -488,7 +488,7 @@ gatedDescribe("std/deque", () => {
     const rnd = makeRandom(20261214);
     const mirror = [];
     const expected = [];
-    let src = 'import "collections/deque";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new(0);\n';
+    let src = 'import "collections/deque";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new[i32]();\n';
     for (let op = 0; op < 340; op++) {
       const roll = rnd();
       if (roll < 0.3) {
@@ -910,7 +910,7 @@ gatedDescribe("std/omap", () => {
     const mirror = new Map();
     const expected = [];
     let src =
-      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = m.keys();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = m.pairs();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let mut m = omap.new(0i64, less);\n';
+      'import "std/omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = m.keys();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = m.pairs();\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let mut m = omap.new[i64, i64](less);\n';
     const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     let vcounter = 0;
     for (let op = 0; op < 2000; op++) {
@@ -1011,7 +1011,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
   const CASES = [
     ["bytesio", "bytesio.remaining(Bytes.new(), 0)", 400, 1000],
     ["bits", "let mut w = bits.writerMSB();\n  w.put64(7, 3);\n  if w.tell() == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
-    ["collections/deque", "deque.new(0).capacity()", 400, 1000],
+    ["collections/deque", "deque.new[i32]().capacity()", 400, 1000],
     ["collections/pqueue", "if pqueue.new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
     ["collections/bitset", "if bitset.new().isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
     // The bound moved 400 -> 700 when fmt grew its text import edge (the
@@ -1030,7 +1030,7 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     // unused at the move — the sibling sort edge retains nothing, where
     // the old dependency-routed spelling paid the import machinery — and
     // the calling row still pulls the unit in (measured ~4000).
-    ["omap", "let mut m = omap.new(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n});\n  m.len()", 400, 1000],
+    ["omap", "let mut m = omap.new[i32, string](fn(a: i32, b: i32) -> bool {\n  a < b\n});\n  m.len()", 400, 1000],
     ["text", "text.compare(\"a\", \"b\")", 400, 1000],
     // The bound moved 2000 -> 2400 when inflate grew its bytesio import
     // edge (extendFrom): an unused inflate import now drags bytesio's

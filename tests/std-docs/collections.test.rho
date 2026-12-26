@@ -225,7 +225,7 @@ fn exBitsetTrim() -> string {
 
 fn exDequeNew() -> string {
   let mut out = "";
-  let d = deque.new(0);
+  let d = deque.new[i32]();
   out += "${d.len()} ${d.capacity()}\n";
   out
 }
@@ -243,7 +243,7 @@ fn exDequeFrom() -> string {
 
 fn exDequeEnds() -> string {
   let mut out = "";
-  let mut d = deque.new(0);
+  let mut d = deque.new[i32]();
   d.pushBack(1);
   d.pushFront(2);
   d.pushBack(3);
@@ -412,7 +412,7 @@ fn exIterLazyFlatten() -> string {
 
 fn exOmapNew() -> string {
   let mut out = "";
-  let mut m = omap.new("", lessInt);
+  let mut m = omap.new[i32, string](lessInt);
   m = m.insert(1, "one");
   out += "${m.len()}\n";
   out
@@ -420,7 +420,7 @@ fn exOmapNew() -> string {
 
 fn exOmapPairs() -> string {
   let mut out = "";
-  let mut m = omap.new("", lessInt);
+  let mut m = omap.new[i32, string](lessInt);
   m = m.insert(5, "apple");
   m = m.insert(2, "pear");
   for (k, v) in m.pairs() {
@@ -434,7 +434,7 @@ fn exOmapPairs() -> string {
 
 fn exOmapGet() -> string {
   let mut out = "";
-  let mut m = omap.new("", lessInt);
+  let mut m = omap.new[i32, string](lessInt);
   m = m.insert(7, "apple");
   m = m.insert(2, "pear");
   match m.get(7) {
@@ -458,7 +458,7 @@ fn exOmapGet() -> string {
 
 fn exOmapRemove() -> string {
   let mut out = "";
-  let mut m = omap.new("", lessInt);
+  let mut m = omap.new[i32, string](lessInt);
   m = m.insert(3, "c");
   m = m.insert(7, "g");
   let gone = m.remove(3).remove(99);
@@ -476,7 +476,7 @@ fn exOmapRemove() -> string {
 
 fn exOmapHas() -> string {
   let mut out = "";
-  let mut m = omap.new("", lessInt);
+  let mut m = omap.new[i32, string](lessInt);
   m = m.insert(7, "apple");
   m = m.insert(2, "pear");
   out += "${m.has(7)} ${m.has(9)}\n";
@@ -487,7 +487,7 @@ fn exOmapHas() -> string {
 // the insert-returns-the-map law, the fallback standing in for the miss.
 fn exOmapGetOr() -> string {
   let mut out = "";
-  let mut m = omap.new(0, lessInt);
+  let mut m = omap.new[i32, i32](lessInt);
   for id in [7, 2, 7, 5, 7] {
     m = m.insert(id, m.getOr(id, 0) + 1);
   }
@@ -498,7 +498,7 @@ fn exOmapGetOr() -> string {
 
 fn exOmapAt() -> string {
   let mut out = "";
-  let mut m = omap.new("", lessInt);
+  let mut m = omap.new[i32, string](lessInt);
   m = m.insert(2, "b");
   m = m.insert(5, "e");
   m = m.insert(7, "g");

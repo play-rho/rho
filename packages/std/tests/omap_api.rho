@@ -76,7 +76,7 @@ fn showPair(v: Option[(i32, string)]) -> string {
 fn main() -> i32 {
   // The empty laws: no lookups find anything, both bounds are 0, every
   // snapshot is empty, and no method traps.
-  let m0 = omap.new("", lessI32);
+  let m0 = omap.new[i32, string](lessI32);
   println("empty len=${m0.len()} get=${showGet(m0.get(7))} min=${showPair(m0.min())} max=${showPair(m0.max())} lb=${m0.lowerBound(7)} ub=${m0.upperBound(7)} keys=${showKeys(m0)} values=${showValues(m0)}");
 
   // Insert ascending: each fresh key appends at the top of the sorted
@@ -136,7 +136,7 @@ fn main() -> i32 {
 
   // String keys ordered by std/text's code-point compare (the module law:
   // byte order for well-formed UTF-8), values keep their alignment.
-  let mut t5 = omap.new("", lessStr);
+  let mut t5 = omap.new[string, string](lessStr);
   t5 = t5.insert("pear", "3");
   t5 = t5.insert("apple", "1");
   t5 = t5.insert("banana", "2");
@@ -154,7 +154,7 @@ fn main() -> i32 {
   println("str ${acc}");
 
   // Negative and boundary i64 keys sort numerically, not lexically.
-  let mut b5 = omap.new(0i64, lessI64);
+  let mut b5 = omap.new[i64, i64](lessI64);
   b5 = b5.insert(-1i64, 10i64);
   // i64.MIN has no direct literal (9223372036854775808 overflows), so the
   // boundary key is spelled as its arithmetic form.
@@ -176,12 +176,12 @@ fn main() -> i32 {
   // getOr: the fallback read — a hit answers the stored value, a miss
   // the caller's fallback (the counting read the showcases spell per
   // line), one call per sighting through the insert-returns-the-map law.
-  let mut tally = omap.new(0, lessI32);
+  let mut tally = omap.new[i32, i32](lessI32);
   for id in [7, 2, 7, 5, 7] {
     tally = tally.insert(id, tally.getOr(id, 0) + 1);
   }
   println("or7=${tally.getOr(7, 0 - 1)} or2=${tally.getOr(2, 0 - 1)} or5=${tally.getOr(5, 0 - 1)}");
-  println("orMiss=${tally.getOr(9, 0 - 1)} orEmpty=${omap.new(0, lessI32).getOr(1, 0 - 1)}");
+  println("orMiss=${tally.getOr(9, 0 - 1)} orEmpty=${omap.new[i32, i32](lessI32).getOr(1, 0 - 1)}");
 
   // has: the presence test without carrying the value out — hits at
   // both ends and the middle, misses below and above, and the empty map.

@@ -99,7 +99,7 @@ impl Add for Vec2 {
 - Type arguments are inferred — from call arguments or annotations — and may be
   pinned explicitly at a call site: a named callee (`f`, `mod.f`, an enum's variant
   constructor, or the builtin constructor sugar) may carry a `[T, U]` list before the
-  call's `(` — `id[i32](5)`, `deque.new[i32](0)`, `Map.new[string, i32]()`,
+  call's `(` — `id[i32](5)`, `Map.new[string, i32]()`,
   `Result.Err[i32, string](e)`, `Tree.Leaf[i32]()`. The list maps positionally onto
   the callee's type parameters and may be a prefix of them: every written argument is
   fixed (an argument that infers something else is refused, naming the pin), the tail

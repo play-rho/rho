@@ -1655,7 +1655,7 @@ fn main() -> i32 {
               pinned explicitly at a call site: a named callee (<code>f</code>, <code>mod.f</code>, an
               enum's variant constructor, or the builtin constructor sugar) may carry a
               <code>[T, U]</code> list before the call's <code>(</code> — <code>id[i32](5)</code>,
-              <code>deque.new[i32](0)</code>, <code>Map.new[string, i32]()</code>,
+              <code>Map.new[string, i32]()</code>,
               <code>Result.Err[i32, string](e)</code>, <code>Tree.Leaf[i32]()</code>. The list maps
               positionally onto the callee's type parameters and may be a prefix of them: every
               written argument is fixed, the tail keeps inferring from the call arguments, and the

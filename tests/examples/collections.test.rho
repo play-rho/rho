@@ -158,7 +158,7 @@ fn fileAllEx35(line: deque.Deque[JobEx35], q: pqueue.Heap[JobEx35], mut log: Arr
 }
 
 fn printQueueRunsEx35() -> (i32, Array[string]) {
-  let mut line = deque.new(JobEx35 { seq: 0, prio: 0, name: "" });
+  let mut line = deque.new[JobEx35]();
   let arrivals: Array[JobEx35] = [
     JobEx35 { seq: 0, prio: 3, name: "backup" },
     JobEx35 { seq: 1, prio: 7, name: "render" },
@@ -220,7 +220,7 @@ fn leaderboardEx38() -> (i32, string) {
     RowEx38 { id: 3, name: "Petr", pts: 0 },
     RowEx38 { id: 9, name: "Lena", pts: 0 },
   ];
-  let mut totals = omap.new[i32, i32](0, fn(a, b) => a < b);
+  let mut totals = omap.new[i32, i32](fn(a, b) => a < b);
   for r in roster {
     totals = totals.insert(r.id, 0);
   }

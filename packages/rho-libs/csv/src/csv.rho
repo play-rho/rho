@@ -26,9 +26,14 @@
 /// or-nothing: a caller that prints the document only on `Ok` therefore
 /// writes a complete document or nothing at all.
 ///
-/// THE PLAN. `CsvPlan` holds byte ranges into the source, not copies: rho
-/// strings are opaque (no constructor from bytes), so materializing a
-/// field is an explicit `fieldBytes` call, and printing walks the ranges.
+/// THE PLAN. `CsvPlan` holds byte ranges into the source, not copies — the
+/// zero-copy law: the parse materializes nothing, `fieldBytes` is the
+/// explicit ask (one call per field), and printing walks the ranges. rho
+/// strings do construct from bytes (`string.fromBytes` refuses invalid
+/// UTF-8; `string.fromBytesLossy` replaces), so a field as text is one
+/// expression away — `string.fromBytes(csv.fieldBytes(src, p, r, f))` —
+/// and the plan stays the bytes-first primitive a zero-copy table reader
+/// wants.
 /// `segs` is flat and read in pairs: (start, end) byte ranges of
 /// contiguous source text, or the pair (-1, -1) marking one literal `"`
 /// (the unescaping of `""` inside a quoted field). fieldOff[i] is where
