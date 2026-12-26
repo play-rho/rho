@@ -1016,6 +1016,177 @@ describe("fixed arrays: the runtime index", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("writes through a value-struct field chain: the dispatch stores the field's members", async () => {
+    // The field-chain law (`g.rows[i] = v` where `g` is a value struct whose
+    // field `rows` is a fixed array): case k of the write dispatch stores
+    // the FIELD's element k — the receiver binding's member base plus the
+    // dispatched array's own element span. The bug this pins: the spans
+    // were looked up in the receiver binding's own struct def (whose fields
+    // are `tag` and `rows`, none named "0"), every case body stayed empty,
+    // and the write dropped silently — the dispatch ran, nothing trapped,
+    // and the target kept its old value. The direct binding's twin (the
+    // array itself is the binding) rode the same lowering with both defs
+    // identical, so only the chain ever dropped.
+    const src = `
+      value struct Grid { tag: i32, rows: [f32; 16] }
+      fn main() -> i32 {
+        let mut g = Grid { tag: 7, rows: [1.5; 16] };
+        let mut i = 0;
+        while i < 16 {
+          g.rows[i] = 9.0;
+          i += 1;
+        }
+        println("\${g.rows[0]} \${g.rows[8]} \${g.rows[15]} \${g.tag}");
+        let mut rows: [f32; 16] = [1.5; 16];
+        let mut j = 0;
+        while j < 16 {
+          rows[j] = 9.0;
+          j += 1;
+        }
+        println("\${rows[0]} \${rows[8]} \${rows[15]}");
+        0
+      }
+    `;
+    const { stdout, liveObjects } = await run(src);
+    // The chain's writes LAND (the printed value changes) and the binding's
+    // other members keep theirs; the direct twin answers the same bytes.
+    assert.equal(stdout, "9.0 9.0 9.0 7\n9.0 9.0 9.0\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("field-chain writes land at the computed index: first, last, and a read-after-write chain", async () => {
+    // Every dispatchable index stores its own element: 0, a computed mid,
+    // the last — and the read in the value's own expression sees the value
+    // an earlier write in the same statement sequence stored.
+    const src = `
+      value struct Grid { tag: i32, rows: [f32; 16] }
+      fn main() -> i32 {
+        let mut g = Grid { tag: 3, rows: [0.0; 16] };
+        let first = 5 * 0;
+        let mid = 5 * 2 + 1;
+        let last = 3 * 5;
+        g.rows[first] = 0.5;
+        g.rows[mid] = 4.25;
+        g.rows[last] = 8.75;
+        g.rows[2] = g.rows[mid] + 1.0;
+        println("\${g.rows[0]} \${g.rows[2]} \${g.rows[mid]} \${g.rows[15]} \${g.tag}");
+        0
+      }
+    `;
+    const { stdout, liveObjects } = await run(src);
+    assert.equal(stdout, "0.5 5.25 4.25 8.75 3\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a field-chain write keeps the OOB trap: the dispatch's fallback fires", async () => {
+    // The empty-case bug could never hide the bounds law (the fallback is
+    // the trap whatever the cases hold) — pin it stays: the out-of-range
+    // and the negative computed index both trap with the field's length,
+    // exactly like the direct binding's write.
+    const rec = await trapRecordOf(`
+      value struct Grid { tag: i32, rows: [i32; 4] }
+      fn main() -> i32 {
+        let mut g = Grid { tag: 0, rows: [1, 2, 3, 4] };
+        let i = 4;
+        g.rows[i] = 9;
+        0
+      }
+    `);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 4);
+    assert.equal(rec.length, 4);
+    const neg = await trapRecordOf(`
+      value struct Grid { tag: i32, rows: [i32; 4] }
+      fn main() -> i32 {
+        let mut g = Grid { tag: 0, rows: [1, 2, 3, 4] };
+        g.rows[0 - 1] = 9;
+        0
+      }
+    `);
+    assert.equal(neg.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(neg.length, 4);
+  });
+
+  it("compound writes through the field chain read, apply, and store back", async () => {
+    // `g.rows[i] += v`: the same dispatch, each case self-contained — read
+    // the element, apply, write back. The empty-case bug dropped the store
+    // half of every case; the pin holds the full read-modify-write.
+    const src = `
+      value struct Grid { tag: i32, rows: [f32; 16] }
+      fn main() -> i32 {
+        let mut g = Grid { tag: 7, rows: [1.0; 16] };
+        let mut i = 0;
+        while i < 16 {
+          g.rows[i] += 2.5;
+          i += 1;
+        }
+        println("\${g.rows[0]} \${g.rows[8]} \${g.rows[15]} \${g.tag}");
+        0
+      }
+    `;
+    const { stdout, liveObjects } = await run(src);
+    assert.equal(stdout, "3.5 3.5 3.5 7\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a value-struct chain with struct elements writes through the member step and the whole element", async () => {
+    // The chain's static steps fold into the member delta WITHIN the
+    // dispatched array's element span: `n.pairs[j].b` is member
+    // `start + 2*j + 1`, `.a` is `start + 2*j`. The whole-element write
+    // (`n.pairs[j] = pair`) extracts the value's members member-wise into
+    // the same slots. Neighbors (`lo`, `hi`) and the other element's member
+    // keep their values.
+    const src = `
+      value struct Pair { a: i32, b: f32 }
+      value struct Net { lo: i32, pairs: [Pair; 4], hi: i32 }
+      fn main() -> i32 {
+        let mut n = Net { lo: 1, pairs: [Pair { a: 0, b: 0.5 }; 4], hi: 2 };
+        let mut j = 0;
+        while j < 4 {
+          n.pairs[j].b = n.pairs[j].b * 4.0;
+          n.pairs[j].a = j * 10;
+          j += 1;
+        }
+        n.pairs[1] = Pair { a: 99, b: 7.5 };
+        println("\${n.pairs[0].b} \${n.pairs[3].b} \${n.pairs[3].a} \${n.pairs[1].a} \${n.pairs[1].b} \${n.lo} \${n.hi}");
+        0
+      }
+    `;
+    const { stdout, liveObjects } = await run(src);
+    assert.equal(stdout, "2.0 2.0 30 99 7.5 1 2\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("an overloaded compound writes the whole element through the chain", async () => {
+    // The whole-element compound (`s.vecs[i] += v` over an Add impl): each
+    // case reads the element into its own group temp, calls the impl, and
+    // scatters the result's members back into the chain's slots — the same
+    // member addressing the plain write spells. The empty-case bug dropped
+    // the scatter half; the pin holds the impl call's effect on the field.
+    const src = `
+      value struct Vec2 { x: i32, y: i32 }
+      impl Add for Vec2 {
+        fn add(self, other: Vec2) -> Vec2 {
+          Vec2 { x: self.x + other.x, y: self.y + other.y }
+        }
+      }
+      value struct Sheet { id: i32, vecs: [Vec2; 3] }
+      fn main() -> i32 {
+        let mut s = Sheet { id: 4, vecs: [Vec2 { x: 1, y: 2 }; 3] };
+        let mut i = 0;
+        while i < 3 {
+          s.vecs[i] += Vec2 { x: 10, y: 20 };
+          i += 1;
+        }
+        println("\${s.vecs[0].x} \${s.vecs[0].y} \${s.vecs[2].x} \${s.vecs[2].y} \${s.id}");
+        0
+      }
+    `;
+    const { stdout, liveObjects } = await run(src);
+    assert.equal(stdout, "11 22 11 22 4\n");
+    assert.equal(liveObjects, 0);
+  });
+
   it("addresses a heap struct's field by arithmetic at any length", async () => {
     // The memory path: one bounds compare inside the helper, the element
     // addressed at (object + field offset + idx * stride) — 40 elements
