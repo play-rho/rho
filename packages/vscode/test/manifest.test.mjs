@@ -329,19 +329,26 @@ describe("configuration defaults and the code's fallbacks", () => {
 });
 
 describe("manifest packaging and wire contracts", () => {
-  it("ships every file its contributions reference", () => {
+  it("ships every file its contributions reference, and the entry is the bundle", () => {
     for (const required of [
-      "dist",
+      "dist/extension.js",
       "snippets",
       "syntaxes",
       "language-configuration.json",
     ]) {
       assert.ok(manifest.files.includes(required), `'${required}' is packaged`);
     }
+    // The payload is the esbuild bundle, not the tsc tree: the whole
+    // runtime — the extension's modules and its client library — rides
+    // inside dist/extension.js (scripts/bundle-extension.mjs), because the
+    // VSIX ships no node_modules and no runtime dependencies. Shipping the
+    // per-module tsc output beside it would be dead weight the editor
+    // never loads.
+    assert.equal(manifest.files.includes("dist"), false, "the tsc dist tree is not shipped");
     assert.match(
       manifest.main,
-      /^\.\/dist\//,
-      "the entry point lives in the packaged dist",
+      /^\.\/dist\/extension\.js$/,
+      "the entry point is the bundle",
     );
     assert.ok(
       existsSync(join(ROOT, manifest.main)),
