@@ -341,8 +341,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "defer-cleanup.rho",
     group: "errors",
     title: {
-      en: "Cleanup with defer — an action the block replays at every exit",
-      zh: "用 defer 清理：块在每次退出时重放的动作",
+      en: "Cleanup with defer — and the Drop hook the type carries",
+      zh: "用 defer 清理，以及类型自带的 Drop 钩子",
     },
   },
   // memory

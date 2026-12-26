@@ -62,7 +62,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "text-encodings.rho": { en: "One string, three encodings — UTF-8 streamed, UTF-16 pairs, Latin-1", zh: "一个字符串，三种编码：UTF-8 流、UTF-16 代理对、Latin-1" },
   "regex-log.rho": { en: "Log lines — parsing text with std/regex", zh: "日志解析：用 std/regex 解析文本" },
   "result.rho": { en: "Result and the ? operator", zh: "Result 与 ? 运算符" },
-  "defer-cleanup.rho": { en: "Cleanup with defer — an action the block replays at every exit", zh: "用 defer 清理：块在每次退出时重放的动作" },
+  "defer-cleanup.rho": { en: "Cleanup with defer — and the Drop hook the type carries", zh: "用 defer 清理，以及类型自带的 Drop 钩子" },
   "slices.rho": { en: "Slices: borrowing views at no allocation", zh: "切片：零分配的借用视图" },
   "slice-walks.rho": { en: "Slice walks: sectors over one owner", zh: "切片遍历 —— 单一属主上的扇区" },
   "weak.rho": { en: "Deterministic lifetimes with Weak[T]", zh: "Weak[T] 与确定的生命周期" },

@@ -1,11 +1,13 @@
-// title: examples — cleanup with defer
+// title: examples — cleanup with defer, and the Drop hook the type carries
 //
 // In-code pins for the `defer` example: the deferred actions of a block
 // replay at every exit, last-registered first, over the operands they
-// captured when the `defer` lines ran. The checks hold the example's audit
-// trail to the exact lines and main's answer to the exact checksum — the
-// reservation rolled back on every path, the checkpoint line carrying the
-// entry balances even where the body moved them.
+// captured when the `defer` lines ran, and the contrasted Drop hook
+// fires at the holding frame's end, newest first. The checks hold the
+// example's audit trail to the exact lines and main's answer to the
+// exact checksum — the reservation rolled back on every path, the
+// checkpoint line carrying the entry balances even where the body moved
+// them.
 
 import "std/test";
 import "std/text";
@@ -53,6 +55,25 @@ fn wrapEx88(mut audit: AuditEx88) -> Result[i64, string] {
   Ok(handed)
 }
 
+// The Drop contrast: the leases release at the frame's end, hooks
+// newest first — the hooks are the type's, the pin runs them for real.
+struct LeaseEx88 {
+  name: string,
+  audit: AuditEx88,
+}
+
+impl Drop for LeaseEx88 {
+  fn drop(mut self) {
+    self.audit.write("release: ${self.name} back to the pool");
+  }
+}
+
+fn borrowBothEx88(mut audit: AuditEx88) {
+  let plotter = LeaseEx88 { name: "plotter", audit: audit };
+  let kiln = LeaseEx88 { name: "kiln", audit: audit };
+  audit.write("both leases held");
+}
+
 fn cleanupEx88() -> i64 {
   let mut audit = AuditEx88 { lines: Array.new[string]() };
 
@@ -74,13 +95,15 @@ fn cleanupEx88() -> i64 {
 }
 
 fn cleanupLinesEx88() -> string {
-  // The trail the audit replays, newest first — main's summary line joins it.
+  // The trail the audit replays, newest first — the leases' Drop lines
+  // at borrowBoth's frame end, then main's summary line joins it.
   let mut audit = AuditEx88 { lines: Array.new[string]() };
   let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
   let _ = transferEx88(alice, 30, audit);
   let carol = AccountEx88 { name: "carol", balance: 5, reserved: 0 };
   let _ = transferEx88(carol, 50, audit);
   let _ = wrapEx88(audit);
+  borrowBothEx88(audit);
   text.join(audit.lines, "\n") +
     "\nmoved 120, declined -1, handed out -1 — every reservation restored"
 }
@@ -93,7 +116,7 @@ fn main() -> i32 {
     11989,
     cleanupEx88(),
   );
-  s.eq("defer-cleanup: printed lines (trail newest first, checkpoints at the entry balances)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out\nmoved 120, declined -1, handed out -1 — every reservation restored", cleanupLinesEx88());
+  s.eq("defer-cleanup: printed lines (trail newest first, checkpoints at the entry balances, the leases' hooks at the frame end)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out\nboth leases held\nrelease: kiln back to the pool\nrelease: plotter back to the pool\nmoved 120, declined -1, handed out -1 — every reservation restored", cleanupLinesEx88());
 
   println(s.report());
   s.exitCode()
