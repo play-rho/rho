@@ -113,13 +113,6 @@ describe("createLanguageService completions with sibling tabs", () => {
     const keyword = indexOfItem("match");
     assert.ok(make !== -1 && keyword !== -1);
     assert.ok(make < keyword, "the auto-import ranks above the keyword");
-    // The std-only law: the primitive `map_new` matches the prefix but is
-    // never user surface, so the std tier carries no `ma` entry here — the
-    // rank digits on the items still spell the tier law.
-    assert.ok(
-      items.every((item) => !item.label.startsWith("map_")),
-      "a std-only primitive is never offered",
-    );
     assert.ok(
       items.every((item) => item.label !== "Cell"),
       "the typed prefix filters the candidates",

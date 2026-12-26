@@ -209,7 +209,7 @@ describe("the declared standard library", () => {
       assert.match(run.stderr, /under dependency 'std'/);
     }));
 
-  it("the snake_case runtime primitives stay std-only: the method surface never widens", async () =>
+  it("the snake_case runtime primitives refuse in user code: the method surface never widens", async () =>
     inScratch(async (dir) => {
       writeFileSync(
         join(dir, "rho.toml"),
@@ -217,10 +217,18 @@ describe("the declared standard library", () => {
       );
       writeFileSync(
         join(dir, "src", "main.rho"),
-        ["fn main() -> i32 {", "  let a = array_new();", "  0", "}", ""].join("\n"),
+        [
+          "fn main() -> i32 {",
+          "  let a: Array[i32] = Array.new();",
+          "  array_push(a, 1);",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
       );
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 1, run.stdout + run.stderr);
-      assert.match(run.stderr, /array_new|E0205/, run.stderr);
+      assert.match(run.stderr, /array_push/, run.stderr);
+      assert.match(run.stderr, /'core\/raw' intrinsic module/, run.stderr);
     }));
 });

@@ -11,8 +11,7 @@ import {
  * naming laws. Each case pins the exact message AND the code, one warning
  * per declaration. The laws under test:
  * - functions, methods, parameters and local bindings carry no underscore;
- * - `self` and the accepted bare builtins (`array_new`-family aliases) keep
- *   their spellings without a word;
+ * - `self` and the accepted bare builtins keep their spellings without a word;
  * - types, traits and enum members are PascalCase with acronyms capitalized
  *   once — `CSVParser` warns, `CsvParser` does not;
  * - every warning carries the style-guide spelling as a trailing
@@ -337,9 +336,6 @@ describe("naming lint W0201: clean code stays silent", () => {
 
   it("a program shadowing an accepted bare builtin keeps its spelling", () => {
     // `str_len` is still a builtin's own name — the exemption covers it.
-    // The removed constructors left the exemption with the builtins they
-    // were: `array_new` is now an ordinary underscore name and warns, the
-    // renamed-names law right below.
     const source = `
       fn str_len(x: i32) -> i32 { return x; }
       fn main() -> i32 {
