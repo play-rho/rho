@@ -152,6 +152,16 @@ export interface ReuseLowerOptions {
   strengthDivRem?: boolean;
   /** The unwind panic mode's lowering switch (the pad flags and landing-pad facts). */
   panic?: boolean;
+  /**
+   * The module's display identity (`modulePath ?? path`, threaded by
+   * `compileChecked`): a baked string — the Result-main Err epilogue's
+   * ` at <file>:<line>:<col>` suffix — spells it. Deliberately NOT part of
+   * the options key: a moved checkout must keep the cache warm (the pin's
+   * law), and the identity enters only the units whose recorded strings
+   * spell it — the session refuses exactly those on a changed identity
+   * (see `RecordedUnit.identityBaked`), so every other unit replays.
+   */
+  displayPath?: string;
 }
 
 /** Per-compile reuse counters: the pins read them, the CLI ignores them. */
@@ -824,6 +834,17 @@ interface RecordedUnit {
    * uniformly; an edit inside it moves the fingerprint, not the delta).
    */
   declStart: number;
+  /**
+   * The module display identity (`ReuseLowerOptions.displayPath`) a recorded
+   * pool string spelled at record time, undefined when none did. The one
+   * baked string a lowering composes from the identity is the Result-main
+   * Err epilogue's ` at <file>:<line>:<col>` suffix; a replay must never
+   * re-intern it under a different identity (the bytes would name a path
+   * the driver did not choose for this artifact), so the admission gates on
+   * this field — refusing exactly the identity-spelling units while every
+   * other unit replays, which is what keeps a moved checkout's cache warm.
+   */
+  identityBaked?: string | undefined;
   poolNew: string[];
   /** Rolling pool-internment digest after this unit's lowering ran. */
   digestAfter: string;
@@ -1006,6 +1027,8 @@ export class ReuseSession {
     private readonly files: ReuseFile[],
     private readonly optionsKey: string,
     private readonly collectNames: boolean,
+    /** The compile's display identity — what a baked suffix spells (see RecordedUnit.identityBaked). */
+    private readonly displayPath: string | undefined,
   ) {
     this.index = new ResolutionIndex(check, files);
     this.dirtyFiles = this.computeDirtyFiles();
@@ -1229,7 +1252,7 @@ export class ReuseSession {
     // the span anchor only; a different absolute path with the same content
     // (a moved checkout) replays with the composite-layout delta computed
     // from the recorded start, which is what the rebase wants.
-    if (entry !== undefined && entry.fp === fp) {
+    if (entry !== undefined && entry.fp === fp && this.identityReplayable(entry)) {
       const replayed = this.replayUnit(internalsOf(lowerer), entry, decl.span.start - entry.declStart);
       if (replayed !== null) {
         this.stats.reused++;
@@ -1265,7 +1288,7 @@ export class ReuseSession {
     const l = internalsOf(lowerer);
     const recorded = this.bodyBySite.get(pc);
     const delta = this.siteDelta.get(pc) ?? 0;
-    if (recorded !== undefined) {
+    if (recorded !== undefined && this.identityReplayable(recorded)) {
       const replayed = this.replayUnit(l, recorded, delta);
       if (replayed !== null) {
         this.stats.closuresReused++;
@@ -1339,6 +1362,12 @@ export class ReuseSession {
       fp,
       file,
       declStart,
+      // The identity-spelling mark: when any string this unit interned spells
+      // the current display identity, the record carries it — a later compile
+      // under a different identity refuses this unit at admission (the
+      // suffix must re-bake with the identity it must spell), one that kept
+      // the same identity (or no identity at all) replays it.
+      ...(this.identityStringIn(window.journal.poolNew) ? { identityBaked: this.displayPath } : {}),
       poolNew: window.journal.poolNew,
       digestAfter: this.poolDigest,
       poolLenAfter: l.poolBytes.length,
@@ -1402,6 +1431,27 @@ export class ReuseSession {
     };
     void window;
     return unit;
+  }
+
+  /**
+   * True when any of the strings spells the current display identity — the
+   * mark `endWindowIntoUnit` records (see `RecordedUnit.identityBaked`).
+   * Empty identities never match: an identity-less spelling bakes no path.
+   */
+  private identityStringIn(poolNew: string[]): boolean {
+    const identity = this.displayPath;
+    return identity !== undefined && identity.length > 0 && poolNew.some((value) => value.includes(identity));
+  }
+
+  /**
+   * The identity half of a unit's admission: a record whose strings spelled a
+   * DIFFERENT display identity must not replay — the replay would re-intern
+   * the recorded suffix and the bytes would name a path the driver did not
+   * choose for this artifact. Everything else replays, so a moved checkout
+   * keeps its cache warm and only the identity-spelling units re-lower.
+   */
+  private identityReplayable(unit: RecordedUnit): boolean {
+    return unit.identityBaked === undefined || unit.identityBaked === this.displayPath;
   }
 
   /**
@@ -1652,6 +1702,6 @@ export class FunctionReuseCache {
       this.fileDeps.clear();
       this.recordedGlobalDigest = null;
     }
-    return new ReuseSession(this, check, files, key, this.collect);
+    return new ReuseSession(this, check, files, key, this.collect, options.displayPath);
   }
 }

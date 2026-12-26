@@ -421,6 +421,55 @@ fn main() -> i32 {
     }
   });
 
+  it("a moved Result-main tree re-bakes its display identity: the bytes equal a from-scratch compile at the new root", () => {
+    // The one baked string a lowering composes from the module's display
+    // identity — the Result-main Err epilogue's ` at <file>:<line>:<col>`
+    // suffix — must move with the checkout: the identity-spelling unit
+    // refuses its replay (RecordedUnit.identityBaked) and lowers fresh at
+    // the new root, and the module stays byte-identical to a from-scratch
+    // compile of the same sources at that root. The identity-free units
+    // replay as ever — that is what keeps the wholesale pin above true.
+    const resultRoot = `import "lib/chain";
+import "lib/side";
+fn main() -> Result[i32, string] {
+  let a = chain.caller(3);
+  let b = side.moduleValue(4);
+  if a > b { return Err("boom"); }
+  return Ok(a + b);
+}
+`;
+    const v1 = makeTree(CHAIN_V1, SIDE, "chain", resultRoot);
+    const v2 = makeTree(CHAIN_V2_BODY, SIDE, "chain", resultRoot);
+    try {
+      const cache = new FunctionReuseCache();
+      cache.collectNames();
+      compileOk({ ...v1.opts, reuse: cache });
+      compileOk({ ...v2.opts, reuse: cache });
+      // Same sources as v2, another root directory: main's recorded suffix
+      // spells the OLD root, so its unit refuses and re-lowers; the rest
+      // replay. Either way the bytes must match a from-scratch compile.
+      const moved = makeTree(CHAIN_V2_BODY, SIDE, "chain", resultRoot);
+      try {
+        const replayed = compileOk({ ...moved.opts, reuse: cache });
+        const fresh = compileOk({ ...moved.opts });
+        assert.deepEqual(
+          Array.from(replayed),
+          Array.from(fresh),
+          "a moved Result-main tree must compile byte-identically to a from-scratch compile at the new root",
+        );
+        assert.ok(
+          cache.last?.names.lowered.includes("main"),
+          `main re-lowers at the moved root (its baked suffix spells the new one); lowered ${JSON.stringify(cache.last?.names.lowered)}`,
+        );
+      } finally {
+        moved.cleanup();
+      }
+    } finally {
+      v1.cleanup();
+      v2.cleanup();
+    }
+  });
+
   it("a module rename dirties the moved module and its importers (the place rides the file hash)", () => {
     // The counterpart of the checkout-move pin above: a checkout move
     // keeps every record because the PLACE strings (path relative to the

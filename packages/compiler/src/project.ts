@@ -141,11 +141,13 @@ export interface ProjectOptions {
   path?: string;
   /**
    * The path recorded in the module's trap source-name region (see
-   * TRAP_SOURCE_NAME in ir.ts), when it should differ from the display path:
-   * a caller whose display path varies with the working directory (manifest
-   * commands printing paths relative to the caller) passes a stable identity
-   * here so the emitted module stays byte-identical across invocations.
-   * Defaults to `path`.
+   * TRAP_SOURCE_NAME in ir.ts) and spelled by every baked string the
+   * lowering composes from a path (the Result-main Err epilogue's
+   * ` at <file>:<line>:<col>` suffix), when either should differ from the
+   * display path: a caller whose display path varies with the working
+   * directory (manifest commands printing paths relative to the caller)
+   * passes a stable identity here so the emitted module stays
+   * byte-identical across invocations. Defaults to `path`.
    */
   modulePath?: string;
   /**

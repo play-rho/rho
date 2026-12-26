@@ -202,7 +202,10 @@ export class Lowerer {
    * them over: the Result-main Err diagnostic bakes `file:line:col` of the
    * producing site into its static suffix, spelled the way the compile
    * diagnostics spell it. main lives in the root file only, so the root's
-   * own text answers every site the epilogue can see.
+   * own text answers every site the epilogue can see. The path is the
+   * module's DISPLAY IDENTITY (`modulePath ?? path`, threaded by
+   * `compileChecked`) — the bytes carry the artifact identity the driver
+   * chose, never the checkout layout the compile ran in.
    */
   readonly sourceText: string | undefined;
   readonly displayPath: string | undefined;
