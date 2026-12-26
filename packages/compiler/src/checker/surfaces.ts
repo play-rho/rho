@@ -441,9 +441,9 @@ export const SIMD_FAMILY_SPLATS: ReadonlyMap<SimdLanes, { op: SimdOp; recv: "f32
 
 /**
  * The raw V128's bitcast-bridge methods: `v.asF32x4()` and its five twins,
- * re-typing the raw value as a family value with no instruction. The
- * composition law of the mid-migration arms (`bits()` on a family value
- * answers the raw V128 back).
+ * re-typing the raw value as a family value with no instruction — the
+ * crossing points that let the raw and typed SIMD surfaces compose
+ * (`bits()` on a family value answers the raw V128 back).
  */
 export const BRIDGE_FAMILY_METHODS: ReadonlyMap<string, SimdLanes> = new Map([
   ["asF32x4", "f32x4"],

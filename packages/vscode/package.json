@@ -37,6 +37,7 @@
     "snippets",
     "syntaxes",
     "language-configuration.json",
+    "README.md",
     "LICENSE"
   ],
   "contributes": {

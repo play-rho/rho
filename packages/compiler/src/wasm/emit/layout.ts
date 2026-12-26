@@ -289,7 +289,7 @@ export const GC_STATE_UNLINKED = -2;
 /** The state word's freshly-allocated marker (see the encodings above). */
 export const GC_STATE_LIVE = 1;
 /** Color bits of the collector's `(buffered << 2) | color` encoding. */
-export const GC_COLOR_WHITE = 0;
+const GC_COLOR_WHITE = 0;
 export const GC_COLOR_BLACK = 1;
 export const GC_COLOR_GRAY = 2;
 /** Record kind codes (see the table layout above). */

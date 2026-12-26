@@ -121,7 +121,7 @@ function letterWidth(letter: string): WasmVal {
  * would outlive); heap-typed elements ride the pointer-array families as
  * before.
  */
-export function isGroupArrayElem(elem: RhoType): boolean {
+function isGroupArrayElem(elem: RhoType): boolean {
   if (isVecValue(elem)) return true;
   if (elem.kind === "enum") return elem.def.inline === true;
   return (
@@ -168,7 +168,7 @@ function memberBytes(wasm: WasmVal, packedSize: number | undefined): number {
  * byte/u16 member's zero-extend — the narrow law the member's own locals
  * already speak, carried beside the byte width.
  */
-export function memberWithSign(m: { wasm: WasmVal; offset?: number; size?: number; bytes?: number; type?: { kind: string; name?: string } }): { wasm: WasmVal; size: number; signed?: boolean } {
+function memberWithSign(m: { wasm: WasmVal; offset?: number; size?: number; bytes?: number; type?: { kind: string; name?: string } }): { wasm: WasmVal; size: number; signed?: boolean } {
   const name = m.type?.name;
   return {
     wasm: m.wasm,
@@ -217,7 +217,7 @@ export function layoutFromWidths(widths: WasmVal[]): GroupArrayLayout {
  * 8. The emitter's side, `packedLayoutFromLetters`, re-derives the same
  * offsets from the name alone — one law, two readers, no drift.
  */
-export function packedLayoutFromMembers(members: { wasm: WasmVal; size: number; signed?: boolean }[]): GroupArrayLayout {
+function packedLayoutFromMembers(members: { wasm: WasmVal; size: number; signed?: boolean }[]): GroupArrayLayout {
   const laid: GroupArrayMember[] = [];
   let cursor = 0;
   for (const m of members) {
@@ -253,7 +253,7 @@ function packedLetter(bytes: number, wasm: WasmVal, signed = false): string {
  * with no alignment and the stride is the raw total — byte for byte what
  * `packedLayoutFromMembers` derived from the type.
  */
-export function packedLayoutFromLetters(letters: string): GroupArrayLayout | undefined {
+function packedLayoutFromLetters(letters: string): GroupArrayLayout | undefined {
   const members: GroupArrayMember[] = [];
   let cursor = 0;
   for (const letter of letters) {
@@ -292,7 +292,7 @@ function packedLetterMember(letter: string): { wasm: WasmVal; bytes: number; sig
 }
 
 /** Parse a group-family helper suffix (`g` + width letters) back to widths. */
-export function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
+function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
   if (!suffix.startsWith("g") || suffix.length < 2) return undefined;
   const widths: WasmVal[] = [];
   for (const letter of suffix.slice(1)) {
@@ -336,7 +336,7 @@ export function fixAccessAligned(off: number, stride: number, members: { offset:
  * inclusion walk collected, and this one parse decides which body and
  * signature each name takes.
  */
-export type GroupArrayHelperKind =
+type GroupArrayHelperKind =
   | "new"
   | "new_cap"
   | "fill"
@@ -413,7 +413,7 @@ export function parseGroupArrayHelper(
  * member is a scalar) exactly once; the `_b` twin (the loop snapshot's
  * reads) skips the release, its caller keeping the reference.
  */
-export type FixArrayHelperKind = "get" | "set";
+type FixArrayHelperKind = "get" | "set";
 
 /**
  * The owned call's name. The borrowed twin (`_b`) is the same body minus the
