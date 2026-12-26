@@ -70,6 +70,35 @@ import {
 } from "../cli.js";
 import type { CommandContext } from "./context.js";
 
+/**
+ * The built module's engine validation, once per module artifact this arm
+ * writes: one engine compile of the final bytes before anything lands. The
+ * compiler imposes no size budget (the pinned engine-voice design — no rho
+ * diagnostic names a size), so a module past the engine's own local budget
+ * compiles green and no engine can load it; without this check `rho build`
+ * exited 0 shipping exactly that. The refusal is `rho run`'s voice over the
+ * same death — the engine's own complaint named under the artifact's path,
+ * exit 1, nothing written. The `--lib` package set and the link build
+ * already gate through their own engine parse of the module (a named error
+ * on the same class), so only the plain/component convergence point reaches
+ * here.
+ */
+function validateBuiltModule(output: string, wasm: Uint8Array<ArrayBufferLike>): void {
+  try {
+    // The view is the module's exact bytes; the engine API's BufferSource
+    // narrowing (no SharedArrayBuffer) is spelled through the view cast,
+    // not through `.buffer`, so a non-zero byteOffset stays honest.
+    new WebAssembly.Module(wasm as unknown as Uint8Array<ArrayBuffer>);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(
+      `error: built module '${displayPath(output)}' fails the WebAssembly engine's own validation: ${msg}` +
+        ` — nothing written: no engine can load the module the compiler emitted (the compiler imposes no size budget; the engine's limit answers)`,
+    );
+    process.exit(1);
+  }
+}
+
 export async function runBuild({ args, cmd }: CommandContext): Promise<void> {
   // This arm compiles (compileProject): the pipeline loads here, once, before any
   // of the arm's work. The artifact naming reads doc.js's stem helper; the
@@ -772,6 +801,12 @@ export async function runBuild({ args, cmd }: CommandContext): Promise<void> {
       process.exit(0);
     }
   }
+  // The convergence point of every module-writing shape this arm keeps
+  // (plain artifact, component pair, web glue, declarations, the reporting
+  // builds' artifacts): the final bytes are validated once here, before
+  // anything lands. The `--lib` package set validated through its own
+  // inspection and exited; the link build validated at its own write.
+  validateBuiltModule(output, wasm);
   if (componentBuild) {
     // The component face's post-compile steps, in order: the import check
     // (this item's world is self-contained — the WASI import face is the

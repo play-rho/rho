@@ -7,6 +7,7 @@ import {
   makeWarning,
   offsetToLineCol,
   formatDiagnostic,
+  MAX_SNIPPET_LINE,
 } from "../src/index.js";
 
 describe("span: diagnostic constructors and offset mapping", () => {
@@ -62,5 +63,70 @@ describe("span: diagnostic constructors and offset mapping", () => {
     assert.ok(formatDiagnostic(src, diag, "main.rho").startsWith("main.rho:2:10: "));
     const pastEnd = makeError("oops", makeSpan(500, 505));
     assert.ok(formatDiagnostic(src, pastEnd).includes("oops"));
+  });
+
+  it("a long source line clips to a window around the span, the cuts named, the caret honest", () => {
+    // One machine-generated line, far past the cap, with the span deep in
+    // the middle: the whole-line echo used to answer kilobytes of stderr.
+    const prefix = "fn main() -> i32 {\n";
+    const line = `  let s = "${"a".repeat(600)}" + tail_name + "${"b".repeat(700)}";`;
+    const src = `${prefix}${line}\n  return 0;\n}`;
+    const spanStart = line.indexOf("tail_name");
+    const at = prefix.length + spanStart;
+    const diag = makeError("undefined name", makeSpan(at, at + 9), "E0205");
+    const text = formatDiagnostic(src, diag);
+    const rendered = text.split("\n");
+    // The header still names the true deep column; only the snippet clips.
+    const loc = offsetToLineCol(src, diag.start);
+    assert.equal(loc.line, 2);
+    assert.ok(rendered[0]!.startsWith(`2:${loc.col}: error[E0205]: undefined name`), rendered[0]);
+    // The quoted window is bounded and both cuts are named.
+    const quoted = rendered[2]!;
+    assert.ok(quoted.startsWith("2 | … "), "the left cut is named");
+    assert.match(quoted, / \… \(\+\d+ chars\)$/, "the right cut names the omitted count");
+    assert.ok(quoted.length < MAX_SNIPPET_LINE + 40, `quoted length ${quoted.length}`);
+    // The caret sits under the span's own columns inside the window.
+    const caretLine = rendered[3]!;
+    assert.equal(caretLine.split("^").length - 1, 9, "one caret per span column");
+    const caretAt = caretLine.indexOf("^");
+    const shownSpanAt = quoted.indexOf("tail_name");
+    // The gutter prefixes agree ("  | " and "2 | " are both 4 chars), so
+    // honest caret math puts the run exactly under the span's text.
+    assert.equal(caretAt, shownSpanAt, `caret at ${caretAt}, span text at ${shownSpanAt}`);
+  });
+
+  it("a span near a long line's start clips the right side only, near the end the left only", () => {
+    const prefix = "fn main() -> i32 {\n";
+    const headLine = `  let s = "${"b".repeat(900)}";`;
+    const headSrc = `${prefix}${headLine}\n  return 0;\n}`;
+    const atStart = makeError("boom", makeSpan(prefix.length + 2, prefix.length + 5));
+    const startText = formatDiagnostic(headSrc, atStart).split("\n");
+    assert.equal(startText[1], "  |", "the gutter shape is unchanged");
+    assert.ok(startText[2]!.startsWith("2 |   let s = "), "no left mark: the window opens at the line's start");
+    assert.match(startText[2]!, / \… \(\+\d+ chars\)$/);
+
+    const tailLine = `  return "${"c".repeat(900)}" .len();`;
+    const tailSrc = `${prefix}${tailLine}\n}`;
+    const dotLen = prefix.length + tailLine.indexOf(".len");
+    const atEnd = makeError("boom", makeSpan(dotLen, dotLen + 4));
+    const endText = formatDiagnostic(tailSrc, atEnd).split("\n");
+    assert.match(endText[2]!, /^2 \| … /, "the left cut is named");
+    assert.doesNotMatch(endText[2]!, /\(\+\d+ chars\)/, "no right mark: the window closes at the line's end");
+    const endCaret = endText[3]!.indexOf("^");
+    assert.equal(endText[2]!.indexOf(".len"), endCaret, "the caret rides the window to the line's end");
+  });
+
+  it("the clip never touches the data: the diagnostic's span fields ride unchanged", () => {
+    const prefix = "fn main() -> i32 {\n";
+    const line = `  let s = "${"d".repeat(1000)}" + tail_name;`;
+    const src = `${prefix}${line}\n  return 0;\n}`;
+    const at = prefix.length + line.indexOf("tail_name");
+    const diag = makeError("undefined name", makeSpan(at, at + 9), "E0205");
+    formatDiagnostic(src, diag);
+    assert.deepEqual(
+      { severity: diag.severity, message: diag.message, start: diag.start, end: diag.end, code: diag.code },
+      { severity: "error", message: "undefined name", start: at, end: at + 9, code: "E0205" },
+      "the rendered text's clip is display-only",
+    );
   });
 });

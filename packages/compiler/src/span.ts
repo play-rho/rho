@@ -201,6 +201,21 @@ export function diagnosticLimitNote(): Diagnostic {
 }
 
 /**
+ * The longest source line a diagnostic's snippet quotes whole. A
+ * machine-generated line can be tens of kilobytes, and the snippet used to
+ * echo it whole — one diagnostic on one ~100 KB line answered ~80 KB of
+ * stderr. Past the cap the DISPLAY clips a window around the span (each cut
+ * side named by a `…` marker, the right one with the omitted count) while
+ * the caret stays honest — it points at the span's columns inside the shown
+ * window. Only the display clips: the Diagnostic itself is untouched, so
+ * the JSON reporters carry the full span.
+ */
+export const MAX_SNIPPET_LINE = 200;
+
+/** The context shown left of the span when a long line clips around it. */
+const SNIPPET_LEFT_CONTEXT = 24;
+
+/**
  * The edit distance between two identifiers: the restricted (optimal-string-
  * alignment) Damerau-Levenshtein over the raw spellings — one DP row plus a
  * transposition check, cheap because identifiers are short. A transposition
@@ -371,8 +386,10 @@ export function formatDiagnostic(
 /**
  * One labeled snippet in the rustc gutter shape: a blank ` |` line, the
  * numbered source line, and a caret run under the span's columns (spanning
- * to end-of-line for a span that crosses lines). Undefined when the span
- * points outside the source.
+ * to end-of-line for a span that crosses lines). A line past
+ * `MAX_SNIPPET_LINE` clips to a window around the span, each cut side
+ * marked; the caret math rides the window, never the raw columns.
+ * Undefined when the span points outside the source.
  */
 function renderSnippet(lines: string[], source: string, start: number, end: number): string | undefined {
   const loc = offsetToLineCol(source, start);
@@ -387,7 +404,26 @@ function renderSnippet(lines: string[], source: string, start: number, end: numb
       : Math.max(1, lineText.length - loc.col + 1);
   const lineNumStr = String(loc.line);
   const gutterPad = " ".repeat(lineNumStr.length);
-  const caretPad = " ".repeat(Math.max(0, loc.col - 1));
-  const carets = "^".repeat(caretCount);
-  return `${gutterPad} |\n${lineNumStr} | ${lineText}\n${gutterPad} | ${caretPad}${carets}`;
+  let shown = lineText;
+  let caretPadWidth = Math.max(0, loc.col - 1);
+  let carets = caretCount;
+  if (lineText.length > MAX_SNIPPET_LINE) {
+    // The span's own columns anchor the window: as much left context as the
+    // cap allows, the span's start always inside, the rest of the cap to
+    // the right. A cut is a marker, the right one naming the omitted count.
+    const spanStart = Math.min(Math.max(loc.col - 1, 0), lineText.length);
+    const windowStart = Math.max(
+      0,
+      Math.min(spanStart - SNIPPET_LEFT_CONTEXT, lineText.length - MAX_SNIPPET_LINE),
+    );
+    const windowEnd = Math.min(lineText.length, windowStart + MAX_SNIPPET_LINE);
+    const leftMark = windowStart > 0 ? "… " : "";
+    const omitted = lineText.length - windowEnd;
+    const rightMark = omitted > 0 ? ` … (+${omitted} chars)` : "";
+    shown = `${leftMark}${lineText.slice(windowStart, windowEnd)}${rightMark}`;
+    caretPadWidth = leftMark.length + Math.max(0, spanStart - windowStart);
+    carets = Math.max(1, Math.min(caretCount, windowEnd - spanStart));
+  }
+  const caretPad = " ".repeat(caretPadWidth);
+  return `${gutterPad} |\n${lineNumStr} | ${shown}\n${gutterPad} | ${caretPad}${"^".repeat(carets)}`;
 }

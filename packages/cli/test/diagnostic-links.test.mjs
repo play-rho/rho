@@ -198,4 +198,30 @@ describe("rho check's code notes", () => {
         }
       }
     }));
+
+  it("a diagnostic on a machine-generated line clips the quoted line, names the cut; the json form carries the full span", () =>
+    inScratch((dir) => {
+      // One ~88 KB source line with the error deep inside it: the snippet
+      // used to echo the line whole (~80 KB of stderr off one diagnostic).
+      // The display clips a window around the span with a marker naming
+      // the cut; the JSON form's line and column stay the true deep pair.
+      const file = join(dir, "huge-line.rho");
+      const line = `  let s = "${"a".repeat(44000)}" + tail_name + "${"b".repeat(44000)}";`;
+      writeFileSync(file, `fn main() -> i32 {\n${line}\n  return 0;\n}\n`);
+      const col = line.indexOf("tail_name") + 1;
+      const r = rho("check", file);
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, new RegExp(`:2:${col}: error\\[E0205\\]`), "the header names the true deep column");
+      assert.match(r.stderr, / \… \(\+\d+ chars\)$/m, "the clip names the omitted count");
+      assert.ok(r.stderr.length < 4096, `the whole report is bounded, got ${r.stderr.length} chars`);
+
+      const j = rho("check", "--diagnostics", "json", file);
+      assert.equal(j.status, 1);
+      const parsed = JSON.parse(j.stdout);
+      assert.equal(parsed[0].code, "E0205");
+      assert.equal(parsed[0].line, 2);
+      assert.equal(parsed[0].col, col, "the json form carries the full span");
+      // The pretty leg of json mode clips the same way.
+      assert.match(j.stderr, / \… \(\+\d+ chars\)$/m);
+    }));
 });

@@ -313,6 +313,44 @@ describe("defer: labeled jumps out of nested loops", () => {
   });
 });
 
+describe("defer: the plain break's replay", () => {
+  it("a plain break with a value out of a loop body replays the body's action before the value escapes", async () => {
+    // The unlabeled spelling of the labeled-jump law: the break value is
+    // held while the loop body's registrations replay, then escapes as the
+    // loop expression's value.
+    const lines = await runMain(
+      `fn f() -> i32 {
+  let mut log = 0;
+  let x = loop { defer log = 9; break 5; };
+  log * 10 + x
+}
+fn main() -> i32 { let r = f(); println(r); r }`,
+      95,
+    );
+    assert.equal(lines, "95\n");
+  });
+
+  it("a plain unit break out of a while body replays that pass's action", async () => {
+    // A `break` with a value is loop-only ('while' and 'for' exit with no
+    // value), so the while twin replays the pass's registration at the
+    // break exit beside the per-pass exits the natural flow already runs.
+    const lines = await runMain(
+      `fn main() -> i32 {
+  let mut i = 0;
+  while i < 5 {
+    i += 1;
+    defer println("D");
+    if i == 2 { break; }
+  }
+  println("after");
+  return 0;
+}`,
+      0,
+    );
+    assert.equal(lines, "D\nD\nafter\n");
+  });
+});
+
 describe("defer: the for-loop body registers per iteration", () => {
   it("each pass's exit replays that pass's action, after the body", async () => {
     const lines = await runMain(
