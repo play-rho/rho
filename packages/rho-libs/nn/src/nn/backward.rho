@@ -4,13 +4,15 @@
 // denseBackward carries no lane-typed vector surface and no `#[cfg]` pair
 // any more: its three legs all ride the migrated product path (the shared
 // kernels gemm core behind `matmul`), db included — the column sums are
-// the product transpose(gradOut) x ones, every db cell one ascending-row
+// the product ones(1 x rows) x gradOut, every db cell one ascending-row
 // multiply-add chain from a register accumulator that started at +0.0 (the
-// multiply by 1.0 exact for every value), the pre-migration walks' exact
-// bits under every build (the bit-law probe in tests/nnmig159/probes holds
-// the shape to the direct column sums and the four-lane window walk bitwise, on
-// signed zeros, infinities, subnormals and NaNs). The conv2d pair and the
-// maxpool routing below stay scalar: the strided-window shapes and the
+// multiply by 1.0 exact for every value, the ones row reading gradOut in
+// its own row-major order — no transpose allocation), the pre-migration
+// walks' exact bits under every build (the bit-law probe in
+// tests/nnmig159/probes holds the shape — and the transpose(dY) x ones
+// twin — to the direct column sums and the four-lane window walk bitwise,
+// on signed zeros, infinities, subnormals and NaNs). The conv2d pair and
+// the maxpool routing below stay scalar: the strided-window shapes and the
 // strict-`>` tie law have no kernels primitive.
 
 // ----------------------------------------------------------- backward --
@@ -24,7 +26,7 @@ impl Matrix {
   /// accumulation law (each output cell sums k ascending, one IEEE
   /// multiply and one IEEE add per term from a +0.0 register accumulator):
   /// dW = transpose(X) x dY, dX = dY x transpose(W), and db is the product
-  /// transpose(dY) x ones — each db cell the column of dY summed over the
+  /// ones(1 x rows) x dY — each db cell the column of dY summed over the
   /// rows ascending, the multiply by 1.0 exact for every value, the
   /// pre-migration column walk's exact bits. The shapes must bridge
   /// exactly (X's against W's, dY's against the documented output shape),
@@ -181,9 +183,8 @@ impl Matrix {
   }
 }
 
-// A rows x cols matrix of ones — the right operand of the db leg's
-// product (a column of ones turns the product's k walk into the column
-// sums).
+// A rows x cols matrix of ones — the left operand of the db leg's product
+// (a row of ones turns the product's k walk into the column sums).
 fn onesM(rows: i32, cols: i32) -> Matrix {
   let mut data: Array[f32] = Array.new();
   let n = rows * cols;
@@ -197,14 +198,16 @@ fn onesM(rows: i32, cols: i32) -> Matrix {
 
 // The kernel behind `denseBackward`: the three legs through the migrated
 // product path, db included — the column sums as the product
-// transpose(gradOut) x ones (cols x rows times rows x 1). The accumulation
-// law is the same on every leg: each output cell one k-ascending
-// multiply-add chain from a register accumulator that started at +0.0, the
-// multiply by 1.0 exact for every value, so db keeps the pre-migration
-// column walk's exact bits (the dW and dX legs rode the same matmul
-// before and after). The bit-law probe in tests/nnmig159/probes holds the
-// shape against the direct column sums and the four-lane window walk bitwise,
-// on signed zeros, infinities, subnormals and NaNs.
+// ones(1 x rows) x gradOut (a ones row times the upstream, so the gemm
+// walk reads gradOut in its own row-major order and no transpose is
+// allocated). The accumulation law is the same on every leg: each output
+// cell one k-ascending multiply-add chain from a register accumulator that
+// started at +0.0, the multiply by 1.0 exact for every value, so db keeps
+// the pre-migration column walk's exact bits (the dW and dX legs rode the
+// same matmul before and after). The bit-law probe in
+// tests/nnmig159/probes holds the shape — and the transpose(dY) x ones
+// twin — against the direct column sums and the four-lane window walk
+// bitwise, on signed zeros, infinities, subnormals and NaNs.
 fn denseBackwardImpl(
   input: Matrix,
   weights: Matrix,
@@ -217,7 +220,7 @@ fn denseBackwardImpl(
     return shapeDW("upstream gradient does not match the output shape");
   }
   let dW = input.transpose().matmul(gradOut)?;
-  let dbM = gradOut.transpose().matmul(onesM(gradOut.rows, 1))?;
+  let dbM = onesM(1, gradOut.rows).matmul(gradOut)?;
   let dX = gradOut.matmul(weights.transpose())?;
   Ok((dW, dbM.data, dX))
 }

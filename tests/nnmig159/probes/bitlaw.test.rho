@@ -387,11 +387,22 @@ fn dbLanes(gradOut: nn.Matrix) -> Array[f32] {
   dbDirect(gradOut)
 }
 
-// The migration shape: db as the product transpose(gradOut) x ones — every
-// output cell one k-ascending multiply-add chain from a register
-// accumulator that started at +0.0 (kernels gemm's own law), the multiply
-// by 1.0 exact for every value.
+// The migration shape: db as a matmul over the column sums — every output
+// cell one k-ascending multiply-add chain from a register accumulator that
+// started at +0.0 (kernels gemm's own law), the multiply by 1.0 exact for
+// every value. Both product spellings walk the same chains: the ones-row
+// product ones(1 x rows) x gradOut reads gradOut row-major (the unit's
+// spelling — no transpose allocation), the transposed product
+// transpose(gradOut) x ones(rows x 1) is the same chains seen from the
+// other side; both are held bitwise against the direct column walk.
 fn dbMatmul(gradOut: nn.Matrix) -> Result[Array[f32], string] {
+  match onesM(1, gradOut.rows).matmul(gradOut) {
+    Ok(m) => Ok(m.data),
+    Err(e) => Err(nn.errMsg(e)),
+  }
+}
+
+fn dbMatmulTransposed(gradOut: nn.Matrix) -> Result[Array[f32], string] {
   match gradOut.transpose().matmul(onesM(gradOut.rows, 1)) {
     Ok(m) => Ok(m.data),
     Err(e) => Err(nn.errMsg(e)),
@@ -514,6 +525,15 @@ fn main() -> i32 {
     },
     Err(e) => {
       println("db matmul ERR ${e}");
+      ok = false;
+    },
+  }
+  match dbMatmulTransposed(gradOut) {
+    Ok(got) => {
+      ok = compare("db matmul transposed", got, direct) && ok;
+    },
+    Err(e) => {
+      println("db matmul transposed ERR ${e}");
       ok = false;
     },
   }

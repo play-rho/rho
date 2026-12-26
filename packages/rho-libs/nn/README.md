@@ -1,6 +1,6 @@
 # @rho-libs/nn
 
-The neural-network kit: dense layers with the ReLU/softmax activations, the training half (gradients, backward passes, optimizers) and the SIMD-accelerated matmul.
+The neural-network kit: dense layers with the ReLU/softmax activations, the training half (gradients, backward passes, optimizers) and the hot numeric paths — matmul, the elementwise family, the SGD steps and denseBackward — riding the shared @rho-libs/kernels cores.
 
 The package ships rho sources at its root: a project depending on it
 with

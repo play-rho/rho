@@ -49,7 +49,7 @@
 /// for the plain step — the f32 negation exact — and velocity' then the
 /// step as two chained passes reading the already-written velocity' for
 /// the momentum step), and denseBackward's three legs ride the migrated
-/// matmul, db included (the column sums as transpose(dY) x ones, each cell
+/// matmul, db included (the column sums as ones(1 x rows) x dY, each cell
 /// one ascending-row chain from a +0.0 accumulator). Every one of those
 /// kernels carries its own register-tiled vector walk beside its scalar
 /// twin — the capability pair lives in the kernel, the build's features
