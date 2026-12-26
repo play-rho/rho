@@ -2,28 +2,35 @@
 /// written in rho; `kernels/vector`'s f32 twin.
 ///
 /// Every law the f64 unit states holds here with the element type read as
-/// f32: plain scalar loops only (the compiler's vectorizer owns the
-/// widening), fixed documented orders, allocation-free `*Into` cores with
+/// f32 and the window family read as `F32x4` (four lanes): the EXPLICIT
+/// acceleration contract (every elementwise kernel's private core is
+/// declared twice — the `#[cfg(simd)]` window arm and the
+/// `#[cfg(not(simd))]` scalar loop the tail and the `features = []` build
+/// answer with; no kernel leans on the auto-vectorizer to honor its
+/// class), fixed documented orders, allocation-free `*Into` cores with
 /// allocating wrappers, typed `vector.KerErr` refusals (the type itself lives in
 /// `kernels/vector` and this unit imports it — one error shape for the
 /// whole package), and the one-dimensional aliasing law (the output may be
 /// any input; each cell is computed from same-index reads before its own
-/// write). `errMsg`, `vector.KerErr` and every variant the f64 unit names are
+/// write — under both arms, the windows touching the same index window the
+/// scalar cells do). `errMsg`, `vector.KerErr` and every variant the f64 unit names are
 /// spelled `vector.` — the functions' `Err` answers carry it unchanged.
+/// The performance classes live on each function's doc (`# Performance`),
+/// the same Accelerated / Scalar+reason vocabulary the f64 unit states.
 ///
 /// THE SOURCE SHAPE. The f64 unit's checked-wrapper-over-bare-core split
 /// (`axpyCore` and its siblings) holds here word for word — one function
-/// per operation to the caller, the bare loop in a private core whose
-/// prefix carries no early return, exactly the shape the vectorizer's
-/// recognizer widens under the default build.
+/// per operation to the caller, the two arms in the private core, the
+/// wrapper one shape under every build.
 ///
 /// THE f32 WORD. The accumulation orders are the f64 unit's, evaluated in
-/// f32: `sum` and `dot` add left to right, one f32 multiply then one f32
-/// add per element where the formula says so, and the answer is one fixed
-/// bit pattern for one input under every build and engine. f32 rounding is
-/// its own contract — a sum whose f64 twin stays exact can lose ULPs in
-/// f32 — so a caller switching widths re-pins its expectations; the laws
-/// this unit promises are the f32 words themselves.
+/// f32: `sum` and `dot` add left to right (Scalar class for exactly that
+/// reason — a wider walk would reassociate the chain), one f32 multiply
+/// then one f32 add per element where the formula says so, and the answer
+/// is one fixed bit pattern for one input under every build and engine.
+/// f32 rounding is its own contract — a sum whose f64 twin stays exact
+/// can lose ULPs in f32 — so a caller switching widths re-pins its
+/// expectations; the laws this unit promises are the f32 words themselves.
 ///
 /// # Example
 ///
@@ -45,11 +52,31 @@
 
 import "vector";
 
+// The core-arm comment every accelerated core below shares, stated once
+// here: each `*Core` name is declared twice — the `#[cfg(simd)]` arm walks
+// F32x4 windows over whole four-cell groups (the loop guard `i + 4 <= n`
+// puts every unchecked window inside all the buffers it touches, so the
+// width checks the stride-4 walk would carry are dead) plus the scalar
+// loop for the last n % 4 cells; the `#[cfg(not(simd))]` arm is that
+// scalar loop alone. A lane operation is the same IEEE operation per cell
+// as the scalar loop, so the two arms land the same bits; the package's
+// pins run every driver under both builds and hold the outputs
+// byte-identical. The arms are prose-for-maintainers law, not a
+// machine-readable convention: the perf-class manifest in the tools leg
+// is what checks them.
+
 // -------------------------------------------------------------- fill --
 
 /// Write `v` into every cell of `out`. Whole-array, exact, cannot fail;
 /// allocates nothing. `Array.new(n, v)` is the build-time twin (the same
 /// fill at construction); this is the steady-state core.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `F32x4` splat stores four
+///   cells at a step (the scalar loop for the last `n % 4`); a
+///   `features = []` build answers with the scalar loop alone. The cells
+///   written are identical under every build.
 ///
 /// # Params
 ///
@@ -60,6 +87,33 @@ import "vector";
 ///
 /// - never
 pub fn fillInto(mut out: Array[f32], v: f32) -> unit {
+  fillCore(out, v);
+}
+
+// The two arms behind `fillInto` (the core-arm comment above): the
+// splat-store window walk under a simd build, the scalar loop under
+// `features = []`. Private; the walk is the documented whole-array write,
+// word for word.
+#[cfg(simd)]
+fn fillCore(mut out: Array[f32], v: f32) -> unit {
+  let n = out.len();
+  let vv = F32x4.splat(v);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, vv);
+    i += 4;
+  }
+  while i < n {
+    out[i] = v;
+    i += 1;
+  }
+}
+
+// The baseline arm of the `fill` pair: under a build whose features list
+// omits `simd` this is the walk `fillInto` answers with — the plain scalar
+// loop, the same cells written.
+#[cfg(not(simd))]
+fn fillCore(mut out: Array[f32], v: f32) -> unit {
   let n = out.len();
   let mut i = 0;
   while i < n {
@@ -70,6 +124,12 @@ pub fn fillInto(mut out: Array[f32], v: f32) -> unit {
 
 /// A fresh array of `n` cells holding `v`. A non-positive `n` answers the
 /// empty array (a count never traps).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `fillInto`'s window walk (the
+///   construction's own fill does the cells when the array is born; this
+///   wrapper's steady-state twin is the accelerated walk).
 ///
 /// # Params
 ///
@@ -96,6 +156,13 @@ pub fn fill(n: i32, v: f32) -> Array[f32] {
 /// src). Allocates nothing; `dst` may be `src` itself (a self-copy is a
 /// no-op). Cells of `dst` past `src`'s length keep their values.
 ///
+/// # Performance
+///
+/// - **Accelerated** — the default build moves `F32x4` windows four cells
+///   at a step (the scalar loop for the last `n % 4`); a `features = []`
+///   build answers with the scalar loop alone. The cells copied are
+///   identical under every build.
+///
 /// # Params
 ///
 /// - dst: the output array; needs room for every `src` cell, extras keep
@@ -119,11 +186,27 @@ pub fn copyInto(mut dst: Array[f32], src: Array[f32]) -> Result[unit, vector.Ker
   Ok(())
 }
 
-// The bare loop the checked copy admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `copyInto` (the core-arm comment above): the window
+// copy under a simd build, the scalar loop under `features = []`. Private;
+// the walk is the documented order, word for word.
+#[cfg(simd)]
+fn copyCore(mut dst: Array[f32], src: Array[f32]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    dst.storeF32x4Unchecked(i, src.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `copy` pair: under a build whose features list
+// omits `simd` this is the walk `copyInto` answers with — the plain scalar
+// loop, the same cells moved.
+#[cfg(not(simd))]
 fn copyCore(mut dst: Array[f32], src: Array[f32]) -> unit {
   let n = src.len();
   let mut i = 0;
@@ -135,6 +218,10 @@ fn copyCore(mut dst: Array[f32], src: Array[f32]) -> unit {
 
 /// A fresh array holding `src`'s cells in order. `copy(copy(x))` answers
 /// the same cells; the input is never aliased.
+///
+/// # Performance
+///
+/// - **Accelerated** — through `copyInto`'s window walk.
 ///
 /// # Params
 ///
@@ -159,6 +246,15 @@ pub fn copy(src: Array[f32]) -> Array[f32] {
 /// Allocates nothing; `out` may be `src` itself (each cell is read before
 /// its own write). The walk is element 0 to n-1; `f` sees the cells in
 /// that order exactly once each.
+///
+/// # Performance
+///
+/// - **Scalar** — the caller's closure is the point: `f` is a call in the
+///   loop body, and no lane face exists for an arbitrary function. The
+///   walk stays the plain scalar loop; the named-op kernels (`scaleInto`,
+///   `addScalarInto`, …) are the accelerated spellings for the operations
+///   they name. The documented order (element 0 to n-1, `f` once per
+///   cell) holds under every build.
 ///
 /// # Params
 ///
@@ -194,6 +290,10 @@ pub fn mapInto(
 
 /// A fresh array of `f` over every cell of `src`, in index order.
 ///
+/// # Performance
+///
+/// - **Scalar** — the closure form (`mapInto`'s class names the reason).
+///
 /// # Params
 ///
 /// - src: the input array, read only
@@ -216,6 +316,10 @@ pub fn map(src: Array[f32], f: (f32) -> f32) -> Array[f32] {
 /// (`out[i] = f(a[i], b[i])`). Allocates nothing; `out` may be `a` or `b`
 /// (each cell pair is read before its own write). The walk is element 0 to
 /// n-1.
+///
+/// # Performance
+///
+/// - **Scalar** — the closure form (`mapInto`'s class names the reason).
 ///
 /// # Params
 ///
@@ -261,6 +365,10 @@ pub fn zipMapInto(
 /// (`LengthMismatch` naming both lengths) — a silent trim has no place on
 /// a numeric contract.
 ///
+/// # Performance
+///
+/// - **Scalar** — the closure form (`mapInto`'s class names the reason).
+///
 /// # Params
 ///
 /// - a: the left input, read only
@@ -285,12 +393,10 @@ pub fn zipMap(
     return Err(vector.KerErr.LengthMismatch(n, b.len()));
   }
   let mut out: Array[f32] = Array.new(n, 0.0);
-  let mut i = 0;
-  while i < n {
-    out[i] = f(a[i], b[i]);
-    i += 1;
+  match zipMapInto(out, a, b, f) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
   }
-  Ok(out)
 }
 
 // -------------------------------------------------------- scale/axpy --
@@ -298,6 +404,13 @@ pub fn zipMap(
 /// Multiply every cell of `src` by `k` into `out` (`out[i] = src[i] * k`,
 /// one IEEE multiply per cell). `scaleInto` is `mul`'s scalar-operand
 /// form. Allocates nothing; `out` may be `src` itself.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks the splat times the `F32x4`
+///   window (one lane IEEE multiply per cell, the scalar loop for the last
+///   `n % 4`); a `features = []` build answers with the scalar loop alone.
+///   Identical bits under every build.
 ///
 /// # Params
 ///
@@ -323,11 +436,29 @@ pub fn scaleInto(mut out: Array[f32], src: Array[f32], k: f32) -> Result[unit, v
   Ok(())
 }
 
-// The bare loop the checked scale admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `scaleInto` (the core-arm comment above): splat
+// once, then the window multiply under a simd build; the scalar loop under
+// `features = []`. Private; the walk is the documented order, word for
+// word.
+#[cfg(simd)]
+fn scaleCore(mut out: Array[f32], src: Array[f32], k: f32) -> unit {
+  let n = src.len();
+  let kv = F32x4.splat(k);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, src.loadF32x4Unchecked(i) * kv);
+    i += 4;
+  }
+  while i < n {
+    out[i] = src[i] * k;
+    i += 1;
+  }
+}
+
+// The baseline arm of the `scale` pair: under a build whose features list
+// omits `simd` this is the walk `scaleInto` answers with — the plain
+// scalar loop, the same cells computed.
+#[cfg(not(simd))]
 fn scaleCore(mut out: Array[f32], src: Array[f32], k: f32) -> unit {
   let n = src.len();
   let mut i = 0;
@@ -338,6 +469,10 @@ fn scaleCore(mut out: Array[f32], src: Array[f32], k: f32) -> unit {
 }
 
 /// A fresh array of `src` scaled by `k` (one IEEE multiply per cell).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `scaleInto`'s window walk.
 ///
 /// # Params
 ///
@@ -362,6 +497,15 @@ pub fn scale(src: Array[f32], k: f32) -> Array[f32] {
 /// law makes the in-place spelling the natural one: `out` may be `y`
 /// (`axpyInto(y, alpha, x, y)` is the classic `y += alpha*x`) or `x`, or
 /// both.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `kv * xv + yv` over `F32x4`
+///     windows: one lane IEEE multiply then one lane IEEE add per cell,
+///     the scalar loop for the last `n % 4`; a `features = []` build
+///     answers with the scalar loop alone. The per-cell formula and its
+///     evaluation order are the scalar loop's own, so the bits are
+///     identical under every build.
 ///
 /// # Params
 ///
@@ -397,11 +541,28 @@ pub fn axpyInto(
   Ok(())
 }
 
-// The bare loop the checked axpy admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `axpyInto` (the core-arm comment above): the fused
+// shape is NOT a fused instruction — the lane multiply lands, then the
+// lane add, one IEEE round each, exactly the scalar loop's two rounds.
+#[cfg(simd)]
+fn axpyCore(mut out: Array[f32], alpha: f32, x: Array[f32], y: Array[f32]) -> unit {
+  let n = x.len();
+  let av = F32x4.splat(alpha);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, av * x.loadF32x4Unchecked(i) + y.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  while i < n {
+    out[i] = alpha * x[i] + y[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `axpy` pair: under a build whose features list
+// omits `simd` this is the walk `axpyInto` answers with — the plain scalar
+// loop, one multiply then one add per cell.
+#[cfg(not(simd))]
 fn axpyCore(mut out: Array[f32], alpha: f32, x: Array[f32], y: Array[f32]) -> unit {
   let n = x.len();
   let mut i = 0;
@@ -413,6 +574,10 @@ fn axpyCore(mut out: Array[f32], alpha: f32, x: Array[f32], y: Array[f32]) -> un
 
 /// A fresh array holding `alpha * x + y` (one IEEE multiply then one IEEE
 /// add per cell, in that order).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `axpyInto`'s window walk.
 ///
 /// # Params
 ///
@@ -429,23 +594,24 @@ fn axpyCore(mut out: Array[f32], alpha: f32, x: Array[f32], y: Array[f32]) -> un
 ///
 /// - never
 pub fn axpy(alpha: f32, x: Array[f32], y: Array[f32]) -> Result[Array[f32], vector.KerErr] {
-  let n = x.len();
-  if y.len() != n {
-    return Err(vector.KerErr.LengthMismatch(n, y.len()));
+  let mut out: Array[f32] = Array.new(x.len(), 0.0);
+  match axpyInto(out, alpha, x, y) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
   }
-  let mut out: Array[f32] = Array.new(n, 0.0);
-  let mut i = 0;
-  while i < n {
-    out[i] = alpha * x[i] + y[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
 // ------------------------------------------------------ elementwise --
 
 /// `out[i] = a[i] + b[i]`, one IEEE add per cell. Allocates nothing; `out`
 /// may be `a` or `b` (in-place accumulate).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `F32x4` lane adds four
+///   cells at a step (the scalar loop for the last `n % 4`); a
+///   `features = []` build answers with the scalar loop alone. One IEEE
+///   add per cell under every build — identical bits.
 ///
 /// # Params
 ///
@@ -475,11 +641,27 @@ pub fn addInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit
   Ok(())
 }
 
-// The bare loop the checked add admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `addInto` (the core-arm comment above): the window
+// add under a simd build, the scalar loop under `features = []`. Private;
+// the walk is the documented order, word for word.
+#[cfg(simd)]
+fn addCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) + b.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  while i < n {
+    out[i] = a[i] + b[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `add` pair: under a build whose features list
+// omits `simd` this is the walk `addInto` answers with — the plain scalar
+// loop, one IEEE add per cell.
+#[cfg(not(simd))]
 fn addCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
   let n = a.len();
   let mut i = 0;
@@ -490,6 +672,10 @@ fn addCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 }
 
 /// A fresh array of `a[i] + b[i]` (one IEEE add per cell).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `addInto`'s window walk.
 ///
 /// # Params
 ///
@@ -505,21 +691,21 @@ fn addCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 ///
 /// - never
 pub fn add(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
-  let n = a.len();
-  if b.len() != n {
-    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  let mut out: Array[f32] = Array.new(a.len(), 0.0);
+  match addInto(out, a, b) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
   }
-  let mut out: Array[f32] = Array.new(n, 0.0);
-  let mut i = 0;
-  while i < n {
-    out[i] = a[i] + b[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
 /// `out[i] = a[i] - b[i]`, one IEEE subtract per cell. Allocates nothing;
 /// `out` may be `a` or `b`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `F32x4` lane subtracts (the
+///   scalar loop for the last `n % 4`); a `features = []` build answers
+///   with the scalar loop alone. Identical bits under every build.
 ///
 /// # Params
 ///
@@ -549,11 +735,24 @@ pub fn subInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit
   Ok(())
 }
 
-// The bare loop the checked sub admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `subInto` (the core-arm comment above).
+#[cfg(simd)]
+fn subCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) - b.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  while i < n {
+    out[i] = a[i] - b[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `sub` pair: the plain scalar loop under a build
+// whose features list omits `simd`.
+#[cfg(not(simd))]
 fn subCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
   let n = a.len();
   let mut i = 0;
@@ -564,6 +763,10 @@ fn subCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 }
 
 /// A fresh array of `a[i] - b[i]` (one IEEE subtract per cell).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `subInto`'s window walk.
 ///
 /// # Params
 ///
@@ -579,21 +782,21 @@ fn subCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 ///
 /// - never
 pub fn sub(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
-  let n = a.len();
-  if b.len() != n {
-    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  let mut out: Array[f32] = Array.new(a.len(), 0.0);
+  match subInto(out, a, b) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
   }
-  let mut out: Array[f32] = Array.new(n, 0.0);
-  let mut i = 0;
-  while i < n {
-    out[i] = a[i] - b[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
 /// `out[i] = a[i] * b[i]`, one IEEE multiply per cell. Allocates nothing;
 /// `out` may be `a` or `b`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `F32x4` lane multiplies
+///   (the scalar loop for the last `n % 4`); a `features = []` build
+///   answers with the scalar loop alone. Identical bits under every build.
 ///
 /// # Params
 ///
@@ -623,11 +826,24 @@ pub fn mulInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit
   Ok(())
 }
 
-// The bare loop the checked mul admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `mulInto` (the core-arm comment above).
+#[cfg(simd)]
+fn mulCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) * b.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  while i < n {
+    out[i] = a[i] * b[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `mul` pair: the plain scalar loop under a build
+// whose features list omits `simd`.
+#[cfg(not(simd))]
 fn mulCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
   let n = a.len();
   let mut i = 0;
@@ -638,6 +854,10 @@ fn mulCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 }
 
 /// A fresh array of `a[i] * b[i]` (one IEEE multiply per cell).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `mulInto`'s window walk.
 ///
 /// # Params
 ///
@@ -653,22 +873,23 @@ fn mulCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 ///
 /// - never
 pub fn mul(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
-  let n = a.len();
-  if b.len() != n {
-    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  let mut out: Array[f32] = Array.new(a.len(), 0.0);
+  match mulInto(out, a, b) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
   }
-  let mut out: Array[f32] = Array.new(n, 0.0);
-  let mut i = 0;
-  while i < n {
-    out[i] = a[i] * b[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
 /// `out[i] = a[i] / b[i]`, one IEEE divide per cell. Division by zero is
 /// the IEEE answer — a signed infinity, or NaN for 0/0 — never a trap and
 /// never an error here. Allocates nothing; `out` may be `a` or `b`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `F32x4` lane divides (the
+///   same IEEE divide per lane, the scalar loop for the last `n % 4`); a
+///   `features = []` build answers with the scalar loop alone. Identical
+///   bits under every build.
 ///
 /// # Params
 ///
@@ -698,11 +919,24 @@ pub fn divInto(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit
   Ok(())
 }
 
-// The bare loop the checked div admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `divInto` (the core-arm comment above).
+#[cfg(simd)]
+fn divCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) / b.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  while i < n {
+    out[i] = a[i] / b[i];
+    i += 1;
+  }
+}
+
+// The baseline arm of the `div` pair: the plain scalar loop under a build
+// whose features list omits `simd`.
+#[cfg(not(simd))]
 fn divCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
   let n = a.len();
   let mut i = 0;
@@ -714,6 +948,10 @@ fn divCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 
 /// A fresh array of `a[i] / b[i]` (one IEEE divide per cell; a zero
 /// divisor answers the IEEE infinity or NaN, never a trap).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `divInto`'s window walk.
 ///
 /// # Params
 ///
@@ -729,23 +967,24 @@ fn divCore(mut out: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
 ///
 /// - never
 pub fn div(a: Array[f32], b: Array[f32]) -> Result[Array[f32], vector.KerErr] {
-  let n = a.len();
-  if b.len() != n {
-    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  let mut out: Array[f32] = Array.new(a.len(), 0.0);
+  match divInto(out, a, b) {
+    Ok(_) => Ok(out),
+    Err(e) => Err(e),
   }
-  let mut out: Array[f32] = Array.new(n, 0.0);
-  let mut i = 0;
-  while i < n {
-    out[i] = a[i] / b[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
 // ------------------------------------------------ scalar-operand forms --
 
 /// `out[i] = a[i] + s`, one IEEE add per cell. The scalar-operand form of
 /// `addInto`. Allocates nothing; `out` may be `a`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build splats `s` once and walks the
+///   `F32x4` lane adds (the scalar loop for the last `n % 4`); a
+///   `features = []` build answers with the scalar loop alone. Identical
+///   bits under every build.
 ///
 /// # Params
 ///
@@ -771,11 +1010,25 @@ pub fn addScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit,
   Ok(())
 }
 
-// The bare loop the checked addScalar admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `addScalarInto` (the core-arm comment above).
+#[cfg(simd)]
+fn addScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
+  let n = a.len();
+  let sv = F32x4.splat(s);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) + sv);
+    i += 4;
+  }
+  while i < n {
+    out[i] = a[i] + s;
+    i += 1;
+  }
+}
+
+// The baseline arm of the `addScalar` pair: the plain scalar loop under a
+// build whose features list omits `simd`.
+#[cfg(not(simd))]
 fn addScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
   let n = a.len();
   let mut i = 0;
@@ -786,6 +1039,10 @@ fn addScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
 }
 
 /// A fresh array of `a[i] + s` (one IEEE add per cell).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `addScalarInto`'s window walk.
 ///
 /// # Params
 ///
@@ -808,6 +1065,10 @@ pub fn addScalar(a: Array[f32], s: f32) -> Array[f32] {
 /// `out[i] = a[i] - s`, one IEEE subtract per cell. Allocates nothing;
 /// `out` may be `a`. (The `s - a[i]` direction has no spelling here —
 /// spell `negate` through `map` and add, keeping one order per operation.)
+///
+/// # Performance
+///
+/// - **Accelerated** — the splat-window twin of `addScalarInto`'s walk.
 ///
 /// # Params
 ///
@@ -833,11 +1094,25 @@ pub fn subScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit,
   Ok(())
 }
 
-// The bare loop the checked subScalar admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `subScalarInto` (the core-arm comment above).
+#[cfg(simd)]
+fn subScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
+  let n = a.len();
+  let sv = F32x4.splat(s);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) - sv);
+    i += 4;
+  }
+  while i < n {
+    out[i] = a[i] - s;
+    i += 1;
+  }
+}
+
+// The baseline arm of the `subScalar` pair: the plain scalar loop under a
+// build whose features list omits `simd`.
+#[cfg(not(simd))]
 fn subScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
   let n = a.len();
   let mut i = 0;
@@ -848,6 +1123,10 @@ fn subScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
 }
 
 /// A fresh array of `a[i] - s` (one IEEE subtract per cell).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `subScalarInto`'s window walk.
 ///
 /// # Params
 ///
@@ -872,6 +1151,10 @@ pub fn subScalar(a: Array[f32], s: f32) -> Array[f32] {
 /// the four arithmetic families read alike. Allocates nothing; `out` may
 /// be `a`.
 ///
+/// # Performance
+///
+/// - **Accelerated** — this IS `scaleInto` (the same window walk).
+///
 /// # Params
 ///
 /// - out: the output array; needs room for every cell of `a`, extras keep
@@ -894,6 +1177,10 @@ pub fn mulScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit,
 /// A fresh array of `a[i] * s` (one IEEE multiply per cell) — `scale`'s
 /// own spelling beside the other scalar forms.
 ///
+/// # Performance
+///
+/// - **Accelerated** — through `scale`'s window walk.
+///
 /// # Params
 ///
 /// - a: the input array, read only
@@ -914,6 +1201,11 @@ pub fn mulScalar(a: Array[f32], s: f32) -> Array[f32] {
 /// answer — every cell a signed infinity, or NaN where `a[i]` is also
 /// zero — never a trap and never an error. Allocates nothing; `out` may
 /// be `a`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the splat-window twin of `divInto`'s walk (the
+///   same IEEE divide per lane; identical bits under every build).
 ///
 /// # Params
 ///
@@ -939,11 +1231,25 @@ pub fn divScalarInto(mut out: Array[f32], a: Array[f32], s: f32) -> Result[unit,
   Ok(())
 }
 
-// The bare loop the checked divScalar admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The two arms behind `divScalarInto` (the core-arm comment above).
+#[cfg(simd)]
+fn divScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
+  let n = a.len();
+  let sv = F32x4.splat(s);
+  let mut i = 0;
+  while i + 4 <= n {
+    out.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) / sv);
+    i += 4;
+  }
+  while i < n {
+    out[i] = a[i] / s;
+    i += 1;
+  }
+}
+
+// The baseline arm of the `divScalar` pair: the plain scalar loop under a
+// build whose features list omits `simd`.
+#[cfg(not(simd))]
 fn divScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
   let n = a.len();
   let mut i = 0;
@@ -955,6 +1261,10 @@ fn divScalarCore(mut out: Array[f32], a: Array[f32], s: f32) -> unit {
 
 /// A fresh array of `a[i] / s` (one IEEE divide per cell; a zero divisor
 /// answers the IEEE infinity or NaN, never a trap).
+///
+/// # Performance
+///
+/// - **Accelerated** — through `divScalarInto`'s window walk.
 ///
 /// # Params
 ///
@@ -980,6 +1290,13 @@ pub fn divScalar(a: Array[f32], s: f32) -> Array[f32] {
 /// …, each one add onto the running value — so the answer is one fixed
 /// bit pattern for one input, under every build and engine. The empty
 /// array answers `0.0` (the additive identity).
+///
+/// # Performance
+///
+/// - **Scalar** — the strict left-to-right IEEE chain IS the contract: a
+///   wider walk would reassociate the adds and move the bits, so the walk
+///   stays the plain scalar loop under every build. No speedup is
+///   promised; the documented order is the price of the exact answer.
 ///
 /// # Params
 ///
@@ -1009,6 +1326,16 @@ pub fn sum(a: Array[f32]) -> f32 {
 /// rule. The empty array answers `None` — an extreme of nothing is no
 /// value, not a trap.
 ///
+/// # Performance
+///
+/// - **Accelerated** — the default build folds `F32x4` lane mins over
+///   four-cell windows and finishes with the four lanes plus the scalar
+///   tail; a `features = []` build answers with the scalar fold alone.
+///   The min of a cell set is a selection, not an arithmetic chain: the
+///   wasm min law (NaN anywhere answers the canonical NaN; `-0.0` beats
+///   `0.0` either way round) makes every fold order land the same bits,
+///   so the window fold and the scalar fold agree exactly.
+///
 /// # Params
 ///
 /// - a: the cells to fold, read only
@@ -1026,18 +1353,51 @@ pub fn min(a: Array[f32]) -> Option[f32] {
   if n == 0 {
     return None;
   }
+  Some(minCore(a))
+}
+
+// The two arms behind `min`'s fold (the core-arm comment above; the
+// caller has checked n >= 1). Both arms walk the same cells; the window
+// fold's answer is the scalar fold's by the selection law the doc states.
+#[cfg(simd)]
+fn minCore(a: Array[f32]) -> f32 {
+  let n = a.len();
+  let mut acc = F32x4.splat(a[0]);
+  let mut i = 1;
+  while i + 4 <= n {
+    acc = acc.min(a.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  let mut cur = acc.lane(0).min(acc.lane(1)).min(acc.lane(2)).min(acc.lane(3));
+  while i < n {
+    cur = cur.min(a[i]);
+    i += 1;
+  }
+  cur
+}
+
+// The baseline arm of the `min` pair: the plain scalar fold under a build
+// whose features list omits `simd`.
+#[cfg(not(simd))]
+fn minCore(a: Array[f32]) -> f32 {
+  let n = a.len();
   let mut cur = a[0];
   let mut i = 1;
   while i < n {
     cur = cur.min(a[i]);
     i += 1;
   }
-  Some(cur)
+  cur
 }
 
 /// The largest cell, folded left to right through the builtin float
 /// `.max()` — so a NaN anywhere answers NaN (the builtin's NaN law). The
 /// empty array answers `None`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the `min` fold's twin at `.max()` (the same
+///   selection law; identical bits under every build).
 ///
 /// # Params
 ///
@@ -1056,18 +1416,54 @@ pub fn max(a: Array[f32]) -> Option[f32] {
   if n == 0 {
     return None;
   }
+  Some(maxCore(a))
+}
+
+// The two arms behind `max`'s fold (the core-arm comment above; the
+// caller has checked n >= 1).
+#[cfg(simd)]
+fn maxCore(a: Array[f32]) -> f32 {
+  let n = a.len();
+  let mut acc = F32x4.splat(a[0]);
+  let mut i = 1;
+  while i + 4 <= n {
+    acc = acc.max(a.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  let mut cur = acc.lane(0).max(acc.lane(1)).max(acc.lane(2)).max(acc.lane(3));
+  while i < n {
+    cur = cur.max(a[i]);
+    i += 1;
+  }
+  cur
+}
+
+// The baseline arm of the `max` pair: the plain scalar fold under a build
+// whose features list omits `simd`.
+#[cfg(not(simd))]
+fn maxCore(a: Array[f32]) -> f32 {
+  let n = a.len();
   let mut cur = a[0];
   let mut i = 1;
   while i < n {
     cur = cur.max(a[i]);
     i += 1;
   }
-  Some(cur)
+  cur
 }
 
 /// The cells exactly equal to `v`, counted — IEEE equality, so a NaN cell
 /// never counts (not even against a NaN `v`) and `-0.0 == 0.0` counts.
 /// Exact integer counting; cannot fail.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build compares `F32x4` windows against
+///   the splat and turns each all-ones lane mask into a count (the
+///   unsigned lane shift), accumulating the four lanes in one `I32x4`
+///   accumulator finished with its lanes plus the scalar tail; a
+///   `features = []` build answers with the scalar count alone. Counting
+///   is exact under every build — the same cells count either way.
 ///
 /// # Params
 ///
@@ -1082,6 +1478,38 @@ pub fn max(a: Array[f32]) -> Option[f32] {
 ///
 /// - never
 pub fn countEq(a: Array[f32], v: f32) -> i32 {
+  countEqCore(a, v)
+}
+
+// The two arms behind `countEq` (the core-arm comment above): the lane
+// equality mask is all-ones or all-zeros per lane, so the unsigned shift
+// by the lane width turns it into exactly one or zero — the same count
+// the scalar comparison makes, with no order to state (counting is
+// order-free).
+#[cfg(simd)]
+fn countEqCore(a: Array[f32], v: f32) -> i32 {
+  let n = a.len();
+  let vv = F32x4.splat(v);
+  let mut acc = I32x4.splat(0);
+  let mut i = 0;
+  while i + 4 <= n {
+    acc = acc + a.loadF32x4Unchecked(i).eq(vv).bits().asI32x4().shrU(31);
+    i += 4;
+  }
+  let mut c = acc.lane(0) + acc.lane(1) + acc.lane(2) + acc.lane(3);
+  while i < n {
+    if a[i] == v {
+      c += 1;
+    }
+    i += 1;
+  }
+  c
+}
+
+// The baseline arm of the `countEq` pair: the plain scalar count under a
+// build whose features list omits `simd`.
+#[cfg(not(simd))]
+fn countEqCore(a: Array[f32], v: f32) -> i32 {
   let mut c = 0;
   let n = a.len();
   let mut i = 0;
@@ -1098,6 +1526,13 @@ pub fn countEq(a: Array[f32], v: f32) -> i32 {
 /// contributes one IEEE multiply then one IEEE add onto the running value,
 /// `a[0]*b[0]` first — so the answer is one fixed bit pattern for one
 /// input pair. The empty pair answers `0.0`.
+///
+/// # Performance
+///
+/// - **Scalar** — the strict left-to-right IEEE chain IS the contract
+///   (`sum`'s class names the reason): a wider walk would reassociate the
+///   products' adds and move the bits. The walk stays the plain scalar
+///   loop under every build.
 ///
 /// # Params
 ///
@@ -1120,11 +1555,12 @@ pub fn dot(a: Array[f32], b: Array[f32]) -> Result[f32, vector.KerErr] {
   Ok(dotCore(a, b))
 }
 
-// The bare loop the checked dot admits: the shape law keeps every early
-// return out of this body (the vectorizer's scanned stretch is the whole
-// function prefix, and a return anywhere in it leaves the loop scalar), so
-// the checked wrapper validates and this core walks. Private; the walk is
-// the documented order, word for word.
+// The scalar walk the checked dot admits: the shape law keeps every early
+// return out of this body, so the checked wrapper validates and this core
+// walks. Deliberately NOT a cfg pair — the strict left-to-right chain is
+// the dot's documented contract (the doc's class names it), the same
+// walk under every build. Private; the walk is the documented order, word
+// for word.
 fn dotCore(a: Array[f32], b: Array[f32]) -> f32 {
   let mut acc: f32 = 0.0;
   let n = a.len();
