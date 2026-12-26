@@ -118,6 +118,10 @@ registry disagree, so the page cannot drift from the probes.
 - `for/temp-defer-try`
 - `for/temp-recursive`
 
+## misc
+
+- `forindex-fresh`
+
 ## bit
 
 - `bit/precedence`
