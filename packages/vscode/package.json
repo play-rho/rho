@@ -33,7 +33,7 @@
   ],
   "main": "./dist/extension.js",
   "files": [
-    "dist",
+    "dist/extension.js",
     "snippets",
     "syntaxes",
     "language-configuration.json",
@@ -191,7 +191,7 @@
           "${workspaceFolder}"
         ],
         "pattern": {
-          "regexp": "^✘\\s+.+\\s+—\\s+(.*)\\s+at\\s+(.+?):(\\d+):(\\d+)\\s*$",
+          "regexp": "^\u2718\\s+.+\\s+\u2014\\s+(.*)\\s+at\\s+(.+?):(\\d+):(\\d+)\\s*$",
           "message": 1,
           "file": 2,
           "line": 3,
@@ -306,7 +306,7 @@
         "rho.lsp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable the rho Language Server (rho-lsp). Read when the server starts — run rho: Restart Language Server after changing this, rho.lsp.path or rho.lsp.args."
+          "description": "Enable the rho Language Server (rho-lsp). Read when the server starts \u2014 run rho: Restart Language Server after changing this, rho.lsp.path or rho.lsp.args."
         },
         "rho.lsp.path": {
           "type": "string",
@@ -325,7 +325,7 @@
           "type": "number",
           "default": 200,
           "minimum": 0,
-          "description": "How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — run rho: Restart Language Server after changing it."
+          "description": "How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts \u2014 run rho: Restart Language Server after changing it."
         },
         "rho.inlay.typeHints": {
           "type": "boolean",
@@ -420,21 +420,23 @@
     ]
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node scripts/bundle-extension.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
     "smoke": "RHO_VSCODE_SMOKE=1 node --test test/smoke.test.mjs",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "package:vsix": "vsce package --no-dependencies --out dist/rho.vsix",
+    "smoke:vsix": "RHO_VSIX_SMOKE=1 node --test test/vsix-install.test.mjs"
   },
   "devDependencies": {
     "@play-rho/compiler": "workspace:*",
     "@types/vscode": "1.85.0",
     "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "vscode-languageclient": "9.0.1",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.4.1"
-  },
-  "dependencies": {
-    "vscode-languageclient": "9.0.1"
   }
 }

@@ -55,7 +55,7 @@
     "test": "node --test --test-timeout=300000 --test-force-exit test/*.test.mjs",
     "test:fast": "node --test --test-timeout=300000 --test-force-exit $(ls test/*.test.mjs | grep -v browser.test)",
     "test:browser": "node --test test/browser.test.mjs test/sourcemap.browser.test.mjs",
-    "prepublishOnly": "pnpm build && pnpm test",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm --filter @play-rho/vite-plugin... run build"
   }
 }

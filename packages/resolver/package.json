@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/resolver",
   "version": "0.1.0",
-  "description": "The shared Node-side resolver for rho projects: reads rho.toml's authoring entries (identity, source root, [dependencies]), maps each dependency route to the actual installed package or path — canonical realpath, physical origin, configured source root, readonly status — and builds rho.toml's npm publication projection.",
+  "description": "The shared Node-side resolver for rho projects: reads rho.toml's authoring entries (identity, source root, [dependencies]), maps each dependency route to the actual installed package or path \u2014 canonical realpath, physical origin, configured source root, readonly status \u2014 and builds rho.toml's npm publication projection.",
   "keywords": [
     "rho",
     "resolver",
@@ -39,7 +39,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
-    "prepublishOnly": "pnpm build && pnpm test",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm --filter @play-rho/resolver... run build"
   }
 }

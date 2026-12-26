@@ -27,7 +27,7 @@
     "@rho-libs/kernels": "workspace:^"
   },
   "scripts": {
-    "prepublishOnly": "pnpm -w test"
+    "prepack": "pnpm --filter @rho-libs/nn... run build"
   },
   "files": [
     "rho.toml",

@@ -81,7 +81,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
-    "prepublishOnly": "pnpm build && pnpm test",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm --filter @play-rho/cli... run build"
   }
 }

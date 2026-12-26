@@ -131,7 +131,21 @@ describe("release metadata", () => {
                   ["SURFACE.md", "README.md", "LICENSE"]
                 : ["dist/src", "README.md", "LICENSE"];
       assert.deepEqual(manifest_.files, expectedDist, `packages/${pkg}: files whitelist`);
-      assert.ok(manifest_.scripts.prepublishOnly, `packages/${pkg}: prepublishOnly`);
+      // The publish-time hook is the per-package prepack: it builds this
+      // package and its declared workspace dependencies only (the closure
+      // the tarball needs), never a workspace-wide build or suite — that
+      // was the shape that timed every publish job out. The whole-tree
+      // tests live in the release gate, not on the publish path.
+      assert.equal(
+        manifest_.scripts.prepublishOnly,
+        undefined,
+        `packages/${pkg}: the workspace-wide prepublishOnly hook must stay gone`,
+      );
+      assert.equal(
+        manifest_.scripts.prepack,
+        `pnpm --filter ${manifest_.name}... run build`,
+        `packages/${pkg}: prepack builds the package's own closure`,
+      );
     }
   });
 

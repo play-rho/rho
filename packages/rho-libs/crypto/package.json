@@ -26,7 +26,7 @@
     "@play-rho/std": "workspace:^"
   },
   "scripts": {
-    "prepublishOnly": "pnpm -w test"
+    "prepack": "pnpm --filter @rho-libs/crypto... run build"
   },
   "files": [
     "rho.toml",

@@ -27,7 +27,7 @@
     "@rho-libs/binary": "workspace:^"
   },
   "scripts": {
-    "prepublishOnly": "pnpm -w test"
+    "prepack": "pnpm --filter @rho-libs/graphics... run build"
   },
   "files": [
     "rho.toml",

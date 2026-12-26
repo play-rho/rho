@@ -33,6 +33,6 @@
   "type": "module",
   "sideEffects": false,
   "scripts": {
-    "prepublishOnly": "pnpm -w test"
+    "prepack": "pnpm --filter @rho-libs/kernels... run build"
   }
 }

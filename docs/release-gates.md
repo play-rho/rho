@@ -56,7 +56,13 @@ Every entry is one of three classes, and the class decides what a red means:
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
 `master` and every pull request —
 build, typecheck, the fast suite (`pnpm test`), the claim probes and
-`lab/bench-run.mjs`. The `isolated-consumer` gate rides the fast suite
+`lab/bench-run.mjs` — and installs the pinned wasm toolchain first:
+wasmtime, wasm-tools and binaryen's wasm-opt, each a pinned release
+download verified against its sha256 before the suite runs. The engine
+legs that skip-if-absent on a developer machine (the wasmtime parity and
+reliability legs, the component embed, the `--wasm-opt` builds) therefore
+execute in CI; a broken download fails the toolchain step, never a silent
+skip. The `isolated-consumer` gate rides the fast suite
 (its npm/tsc spawn legs cost seconds and skip with a named line on a
 saturated machine — the load gate the other spawn-heavy tool files pay).
 The machine reporters have their own CI leg
@@ -70,10 +76,19 @@ uploads the JUnit and SARIF as artifacts for a consumer workflow to pick
 up. The slow
 gates (`suite` with long soaks, `pack`, `consumer`, `site`, `fuzz`) are the
 pre-release local pass the runner exists for, with the legacy `freeze` gate
-beside them (it reads the changelog's local git history, so CI's shallow
+beside them (it reads the changelog's local git history, so a shallow
 checkout does not carry it); `RHO_SOAK_LONG=1 node --test
 tools/reliability.test.mjs` is the minutes-scale soak behind `suite` for a
 machine that wants it.
+
+A tag build (`.github/workflows/release.yml`) is not a fast subset — it
+runs this whole runner (`node tools/release-gate.mjs`, with full git
+history for the `freeze` leg, the Electron demo's toolchain installed so
+its smoke window launches, and the pinned wasm toolchain aboard), beside
+the fast suite on both supported Node lines. The publish path the same
+workflow runs is the next section's runbook 2, mechanized: bounded
+resumable shards, a hand-run dry-run rehearsal, and the registry
+install/import smoke after the publish.
 
 ## The readiness record
 
@@ -248,40 +263,72 @@ module are byte-identical (the pair's pin,
 The npm publication is `.github/workflows/release.yml`, and it runs on the
 tag push. Release cadence and dist-tags are open owner decisions in
 `spec/versions.md`, not fixed law; the mechanics below are what the
-workflow does, and `tools/release-workflow.test.mjs` keeps its lists in
-lockstep with the package catalogs.
+workflow does, and `tools/release-workflow.test.mjs` keeps it in lockstep
+with the package catalogs.
 
 1. The workflow builds and tests the tagged tree on the supported Node
    lines (`pnpm build`, `pnpm typecheck`, `pnpm test`,
-   `node tools/claimcheck.mjs`), then the publish job verifies every
+   `node tools/claimcheck.mjs`, with the pinned wasm toolchain installed so
+   the engine legs execute), runs the full gate (`node
+   tools/release-gate.mjs` — the whole list above, from the slow suite with
+   its browser, Electron and soak legs through `fuzz` and `freeze`, with
+   full git history fetched so the changelog leg can run), and only then
+   does anything publish-side start. Every publish job verifies every
    version-locked manifest and the compiler's `VERSION` — read from
    `packages/compiler/src/version.ts`, the single source of truth — against
    the tag, and stops on any mismatch. The verify list equals
    `tools/versions.test.mjs`'s `PACKAGES` (the twenty-five public packages
    plus `core`, `vscode`, `site` and `realhw` — the manifests that ride the
    one-version law without riding the registry).
-2. The workflow derives a dist-tag from the version: a prerelease version
-   publishes under `--tag alpha`, a plain version under npm's default
-   `latest`. That is an implementation choice in the workflow today, not a
-   committed policy; nothing is on npm yet.
-3. **Twenty-five packages are wired to publish** (`@play-rho/compiler`,
+2. **Twenty-five packages are wired to publish** (`@play-rho/compiler`,
    `runtime`, `resolver`, `cli`, `std`, the thirteen `@rho-libs/*` source
    libraries, `lsp`, `playground`, `vite-plugin`, `register`,
    `esbuild-plugin`, `webpack-plugin`, `prettier-plugin-rho`) — exactly
    `tools/public-packages.mjs`'s `PUBLIC` list, the same twenty-five
-   `tools/publish.test.mjs` packs and audits; the
-   workflow's publish list, its pack list and that catalog are asserted
-   equal by `tools/release-workflow.test.mjs`. The private packages
-   (`site`, `vscode`, `realhw`) stay out of both lists. pnpm substitutes
-   the `workspace:^` ranges — plain `npm pack` does not, so release
-   tarballs are always pnpm-built; that is the `pack` gate's law
+   `tools/publish.test.mjs` packs and audits. The workflow carries no copy
+   of the list: the publish and pack steps run `tools/publish-packages.mjs`,
+   which reads that one catalog, and the driver's catalog law is pinned by
+   `tools/release-workflow.test.mjs`. The private packages (`site`,
+   `vscode`, `realhw`) stay out of the registry. pnpm substitutes the
+   `workspace:^` ranges — plain `npm pack` does not, so release tarballs
+   are always pnpm-built; that is the `pack` gate's law
    (`node --test tools/publish.test.mjs`): published semver, no
    `workspace:` surviving, resolvable `exports`/`bin`, README and LICENSE
    aboard, and a tarball install into a bare prefix serving the shipped
-   std.
-4. The workflow collects tarballs with `pnpm pack`, packages the editor
-   extension (runbook 3), and creates the GitHub Release with the `.vsix`
-   and the tarballs attached.
+   std. Each package's `prepack` hook builds its own closure (the package
+   and its declared workspace dependencies) before its tarball leaves the
+   machine — no workspace-wide hook per package, so the publish jobs stay
+   inside their timeouts.
+3. The publish runs as three bounded shards (a job matrix with its own
+   timeout each) over the one catalog. `tools/publish-packages.mjs` asks
+   the registry (`npm view`) for each package's exact version first and
+   skips the ones already there — a failed run resumes where it stopped,
+   and a re-run never publishes a version twice. A registry that cannot
+   answer fails the run loudly instead of reading as pre-publication. The
+   dist-tag derives from the version: a prerelease version (the hyphen)
+   publishes under `--tag alpha`, a plain version under npm's default
+   `latest`, so a prerelease never becomes a consumer's default install.
+   That is an implementation choice in the driver today, not a committed
+   policy; nothing is on npm yet.
+4. The whole publish path rehearses without a release: run the workflow by
+   hand (workflow_dispatch, `dry_run` on). The shards pass npm's dry-run
+   through pnpm — the prepack builds, the pack, the manifest checks, no
+   registry write, no credentials — the install smoke then consumes the
+   packed tarballs instead of the registry, and no GitHub Release is
+   created.
+5. After a real publish, `tools/registry-install-smoke.mjs` installs the
+   released version of every public package FROM the registry into a fresh
+   temp consumer and imports it (a bin-bearing package proves its bins with
+   shebangs instead — importing one would execute it; a pure rho source
+   package proves its `rho.toml` and source tree). Before the first
+   publication the registry has no versions yet, and the smoke skips every
+   package by name — a printed skip, never a silent pass; the job that runs
+   it says so in its comments. The tarball rehearsal (`--tarballs`, what
+   the dry-run feeds it) is the same consumer law against the packed
+   output, and `tools/registry-install-smoke.test.mjs` holds the script to
+   both shapes offline.
+6. The workflow packages the editor extension (runbook 3), and creates the
+   GitHub Release with the `.vsix` and the tarballs attached.
 
 Before any tag: decide the release scope (open), move the changelog's
 `[Unreleased]` into the release's section, and run `rho api diff <previous>
@@ -293,14 +340,28 @@ must carry its changelog note and the classification of record.
 The editor extension lives at `packages/vscode` — `publisher: play-rho`,
 `name: rho`, `private: true` (it never joins the npm publication; the
 `pack` gate's law keeps the website and the extension out of the
-registry). The flow:
+registry). The extension is SELF-CONTAINED by construction: the build ends
+in an esbuild bundle (`packages/vscode/scripts/bundle-extension.mjs`) that
+inlines the extension's own modules and its client runtime
+(`vscode-languageclient`) into the one `dist/extension.js` the manifest's
+`main` names — the archive ships no `node_modules` and its manifest
+declares no runtime dependencies, so a fresh machine that installs the
+`.vsix` needs nothing but the editor. The flow:
 
-1. The Release workflow packages it: from `packages/vscode`,
-   `npx --yes @vscode/vsce package --no-dependencies` — the extension
-   carries no dependencies in its payload — and copies the `.vsix` into the
-   release artifacts. The artifact lands on the GitHub Release the workflow
-   creates (`.github/workflows/release.yml`, the "Package the VS Code
-   extension" step).
+1. The Release workflow packages it with the PINNED `@vscode/vsce` (an
+   exact devDependency; `pnpm --filter rho package:vsix` runs it with
+   `--no-dependencies`, the payload governed by the manifest's `files`
+   whitelist: the bundle, the static contributions, the metadata files).
+   The fast suite audits the archive's self-containment on every build
+   (`packages/vscode/test/vsix.test.mjs`: the payload, the empty runtime
+   dependencies, the bundle markers) — and the release job proves the
+   shape a user's machine takes: the archive installs through the editor's
+   own CLI into a CLEAN profile (a fresh extensions directory it alone
+   occupies) and ACTIVATES in a real editor launched without any
+   development extension path (`packages/vscode/test/vsix-install.test.mjs`,
+   the `pnpm --filter rho smoke:vsix` leg; locally it uses the machine's
+   editor, in CI it runs under `xvfb` with skips refused). The artifact
+   lands on the GitHub Release the workflow creates.
 2. The Marketplace publish is the owner's manual step: `npx --yes
    @vscode/vsce publish` from `packages/vscode` (the `vsce` personal-access
    token for the `play-rho` publisher configured once), or the same

@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/std",
   "version": "0.1.0",
-  "description": "The rho standard library: the units `import \"std/<unit>\"` resolves — collections, text, json, io, crypto, parsing, test and the rest — as plain .rho sources.",
+  "description": "The rho standard library: the units `import \"std/<unit>\"` resolves \u2014 collections, text, json, io, crypto, parsing, test and the rest \u2014 as plain .rho sources.",
   "keywords": [
     "rho",
     "standard-library",
@@ -32,6 +32,6 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
-    "prepublishOnly": "pnpm test"
+    "prepack": "pnpm --filter @play-rho/std... run build"
   }
 }

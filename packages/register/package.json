@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/register",
   "version": "0.1.0",
-  "description": "Run .rho files from Node: node --import @play-rho/register app.mjs resolves every .rho import through Node's module.register hooks — compiled with the project's rho.toml, instantiated through the same glue rho build --web generates.",
+  "description": "Run .rho files from Node: node --import @play-rho/register app.mjs resolves every .rho import through Node's module.register hooks \u2014 compiled with the project's rho.toml, instantiated through the same glue rho build --web generates.",
   "keywords": [
     "rho",
     "node",
@@ -47,7 +47,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test $(ls test/*.test.mjs | grep -v browser.test)",
-    "prepublishOnly": "pnpm build && pnpm test",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm --filter @play-rho/register... run build"
   }
 }

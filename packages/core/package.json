@@ -34,6 +34,6 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
-    "prepublishOnly": "pnpm test"
+    "prepack": "pnpm --filter @play-rho/core... run build"
   }
 }

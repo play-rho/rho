@@ -1,7 +1,7 @@
 {
   "name": "@rho-libs/ndarray",
   "version": "0.1.0",
-  "description": "The dense row-major ndarray: shape-checked construction from flat arrays, zeros/filled, bounds-checked get/set with a typed shape error, contiguous reshape/flatten, toArray/clone, equality and nested display, the elementwise family — add/sub/mul/div with scalar operand forms, map/zipMap, comparisons answering masks, and the no-temporary addInto/mulAddInto/scaleInPlace outputs — the scalar reductions sum/product/min/max/countTrue with per-function order, NaN and empty-input laws, the linear algebra dot/matmul and the norm/norm1/normInf norms riding the kernels' cores through the one row-major layout, the transposing copy, and the windows and broadcasting — window/row/col sub-array reads answering their own documented copies, broadcastShape's NumPy-shaped join law, broadcastTo and the four broadcast zips with their no-temporary BroadcastInto twins, over f64, f32, i32 and i64, layered on the kernels package, its f64/f32/i32 arithmetic riding the widened cores.",
+  "description": "The dense row-major ndarray: shape-checked construction from flat arrays, zeros/filled, bounds-checked get/set with a typed shape error, contiguous reshape/flatten, toArray/clone, equality and nested display, the elementwise family \u2014 add/sub/mul/div with scalar operand forms, map/zipMap, comparisons answering masks, and the no-temporary addInto/mulAddInto/scaleInPlace outputs \u2014 the scalar reductions sum/product/min/max/countTrue with per-function order, NaN and empty-input laws, the linear algebra dot/matmul and the norm/norm1/normInf norms riding the kernels' cores through the one row-major layout, the transposing copy, and the windows and broadcasting \u2014 window/row/col sub-array reads answering their own documented copies, broadcastShape's NumPy-shaped join law, broadcastTo and the four broadcast zips with their no-temporary BroadcastInto twins, over f64, f32, i32 and i64, layered on the kernels package, its f64/f32/i32 arithmetic riding the widened cores.",
   "license": "MIT",
   "files": [
     "rho.toml",
@@ -34,6 +34,6 @@
   "type": "module",
   "sideEffects": false,
   "scripts": {
-    "prepublishOnly": "pnpm -w test"
+    "prepack": "pnpm --filter @rho-libs/ndarray... run build"
   }
 }

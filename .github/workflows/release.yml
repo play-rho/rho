@@ -13,8 +13,8 @@
 #     `node tools/release-gate.mjs` green (`node tools/freeze-check.mjs`
 #     computes the first two legs).
 #
-#  3. Check the version everywhere it lives — the release workflow re-checks
-#     every one of these against the tag and fails on any mismatch. A
+#  3. Check the version everywhere it lives — the publish jobs re-check
+#     every one of these against the tag and fail on any mismatch. A
 #     prerelease cut (spec/versions.md's alpha line) bumps all of them to the
 #     prerelease version — e.g. 0.1.0-alpha.1 under tag v0.1.0-alpha.1:
 #       - every version-locked manifest: packages/compiler/package.json,
@@ -24,7 +24,8 @@
 #         packages/playground/package.json,
 #         packages/prettier-plugin-rho/package.json,
 #         packages/vite-plugin/package.json, packages/register/package.json,
-#         packages/esbuild-plugin/package.json, packages/std/package.json,
+#         packages/esbuild-plugin/package.json, packages/webpack-plugin/package.json,
+#         packages/std/package.json,
 #         packages/rho-libs/collections/package.json,
 #         packages/rho-libs/binary/package.json,
 #         packages/rho-libs/crypto/package.json,
@@ -48,40 +49,83 @@
 #         git push origin master v0.1.0
 #     A prerelease cut uses the same steps with a prerelease tag —
 #     `v0.1.0-alpha.N` — and publishes under the `alpha` dist-tag, never
-#     `latest` (the publish job derives the dist-tag from the version;
-#     spec/versions.md's "Publication and the dist-tags").
+#     `latest` (tools/publish-packages.mjs derives the dist-tag from the
+#     version; spec/versions.md's "Publication and the dist-tags").
 #
-#  5. Watch the "Release" workflow run for the tag. It builds and tests,
-#     verifies the versions against the tag, publishes the twenty-five
-#     public npm packages (@play-rho/compiler, @play-rho/runtime,
-#     @play-rho/resolver, @play-rho/cli,
-#     @play-rho/std, @rho-libs/collections, @rho-libs/binary,
-#     @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini,
-#     @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web,
-#     @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray, @play-rho/lsp,
-#     @play-rho/playground,
-#     @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin,
-#     @play-rho/webpack-plugin, @play-rho/prettier-plugin-rho — the same
-#     twenty-five tools/publish.test.mjs packs and audits; the lists are
-#     pinned to tools/public-packages.mjs by tools/release-workflow.test.mjs),
-#     packages the VS Code extension as a .vsix, packs the npm tarballs,
-#     and creates the GitHub Release with the .vsix and the tarballs
-#     attached.
+#  5. Watch the "Release" workflow run for the tag. It runs, in order:
+#       - `test` — the fast suite on both supported Node lines, with the
+#         pinned wasm toolchain aboard so the wasmtime/component/wasm-opt
+#         legs execute (a CI without those binaries would let them skip);
+#       - `gate` — `node tools/release-gate.mjs`, the full release gate
+#         (docs/release-gates.md): the slow suite with its browser, Electron
+#         and soak legs, the pack/consumer/site/fuzz gates and the freeze
+#         check (full history is fetched so the changelog leg can run);
+#       - `vsix` — the extension is packaged with the pinned `@vscode/vsce`
+#         (its client runtime rides inside the bundle; the manifest declares
+#         no runtime dependencies), then installed from the archive into a
+#         clean profile and activated in a real editor — the shape a user's
+#         machine takes (`packages/vscode/test/vsix-install.test.mjs`);
+#       - `publish` — three bounded shards over tools/public-packages.mjs's
+#         public list via `tools/publish-packages.mjs`: each package already
+#         on the registry with the exact version skips by name, so a failed
+#         run resumes where it stopped; a prerelease version publishes under
+#         the `alpha` dist-tag;
+#       - `install-smoke` — `tools/registry-install-smoke.mjs` installs the
+#         released version of every public package FROM the registry into a
+#         fresh consumer and imports it. Before the first publication the
+#         registry legitimately has no such versions, and the smoke then
+#         skips every package BY NAME (its skip is the pre-publication
+#         shape, printed per package) — it never invents a pass: a registry
+#         that cannot answer fails the run loudly;
+#       - `release` — the GitHub Release with the .vsix and the npm
+#         tarballs attached.
+#
+#     Rehearsing without a release: run this workflow by hand
+#     (workflow_dispatch, `dry_run` on). The publish shards pass npm's
+#     dry-run through pnpm — the full publish path with no registry write
+#     and no credentials — the install smoke then verifies the packed
+#     tarballs instead of the registry, and no GitHub Release is created.
+#
+#  The twenty-five public packages (@play-rho/compiler, @play-rho/runtime,
+#  @play-rho/resolver, @play-rho/cli,
+#  @play-rho/std, @rho-libs/collections, @rho-libs/binary,
+#  @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini,
+#  @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web,
+#  @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray, @play-rho/lsp,
+#  @play-rho/playground,
+#  @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin,
+#  @play-rho/webpack-plugin, @play-rho/prettier-plugin-rho — the same
+#  twenty-five tools/publish.test.mjs packs and audits; the lists are
+#  pinned to tools/public-packages.mjs by tools/release-workflow.test.mjs)
+#  all publish through tools/publish-packages.mjs, which reads the one
+#  catalog — this workflow carries no copy of the list.
 #
 # Secrets required (Settings > Secrets and variables > Actions > Secrets):
 #   NPM_TOKEN  npm automation token with publish rights to the @play-rho
 #              scope. Set it once; every release uses it.
 #
-# Only github.com/play-rho/rho publishes (the publish job is gated on the
-# repository; a fork's tag push runs the tests and stops there). The website
-# deploy is pages.yml's job — triggered by the master push, not by the tag —
-# and stays separate from this file on purpose.
+# Only github.com/play-rho/rho publishes (the publish-side jobs are gated on
+# the repository; a fork's tag push runs the tests and the gate and stops
+# there). The website deploy is pages.yml's job — triggered by the master
+# push, not by the tag — and stays separate from this file on purpose. The
+# engine matrix's slow browser legs ride engine-matrix.yml on master; this
+# workflow's gate covers the portable ones (Chrome headless, Electron, the
+# wasmtime legs).
 
 name: Release
 
 on:
   push:
     tags: ["v*.*.*"]
+  # The rehearsal trigger: a hand run with `dry_run` on goes through the
+  # whole publish path without writing to the registry and creates no
+  # release. It never runs by itself.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Rehearse the publish (npm dry-run, tarball smoke, no GitHub Release)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -90,7 +134,7 @@ jobs:
   test:
     name: Build and test the tagged tree (node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     # The suite runs on the engines.node floor (24) and the newest Node line
     # (26) so a forward incompatibility surfaces while 24 is still supported.
     # The publish job stays on the floor; raising it is a separate decision.
@@ -108,6 +152,40 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
 
+      # The wasm toolchain the suite's engine legs need, pinned to release
+      # artifacts and verified against their sha256 (identical to the gate
+      # job's step below — keep the two in sync). Without it the
+      # wasmtime/component/wasm-opt tests skip cleanly; on a release leg
+      # they must execute.
+      - name: Install the pinned wasm toolchain (wasmtime, wasm-tools, wasm-opt)
+        run: |
+          set -eu
+          case "$(uname -m)-$(uname -s)" in
+            x86_64-Linux) ;;
+            *) echo "the pinned wasm toolchain artifacts are x86_64-linux; this runner is $(uname -m)/$(uname -s)" >&2; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/wasm-toolchain"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/wasmtime.tar.xz" \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.1/wasmtime-v52.0.1-x86_64-linux.tar.xz"
+          curl -fsSL --retry 3 -o "$dir/wasm-tools.tar.gz" \
+            "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz"
+          curl -fsSL --retry 3 -o "$dir/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz"
+          cd "$dir"
+          sha256sum -c - <<'DIGESTS'
+          d9ba28a44c5eef07c6ca9290264433087895a601aef48ba7ea37d92922fdca9b  wasmtime.tar.xz
+          cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  wasm-tools.tar.gz
+          1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  binaryen.tar.gz
+          DIGESTS
+          tar -xJf wasmtime.tar.xz
+          tar -xzf wasm-tools.tar.gz
+          tar -xzf binaryen.tar.gz
+          echo "PATH=$dir/wasmtime-v52.0.1-x86_64-linux:$dir/wasm-tools-1.264.0-x86_64-linux:$dir/binaryen-version_134.a/bin:$PATH" >> "$GITHUB_ENV"
+
+      - name: The toolchain must answer (a broken install fails here, not in the tests)
+        run: wasmtime --version && wasm-tools --version && wasm-opt --version
+
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm typecheck
@@ -121,10 +199,199 @@ jobs:
 
       - run: node tools/claimcheck.mjs
 
+  gate:
+    name: The full release gate (browser, Electron, soak, pack, fuzz, freeze)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Full history: the freeze gate reads the changelog's own git history,
+      # so a shallow checkout cannot carry it (docs/release-gates.md).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Identical to the test job's toolchain step (keep the two in sync).
+      - name: Install the pinned wasm toolchain (wasmtime, wasm-tools, wasm-opt)
+        run: |
+          set -eu
+          case "$(uname -m)-$(uname -s)" in
+            x86_64-Linux) ;;
+            *) echo "the pinned wasm toolchain artifacts are x86_64-linux; this runner is $(uname -m)/$(uname -s)" >&2; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/wasm-toolchain"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/wasmtime.tar.xz" \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.1/wasmtime-v52.0.1-x86_64-linux.tar.xz"
+          curl -fsSL --retry 3 -o "$dir/wasm-tools.tar.gz" \
+            "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz"
+          curl -fsSL --retry 3 -o "$dir/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz"
+          cd "$dir"
+          sha256sum -c - <<'DIGESTS'
+          d9ba28a44c5eef07c6ca9290264433087895a601aef48ba7ea37d92922fdca9b  wasmtime.tar.xz
+          cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  wasm-tools.tar.gz
+          1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  binaryen.tar.gz
+          DIGESTS
+          tar -xJf wasmtime.tar.xz
+          tar -xzf wasm-tools.tar.gz
+          tar -xzf binaryen.tar.gz
+          echo "PATH=$dir/wasmtime-v52.0.1-x86_64-linux:$dir/wasm-tools-1.264.0-x86_64-linux:$dir/binaryen-version_134.a/bin:$PATH" >> "$GITHUB_ENV"
+
+      # The Electron leg of the suite's gate runs the demo's own window; its
+      # binary rides the demo's devDependency (a standalone package with its
+      # own lockfile), so this install is what makes the leg real instead of
+      # a named skip. Xvfb is the display surface the window needs on a
+      # headless runner (the Chrome legs are headless with or without it).
+      - name: Install the Electron demo's toolchain (the smoke window's binary)
+        run: pnpm --dir demo/electron install --frozen-lockfile
+
+      - run: pnpm install --frozen-lockfile
+      # Every gate from docs/release-gates.md, in order, one PASS/FAIL line
+      # each: build, typecheck, the probes, the metadata laws, the whole
+      # suite (browser legs, the Electron demo smoke, the soak pins), the
+      # pack/consumer/install gates, the site build, the fuzz, and the
+      # freeze check against the changelog's history.
+      - name: Run the release gate
+        run: xvfb-run -a node tools/release-gate.mjs
+
+  vsix:
+    name: Package the VS Code extension and activate it from the archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      # The build ends in the esbuild bundle (packages/vscode/scripts/
+      # bundle-extension.mjs): the extension's whole runtime — its own
+      # modules and vscode-languageclient — rides inside dist/extension.js,
+      # because the VSIX ships no node_modules. test/vsix.test.mjs (in the
+      # fast suite) already audits the packed archive's self-containment;
+      # this job adds the shape a user's machine takes: install the archive
+      # into a clean profile, activate it in a real editor.
+      - run: pnpm build
+
+      - name: Package the extension with the pinned vsce
+        run: pnpm --filter rho package:vsix
+
+      - name: Install the VSIX into a clean profile and activate it
+        env:
+          RHO_VSIX_PATH: packages/vscode/dist/rho.vsix
+          RHO_VSIX_SMOKE: "1"
+          # A release leg must not pass on a skipped activation proof.
+          RHO_VSIX_SMOKE_STRICT: "1"
+        run: xvfb-run -a pnpm --filter rho smoke:vsix
+
+      - name: Upload the extension artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: vsix
+          path: packages/vscode/dist/rho.vsix
+          retention-days: 7
+
   publish:
-    name: Publish npm packages and create the release
-    needs: test
-    # A fork pushing a tag must not try to publish anywhere.
+    name: Publish npm packages (shard ${{ matrix.shard }} of 3)
+    needs: [test, gate]
+    # A fork pushing a tag (or dispatching a rehearsal) must not publish.
+    if: github.repository == 'play-rho/rho'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Every version-locked manifest (the set tools/versions.test.mjs
+      # pins) and the compiler's VERSION must equal the tag; a rehearsal
+      # (workflow_dispatch) has no tag, so the tree's own VERSION is the
+      # expected value and the check proves the manifests agree with it.
+      # A mismatch stops the release before anything is published. The
+      # list, the VERSION source path and the script's catalog law are
+      # pinned by tools/release-workflow.test.mjs.
+      - name: Verify versions match the release
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            export EXPECTED="${GITHUB_REF#refs/tags/v}"
+          else
+            export EXPECTED=$(sed -n 's/^export const VERSION = "\(.*\)";$/\1/p' packages/compiler/src/version.ts)
+          fi
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const tag = process.env.EXPECTED;
+            const problems = [];
+            for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "rho-libs/collections", "rho-libs/binary", "rho-libs/crypto", "rho-libs/decimal", "rho-libs/csv", "rho-libs/ini", "rho-libs/xml", "rho-libs/graphics", "rho-libs/audio", "rho-libs/web", "rho-libs/nn", "rho-libs/kernels", "rho-libs/ndarray", "vscode", "site", "realhw"]) {
+              const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
+              if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
+            }
+            const source = readFileSync("packages/compiler/src/version.ts", "utf8");
+            const match = /export const VERSION = "(.+?)";/.exec(source);
+            if (!match || match[1] !== tag) problems.push(`compiler VERSION: ${match ? match[1] : "missing"} != ${tag}`);
+            if (problems.length > 0) {
+              console.error(`versions do not match ${tag}:\n  ${problems.join("\n  ")}`);
+              process.exit(1);
+            }
+            console.log(`every version matches ${tag}`);
+          '
+
+      - run: pnpm build
+
+      # pnpm rewrites `workspace:^` dependency ranges to published `^x.y.z`
+      # ranges on publish; each package's `prepack` hook builds its own
+      # closure first. tools/publish-packages.mjs reads the public list from
+      # tools/public-packages.mjs (the one catalog), skips versions the
+      # registry already has (so a re-run resumes), and derives the
+      # dist-tag from the version: `latest` is reserved for a plain version
+      # (spec/versions.md) — a prerelease version, the hyphen, publishes
+      # under the `alpha` dist-tag instead, so a prerelease never becomes a consumer's
+      # default install.
+      - name: Publish this shard (already-published versions skip by name)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          args=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            args="--dry-run"
+          fi
+          node tools/publish-packages.mjs --shard ${{ matrix.shard }} --shards 3 $args
+
+      # The release's tarballs: the same packages, packed (the prepack hook
+      # runs here too), for the GitHub Release and — on a rehearsal — for
+      # the install smoke's consumer legs.
+      - name: Pack this shard's tarballs
+        run: node tools/publish-packages.mjs --shard ${{ matrix.shard }} --shards 3 --pack-only --pack-destination release-artifacts
+
+      - name: Upload the tarballs
+        uses: actions/upload-artifact@v5
+        with:
+          name: npm-tarballs-${{ matrix.shard }}
+          path: release-artifacts/*
+          retention-days: 7
+
+  install-smoke:
+    name: Install and import the released packages as a consumer
+    needs: publish
     if: github.repository == 'play-rho/rho'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -139,95 +406,56 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Every version-locked manifest (the set tools/versions.test.mjs
-      # pins) and the compiler's VERSION must equal the tag; a mismatch
-      # stops the release before anything is published. The list, the
-      # VERSION source path, the publish list and the pack list are pinned
-      # to the package catalogs by tools/release-workflow.test.mjs.
-      - name: Verify versions match the tag
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          node --input-type=module -e '
-            import { readFileSync } from "node:fs";
-            const tag = process.env.TAG.replace(/^v/, "");
-            const problems = [];
-            for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "rho-libs/collections", "rho-libs/binary", "rho-libs/crypto", "rho-libs/decimal", "rho-libs/csv", "rho-libs/ini", "rho-libs/xml", "rho-libs/graphics", "rho-libs/audio", "rho-libs/web", "rho-libs/nn", "rho-libs/kernels", "rho-libs/ndarray", "vscode", "site", "realhw"]) {
-              const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
-              if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
-            }
-            const source = readFileSync("packages/compiler/src/version.ts", "utf8");
-            const match = /export const VERSION = "(.+?)";/.exec(source);
-            if (!match || match[1] !== tag) problems.push(`compiler VERSION: ${match ? match[1] : "missing"} != ${tag}`);
-            if (problems.length > 0) {
-              console.error(`versions do not match tag ${process.env.TAG}:\n  ${problems.join("\n  ")}`);
-              process.exit(1);
-            }
-            console.log(`every version matches ${tag}`);
-          '
+      # The consumer's proof, for every public package. On a release the
+      # versions install FROM the registry into a fresh temp consumer and
+      # import; before the first publication the registry has no versions
+      # yet and the smoke skips every package BY NAME (a printed skip, never
+      # a silent pass — and a registry that cannot answer fails the run).
+      - name: Install and import every public package from the registry
+        if: github.event_name == 'push'
+        run: node tools/registry-install-smoke.mjs --all
 
-      - run: pnpm build
+      # On a rehearsal there is nothing on the registry by design, so the
+      # smoke installs from the packed tarballs instead — the same install
+      # and import law against the dry-run publish output.
+      - name: Download the packed tarballs (rehearsal)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@v5
+        with:
+          pattern: npm-tarballs-*
+          path: packed
+          merge-multiple: true
 
-      # pnpm rewrites `workspace:^` dependency ranges to published `^x.y.z`
-      # ranges on publish; prepublishOnly builds and tests each package once
-      # more before its tarball leaves the machine.
-      # `latest` is reserved for a plain version (spec/versions.md): a
-      # prerelease version — the hyphen — publishes under the `alpha`
-      # dist-tag instead, so a prerelease never becomes a consumer's
-      # default install.
-      - name: Publish the twenty-five public packages to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          tag_args=""
-          case "$TAG" in
-            *-*) tag_args="--tag alpha" ;;
-          esac
-          pnpm --filter @play-rho/compiler --filter @play-rho/runtime \
-            --filter @play-rho/resolver --filter @play-rho/cli --filter @play-rho/std \
-            --filter @rho-libs/collections --filter @rho-libs/binary \
-            --filter @rho-libs/crypto --filter @rho-libs/decimal \
-            --filter @rho-libs/csv --filter @rho-libs/ini --filter @rho-libs/xml \
-            --filter @rho-libs/graphics --filter @rho-libs/audio \
-            --filter @rho-libs/web --filter @rho-libs/nn --filter @rho-libs/kernels \
-            --filter @rho-libs/ndarray \
-            --filter @play-rho/lsp --filter @play-rho/playground \
-            --filter @play-rho/vite-plugin --filter @play-rho/register \
-            --filter @play-rho/esbuild-plugin --filter @play-rho/webpack-plugin \
-            --filter @play-rho/prettier-plugin-rho \
-            publish --access public --no-git-checks $tag_args
+      - name: The rehearsal's consumer proof runs against the packed tarballs
+        if: github.event_name == 'workflow_dispatch'
+        run: node tools/registry-install-smoke.mjs --all --tarballs packed
 
-      # CI has network, so vsce can be fetched here; --no-dependencies keeps
-      # it from bundling node_modules (the extension has none in its payload).
-      - name: Package the VS Code extension
-        run: |
-          cd packages/vscode
-          npx --yes @vscode/vsce package --no-dependencies
-          mkdir -p ../../release-artifacts
-          cp rho-*.vsix ../../release-artifacts/
+  release:
+    name: Create the GitHub Release
+    needs: [publish, install-smoke, vsix]
+    # Only a real tag of this repository creates the release; a rehearsal
+    # (workflow_dispatch) stops after the smoke.
+    if: github.repository == 'play-rho/rho' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Collect the artifacts
+        uses: actions/download-artifact@v5
+        with:
+          path: artifacts
 
-      - name: Collect the npm tarballs
+      - name: Flatten into the release layout
         run: |
           mkdir -p release-artifacts
-          pnpm --filter @play-rho/compiler --filter @play-rho/runtime \
-            --filter @play-rho/resolver --filter @play-rho/cli --filter @play-rho/std \
-            --filter @rho-libs/collections --filter @rho-libs/binary \
-            --filter @rho-libs/crypto --filter @rho-libs/decimal \
-            --filter @rho-libs/csv --filter @rho-libs/ini --filter @rho-libs/xml \
-            --filter @rho-libs/graphics --filter @rho-libs/audio \
-            --filter @rho-libs/web --filter @rho-libs/nn --filter @rho-libs/kernels \
-            --filter @rho-libs/ndarray \
-            --filter @play-rho/lsp --filter @play-rho/playground \
-            --filter @play-rho/vite-plugin --filter @play-rho/register \
-            --filter @play-rho/esbuild-plugin --filter @play-rho/webpack-plugin \
-            --filter @play-rho/prettier-plugin-rho \
-            pack --pack-destination release-artifacts
+          cp artifacts/vsix/rho.vsix "release-artifacts/rho-${TAG}.vsix"
+          cp artifacts/npm-tarballs-*/*.tgz release-artifacts/
+          ls -la release-artifacts
 
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" release-artifacts/* \
             --title "rho $TAG" \

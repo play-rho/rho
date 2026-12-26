@@ -39,6 +39,43 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # The wasm toolchain the suite's engine legs need, pinned to release
+      # artifacts and verified against their sha256 (the same step the
+      # release workflow's test and gate jobs run — keep the three in
+      # sync). Without it the wasmtime/component/wasm-opt tests skip
+      # cleanly by design; on CI that would be every run, so the toolchain
+      # is installed here and the legs execute. A broken download or a
+      # runner of the wrong shape fails this step, never a silent skip.
+      - name: Install the pinned wasm toolchain (wasmtime, wasm-tools, wasm-opt)
+        run: |
+          set -eu
+          case "$(uname -m)-$(uname -s)" in
+            x86_64-Linux) ;;
+            *) echo "the pinned wasm toolchain artifacts are x86_64-linux; this runner is $(uname -m)/$(uname -s)" >&2; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/wasm-toolchain"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/wasmtime.tar.xz" \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.1/wasmtime-v52.0.1-x86_64-linux.tar.xz"
+          curl -fsSL --retry 3 -o "$dir/wasm-tools.tar.gz" \
+            "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz"
+          curl -fsSL --retry 3 -o "$dir/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz"
+          cd "$dir"
+          sha256sum -c - <<'DIGESTS'
+          d9ba28a44c5eef07c6ca9290264433087895a601aef48ba7ea37d92922fdca9b  wasmtime.tar.xz
+          cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  wasm-tools.tar.gz
+          1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  binaryen.tar.gz
+          DIGESTS
+          tar -xJf wasmtime.tar.xz
+          tar -xzf wasm-tools.tar.gz
+          tar -xzf binaryen.tar.gz
+          echo "PATH=$dir/wasmtime-v52.0.1-x86_64-linux:$dir/wasm-tools-1.264.0-x86_64-linux:$dir/binaryen-version_134.a/bin:$PATH" >> "$GITHUB_ENV"
+
+      - name: The toolchain must answer (a broken install fails here, not in the tests)
+        run: wasmtime --version && wasm-tools --version && wasm-opt --version
+
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test

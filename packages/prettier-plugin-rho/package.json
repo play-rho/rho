@@ -1,7 +1,7 @@
 {
   "name": "@play-rho/prettier-plugin-rho",
   "version": "0.1.0",
-  "description": "Format .rho files from prettier: a thin client over @play-rho/compiler's canonical formatter — the parser runs formatResult, the printer emits the canonical text, and the output is `rho fmt`'s byte for byte. A file the formatter refuses (a parse error, or a comment it would have to move) comes back untouched, never reformatted and never stripped of a comment.",
+  "description": "Format .rho files from prettier: a thin client over @play-rho/compiler's canonical formatter \u2014 the parser runs formatResult, the printer emits the canonical text, and the output is `rho fmt`'s byte for byte. A file the formatter refuses (a parse error, or a comment it would have to move) comes back untouched, never reformatted and never stripped of a comment.",
   "keywords": [
     "rho",
     "prettier",
@@ -50,7 +50,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "test:fast": "node --test test/*.test.mjs",
-    "prepublishOnly": "pnpm build && pnpm test",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm --filter @play-rho/prettier-plugin-rho... run build"
   }
 }
