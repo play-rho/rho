@@ -103,7 +103,7 @@ const WORKLOADS = [
   "examples/word-frequency.rho",
   "examples/image-pipeline.rho",
   "examples/compress.rho",
-  "examples/big-integer.rho",
+  "examples/bigint-counting.rho",
 ];
 
 function resolveImport(path, importingFile) {

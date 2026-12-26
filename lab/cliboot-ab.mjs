@@ -207,38 +207,42 @@ async function compareCommands() {
   }
 
   // fmt rewrites in place, so each side formats its own copy of one source
-  // and the two formatted files must match byte for byte.
-  const fmtSrc = path.join(ROOT, "examples/hello.rho");
-  if (existsSync(fmtSrc)) {
-    const fmtA = path.join(scratch, "fmt-before.rho");
-    const fmtB = path.join(scratch, "fmt-after.rho");
-    cpSync(fmtSrc, fmtA);
-    cpSync(fmtSrc, fmtB);
-    const before = runLeg(BEFORE_CLI, ["fmt", fmtA]);
-    const after = runLeg(AFTER_CLI, ["fmt", fmtB]);
-    if (behaviorKey(before) !== behaviorKey(after)) {
-      console.error(
-        `behavior difference on 'fmt':\n` +
-          `--- before stdout ---\n${before.stdout.slice(0, 2000)}\n` +
-          `--- after stdout ---\n${after.stdout.slice(0, 2000)}\n` +
-          `exit ${before.exit} vs ${after.exit}`,
-      );
-      process.exit(1);
-    }
-    const { readFileSync } = await import("node:fs");
-    const fmtABytes = readFileSync(fmtA);
-    const fmtBBytes = readFileSync(fmtB);
-    const same = fmtABytes.equals(fmtBBytes);
-    if (!same) {
-      console.error("behavior difference on 'fmt': the formatted files differ byte-wise");
-      process.exit(1);
-    }
-    results.push({
-      name: "fmt (in-place rewrite, files compared byte-wise)",
-      exit: after.exit,
-      behaviorHash: createHash("sha256").update(fmtABytes).digest("hex"),
-    });
+  // and the two formatted files must match byte for byte. The fixture is a
+  // tracked example: a missing file aborts the driver loudly — the leg must
+  // never silently drop out of the identity battery again (the sweep found
+  // the old existsSync skip had dead-gated this leg on a retired example).
+  const fmtSrc = path.join(ROOT, "examples/greet.rho");
+  if (!existsSync(fmtSrc)) {
+    throw new Error(`cliboot-ab: the fmt leg's fixture is missing: ${fmtSrc}`);
   }
+  const fmtA = path.join(scratch, "fmt-before.rho");
+  const fmtB = path.join(scratch, "fmt-after.rho");
+  cpSync(fmtSrc, fmtA);
+  cpSync(fmtSrc, fmtB);
+  const before = runLeg(BEFORE_CLI, ["fmt", fmtA]);
+  const after = runLeg(AFTER_CLI, ["fmt", fmtB]);
+  if (behaviorKey(before) !== behaviorKey(after)) {
+    console.error(
+      `behavior difference on 'fmt':\n` +
+        `--- before stdout ---\n${before.stdout.slice(0, 2000)}\n` +
+        `--- after stdout ---\n${after.stdout.slice(0, 2000)}\n` +
+        `exit ${before.exit} vs ${after.exit}`,
+    );
+    process.exit(1);
+  }
+  const { readFileSync } = await import("node:fs");
+  const fmtABytes = readFileSync(fmtA);
+  const fmtBBytes = readFileSync(fmtB);
+  const same = fmtABytes.equals(fmtBBytes);
+  if (!same) {
+    console.error("behavior difference on 'fmt': the formatted files differ byte-wise");
+    process.exit(1);
+  }
+  results.push({
+    name: "fmt (in-place rewrite, files compared byte-wise)",
+    exit: after.exit,
+    behaviorHash: createHash("sha256").update(fmtABytes).digest("hex"),
+  });
 
   rmSync(scratch, { recursive: true, force: true });
   return results;
