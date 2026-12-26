@@ -501,3 +501,21 @@ gate, this ledger's row, and the README.
 Re-running the gate: `pnpm build && node lab/libbudget.mjs` (the loaded-machine
 recipe; a quiet window re-takes it honestly through the walls-ledger row);
 `node lab/libbudget.mjs --smoke` compiles and checks without timing.
+
+## The optimization-IR spike driver (dev-only)
+
+`lab/ssa-spike/run.mjs` drives the optimizer ADR's step-1 spike — the
+structured-SSA form with block arguments that
+`spec/internals/optimization-ir.md` decides and the compiler test tree's
+`packages/compiler/test/ssair.ts` implements (dev-only, never wired into
+the production pipeline; `tools/adr-optimization-ir.test.mjs` pins the
+surface and the not-wired law). The driver compiles the record's numeric
+loop at `--opt none`, converts it, answers the dominance and use-def
+queries, runs the declared-law fold + GVN rewrite, and legalizes back to
+structured MIR that the production emitter spells — the loop's stdout,
+exit and live-object answers identical to the compile's own module on
+every leg. Verdict, honest micro-costs and re-run commands:
+`notes/ssa-spike.md`; record: `results/ssa-spike.json`.
+
+Re-running the driver: `pnpm build && node lab/ssa-spike/run.mjs`
+(`--out` records elsewhere, `--rounds N` sets the timing sample size).
