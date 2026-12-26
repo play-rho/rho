@@ -8,11 +8,14 @@
 // and inner-dimension refusals matched by variant and payload. The
 // transpose round-trips at every rank tested, its copy independence
 // proven both directions, the rank-3 cell map held to a hand-computed
-// flat. And the steady-state allocation pin: the i64 reduction battery
+// flat. And the steady-state allocation pins: the i64 reduction battery
 // — sum, product, min, max, countTrue, norm, norm1, normInf, every one
 // Result-free at this width — runs thirty rounds through the std/memory
 // counter with a zero delta, the runtime face of the no-copy law the
-// tools leg's IR walker carries for all four widths.
+// tools leg's IR walker carries for all four widths; and matmul's own
+// steady-state pin holds every width's per-call counted-allocation cost
+// to its answer alone (the arrays' own flats feed the kernel, no input
+// copy), the runtime face of the call-target law the tools leg carries.
 
 import "ndarray/dense";
 import "ndarray/densef32";
@@ -636,6 +639,98 @@ fn main() -> i32 {
   s.eqI64("the pin battery maxes", 6, densei64.max(p));
   s.eqI32("the pin battery counts", 6, densei64.countTrue(p));
   s.eqF64("the pin battery norms", 9.539392014169456, densei64.norm(p));
+
+  // -------------------------------------- the matmul steady-state pin --
+
+  // matmul's input side allocates nothing: the arrays' own flats feed the
+  // kernels' gemm (the struct's row-major store IS the layout the kernel
+  // spells), so a call's whole allocation story is its answer — the cells,
+  // the shape, the struct and the language's own Result boxes. The input
+  // copies the delegated widths once carried (`toArray` on both operands,
+  // two counted allocations each, four per call together) are gone, so
+  // the steady-state counter holds every width's per-call cost to its
+  // answer alone: thirty rounds, answers dropped, the delta at most
+  // thirty rounds times the measured steady state (six counted objects
+  // per call where the kernels' gemm rides, four where the module's own
+  // core does) plus one object of headroom — a reintroduced input-copy
+  // pair, or any stray per-call temps, pushes past. The sharp teeth for
+  // even a single-copy case ride the tools leg's call-target set, which
+  // admits no `copied`/`toArray` on the path at all.
+  let ma = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mb = match dense.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match dense.matmul(ma, mb) {
+    Ok(c) => cellsMatch64(s, "the f64 pin matmul did its work", c, [58.0, 64.0, 139.0, 154.0]),
+    Err(_) => s.isTrue("the f64 pin matmul answered Ok", false),
+  }
+  let beforeM64 = memory.allocations();
+  for round in 0..30 {
+    dense.matmul(ma, mb);
+  }
+  let afterM64 = memory.allocations();
+  s.isTrue("the f64 matmul call costs its answer alone", afterM64 - beforeM64 <= 30 * 7);
+
+  let maf = match densef32.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mbf = match densef32.from([7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match densef32.matmul(maf, mbf) {
+    Ok(c) => cellsMatch32(s, "the f32 pin matmul did its work", c, [58.0, 64.0, 139.0, 154.0]),
+    Err(_) => s.isTrue("the f32 pin matmul answered Ok", false),
+  }
+  let beforeM32 = memory.allocations();
+  for round in 0..30 {
+    densef32.matmul(maf, mbf);
+  }
+  let afterM32 = memory.allocations();
+  s.isTrue("the f32 matmul call costs its answer alone", afterM32 - beforeM32 <= 30 * 7);
+
+  let mai = match densei32.from([1, 2, 3, 4, 5, 6], [2, 3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mbi = match densei32.from([7, 8, 9, 10, 11, 12], [3, 2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match densei32.matmul(mai, mbi) {
+    Ok(c) => cellsMatchI32(s, "the i32 pin matmul did its work", c, [58, 64, 139, 154]),
+    Err(_) => s.isTrue("the i32 pin matmul answered Ok", false),
+  }
+  let beforeMi32 = memory.allocations();
+  for round in 0..30 {
+    densei32.matmul(mai, mbi);
+  }
+  let afterMi32 = memory.allocations();
+  s.isTrue("the i32 matmul call costs its answer alone", afterMi32 - beforeMi32 <= 30 * 5);
+
+  let maw = match densei64.from([1, 2, 3, 4, 5, 6], [2, 3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mbw = match densei64.from([7, 8, 9, 10, 11, 12], [3, 2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match densei64.matmul(maw, mbw) {
+    Ok(c) => cellsMatchI64(s, "the i64 pin matmul did its work", c, [58, 64, 139, 154]),
+    Err(_) => s.isTrue("the i64 pin matmul answered Ok", false),
+  }
+  let beforeMi64 = memory.allocations();
+  for round in 0..30 {
+    densei64.matmul(maw, mbw);
+  }
+  let afterMi64 = memory.allocations();
+  s.isTrue("the i64 matmul call costs its answer alone", afterMi64 - beforeMi64 <= 30 * 5);
 
   println(s.report());
   s.exitCode()

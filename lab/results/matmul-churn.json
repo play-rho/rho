@@ -1,0 +1,324 @@
+{
+  "item": "perfopt-rank7-matmul",
+  "lever": "dense.rho/densef32.rho matmul passed a.toArray()/b.toArray() into the kernels' gemm — two full flat copies plus their heap objects churned per call — while NdArray's own data IS the contiguous row-major layout gemm spells; the lever passes a.data/b.data directly (answers byte-identical, allocation-only)",
+  "date": "2026-12-26",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "method": "lab/matmulchurn-ab.mjs — two checkouts of the same workspace compiled side by side in one Node process (--baseline names the pre-change checkout; each arm compiles and links its own dense.rho through its own repo-relative resolver). One timed run = one main() call = the fixed fill + reps matmul passes + one checksum line, spelled identically in both arms; the determinism law holds first (byte-identical checksum lines across arms — the lever moves allocation, never arithmetic — and live objects 0 after every run); 3 warm-ups, then min-of-5 interleaved rounds (order rotated per round) with one calibrationReading() between rounds; a round past the 1.8 burst bar is recorded but never counted; only within-record ratios are claims, every absolute wall provisional under its load. The allocation leg rides the same arms without timing: a driver prints its std/memory counter delta across thirty matmul calls per width (answers dropped), recorded beside each arm's compiled matmul callee set. The i64 width is the control: its matmul never copied an input, so neither its walls nor its counts may move.",
+  "loadAverageAtStart": "15.22 33.99 32.84",
+  "loadCaveat": "the working machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
+  "allocationLeg": {
+    "dense": {
+      "countedAllocationsPerCall": {
+        "pre": 10,
+        "post": 6,
+        "delta": -4
+      },
+      "matmulCallees": {
+        "pre": [
+          "dense.copied",
+          "gemm.matmul"
+        ],
+        "post": [
+          "gemm.matmul"
+        ]
+      }
+    },
+    "densef32": {
+      "countedAllocationsPerCall": {
+        "pre": 10,
+        "post": 6,
+        "delta": -4
+      },
+      "matmulCallees": {
+        "pre": [
+          "densef32.copied",
+          "gemm.matmulF32"
+        ],
+        "post": [
+          "gemm.matmulF32"
+        ]
+      }
+    },
+    "densei32": {
+      "countedAllocationsPerCall": {
+        "pre": 4,
+        "post": 4,
+        "delta": 0
+      },
+      "matmulCallees": {
+        "pre": [
+          "densei32.matmulCore"
+        ],
+        "post": [
+          "densei32.matmulCore"
+        ]
+      }
+    },
+    "densei64": {
+      "countedAllocationsPerCall": {
+        "pre": 4,
+        "post": 4,
+        "delta": 0
+      },
+      "matmulCallees": {
+        "pre": [
+          "densei64.matmulCore"
+        ],
+        "post": [
+          "densei64.matmulCore"
+        ]
+      }
+    }
+  },
+  "configs": {
+    "churn-f64-24x24": {
+      "reason": "the lever's shape: 24x24 f64 layers, matmul in a loop, the two toArray copies rode every call",
+      "checksum": "-310800000.0",
+      "reps": 20000,
+      "minMs": {
+        "pre": 342.84,
+        "post": 325.43
+      },
+      "ratio": 1.05,
+      "rounds": [
+        {
+          "ms": {
+            "post": 325.96,
+            "pre": 347.28
+          },
+          "cal": 0.99,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 344.05,
+            "post": 325.68
+          },
+          "cal": 0.98,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 328.56,
+            "pre": 346.13
+          },
+          "cal": 0.98,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 342.84,
+            "post": 327.42
+          },
+          "cal": 0.99,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 325.43,
+            "pre": 344.13
+          },
+          "cal": 0.98,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 0.99,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.99,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "churn-f32-24x24": {
+      "reason": "the f32 twin: the same two copies rode gemm.matmulF32's callers",
+      "checksum": "-310800000.0",
+      "reps": 20000,
+      "minMs": {
+        "pre": 342.82,
+        "post": 325.61
+      },
+      "ratio": 1.05,
+      "rounds": [
+        {
+          "ms": {
+            "post": 326.63,
+            "pre": 342.82
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 370.22,
+            "post": 352.02
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 365.57,
+            "pre": 360.99
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 345.11,
+            "post": 325.61
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 326.52,
+            "pre": 343.72
+          },
+          "cal": 1.03,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    },
+    "churn-i64-24x24": {
+      "reason": "the control: i64 matmul rides its own plain core with the flats passed directly — no copies before or after, its walls must not move",
+      "checksum": "-310800000",
+      "reps": 20000,
+      "minMs": {
+        "pre": 311.7,
+        "post": 311.8
+      },
+      "ratio": 1,
+      "rounds": [
+        {
+          "ms": {
+            "post": 315.77,
+            "pre": 318.9
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 317.72,
+            "post": 316.83
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 311.8,
+            "pre": 311.7
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 312.17,
+            "post": 311.81
+          },
+          "cal": 1,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 312.68,
+            "pre": 313.04
+          },
+          "cal": 1,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ]
+    }
+  },
+  "loadAverageAtEnd": "12.34 32.12 32.20"
+}

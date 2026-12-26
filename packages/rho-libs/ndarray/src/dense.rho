@@ -4,11 +4,11 @@
 /// AN ARRAY IS ITS SHAPE PLUS ITS CELLS. An `NdArray` owns one flat
 /// `Array[f64]` and one shape, row-major: the last dimension steps by one
 /// cell and dimension `d` steps by the product of the dimensions after it
-/// — the one layout kernels' gemm spells, so `toArray`'s copy feeds
-/// `gemm.matmul` directly. The shape is fixed at construction;
-/// `reshape`/`flatten` answer new arrays (documented copies), so two
-/// ndarrays never share cells and a `set` is invisible to every other
-/// holder.
+/// — the one layout kernels' gemm spells, so the array's own flat feeds
+/// `gemm.matmul` directly and `matmul` copies no input. The shape is
+/// fixed at construction; `reshape`/`flatten` answer new arrays
+/// (documented copies), so two ndarrays never share cells and a `set` is
+/// invisible to every other holder.
 ///
 /// THE SHAPE LAW. A shape is rank at least 1 with every dimension at
 /// least 1, and its running cell count must stay within i32 — refused as
@@ -46,8 +46,9 @@
 /// function's doc carries its own order, NaN and empty-input law (the
 /// shape law keeps at least one cell, so no fold is ever empty).
 /// `dot`/`matmul` ride the kernels' own cores (`vector.dot`,
-/// `gemm.matmul`) through the one row-major layout `toArray` spells, and
-/// the norms (`norm`/`norm1`/`normInf`) fold the same flat order.
+/// `gemm.matmul`) entered with the arrays' own flats — the row-major
+/// layout the struct stores, so neither copies an input — and the norms
+/// (`norm`/`norm1`/`normInf`) fold the same flat order.
 /// `transpose` answers a NEW array — the shape reversed, the cells
 /// transposed, one documented pass: two ndarrays never share cells and
 /// the borrow model carries no strided view, so the copy is the answer
@@ -1384,8 +1385,9 @@ pub fn countTrue(a: NdArray) -> i32 {
 //
 // `dot`, `matmul` and the norms. The floats ride the kernels' own cores
 // where the kernels ship them — `dot`'s multiply-add chain and gemm's
-// i-k-j walk, both entered with the flats in the one row-major layout
-// `toArray` spells — and the walks the kernels do not ship are this
+// i-k-j walk, both entered with the arrays' own flats (the struct's
+// row-major store IS the one layout the kernels spell, so neither call
+// copies an input) — and the walks the kernels do not ship are this
 // module's own ordinary loops the vectorizer handles. No V128 and no
 // wasm mnemonic anywhere: what the caller sees is shapes, cells and one
 // documented order per answer.
@@ -1430,16 +1432,17 @@ pub fn dot(a: NdArray, b: NdArray) -> Result[f64, NdErr] {
 
 /// The matrix product `a * b`: `a` (m x k) times `b` (k x n) answering a
 /// NEW m x n array, row-major — kernels' own `gemm.matmul` over the two
-/// arrays' flat cells (the one layout it spells; `toArray`'s copy is the
-/// documented pass), so each output cell accumulates over k ascending,
-/// one IEEE multiply and one IEEE add per term, in the exact scalar
-/// order. The gates, before any work: both ranks must be 2
-/// (`RankMismatch(2, got)` naming the rank that is not), and `a`'s
-/// columns must equal `b`'s rows (`SizeMismatch(aCols, bRows)`). The NaN
-/// law is the IEEE chain's: a NaN in any term of a cell turns that cell
-/// NaN. The empty-input law: the shape law keeps every dimension at
-/// least 1, so the product always has cells — the kernels' `k == 0`
-/// empty-product arm is unreachable.
+/// arrays' own flat cells (the struct's row-major store IS the one
+/// layout the kernel spells, so no input is copied; the answer's own
+/// cells and shape are the only allocations), so each output cell
+/// accumulates over k ascending, one IEEE multiply and one IEEE add per
+/// term, in the exact scalar order. The gates, before any work: both
+/// ranks must be 2 (`RankMismatch(2, got)` naming the rank that is not),
+/// and `a`'s columns must equal `b`'s rows (`SizeMismatch(aCols,
+/// bRows)`). The NaN law is the IEEE chain's: a NaN in any term of a
+/// cell turns that cell NaN. The empty-input law: the shape law keeps
+/// every dimension at least 1, so the product always has cells — the
+/// kernels' `k == 0` empty-product arm is unreachable.
 ///
 /// # Params
 ///
@@ -1468,7 +1471,7 @@ pub fn matmul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
     return Err(NdErr.SizeMismatch(k, b.shape[0]));
   }
   let n = b.shape[1];
-  match gemm.matmul(a.toArray(), b.toArray(), m, k, n) {
+  match gemm.matmul(a.data, b.data, m, k, n) {
     Ok(cells) => {
       let shape: Array[i32] = [m, n];
       Ok(NdArray { data: cells, shape: shape })

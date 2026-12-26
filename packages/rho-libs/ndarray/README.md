@@ -35,7 +35,8 @@ version (spec/versions.md).
 
 - **One canonical order.** Row-major, the layout kernels' gemm spells: the
   last index varies fastest, dimension `d` steps by the product of the
-  dimensions after it. `toArray`'s copy feeds `gemm.matmul` directly.
+  dimensions after it. The array's own flat IS that layout, so `matmul`
+  feeds `gemm.matmul` directly — no input copy.
 - **No hidden copies.** `get`/`set` are direct flat indexing — nothing
   copies on the accessor path (an allocation walk in the package's test
   wiring holds this). The operations that DO copy say so in their own
@@ -69,10 +70,10 @@ version (spec/versions.md).
   ndarrays never share cells and the borrow model carries no strided
   view, so the copy IS the answer: a transpose hides nothing, and the
   round trip is exact at every rank. `dot`/`matmul` ride the kernels'
-  own cores through the one row-major layout `toArray` spells (at the
-  widths the kernels ship none — i64 dot, the integer gemms — the plain
-  loop is the honest answer), and every refuser checks its shape before
-  any work.
+  own cores entered with the arrays' own flats — the stored row-major
+  layout, no input copy (at the widths the kernels ship none — i64 dot,
+  the integer gemms — the plain loop is the honest answer), and every
+  refuser checks its shape before any work.
 - **A window copies; a broadcast writes its own cells.** The same law
   shapes the windows and the broadcasting: a rho slice is a borrowed
   flat window that cannot live inside a struct or an `Option`, so no
@@ -291,9 +292,11 @@ shipped rule, stated in the docs; `densei64.dot` is the honest plain
 loop, the kernels shipping no i64 width). `matmul` takes rank-2 operands
 — `a` (m x k) times `b` (k x n), refusing with `RankMismatch(2, got)` or
 `SizeMismatch(aCols, bRows)` before any work — and rides the kernels'
-gemm at the float widths through the one row-major layout `toArray`
-spells, the module's own i-k-j loop at i32/i64, each output cell
-accumulating over k ascending. The norms fold the same flat order:
+gemm at the float widths entered with the arrays' own flats (the stored
+row-major layout the kernel spells; no input copy — a call's whole
+allocation story is its answer), the module's own i-k-j loop at i32/i64,
+each output cell accumulating over k ascending. The norms fold the same
+flat order:
 `norm` is the Euclidean square root of the sum of squares, `norm1` the
 sum of absolute values, `normInf` the largest. And `transpose` answers a
 NEW array — the shape reversed, the cells transposed, one documented
