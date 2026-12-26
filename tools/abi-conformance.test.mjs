@@ -1052,20 +1052,30 @@ describe("abi conformance (spec/abi.md leg a)", () => {
   it("the section parses per the spec's grammar and agrees with the compiler's reader", () => {
     // The identity fields (chapter 1 and 2's law): the numbering starts at
     // abi 1.0 / core 1.0 with the record grammar; the bare compile records
-    // no compiler version and no build id, a pure module records no feature
-    // and no capability, and the core pair is the core counter's own
-    // (core 1.1 is the type registry's addition — the intern and the
-    // provider reserve's registry region).
+    // no compiler version and no build id, the core pair is the core
+    // counter's own (core 1.1 is the type registry's addition — the intern
+    // and the provider reserve's registry region).
     assert.deepEqual(FIXTURE_ABI.abiVersion, { major: 1, minor: 9 }, "the numbering restarted at 1.0 with the record grammar; 1.9 is the dynamic VALUE kind (code 24, the builtin dynamic type's held-opaque JavaScript value) beside 1.8's async face's records (the async-exports record 15 and the async-imports record 16, the Promise face's rows) beside 1.7's docs and worker-exports records and the extern-handle kind (code 23 — the opaque host-object references; 1.6 the array-packed kind — edge 22; 1.5 the handle kind, 1.4 the fn value kind, 1.3 the link and core records, 1.2 the tuple and element-walking collection kinds, 1.1 the panic-hook and variadic-exports records)");
     assert.deepEqual(FIXTURE_ABI.coreVersion, { major: 1, minor: 1 }, "the core counter restarts at 1.0 beside it; 1.1 is the type registry");
     assert.deepEqual(FIXTURE_ABI.coreVersion, coreVersionPair(), "the section records the core counter's own pair");
     assert.equal(FIXTURE_ABI.buildId, "", "a bare build records no build id");
     assert.equal(FIXTURE_ABI.compilerVersion, "");
-    assert.deepEqual(FIXTURE_ABI.features, []);
-    // The fixture's status main carries the `_start` wrapper, whose
-    // proc_exit import records the streams tier (the fixed imports record
-    // their tier beside the declared externs).
-    assert.deepEqual(FIXTURE_ABI.capabilities, ["wasi-streams"]);
+    // The features record follows the emitted BYTES, not the source's
+    // spelling (features.ts's per-byte tier law): the fixture spells no
+    // SIMD type, but the default build's vectorizer widens `total`'s
+    // for-in reduction over Array[i32] into v128 window loads (a build
+    // with `features = []` compiles the same loop byte-for-byte scalar
+    // and records nothing — the off build is the gate), so the module
+    // needs the simd tier and the section records it.
+    assert.deepEqual(FIXTURE_ABI.features, ["simd"]);
+    // The capability list is the "what does this module need" answer
+    // (chapter 8): the module's own wasm feature tiers first — the simd
+    // tier the vectorizer's widened `total` loop put in the bytes — then
+    // the host groups and the seam tiers the import section names. The
+    // fixture's status main carries the `_start` wrapper, whose proc_exit
+    // import records the streams tier (the fixed imports record their
+    // tier beside the declared externs).
+    assert.deepEqual(FIXTURE_ABI.capabilities, ["simd", "wasi-streams"]);
     assert.equal(FIXTURE_ABI.hookPath, false, "a build that registers no hook records no panic-hook row");
     // The whole section, parser against the compiler's own reader: the
     // grammar and the artifact cannot drift apart silently.
