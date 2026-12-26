@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-26",
+  "what": "the optimization-IR spike driven on the ADR's numeric loop",
+  "adr": "spec/internals/optimization-ir.md (decision 4, step 1's evidence of shape)",
+  "spike": "packages/compiler/test/ssair.ts (built dist/test/ssair.js), driver lab/ssa-spike/run.mjs",
+  "runner": "pnpm build && node lab/ssa-spike/run.mjs",
+  "machine": {
+    "platform": "darwin arm64 25.2.0",
+    "cpus": 12,
+    "loadavg_start": [
+      8.19,
+      7.89,
+      5.5
+    ],
+    "loadavg_end": [
+      8.19,
+      7.89,
+      5.5
+    ],
+    "load_note": "Parallel agent lanes run on this machine. The micro-costs are min-of-N samples of a dev spike over one small function, recorded as facts with the load named; they gate nothing."
+  },
+  "loop": {
+    "source": "the ADR spike suite's LOOP_SRC (Array[i32] accumulation, duplicated product, folded constant)",
+    "answer": {
+      "stdout": "12416",
+      "exit": 0,
+      "live_objects": 0
+    }
+  },
+  "shape": {
+    "blocks": 7,
+    "values": 37,
+    "live_instructions": 39,
+    "header_block_arguments": 2,
+    "counter_uses": 6
+  },
+  "rewrite": {
+    "folded": 2,
+    "commoned": 16,
+    "binops_before": 10,
+    "binops_after": 7
+  },
+  "cost_samples_us": {
+    "toSsa": {
+      "min": 25.916,
+      "median": 40.292
+    },
+    "legalize_round_trip": {
+      "min": 30.166,
+      "median": 31.041
+    },
+    "emitWasm": {
+      "min": 200,
+      "median": 262.875
+    },
+    "unit": "µs",
+    "rounds": 200
+  },
+  "parity": {
+    "no_rewrite_round_trip": "stdout, exit and live objects identical to the compile's module",
+    "rewritten_round_trip": "stdout, exit and live objects identical to the compile's module",
+    "rc_balance": "verifyRcBalance re-checks every legalized body"
+  }
+}
