@@ -28,8 +28,8 @@
 /// WRITER. Every `put` writes `v` masked to its low `n` bits (n = 0
 /// writes nothing); widths up to 64 bits per put. Widths above 8 spill
 /// whole bytes out of the register, chunk by chunk, so a put of any width
-/// produces exactly the same byte sequence as one-bit-at-a-time writing
-/// (the round-trip tests pin this). `flush` zero-pads the final partial
+/// produces exactly the same byte sequence as one-bit-at-a-time writing.
+/// `flush` zero-pads the final partial
 /// byte — MSB-first pads the LOW bits of the last byte, LSB-first pads the
 /// HIGH bits — and hands back the buffer. It is the LAST step: flushing
 /// mid-stream would misalign every later put, so the writer is dropped

@@ -912,7 +912,7 @@ function reduceFunc(fn: IrFunc): void {
     if (placed.length > 0) placements.push({ list, at: loopPos, instrs: placed });
 
     // The step pairs land right after the induction's step write, in step
-    // order — recorded like the prologues and landed by `placeAll`.
+    // order — recorded like the prologues and placed by `placeAll`.
     if (steps.length > 0) {
       const stepPlaced: IrInstr[] = [];
       for (const sp of steps) {

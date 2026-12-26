@@ -303,17 +303,6 @@ function emitGcChildBody(): Uint8Array {
   w.byte(OP_RETURN);
   w.byte(OP_END);
 
-  // mode 3 (dispose): release the child's count ONLY when the child
-  // survives the collect (BLACK — rooted outside the island, or flooded
-  // live): the dying parent's edge was one of its counts, and the external
-  // owners keep it alive with the rest. A GRAY child dies through the pop
-  // loop's own once-guard, so its count is irrelevant — and its first word
-  // becomes a free-list link at its death. A DEAD child already left: its
-  // first word IS a free-list link right now, and the decrement would bend
-  // the allocator's list (the repeat law's first break). So the mode writes
-  // exactly one word, on BLACK exactly; the old GRAY re-push only queued
-  // duplicates (every GRAY list entry is queued before the pop loop runs)
-  // and is gone.
   // mode 3 (dispose, the only mode left): release the child's count ONLY
   // when the child survives the collect (BLACK — rooted outside the island,
   // or flooded live): the dying parent's edge was one of its counts, and
@@ -322,9 +311,9 @@ function emitGcChildBody(): Uint8Array {
   // and its first word becomes a free-list link at its death. A DEAD child
   // already left: its first word IS a free-list link right now, and the
   // decrement would bend the allocator's list (the repeat law's first
-  // break). So the mode writes exactly one word, on BLACK exactly; the old
-  // GRAY re-push only queued duplicates (every GRAY list entry is queued
-  // before the pop loop runs) and is gone.
+  // break). So the mode writes exactly one word, on BLACK exactly — a GRAY
+  // re-push would only queue duplicates (every GRAY list entry is queued
+  // before the pop loop runs).
   w.byte(OP_LOCAL_GET).u32(4);
   w.byte(OP_I32_CONST).s32(GC_COLOR_BLACK);
   w.byte(OP_I32_EQ);

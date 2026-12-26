@@ -112,7 +112,7 @@ export function emitRhoStrCharAtBody(buildIdx: number): Uint8Array {
   w.byte(OP_END);
   // Non-ASCII: the side index carries the character's byte offset. A past-
   // the-end index (a negative one is a huge unsigned) leaves the Option as
-  // allocated — the None packing — exactly what the old walk answered.
+  // allocated — the None packing.
   emitEnsureStrIndex(w, 0, 11, buildIdx);
   w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(12);
   w.byte(OP_BLOCK).byte(BLOCK_VOID);

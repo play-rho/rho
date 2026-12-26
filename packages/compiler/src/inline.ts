@@ -145,10 +145,10 @@ const MAX_CALLER_GROWTH = 2;
 const GLOBAL_INSTR_BUDGET = 25_000;
 
 /**
- * The engines' function-local ceiling, measured: V8 instantiates a function
- * with exactly 50,000 declared locals and refuses 50,001 with `local count
- * too large` — the product bug this gate cures compiled a 69,496-local
- * `main`, a module no real engine accepts.
+ * The engines' function-local ceiling: V8 instantiates a function with
+ * exactly 50,000 declared locals and refuses 50,001 with `local count too
+ * large`, so this gate keeps every emitted function inside the one ceiling
+ * every engine accepts.
  */
 export const ENGINE_MAX_FUNCTION_LOCALS = 50_000;
 

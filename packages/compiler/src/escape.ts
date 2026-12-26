@@ -653,8 +653,8 @@ function promoteFunc(fn: IrFunc): void {
   // first bare declare per local, and per consumed local the count and the
   // last-seen binding. The per-carrier scans this replaces walked the whole
   // function body twice per carrier — a C-carrier merge-heavy body paid
-  // C x B twice, measured at 16.5x-24.8x per 10x input in the survey's
-  // probe (lab/memsurvey/widen-judge.mjs).
+  // C x B twice (the survey's probe lives at
+  // lab/memsurvey/widen-judge.mjs).
   const bareDeclareOf = new Map<number, IrInstr>();
   const bindingsOf = new Map<number, { count: number; binding?: IrInstr; kind?: PairKind }>();
   for (const list of lists) {

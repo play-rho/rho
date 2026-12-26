@@ -29,8 +29,8 @@
 /// v << 16; 24-bit v becomes v << 8; 32-bit stays v). The mapping is exact
 /// arithmetic in both directions: `write` takes each sample's top bits with
 /// an arithmetic shift, so a sample that came from `read` round-trips
-/// bit-exactly, and the two views agree bit-exactly at 16 bits (pinned by
-/// the suite in both directions). Values that are not representable at the
+/// bit-exactly, and the two views agree bit-exactly at 16 bits. Values
+/// that are not representable at the
 /// written width lose their low bits to the shift — the documented rule,
 /// never a surprise.
 ///
@@ -46,8 +46,7 @@
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same samples or the same error; no
-/// input traps, and every run is leak-free (the test drivers end at zero
-/// live objects).
+/// input traps, and every run is leak-free.
 ///
 /// # Example
 ///

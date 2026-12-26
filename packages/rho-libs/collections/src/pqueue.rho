@@ -16,8 +16,7 @@
 /// STABILITY IS NOT GUARANTEED, and this is the documented determinism rule
 /// of the module: when several elements compare equal, their relative order
 /// at pop time is UNSPECIFIED — sift-up/down swap freely across equal keys,
-/// so pops of equal keys may come out in any order (a seeded grid with
-/// duplicate keys in the test suite asserts multiset equality, not order).
+/// so pops of equal keys may come out in any order).
 /// Callers who need ties broken must encode the tie-breaker into `less` (and
 /// into the element, as sort does).
 ///

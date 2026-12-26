@@ -1,8 +1,8 @@
 /// sort — stable merge sort and ordered-array helpers, written in rho.
 ///
-/// Everything here is an EXACT algorithm: no probabilistic shortcuts, and the
-/// test suite asserts exact output orderings, including stability proofs
-/// (records sharing a sort key must come out in their input order).
+/// Everything here is an EXACT algorithm: no probabilistic shortcuts. The
+/// output ordering is exact, and stable — records sharing a sort key come
+/// out in their input order.
 ///
 /// The comparison is caller-supplied in one of two conventions, one function
 /// per convention: `sortBy` takes the predicate `less(a, b)` returning true

@@ -32,8 +32,8 @@
 /// overlong forms, surrogates and anything above U+10FFFF rejected,
 /// truncated end-of-buffer sequences rejected, the empty buffer valid.
 /// utf8Push appends one code point and answers its byte width;
-/// utf8Width is the same table as a pure query, and the drivers pin the
-/// two side by side. The grammar's enumeration is in
+/// utf8Width is the same table as a pure query; the two answer side by
+/// side. The grammar's enumeration is in
 /// spec/reference/stdlib.md.
 ///
 /// INCREMENTAL DECODING (utf8FeedNew / push / finish): a byte-at-a-time

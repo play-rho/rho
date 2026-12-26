@@ -4,9 +4,9 @@
 /// NO CLOCK. Everything here is arithmetic over explicit values: Unix-epoch
 /// seconds, milliseconds inside a second, and day counts. There is no way
 /// to read the current time (a host clock needs the extern feature, which
-/// is deliberately not used here); when that feature lands, a monotonic
-/// clock and a wall-clock "now" plug in ABOVE this module — every function
-/// below stays a pure conversion and the tests keep pinning them.
+/// is deliberately not used here); a monotonic clock and a wall-clock
+/// "now" plug in ABOVE this module — every function below stays a pure
+/// conversion.
 ///
 /// THE EPOCH. Timestamps are i64 Unix seconds; days are i64 days since
 /// 1970-01-01; a civil date is year/month/day with month 1..12 in the

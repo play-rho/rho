@@ -368,10 +368,8 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
 //
 // The source row rides the slice view the style law names — `srcWin`
 // states the (owner, start, len) window ONCE where the index spelling
-// threaded (src, srcOff, len) through every access; measured on one
-// compiler, interleaved passes over 2000-byte rows, the view shape held
-// ~1.36x the index shape's window (the per-access offset arithmetic and
-// its bounds fold into the view's own three words).
+// threaded (src, srcOff, len) through every access: the per-access offset
+// arithmetic and its bounds fold into the view's own three words.
 //
 // The accelerated arm moves 16 bytes per step through the lane-typed
 // I32x4 windows (builtin methods; x + 16 <= srcWin.len() keeps the source

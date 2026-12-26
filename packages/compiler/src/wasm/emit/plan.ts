@@ -484,9 +484,9 @@ const PAIR_NARROW_TO = new Set(["i32", "u32", "byte", "u16", "i8", "i16"]);
 
 /**
  * Shared empty entries for the plan-map lookups whose readers only test
- * membership (`.some`): a miss used to allocate a fresh `[]` per lookup,
- * and the fold walks run these lookups per scanned instruction. One frozen
- * array per entry shape, never written, serves every miss.
+ * membership (`.some`): a fresh `[]` per miss would allocate on every
+ * scanned instruction of the fold walks. One frozen array per entry shape,
+ * never written, serves every miss.
  */
 const NO_SKIP_GET: { producer?: IrInstr; local: number; second: boolean }[] = [];
 const NO_CONST_USE: { local: number; second: boolean; constInstr: Extract<IrInstr, { k: "const" }> }[] = [];
@@ -873,7 +873,7 @@ export function planFunc(fn: IrFunc): FnPlan {
   // A local "holds" when its producer was never claimed by an earlier fold
   // (the store-through-byte-cast scan's law). Function scope, not a per-list
   // closure: the scan revisits every list, and a closure birth per list is
-  // pure allocator churn (measured 160k per lowered wide-match compile).
+  // pure allocator churn on that walk.
   const holdsThroughStore = (local: number): boolean => {
     const prod = producerOf.get(local);
     return prod === undefined || (!plan.deferSet.has(prod) && !plan.skipInstr.has(prod));
@@ -1248,7 +1248,7 @@ export function planFunc(fn: IrFunc): FnPlan {
   // The ride scan's per-candidate predicates, at function scope: the scan
   // runs per instruction of every list, and the closures it consults read
   // only planFunc-level state — a birth per candidate is pure allocator
-  // churn (measured ~160k closures per lowered wide-match compile).
+  // churn on that walk.
   // `memberPushes` — a member's case must run and push exactly its value.
   // Chain links read the previous member through pushOperand (the ride);
   // heads may also open with a field/tag read of a held slot.
@@ -1299,7 +1299,7 @@ export function planFunc(fn: IrFunc): FnPlan {
   // .every(...)` without the arrays: the same predicate, walked in the same
   // operand order, with `skip` standing for the filtered-out ride tip (-1 =
   // no skip; local indices are never negative). A head reads at most two
-  // locals, so the old form's array-per-call was one or two slots of
+  // locals, so an array per call would be one or two slots of
   // allocator churn per candidate per window step.
   const headReadsHold = (instr: IrInstr, skip: number): boolean => {
     switch (instr.k) {

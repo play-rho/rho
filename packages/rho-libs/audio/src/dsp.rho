@@ -612,8 +612,8 @@ fn nextPow2(n: i32) -> i32 {
 /// O(n log n) instead of the direct walk's O(n*m). Either argument empty
 /// answers the empty array; a result past the i32 length domain is a
 /// `DspErr` answered before any allocation. The FFT route's rounding is
-/// the f64 transform's own: the driver pins the two routes within 1e-9
-/// relative, never bit-for-bit.
+/// the f64 transform's own: the two routes agree within 1e-9 relative,
+/// never bit-for-bit.
 pub fn fftConvolve(a: Array[f64], b: Array[f64]) -> Result[Array[f64], DspErr] {
   let na = a.len();
   let nb = b.len();
@@ -715,8 +715,8 @@ impl Stft {
   /// (the synthesis the analysis pairs with, so a Hann analysis at hop at
   /// most win/2 reconstructs its input: `stftForward(x, win, hop)` consumed
   /// at the same `win`/`hop` as `spec.inverse(win, hop, x.len())` answers x
-  /// within the f64 rounding the transforms carry, the driver pins 1e-9
-  /// relative). Where the window energy is exactly zero — the first sample
+  /// within the f64 rounding the transforms carry, 1e-9 relative). Where
+  /// the window energy is exactly zero — the first sample
   /// at hop a whole window, the tails no frame covers — the answer is 0.0.
   /// The laws: `bins == win`, `win` a power of two, `hop` in 1..=win,
   /// `outLen` at least 1, the arrays carrying exactly `frames * bins`

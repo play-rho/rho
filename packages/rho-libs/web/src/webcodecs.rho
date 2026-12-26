@@ -27,7 +27,7 @@
 /// stamps ordered across the wrap point still sorts true). WebCodecs'
 /// own timestamps are non-negative microseconds, so the wrap only
 /// matters for computations that cross it — computations this module
-/// spells once, in these three functions, and the drivers pin.
+/// spells once, in these three functions.
 ///
 /// THE EXTERN SURFACE. Sixteen functions under the `rho_webcodecs`
 /// namespace, all supplied by the host — `rho run` and `rho test` carry

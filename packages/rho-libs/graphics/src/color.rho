@@ -76,9 +76,8 @@
 /// 5% reflection offset 127500 on that scale, the ratio the round-half-up
 /// of the exact rational. Symmetric by law (`contrast(a, b)` is
 /// `contrast(b, a)` — the lighter over the darker, always ≥ 100), a color
-/// against itself exactly 100, black against white exactly 2100, and the
-/// suite pins agreement with the floating-point specification to within
-/// half a point on the ×100 scale.
+/// against itself exactly 100, black against white exactly 2100, agreement with the floating-point
+/// specification within half a point on the ×100 scale.
 ///
 /// THE TERMINAL PALETTES. `ansi256(c)` and `ansi16(c)` are the nearest
 /// match, by squared RGB distance, into the canonical xterm palettes:
@@ -158,8 +157,7 @@
 ///
 /// Deterministic behavior: every function is a pure function of its
 /// input; the same bytes always yield the same color, string, index or
-/// error; no input traps, and every run is leak-free (the test drivers
-/// end at zero live objects).
+/// error; no input traps, and every run is leak-free.
 
 import "image";
 import "std/hex";
@@ -272,8 +270,8 @@ impl Color {
   /// The WCAG 2.x contrast ratio of the two colors, scaled by 100,
   /// integer-only end to end (module header's THE MIX AND THE CONTRAST):
   /// symmetric, at least 100, exactly 100 against itself and exactly 2100
-  /// black against white; the suite pins agreement with the
-  /// floating-point specification to within half a point. The channels
+  /// black against white, agreement with the floating-point
+  /// specification within half a point. The channels
   /// clamp into the table's 0..255 domain first — the one place a struct
   /// written outside the constructor's range law could trap the lookup.
   pub fn contrast(self, b: Color) -> i32 {
@@ -570,7 +568,8 @@ pub struct Hsl {
 /// (negatives included), `s` and `l` clamp into 0..255 — the unit's one
 /// clamp law. The sextant walk runs the c/x/m decomposition with every
 /// step round-half-up (module header's THE HSL); the pair is
-/// rounding-closed, not an involution, and the suite pins the drift.
+/// rounding-closed, not an involution: re-reading a written color can
+/// sit one rounding step off the original.
 pub fn fromHsl(h: i32, s: i32, l: i32) -> Color {
   let hh = (h % 360 + 360) % 360;
   let ss = math.clamp(s, 0, 255);
@@ -1091,9 +1090,7 @@ impl OkLab {
   /// The linear-light triple an OKLab reading spells: the inverse
   /// matrices and the cube, the exact mirror of `LinearRgb.toOkLab`'s
   /// walk. The round trip `toOkLab` then `toLinearSrgb` answers the input
-  /// within the f64 rounding the two matrix chains carry (the suite pins
-  /// the drift's bound at 1e-6 per channel over the sampled gamut), not
-  /// bit-for-bit — the perceptual space's own nonlinearity is the honest
+  /// within the f64 rounding the two matrix chains carry (within 1e-6 per channel), not bit-for-bit — the perceptual space's own nonlinearity is the honest
   /// cost.
   pub fn toLinearSrgb(self) -> LinearRgb {
     // The inverse walk: the lab-to-lms matrix, the cube, then the

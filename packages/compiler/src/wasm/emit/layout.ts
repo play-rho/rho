@@ -39,10 +39,10 @@ export const GLOBAL_STACK_BYTES = 3;
  * The default stack budget (`EmitOptions.stackBudget`'s default): 512 KiB,
  * the smallest native wasm stack across the engines this toolchain targets —
  * wasmtime's 512 KiB fiber stack is the floor, V8's and JavaScriptCore's
- * default stacks sit near 1 MiB — shipped as that measured floor with the
- * check's fixed per-frame overhead holding the margin (see
- * `FRAME_FIXED_OVERHEAD_BYTES`). A build can raise or lower it through the
- * option; 0 (the CLI's spelling) disables the check entirely.
+ * default stacks sit near 1 MiB — with the check's fixed per-frame overhead
+ * holding the margin (see `FRAME_FIXED_OVERHEAD_BYTES`). A build can raise
+ * or lower it through the option; 0 (the CLI's spelling) disables the check
+ * entirely.
  */
 export const DEFAULT_STACK_BUDGET = 524288;
 
@@ -51,14 +51,12 @@ export const DEFAULT_STACK_BUDGET = 524288;
  * function's own slots and peak operand-stack depth. It stands in for the
  * engine's native per-frame cost — return address, saved registers, frame
  * setup and engine bookkeeping — which no portable formula reaches. The
- * calibration point is the measurement `EmitOptions.stackBudget`'s docs
- * cite: Node's wasm stack fits roughly 1,900 ten-local frames, about 531
- * bytes per frame, of which the ten slots are under 100 bytes — so ~440
- * bytes of that frame is engine overhead. Charging 448 makes the counted
- * frame track the engine's real frame on V8 and stay well above wasmtime's
+ * charge is calibrated to track the engine's real per-frame cost closely:
+ * the counted frame sits near V8's actual frame and well above wasmtime's
  * leaner frames, which is what keeps rho's record (not the engine's raw
  * overflow) the first failure a runaway recursion produces, on every engine
- * this toolchain targets.
+ * this toolchain targets (`spec/reference/modules.md` states the caller
+ * contract).
  */
 export const FRAME_FIXED_OVERHEAD_BYTES = 448;
 

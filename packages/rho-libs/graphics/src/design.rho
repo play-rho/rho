@@ -149,8 +149,7 @@
 ///
 /// Deterministic behavior: every function is a pure function of its
 /// input; the same call always yields the same pixels, count or error;
-/// no input traps, and every run is leak-free (the test drivers end at
-/// zero live objects).
+/// no input traps, and every run is leak-free.
 ///
 /// # Example
 ///
