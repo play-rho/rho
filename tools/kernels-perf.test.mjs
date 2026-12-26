@@ -3,10 +3,10 @@
 // states its class; the manifest leg in kernels-tests.test.mjs holds docs
 // and manifest to each other) promises that the default build walks the
 // explicit SIMD window arm and `features: []` answers with the scalar
-// loop; the record lab/results/kernels155.json carries the measured ratios.
-// This gate exists so a silent regression — an arm dropped to scalar, a
-// walk de-wide, a wrapper growing a hot branch — fails the suite instead
-// of quietly eroding the record's claims.
+// loop; the record lab/results/kernels155a.json carries the measured
+// ratios. This gate exists so a silent regression — an arm dropped to
+// scalar, a walk de-wide, a wrapper growing a hot branch — fails the
+// suite instead of quietly eroding the record's claims.
 //
 // The wall-pin law (packages/compiler/test/wall-pins.ts is the canonical
 // statement): the repo's normal operating mode is several lanes building
@@ -77,7 +77,7 @@ const ROUND_BURST_FACTOR = 1.8;
 const CONFIGS = [
   {
     name: "add-i32",
-    reason: "the record's headline gap (kernels149 read 0.98x on/off): the I32x4 window arm against its own features=[] scalar arm",
+    reason: "the record's headline gap (kernels149 read 0.98x on/off): the I32x4 window arm against its own features=[] scalar arm — the fresh record (lab/results/kernels155a.json) reads 7.0x on/off on V8 and 3.0x under wasmtime",
     reps: 200,
     floor: 2.0,
     parityFactor: 1.35,
@@ -123,7 +123,7 @@ const CONFIGS = [
   },
   {
     name: "copy-f64",
-    reason: "the second headline gap (kernels149 read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm",
+    reason: "the second headline gap (kernels149 read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm — the fresh record (lab/results/kernels155a.json) reads 3.0x on/off on V8 and 3.1x under wasmtime",
     reps: 400,
     floor: 1.4,
     parityFactor: 1.35,
@@ -159,6 +159,52 @@ const CONFIGS = [
         "    r += 1;",
         "  }",
         '  println("${z[4095]}");',
+        "  0",
+        "}",
+        "",
+      ],
+    },
+  },
+  {
+    name: "countEq-i32",
+    reason: "the dual-accumulator window count (the shape the kernels155a record's fix landed: two interleaved I32x4 mask-count chains so no window waits behind the previous add) against its own scalar count — the fresh record (lab/results/kernels155a.json) reads 2.9-3.1x on/off on V8; the single-accumulator shape this floor guards read ~1.0x there, so a de-wide or accumulator regression lands under the floor",
+    reps: 400,
+    floor: 2.0,
+    parityFactor: 1.35,
+    drivers: {
+      kernels: [
+        'import "kernels/intvector";',
+        "",
+        "fn main() -> i32 {",
+        "  let a: Array[i32] = Array.new(4096, 3);",
+        "  let mut cnt = 0;",
+        "  let mut r = 0;",
+        "  while r < ${reps} {",
+        "    cnt += intvector.countEq(a, 3);",
+        "    r += 1;",
+        "  }",
+        '  println("${cnt}");',
+        "  0",
+        "}",
+        "",
+      ],
+      naive: [
+        "fn main() -> i32 {",
+        "  let a: Array[i32] = Array.new(4096, 3);",
+        "  let n = a.len();",
+        "  let mut cnt = 0;",
+        "  let mut r = 0;",
+        "  while r < ${reps} {",
+        "    let mut i = 0;",
+        "    while i < n {",
+        "      if a[i] == 3 {",
+        "        cnt += 1;",
+        "      }",
+        "      i += 1;",
+        "    }",
+        "    r += 1;",
+        "  }",
+        '  println("${cnt}");',
         "  0",
         "}",
         "",

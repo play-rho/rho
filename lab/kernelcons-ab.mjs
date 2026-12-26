@@ -52,6 +52,16 @@ const args = parseArgs({
   options: {
     rounds: { type: "string", default: "3" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
+    // The re-take filter: `--only nn-add-4096,nn-add-2050` runs a subset of
+    // the configs (comma-separated name substrings) so a lane refreshing the
+    // rows its work touched can re-take just those, and `--merge-into
+    // kernelcons.json` splices the subset back into the taken record —
+    // every number in the merged file stays this harness's own output, the
+    // merged record names the re-taken rows, and the no-go rows rebuild
+    // from the merged configs (a subset run therefore refuses to merge
+    // unless its rows cover every config the no-go rows cite).
+    only: { type: "string", default: "" },
+    "merge-into": { type: "string", default: "" },
   },
 });
 
@@ -771,7 +781,7 @@ const record = {
     "ndarray context":
       "lab/results/ndarray155.json — the ndarray library paths ride the same kernels cores; its elementwise/Into/reduction/matmul rows are the library-shaped view of the same substrate at the same build",
     "raw-kernel refresh":
-      "PENDING lab/results/kernels155.json — the kernels155 lane's three-way re-take of every kernels operation; until it lands the no-go rows cite only this record's own numbers and simd-library.json",
+      "lab/results/kernels155a.json — the kernels155a lane's three-way re-take of every kernels operation on both engines; the no-go rows cite this record's own numbers beside it and simd-library.json",
     "gemm refresh":
       "PENDING lab/results/kernelsgemm155.json — the gemm re-take the matmul row's kernel side rides beside",
     "structural rows (FIR, resample, YUV wins)":
@@ -783,7 +793,21 @@ const record = {
   configs: {},
 };
 
-for (const config of CONFIGS) {
+// The re-take filter (see --only above): a subset run re-takes only the
+// named rows; `--merge-into` splices them back into the taken record and
+// rebuilds the no-go rows from the merged configs. The merge refuses a
+// subset that leaves a cited no-go config uncovered — the rows would cite
+// numbers the run never took.
+const onlyParts = args.values.only ? args.values.only.split(",").map((s) => s.trim()).filter(Boolean) : [];
+const runConfigs = onlyParts.length
+  ? CONFIGS.filter((c) => onlyParts.some((s) => c.name.includes(s)))
+  : CONFIGS;
+if (onlyParts.length && !runConfigs.length) {
+  throw new Error(`--only matched no configs: ${args.values.only}`);
+}
+const mergePath = args.values["merge-into"];
+
+for (const config of runConfigs) {
   // Compile every side under the default build; the pair configs' sides
   // also ride the features: [] build (the pair-law legs).
   const arms = {};
@@ -886,9 +910,40 @@ for (const config of CONFIGS) {
 
 // The no-go rows last: they cite the configs' fresh numbers, so they are
 // built only after every config has timed (the refresh law — no cell
-// cites a superseded record).
-record.noGos = buildNoGos(record.configs);
-
+// cites a superseded record). A merged subset rebuilds them from the
+// merged configs, so the taken record's untouched rows stay cited
+// verbatim while the re-taken rows' fresh numbers ride in.
 const outPath = join(args.values.outDir, "kernelcons.json");
-writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
-console.log(`wrote ${outPath}`);
+if (mergePath) {
+  const { readFileSync } = await import("node:fs");
+  const old = JSON.parse(readFileSync(join(args.values.outDir, mergePath), "utf8"));
+  const cited = ["nn-matmul-64", "nn-add-4096", "nn-add-2050", "nn-scale-4096", "nn-sgd-momentum-4096", "nn-dot-col-1024"];
+  const covered = new Set(Object.keys(record.configs));
+  const uncovered = cited.filter((n) => !(n in old.configs) && !covered.has(n));
+  if (uncovered.length) {
+    throw new Error(
+      `--merge-into: the cited no-go configs this run did not take and the record lacks: ${uncovered.join(", ")} — widen --only`,
+    );
+  }
+  for (const [name, entry] of Object.entries(record.configs)) {
+    old.configs[name] = entry;
+  }
+  old.noGos = buildNoGos(old.configs);
+  // The re-taken rows ACCUMULATE across merges: a chunk-assembled record
+  // (one foreground chunk per config, the background-QoS law) splices
+  // many subsets, and the block names every row any pass took.
+  const previousRows = old.retaken?.rows ?? [];
+  old.retaken = {
+    date: new Date().toISOString().slice(0, 10),
+    rows: [...new Set([...previousRows, ...Object.keys(record.configs)])],
+    note: "these rows were re-taken by a --only pass against the kernels worktree's current package sources and spliced back — every number in this file remains lab/kernelcons-ab.mjs's own output",
+    loadAverageAtRetakeStart: loadStart.map((v) => v.toFixed(2)).join(" "),
+    loadAverageAtRetakeEnd: osMod.loadavg().map((v) => v.toFixed(2)).join(" "),
+  };
+  writeFileSync(outPath, `${JSON.stringify(old, null, 2)}\n`);
+  console.log(`wrote ${outPath} (merged ${Object.keys(record.configs).length} re-taken rows)`);
+} else {
+  record.noGos = buildNoGos(record.configs);
+  writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
+  console.log(`wrote ${outPath}`);
+}

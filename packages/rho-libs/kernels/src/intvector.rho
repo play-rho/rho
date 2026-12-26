@@ -1173,10 +1173,12 @@ fn maxCore(a: Array[i32]) -> i32 {
 ///
 /// - **Accelerated** — the default build compares `I32x4` windows against
 ///   the splat and turns each all-ones lane mask into a count (the
-///   unsigned lane shift), accumulating the four lanes in one `I32x4`
-///   accumulator finished with its lanes plus the scalar tail; a
-///   `features = []` build answers with the scalar count alone. Counting
-///   is exact under every build — the same cells count either way.
+///   unsigned lane shift), accumulating two windows per step into two
+///   interleaved `I32x4` accumulators (each add feeds its own chain, so
+///   no window waits behind the previous add) finished with the lanes'
+///   sum plus the scalar tail; a `features = []` build answers with the
+///   scalar count alone. Counting is exact under every build — the same
+///   cells count either way.
 ///
 /// # Params
 ///
@@ -1198,18 +1200,25 @@ pub fn countEq(a: Array[i32], v: i32) -> i32 {
 // equality mask is all-ones or all-zeros per lane, so the unsigned shift
 // by the lane width turns it into exactly one or zero — the same count
 // the scalar comparison makes, with no order to state (counting is
-// order-free).
+// order-free). The simd arm keeps TWO interleaved accumulators over two
+// windows per step: each lane add feeds only its own accumulator, so the
+// walk sustains two windows per cycle where a single accumulator
+// serializes every window behind the previous add. The lanes sum at the
+// end; the count is the same cells either way.
 #[cfg(simd)]
 fn countEqCore(a: Array[i32], v: i32) -> i32 {
   let n = a.len();
   let vv = I32x4.splat(v);
-  let mut acc = I32x4.splat(0);
+  let mut acc0 = I32x4.splat(0);
+  let mut acc1 = I32x4.splat(0);
   let mut i = 0;
-  while i + 4 <= n {
-    acc = acc + a.loadI32x4Unchecked(i).eq(vv).shrU(31);
-    i += 4;
+  while i + 8 <= n {
+    acc0 = acc0 + a.loadI32x4Unchecked(i).eq(vv).shrU(31);
+    acc1 = acc1 + a.loadI32x4Unchecked(i + 4).eq(vv).shrU(31);
+    i += 8;
   }
-  let mut c = acc.lane(0) + acc.lane(1) + acc.lane(2) + acc.lane(3);
+  let sums = acc0 + acc1;
+  let mut c = sums.lane(0) + sums.lane(1) + sums.lane(2) + sums.lane(3);
   while i < n {
     if a[i] == v {
       c += 1;
