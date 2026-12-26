@@ -15,6 +15,20 @@ reduction folds, `dot` and the gemm — while i64 and the walks the
 kernels do not ship are ordinary loops the vectorizer handles. Pure
 rho; no host, no unsafe surface, no vector types in any signature.
 
+The package ships rho sources at its root: a project depending on it
+with
+
+```toml
+[dependencies]
+ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }
+```
+
+resolves import "ndarray/<module>"; under node_modules/@rho-libs/ndarray/
+(npm installs; the compiler never fetches). The modules' kernels imports
+ride the kernels route the package's own manifest declares — npm installs
+kernels beside it — and the package's version is the toolchain's one
+version (spec/versions.md).
+
 ## The design
 
 - **One canonical order.** Row-major, the layout kernels' gemm spells: the

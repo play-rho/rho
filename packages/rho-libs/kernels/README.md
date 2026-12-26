@@ -6,6 +6,19 @@ reductions, dot and row-major dense matmul — as safe, typed operations over
 contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage. Pure rho; no
 host, no unsafe surface, no vector types in any signature.
 
+The package ships rho sources at its root: a project depending on it
+with
+
+```toml
+[dependencies]
+kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }
+```
+
+resolves import "kernels/<module>"; under node_modules/@rho-libs/kernels/
+(npm installs; the compiler never fetches). The modules import only each
+other — no std, no host — and the package's version is the toolchain's
+one version (spec/versions.md).
+
 ## The design
 
 Every hot loop in this package is **plain scalar code** — a simple counting
@@ -64,7 +77,7 @@ fn main() -> i32 {
   let mut z: Array[f64] = Array.new(4, 0.0);
   match vector.axpyInto(z, 2.0, x, y) {
     Ok(_) => println("${vector.sum(z)} ${vector.dot(x, y).unwrapOr(0.0)}"),
-    Err(_) => println("shape law refused"),
+    Err(_) => println("shape mismatch refused"),
   }
   let a: Array[f64] = [1.0, 2.0, 3.0, 4.0];
   let b: Array[f64] = [5.0, 6.0, 7.0, 8.0];
