@@ -1213,14 +1213,6 @@ function parseBuildTable(
         seen.add(name);
       }
       build.features = names;
-    } else if (key === "simd") {
-      // The bare boolean key is refused with the features-list cure named.
-      // The parse runs on the light face, so the refusal fires before any
-      // compiler graph loads; a retired spelling has no accepted form.
-      throw new ManifestError(
-        `${disp(filePath)}: 'simd' was the deprecated spelling of 'features' and the alias is gone — ` +
-          `spell the features list instead (simd = false is features = [], simd = true is features = ["simd"])`,
-      );
     } else if (key === "debug") {
       if (typeof value !== "boolean" && value !== "full") {
         throw new ManifestError(

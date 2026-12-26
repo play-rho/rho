@@ -795,21 +795,12 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   // Unknown keys are refused by name — a misspelled option must not
   // silently fall back to defaults, the same law every rho tool applies.
   // The removed spellings are refused with their cure named: `stdRoot`
-  // is refused (std is a dependency declared in rho.toml, npm or path),
-  // and `simd` was the features list's deprecated spelling — the features
-  // option is its replacement, spelled the same way the manifest's
-  // `[build].features` is.
+  // is refused (std is a dependency declared in rho.toml, npm or path).
   for (const key of Object.keys(options)) {
     if (key === "stdRoot") {
       throw new Error(
         "unknown rhoPlugin option 'stdRoot' — removed: std is a dependency declared in rho.toml " +
           "(`std = { package = \"@play-rho/std\", version = \"^0.1.0\" }`, or a path dependency); declare it there",
-      );
-    }
-    if (key === "simd") {
-      throw new Error(
-        "unknown rhoPlugin option 'simd' — removed: it was the deprecated spelling of 'features'; " +
-          'pass rhoPlugin({ features }) instead (simd: false is features: [], simd: true is features: ["simd"])',
       );
     }
     if (!KNOWN_KEYS.includes(key)) {

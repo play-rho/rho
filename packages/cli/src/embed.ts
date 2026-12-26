@@ -245,15 +245,6 @@ export function rhoHostContextForFile(
   /** True when the project's dependency table declares a `std` route. */
   stdDeclared: boolean;
 } {
-  // The removed spelling is refused with its cure named — a JS host passing
-  // the old boolean must not have it silently ignored (a TypeScript caller
-  // meets the refusal as a type error first).
-  if ("simd" in opts) {
-    throw new Error(
-      "rhoHostContext option 'simd' — removed: it was the deprecated spelling of 'features'; " +
-        'pass features instead (simd: false is features: [], simd: true is features: ["simd"])',
-    );
-  }
   // The integration's own feature gate rides LAST over the manifest's — an
   // explicit features list on the integration wins over the manifest's,
   // like a CLI flag does.
