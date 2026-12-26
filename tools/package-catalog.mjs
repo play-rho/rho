@@ -43,7 +43,8 @@ export function libRoot(pkg) {
  * (the dependency key its consumers' imports spell — also the npm scope
  * suffix), the modules it ships, and the sibling packages it depends on.
  * Everything depends on std (the manifests declare it); graphics adds
- * binary; nn and ndarray add the kernels their reductions and copies share.
+ * binary; audio, nn and ndarray add the kernels their FIR, reductions and
+ * copies share.
  */
 export const LIBRARIES = [
   { pkg: "collections", modules: ["deque", "pqueue", "bitset", "lru"], depends: [] },
@@ -54,10 +55,10 @@ export const LIBRARIES = [
   { pkg: "ini", modules: ["ini"], depends: [] },
   { pkg: "xml", modules: ["xml"], depends: [] },
   { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"], depends: ["binary"] },
-  { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: [] },
+  { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: ["kernels"] },
   { pkg: "web", modules: ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: ["kernels"] },
-  { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm"], depends: [] },
+  { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv"], depends: [] },
   { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64"], depends: ["kernels"] },
 ];
 

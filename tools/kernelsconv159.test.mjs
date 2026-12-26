@@ -1,0 +1,366 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import * as osMod from "node:os";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import {
+  compileProject,
+  instantiateRho,
+  readRhoAbi,
+} from "../packages/compiler/dist/src/index.js";
+import {
+  calibrationReading,
+  CALIBRATION_LOAD_FACTOR,
+  SATURATION_LOADAVG_PER_CORE,
+} from "../packages/compiler/dist/src/calibration.js";
+import { diskResolver } from "./import-resolver.mjs";
+import { repoDependencyTable } from "./package-catalog.mjs";
+
+/**
+ * The conv159 lane's pins: @rho-libs/kernels' convolution capability
+ * pairs (the 2-D valid/same walks and the FIR walk under #[cfg(simd)],
+ * the plain scalar walks under #[cfg(not(simd))]) held to their two laws
+ * on the fast suite.
+ *
+ * 1. The both-builds agreement: one driver over every vector walk's paths
+ *    (whole 16-column blocks, the 4-column and scalar tails, the same
+ *    padding's rim and interior, identity and seeded kernels, the FIR's
+ *    empty/singleton/tail shapes and its zero-sign corners) compiled
+ *    under the default build and under `features: []` answers
+ *    byte-identical stdout — the arms are bit-identical by construction
+ *    (each cell one ascending tap chain from a +0.0 accumulator; the
+ *    same padding's out-of-range taps skipped, the FIR's padded zeros
+ *    bit-invisible) and the run proves it through the real pipeline. The
+ *    ABI recordings ride beside it: the default build's module records
+ *    the simd tier, the no-features build records none (the recording
+ *    follows the bytes).
+ *
+ * 2. The perf gate: the declared minimum speedup of the vector walks over
+ *    kernels' own SIMD-off baselines (the same calls under
+ *    `features: []`, which run the scalar arms) at the valid-64 f32
+ *    shape and the 32x4096 FIR shape, measured as interleaved
+ *    back-to-back A/Bs with the repo's calibration kernel guarding every
+ *    window (test/wall-pins.ts's pattern). The gate fails on a planted
+ *    regression — a dead vector arm collapses the ratio to ~1 and the
+ *    assertion names the numbers — and skips cleanly with the named
+ *    reason when the calibration reads the machine loaded. Ratios from
+ *    the interleaved windows are the claim; no absolute wall is ever
+ *    asserted.
+ *
+ * The full records (nn's hand conv arms, audio's hand FIR arm, the plain
+ * scalar loops and the SIMD-off baselines, both engines, the size sweep,
+ * and the resample decision row) live in lab/results/kernelsconv159.json,
+ * measured by lab/kernelsconv159-ab.mjs.
+ */
+
+const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
+const resolveImport = diskResolver();
+
+/** The declared minimum the gates hold: the vector walks answer at least
+ * this many times over the SIMD-off baselines at the two gated shapes
+ * (the record's declared-minimum gate; the measured runs land far above
+ * it). */
+const DECLARED_MIN_SPEEDUP = 2.5;
+
+/** The A/B counting basis: warm-ups, then min-of-N interleaved rounds with
+ * one calibration reading between rounds, the order rotated per round. */
+const GATE_ROUNDS = 3;
+const GATE_WARMUPS = 2;
+
+function compileConvDriver(source, name, build) {
+  const project = compileProject(source, {
+    path: join(TESTS_DIR, `${name}.rho`),
+    resolve: resolveImport,
+    scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+    ...(build !== undefined ? { build } : {}),
+  });
+  assert.equal(
+    project.result.ok,
+    true,
+    `${name} failed to compile:\n${project.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+  );
+  return project;
+}
+
+async function runDriver(project) {
+  const stdout = { text: "" };
+  const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
+    if (fd === 1) stdout.text += chunk;
+  });
+  const rc = instance.exports.main();
+  assert.equal(rc, 0, "the driver's main must answer 0");
+  assert.equal(instance.exports.__rho_live_objects(), 0, "the run must leak nothing");
+  return stdout.text;
+}
+
+// The both-builds driver: the shapes every arm's paths need, one checksum
+// line per shape so a divergence names its shape. Every cell takes its
+// ascending tap chain from a +0.0 accumulator under both arms, the same
+// padding's out-of-range taps are skipped (the +0.0 rims below hold the
+// zero-sign law's bits), and the FIR's padded zeros are bit-invisible —
+// so every line must be byte-identical across builds.
+const BOTH_BUILDS_DRIVER = [
+  'import "kernels/conv";',
+  "",
+  "fn fillLcg32(mut a: Array[f32], n: i32, seed: i32) {",
+  "  let mut state = seed;",
+  "  for i in 0..n {",
+  "    state = state * 1664525 + 1013904223;",
+  "    a[i] = (state >> 8 & 65535) as f32 / 32768.0 - 1.0;",
+  "  }",
+  "}",
+  "",
+  "fn fillLcg64(mut a: Array[f64], n: i32, seed: i32) {",
+  "  let mut state = seed;",
+  "  for i in 0..n {",
+  "    state = state * 1664525 + 1013904223;",
+  "    a[i] = (state >> 8 & 65535) as f64 / 32768.0 - 1.0;",
+  "  }",
+  "}",
+  "",
+  "fn sum32(a: Array[f32]) -> f64 {",
+  "  let mut s = 0.0;",
+  "  for i in 0..a.len() {",
+  "    s += a[i] as f64;",
+  "  }",
+  "  s",
+  "}",
+  "",
+  "fn validSum(rows: i32, cols: i32, k: i32, seed: i32) -> f64 {",
+  "  let inp: Array[f32] = Array.new(rows * cols, 0.0);",
+  "  let ker: Array[f32] = Array.new(k * k, 0.0);",
+  "  fillLcg32(inp, rows * cols, seed);",
+  "  fillLcg32(ker, k * k, seed + 7);",
+  "  match conv.conv2dValidF32(inp, rows, cols, ker, k) {",
+  "    Ok(c) => sum32(c),",
+  "    Err(_) => -1.0,",
+  "  }",
+  "}",
+  "",
+  "fn sameSum(rows: i32, cols: i32, k: i32, seed: i32) -> f64 {",
+  "  let inp: Array[f32] = Array.new(rows * cols, 0.0);",
+  "  let ker: Array[f32] = Array.new(k * k, 0.0);",
+  "  fillLcg32(inp, rows * cols, seed + 100);",
+  "  fillLcg32(ker, k * k, seed + 107);",
+  "  match conv.conv2dSameF32(inp, rows, cols, ker, k) {",
+  "    Ok(c) => sum32(c),",
+  "    Err(_) => -1.0,",
+  "  }",
+  "}",
+  "",
+  "fn firSum(na: i32, nb: i32, seed: i32) -> f64 {",
+  "  let a: Array[f64] = Array.new(na, 0.0);",
+  "  let b: Array[f64] = Array.new(nb, 0.0);",
+  "  if na > 0 { fillLcg64(a, na, seed); }",
+  "  if nb > 0 { fillLcg64(b, nb, seed + 5); }",
+  "  let c = conv.convolveF64(a, b);",
+  "  let mut s = 0.0;",
+  "  for i in 0..c.len() {",
+  "    s += c[i];",
+  "  }",
+  "  s",
+  "}",
+  "",
+  "fn isPosZero32(v: f32) -> bool {",
+  "  v == 0.0 && 1.0 / v > 0.0",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  // Whole 16-column blocks, every remainder at once, the rim shapes.",
+  '  println("valid 64: ${validSum(66, 66, 3, 1000)}");',
+  '  println("valid tails: ${validSum(20, 19, 5, 2000)}");',
+  '  println("valid k1: ${validSum(24, 24, 1, 3000)}");',
+  '  println("same 40: ${sameSum(40, 40, 3, 4000)}");',
+  '  println("same rim: ${sameSum(16, 16, 5, 5000)}");',
+  '  println("same narrow: ${sameSum(9, 13, 3, 6000)}");',
+  "  // The FIR: singleton, tails past the 8-cell blocks, taps over signal",
+  "  // and the other way.",
+  '  println("fir one: ${firSum(1, 1, 7000)}");',
+  '  println("fir tail: ${firSum(16, 4095, 8000)}");',
+  '  println("fir big: ${firSum(32, 4096, 9000)}");',
+  "  // The zero-sign corners: every product -0.0 answers +0.0 (the",
+  "  // reciprocal's sign names the zero's), the same padding's skipped",
+  "  // rim included.",
+  "  let zerosIn: Array[f32] = Array.new(25, 0.0);",
+  "  let negKer: Array[f32] = [-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -8.0, -9.0];",
+  "  match conv.conv2dSameF32(zerosIn, 5, 5, negKer, 3) {",
+  "    Ok(c) => {",
+  "      let mut plus = true;",
+  "      for i in 0..c.len() {",
+  "        if !isPosZero32(c[i]) { plus = false; }",
+  "      }",
+  '      println("same rim +0: ${plus}");',
+  "    },",
+  "    Err(_) => return 1,",
+  "  }",
+  "  let nz = conv.convolveF64([0.0 - 1.0, 0.0 - 2.0], [0.0, 0.0]);",
+  '  println("fir +0: ${isPosZero32(nz[0] as f32)} ${isPosZero32(nz[1] as f32)} ${isPosZero32(nz[2] as f32)}");',
+  "  0",
+  "}",
+  "",
+].join("\n");
+
+/** One interleaved on/off A/B at one shape: the same driver under the
+ * default build and under features: [], byte-identical checksums before
+ * timing, the calibrated interleaved rounds, the ratio returned. */
+async function declaredMinimum(t, label, driverLines, compileName) {
+  const accel = compileConvDriver(driverLines, `${compileName}-gate-accel`);
+  const base = compileConvDriver(driverLines, `${compileName}-gate-base`, {
+    features: [],
+  });
+  assert.deepEqual(readRhoAbi(accel.result.wasm).features, ["simd"]);
+  assert.deepEqual(readRhoAbi(base.result.wasm).features, []);
+
+  const makeArm = async (project) => {
+    const stdout = { text: "" };
+    const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    });
+    return {
+      run: () => {
+        const t0 = performance.now();
+        const rc = Number(instance.exports.main());
+        const ms = performance.now() - t0;
+        if (rc !== 0) throw new Error(`main() returned ${rc}`);
+        return ms;
+      },
+      lastLine: () => stdout.text.trim().split("\n").pop() ?? "",
+    };
+  };
+  const on = await makeArm(accel);
+  const off = await makeArm(base);
+
+  // The laws before timing: byte-identical checksum lines (the arms are
+  // bit-identical by construction).
+  on.run();
+  off.run();
+  assert.equal(
+    on.lastLine(),
+    off.lastLine(),
+    `${label}: the gate's arms disagree — a divergence is a bug, not a rounding story`,
+  );
+
+  // The load guards, before any timing: the calibration kernel reads the
+  // clock's bias and the saturation bar reads the machine.
+  const loadAvg1m = osMod.loadavg()[0];
+  const saturationBar = SATURATION_LOADAVG_PER_CORE * osMod.cpus().length;
+  if (loadAvg1m >= saturationBar) {
+    t.skip(`the 1-minute load average ${loadAvg1m.toFixed(2)} sits at or over the saturation bar ${saturationBar.toFixed(0)} — the pin skips (a saturated machine biases every wall the same way and kills runners; see the calibration module's header)`);
+  }
+  const cal0 = calibrationReading();
+  if (cal0.verdict !== "healthy") {
+    t.skip(`the calibration kernel read ${cal0.observedMs.toFixed(1)}ms against the ${cal0.referenceMs.toFixed(1)}ms quiet anchor (ratio ${cal0.ratio.toFixed(2)}x over the ${CALIBRATION_LOAD_FACTOR}x bar) — the machine is uniformly slow right now and the pin skips`);
+  }
+
+  for (let w = 0; w < GATE_WARMUPS; w++) {
+    on.run();
+    off.run();
+  }
+  const mins = { on: Infinity, off: Infinity };
+  let poisonedRounds = 0;
+  for (let round = 0; round < GATE_ROUNDS; round++) {
+    const cal = calibrationReading();
+    const poisoned = cal.ratio > 1.8;
+    if (poisoned) poisonedRounds += 1;
+    const order = round % 2 === 0 ? ["on", "off"] : ["off", "on"];
+    for (const side of order) {
+      const ms = side === "on" ? on.run() : off.run();
+      mins[side] = Math.min(mins[side], ms);
+    }
+  }
+
+  // Re-validate the clock immediately before asserting (the verdicts are
+  // seconds stale by then); a loaded re-read skips, a healthy re-read
+  // lets a breach throw.
+  const calEnd = calibrationReading();
+  const speedup = mins.off / mins.on;
+  if (speedup < DECLARED_MIN_SPEEDUP) {
+    if (calEnd.verdict !== "healthy") {
+      t.skip(`the gate read ${speedup.toFixed(2)}x against its ${DECLARED_MIN_SPEEDUP}x floor, but the closing calibration read ${calEnd.observedMs.toFixed(1)}ms (ratio ${calEnd.ratio.toFixed(2)}x) — the machine went uniformly slow mid-gate and the pin skips rather than answer a misbiased clock`);
+    }
+    assert.ok(
+      speedup >= DECLARED_MIN_SPEEDUP,
+      `${label}: the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see lab/results/kernelsconv159.json for the recorded run`,
+    );
+  }
+  assert.ok(
+    speedup >= 1.0,
+    `${label}: the vector walk must not be slower than the SIMD-off baseline it replaces (read ${speedup.toFixed(3)}x)`,
+  );
+}
+
+describe("conv159: the convolution capability pairs (kernels/conv)", () => {
+  it("the vector arms and the scalar arms answer identical bits under both builds", async () => {
+    const accel = compileConvDriver(BOTH_BUILDS_DRIVER, "conv159-both-accel");
+    const base = compileConvDriver(BOTH_BUILDS_DRIVER, "conv159-both-base", {
+      features: [],
+    });
+    // The ABI recordings follow the bytes: the default build's module
+    // needs the simd tier, the no-features build records none.
+    assert.deepEqual(readRhoAbi(accel.result.wasm).features, ["simd"]);
+    assert.deepEqual(readRhoAbi(base.result.wasm).features, []);
+    const accelOut = await runDriver(accel);
+    const baseOut = await runDriver(base);
+    assert.equal(
+      accelOut,
+      baseOut,
+      "the builds disagree — the arms are bit-identical by construction, so this is a bug, not a rounding story",
+    );
+  });
+
+  it("the valid walk holds its declared minimum over the SIMD-off baseline at 66x66 k3 f32", async (t) => {
+    // The gate's own A/B: the same driver under the default build and
+    // under features: [], interleaved back to back, calibrated per round.
+    const driver = [
+      'import "kernels/conv";',
+      "",
+      "fn main() -> i32 {",
+      "  let rows = 66;",
+      "  let cols = 66;",
+      "  let k = 3;",
+      "  let h = rows - k + 1;",
+      "  let w = cols - k + 1;",
+      "  let inp: Array[f32] = Array.new(rows * cols, 1.25);",
+      "  let ker: Array[f32] = Array.new(k * k, 0.5);",
+      "  let mut acc: f32 = 0.0;",
+      "  let mut r = 0;",
+      "  while r < 60 {",
+      "    let mut out: Array[f32] = Array.new(h * w, 0.0);",
+      "    match conv.conv2dValidIntoF32(out, inp, rows, cols, ker, k) {",
+      "      Ok(_) => {},",
+      "      Err(_) => return 1,",
+      "    }",
+      "    acc = out[h * w - 1];",
+      "    r += 1;",
+      "  }",
+      '  println("${acc}");',
+      "  0",
+      "}",
+      "",
+    ].join("\n");
+    await declaredMinimum(t, "valid 66x66 k3", driver, "conv159-valid");
+  });
+
+  it("the FIR walk holds its declared minimum over the SIMD-off baseline at 32 taps x 4096 samples", async (t) => {
+    const driver = [
+      'import "kernels/conv";',
+      "",
+      "fn main() -> i32 {",
+      "  let a: Array[f64] = Array.new(32, 0.75);",
+      "  let b: Array[f64] = Array.new(4096, 0.5);",
+      "  let mut acc: f64 = 0.0;",
+      "  let mut r = 0;",
+      "  while r < 20 {",
+      "    let out = conv.convolveF64(a, b);",
+      "    acc = out[out.len() - 1];",
+      "    r += 1;",
+      "  }",
+      '  println("${acc}");',
+      "  0",
+      "}",
+      "",
+    ].join("\n");
+    await declaredMinimum(t, "fir 32x4096", driver, "conv159-fir");
+  });
+});

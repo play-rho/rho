@@ -23,7 +23,8 @@
   "type": "module",
   "sideEffects": false,
   "dependencies": {
-    "@play-rho/std": "workspace:^"
+    "@play-rho/std": "workspace:^",
+    "@rho-libs/kernels": "workspace:^"
   },
   "scripts": {
     "prepack": "pnpm --filter @rho-libs/audio... run build"

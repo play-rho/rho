@@ -115,6 +115,7 @@ describe("kernels test suites (tests/kernels/*.test.rho)", () => {
       'import "kernels/vectorf32";',
       'import "kernels/intvector";',
       'import "kernels/gemm";',
+      'import "kernels/conv";',
       "",
       "fn twice(v: f64) -> f64 {",
       "  v * 2.0",
@@ -187,6 +188,9 @@ describe("kernels test suites (tests/kernels/*.test.rho)", () => {
       "  intvector.dot(ia, ib);",
       "  gemm.matmulInto(o, a, b, 6, 6, 6);",
       "  gemm.matmulIntoF32(fo, fa, fb, 6, 6, 6);",
+      "  conv.conv2dValidIntoF32(fo, fa, 6, 6, fa, 3);",
+      "  conv.conv2dSameIntoF32(fo, fa, 6, 6, fa, 3);",
+      "  conv.convolveF64(a, b);",
       "  0",
       "}",
       "",
@@ -310,6 +314,12 @@ const PERF_CLASSES = {
       dot: "the exact wide face needs i32-to-i64 lane widening, which the tier's vocabulary does not spell",
     },
   },
+  conv: {
+    accelerated: [
+      "conv2dValidIntoF32", "conv2dValidF32", "conv2dSameIntoF32", "conv2dSameF32", "convolveF64",
+    ],
+    scalar: {},
+  },
 };
 
 /** The module roots the manifest names, under the package's src. */
@@ -422,6 +432,7 @@ const SWEEP_DRIVER = `import "kernels/vector";
 import "kernels/vectorf32";
 import "kernels/intvector";
 import "kernels/bytes";
+import "kernels/conv";
 ${byteSumDecl()}
 fn main() -> i32 {
   let sizes: Array[i32] = [0, 1, 3, 7, 37, 4095, 4096];
@@ -579,6 +590,35 @@ fn main() -> i32 {
     }
     accB += byteSum(bytes.copy(bsrc2[0..n]));
     accB += byteSum(bytes.fill(n, 66));
+    // The conv kernels over the same size sweep: a valid and a same
+    // convolution on a (n+3)x(n+3) grid with a 3x3 kernel, and an FIR of
+    // n+1 taps over 8n+1 samples — every tail shape from the singleton up.
+    let crow = n + 3;
+    let mut cker: Array[f32] = Array.new(9, 0.0);
+    let mut cseed = 9000 + n;
+    let mut ci = 0;
+    while ci < 9 {
+      cseed = cseed * 1664525 + 1013904223;
+      cker[ci] = (cseed >> 8 & 65535) as f32 / 32768.0 - 1.0;
+      ci += 1;
+    }
+    let cin: Array[f32] = Array.new(crow * crow, 1.0);
+    match conv.conv2dValidF32(cin, crow, crow, cker, 3) {
+      Ok(c) => { let mut j = 0; while j < c.len() { accS += c[j] as f64; j += 1; } },
+      Err(_) => { cnt += 1; },
+    }
+    match conv.conv2dSameF32(cin, crow, crow, cker, 3) {
+      Ok(c) => { let mut j = 0; while j < c.len() { accS += c[j] as f64; j += 1; } },
+      Err(_) => { cnt += 1; },
+    }
+    let ctaps: Array[f64] = Array.new(n + 1, 0.5);
+    let csig: Array[f64] = Array.new(n * 8 + 1, 1.5);
+    let cfir = conv.convolveF64(ctaps, csig);
+    let mut fj = 0;
+    while fj < cfir.len() {
+      accS += cfir[fj];
+      fj += 1;
+    }
     println("n=\${n} f=\${accF} s=\${accS} i=\${accI} b=\${accB} c=\${cnt}");
     k += 1;
   }
