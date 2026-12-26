@@ -38,7 +38,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isBuildTargetName } from "@play-rho/compiler";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
-import { ManifestError, normalizePackageSource, projectSourceRoot } from "@play-rho/resolver";
+import { ManifestError, normalizePackageSource, projectSourceRoot, scanBasicString } from "@play-rho/resolver";
 
 /** The name a dependency may carry (the leading segment of the imports that reach into it). */
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -157,7 +157,10 @@ function parseDepValue(
 /**
  * One string at the start of `rest` — basic (`"…"`, the CLI subset's
  * escapes) or literal (`'…'`, raw) — as the value plus the unscanned tail.
- * Anything malformed is null.
+ * Anything malformed is null. The basic branch is the resolver's narrow
+ * scanner (`scanBasicString`, the same bytes both sides pinned); the
+ * literal branch is this reader's own — the resolver's scan refuses the
+ * `'…'` spelling.
  */
 function scanString(rest: string): { value: string; tail: string } | null {
   const quote = rest[0];
@@ -166,44 +169,7 @@ function scanString(rest: string): { value: string; tail: string } | null {
     if (end === -1) return null;
     return { value: rest.slice(1, end), tail: rest.slice(end + 1).trim() };
   }
-  if (quote !== '"') return null;
-  let value = "";
-  let i = 1;
-  for (;;) {
-    if (i >= rest.length) return null; // unterminated
-    const ch = rest[i]!;
-    if (ch === '"') {
-      i += 1;
-      break;
-    }
-    if (ch === "\\") {
-      const esc = rest[i + 1];
-      if (esc === undefined) return null;
-      if (esc === "u") {
-        const hex = rest.slice(i + 2, i + 6);
-        if (!/^[0-9A-Fa-f]{4}$/.test(hex)) return null;
-        value += String.fromCharCode(parseInt(hex, 16));
-        i += 6;
-        continue;
-      }
-      const known: Record<string, string> = {
-        '"': '"',
-        "\\": "\\",
-        n: "\n",
-        r: "\r",
-        t: "\t",
-        b: "\b",
-        f: "\f",
-      };
-      if (!(esc in known)) return null;
-      value += known[esc]!;
-      i += 2;
-      continue;
-    }
-    value += ch;
-    i += 1;
-  }
-  return { value, tail: rest.slice(i).trim() };
+  return scanBasicString(rest);
 }
 
 /**
