@@ -263,7 +263,12 @@ jobs:
   vsix:
     name: Package the VS Code extension and activate it from the archive
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The smoke leg downloads a full VS Code, installs the archive into a
+    # clean profile and launches the editor under xvfb — the first rehearsal
+    # that got past the path assert hit this job's 20-minute cap inside the
+    # smoke (run 51941974480's vsix job, cancelled at 20m15s), so the cap
+    # now carries the whole install/activate flow with room.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
