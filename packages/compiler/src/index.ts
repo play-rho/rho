@@ -19,6 +19,7 @@ import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { pipelineConfigOf, runPassPipeline, type PipelineOverrides } from "./pipeline.js";
+import { passDevFromEnv, printPassDevReport } from "./pipeline-dev.js";
 import { attributesSelect, buildTarget, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
@@ -615,7 +616,14 @@ function compileChecked(
   // the RC discipline is the memory model, not an optimization. Every level
   // runs the verifier over whatever shape its passes left.
   const config = pipelineConfigOf({ ...opts, fnDecls: checked.fnDecls });
-  const outputs = runPassPipeline(ir, config);
+  // The dev instrumentation reads its env spellings once per compile (the
+  // incremental trace's channel): off by default, a controller only when a
+  // switch asked, the trace printed to stderr after the pipeline ran.
+  const dev = passDevFromEnv();
+  const outputs = runPassPipeline(ir, config, undefined, dev);
+  if (dev !== undefined) {
+    printPassDevReport(dev.report, (line) => console.error(line));
+  }
   // The verifier is unconditional in the built-in registry — a resolved
   // pipeline without its verdict is a caller bug, not a shape to recover
   // from. The `forcedRcVerify` injection point (compileWithForcedRcVerify)

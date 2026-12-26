@@ -27,6 +27,14 @@
  */
 
 import { AnalysisCache } from "./analyses.js";
+import {
+  checkControlShape,
+  checkIrShape,
+  dumpIr,
+  moduleShapeSummary as devModuleShapeSummary,
+  type PassDevController,
+  summaryDelta,
+} from "./pipeline-dev.js";
 import type { FnDecl } from "./ast.js";
 import { injectCanonicalThunks } from "./canonical.js";
 import { injectComponentThunks } from "./componentthunks.js";
@@ -158,6 +166,12 @@ export interface PassRunContext {
    * unwind pads) record here. Anything left unset simply stays unset.
    */
   outputs: PassOutputs;
+  /**
+   * The pass remark stream (the dev instrumentation): a pass may note a
+   * one-line fact about what it did — the stream lands on the dev record
+   * when the dev switches are on and is a no-op when off.
+   */
+  remark: (text: string) => void;
 }
 
 /** The pipeline's carried outputs — the pieces `compileChecked` shapes its result from. */
@@ -210,6 +224,14 @@ export interface PassDescriptor {
    * survives it.
    */
   readonly mutating?: boolean;
+  /**
+   * Whether the pass rewrites control flow (splices, duplicates or
+   * dissolves loop/branch/dispatch lists). Verify-each runs the
+   * control-shape check after these passes — the loop-completeness law on
+   * top of the base shape invariants — because a control-flow rewrite that
+   * dropped a loop's condition would still walk.
+   */
+  readonly rewritesControlFlow?: boolean;
   /** The pass's own work: mutate `ctx.module` in place, record outputs. */
   readonly run: (ctx: PassRunContext) => void;
 }
@@ -275,6 +297,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
   {
     name: "tailrec",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     // The tail-call rewrite runs at EVERY level: the language's
     // constant-stack recursion law — deep tail recursion is guaranteed to
@@ -288,6 +311,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
   {
     name: "inline",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     // User-function inlining: see inline.ts for the eligibility/budget laws.
     // The size level runs the same pass with the budgets at half (the
@@ -305,6 +329,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
   {
     name: "devirt",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     // Closure devirtualization: see devirt.ts for the position argument (the
     // inliner's argument transfers expose caller-created closure objects as
@@ -318,6 +343,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
   {
     name: "devirt-inter",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     // Interprocedural devirtualization: see devirt-inter.ts for the position
     // argument (after the inliner, whose flattened construction chains give
@@ -420,6 +446,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
   {
     name: "lcgunroll",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     // The growth passes (the LCG rewrite, the unswitch, the vectorizer, the
     // counting-loop unroll) are the size level's casualties: each duplicates
@@ -432,6 +459,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
   {
     name: "unswitch",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     // Loop unswitching sits before rc-insert (like the loop rewrites it
     // neighbors): the two specialized copies it emits are ordinary code to
@@ -445,6 +473,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
   {
     name: "vectorize",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     requires: ["simd"],
     // Element-wise loop vectorization rides the SIMD tier's own emitter
@@ -458,11 +487,20 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsGrowth(config) && config.features.has("simd"),
     run: (ctx) => {
       vectorizeElementwiseLoops(ctx.module, true, ctx.config.vectorizeRemarks);
+      // The remark stream's pass-level summary; the per-loop detail rides
+      // the public vectorizeReport (the config's sink), never the stream.
+      if (ctx.config.vectorizeRemarks !== undefined) {
+        const vectorized = ctx.config.vectorizeRemarks.filter((r) => r.vectorized).length;
+        ctx.remark(
+          `vectorized ${vectorized} loop(s), ${ctx.config.vectorizeRemarks.length - vectorized} stayed scalar`,
+        );
+      }
     },
   },
   {
     name: "unroll",
     phase: "pre-insert",
+    rewritesControlFlow: true,
     dialect: "pre-insert",
     // The counting-loop 2x unroll sits before rc-insert (like the LCG
     // rewrite): the two body copies are ordinary code to rc-insert, and the
@@ -691,13 +729,60 @@ export function runPassPipeline(
   module: IrModule,
   config: PipelineConfig,
   extra?: readonly PassDescriptor[],
+  dev?: PassDevController,
 ): PassOutputs {
   const passes = buildPipeline(config, extra);
   const outputs: PassOutputs = {};
   const analyses = new AnalysisCache();
-  const ctx: PassRunContext = { module, config, analyses, outputs };
+  // The dev instrumentation is an optional argument: no controller, no
+  // records, no checks — the remark stream is the no-op. The zero-cost-off
+  // law lives here: the production compile builds no controller.
+  const ctx: PassRunContext = {
+    module,
+    config,
+    analyses,
+    outputs,
+    remark: dev === undefined ? () => {} : (text) => dev.remark(text),
+  };
+  // Once the insertion phase ran, the module carries RC operations — the
+  // balance must hold after every pass that touches it, verify-each's core.
+  let insertionRan = false;
   for (const pass of passes) {
+    const timed = dev?.options.timing === true;
+    const summarize = dev?.options.changed === true;
+    const t0 = timed ? performance.now() : 0;
+    const before = summarize ? devModuleShapeSummary(module) : undefined;
+    dev?._begin(pass.name);
     pass.run(ctx);
+    if (dev !== undefined) {
+      const ms = timed ? performance.now() - t0 : undefined;
+      const changed = before !== undefined ? summaryDelta(before, devModuleShapeSummary(module)) : undefined;
+      dev._end({
+        ...(ms !== undefined ? { ms } : {}),
+        ...(changed !== undefined ? { changed } : {}),
+        ...(dev.options.dumps === true ? { dump: dumpIr(module) } : {}),
+      });
+      if (dev.options.verifyEach === true) {
+        // The shape invariants after every pass; the control-shape law after
+        // the control-flow rewriters; the balance once insertion ran.
+        const shape = pass.rewritesControlFlow === true ? checkControlShape(module) : checkIrShape(module);
+        if (shape !== undefined) {
+          throw new Error(`verify-each: pass '${pass.name}' failed the shape check: ${shape}`);
+        }
+        if (insertionRan && pass.phase !== "verify") {
+          const balance = verifyRcBalance(module);
+          if (!balance.ok) {
+            const first = balance.diagnostics[0];
+            throw new Error(
+              `verify-each: pass '${pass.name}' left the module RC-unbalanced${
+                first !== undefined ? ` (${first.func}: ${first.message})` : ""
+              }`,
+            );
+          }
+        }
+      }
+    }
+    if (pass.phase === "insert") insertionRan = true;
     // The invalidation law: a mutating pass drops every cached fact — a
     // fact computed before the rewrite may name instructions the rewrite
     // moved or deleted. A read-only pass leaves the cache standing.
