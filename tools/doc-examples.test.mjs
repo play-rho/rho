@@ -143,7 +143,7 @@ function loadWebgpuTranscripts() {
 /** The std units the reference pages document (top-level units only; std/tests are drivers, not docs). */
 const STD_UNITS = unitNames(STD_DIR);
 
-/** The units the lint's W0208 (missing-module-example) keeps in the std
+/** The units the lint's W0209 (missing-module-example) keeps in the std
  * package's lint-keeps.toml mark exampleless: a keep is a named, reasoned
  * exemption, so the roster law below reads the same file the lint does —
  * a removed keep restores the demand, a keep without a unit is drift. The
@@ -153,7 +153,7 @@ const EXAMPLELESS_KEEPS = [
   ...readFileSync(join(STD_DIR, "..", "lint-keeps.toml"), "utf8").matchAll(
     /\[keep\.[a-z0-9-]+\]((?:\n(?!\[).*)*)/g,
   )
-    .filter((m) => /code = "W0208"/.test(m[1]))
+    .filter((m) => /code = "W0209"/.test(m[1]))
     .map((m) => /path = "(?:src\/)?([A-Za-z0-9_-]+?)(?:\.rho)?"/.exec(m[1])?.[1])
     .filter((name) => name !== undefined),
 ];
@@ -362,7 +362,7 @@ describe("doc examples compile and run clean (std)", () => {
       const source = unitComposite(STD_DIR, unit);
       return docBlocksOf(source).length > 0;
     });
-    // The exempt set is exactly the lint's W0208 keeps: today `future`
+    // The exempt set is exactly the lint's W0209 keeps: today `future`
     // (its whole surface is the host-driven async delivery — a plain run
     // binds neither the async sleepMs member nor a recorded fetch, so a
     // header example would refuse at instantiate). A unit that drops its
@@ -370,7 +370,7 @@ describe("doc examples compile and run clean (std)", () => {
     assert.deepEqual(
       STD_UNITS.filter((unit) => !carrying.includes(unit)).sort(),
       EXAMPLELESS_KEEPS.slice().sort(),
-      "every std unit carries example blocks unless a W0208 keep in the std package's lint-keeps.toml marks it exampleless",
+      "every std unit carries example blocks unless a W0209 keep in the std package's lint-keeps.toml marks it exampleless",
     );
   });
 

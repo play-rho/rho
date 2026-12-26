@@ -268,7 +268,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // this path too.
     attachDocRuns(source, parsed.module.items);    // The build's selection law rides the single-file path exactly as the
     // project driver applies it: a `#![requires(name)]` contract the build
-    // does not provide refuses the file (E0213 at the attribute), and a
+    // does not provide refuses the file (E0300 at the attribute), and a
     // cfg'd-out item drops before anything type-checks, its name joining
     // the dropped table so a use is the ordinary undefined-name error
     // naming the variant.
@@ -279,14 +279,14 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const target = buildTarget(opts?.build);
     const cfgDropped = new Map<string, string>();
     let fileRefused = false;
-    // The shared region's build contract (E0256): the manifest loader
+    // The shared region's build contract (E0305): the manifest loader
     // passes `shared-region-bytes` through on purpose (a profile may layer
     // the feature in), so the check judges the pairing here — the orphan
     // build refuses before anything type-checks, with the cure named. The
     // project driver's twin sits in buildProject; the emitter keeps its own
     // refusal as the direct-API backstop.
     if (opts?.build?.sharedRegionBytes !== undefined && !features.includes("threads")) {
-      parsed.diagnostics.push(makeError(SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0256"));
+      parsed.diagnostics.push(makeError(SHARED_REGION_ORPHAN_MESSAGE, makeSpan(0, 0), "E0305"));
       fileRefused = true;
     }
     const unmetContractNames: string[] = [];
@@ -297,7 +297,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           makeError(
             `this module states #![requires(${attr.name})] and this build does not provide it — add "${attr.name}" to the build's [build].features list, or drop the contract`,
             attr.span,
-            "E0213",
+            "E0300",
           ),
         );
         fileRefused = true;
@@ -312,7 +312,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
         if (name !== undefined) cfgDropped.set(name, note);
       }
     } else {
-      // The target-arm coverage law (E0239), the single-file twin of the
+      // The target-arm coverage law (E0303), the single-file twin of the
       // project driver's pass: one file is one module, so the same groups
       // answer — a name armed with `cfg(target(…))` declarations keeps at
       // least one surviving arm or an unconditional fallback, or the build
@@ -382,7 +382,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
           makeError(
             `no arm of '${name}' survives this build: its declarations are target-selected (${entry.targets.map((t) => `target(${t})`).join(", ")}) and the build's target is '${target}' — add an unconditional fallback declaration, or an arm for target '${target}' (the manifest's [host].target names the build's target)`,
             entry.span,
-            "E0239",
+            "E0303",
           ),
         );
       }

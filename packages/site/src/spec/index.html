@@ -222,7 +222,7 @@
             a compound assignment widens only its value into the place; and an overload resolved
             only through widening loses to any exact-match member — two members both reachable
             only by widening are an ambiguity. Where an explicit <code>as T</code> repeats what
-            the widening already does at that spot, <code>rho lint</code> reports W0211 with a
+            the widening already does at that spot, <code>rho lint</code> reports W0203 with a
             fix that deletes the cast.
           </p>
 
@@ -1076,7 +1076,7 @@ fn main() -> i32 {
             element — a 100 000-entry <code>Array[Option[i32]]</code> allocates one object),
             a closure capture packs the member words into the env object's capture span, a
             <code>Set</code> element rides the key law's member-wise boxing. Refused with a
-            pointed E0223 diagnostic naming the carrier and the boxing alternative: a
+            pointed E0217 diagnostic naming the carrier and the boxing alternative: a
             <code>Map</code> value side (collection slots are reference-sized words there —
             the message spells the <code>Map[i32, BoxedOpt]</code>-over-<code>struct
             BoxedOpt { v: ... }</code> alternative) and a <code>dyn Trait</code> box. The
@@ -1108,7 +1108,7 @@ fn main() -> i32 {
             one <code>i32</code> at the call: a packed struct answers its packed byte total and
             1; <code>offsetOf(Vertex, "u")</code> is 8, the packed offsets running from 0 with
             no header and no padding; a heap struct answers its object size (the 12-byte header
-            included); a primitive its byte width. A refused shape is E0251, the layout
+            included); a primitive its byte width. A refused shape is E0238, the layout
             family's own code.
           </p>
           <p>
@@ -1124,7 +1124,7 @@ fn main() -> i32 {
             <code>Vertex.view(bytes, byteOffset)</code> is the zero-copy view: a two-word value
             (owner, byte offset) whose field access reads and writes the packed fields at the
             compile-time offsets, bounds-checked at creation. The field surface is the element
-            struct's own; <code>==</code> refuses (E0206), returning or capturing a view
+            struct's own; <code>==</code> refuses (E0225), returning or capturing a view
             refuses (E0216), and creation moves the <code>Bytes</code> binding under the same
             move-and-silence law the slices section spells (the observing reads stay legal; the
             freeze ends at the view's scope).
@@ -1697,8 +1697,8 @@ fn main() -> i32 {
               checked at the declaration: the integer widths, <code>bool</code> and
               <code>char</code> — the families whose values have compile-time identities. A float
               refuses (its bit pattern is not its value), a string refuses (a heap reference), a
-              composite refuses (no single value to pin) — E0244. A method never declares const
-              parameters of its own (E0244): a method of an impl or ext block reads the
+              composite refuses (no single value to pin) — E0237. A method never declares const
+              parameters of its own (E0237): a method of an impl or ext block reads the
               parameters its owner's pattern already names.
             </li>
             <li>
@@ -1712,21 +1712,21 @@ fn main() -> i32 {
               <code>const N: byte</code> naming the family's domain). A division by a folded zero
               refuses at compile time, a float or string literal refuses (no compile-time
               identity), and a call or a mutable binding refuses by name — every refusal of the
-              family is E0244.
+              family is E0237.
             </li>
             <li>
               The written list maps onto the parameters <strong>in written order</strong>, a
               prefix of them, exactly the type list's positional law — each slot judged by its
               parameter's kind. A <code>const</code> slot takes a constant expression or a bare
               name reading a constant; a type slot takes a type; a constant expression at a type
-              slot and a type at a const slot both refuse (E0244), and a plain type parameter
+              slot and a type at a const slot both refuse (E0237), and a plain type parameter
               named at a const slot refuses with the spelling that works (declare it
               <code>const R: i32</code>).
             </li>
             <li>
               A const argument is <strong>never inferred</strong>: it is a value the call must
               spell, and nothing runtime can infer it. An unpinned const parameter at a generic
-              call refuses at the call site (E0207) naming the spelling that works; type
+              call refuses at the call site (E0219) naming the spelling that works; type
               inference never fixes a const, and a const argument never infers a type parameter.
               Where the expectation names the whole instantiation (<code>let r: Row[4, i32] =
               ...</code>, a struct literal, an expected fn type), its const arguments pin the
@@ -1752,7 +1752,7 @@ fn main() -> i32 {
               The <code>[T; N]</code> type and the <code>[v; N]</code> repeat count take the same
               grammar everywhere a type is written: <code>N</code> may be a const parameter or a
               constant expression over them (<code>[f64; SIZE * 2]</code>), the length compare
-              sees the folded number, and zero refuses (E0244).
+              sees the folded number, and zero refuses (E0237).
             </li>
             <li>
               <strong>The dimensions law: nothing solves.</strong>
@@ -1762,7 +1762,7 @@ fn main() -> i32 {
               anywhere in a signature. At the call every parameter pins to a value:
               <code>mul(a, b)</code> with <code>a: Mat[3, 3]</code> and <code>b: Mat[3, 1]</code>
               instantiates <code>Mat[3, 1]</code> cleanly, and <code>mul(a, bad)</code> with
-              <code>bad: Mat[2, 3]</code> refuses (E0207) naming the conflict —
+              <code>bad: Mat[2, 3]</code> refuses (E0219) naming the conflict —
               <code>const parameter 'C' cannot be both 3 and 2</code>, the instantiation that
               disagrees, and what pinned it first. The checker never solves for a value: the
               only relation between parameters is the equality the positions spell.
@@ -1775,11 +1775,11 @@ fn main() -> i32 {
               <code>impl Tile[N]</code>). A call resolves to the most specific matching impl — a
               fixed const position beats a free one, fixed positions compare by value — and two
               equally specific impls declaring the same method, or two impls spelling the
-              identical pattern, refuse exactly as the type positions do (E0200). An ext block
+              identical pattern, refuse exactly as the type positions do (E0205). An ext block
               takes the parameter form whole (<code>ext[const N: i32] Tile[N] { ... }</code>),
               its const parameters binding the target's const positions positionally and
               readable in the bodies; a fixed instance in an ext header is the specialization
-              the ext law already refuses (E0236).
+              the ext law already refuses (E0229).
             </li>
             <li>
               Across a binary package the boundary is the packaging law's, unchanged: a
@@ -1810,13 +1810,13 @@ fn main() -> i32 {
           <p>
             The four ownership laws, each with its refusal: an inherent impl — generic or
             concrete — is written only in the type's own module (a block in a third
-            module refuses by name, E0237, naming the fix: move it, or spell the method
+            module refuses by name, E0230, naming the fix: move it, or spell the method
             as an <code>ext</code> block); an inherent impl may fix some of the type's
             parameters (<code>impl List[T]</code> beside <code>impl List[i32]</code>),
             and a call resolves to the most specific matching impl — two equally specific
-            impls that both declare the method refuse, E0200 naming both, and identical
+            impls that both declare the method refuse, E0205 naming both, and identical
             patterns refuse at the collection; two impls of one trait for one type never
-            overlap (coherence, the same E0200 — two concrete impls, a blanket template
+            overlap (coherence, the same E0205 — two concrete impls, a blanket template
             beside a concrete instantiation impl, two templates of one trait); and a
             trait impl of a user trait is written only in the trait's module or the
             type's (the orphan rule) — the compiler-provided traits keep their
@@ -1943,7 +1943,7 @@ fn main() -> i32 {
               Page = i64; ... }</code>. The binding's type resolves in the impl's own scope — a
               generic impl's binding may name its own parameters (<code>type Item = U;</code>).
               An impl that omits a member, invents one the trait does not declare, or binds one
-              twice refuses (E0236, naming the binding spelling that works). An associated const
+              twice refuses (E0229, naming the binding spelling that works). An associated const
               declares an integer type — its value inlines into the type positions that read it —
               and its initializer follows the constant law.
             </li>
@@ -1969,7 +1969,7 @@ fn main() -> i32 {
             <li>
               Associated members have no trait-object form: a flat vtable needs every signature
               concrete, and a member is a name only the implementing type's impl resolves —
-              <code>dyn Iter</code> is rejected (E0206) the same way a <code>Self</code>-naming
+              <code>dyn Iter</code> is rejected (E0225) the same way a <code>Self</code>-naming
               signature is. Static dispatch through a bound is the form; the mangled names and the
               call sites are the trait impl's, exactly like any other impl method's.
             </li>
@@ -2275,7 +2275,7 @@ fn main() -> i32 {
             misplaced flag, an unknown letter (<code>:z</code>), an empty spec (<code>:</code>
             with nothing after it) or a <code>.</code> with no digits are compile-time errors
             (E0100) that name the problem, and a spec that does not apply to the expression's
-            type is too (E0200: a radix on <code>f64</code>, a <code>+</code> or
+            type is too (E0205: a radix on <code>f64</code>, a <code>+</code> or
             <code>.</code> on <code>bool</code>/<code>char</code>, <code>,</code> on a
             <code>bool</code>, <code>#</code> without a radix type, a dynamic width or
             precision whose expression is not <code>i32</code>). The literal numeric knobs are
@@ -2421,7 +2421,7 @@ fn main() -> i32 {
             manifest's <code>[dependencies]</code> routing their imports — while any other file
             checks as a module, exactly the way an import of it compiles: <code>pub</code> stays
             the module's public-surface notation, the export rules do not apply, and
-            <code>main</code> there is still E0210.
+            <code>main</code> there is still E0201.
           </p>
           <p>
             A <code>Result</code> main makes a fallible program's whole body one <code>?</code>
@@ -2550,13 +2550,13 @@ fn main() -> i32 {
             The <code>threads</code> tier reserves a <strong>shared region</strong> of linear
             memory — a fixed, immortal, zero-initialized block laid below the heap start
             (<code>shared-region-bytes</code> spells a larger one; the key without the tier
-            refuses at the check stage, E0256) — and the atomic operations are its surface: typed
+            refuses at the check stage, E0305) — and the atomic operations are its surface: typed
             operations over raw i32 and i64 words at raw addresses inside it, each lowering to
             exactly one wasm atomic instruction at the site. The operations are
             <strong>public core builtins, callable bare in any source</strong>
             (<code>atomic_add_i32(base, 5)</code>), and <code>std/atomic</code> is their typed,
             documented wrapper — nothing about a name, a route or a filename grants or gates
-            them; the gate is the build's <code>threads</code> feature alone, the same E0213
+            them; the gate is the build's <code>threads</code> feature alone, the same E0300
             voice the SIMD surface answers (a threads-off build refuses every direct atomic call
             at its site, naming the flag). The memory statistics' readers
             (<code>mem_stats_live_objects</code> and its six twins) are public builtins the same
@@ -3062,29 +3062,20 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0256</code> (E0217 the top-level-constant family, E0218 the
-              mutating-methods family, E0219 the From conversion impls family,
-              E0220 the explicit-type-arguments family, E0221 the drop hook's
-              impl law, E0222 the trait impl membership family, E0223 the
-              inline-enum placements family, E0224 the import file spellings
-              family, E0225 the <code>#[export]</code> attribute's placement
-              family, E0226 the export-names family, E0227 the export
-              closure's privacy family, E0228 the export closure's boundary
-              family, E0229 the generic-declaration family, E0230 the
-              closure-inference family, E0231 the Map/Set key-type family,
-              E0232 the type-less collection family, E0233 the build-time
-              constant override family, E0234 the float literal fit
-              family, E0235 the panic hook's registration family, E0236 the
-              associated-member binding family, E0237 the impl-ownership and
-              extension-method families, E0238 the host surface's
-              wasi-tier gate (the manifest's <code>[host] wasi</code> key
-              names the WASI preview1 tiers the build's host offers —
-              <code>none | streams | fs | full</code> — and every need
-              whose tier the setting withholds refuses at its site,
-              naming the setting), E0239 the target-arm coverage
-              family (a name whose every declaration is target-selected keeps
-              no arm under this build's target and no unconditional fallback —
-              the build refuses by name), E0240 the comptime evaluation
+              <code>E0250</code> (E0204 the import file spellings
+              family, E0208 the float literal fit
+              family, E0211 the top-level-constant family, E0212 the
+              mutating-methods family, E0213 the Map/Set key-type family,
+              E0217 the
+              inline-enum placements family, E0221 the generic-declaration family, E0222 the
+              closure-inference family, E0224 the type-less collection family,
+              E0229 the
+              associated-member binding family, E0230 the impl-ownership and
+              extension-method families, E0231 the <code>#[export]</code> attribute's placement
+              family, E0232 the export-names family, E0233 the export
+              closure's privacy family, E0234 the export closure's boundary
+              family, E0235 the build-time
+              constant override family, E0236 the comptime evaluation
               family (a <code>const NAME: T = comptime f(args);</code>
               evaluation the law refuses — a prefix that wraps anything
               but one call, an argument that is not a compile-time value,
@@ -3093,18 +3084,24 @@ fn main() -&gt; i32 {
               does not carry, an impure builtin, a
               <code>[build.comptime]</code> budget exceeded, or a trap
               the compile-time world has no runtime for — each refusal
-              naming the offending function or site), E0241 the binary dependency link
-              family, E0242 the <code>[lib.instantiate]</code> instantiation
-              list family, E0243 the link door boundary family, E0244 the
+              naming the offending function or site), E0237 the
               const-generic-argument family (a <code>const</code> parameter or
               argument breaking the const-generic law: a const parameter over a
               non-scalar type, a non-constant in a const-argument slot, a
               constant of the wrong family or out of the declared width, a
-              constant division by zero), E0245 the real-time allocation law
+              constant division by zero), E0238 the layout constants'
+              shape family (a <code>sizeOf</code>, <code>alignOf</code> or
+              <code>offsetOf</code> call whose shape the compile-time
+              question cannot take — a type argument that is not a type
+              name, an arity off the law, or an <code>offsetOf</code> whose
+              field name is not a string literal), E0239 the binary dependency link
+              family, E0240 the <code>[lib.instantiate]</code> instantiation
+              list family, E0241 the link door boundary family,
+              E0242 the real-time allocation law
               family (a <code>#[real_time]</code> function whose body — or
               something its call graph reaches — allocates or grows; the
               refusal sits at the first allocating call and names the callee),
-              E0246–E0248 the throws extern's three wrap families (the double
+              E0243–E0245 the throws extern's three wrap families (the double
               wrap — a <code>throws</code>-marked extern group
               (<code>extern "ns" throws fn …;</code>) whose declared return is
               already a <code>Result</code>, the mark wraps the return into
@@ -3114,22 +3111,16 @@ fn main() -&gt; i32 {
               optional dispatch runs inside the module, where no JavaScript
               boundary exists to catch a host exception at; and the unit
               return — a unit-returning <code>throws</code> extern, a unit Ok
-              arm has no boundary spelling), E0249 the fn-value position
+              arm has no boundary spelling), E0246 the fn-value position
               family (an <code>fn</code> value at an export position — an fn
-              value crosses OUT only as an extern's parameter), E0250 the fn
+              value crosses OUT only as an extern's parameter), E0247 the fn
               invoke set family (a callback signature outside the invoke set,
-              or packed past the area bound), E0251 the layout constants'
-              shape family (a <code>sizeOf</code>, <code>alignOf</code> or
-              <code>offsetOf</code> call whose shape the compile-time
-              question cannot take — a type argument that is not a type
-              name, an arity off the law, or an <code>offsetOf</code> whose
-              field name is not a string literal), E0252 the worker export's
+              or packed past the area bound), E0248 the worker export's
               module law family (a <code>#[export(worker)]</code> export
               beside a required extern — a worker instance binds no host
-              function, and a JS function cannot cross postMessage), E0253
-              the handle capability law (an extern handle is a capability:
-              no clone, no export-side mark), E0254 the extern class member
-              law (one host door per declared shape)), E0255
+              function, and a JS function cannot cross postMessage), E0249
+              the extern class member
+              law (one host door per declared shape)), E0250
               the async marks' laws
               family (an <code>await</code> outside an <code>async fn</code>
               or outside a statement's own shape, an await operand that
@@ -3138,7 +3129,19 @@ fn main() -&gt; i32 {
               value-struct-returning, an <code>async</code> extern paired
               with <code>optional</code> or <code>throws</code> or returning
               unit, an <code>async</code> method, a <code>defer</code> inside
-              an <code>async fn</code>), E0256 the shared region's build
+              an <code>async fn</code>)), the capability block through
+              <code>E0305</code> (E0301 the panic hook's registration family,
+              E0302 the host surface's
+              wasi-tier gate (the manifest's <code>[host] wasi</code> key
+              names the WASI preview1 tiers the build's host offers —
+              <code>none | streams | fs | full</code> — and every need
+              whose tier the setting withholds refuses at its site,
+              naming the setting), E0303 the target-arm coverage
+              family (a name whose every declaration is target-selected keeps
+              no arm under this build's target and no unconditional fallback —
+              the build refuses by name), E0304
+              the handle capability law (an extern handle is a capability:
+              no clone, no export-side mark), E0305 the shared region's build
               contract family (a build that spells the manifest's
               <code>shared-region-bytes</code> without the threads tier —
               the loader passes the key through on purpose, a profile may
@@ -3149,7 +3152,7 @@ fn main() -&gt; i32 {
               refusal codes in their own text — design text, not allocations).
             </li>
             <li>
-              <code>E0200</code> is the checker's fallback voice: the general type/binding errors,
+              <code>E0205</code> is the checker's fallback voice: the general type/binding errors,
               and anything a raise site does not place in a family. Every other checker family
               owns its code outright, and every raise site carries exactly one family code (or the
               fallback).
@@ -3157,12 +3160,14 @@ fn main() -&gt; i32 {
             <li>
               <code>E0008</code> is phase-wide, not a family: it is the truncation note any phase
               appends when it stops reporting. <code>W0200</code> is the warnings' fallback voice
-              and <code>W0201</code> names the naming-style lint (the deprecation lint that held
-              <code>W0202</code> left with the bare constructor builtins it warned on — the block
-              renumbered), and a message is pinned by at least one test. The language server's
-              lint voice fills <code>W0202</code>–<code>W0205</code>, the checker warnings and
-              style lints continue the block append-only
-              (<code>W0206</code>–<code>W0217</code>), and the next lint family takes the next
+              and <code>W0201</code> names the naming-style lint (the deprecation lint that once
+              held today's <code>W0212</code> slot left with the bare constructor builtins it
+              warned on — the block renumbered), and a message is pinned by at least one test.
+              The checker's warnings and the lint command's style lints run
+              <code>W0202</code>–<code>W0211</code>, the language server's lint voice fills
+              <code>W0212</code>–<code>W0215</code> and its too-large-document skip takes
+              <code>W0216</code>, the driver's module-shadowing lint <code>W0217</code> — the
+              block continues append-only, and the next lint family takes the next
               free warning number.
             </li>
           </ul>
@@ -3172,537 +3177,537 @@ fn main() -&gt; i32 {
                 <tr><th scope="col">Code</th><th scope="col">Phase</th><th scope="col">Family</th><th scope="col">Covers</th></tr>
               </thead>
               <tbody>
-                <tr>
+<tr>
                   <th scope="row"><code>E0001</code></th>
                   <td>lexer</td>
                   <td>comment scanning</td>
                   <td>unterminated block comment</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0002</code></th>
                   <td>lexer</td>
                   <td>radix literals</td>
                   <td>malformed hex/binary literal: missing digits or an invalid digit run</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0003</code></th>
                   <td>lexer</td>
                   <td>float literals</td>
                   <td>an exponent with no digits</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0004</code></th>
                   <td>lexer</td>
                   <td>literal suffixes</td>
                   <td>unknown numeric literal suffix</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0005</code></th>
                   <td>lexer</td>
                   <td>string escapes</td>
                   <td>malformed escape sequence in a string literal</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0006</code></th>
                   <td>lexer</td>
                   <td>string literals</td>
                   <td>unterminated string literal (quoted or raw triple-quoted)</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0007</code></th>
                   <td>lexer</td>
                   <td>character literals</td>
                   <td>bad escape, empty, multi-character or unterminated char literal</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0008</code></th>
                   <td>lexer</td>
                   <td>report limit</td>
                   <td>truncation note appended when a phase stops reporting (see below)</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0009</code></th>
                   <td>lexer</td>
                   <td>unknown characters</td>
                   <td>a character that starts no token</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0010</code></th>
                   <td>lexer</td>
                   <td>path separators</td>
                   <td>a double-colon path separator spelled in source — <code>.</code> is the one separator, and the pointed error names the dot fix</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0011</code></th>
                   <td>lexer</td>
                   <td>raw string layout</td>
                   <td>the <code>"""…"""</code> literal's line-shape laws: a content line less indented than the closing delimiter, a blank line's whitespace fitting neither inside nor around it, a non-blank opening line, or the closing <code>"""</code> not on its own line</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0100</code></th>
                   <td>parser</td>
                   <td>syntax</td>
                   <td>every syntax error — <code>expected X, found Y</code>, misplaced tokens, nesting overflow</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0200</code></th>
-                  <td>type checker</td>
-                  <td>types &amp; bindings (fallback)</td>
-                  <td>general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0201</code></th>
-                  <td>type checker</td>
-                  <td>export boundary</td>
-                  <td>a <code>pub fn</code> export violates the export contract</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0202</code></th>
-                  <td>type checker</td>
-                  <td>extern boundary</td>
-                  <td>an <code>extern</code> declaration violates the host ABI boundary</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0203</code></th>
-                  <td>type checker</td>
-                  <td>deferred init</td>
-                  <td>use of a deferred binding before its initializing assignment</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0204</code></th>
-                  <td>type checker</td>
-                  <td>match &amp; patterns</td>
-                  <td>match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0205</code></th>
-                  <td>type checker</td>
-                  <td>calls &amp; overloads</td>
-                  <td>call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0206</code></th>
-                  <td>type checker</td>
-                  <td>traits, impls &amp; methods</td>
-                  <td>trait declarations and bounds, impl conformance, <code>dyn</code> trait objects, method resolution, operator-overload impls</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0207</code></th>
-                  <td>type checker</td>
-                  <td>type inference</td>
-                  <td>the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's or enum variant's arguments are not derivable, a generic declaration's parameter appears in no member type, or the arguments contradict each other (or an explicit type argument) mid-unification</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0208</code></th>
-                  <td>type checker</td>
-                  <td>closures &amp; captures</td>
-                  <td>closure rules: capture/move violations into closures and method values, closure return and parameter errors</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0209</code></th>
                   <td>type checker</td>
                   <td>modules &amp; paths</td>
                   <td>checker-level module rules: unsupported imports, malformed <code>A.B.C</code> paths</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0210</code></th>
+<tr>
+                  <th scope="row"><code>E0201</code></th>
                   <td>project driver</td>
                   <td>import paths &amp; module names</td>
                   <td>empty, absolute, non-<code>.rho</code>, reserved or duplicate module names, imports in non-root files, a <code>main</code> in an imported file</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0211</code></th>
+<tr>
+                  <th scope="row"><code>E0202</code></th>
                   <td>project driver</td>
                   <td>unresolved imports</td>
                   <td>an import cannot be resolved to a file</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0212</code></th>
+<tr>
+                  <th scope="row"><code>E0203</code></th>
                   <td>project driver</td>
                   <td>ambiguous imports</td>
                   <td>an import resolves to both a local file and a dependency's file</td>
                 </tr>
-                <tr>
+<tr>
+                  <th scope="row"><code>E0204</code></th>
+                  <td>project driver</td>
+                  <td>import file spellings</td>
+                  <td>an import path spelled with the <code>.rho</code> extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window); the fix names the module spelling (<code>import 'json';</code>, not <code>import 'json.rho';</code>)</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0205</code></th>
+                  <td>type checker</td>
+                  <td>types &amp; bindings (fallback)</td>
+                  <td>general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0206</code></th>
+                  <td>type checker</td>
+                  <td>export boundary</td>
+                  <td>a <code>pub fn</code> export violates the export contract</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0207</code></th>
+                  <td>type checker</td>
+                  <td>extern boundary</td>
+                  <td>an <code>extern</code> declaration violates the host ABI boundary</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0208</code></th>
+                  <td>type checker</td>
+                  <td>float literal fit</td>
+                  <td>a float literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names — <code>1e999</code> is past f64's largest finite value, <code>1e-400</code> below its smallest non-zero magnitude, and the same law holds at <code>f32</code> for a literal that fits f64 but not f32; the refusal names the two nearest representable neighbors, with <code>inf</code> and <code>0.0</code> spelled explicitly</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0209</code></th>
+                  <td>type checker</td>
+                  <td>deferred init</td>
+                  <td>use of a deferred binding before its initializing assignment</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0210</code></th>
+                  <td>type checker</td>
+                  <td>match &amp; patterns</td>
+                  <td>match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0211</code></th>
+                  <td>type checker</td>
+                  <td>top-level constants</td>
+                  <td>a <code>const</code> declaration breaking the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading <code>-</code> on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved <code>rho_</code> name</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0212</code></th>
+                  <td>type checker</td>
+                  <td>mutating methods (<code>mut self</code>)</td>
+                  <td>the mut-self design's reserved refusals: <code>mut self</code> on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of <code>self</code> in a mut body; an assignment to <code>self</code> inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround</td>
+                  <th scope="row"><code>E0226</code></th>
+                  <td>type checker</td>
+                  <td>the conversion impls (From, TryFrom)</td>
+                  <td>a conversion impl violating its header law. <code>impl From[S] for T { fn from(s: S) -> T }</code> — the conversion surface <code>?</code> consults to lift one error type into another and <code>s as T</code> consults for every pair the scalar cast table does not own — and <code>impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }</code> — the fallible surface <code>s as? T</code> consults, answering the impl's own <code>Result[T, E]</code> — each carries: exactly one source type argument on the trait name (<code>From[S]</code>), a concrete target after <code>for</code> (a user struct or enum, or a scalar prim, string or Bytes the project provides a conversion for), exactly one conversion method spelled as the law spells it (no <code>self</code>), the pair defined once, and no generic-parameter form (each instantiation names its own concrete pair). A pair the scalar cast table owns refuses — the built-in law wins where both apply (<code>impl From[i64] for i32</code> cannot shadow <code>x as i32</code>), a target with no conversion surface refuses (an array, a map, a slice), and a user <code>trait From</code> or <code>trait TryFrom</code> declaration is refused — the names are the compiler's</td>
+                </tr>
+<tr>
                   <th scope="row"><code>E0213</code></th>
                   <td>type checker</td>
-                  <td>build feature gates</td>
-                  <td>a use of a capability the build's <code>[build].features</code> list does not provide: the SIMD builtin surface under a list omitting <code>simd</code> refuses every SIMD call at its site, and a stated <code>#[requires(...)]</code> contract refuses at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's <code>#![requires(...)]</code> at the attribute; the message names the feature and the flag. A <code>cfg</code>'d-out name is NOT here: it is the ordinary undefined-name error (E0205/E0206) naming the variant</td>
+                  <td>Map/Set key types</td>
+                  <td>a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user <code>impl Eq</code> (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), <code>dyn</code>, closures, collections, <code>Weak</code>, slices, <code>V128</code> and <code>unit</code></td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
                   <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a <code>dyn Trait</code> box, a <code>Map</code>/<code>Set</code> value (an <code>Array</code> element, a <code>Set</code> element and a table key ride the inline-array law and the key walk's member-wise boxing; a closure capture and a method-value receiver pack the member words into the env object's capture span since the capture-span law; an enum payload embeds member-wise in the slot's span), <code>Weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group member-wise; function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0215</code></th>
                   <td>type checker</td>
                   <td>fixed-array indexing</td>
                   <td>a fixed array indexed by a literal outside <code>0..N</code> (the check is a compile-time law — a literal the compiler can already judge never reaches a runtime trap) or by a runtime expression whose receiver serves neither lowering shape (a longer local group: a group of wasm locals has no address and no compact dispatch past the 16-element budget — the message names <code>for v in arr</code>, the heap-object route and <code>arr.toArray()</code>); a runtime index on a short group or on a heap-object field compiles and bounds-checks against the static length (one compare and a trap — the index-out-of-bounds record names the index and the length) — on reads and element writes alike</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0216</code></th>
                   <td>type checker</td>
                   <td>slice laws</td>
                   <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>Weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope)</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0217</code></th>
                   <td>type checker</td>
-                  <td>top-level constants</td>
-                  <td>a <code>const</code> declaration breaking the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading <code>-</code> on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved <code>rho_</code> name</td>
+                  <td>inline enums</td>
+                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a <code>Map</code> value side (those slots are reference-sized words; an <code>Array</code> slot rides the inline element layout, a <code>Set</code> element rides the key law's member-wise boxing, and a closure capture packs the member words into the env object's capture span — all since the inline element law), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI); the boxing alternative — a plain struct holding the value — is named in every message</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0218</code></th>
                   <td>type checker</td>
-                  <td>mutating methods (<code>mut self</code>)</td>
-                  <td>the mut-self design's reserved refusals: <code>mut self</code> on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of <code>self</code> in a mut body; an assignment to <code>self</code> inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround</td>
+                  <td>calls &amp; overloads</td>
+                  <td>call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls</td>
+                </tr>
+<tr>
                   <th scope="row"><code>E0219</code></th>
                   <td>type checker</td>
-                  <td>the conversion impls (From, TryFrom)</td>
-                  <td>a conversion impl violating its header law. <code>impl From[S] for T { fn from(s: S) -> T }</code> — the conversion surface <code>?</code> consults to lift one error type into another and <code>s as T</code> consults for every pair the scalar cast table does not own — and <code>impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }</code> — the fallible surface <code>s as? T</code> consults, answering the impl's own <code>Result[T, E]</code> — each carries: exactly one source type argument on the trait name (<code>From[S]</code>), a concrete target after <code>for</code> (a user struct or enum, or a scalar prim, string or Bytes the project provides a conversion for), exactly one conversion method spelled as the law spells it (no <code>self</code>), the pair defined once, and no generic-parameter form (each instantiation names its own concrete pair). A pair the scalar cast table owns refuses — the built-in law wins where both apply (<code>impl From[i64] for i32</code> cannot shadow <code>x as i32</code>), a target with no conversion surface refuses (an array, a map, a slice), and a user <code>trait From</code> or <code>trait TryFrom</code> declaration is refused — the names are the compiler's</td>
+                  <td>type inference</td>
+                  <td>the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's or enum variant's arguments are not derivable, a generic declaration's parameter appears in no member type, or the arguments contradict each other (or an explicit type argument) mid-unification</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0220</code></th>
                   <td>type checker</td>
                   <td>explicit type arguments</td>
                   <td>an explicit type-argument list written where it misfits: a call site's list (<code>f[T](x)</code>, <code>mod.f[T](x)</code>, <code>Map.new[K, V]()</code>, <code>Result.Err[T, E](e)</code>) whose count does not match the callee's type parameters or whose callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling); a type expression whose brackets misfit (<code>Option[i32, i64]</code>, a user-generic type with the wrong count or used bare, a type parameter written with arguments, a struct literal's <code>[...]</code> group, a generic function used as a value without a call); an index written where type arguments were meant; and explicit arguments that conflict with what inference pinned</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0221</code></th>
-                  <td>type checker</td>
-                  <td>the drop hook (<code>impl Drop</code>)</td>
-                  <td>an <code>impl Drop for S</code> — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled <code>fn drop(mut self)</code> with no other parameters and no return value (the plain-<code>self</code> spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and <code>dyn Drop</code> has no trait-object form (E0206 — the vtable forwards the payload by value)</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0222</code></th>
-                  <td>type checker</td>
-                  <td>trait impl membership</td>
-                  <td>a trait impl declares a method the trait does not require — the trait is the whole contract, an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's <code>from</code>, Show's <code>show</code>, the json tree's <code>toJson</code>/<code>fromJson</code>), so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic (E0206)</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0223</code></th>
-                  <td>type checker</td>
-                  <td>inline enums</td>
-                  <td>an enum on the inline layout (every payload a non-heap type, the widest variant a tag word plus two payload words) is placed where the group cannot live: a <code>Map</code> value side (those slots are reference-sized words; an <code>Array</code> slot rides the inline element layout, a <code>Set</code> element rides the key law's member-wise boxing, and a closure capture packs the member words into the env object's capture span — all since the inline element law), a <code>dyn Trait</code> box (the box stores one reference), or an export/extern boundary unless the build states <code>[abi] canonical = "flat"</code> (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI); the boxing alternative — a plain struct holding the value — is named in every message</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0224</code></th>
-                  <td>project driver</td>
-                  <td>import file spellings</td>
-                  <td>an import path spelled with the <code>.rho</code> extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window); the fix names the module spelling (<code>import 'json';</code>, not <code>import 'json.rho';</code>)</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0225</code></th>
-                  <td>type checker</td>
-                  <td>the #[export] attribute</td>
-                  <td>a <code>#[export]</code> attribute is misplaced — the item it marks is not <code>pub</code>, the item kind has no export slot (a trait, a constant, an extern, an impl or trait method), the marked type is generic (no concrete shape exists to record), or the JS-facing rename is not a legal, unreserved JavaScript identifier; the fix makes the marked item pub or moves the attribute onto a pub fn, struct or enum of the root module</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0226</code></th>
-                  <td>type checker</td>
-                  <td>export names</td>
-                  <td>two of the compiled module's exports resolve to one JavaScript name — a <code>#[export("rename")]</code> spelled over an existing export's name, or two renames spelled alike; the wasm export section, the generated .d.ts and the glue each carry one entry per name, so one of the two renames</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0227</code></th>
-                  <td>type checker</td>
-                  <td>the export closure (privacy)</td>
-                  <td>a type an export's signature reaches — a parameter, a result, a field, an enum payload, an Option/Result inner, transitively — is not <code>pub</code>: every type the export closure crosses the host ABI with is named and shaped there, so the private-in-public law holds on the whole path; the diagnostic spells the path that reaches it</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0228</code></th>
-                  <td>type checker</td>
-                  <td>the export closure (the boundary)</td>
-                  <td>a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group, or a type reaching itself — and the diagnostic names the whole path (<code>decode → Image.pixels → Slice[byte]</code>) with the shape's own workaround</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0229</code></th>
                   <td>type checker</td>
                   <td>generic declarations &amp; methods</td>
                   <td>the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter shadowing a known type name, a method of a generic impl declaring its own type parameters, and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0230</code></th>
+<tr>
+                  <th scope="row"><code>E0222</code></th>
                   <td>type checker</td>
                   <td>closure inference</td>
                   <td>a light <code>=&gt;</code> closure with no expected fn type: its bare parameter names have nothing to take their types from, or the expectation it sits in is not a fn type — the language infers no closure parameter types yet; the typed form <code>fn(x: T) -&gt; R { ... }</code> is the fix</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0231</code></th>
+<tr>
+                  <th scope="row"><code>E0223</code></th>
                   <td>type checker</td>
-                  <td>Map/Set key types</td>
-                  <td>a Map key or Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, equality and copy walks, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user <code>impl Eq</code> (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), <code>dyn</code>, closures, collections, <code>Weak</code>, slices, <code>V128</code> and <code>unit</code></td>
+                  <td>closures &amp; captures</td>
+                  <td>closure rules: capture/move violations into closures and method values, closure return and parameter errors</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0232</code></th>
+<tr>
+                  <th scope="row"><code>E0224</code></th>
                   <td>type checker</td>
                   <td>collection construction without type information</td>
                   <td>a collection is built with no type information anywhere at the site — <code>Array.new()</code> or <code>Array.new(n)</code> with no <code>Array[T]</code> expectation, the bare <code>Map.new()</code> / <code>Set.new()</code>, an empty array literal <code>[]</code>, or an empty map literal <code>{}</code>: nothing names the element (or key and value) type, so nothing can be allocated, and nothing defaults silently to i32 — the type arguments, a fill value, or an annotation must name the type</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0233</code></th>
+<tr>
+                  <th scope="row"><code>E0225</code></th>
                   <td>type checker</td>
-                  <td>build-time constant overrides</td>
-                  <td>a build-time constant override (<code>--set NAME=value</code>, <code>[build.define]</code>, a bundler plugin's <code>define</code>) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant <code>true</code>/<code>false</code>, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value</td>
+                  <td>traits, impls &amp; methods</td>
+                  <td>trait declarations and bounds, impl conformance, <code>dyn</code> trait objects, method resolution, operator-overload impls</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0234</code></th>
+<tr>
+                  <th scope="row"><code>E0227</code></th>
                   <td>type checker</td>
-                  <td>float literal fit</td>
-                  <td>a float literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names — <code>1e999</code> is past f64's largest finite value, <code>1e-400</code> below its smallest non-zero magnitude, and the same law holds at <code>f32</code> for a literal that fits f64 but not f32; the refusal names the two nearest representable neighbors, with <code>inf</code> and <code>0.0</code> spelled explicitly</td>
+                  <td>the drop hook (<code>impl Drop</code>)</td>
+                  <td>an <code>impl Drop for S</code> — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled <code>fn drop(mut self)</code> with no other parameters and no return value (the plain-<code>self</code> spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and <code>dyn Drop</code> has no trait-object form (E0225 — the vtable forwards the payload by value)</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0235</code></th>
+<tr>
+                  <th scope="row"><code>E0228</code></th>
                   <td>type checker</td>
-                  <td>the panic hook's registration surface</td>
-                  <td>a <code>setPanicHook</code> registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch; every project build carries the route, so the fix is to move the sources into a project (a <code>rho.toml</code> naming the files) or drop the registration</td>
+                  <td>trait impl membership</td>
+                  <td>a trait impl declares a method the trait does not require — the trait is the whole contract, an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's <code>from</code>, Show's <code>show</code>, the json tree's <code>toJson</code>/<code>fromJson</code>), so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic (E0225)</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0236</code></th>
+<tr>
+                  <th scope="row"><code>E0229</code></th>
                   <td>type checker</td>
                   <td>associated types and consts</td>
                   <td>an impl that does not answer its trait's associated members exactly: a member the trait declares (<code>type Item;</code>, <code>const CAP: i32;</code>) left unbound, a binding naming a member the trait does not declare, one member bound twice, an associated const declared over a non-integer type, or an associated binding carried in an impl that declares no trait — the projection (<code>T.Item</code>, <code>Self.Item</code>, the fixed-array length <code>[f32; T.CAP]</code>) reads the binding the impl makes, so the omission refuses at the impl with the binding spelling named</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0237</code></th>
+<tr>
+                  <th scope="row"><code>E0230</code></th>
                   <td>type checker</td>
                   <td>impl ownership &amp; extension methods</td>
                   <td>the impl-ownership and ext-header laws: an inherent impl written outside the type's own module, a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or fixes a type parameter (an ext takes the type's parameter form whole — <code>ext[T] List[T]</code> — a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the type's own impls already declare</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0238</code></th>
+<tr>
+                  <th scope="row"><code>E0231</code></th>
                   <td>type checker</td>
-                  <td>the host surface's wasi-tier gate</td>
-                  <td>a use or declaration whose WASI tier the build's <code>[host] wasi</code> setting withholds: <code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code> and <code>readLine</code> lower to the streams tier (the <code>fd_write</code>/<code>fd_read</code> imports), a status-returning <code>main</code>'s <code>_start</code> wrapper imports <code>proc_exit</code> (the same tier), and a <code>wasi_snapshot_preview1</code> extern declaration is the import need itself — the file functions (<code>path_*</code>, the remaining <code>fd_*</code>) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (<code>none | streams | fs | full</code>, the default <code>full</code> offering every tier)</td>
+                  <td>the #[export] attribute</td>
+                  <td>a <code>#[export]</code> attribute is misplaced — the item it marks is not <code>pub</code>, the item kind has no export slot (a trait, a constant, an extern, an impl or trait method), the marked type is generic (no concrete shape exists to record), or the JS-facing rename is not a legal, unreserved JavaScript identifier; the fix makes the marked item pub or moves the attribute onto a pub fn, struct or enum of the root module</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0239</code></th>
-                  <td>project driver</td>
-                  <td>target arm coverage</td>
-                  <td>a name whose declarations all carry a <code>cfg(target(…))</code> selection keeps no arm under this build's target (the manifest's <code>[host].target</code> names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target)</td>
+<tr>
+                  <th scope="row"><code>E0232</code></th>
+                  <td>type checker</td>
+                  <td>export names</td>
+                  <td>two of the compiled module's exports resolve to one JavaScript name — a <code>#[export("rename")]</code> spelled over an existing export's name, or two renames spelled alike; the wasm export section, the generated .d.ts and the glue each carry one entry per name, so one of the two renames</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0240</code></th>
+<tr>
+                  <th scope="row"><code>E0233</code></th>
+                  <td>type checker</td>
+                  <td>the export closure (privacy)</td>
+                  <td>a type an export's signature reaches — a parameter, a result, a field, an enum payload, an Option/Result inner, transitively — is not <code>pub</code>: every type the export closure crosses the host ABI with is named and shaped there, so the private-in-public law holds on the whole path; the diagnostic spells the path that reaches it</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0234</code></th>
+                  <td>type checker</td>
+                  <td>the export closure (the boundary)</td>
+                  <td>a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Map/Set, a Weak reference, an array over heap values, a nested Result or Option-in-Option, an inline group, or a type reaching itself — and the diagnostic names the whole path (<code>decode → Image.pixels → Slice[byte]</code>) with the shape's own workaround</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0235</code></th>
+                  <td>type checker</td>
+                  <td>build-time constant overrides</td>
+                  <td>a build-time constant override (<code>--set NAME=value</code>, <code>[build.define]</code>, a bundler plugin's <code>define</code>) whose value does not fit the constant's declared type — an int constant takes an integer in its range (decimal, 0x, 0o or 0b, optional sign; an override never wraps), a float constant a decimal number, a bool constant <code>true</code>/<code>false</code>, a string constant any text, and a char or aggregate constant takes no override; the error names both the constant and the offending value</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0236</code></th>
                   <td>type checker</td>
                   <td>the comptime evaluation law</td>
                   <td>a <code>const NAME: T = comptime f(args);</code> evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function — comptime evaluates source this compile carries only), a reached construct the evaluator does not carry (closures, fn values, slices, <code>?</code>, maps and sets, string templates, variadic gathers, loop expressions), an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's <code>[build.comptime]</code> <code>max-steps</code>/<code>max-depth</code> ceilings), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert); every refusal names the offending function or site, and comptime constants evaluate in declaration order</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0241</code></th>
-                  <td>type checker, project driver</td>
-                  <td>binary dependency link surfaces</td>
-                  <td>a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable <code>rho_abi</code> section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its <code>[lib.instantiate]</code> list does not ship, so no door answers the call; rebuild the dependency with <code>rho build --lib</code>, depend on its sources, or ask its owner to list the instantiation</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0242</code></th>
-                  <td>type checker</td>
-                  <td><code>[lib.instantiate]</code> instantiation lists</td>
-                  <td>a <code>[lib.instantiate]</code> key that is not an instantiation spelling of the package — not spelled as <code>item[T]</code> (or the checker's <code>__</code>-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its <code>$name</code> link door, so anything else has no door to write</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0243</code></th>
-                  <td>type checker</td>
-                  <td>the link door boundary</td>
-                  <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>
-                  <th scope="row"><code>E0244</code></th>
-                  <td>type checker</td>
-                  <td>const generic arguments</td>
-                  <td>a <code>const</code> parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the <code>[3, 4]</code> of <code>Mat[3, 4]</code>, the length of <code>[f64; N]</code>) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero; each distinct argument tuple instantiates its own copy (the mangled key spells the value), so the argument must fold to one number the declared width holds — a literal, a <code>const</code> item, a <code>const</code> parameter of the enclosing declaration, or arithmetic over those</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0245</code></th>
-                  <td>type checker</td>
-                  <td>the real-time allocation law</td>
-                  <td>a <code>#[real_time]</code> function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a <code>dyn</code> box, a string template or concatenation, a <code>?</code> propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0246</code></th>
-                  <td>type checker</td>
-                  <td>the throws extern's Result wrap</td>
-                  <td>a <code>throws</code>-marked extern group (<code>extern "ns" throws fn …;</code>, the boundary catch law — the declared return wraps into <code>Result[T, JsError]</code>, the Err arm built from the caught host exception's constructor name and message) whose declared return is already a <code>Result</code>: the mark wraps it itself, so a <code>Result</code> return would be wrapped twice — declare the plain Ok type and let the mark add the Result</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0247</code></th>
-                  <td>type checker</td>
-                  <td>the throws extern (the optional dispatch)</td>
-                  <td>an extern marked both <code>optional</code> and <code>throws</code> — the optional dispatch runs inside the module through the <code>rho_optional</code> table (<code>call_indirect</code>), where no JavaScript boundary exists to catch a host exception at; drop one of the two marks</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0248</code></th>
-                  <td>type checker</td>
-                  <td>the throws extern (the unit return)</td>
-                  <td>a unit-returning <code>throws</code> extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for <code>()</code>), so the wrapped shape could not be recorded; declare a value return (<code>-&gt; bool</code>, answering true), or drop the mark</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0249</code></th>
-                  <td>type checker</td>
-                  <td>the fn-value boundary</td>
-                  <td>an <code>fn</code> value at an export's parameter or result — the closures-out door (the registration table and <code>rho_invoke</code>) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0250</code></th>
-                  <td>type checker</td>
-                  <td>the fn invoke set</td>
-                  <td>a member of an <code>fn</code> parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — <code>rho_invoke</code> reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0251</code></th>
+<tr>
+                  <th scope="row"><code>E0238</code></th>
                   <td>type checker</td>
                   <td>the layout constants (sizeOf / alignOf / offsetOf)</td>
                   <td>a <code>sizeOf</code>, <code>alignOf</code> or <code>offsetOf</code> call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an <code>offsetOf</code> whose field name is not a string literal; write the type name in the argument and spell the field name as a literal (<code>offsetOf(Vertex, "u")</code>)</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0252</code></th>
+<tr>
+                  <th scope="row"><code>E0239</code></th>
+                  <td>type checker, project driver</td>
+                  <td>binary dependency link surfaces</td>
+                  <td>a link through a binary dependency that cannot answer it — the dependency's bytes carry no readable <code>rho_abi</code> section (or no link record), so there is no surface to bind, or the program calls one of its generic items under an instantiation its <code>[lib.instantiate]</code> list does not ship, so no door answers the call; rebuild the dependency with <code>rho build --lib</code>, depend on its sources, or ask its owner to list the instantiation</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0240</code></th>
+                  <td>type checker</td>
+                  <td><code>[lib.instantiate]</code> instantiation lists</td>
+                  <td>a <code>[lib.instantiate]</code> key that is not an instantiation spelling of the package — not spelled as <code>item[T]</code> (or the checker's <code>__</code>-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve; each key seeds one compiled instantiation and its <code>$name</code> link door, so anything else has no door to write</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0241</code></th>
+                  <td>type checker</td>
+                  <td>the link door boundary</td>
+                  <td>a <code>[lib.instantiate]</code> key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays), so a user struct, a fn value or any other composite in a parameter or return has no door spelling</td>
+                  <th scope="row"><code>E0237</code></th>
+                  <td>type checker</td>
+                  <td>const generic arguments</td>
+                  <td>a <code>const</code> parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the <code>[3, 4]</code> of <code>Mat[3, 4]</code>, the length of <code>[f64; N]</code>) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero; each distinct argument tuple instantiates its own copy (the mangled key spells the value), so the argument must fold to one number the declared width holds — a literal, a <code>const</code> item, a <code>const</code> parameter of the enclosing declaration, or arithmetic over those</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0242</code></th>
+                  <td>type checker</td>
+                  <td>the real-time allocation law</td>
+                  <td>a <code>#[real_time]</code> function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a <code>dyn</code> box, a string template or concatenation, a <code>?</code> propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function; the proof walks the checked bodies' records, dirtiness flows backwards over the call graph in one bounded fixpoint, and the refusal sits at the first allocating call naming the callee and the hops that reach it</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0243</code></th>
+                  <td>type checker</td>
+                  <td>the throws extern's Result wrap</td>
+                  <td>a <code>throws</code>-marked extern group (<code>extern "ns" throws fn …;</code>, the boundary catch law — the declared return wraps into <code>Result[T, JsError]</code>, the Err arm built from the caught host exception's constructor name and message) whose declared return is already a <code>Result</code>: the mark wraps it itself, so a <code>Result</code> return would be wrapped twice — declare the plain Ok type and let the mark add the Result</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0244</code></th>
+                  <td>type checker</td>
+                  <td>the throws extern (the optional dispatch)</td>
+                  <td>an extern marked both <code>optional</code> and <code>throws</code> — the optional dispatch runs inside the module through the <code>rho_optional</code> table (<code>call_indirect</code>), where no JavaScript boundary exists to catch a host exception at; drop one of the two marks</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0245</code></th>
+                  <td>type checker</td>
+                  <td>the throws extern (the unit return)</td>
+                  <td>a unit-returning <code>throws</code> extern — the wrap's Ok arm has no boundary spelling on the section's edge alphabet (nothing crosses for <code>()</code>), so the wrapped shape could not be recorded; declare a value return (<code>-&gt; bool</code>, answering true), or drop the mark</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0246</code></th>
+                  <td>type checker</td>
+                  <td>the fn-value boundary</td>
+                  <td>an <code>fn</code> value at an export's parameter or result — the closures-out door (the registration table and <code>rho_invoke</code>) serves the extern (import) side only; declare an extern that receives the callback and pass it there, or change the position to a boundary kind</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0247</code></th>
+                  <td>type checker</td>
+                  <td>the fn invoke set</td>
+                  <td>a member of an <code>fn</code> parameter's signature outside the invoke set (the boundary scalars, string, Bytes, Array[byte]), or a packed signature past the invoke area's 512 bytes — <code>rho_invoke</code> reads its arguments from the module's fixed invoke area, so a composite, a collection, a typed scalar array or an oversized callback has no invoke-area spelling; pass the scalars, or capture the richer shape</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0248</code></th>
                   <td>type checker</td>
                   <td>the worker export's module law</td>
                   <td>a <code>#[export(worker)]</code> export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage; drop the worker mark, or make the extern(s) optional (<code>extern "ns" optional fn …;</code>) so the worker instance leaves their slots null</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0253</code></th>
-                  <td>type checker</td>
-                  <td>the handle capability law</td>
-                  <td>a use breaking the opaque handle's capability law: <code>.clone()</code> over an <code>extern</code> handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a <code>#[export]</code> or <code>pub</code> mark on the declaration (an extern declaration is import-side), an empty or <code>wasi_snapshot_preview1</code> namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>E0254</code></th>
+<tr>
+                  <th scope="row"><code>E0249</code></th>
                   <td>type checker</td>
                   <td>the extern class member law</td>
                   <td>a member of an <code>extern "ns" class</code> breaking the member law: a getter with parameters or no result type, a setter without exactly one parameter or with a result type, a method without <code>self</code> first (or twice), a static carrying a receiver, a constructor carrying <code>self</code>, a compound assignment over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or across kinds) — each member is one <code>rho_extern_&lt;ns&gt;</code> import the host binding implements, so the declared shape IS the door's signature</td>
                   </tr>
-                <tr>
-                  <th scope="row"><code>E0255</code></th>
+<tr>
+                  <th scope="row"><code>E0250</code></th>
                   <td>type checker</td>
                   <td>the async marks' laws</td>
                   <td>an <code>async</code> spelling breaking the async laws: an <code>await</code> outside an <code>async fn</code> (a closure inside one included), an <code>await</code> inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an <code>async fn</code> that is generic, carries the export mark, is <code>main</code>, returns a value struct, or an <code>async</code> extern marked <code>optional</code> or <code>throws</code> too, an <code>async</code> extern returning unit, an <code>async</code> impl or trait method, or a <code>defer</code> inside an <code>async fn</code> — each refusal names the law that shape breaks; follow the message's named fix</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>E0256</code></th>
+<tr>
+                  <th scope="row"><code>E0300</code></th>
+                  <td>type checker</td>
+                  <td>build feature gates</td>
+                  <td>a use of a capability the build's <code>[build].features</code> list does not provide: the SIMD builtin surface under a list omitting <code>simd</code> refuses every SIMD call at its site, and a stated <code>#[requires(...)]</code> contract refuses at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's <code>#![requires(...)]</code> at the attribute; the message names the feature and the flag. A <code>cfg</code>'d-out name is NOT here: it is the ordinary undefined-name error (E0218/E0225) naming the variant</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0301</code></th>
+                  <td>type checker</td>
+                  <td>the panic hook's registration surface</td>
+                  <td>a <code>setPanicHook</code> registration in a compile that carries no core route — the single-file path, whose module has no composite and therefore no fire path for the trap body to dispatch; every project build carries the route, so the fix is to move the sources into a project (a <code>rho.toml</code> naming the files) or drop the registration</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0302</code></th>
+                  <td>type checker</td>
+                  <td>the host surface's wasi-tier gate</td>
+                  <td>a use or declaration whose WASI tier the build's <code>[host] wasi</code> setting withholds: <code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code> and <code>readLine</code> lower to the streams tier (the <code>fd_write</code>/<code>fd_read</code> imports), a status-returning <code>main</code>'s <code>_start</code> wrapper imports <code>proc_exit</code> (the same tier), and a <code>wasi_snapshot_preview1</code> extern declaration is the import need itself — the file functions (<code>path_*</code>, the remaining <code>fd_*</code>) are the fs tier, declared in exactly std/fs; the refusal names the setting and the raise-to spellings (<code>none | streams | fs | full</code>, the default <code>full</code> offering every tier)</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0303</code></th>
+                  <td>project driver</td>
+                  <td>target arm coverage</td>
+                  <td>a name whose declarations all carry a <code>cfg(target(…))</code> selection keeps no arm under this build's target (the manifest's <code>[host].target</code> names it) and has no unconditional fallback — the target group compiled to nothing, and silently building it would leave every use of the name the dropped-variant error; the refusal names the arms the source spells, the build's own target, and the two fixes (an unconditional fallback declaration, or an arm for the build's target)</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0304</code></th>
+                  <td>type checker</td>
+                  <td>the handle capability law</td>
+                  <td>a use breaking the opaque handle's capability law: <code>.clone()</code> over an <code>extern</code> handle type (a copy would name one host object twice — the host table releases its id at the last reference's drop), a <code>#[export]</code> or <code>pub</code> mark on the declaration (an extern declaration is import-side), an empty or <code>wasi_snapshot_preview1</code> namespace, or a Json/Show synthesis over a member whose tree the host side holds; pass the handle (assignment shares it), or copy fields through the declared members</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0305</code></th>
                   <td>type checker, project driver</td>
                   <td>the shared region's build contract</td>
                   <td>a build that spells a shared region (the manifest's <code>[build].shared-region-bytes</code>, the host's <code>EmitOptions.sharedRegionBytes</code>) without the threads tier — the region exists only where a shared memory does; add <code>"threads"</code> to the build's features list, or drop the key (the manifest loader accepts the key without the feature on purpose — a profile may layer the feature in — so the check stage judges the pairing)</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0900</code></th>
                   <td>emit</td>
                   <td>RC balance tripwire</td>
                   <td>internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>E0901</code></th>
                   <td>emit</td>
                   <td>unwind landing pad verification</td>
                   <td>internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts (a pad drop naming a slot no completed frame homed, a slot dropped twice in one pad, or a pad defer the balance verifier refuses over a maybe-seeded state) — a compiler bug, never caused by user input</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>W0200</code></th>
                   <td>type checker</td>
                   <td>warnings (fallback)</td>
                   <td>warnings: field-less structs, discarded <code>if</code> values, unreachable match arms</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>W0201</code></th>
                   <td>type checker</td>
                   <td>naming style</td>
                   <td>a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once</td>
                 </tr>
-                <tr>
+<tr>
                   <th scope="row"><code>W0202</code></th>
-                  <td>language server</td>
-                  <td>camelCase law</td>
-                  <td>a value or function name that starts uppercase — the camelCase law of spec/style.md, served by the language server's lint voice over the open buffer</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0203</code></th>
-                  <td>language server</td>
-                  <td>discarded statement values</td>
-                  <td>an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's <code>if</code>-without-else warning over the other statement shapes</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0204</code></th>
-                  <td>language server</td>
-                  <td>float equality</td>
-                  <td>exact <code>==</code>/<code>!=</code> between two computed float operands, where rounding makes equality almost never hold</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0205</code></th>
-                  <td>language server</td>
-                  <td>reference cycles</td>
-                  <td>a store that ties a reference-counted object to itself — <code>a.next = Some(a)</code>, <code>a.kids.push(a)</code> — the one self-reference the write site can check</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0206</code></th>
                   <td>type checker</td>
                   <td>struct reference cycles</td>
                   <td>the struct field-type graph has a strongly connected component of size &gt; 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make <code>Weak[B]</code></td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>W0207</code></th>
-                  <td>documentation</td>
-                  <td>missing doc paragraphs</td>
-                  <td>a <code>pub</code> item — fn, struct, enum, trait or const — with no <code>///</code> paragraph directly above it; the lints ride <code>rho lint</code> and the language server, never a plain compile, and the fix inserts a skeleton</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0208</code></th>
-                  <td>documentation</td>
-                  <td>module example coverage</td>
-                  <td>a std-profile unit — selected only by the lint command's <code>--std-profile &lt;root&gt;</code> flag, never by a directory name, a route or a filename — whose header <code>///</code> run carries no fenced <code>rho</code> example — the tested-examples law compiles and runs the block; the std suite gates on it</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0209</code></th>
-                  <td>style lint</td>
-                  <td>manual index loops</td>
-                  <td>a <code>let mut i = 0; while i &lt; xs.len() { ... xs[i] ...; i += 1 }</code> loop pacing itself by hand, where <code>for i in 0..xs.len()</code> is the language's own spelling; <code>rho lint --fix</code> rewrites the provably safe shapes</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0210</code></th>
-                  <td>project driver</td>
-                  <td>module shadowing</td>
-                  <td>a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later <code>mod.</code> chains read the binding; the diagnostic names the import-alias fix</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0211</code></th>
+<tr>
+                  <th scope="row"><code>W0203</code></th>
                   <td>type checker</td>
                   <td>redundant widening casts</td>
                   <td>a scalar cast the implicit widening absorbs — the value already widens to (or already carries) the cast's target where it flows (a slot, a binary operand, a comparison); the lint rides <code>rho lint</code> and the language server, and the fix deletes the <code>as T</code> text</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>W0212</code></th>
-                  <td>style lint</td>
-                  <td>manual unwrap-or matches</td>
-                  <td>a two-arm <code>match o { Some(x) =&gt; x, None =&gt; d }</code> (and the Result twin <code>Ok(v) =&gt; v, Err(_) =&gt; d</code>) spelling the builtin <code>unwrapOr</code> method by hand; the checker records only matches it resolved over the builtin Option/Result, <code>rho lint --fix</code> rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0213</code></th>
+<tr>
+                  <th scope="row"><code>W0204</code></th>
                   <td>type checker</td>
                   <td>unknown build-time overrides</td>
                   <td>a build-time constant override (<code>--set NAME=value</code>, <code>[build.define]</code>, a bundler plugin's <code>define</code>) naming a constant the program does not declare — the value compiles nowhere, so the build silently misses what it asked for; the warning names the key once per unknown key and the compile succeeds (another module's constant is its qualified name)</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>W0214</code></th>
-                  <td>language server</td>
-                  <td>oversized document</td>
-                  <td>an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is <code>rho.analysis.maxDocumentBytes</code> (1 MiB by default, 0 disables the skip)</td>
-                </tr>
-                <tr>
-                  <th scope="row"><code>W0215</code></th>
+<tr>
+                  <th scope="row"><code>W0205</code></th>
                   <td>type checker</td>
                   <td>the worker export's discarded output</td>
                   <td>a <code>#[export(worker)]</code> export whose body prints directly — a worker instance's stdout is discarded (the main thread owns the program's output channel), so the text never reaches the caller; return the text instead (<code>-&gt; string</code>), or drop the worker mark</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>W0216</code></th>
+<tr>
+                  <th scope="row"><code>W0206</code></th>
                   <td>type checker</td>
                   <td>unawaited futures</td>
                   <td>a future value — an <code>async fn</code> call's answer — bound to a name the body never <code>await</code>s: the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or drive the chain through the callback form</td>
                 </tr>
-                <tr>
-                  <th scope="row"><code>W0217</code></th>
+<tr>
+                  <th scope="row"><code>W0207</code></th>
                   <td>type checker</td>
                   <td>redundant qualified constructors</td>
                   <td>a built-in Option/Result constructor spelled qualified (<code>Some(x)</code>, <code>Err(e)</code>, the value <code>None</code>, a <code>Ok(v)</code> pattern) where the bare form resolves to the same constructor — bare spellings resolve by the expected type (a pattern, by the scrutinee's) unless a user function or variant shadows them; the lint stays silent on explicit type arguments, shadowing names, constructor-value positions, constructor prefixes under further dots (whose bare spelling parses as a path call) and synthesized bodies, and the fix deletes the <code>Option.</code>/<code>Result.</code> head</td>
                 </tr>
-              </tbody>
+<tr>
+                  <th scope="row"><code>W0208</code></th>
+                  <td>documentation</td>
+                  <td>missing doc paragraphs</td>
+                  <td>a <code>pub</code> item — fn, struct, enum, trait or const — with no <code>///</code> paragraph directly above it; the lints ride <code>rho lint</code> and the language server, never a plain compile, and the fix inserts a skeleton</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0209</code></th>
+                  <td>documentation</td>
+                  <td>module example coverage</td>
+                  <td>a std-profile unit — selected only by the lint command's <code>--std-profile &lt;root&gt;</code> flag, never by a directory name, a route or a filename — whose header <code>///</code> run carries no fenced <code>rho</code> example — the tested-examples law compiles and runs the block; the std suite gates on it</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0210</code></th>
+                  <td>style lint</td>
+                  <td>manual index loops</td>
+                  <td>a <code>let mut i = 0; while i &lt; xs.len() { ... xs[i] ...; i += 1 }</code> loop pacing itself by hand, where <code>for i in 0..xs.len()</code> is the language's own spelling; <code>rho lint --fix</code> rewrites the provably safe shapes</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0211</code></th>
+                  <td>style lint</td>
+                  <td>manual unwrap-or matches</td>
+                  <td>a two-arm <code>match o { Some(x) =&gt; x, None =&gt; d }</code> (and the Result twin <code>Ok(v) =&gt; v, Err(_) =&gt; d</code>) spelling the builtin <code>unwrapOr</code> method by hand; the checker records only matches it resolved over the builtin Option/Result, <code>rho lint --fix</code> rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0212</code></th>
+                  <td>language server</td>
+                  <td>camelCase law</td>
+                  <td>a value or function name that starts uppercase — the camelCase law of spec/style.md, served by the language server's lint voice over the open buffer</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0213</code></th>
+                  <td>language server</td>
+                  <td>discarded statement values</td>
+                  <td>an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's <code>if</code>-without-else warning over the other statement shapes</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0214</code></th>
+                  <td>language server</td>
+                  <td>float equality</td>
+                  <td>exact <code>==</code>/<code>!=</code> between two computed float operands, where rounding makes equality almost never hold</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0215</code></th>
+                  <td>language server</td>
+                  <td>reference cycles</td>
+                  <td>a store that ties a reference-counted object to itself — <code>a.next = Some(a)</code>, <code>a.kids.push(a)</code> — the one self-reference the write site can check</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0216</code></th>
+                  <td>language server</td>
+                  <td>oversized document</td>
+                  <td>an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result; the budget is <code>rho.analysis.maxDocumentBytes</code> (1 MiB by default, 0 disables the skip)</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>W0217</code></th>
+                  <td>project driver</td>
+                  <td>module shadowing</td>
+                  <td>a local binding named like an imported module — the fixed resolution order answers the binding first, so the file's later <code>mod.</code> chains read the binding; the diagnostic names the import-alias fix</td>
+                </tr>
+</tbody>
             </table>
           </div>
           <p>
@@ -3878,8 +3883,8 @@ fn main() -&gt; i32 {
             constructor name and message text, the two facts a rho <code>match</code>
             tells apart without parsing anything; a group without the mark keeps the
             default law (the exception propagates uncaptured), and the mark refuses
-            beside <code>optional</code> (E0247), beside a source-declared <code>Result</code>
-            return (E0246) and on a unit return (E0248). On the export side, the
+            beside <code>optional</code> (E0244), beside a source-declared <code>Result</code>
+            return (E0243) and on a unit return (E0245). On the export side, the
             manifest's <code>[web.results]</code> table moves a named export's Err off
             the throw channel: <code>[web.results] name = "value"</code> (the only
             mode; the default stays the throw law) makes that export answer the
@@ -3911,19 +3916,19 @@ fn main() -&gt; i32 {
             mode</strong>: only the annotated items cross, and the unannotated <code>pub
             fn</code>s keep only their module surface. A module with none keeps the default rule
             above — the root file's <code>pub fn</code>s — so existing projects change nothing.
-            <code>#[export]</code> on a non-pub item is E0225, and two exports resolving to one
-            JavaScript name is E0226 naming both.
+            <code>#[export]</code> on a non-pub item is E0231, and two exports resolving to one
+            JavaScript name is E0232 naming both.
           </p>
           <p>
             The <strong>export closure</strong> walks every type an export's signature reaches —
             a parameter, a result, a field, an enum payload, an Option/Result inner, the generic
             arguments, transitively — and exports it automatically. Two refusals name the path
             (<code>decode → Image.pixels → Slice[byte]</code>): a reached type that is not
-            <code>pub</code> (E0227, the private-in-public law on the whole path), and a reached
+            <code>pub</code> (E0233, the private-in-public law on the whole path), and a reached
             type carrying a member that cannot cross the host boundary — a closure or fn value,
             a trait object, a slice view, a <code>Map</code>/<code>Set</code>, a weak reference,
             an array over heap values, a nested <code>Result</code>, an Option inside an Option,
-            an inline group, or a type reaching itself (E0228, each with its shape's own
+            an inline group, or a type reaching itself (E0234, each with its shape's own
             workaround). The language server shows the same diagnostics while typing, with the
             fixes &quot;add <code>#[export]</code> to 'T'&quot; and &quot;make 'T'
             pub&quot;.

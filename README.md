@@ -277,7 +277,7 @@ boundary's contract.
 command with one line — `build`, `check`, `run`, `watch`, `test`, `fmt`,
 `lint`, `doc`, `init` / `new`, `package`, `pack`, `sync`, `externs` — and
 `rho help <command>` prints that command's page: its usage line, its flags,
-at least one worked example, and its exit statuses. `rho --explain E0200`
+at least one worked example, and its exit statuses. `rho --explain E0205`
 explains any diagnostic; the generated code index lives at
 [docs/errors.md](docs/errors.md). `rho run` exits with the status `main()`
 returned, truncated to 0..255 like any POSIX process — unless the run

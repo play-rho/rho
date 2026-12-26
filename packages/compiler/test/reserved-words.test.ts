@@ -111,12 +111,12 @@ describe("reserved words: the lexer carries the unwired constructs", () => {
     // accepts the async fn declaration and the await prefix expression,
     // and the position law holds them inside async fn
     // bodies only — outside one the refusal names the enclosing function
-    // (E0255), not a reserved-word pin.
+    // (E0250), not a reserved-word pin.
     const outside = check('extern "env" async fn fetch(url: string) -> string;\nfn main() -> i32 { let x = await fetch("u"); return 0; }');
     assert.equal(outside.ok, false);
     assert.deepEqual(
       outside.diagnostics.map((d) => d.code),
-      ["E0255"],
+      ["E0250"],
       JSON.stringify(outside.diagnostics),
     );
     assert.ok(outside.diagnostics[0]!.message.includes("'main' is not async"), JSON.stringify(outside.diagnostics));

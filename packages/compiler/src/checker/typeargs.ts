@@ -231,7 +231,7 @@ return class extends Base {
         this.error(
           `variant '${chosen.def.variants[chosen.variantIndex]!.name}' is ambiguous between ${names}; add a type annotation to pick the instantiation`,
           expr.span,
-          "E0205",
+          "E0218",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
@@ -255,7 +255,7 @@ return class extends Base {
         this.error(
           `variant '${info.def.name}.${variant.name}' takes no payload`,
           expr.span,
-          "E0205",
+          "E0218",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
       }
@@ -264,7 +264,7 @@ return class extends Base {
         this.error(
           `variant '${info.def.name}.${variant.name}' expects ${payloads.length} payload value(s), found ${expr.args.length}`,
           expr.span,
-          "E0205",
+          "E0218",
         );
       }
       const count = Math.min(expr.args.length, payloads.length);

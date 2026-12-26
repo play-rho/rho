@@ -46,12 +46,12 @@ describe("span: diagnostic constructors and offset mapping", () => {
   it("formatDiagnostic renders a gutter, the source line and a caret under the span", () => {
     const src = "fn main() -> i32 {\n  return true;\n}\n";
     // "true" occupies offsets 28..32 (line 2, columns 10..13, 1-based).
-    const diag = makeError("mismatched return", makeSpan(28, 32), "E0200");
+    const diag = makeError("mismatched return", makeSpan(28, 32), "E0205");
     const text = formatDiagnostic(src, diag);
     assert.equal(
       text,
       [
-        "2:10: error[E0200]: mismatched return",
+        "2:10: error[E0205]: mismatched return",
         "  |",
         "2 |   return true;",
         "  |          ^^^^",

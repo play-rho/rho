@@ -18,7 +18,7 @@
  *   symbols, references, go-to-definition, quick fixes (the lightbulb's code
  *   actions, applied for real until the program compiles), the semantic
  *   token grid decoded against the server's own legend, the inferred-type
- *   inlay hints, and the style lints' warnings (W0203, W0204),
+ *   inlay hints, and the style lints' warnings (W0213, W0214),
  * - the imported std units sort and iter surface their real fns: member
  *   completion on a typed array value answers the builtin Array methods,
  *   `sort.` offers byCmp with its generic signature, `iter.` offers the
@@ -30,7 +30,7 @@
  * - an imported-but-closed file's diagnostics publish under their own URI at
  *   their own coordinates beside the root's import-line remap, and healing
  *   the file on disk clears both through the real file watcher,
- * - the E0206 qualified-call rewrite runs from the lightbulb: the singular
+ * - the E0225 qualified-call rewrite runs from the lightbulb: the singular
  *   hint's rewrite applies, the no-method voice goes away, and the
  *   qualified call's own verdict stands,
  * - the slice-view shapes answer: hover names `Slice[i32]` on a root slice
@@ -330,7 +330,7 @@ function run() {
 
     // ---------------------------------------------------------------------
     // The camelCase lint in the real editor: the naming warnings surface
-    // with their W0202 code and Warning severity, each carries a rename
+    // with their W0212 code and Warning severity, each carries a rename
     // quick fix, and applying them (re-asking between, the lightbulb's own
     // walk) leaves a compiling program.
     // ---------------------------------------------------------------------
@@ -343,7 +343,7 @@ function run() {
       "the camel fixture's rho diagnostics",
       () => vscode.languages.getDiagnostics(camelUri).some((d) => d.source === "rho"),
     );
-    const camelDiags = vscode.languages.getDiagnostics(camelUri).filter((d) => d.code === "W0202");
+    const camelDiags = vscode.languages.getDiagnostics(camelUri).filter((d) => d.code === "W0212");
     assert.equal(camelDiags.length, 2, `both declarations warn: ${JSON.stringify(camelDiags.map((d) => d.message))}`);
     assert.equal(camelDiags[0].severity, vscode.DiagnosticSeverity.Warning, "the lint warns, never errors");
     assert.match(camelDiags[0].message, /'Double' is not camelCase/);
@@ -372,7 +372,7 @@ function run() {
 
     // ---------------------------------------------------------------------
     // The semantic surface in the real editor: the diagnostics carry the
-    // style lints' warnings (W0203 discarded result, W0204 float equality),
+    // style lints' warnings (W0213 discarded result, W0214 float equality),
     // the registered semantic-token provider answers a real grid whose
     // types decode against the server's own legend (the data the theme
     // colors), and the inlay-hint provider prints the inferred type after
@@ -392,8 +392,8 @@ function run() {
     );
 
     const semanticsDiags = vscode.languages.getDiagnostics(semanticsUri).filter((d) => d.source === "rho");
-    const discarded = semanticsDiags.find((d) => d.code === "W0203");
-    const floatEq = semanticsDiags.find((d) => d.code === "W0204");
+    const discarded = semanticsDiags.find((d) => d.code === "W0213");
+    const floatEq = semanticsDiags.find((d) => d.code === "W0214");
     assert.ok(discarded !== undefined, `the discarded statement warns: ${JSON.stringify(semanticsDiags.map((d) => [d.code, d.message]))}`);
     assert.equal(discarded.severity, vscode.DiagnosticSeverity.Warning, "the lint warns, never errors");
     assert.match(discarded.message, /'i32' is discarded/);
@@ -1106,7 +1106,7 @@ function run() {
     );
 
     // ---------------------------------------------------------------------
-    // The E0206 qualified-call rewrite in the real editor: a Bytes receiver
+    // The E0225 qualified-call rewrite in the real editor: a Bytes receiver
     // calling a method only the imported text unit ships. The refusal's
     // singular hint names the one qualified spelling, the lightbulb offers
     // the rewrite ("the receiver becomes argument 1"), and applying it —
@@ -1120,11 +1120,11 @@ function run() {
     const qualifiedDoc = await vscode.workspace.openTextDocument(qualifiedUri);
     await vscode.window.showTextDocument(qualifiedDoc);
     await until(
-      "the qualified fixture's E0206 refusal with the singular hint",
+      "the qualified fixture's E0225 refusal with the singular hint",
       () =>
         vscode.languages
           .getDiagnostics(qualifiedUri)
-          .some((d) => d.code === "E0206" && /is a free function of an imported unit/.test(d.message)),
+          .some((d) => d.code === "E0225" && /is a free function of an imported unit/.test(d.message)),
     );
     const qualifiedActions = await vscode.commands.executeCommand(
       "vscode.executeCodeActionProvider",

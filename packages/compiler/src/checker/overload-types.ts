@@ -80,9 +80,9 @@ export function inlineGroupNoun(t: RhoType): string {
 /**
  * The moved-binding message a later use or assignment of a moved local
  * carries, branched on what moved it: a closure capture consumed the value
- * into an env object (the recorded 0.1 law, E0208's wording), while a slice
+ * into an env object (the recorded 0.1 law, E0223's wording), while a slice
  * view only silenced the NAME — the binding keeps its owned reference until
- * scope end, and the re-slice spelling is the way back (the E0200 fallback
+ * scope end, and the re-slice spelling is the way back (the E0205 fallback
  * voice, since no capture happened). These sites are WRITES (reassignment,
  * field assignment through the moved binding), so the read allowance never
  * applies: the slice law's observing reads are the plain uses, not places.

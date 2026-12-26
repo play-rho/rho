@@ -13,7 +13,7 @@
  * imported-but-closed file's diagnostics publishing under their own URI and
  * clearing through the real file watcher, and the status bar naming
  * the toolchain version. The newer language shapes have their own legs: the
- * E0206 qualified-call rewrite applied from the lightbulb, the slice-view
+ * E0225 qualified-call rewrite applied from the lightbulb, the slice-view
  * shapes (hover naming `Slice[i32]`, the slice surface after a dot), the
  * E0216 slice-return refusal under its own code, and the bare `rho test`
  * task running a passing exit-status suite in the manifest-less workspace.
@@ -81,7 +81,7 @@ const IMPL_SOURCE = [
 ].join('\n');
 
 /**
- * The camelCase leg starts from declarations the naming lint (W0202) warns
+ * The camelCase leg starts from declarations the naming lint (W0212) warns
  * on: the warnings must surface with their code, and the rename quick fixes
  * must apply into a compiling program.
  */
@@ -142,7 +142,7 @@ const SIBLING_HEALTHY = "pub fn broken() -> i32 {\n  return 1;\n}\n";
 
 /**
  * The qualified-call rewrite leg: a Bytes receiver calling a method only the
- * imported text unit ships. The E0206 refusal's singular hint names the one
+ * imported text unit ships. The E0225 refusal's singular hint names the one
  * qualified spelling, and the lightbulb's rewrite moves the receiver into
  * argument 1 — the no-method voice is gone, and the qualified call's own
  * verdict (the real argument mismatch) stands afterwards.
@@ -226,8 +226,8 @@ const TEST_SUITE_SOURCE = [
 
 /**
  * The semantic-surface leg: one compiling program carrying a declared struct
- * and a used one, a discarded statement (W0203) and a float comparison
- * (W0204), and two unannotated `let`s for the inlay hints. The runner drives
+ * and a used one, a discarded statement (W0213) and a float comparison
+ * (W0214), and two unannotated `let`s for the inlay hints. The runner drives
  * the editor's own semantic-token, inlay-hint and diagnostic pipelines over
  * it.
  */

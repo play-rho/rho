@@ -509,8 +509,8 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
 
   it("publishes each diagnostic's family code end-to-end", () => {
     // The checker's codes ride through analysis -> diagnosticToLsp untouched:
-    // a non-exhaustive match is E0204 (the match & patterns family) and a
-    // bad call arity is E0205 (calls & overloads), so editors can filter or
+    // a non-exhaustive match is E0210 (the match & patterns family) and a
+    // bad call arity is E0218 (calls & overloads), so editors can filter or
     // theme by family without re-parsing messages.
     const h = createHarness();
     const uri = "file:///workspace/coded.rho";
@@ -533,8 +533,8 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     const published = h.lastDiagnostics(uri);
     assert.ok(published !== undefined);
     const codes = published.diagnostics.map((d) => d.code).sort();
-    assert.ok(codes.includes("E0204"), `expected an E0204 (non-exhaustive match), got ${JSON.stringify(published.diagnostics.map((d) => [d.code, d.message]))}`);
-    assert.ok(codes.includes("E0205"), `expected an E0205 (call arity), got ${JSON.stringify(published.diagnostics.map((d) => [d.code, d.message]))}`);
+    assert.ok(codes.includes("E0210"), `expected an E0210 (non-exhaustive match), got ${JSON.stringify(published.diagnostics.map((d) => [d.code, d.message]))}`);
+    assert.ok(codes.includes("E0218"), `expected an E0218 (call arity), got ${JSON.stringify(published.diagnostics.map((d) => [d.code, d.message]))}`);
     for (const d of published.diagnostics) {
       assert.equal(d.source, "rho");
       assert.match(String(d.code ?? ""), /^[EW]\d{4}$/);

@@ -110,7 +110,7 @@ describe("build-time constant overrides", () => {
     assert.equal(Buffer.compare(Buffer.from(a.wasm), Buffer.from(b.wasm)), 0);
   });
 
-  it("a mismatched override refuses with E0233 naming the constant and the value", () => {
+  it("a mismatched override refuses with E0235 naming the constant and the value", () => {
     const cases: [string, Record<string, string>][] = [
       ["bool into an int constant", { SCALE: "true" }],
       ["text into a float constant", { RATE: "fast" }],
@@ -120,8 +120,8 @@ describe("build-time constant overrides", () => {
     for (const [what, define] of cases) {
       const result = compile(SOURCE, { build: { define } });
       assert.equal(result.ok, false, `${what}: expected refusal`);
-      const hit = result.diagnostics.find((d) => d.code === "E0233");
-      assert.ok(hit, `${what}: expected an E0233, got ${result.diagnostics.map((d) => d.code).join(",")}`);
+      const hit = result.diagnostics.find((d) => d.code === "E0235");
+      assert.ok(hit, `${what}: expected an E0235, got ${result.diagnostics.map((d) => d.code).join(",")}`);
       assert.match(hit.message, /does not fit the declared type/);
       const name = Object.keys(define)[0]!;
       assert.ok(hit.message.includes(`'${name}'`), `${what}: the message names the constant`);
@@ -134,12 +134,12 @@ describe("build-time constant overrides", () => {
     assert.ok(stdout.startsWith("hash=12345"));
   });
 
-  it("an override of an aggregate constant refuses with E0233", () => {
+  it("an override of an aggregate constant refuses with E0235", () => {
     const result = compile("const PAIR: (i32, i32) = (1, 2);\nfn main() -> i32 { 0 }", {
       build: { define: { PAIR: "5" } },
     });
     assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some((d) => d.code === "E0233"));
+    assert.ok(result.diagnostics.some((d) => d.code === "E0235"));
   });
 
   it("integer overrides read the source literal spellings: hex and binary, sign included", async () => {
@@ -148,11 +148,11 @@ describe("build-time constant overrides", () => {
     assert.equal(stdout.trim(), "v=-8");
   });
 
-  it("an unknown override name is the W0213 warning naming the key; the build still succeeds", () => {
+  it("an unknown override name is the W0204 warning naming the key; the build still succeeds", () => {
     const result = compile(SOURCE, { build: { define: { NOT_DECLARED: "1" } } });
     assert.equal(result.ok, true);
-    const warning = result.diagnostics.find((d) => d.severity === "warning" && d.code === "W0213");
-    assert.ok(warning, "expected the W0213 warning");
+    const warning = result.diagnostics.find((d) => d.severity === "warning" && d.code === "W0204");
+    assert.ok(warning, "expected the W0204 warning");
     assert.ok(warning.message.includes("'NOT_DECLARED'"), "the warning names the key");
   });
 

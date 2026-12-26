@@ -339,7 +339,7 @@ describe("the dependency graph a manifest-less file resolves", () => {
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr.split("\n")[0],
-        "main.rho:1:1: error[E0211]: cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — add 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path) to rho.toml's [dependencies]",
+        "main.rho:1:1: error[E0202]: cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — add 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path) to rho.toml's [dependencies]",
       );
     }));
 });

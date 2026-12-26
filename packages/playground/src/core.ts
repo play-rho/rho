@@ -45,7 +45,7 @@ const sharedTag = (globalThis as { SharedArrayBuffer?: typeof SharedArrayBuffer 
 export interface LocatedDiagnostic {
   severity: "error" | "warning";
   message: string;
-  /** The diagnostic's family code (E0204, W0200, ...), when the compiler assigned one. */
+  /** The diagnostic's family code (E0210, W0200, ...), when the compiler assigned one. */
   code?: string;
   line: number;
   col: number;

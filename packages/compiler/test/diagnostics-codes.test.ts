@@ -239,7 +239,7 @@ describe("diagnostics code census", () => {
     );
   });
 
-  it("the server's rows continue the warning block: W0200-W0202 checker, W0202-W0205 server, W0206-W0209 checker and rho lint, W0214 the server's skip", () => {
+  it("the server's rows continue the warning block: W0200-W0212 checker, W0212-W0215 server, W0202-W0210 checker and rho lint, W0216 the server's skip", () => {
     const compilerWarnings = DIAGNOSTIC_CODES.filter(
       (row) => row.code.startsWith("W") && row.phase !== "language server",
     );
@@ -249,7 +249,7 @@ describe("diagnostics code census", () => {
     for (const row of compilerWarnings) assert.ok(row.code.startsWith("W02"), row.code);
     assert.deepEqual(
       serverLints.map((row) => row.code),
-      ["W0202", "W0203", "W0204", "W0205", "W0214"],
+      ["W0212", "W0213", "W0214", "W0215", "W0216"],
       "the server's rows must continue the warning block append-only",
     );
   });
@@ -282,79 +282,83 @@ describe("diagnostics code census", () => {
     assert.ok(codes.has("E0010"), "E0010 must be allocated");
     assert.ok(codes.has("E0011"), "E0011 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0238: one code per family, no
-    // holes — E0213 is the build-feature-gates family (the simd-off surface
-    // rejection), E0214 the value-type placements family (value structs and
+    // The checker block is contiguous E0200..E0250: one code per family, no
+    // holes — E0214 the value-type placements family (value structs and
     // the SIMD vector, the inline-group law), E0215 the
     // fixed-array indexing family (the compile-time index law), E0216 the
-    // slice laws family (the view's placement and outlives refusals), E0217
+    // slice laws family (the view's placement and outlives refusals), E0211
     // the top-level-constant family (the scalar-literal initializer law),
-    // E0218 the mut-self family (the mut-self refusal set), E0219 the From
+    // E0212 the mut-self family (the mut-self refusal set), E0226 the From
     // conversion impls family (the '?' operator's cross-error-type
     // conversion surface), E0220 the explicit-type-arguments family (the
     // `f[T](...)` valve's refusals and every type-expression arity law),
-    // E0221 the drop hook's impl
-    // law family, E0222 the trait impl membership family (an impl carries
-    // exactly its trait's requirements), E0223 the inline-enum placements
-    // family (the carriers that would box an inline enum), E0224 the import
-    // file spellings family, E0225-E0228 the #[export] attribute and
-    // export-closure families, E0229 the generic-declaration family (the
-    // declaration and instantiation laws), E0230 closure inference (the
-    // light `=>` closure's wall), E0231 the Map/Set key-type law, E0232 the
+    // E0227 the drop hook's impl
+    // law family, E0228 the trait impl membership family (an impl carries
+    // exactly its trait's requirements), E0217 the inline-enum placements
+    // family (the carriers that would box an inline enum), E0204 the import
+    // file spellings family, E0231-E0234 the #[export] attribute and
+    // export-closure families, E0221 the generic-declaration family (the
+    // declaration and instantiation laws), E0222 closure inference (the
+    // light `=>` closure's wall), E0213 the Map/Set key-type law, E0224 the
     // type-less collection construction family (the ergonomics landing —
-    // nothing defaults silently to i32), E0233 the build-time constant
-    // override family (the build-define landing's mismatch law), E0234
+    // nothing defaults silently to i32), E0235 the build-time constant
+    // override family (the build-define landing's mismatch law), E0208
     // the float literal fit family (a literal that rounds to infinity, or a
     // non-zero literal that rounds to zero, refuses naming the neighbors),
-    // E0235 the panic hook's composite-only registration family, E0236 the
+    // E0229 the
     // associated-member binding law (an impl binds exactly its trait's
-    // associated types and consts), E0237 the impl-ownership and
-    // extension-method families (the generic-methods landing), E0238
-    // the host surface's wasi-tier gate (the build's [host] wasi setting
-    // refuses every need whose tier it withholds), E0239 the target-arm
-    // coverage family (a name whose every declaration is target-selected keeps
-    // no arm under this build's target and no fallback), E0240 the comptime
-    // evaluation law (the compile-time refusals), E0241 the binary dependency
+    // associated types and consts), E0230 the impl-ownership and
+    // extension-method families (the generic-methods landing), E0236 the comptime
+    // evaluation law (the compile-time refusals), E0239 the binary dependency
     // link families (no readable section or link record, an unlisted generic
-    // call), E0242 the [lib.instantiate] instantiation list family (a key
-    // that is not an instantiation spelling of the package), and E0243 the
+    // call), E0240 the [lib.instantiate] instantiation list family (a key
+    // that is not an instantiation spelling of the package), and E0241 the
     // link door boundary family (an instantiation whose signature leaves the
-    // flat boundary set), E0244 the const-generic-argument family (the const
-    // parameter's law), E0245 the real-time allocation law (the #[real_time]
-    // transitive proof), E0246-E0248 the throws extern's wrap families (the
+    // flat boundary set), E0237 the const-generic-argument family (the const
+    // parameter's law), E0242 the real-time allocation law (the #[real_time]
+    // transitive proof), E0243-E0245 the throws extern's wrap families (the
     // boundary catch law's double wrap, its optional-dispatch and its
-    // unit-return refusals), E0249 the fn-value position family (an fn value
-    // crosses OUT only as an extern's parameter) and E0250 the fn invoke set
+    // unit-return refusals), E0246 the fn-value position family (an fn value
+    // crosses OUT only as an extern's parameter) and E0247 the fn invoke set
     // family (the callback's signature carries the invoke set within the
-    // area bound), E0251 the layout constants' shape family (sizeOf /
-    // alignOf / offsetOf asked off the law), E0252 the worker export's
-    // module law (a worker-marked export beside a required extern), E0253
-    // the handle capability law (an extern handle is a capability: no
-    // clone, no export-side mark) and E0254 the extern class member law
-    // (one host door per declared shape), E0255 the async marks' laws
-    // (the async surface's await and registration laws), E0256 the shared
+    // area bound), E0238 the layout constants' shape family (sizeOf /
+    // alignOf / offsetOf asked off the law), E0248 the worker export's
+    // module law (a worker-marked export beside a required extern), E0249
+    // the extern class member law
+    // (one host door per declared shape), E0250 the async marks' laws
+    // (the async surface's await and registration laws); the next new
+    // checker family takes E0251. The capability block is contiguous
+    // E0300..E0305 — E0300 the build-feature-gates family (the simd-off
+    // surface rejection), E0301 the panic hook's composite-only registration
+    // family, E0302 the host surface's wasi-tier gate (the build's [host]
+    // wasi setting refuses every need whose tier it withholds), E0303 the
+    // target-arm coverage family (a name whose every declaration is
+    // target-selected keeps no arm under this build's target and no
+    // fallback), E0304 the handle capability law (an extern handle is a
+    // capability: no clone, no export-side mark) and E0305 the shared
     // region's build contract (a shared-region-bytes build without the
     // threads tier — the manifest loader's deliberate pass-through judged
-    // at the compile boundary); the next new family takes E0257.
-    for (let n = 200; n <= 256; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // at the compile boundary); the next capability family takes E0306.
+    for (let n = 200; n <= 250; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    for (let n = 300; n <= 305; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0217: W0200 is the fallback
-    // voice and W0201 the naming-style lint (the deprecation lint that held
-    // W0202 left with the bare constructor builtins it warned on, and the
-    // block renumbered), and the language server's lint voice
-    // continues the block append-only — W0202 the camelCase law, W0203 the
-    // discarded statement values, W0204 the float equality, W0205 the
-    // reference cycles; W0206 the struct-reference-cycle lint, W0207-W0209
-    // the lint command's documentation-coverage and manual-index-loop lints,
-    // W0210 the driver's module-shadowing lint, W0211 the redundant-widening
-    // cast, W0212 the manual-unwrap-or style lint, W0213 the checker's
-    // unknown-build-time-override warning (the build-define landing), and
-    // W0214 the language server's too-large-document skip (the degrade
-    // law's one diagnostic), W0215 the worker export's discarded-output
-    // warning (the #[export(worker)] landing), W0216 the checker's
-    // unawaited-future warning (the async surface's leak law), and W0217
-    // the qualified-builtin-constructor style lint (the bare-constructor
-    // landing). The next lint family takes W0218.
+    // voice and W0201 the naming-style lint (the deprecation lint that once
+    // held today's W0212 slot left with the bare constructor builtins it
+    // warned on, and the block renumbered), W0202 the
+    // struct-reference-cycle lint, W0203 the redundant-widening cast, W0204
+    // the checker's unknown-build-time-override warning (the build-define
+    // landing), W0205 the worker export's discarded-output warning (the
+    // #[export(worker)] landing), W0206 the checker's unawaited-future
+    // warning (the async surface's leak law), W0207 the
+    // qualified-builtin-constructor style lint (the bare-constructor
+    // landing), W0208-W0210 the lint command's documentation-coverage and
+    // manual-index-loop lints, W0211 the manual-unwrap-or style lint,
+    // W0212-W0215 the language server's lint voice (the camelCase law, the
+    // discarded statement values, the float equality and the reference
+    // cycles), W0216 the language server's too-large-document skip (the
+    // degrade law's one diagnostic), and W0217 the driver's
+    // module-shadowing lint. The next lint family takes W0218.
     for (let n = 200; n <= 217; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 

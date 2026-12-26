@@ -397,7 +397,7 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
   it("a payload-less inline enum rides the array slot (the element law's lift)", async () => {
     // The element boxing law: an inline enum rides the group array under
     // the same packed-element layout a value struct does (the tag word is
-    // member 0 of the same flat list), so the old E0223
+    // member 0 of the same flat list), so the old E0217
     // collection-element refusal turned into acceptance.
     const src = `
       enum E { A, B }

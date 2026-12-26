@@ -194,7 +194,7 @@ describe("createLanguageService quickFixes", () => {
     // fix on top — it is the reason the caret is inside the impl at all.
     // The typed call lives in an inherent impl method: a trait impl carries
     // only its trait's requirements (the checker refuses an extra member,
-    // E0222), so the second diagnostic's body checks there.
+    // E0228), so the second diagnostic's body checks there.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",

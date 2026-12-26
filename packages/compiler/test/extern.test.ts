@@ -4,8 +4,8 @@
  * wasm entry per REACHABLE extern declaration and nothing for an uncalled
  * one, so the host supplies `imports` under the same (module, field) names
  * and a module whose only extern is dead still loads with an empty import
- * object. Scalar-only signatures mirror the export surface (E0201) with
- * their own rejection diagnostics (E0202).
+ * object. Scalar-only signatures mirror the export surface (E0206) with
+ * their own rejection diagnostics (E0207).
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -219,7 +219,7 @@ describe("extern: formatting", () => {
   });
 });
 
-describe("extern: checking (E0202)", () => {
+describe("extern: checking (E0207)", () => {
   it("accepts exactly the boundary set: rich kinds, char, typed arrays and pub composites", () => {
     const result = check(
       [
@@ -249,13 +249,13 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       "pub enum E { A(string) }\nextern \"env\" fn g(xs: Array[E]);",
       "extern 'g' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
-      "E0202",
+      "E0207",
       "xs",
     );
     expectDiagnostic(
       "trait T {}\nextern \"env\" fn d(obj: dyn T);",
       "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
-      "E0202",
+      "E0207",
       "obj",
     );
     // A closure / fn-typed parameter never reaches the checker: the grammar
@@ -272,7 +272,7 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       "struct P { x: i32 }\nextern \"env\" fn p(val: P);",
       "extern 'p' takes a 'P' parameter whose boundary closure reaches 'P', which is not pub — every type an extern's signature crosses the host ABI with is named and shaped there, so it must be pub (the path P): make 'P' pub",
-      "E0227",
+      "E0233",
       "val",
     );
   });
@@ -282,7 +282,7 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       src,
       "extern 'r' takes a 'Result[i32, E]' parameter ('v') — a Result has no receiving mapping on the extern side: the error-throwing mapping only answers a module export's own result, so the host cannot read an Err arm here; pass the Ok type directly, or carry the arms in a plain struct",
-      "E0202",
+      "E0207",
       "v",
       src.indexOf("(v:"),
     );
@@ -293,23 +293,23 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       structRet,
       "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
-      "E0202",
+      "E0207",
       "P",
       structRet.indexOf("-> "),
     );
     expectDiagnostic(
       // A heap payload keeps E boxed so the plain boundary-set refusal
       // carries the pin; the inline-enum spelling (payload-less E) refuses
-      // first with the E0223 boundary wording.
+      // first with the E0217 boundary wording.
       "enum E { Bad(string) }\nextern \"env\" fn r() -> Result[i32, E];",
       "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
-      "E0202",
+      "E0207",
       "Result[i32, E]",
     );
     expectDiagnostic(
       'extern "env" fn m() -> Map[string, i32];',
       "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)",
-      "E0202",
+      "E0207",
       "Map[string, i32]",
     );
   });
@@ -318,7 +318,7 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       "extern \"env\" fn pick[T](x: T) -> T;",
       "extern 'pick' must not take type parameters — a generic extern has no host function to monomorphize to",
-      "E0202",
+      "E0207",
       "pick",
     );
   });
@@ -328,7 +328,7 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       externExtern,
       "function 'probe' is already defined",
-      "E0200",
+      "E0205",
       "probe",
       externExtern.indexOf("probe") + 1,
     );
@@ -336,7 +336,7 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       fnExtern,
       "extern 'probe' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it",
-      "E0205",
+      "E0218",
       "probe",
       fnExtern.indexOf("probe") + 1,
     );
@@ -353,25 +353,25 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       'extern "env" fn main();',
       "extern 'main' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
-      "E0202",
+      "E0207",
       "main",
     );
     expectDiagnostic(
       'extern "env" fn _start();',
       "extern '_start' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
-      "E0202",
+      "E0207",
       "_start",
     );
     expectDiagnostic(
       'extern "env" fn __rho_live_objects();',
       "extern '__rho_live_objects' collides with a name the module itself defines (main, _start, __rho_live_objects, __rho_trap_leaked, the __rho_stats_* getters); pick another",
-      "E0202",
+      "E0207",
       "__rho_live_objects",
     );
     expectDiagnostic(
       'extern "env" fn rho_alloc();',
       "function name 'rho_alloc' is reserved",
-      "E0200",
+      "E0205",
       "rho_alloc",
     );
   });
@@ -421,38 +421,38 @@ describe("extern: the throws mark (the boundary catch law)", () => {
     assert.ok(both.includes('extern "dom" throws optional fn f() -> i32;'), both);
   });
 
-  it("refuses the double wrap: a throws extern whose return is already a Result (E0246)", () => {
+  it("refuses the double wrap: a throws extern whose return is already a Result (E0243)", () => {
     expectDiagnostic(
       'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }',
       "extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result",
-      "E0246",
+      "E0243",
       "Result[i32, string]",
     );
   });
 
-  it("refuses the mark on an optional extern: no boundary exists to catch at (E0247)", () => {
+  it("refuses the mark on an optional extern: no boundary exists to catch at (E0244)", () => {
     expectDiagnostic(
       'extern "dom" optional throws fn parse(s: string) -> i32;\nfn main() -> i32 { 0 }',
       "extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks",
-      "E0247",
+      "E0244",
       "parse",
     );
   });
 
-  it("refuses a unit-returning throws extern: the wrap has no Ok payload to spell (E0248)", () => {
+  it("refuses a unit-returning throws extern: the wrap has no Ok payload to spell (E0245)", () => {
     expectDiagnostic(
       'extern "dom" throws fn ping();\nfn main() -> i32 { 0 }',
       "extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark",
-      "E0248",
+      "E0245",
       "ping",
     );
   });
 
-  it("keeps the declared return's own boundary law: a non-flat T still refuses (E0202)", () => {
+  it("keeps the declared return's own boundary law: a non-flat T still refuses (E0207)", () => {
     expectDiagnostic(
       'pub enum E { A(string) }\nextern "dom" throws fn f(xs: Array[E]) -> i32;\nfn main() -> i32 { 0 }',
       "extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far",
-      "E0202",
+      "E0207",
       "xs",
     );
   });
@@ -1404,20 +1404,20 @@ describe("extern: optional externs", () => {
     expectDiagnostic(
       'extern "env" fn f(x: i32);\nfn main() { externBound("env", "f"); }',
       "externBound answers whether an OPTIONAL extern is bound, and this module declares none — mark a declaration `optional` (`extern \"env\" optional fn …;`) before probing it",
-      "E0200",
+      "E0205",
       'externBound("env", "f")',
     );
     expectDiagnostic(
       'extern "env" optional fn f(x: i32);\nfn main() { externBound("env"); }',
       "externBound expects 2 arguments, found 1",
-      "E0205",
+      "E0218",
       'externBound("env")',
     );
     const probeSrc = 'extern "env" optional fn f(x: i32);\nfn main() { externBound("env", 3); }';
     expectDiagnostic(
       probeSrc,
       "externBound name: expected 'string', found 'i32'",
-      "E0200",
+      "E0205",
       "3",
       probeSrc.indexOf('externBound("env", 3)'),
     );

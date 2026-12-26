@@ -52,13 +52,13 @@ return class extends Base {
         this.error(
           `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
           expr.fieldSpan,
-          "E0206",
+          "E0225",
         );
       } else {
         this.error(
           `a slice exposes no fields: the view's surface is 's.len()', the element spellings 's[i]' / 's[i] = v', a re-slice 's[a..b]', and 'for v in s'`,
           expr.fieldSpan,
-          "E0200",
+          "E0205",
         );
       }
       return { kind: "error" };
@@ -118,7 +118,7 @@ return class extends Base {
         this.error(
           `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
           expr.fieldSpan,
-          "E0206",
+          "E0225",
         );
         return { kind: "error" };
       }
@@ -143,7 +143,7 @@ return class extends Base {
         this.error(
           `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
           expr.fieldSpan,
-          "E0206",
+          "E0225",
         );
         return { kind: "error" };
       }
@@ -201,7 +201,7 @@ return class extends Base {
         this.error(
           `a method value of a mut method needs a heap receiver: '${expr.field}' mutates 'mut self', and a group receiver's members have no cell to capture — a closure over the members' copy would lose the write — call '${expr.field}' directly on the 'let mut' binding instead`,
           expr.fieldSpan,
-          "E0218",
+          "E0212",
         );
         return { kind: "error" };
       }
@@ -211,7 +211,7 @@ return class extends Base {
         this.error(
           `receiver of a mut method value must be a mutable place: the receiver's root is not a binding, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>;' and take '${expr.field}' from the binding`,
           expr.fieldSpan,
-          "E0218",
+          "E0212",
         );
         return { kind: "error" };
       }
@@ -219,7 +219,7 @@ return class extends Base {
         this.error(
           `receiver of a mut method value must be a mutable place: '${rootName}' is immutable, and '${expr.field}' writes through the receiver — ${this.mutableBindingHint(rootName!, root)}`,
           expr.fieldSpan,
-          "E0218",
+          "E0212",
         );
         return { kind: "error" };
       }
@@ -227,7 +227,7 @@ return class extends Base {
         this.error(
           `receiver of a mut method value must be a mutable place: '${rootName}' is a parameter, and a closure cannot hold a parameter's cell — bind it first: 'let mut c = ${rootName};' and take '${expr.field}' from the binding`,
           expr.fieldSpan,
-          "E0218",
+          "E0212",
         );
         return { kind: "error" };
       }
@@ -242,7 +242,7 @@ return class extends Base {
         sig.returnType,
       );
       // Taking a method as a value is a use of it (the stated #[requires]
-      // contract, E0213 — the same law a call lives by).
+      // contract, E0300 — the same law a call lives by).
       this.requireCapabilities(sig.name, sig.name, expr.span, sig, "use of method");
       this.methodValues.set(expr, { fnName: sig.name, fnType, recvType, mut: true });
       return fnType;
@@ -256,7 +256,7 @@ return class extends Base {
       sig.returnType,
     );
     // Taking a method as a value is a use of it (the stated #[requires]
-    // contract, E0213 — the same law a call lives by).
+    // contract, E0300 — the same law a call lives by).
     this.requireCapabilities(sig.name, sig.name, expr.span, sig, "use of method");
     this.methodValues.set(expr, { fnName: sig.name, fnType, recvType });
     return fnType;
@@ -324,7 +324,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
           object.span,
-          "E0208",
+          "E0223",
         );
       }
       return;
@@ -334,7 +334,7 @@ return class extends Base {
       this.error(
         `cannot use '${name}': it was moved into a closure and is no longer usable here`,
         object.span,
-        "E0208",
+        "E0223",
       );
       return;
     }
@@ -344,7 +344,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
           object.span,
-          "E0208",
+          "E0223",
         );
         return;
       }
@@ -358,7 +358,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a method value inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
           object.span,
-          "E0208",
+          "E0223",
         );
       }
     }

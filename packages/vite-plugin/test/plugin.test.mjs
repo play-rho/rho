@@ -370,7 +370,7 @@ describe("@play-rho/vite-plugin", () => {
         buildApp(dir, join(dir, "index.ts"), { define: { APP_ID: "not-a-number" } }),
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /E0233/);
+          assert.match(message, /E0235/);
           assert.match(message, /'APP_ID'/);
           assert.match(message, /'not-a-number'/);
           return true;

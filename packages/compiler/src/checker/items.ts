@@ -68,7 +68,7 @@ return class extends Base {
   /**
    * The stated `#[requires(...)]` contracts on the type-carrying items — a
    * struct, an enum, a trait, an impl block — evaluated at the declaration
-   * against the build's features (E0213, one report per item). A function's
+   * against the build's features (E0300, one report per item). A function's
    * contract has the use-site voice (`requireCapabilities`); a type's every
    * use is a use of the capability, so the declaration is the one pointed
    * place.
@@ -103,7 +103,7 @@ return class extends Base {
       this.error(
         `${what} states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the contract`,
         span,
-        "E0213",
+        "E0300",
       );
     }
   }
@@ -135,7 +135,7 @@ return class extends Base {
         this.error(
           `trait 'From' is the compiler's conversion trait — the '?' operator consults 'impl From[E] for F' headers; it cannot be re-declared`,
           item.nameSpan,
-          "E0206",
+          "E0225",
         );
         continue;
       }
@@ -146,7 +146,7 @@ return class extends Base {
         this.error(
           `trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared`,
           item.nameSpan,
-          "E0206",
+          "E0225",
         );
         continue;
       }
@@ -157,7 +157,7 @@ return class extends Base {
         this.error(
           `trait 'Index' is the compiler's indexing trait — write 'impl Index for T { type Item = ...; fn get(self, i: i32) -> Item; fn set(mut self, i: i32, v: Item); }' to make 't[i]' and 't[i] = v' legal; the trait itself cannot be re-declared`,
           item.nameSpan,
-          "E0206",
+          "E0225",
         );
         continue;
       }
@@ -168,12 +168,12 @@ return class extends Base {
         this.error(
           `trait 'TryFrom' is the compiler's fallible conversion trait — write 'impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }' to make 's as? T' legal; the trait itself cannot be re-declared`,
           item.nameSpan,
-          "E0206",
+          "E0225",
         );
         continue;
       }
       if (this.traits.has(item.name)) {
-        this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0206");
+        this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0225");
         continue;
       }
       for (const method of item.methods) {
@@ -194,13 +194,13 @@ return class extends Base {
           this.error(
             `trait method '${method.name}' must take 'self' as its first parameter`,
             method.nameSpan,
-            "E0206",
+            "E0225",
           );
         }
         // A requirement dispatches through one fixed signature (static and
         // dyn alike); the variadic parameter is the free function's trailing
         // shape only.
-        this.refuseVariadicCarrier(method.params, "a trait requirement", method.nameSpan, "E0206");
+        this.refuseVariadicCarrier(method.params, "a trait requirement", method.nameSpan, "E0225");
         // A requirement may spell `mut self`: static dispatch passes the
         // bound receiver as the borrowed place, and the dyn path dispatches
         // through the box as a borrowed view (the thunk reads the payload
@@ -326,7 +326,7 @@ return class extends Base {
         this.error(
           "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
           item.span,
-          "E0209",
+          "E0200",
         );
       }
     }
@@ -499,14 +499,14 @@ return class extends Base {
     const seen = new Set<string>();
     for (const param of typeParams) {
       if (seen.has(param)) {
-        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0229");
+        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0221");
         return false;
       }
       if (Checker.RESERVED_TYPE_NAMES.has(param)) {
         this.error(
           `type parameter '${param}' shadows a known type name; choose another name`,
           nameSpan,
-          "E0229",
+          "E0221",
         );
         return false;
       }
@@ -543,7 +543,7 @@ return class extends Base {
     }
     if (te.kind === "DynTypeExpr") {
       if (!this.traits.has(te.name)) {
-        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0206");
+        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0225");
       }
       return;
     }
@@ -561,9 +561,9 @@ return class extends Base {
       // — its slots are the const-argument positions.
       if (constParams?.includes(te.name) === true && te.typeArgs.length === 0) {
         this.error(
-          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0244)`,
+          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0237)`,
           te.span,
-          "E0244",
+          "E0237",
         );
       }
       return;
@@ -588,7 +588,7 @@ return class extends Base {
               ? `the projection '${te.name}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to '${head}' on the declaration`
               : `no bound of '${head}' declares an associated type '${member}' — the bound traits (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`,
             te.span,
-            "E0200",
+            "E0205",
           );
         }
         return;
@@ -636,17 +636,17 @@ return class extends Base {
                 // type — the declaration spells the const head.
                 const owner = where.includes("of function") ? "the function" : "the declaration";
                 this.error(
-                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0244)`,
+                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0237)`,
                   arg.span,
-                  "E0244",
+                  "E0237",
                 );
                 continue;
               }
             }
             this.error(
-              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0244)`,
+              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0237)`,
               arg.span,
-              "E0244",
+              "E0237",
             );
             continue;
           }
@@ -671,7 +671,7 @@ return class extends Base {
     this.error(
       notATypeName(this.traits, te.name, ` in ${where}`, this.typeNameCandidates()),
       te.span,
-      "E0200",
+      "E0205",
       { data: { fix: "rename", name: te.name } },
     );
   }
@@ -714,26 +714,26 @@ return class extends Base {
       case "IdentExpr":
         if (params.includes(expr.name) || this.consts.has(expr.name)) return;
         this.error(
-          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0244)`,
+          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0237)`,
           expr.span,
-          "E0244",
+          "E0237",
         );
         return;
       case "PathExpr": {
         const name = expr.segments.join(".");
         if (this.consts.has(name)) return;
         this.error(
-          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0244)`,
+          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0237)`,
           expr.span,
-          "E0244",
+          "E0237",
         );
         return;
       }
       default:
         this.error(
-          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0244)`,
+          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0237)`,
           expr.span,
-          "E0244",
+          "E0237",
         );
     }
   }
@@ -755,7 +755,7 @@ return class extends Base {
         this.error(
           `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
           nameSpan,
-          "E0207",
+          "E0219",
         );
       }
     }
@@ -771,14 +771,14 @@ return class extends Base {
       const seen = new Set<string>();
       for (const trait of bound.traits) {
         if (!this.traits.has(trait.name)) {
-          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan, "E0206");
+          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan, "E0225");
           continue;
         }
         if (seen.has(trait.name)) {
           this.error(
             `duplicate trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`,
             trait.nameSpan,
-            "E0206",
+            "E0225",
           );
           continue;
         }
@@ -832,7 +832,7 @@ return class extends Base {
           this.error(
             `a supertrait names a trait — this position reads a trait's name, so write it plainly ('trait ${item.name}: Show')`,
             span,
-            "E0206",
+            "E0225",
           );
           continue;
         }
@@ -841,7 +841,7 @@ return class extends Base {
           this.error(
             `unknown trait '${te.name}' in the supertrait list of '${item.name}' — a supertrait must name a declared trait`,
             span,
-            "E0206",
+            "E0225",
           );
           continue;
         }
@@ -849,7 +849,7 @@ return class extends Base {
           this.error(
             `trait '${item.name}' cannot require itself as a supertrait`,
             span,
-            "E0206",
+            "E0225",
           );
           continue;
         }
@@ -857,7 +857,7 @@ return class extends Base {
           this.error(
             `trait '${item.name}' names supertrait '${te.name}' twice — one requirement per name`,
             span,
-            "E0206",
+            "E0225",
           );
           continue;
         }
@@ -884,7 +884,7 @@ return class extends Base {
         this.error(
           `the supertrait requirement of '${item.name}' closes a cycle through '${cycle.name}' — no type could implement either trait; break the chain by dropping one of the requirements`,
           cycle.span,
-          "E0206",
+          "E0225",
         );
       }
     }
@@ -931,7 +931,7 @@ return class extends Base {
           this.error(
             `the impl of '${pending.traitName}' for '${tName}' requires an impl of '${superName}' for the same type — the trait declares '${superName}' as a supertrait, so the impl comes with it; write 'impl ${superName} for ${tName}'`,
             pending.span,
-            "E0206",
+            "E0225",
           );
         } else if (pending.base !== undefined) {
           if (this.genericTraitImpls.get(pending.base)?.has(superName)) continue;
@@ -942,7 +942,7 @@ return class extends Base {
           this.error(
             `the impl of '${pending.traitName}' for '${pending.base}[${paramList}]' requires an impl of '${superName}' for the same parameterized form — the trait declares '${superName}' as a supertrait; write 'impl ${superName} for ${pending.base}[${paramList}]'`,
             pending.span,
-            "E0206",
+            "E0225",
           );
         }
       }
@@ -1040,7 +1040,7 @@ return class extends Base {
           this.error(
             `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
             span,
-            "E0206",
+            "E0225",
           );
         }
       }
@@ -1087,7 +1087,7 @@ return class extends Base {
 
   resolveTypeExpr(typeExpr: TypeExpr): RhoType {
     // The raw SIMD surface's type spelling rides the same off-build gate the
-    // surface's calls do (E0213): on a build whose features omit simd the
+    // surface's calls do (E0300): on a build whose features omit simd the
     // name refuses in every type position, so no annotation can slip a v128
     // slot into the emitted module or record the tier the build omitted. The
     // compiler-synthesized call sites never name V128 (Array/Map/Set only),
@@ -1170,9 +1170,9 @@ return class extends Base {
         const n = Number(folded.value);
         if (!(n >= 1)) {
           this.error(
-            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0244)`,
+            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0237)`,
             typeExpr.lengthExpr.span,
-            "E0244",
+            "E0237",
           );
           return { kind: "error" };
         }
@@ -1213,9 +1213,9 @@ return class extends Base {
       // the const slots are the ones that take constants (`Mat[3, 4]`, the
       // fixed-array length), and this is not one.
       this.error(
-        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0244)`,
+        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0237)`,
         typeExpr.span,
-        "E0244",
+        "E0237",
       );
       return { kind: "error" };
     }
@@ -1231,9 +1231,9 @@ return class extends Base {
       // refusal says so instead of the plain unknown-type voice.
       if (this.constBindings?.has(typeExpr.name) === true) {
         this.error(
-          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0244)`,
+          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0237)`,
           typeExpr.span,
-          "E0244",
+          "E0237",
         );
         return { kind: "error" };
       }
@@ -1474,7 +1474,7 @@ return class extends Base {
     this.error(
       message,
       typeExpr.span,
-      "E0200",
+      "E0205",
       message.startsWith("unknown type ")
         ? { data: { fix: "rename", name: typeExpr.name } }
         : undefined,
@@ -1554,7 +1554,7 @@ return class extends Base {
   resolveDynType(typeExpr: DynTypeExpr): RhoType {
     const traitDecl = this.traits.get(typeExpr.name);
     if (traitDecl === undefined) {
-      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span, "E0206");
+      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span, "E0225");
       return { kind: "error" };
     }
     if (!canBeTraitObject(traitDecl)) {
@@ -1570,7 +1570,7 @@ return class extends Base {
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,
-        "E0206",
+        "E0225",
       );
       return { kind: "error" };
     }
@@ -1603,7 +1603,7 @@ return class extends Base {
       this.ensureKeyHelpers(t);
       return true;
     }
-    this.error(`${what}: ${why}`, span, "E0231");
+    this.error(`${what}: ${why}`, span, "E0213");
     return false;
   }
 
@@ -1838,7 +1838,7 @@ return class extends Base {
   }
 
   /**
-   * The E0223 refusal set: the placements an INLINE enum cannot travel to.
+   * The E0217 refusal set: the placements an INLINE enum cannot travel to.
    * An inline enum is a group of scalar wasm locals — a tag word plus payload
    * words — so every carrier that would box it or embed it in an RC-managed
    * slot is refused here, each diagnostic naming the carrier and the boxing
@@ -1873,21 +1873,21 @@ return class extends Base {
         this.error(
           `cannot capture a '${name}' value in a closure: ${inline}, and the closure environment stores reference-sized slots — pass the value as a closure parameter instead, or hold it in a plain struct and capture that`,
           span,
-          "E0223",
+          "E0217",
         );
         return false;
       case "dyn box":
         this.error(
           `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
           span,
-          "E0223",
+          "E0217",
         );
         return false;
       case "collection element":
         this.error(
           `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: ${name} }'; an Array slot rides the inline element layout)`,
           span,
-          "E0223",
+          "E0217",
         );
         return false;
       case "enum payload":
@@ -1898,20 +1898,20 @@ return class extends Base {
         return true;
       case "weak":
         // Reached only through the shared dispatch; the weak[T] type check's
-        // own `isHeap` refusal (E0207) is the message that fits.
+        // own `isHeap` refusal (E0219) is the message that fits.
         return true;
       case "export boundary":
         this.error(
           `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters, ${flatCure}`,
           span,
-          "E0223",
+          "E0217",
         );
         return false;
       case "extern boundary":
         this.error(
           `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead, ${flatCure}`,
           span,
-          "E0223",
+          "E0217",
         );
         return false;
     }
@@ -2338,7 +2338,7 @@ return class extends Base {
           this.error(
             `#[export(handle)] on '${item.name}' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face`,
             item.nameSpan,
-            "E0225",
+            "E0231",
           );
         }
         return "value";
@@ -2348,7 +2348,7 @@ return class extends Base {
           this.error(
             `#[export(handle)] on '${item.name}' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face`,
             item.nameSpan,
-            "E0225",
+            "E0231",
           );
         }
         return "value";
@@ -2370,7 +2370,7 @@ return class extends Base {
    * bodies resolve: an annotated struct or enum is itself a host-surface
    * export (JavaScript constructs it), so its every field and payload walks
    * the same boundary the exported signatures walk — the privacy law
-   * (E0227) and the member law (E0228/E0214), with the path rooted at the
+   * (E0233) and the member law (E0234/E0214), with the path rooted at the
    * type (`Image.pixels → Slice[byte]`). Runs for every validly annotated
    * root type, default mode included: the mark exports the type in both.
    */

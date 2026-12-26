@@ -213,13 +213,13 @@ describe("the link: doors, hashes, instantiation lists, pruning, verification", 
     assert.equal(doorRow!.params.length, 1, "the door's row carries the concrete signature");
     assert.equal(doorRow!.params[0]!.kind, "scalar");
     // Without a list the pub generic does not compile at all: the export
-    // law refuses it, naming the [lib.instantiate] fix (the E0201 row's
+    // law refuses it, naming the [lib.instantiate] fix (the E0206 row's
     // second voice) — no list, no door, no module.
     const refused = compile(LIB_SOURCE, { build: { library: true, dynamicCore: true } });
     assert.equal(refused.ok, false, "the unlisted generic export refuses");
     assert.ok(
       refused.diagnostics.some(
-        (d) => d.code === "E0201" && d.message.includes("[lib.instantiate]"),
+        (d) => d.code === "E0206" && d.message.includes("[lib.instantiate]"),
       ),
       `the refusal names the fix: ${refused.diagnostics.map((d) => d.message).join(" | ")}`,
     );

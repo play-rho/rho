@@ -300,8 +300,8 @@ export function runAnalysis(spec: AnalysisSpec, io: AnalysisIo): AnalysisJobResu
       ...(reuseProjectCheck && queryCheck !== undefined ? { analysis: queryCheck } : {}),
     });
 
-    // The language server's own lints (W0202 camelCase, W0203 discarded
-    // results, W0204 float equality, W0205 direct reference cycles) are the
+    // The language server's own lints (W0212 camelCase, W0213 discarded
+    // results, W0214 float equality, W0215 direct reference cycles) are the
     // server's warning voice, computed over the open document's source
     // inside `createAnalysisDoc` — the checker's diagnostics above carry
     // none of them. Every publish joins the lints' warnings (they are

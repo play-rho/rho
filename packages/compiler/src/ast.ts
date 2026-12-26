@@ -41,7 +41,7 @@ export interface Module {
  * construct), and `#[export("jsName")]` renames the JS-facing export;
  * `#[real_time]` marks a function whose body — and everything it calls —
  * must allocate nothing and grow nothing (the audio-callback law; the
- * checker's transitive proof refuses the first allocating call, E0245). The
+ * checker's transitive proof refuses the first allocating call, E0242). The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
  * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
  * `browser`, `node`, the manifest's `[host].target` names it); an unknown
@@ -151,7 +151,7 @@ export interface ConstDecl {
 export interface ConstParamDecl {
   name: string;
   nameSpan: Span;
-  /** The declared scalar type (`i32`); a non-scalar or float/string type refuses (E0239). */
+  /** The declared scalar type (`i32`); a non-scalar or float/string type refuses (E0303). */
   type: TypeExpr;
 }
 
@@ -178,7 +178,7 @@ export interface Param {
    * default, every parameter after it must too), and the checker holds the
    * expression to the constant law: literals, `const` items and enum
    * constructors — anything with a side effect or a runtime-only name is
-   * E0200. Defaults are a declaration's own surface: trait requirements and
+   * E0205. Defaults are a declaration's own surface: trait requirements and
    * externs refuse them, and they never take part in overload resolution.
    */
   defaultValue?: Expr;
@@ -596,7 +596,7 @@ export interface ExternDecl {
    * resolves. The section's import row carries the mark with the resolve
    * export's ordinal (chapter 8); the boundary's glue drives the Promise the
    * host function answers. Refused beside `optional` and beside `throws`
-   * (E0249).
+   * (E0246).
    */
   async?: boolean;
   name: string;
@@ -786,7 +786,7 @@ export interface ErrorType {
  * no operator stays a `NamedType`, because the same spelling names a type
  * (`Pair[T]`) and a constant (`Row[SIZE]`) and only the checker can tell
  * them apart. The checker folds the expression under the const-argument
- * law (E0239) — literals, `const` items and the enclosing declaration's own
+ * law (E0303) — literals, `const` items and the enclosing declaration's own
  * `const` parameters, arithmetic over them — and the value lands in the
  * instantiation; anything runtime-shaped (a call, a mutable binding) is
  * refused by name.
@@ -1216,7 +1216,7 @@ export interface SpreadExpr {
  * The parser accepts `comptime` before any prefix expression; the checker
  * confines the form — a ComptimeExpr is legal ONLY as a whole top-level
  * constant's initializer, and the expression it wraps must be one call — so
- * `comptime` everywhere else refuses with the pointed spelling (E0239). The
+ * `comptime` everywhere else refuses with the pointed spelling (E0303). The
  * wrapped call evaluates at compile time under the build's stated budgets
  * (steps and depth): the callee must be a function whose body the compiler
  * holds and whose evaluation stays pure (no externs, no I/O, no clocks), and

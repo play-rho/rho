@@ -988,7 +988,7 @@ export interface CheckResult {
    */
   widenings: Map<Expr, WideningInfo>;
   /**
-   * Scalar casts the widening law made redundant, for the W0211 lint voice:
+   * Scalar casts the widening law made redundant, for the W0203 lint voice:
    * a cast whose operand already widens to (or already carries) the cast's
    * target, recorded at a consumption the checker proved absorbs the removal
    * (a slot unify, a binary operand, a comparison). Overload call arguments
@@ -996,13 +996,13 @@ export interface CheckResult {
    * the member), so its removal is not semantics-preserving.
    */
   redundantCasts: RedundantCast[];
-  /** Matches the checker proved spell the builtin unwrapOr by hand (W0212). */
+  /** Matches the checker proved spell the builtin unwrapOr by hand (W0211). */
   unwrapOrMatches: UnwrapOrMatch[];
 }
 
 /**
  * One `match` the checker resolved over the builtin `Option`/`Result` in the
- * exact `unwrapOr` shape (the W0212 lint): exactly two unguarded arms, the
+ * exact `unwrapOr` shape (the W0211 lint): exactly two unguarded arms, the
  * carrying variant (`Some`/`Ok`) binding its payload and answering it bare,
  * the absent variant (`None`, or `Err(_)` with a wildcard payload) answering
  * the fallback expression. The checker records only what it PROVED — the
@@ -1023,7 +1023,7 @@ export interface UnwrapOrMatch {
   base: "Option" | "Result";
 }
 
-/** One scalar cast the implicit widening made redundant (the W0211 lint). */
+/** One scalar cast the implicit widening made redundant (the W0203 lint). */
 export interface RedundantCast {
   /** The cast expression (its span's tail is the removable `as T` text). */
   cast: CastExpr;
@@ -1288,12 +1288,12 @@ export interface ConstDef {
    * has checked, under the build's stated budgets. The value lands in the
    * same `value` slot the aggregate family reads — the mention and pool
    * paths are the aggregate family's, byte for byte. A refused evaluation
-   * is a compile error (E0240), so no value-less mention ever lowers.
+   * is a compile error (E0236), so no value-less mention ever lowers.
    */
   comptime?: boolean;
   /**
    * The wasm tiers the declaration's `#[requires(...)]` contract states
-   * (capabilities.ts carries the vocabulary). The checker's E0213 enforces
+   * (capabilities.ts carries the vocabulary). The checker's E0300 enforces
    * the contract at every use site — a constant is its inlined value, so
    * using one under a build whose features lack the tier refuses there.
    */

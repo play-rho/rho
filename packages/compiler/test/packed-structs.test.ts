@@ -312,26 +312,26 @@ describe("packed structs: the refusals", () => {
       '#[repr(packed)] struct Vertex { x: f32, u: u16 }\nfn main() -> i32 { println(offsetOf(Vertex, "z")); 0 }',
     );
     assert.ok(
-      errs.some((e) => e.code === "E0251" && e.message.includes("has no field 'z'")),
+      errs.some((e) => e.code === "E0238" && e.message.includes("has no field 'z'")),
       JSON.stringify(errs),
     );
     const errs2 = errorsOf(
       'fn main() -> i32 { println(offsetOf(i32, "z")); 0 }',
     );
     assert.ok(
-      errs2.some((e) => e.code === "E0251" && e.message.includes("has no fields to name")),
+      errs2.some((e) => e.code === "E0238" && e.message.includes("has no fields to name")),
       JSON.stringify(errs2),
     );
     const errs3 = errorsOf(
       'fn main() -> i32 { println(offsetOf(Vertex, "u")); 0 }',
     );
     assert.ok(
-      errs3.some((e) => e.code === "E0251" && e.message.includes("answers a type's layout")),
+      errs3.some((e) => e.code === "E0238" && e.message.includes("answers a type's layout")),
       JSON.stringify(errs3),
     );
   });
 
-  it("refuses offsetOf's value form: the field name is a compile-time question (E0251)", () => {
+  it("refuses offsetOf's value form: the field name is a compile-time question (E0238)", () => {
     // A value in the field-name slot has no constant to answer: the refusal
     // names the quoted-literal spelling, spanned on the callee the caller
     // wrote.
@@ -340,7 +340,7 @@ describe("packed structs: the refusals", () => {
       "'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, \"u\"); the field name is a compile-time question, no string value crosses here";
     const hit = check(source).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
-    assert.equal(hit.code, "E0251");
+    assert.equal(hit.code, "E0238");
     const start = source.indexOf("offsetOf");
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + "offsetOf".length);
@@ -475,7 +475,7 @@ describe("packed structs: the host boundary (the packed bytes cross whole)", () 
       "#[repr(packed)] struct V { a: byte, b: u16 }\n#[export]\npub fn take(vs: Array[V]) -> i32 { vs.len() as i32 }\nfn main() -> i32 { 0 }",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0201" && e.message.includes("crosses OUT only") && e.message.includes("Bytes")),
+      errs.some((e) => e.code === "E0206" && e.message.includes("crosses OUT only") && e.message.includes("Bytes")),
       JSON.stringify(errs),
     );
     // A struct field carrying the array refuses on the parameter side too
@@ -485,7 +485,7 @@ describe("packed structs: the host boundary (the packed bytes cross whole)", () 
       "#[repr(packed)] struct V { a: byte, b: u16 }\nstruct Holder { xs: Array[V] }\n#[export]\npub fn take(h: Holder) -> i32 { h.n }\nfn main() -> i32 { 0 }",
     );
     assert.ok(
-      errs2.some((e) => e.code === "E0201" && e.message.includes("crosses OUT only")),
+      errs2.some((e) => e.code === "E0206" && e.message.includes("crosses OUT only")),
       JSON.stringify(errs2),
     );
   });
@@ -495,7 +495,7 @@ describe("packed structs: the host boundary (the packed bytes cross whole)", () 
       "#[repr(packed)] struct V { a: byte, b: u16 }\nextern \"env\" fn give() -> Array[V];\nfn main() -> i32 { 0 }",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0202" && e.message.includes("crosses OUT of a module only")),
+      errs.some((e) => e.code === "E0207" && e.message.includes("crosses OUT of a module only")),
       JSON.stringify(errs),
     );
     // The module -> host direction (an extern parameter) is a read: the
@@ -653,7 +653,7 @@ describe("packed structs: the zero-copy views", () => {
     // A second root view over a moved binding refuses.
     expectError(
       '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let w = V.view(hdr, 0); 0 }',
-      "E0200",
+      "E0205",
       "moved into a slice view",
     );
     // A view capture refuses.
@@ -677,7 +677,7 @@ describe("packed structs: the zero-copy views", () => {
     // == on views refuses: the words are an address, not a value.
     expectError(
       '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let mut w = v; if v == w { return 1; } 0 }',
-      "E0206",
+      "E0225",
       "is not defined for a view",
     );
   });

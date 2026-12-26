@@ -152,7 +152,7 @@ return class extends Base {
       this.error(
         "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
         stmt.span,
-        "E0255",
+        "E0250",
       );
       return this.ctx.unit;
     }
@@ -163,7 +163,7 @@ return class extends Base {
         this.error(
           "a defer carries a call or an assignment — its action runs at every exit of the enclosing block; a bare expression has nothing to replay",
           inner.expr.span,
-          "E0200",
+          "E0205",
           {
             help: "write the effect as a call ('defer log.close();') or an assignment ('defer count = saved;')",
           },
@@ -180,7 +180,7 @@ return class extends Base {
         this.error(
           "a deferred call carries every argument explicitly — trailing parameters answered by defaults would evaluate those defaults at the exits, not at the defer",
           call.span,
-          "E0200",
+          "E0205",
           {
             help: "write the defaults out at the defer ('defer f(a, b);') or hoist the call into a closure value first",
           },
@@ -212,7 +212,7 @@ return class extends Base {
         this.error(
           "a defer's operands are captured at the defer and replayed at every exit — a unit-typed operand has nothing to capture, so the call would run twice",
           operand.span,
-          "E0200",
+          "E0205",
           {
             help: "hoist the unit computation into a binding before the defer ('let u = g(); defer f(u);') — the call then runs once, at the let",
           },
@@ -331,7 +331,7 @@ return class extends Base {
       this.error(
         `'let ... else' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
         stmt.init.span,
-        "E0204",
+        "E0210",
       );
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
       sawPatternError = true;
@@ -347,7 +347,7 @@ return class extends Base {
         this.error(
           `'let ... else' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the 'else' block can never run; bind with 'let' instead`,
           pattern.span,
-          "E0204",
+          "E0210",
         );
         sawPatternError = true;
       }
@@ -367,7 +367,7 @@ return class extends Base {
       this.error(
         "the 'else' block of a 'let ... else' must always leave: end it with a 'return', a 'break' or 'continue', or an 'unreachable' trap — falling out of the block would run on with no bindings bound",
         stmt.elseBlock!.span,
-        "E0204",
+        "E0210",
       );
     }
     this.assignedFlow = flowBefore;
@@ -464,7 +464,7 @@ return class extends Base {
         this.error(
           `destructuring requires a tuple value, found '${typeName(tupleT)}'`,
           stmt.init.span,
-          "E0204",
+          "E0210",
         );
       }
       tupleT = { kind: "error" };
@@ -474,7 +474,7 @@ return class extends Base {
       this.error(
         `pattern binds ${pat.elems.length} name(s), but '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
         pat.span,
-        "E0204",
+        "E0210",
       );
     }
     this.localTypes.set(stmt, tupleT);
@@ -522,7 +522,7 @@ return class extends Base {
           this.error(
             `pattern binds ${elem.pattern.elems.length} name(s), but '${typeName(slotType)}' has ${sub.fields.length} field(s)`,
             elem.span,
-            "E0204",
+            "E0210",
           );
         }
         this.declareDestructureElems(elem.pattern.elems, sub, mutable);
@@ -532,7 +532,7 @@ return class extends Base {
         this.error(
           `cannot destructure '${typeName(slotType)}'; only tuples nest in a destructuring pattern`,
           elem.span,
-          "E0204",
+          "E0210",
         );
       }
     });
@@ -675,7 +675,7 @@ return class extends Base {
       }
       // (A mut method's `self` binding is refused one step earlier, in
       // checkAssignStmt, so the borrowed view's never-moveable refusal
-      // carries its own E0217 code.)
+      // carries its own E0211 code.)
       if (this.capturedByActiveChain(local)) {
         // A write from inside a closure body is allowed only for `let mut`
         // variables, which box into a shared cell: both sides see the write.
@@ -714,7 +714,7 @@ return class extends Base {
     // binding a builtin mutator is (it lowers to `set`, but the law reads
     // the source: `a[0] = v` writes what `a` references). The root binding
     // must be `let mut` under the one mutability law: a `let` root refuses
-    // with the E0218 voice, a non-binding root refuses as the lost-write
+    // with the E0212 voice, a non-binding root refuses as the lost-write
     // temporary, and a binding whose read already refused (`moved`, unassigned
     // deferred) stays silent here so the site keeps its one diagnostic.
     // Unlike the whole-binding and field laws there is no cell write to box:
@@ -732,7 +732,7 @@ return class extends Base {
         return {
           message: `receiver of an index write must be a mutable place: the indexed value is a fresh value whose only reference dies at the end of the statement, so the write would be silently lost — bind it first ('let mut a = <value>; a[i] = v;')`,
           downstream: false,
-          code: "E0218",
+          code: "E0212",
         };
       }
       const name = (object as IdentExpr).name;
@@ -745,25 +745,25 @@ return class extends Base {
           return {
             message: `receiver of an index write must be a mutable place: '${name}' is a constant — constants are not addressable for writing — bind it first ('let mut a = ${name}; a[i] = v;')`,
             downstream: false,
-            code: "E0218",
+            code: "E0212",
           };
         }
         return undefined; // the object read fires undefined-variable
       }
-      if (local.moved) return undefined; // E0208 fires at the receiver read
-      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fires at the read
+      if (local.moved) return undefined; // E0223 fires at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fires at the read
       if (this.capturedByActiveChain(local) && !local.mutable) {
         return {
           message: `cannot write through captured variable '${name}' by index; captures are immutable`,
           downstream: false,
-          code: "E0218",
+          code: "E0212",
         };
       }
       if (!local.mutable) {
         return {
           message: `receiver of an index write must be a mutable place: '${name}' is immutable, and an index write ('${name}[i] = v') writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
           downstream: false,
-          code: "E0218",
+          code: "E0212",
           ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
         };
       }
@@ -806,7 +806,7 @@ return class extends Base {
           return {
             message: `cannot assign to a field of '${constName}': '${constName}' is a constant — constants are not addressable for writing — bind it first ('let mut p = ${constName}; ...')`,
             downstream: false,
-            code: "E0218",
+            code: "E0212",
           };
         }
         return this.undefinedBindingAnswer((object as IdentExpr).name);
@@ -863,7 +863,7 @@ return class extends Base {
    * that dies at the statement's end. The voice names WHAT the head is — a
    * call result, a literal, or an element read that is not a place (a slice
    * view's element, a scalar/string/enum element, a Map lookup) — so the fix
-   * is mechanical. E0200, the assignment law's own family.
+   * is mechanical. E0205, the assignment law's own family.
    */
   temporaryFieldTargetMessage(head: Expr): string {
     // The chain's true head: every field and index step peels off, so the
@@ -948,7 +948,7 @@ return class extends Base {
         this.error(
           `cannot ${stmt.op} '${stmt.target.name}': it is not assigned yet — a compound assignment reads the binding, and a 'let ${stmt.target.name}: ...' binding reads only after its first plain assignment`,
           stmt.target.span,
-          "E0203",
+          "E0209",
         );
         const shiftDead = stmt.op === "<<=" || stmt.op === ">>=";
         this.checkExpr(stmt.value, shiftDead ? undefined : local.type);
@@ -990,7 +990,7 @@ return class extends Base {
             this.error(
               `cannot assign a computed value to 'self' inside a mut method: the whole-variant replace writes through the borrowed pointer in place, so the new variant must be constructed here — write 'self = ${typeName(recv.type)}.V(...)' with the variant spelled (bind a computed payload to a local first, then construct)`,
               stmt.target.span,
-              "E0218",
+              "E0212",
             );
           }
           return this.ctx.unit;
@@ -999,7 +999,7 @@ return class extends Base {
           this.error(
             `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
             stmt.target.span,
-            "E0218",
+            "E0212",
           );
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
@@ -1253,7 +1253,7 @@ return class extends Base {
       }
       // A user type's index write: the `Index` trait's `set` requirement,
       // dispatched exactly like the written `t.set(i, v)` call — the mut
-      // place law already ran above (a `let` root refuses with the E0218
+      // place law already ran above (a `let` root refuses with the E0212
       // voice), the frozen-region guard too, and the synthesized call carries
       // the whole statement (the compound form's argument is the
       // read-compute expression whose read is the impl's own `get` call), so
@@ -1494,7 +1494,7 @@ return class extends Base {
       this.error(
         `'while let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
         stmt.cond.span,
-        "E0204",
+        "E0210",
       );
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
     } else {
@@ -1507,7 +1507,7 @@ return class extends Base {
         this.error(
           `'while let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the loop can only exit through 'break'; write 'while true' instead`,
           pattern.span,
-          "E0204",
+          "E0210",
         );
       }
     }
@@ -1601,7 +1601,7 @@ return class extends Base {
         this.error(
           "the zip form rides the index loop: a fixed array's 'for' unrolls element-wise — iterate it alone ('for v in arr') or through a slice",
           expr.span,
-          "E0200",
+          "E0205",
         );
         return { kind: "error" };
       }
@@ -1648,7 +1648,7 @@ return class extends Base {
         this.error(
           "the zip form rides the index loop: a dynamic's 'for' streams a host iterator with no index — iterate it alone ('for v in d')",
           expr.span,
-          "E0200",
+          "E0205",
         );
         return { kind: "error" };
       }
@@ -1677,7 +1677,7 @@ return class extends Base {
         this.error(
           "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
           stmt.iterable.start.span,
-          "E0200",
+          "E0205",
         );
         varType = { kind: "error" };
       } else {
@@ -1721,7 +1721,7 @@ return class extends Base {
         this.error(
           "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
           stmt.second.iterable.start.span,
-          "E0200",
+          "E0205",
         );
         secondType = { kind: "error" };
       } else {
@@ -1777,14 +1777,14 @@ return class extends Base {
         this.error(
           "a dynamic 'for' binds the element alone: a host iterator streams values with no index — count your own iterations in the body, or take the host's array as a boundary Array[T] parameter",
           stmt.indexNameSpan ?? stmt.span,
-          "E0204",
+          "E0210",
         );
       }
       if (stmt.destructure !== undefined) {
         this.error(
           "cannot destructure a dynamic 'for' binding: the element is the yielded JS value held opaque — read its shape through the surface ('v.index(0)', 'v.index(1)', 'v.get(\"key\")')",
           stmt.destructure.span,
-          "E0204",
+          "E0210",
         );
       }
     }
@@ -1819,7 +1819,7 @@ return class extends Base {
       this.error(
         `cannot destructure the loop variable of type '${typeName(varType)}': a pattern binds a tuple's fields, and a fixed array is a sequence of same-typed elements — bind the element whole ('for v in arr') and read its members/indexes from 'v'`,
         pat.span,
-        "E0204",
+        "E0210",
       );
       // Declare nothing for the pattern; error recovery continues.
       return;
@@ -1829,7 +1829,7 @@ return class extends Base {
       this.error(
         `pattern binds ${pat.elems.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
         pat.span,
-        "E0204",
+        "E0210",
       );
     }
     if (def !== undefined) {
@@ -1909,7 +1909,7 @@ return class extends Base {
         this.error(
           `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
           stmt.value.span,
-          "E0200",
+          "E0205",
         );
         return this.ctx.unit;
       }
@@ -1926,14 +1926,14 @@ return class extends Base {
           this.error(
             `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
             stmt.value.span,
-            "E0200",
+            "E0205",
           );
           return this.ctx.unit;
         }
         this.error(
           `a 'break' with a value needs a 'loop': 'while' and 'for' exit with no value — hand the result out of 'loop { ... break EXPR; ... }'`,
           stmt.value.span,
-          "E0200",
+          "E0205",
         );
         // Still check the value (error recovery keeps one refusal per site).
         this.checkExpr(stmt.value, undefined);
@@ -1966,7 +1966,7 @@ return class extends Base {
         this.error(
           `this 'break' exits with no value (unit), but an earlier 'break' handed out '${typeName(record.joinType)}' — every exit of a 'loop' must agree on the value it hands out`,
           stmt.span,
-          "E0200",
+          "E0205",
         );
       }
       return;
@@ -2172,7 +2172,7 @@ return class extends Base {
     }
     // The async fn's end-of-body pass: the frame plan (spills, await sites,
     // memo fields) lands while the scope stack still resolves names, and the
-    // W0214 scan runs over the future bindings the body never awaited.
+    // W0216 scan runs over the future bindings the body never awaited.
     if (sig.async === true) {
       this.finishAsyncBody(decl, sig);
     }

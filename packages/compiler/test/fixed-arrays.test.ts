@@ -612,7 +612,7 @@ describe("fixed arrays: the E0214 refusal set", () => {
       "fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  let c = fn() -> i32 { a[0] };\n  if a[0] == 1 { return 1; }\n  return c()\n}",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0208" && e.message.includes("moved into a closure")),
+      errs.some((e) => e.code === "E0223" && e.message.includes("moved into a closure")),
       `the capture moves: a later use is the moved error, got: ${JSON.stringify(errs)}`,
     );
   });

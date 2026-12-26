@@ -363,7 +363,7 @@ function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[]
  * The code notes a `rho check` report closes with, pretty mode only: one
  * line per distinct registry code the report carries, in first-appearance
  * order — the code's short name and the anchor of the generated errors page
- * that explains it (`docs/errors.md#E0200`), with `rho --explain E0200`
+ * that explains it (`docs/errors.md#E0205`), with `rho --explain E0205`
  * named as the offline route to the same text. Stderr, so stdout stays the
  * diagnostics' channel; `--diagnostics json` output is untouched.
  */
@@ -906,7 +906,7 @@ function isTestSource(path: string): boolean {
 /**
  * The import spelling that names this file as a module: the base name
  * without the `.rho` extension — an import names a module, never a file,
- * so the extension spelling is refused (E0224). `undefined` when the stem
+ * so the extension spelling is refused (E0204). `undefined` when the stem
  * cannot spell an import path segment.
  */
 function importableImport(path: string): string | undefined {
@@ -944,7 +944,7 @@ function topmostModuleDirOf(dir: string): string | null {
  * that outlives its findings stops naming anything true.
  */
 interface LintKeepEntry {
-  /** The registry code the keep silences (`W0209`, `W0211`, ...). */
+  /** The registry code the keep silences (`W0210`, `W0203`, ...). */
   code: string;
   /** The file, relative to the keep file's directory, forward slashes. */
   path: string;
@@ -4806,7 +4806,7 @@ const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"])
  * the library's own sources must route every dependency at those SOURCE
  * trees, never at an installed copy: a driver that imports a std unit by
  * its climb and a package by its route would otherwise load one unit twice
- * from two spellings of the same tree, and the types would clash (E0200 on
+ * from two spellings of the same tree, and the types would clash (E0205 on
  * two `random.Xo`s). Null outside such a tree.
  */
 function repoLibraryRootsFor(absDisplay: string): { std: string; libs: Array<{ name: string; root: string }> } | null {
@@ -5701,7 +5701,7 @@ async function runCommand(): Promise<void> {
         console.log(HELP_EXPLAIN);
         process.exit(0);
       }
-      console.error("error: 'rho --explain' needs a diagnostic code — try 'rho --explain E0200'");
+      console.error("error: 'rho --explain' needs a diagnostic code — try 'rho --explain E0205'");
       process.exit(USAGE_EXIT);
     }
     if (args.length > 2) {
@@ -9177,7 +9177,7 @@ async function runCommand(): Promise<void> {
     }
 
     // The std profile, when the run asked for it: `--std-profile <root>`
-    // names the tree whose units the module-example lint (W0208) judges —
+    // names the tree whose units the module-example lint (W0209) judges —
     // the spelling std's CI and release tooling passes. The root joins the
     // lint inputs, and a bare `rho lint --std-profile std` lints the
     // profiled tree alone; no directory or route name selects the profile
@@ -9538,7 +9538,7 @@ async function runCommand(): Promise<void> {
     // finding this run. An entry whose finding moved or was fixed is named
     // with its file and its recorded position, and the run fails — the keep
     // list stays a list of real, audited findings or the gate stays red.
-    // Two scope carve-outs. The module-example keeps (W0208) are the std
+    // Two scope carve-outs. The module-example keeps (W0209) are the std
     // profile's own — a run without `--std-profile` never judges that law,
     // so its keeps are out of this run's scope, not stale (the profiled run
     // consumes them exactly as before). And an entry whose file lies outside
@@ -9551,7 +9551,7 @@ async function runCommand(): Promise<void> {
     for (const keepFile of keepFilesSeen.values()) {
       for (const entry of keepFile.entries) {
         if (consumedKeeps.has(entry)) continue;
-        if (entry.code === "W0208" && stdProfileRoots.length === 0) continue;
+        if (entry.code === "W0209" && stdProfileRoots.length === 0) continue;
         if (!underWalkRoots(entry.absPath)) continue;
         staleKeeps += 1;
         const at = `${entry.path}:${entry.line}${entry.col !== undefined ? `:${entry.col}` : ""}`;

@@ -62,11 +62,11 @@ function registryRow(code: string) {
 
 describe("diagnostics example positions", () => {
   it("the position law on the thinnest pins: the use site, the index literal, the crossing, the spelling, the shadow", () => {
-    // E0203 points at the read that precedes the first assignment.
+    // E0209 points at the read that precedes the first assignment.
     const e0203Src = "fn main() -> i32 { let x: i32; let y = x + 1; y }";
     const e0203 = check(e0203Src);
-    const use = e0203.diagnostics.find((d) => d.code === "E0203");
-    assert.equal(use!.start, e0203Src.indexOf("x + 1"), "E0203 spans the premature read");
+    const use = e0203.diagnostics.find((d) => d.code === "E0209");
+    assert.equal(use!.start, e0203Src.indexOf("x + 1"), "E0209 spans the premature read");
     assert.equal(use!.end, use!.start + 1);
 
     // E0215 points at the out-of-range literal itself.
@@ -76,28 +76,28 @@ describe("diagnostics example positions", () => {
     assert.equal(idx!.start, e0215Src.indexOf("a[3]") + 2, "E0215 spans the literal 3");
     assert.equal(idx!.end, idx!.start + 1);
 
-    // E0210 lands in the imported FILE, on the misplaced main's name — the
+    // E0201 lands in the imported FILE, on the misplaced main's name — the
     // offsets are workspace-absolute (the renderer un-does the base), so the
     // honest pin here is the file the diagnostic names.
-    const e0210 = compileRepro(registryRow("E0210"));
-    const main = e0210.diagnostics.find((d) => d.code === "E0210") as (CoreDiagnostic & { file?: string });
-    assert.equal(main.file, "vec.rho", "E0210 names the file whose main is misplaced");
+    const e0210 = compileRepro(registryRow("E0201"));
+    const main = e0210.diagnostics.find((d) => d.code === "E0201") as (CoreDiagnostic & { file?: string });
+    assert.equal(main.file, "vec.rho", "E0201 names the file whose main is misplaced");
 
-    // E0224 spans the whole file-spelled import statement.
-    const e0224 = compileRepro(registryRow("E0224"));
-    const spell = e0224.diagnostics.find((d) => d.code === "E0224") as (CoreDiagnostic & { file?: string });
+    // E0204 spans the whole file-spelled import statement.
+    const e0224 = compileRepro(registryRow("E0204"));
+    const spell = e0224.diagnostics.find((d) => d.code === "E0204") as (CoreDiagnostic & { file?: string });
     assert.equal(spell.file, "main.rho");
     assert.deepEqual([spell.start, spell.end], [0, 'import "json.rho";'.length]);
 
-    // W0210 spans the shadowing binding's name.
-    const w0211 = compileRepro(registryRow("W0210"));
-    const shadow = w0211.diagnostics.find((d) => d.code === "W0210") as (CoreDiagnostic & { file?: string });
+    // W0217 spans the shadowing binding's name.
+    const w0211 = compileRepro(registryRow("W0217"));
+    const shadow = w0211.diagnostics.find((d) => d.code === "W0217") as (CoreDiagnostic & { file?: string });
     assert.equal(shadow.file, "main.rho");
-    const shadowSrc = registryRow("W0210").source!;
+    const shadowSrc = registryRow("W0217").source!;
     assert.equal(
       shadow.start,
       shadowSrc.indexOf("let json") + "let ".length,
-      "W0210 spans the binding name",
+      "W0217 spans the binding name",
     );
     assert.equal(shadow.end, shadow.start + "json".length);
   });

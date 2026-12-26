@@ -2969,9 +2969,9 @@ describe("built website", () => {
     assert.ok(gzipKb("examples") < 199, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
-    // chapters, the const-generics chapters, the registry's E0244 row and
+    // chapters, the const-generics chapters, the registry's E0237 row and
     // the packed structs, views and half-float storage section beside the
-    // E0251 registry row; the chunk carries no toml bytes). Measures
+    // E0238 registry row; the chunk carries no toml bytes). Measures
     // 84.58 after the SIMD demote's typed-families chapters; 86 records it.
     assert.ok(gzipKb("spec-alias") < 86, "spec-alias grew past its budget");
     // The spec pages' style chunk carries the rendered style guide's
@@ -2994,9 +2994,9 @@ describe("built website", () => {
     // law, the char-access byte-surface and side-index sections, the
     // associated-types and generic-methods sections, the trait-system,
     // comptime, path-alias/cfg(target) and flat-boundary value-struct
-    // chapters, the const-generics chapters, the registry's E0244 row and
+    // chapters, the const-generics chapters, the registry's E0237 row and
     // the packed structs, views and half-float storage section beside the
-    // E0251 registry row; the chunk carries no toml bytes). Measures
+    // E0238 registry row; the chunk carries no toml bytes). Measures
     // 84.58 after the SIMD demote's typed-families chapters — the same
     // chunk file the overview pin above measures, both pages' bodies riding
     // one chunk.
@@ -6652,7 +6652,7 @@ describe("website in a real browser", () => {
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('vec.rho:')",
       );
-      // The entry leads with its muted family code chip (E0200: the general
+      // The entry leads with its muted family code chip (E0205: the general
       // types & bindings voice) before the where span.
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics button').textContent"),

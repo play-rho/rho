@@ -153,7 +153,7 @@ describe("project dependencies: the forgotten-import hint", () => {
       hit.message,
       "unknown name 'vec' — geom/vec exists but is not imported; add 'import \"geom/vec\";'",
     );
-    assert.equal(hit.code, "E0200");
+    assert.equal(hit.code, "E0205");
   });
 
   it("without the unit table the same reference keeps the plain unknown wording", () => {
@@ -285,7 +285,7 @@ describe("project dependencies: resolution", () => {
       scopes,
       "circular import: y -> y",
       "/proj/src/main.rho",
-      "E0210",
+      "E0201",
     );
   });
 

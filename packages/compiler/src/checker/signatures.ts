@@ -29,8 +29,8 @@ import { inlineGroupNoun } from "./overload-types.js";
  * heap objects they already are, shaped by the section's v1 records over
  * `rho_abi_alloc_obj`/`rho_abi_free`; see `boundaryAbiValue` and
  * wasm/emit.ts); and — the export closure — every TYPE the signature reaches
- * through its composites is `pub` (E0227) and carries no member outside the
- * boundary set (E0228, the path spelled `fn → Type.field → Member`). Only
+ * through its composites is `pub` (E0233) and carries no member outside the
+ * boundary set (E0234, the path spelled `fn → Type.field → Member`). Only
  * the type errors and the name collision are reported here; the caller has
  * already rejected the generic form.
  */
@@ -39,7 +39,7 @@ import { inlineGroupNoun } from "./overload-types.js";
  * byte-packed kind) plus the typed scalar arrays the ABI carries — the same
  * set abi.ts's `ARRAY_ELEMENT_KINDS` spells. An array over anything else —
  * strings, heap composites — has no section kind and refuses at the
- * boundary (E0228's array clause names it).
+ * boundary (E0234's array clause names it).
  */
 function isBoundaryArrayElem(name: string): boolean {
   return name === "byte" || name in ARRAY_ELEMENT_KINDS;
@@ -52,7 +52,7 @@ function isBoundaryArrayElem(name: string): boolean {
  * builds and reads through `rho_abi_alloc` alone) and its packed layout
  * fits the module's fixed invoke area (`INVOKE_AREA_BYTES`). A member
  * outside the set, or a layout past the area, refuses at the declaration
- * with the set named — E0250, the invoke door has no other spelling.
+ * with the set named — E0247, the invoke door has no other spelling.
  */
 export function fnInvokeDiagnostics(checker: Checker, externName: string, fnType: Extract<RhoType, { kind: "fn" }>, span: Span): void {
   const refuseMember = (what: string, member: RhoType): void => {
@@ -62,7 +62,7 @@ export function fnInvokeDiagnostics(checker: Checker, externName: string, fnType
         `carries a callback whose ${what} is a '${typeName(member)}' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure`,
       ),
       span,
-      "E0250",
+      "E0247",
     );
   };
   const values: RhoAbiValueType[] = [];
@@ -93,14 +93,14 @@ export function fnInvokeDiagnostics(checker: Checker, externName: string, fnType
         `carries a callback whose packed arguments need ${layout.total} bytes — the invoke area holds ${INVOKE_AREA_BYTES}: shorten the callback's parameter list (the area is a fixed region, never grown)`,
       ),
       span,
-      "E0250",
+      "E0247",
     );
   }
 }
 
 /**
  * The clause naming WHY one member of a reached type cannot cross the host
- * boundary — the per-kind voice E0228 spells after the path. The member is
+ * boundary — the per-kind voice E0234 spells after the path. The member is
  * spelled by `typeName` in the message itself.
  */
 function boundaryMemberClause(member: RhoType): string {
@@ -146,10 +146,10 @@ function boundaryMemberClause(member: RhoType): string {
 /**
  * The export-closure walk: one signature side's composites (heap structs,
  * boxed enums, Option, Result), checked member by member against the host
- * boundary. Each type the walk ENTERS must be `pub` (E0227 — the
+ * boundary. Each type the walk ENTERS must be `pub` (E0233 — the
  * private-in-public law: a type the module's ABI names and shapes cannot be
  * private), and each member it carries must stay inside the boundary value
- * set (E0228 for closures, trait objects, slice views, maps, sets, weak
+ * set (E0234 for closures, trait objects, slice views, maps, sets, weak
  * references, heap-element arrays, nested Results and Option-in-Option;
  * E0214 keeps the value-struct family's own voice for inline-group members).
  * The message spells the PATH — `decode → Image.pixels → Slice[byte]` — one
@@ -166,7 +166,7 @@ function boundaryMemberClause(member: RhoType): string {
  * an annotated type's own (`exported type 'Image' carries a member ...`).
  */
 interface ClosureVoice {
-  member(path: string[], member: RhoType, code: "E0214" | "E0228", clause: string): void;
+  member(path: string[], member: RhoType, code: "E0214" | "E0234", clause: string): void;
   privacy(path: string[], type: RhoType): void;
 }
 
@@ -198,7 +198,7 @@ export function signatureClosureVoice(
           `${what} a '${typeName(root)}' whose export closure reaches '${name}', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path ${pathText}): make '${name}' pub, or #[export] a pub type instead`,
         ),
         span,
-        "E0227",
+        "E0233",
         { data: { fix: "make-pub", name } },
       );
     },
@@ -221,7 +221,7 @@ export function exportedTypeClosureVoice(checker: Checker, typeNameText: string,
       checker.error(
         `exported type '${typeNameText}' reaches '${name}', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path ${pathText}): make '${name}' pub, or #[export] a pub type instead`,
         span,
-        "E0227",
+        "E0233",
         { data: { fix: "make-pub", name } },
       );
     },
@@ -260,7 +260,7 @@ export function exportClosureWalk(
         type.key.kind === "bytes" ||
         (type.key.kind === "prim" && type.key.name !== "unit" && type.key.name !== "f32" && type.key.name !== "f64");
       if (!keyOk) {
-        voice.member([...path, `${typeName(type)}.key`], type.key, "E0228", boundaryMemberClause(type));
+        voice.member([...path, `${typeName(type)}.key`], type.key, "E0234", boundaryMemberClause(type));
         return true;
       }
       if (visit(type.val, [...path, `${typeName(type)}.value`], active, true)) return true;
@@ -271,7 +271,7 @@ export function exportClosureWalk(
         type.elem.kind === "bytes" ||
         (type.elem.kind === "prim" && type.elem.name !== "unit" && type.elem.name !== "f32" && type.elem.name !== "f64");
       if (!elemOk) {
-        voice.member([...path, `${typeName(type)}.elem`], type.elem, "E0228", boundaryMemberClause(type));
+        voice.member([...path, `${typeName(type)}.elem`], type.elem, "E0234", boundaryMemberClause(type));
         return true;
       }
       return false;
@@ -289,7 +289,7 @@ export function exportClosureWalk(
         return true;
       }
       if (active.has(type.def)) {
-        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        voice.member(path, type, "E0234", boundaryMemberClause(type));
         return true;
       }
       // The privacy law first: a reached type that is not pub refuses before
@@ -319,7 +319,7 @@ export function exportClosureWalk(
         return true;
       }
       if (active.has(type.def)) {
-        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        voice.member(path, type, "E0234", boundaryMemberClause(type));
         return true;
       }
       const bare = type.def.genericBase ?? type.def.name;
@@ -335,7 +335,7 @@ export function exportClosureWalk(
       // any depth (both None and Some(None) read as null in JavaScript).
       if (type.def.genericBase === "Result") {
         if (nested) {
-          voice.member(path, type, "E0228", boundaryMemberClause(type));
+          voice.member(path, type, "E0234", boundaryMemberClause(type));
           return true;
         }
         const branch = new Set(active);
@@ -353,7 +353,7 @@ export function exportClosureWalk(
       if (type.def.genericBase === "Option") {
         const inner = type.def.typeArgs?.[0];
         if (inner === undefined || (inner.kind === "enum" && inner.def.genericBase === "Option")) {
-          voice.member(path, type, "E0228", boundaryMemberClause(type));
+          voice.member(path, type, "E0234", boundaryMemberClause(type));
           return true;
         }
         const branch = new Set(active);
@@ -374,7 +374,7 @@ export function exportClosureWalk(
     // (no 128-bit wire) — the clause names the scalar-members cure.
     if (type.kind === "prim") {
       if (isVecValue(type)) {
-        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        voice.member(path, type, "E0234", boundaryMemberClause(type));
         return true;
       }
       return false; // the scalars and string cross
@@ -389,7 +389,7 @@ export function exportClosureWalk(
     // descriptor can spell — it crosses at a signature's own position only.
     if (type.kind === "handle" && type.def.dynamic === true) {
       if (nested) {
-        voice.member(path, type, "E0228", boundaryMemberClause(type));
+        voice.member(path, type, "E0234", boundaryMemberClause(type));
         return true;
       }
       return false;
@@ -409,10 +409,10 @@ export function exportClosureWalk(
       if (elem.kind === "struct" && elem.def.value !== true) {
         return visit(elem, path, active, true);
       }
-      voice.member(path, type, "E0228", boundaryMemberClause(type));
+      voice.member(path, type, "E0234", boundaryMemberClause(type));
       return true;
     }
-    voice.member(path, type, "E0228", boundaryMemberClause(type));
+    voice.member(path, type, "E0234", boundaryMemberClause(type));
     return true;
   };
 
@@ -450,12 +450,12 @@ export function exportSignatureDiagnostics(
     checker.error(
       exportRestriction(name, "collides with a name the compiled module exports; pick another"),
       nameSpan,
-      "E0201",
+      "E0206",
     );
   }
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    // An fn value at an EXPORT position refuses (E0249): the closure-out
+    // An fn value at an EXPORT position refuses (E0246): the closure-out
     // door — the registration table and `rho_invoke` — serves the extern
     // (import) side only; an export's surface has no fn-value door.
     if (param.type.kind === "fn") {
@@ -465,12 +465,12 @@ export function exportSignatureDiagnostics(
           `takes an 'fn' parameter — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or change the parameter to a boundary kind`,
         ),
         param.nameSpan,
-        "E0249",
+        "E0246",
       );
       continue;
     }
     // A value struct, a slice view and an inline enum never cross the host
-    // boundary (E0214/E0216/E0223): inline groups and borrowing views, and
+    // boundary (E0214/E0216/E0217): inline groups and borrowing views, and
     // the ABI carries single values and heap pointers. Checked first so the
     // diagnostic names the group laws; the refused site skips the closure
     // walk and the boundary set's message.
@@ -491,12 +491,12 @@ export function exportSignatureDiagnostics(
           `takes a '${typeName(param.type)}' parameter — Array over a '#[repr(packed)]' struct crosses OUT only (a result hands the host the packed bytes as one Uint8Array); take 'Bytes' or the element fields as parameters instead`,
         ),
         param.nameSpan,
-        "E0201",
+        "E0206",
       );
       continue;
     }
     // The export closure: a composite parameter walks member by member —
-    // the privacy law (E0227) and the boundary member law (E0228/E0214,
+    // the privacy law (E0233) and the boundary member law (E0234/E0214,
     // the path spelled out). A composite the walk judged — refused OR clean
     // — skips the boundary-set check below: a clean composite is inside the
     // set by construction, and a refused one already named the path.
@@ -518,7 +518,7 @@ export function exportSignatureDiagnostics(
             : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far`,
         ),
         param.nameSpan,
-        "E0201",
+        "E0206",
       );
     }
   }
@@ -530,7 +530,7 @@ export function exportSignatureDiagnostics(
     if (!checker.refuseValueStructPlacement(returnType, nameSpan, "export boundary")) {
       return;
     }
-    // The fn-value position law on the result side (E0249), before the
+    // The fn-value position law on the result side (E0246), before the
     // closure walk: an export's surface has no fn-value door yet.
     if (returnType.kind === "fn") {
       checker.error(
@@ -539,7 +539,7 @@ export function exportSignatureDiagnostics(
           `returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind`,
         ),
         nameSpan,
-        "E0249",
+        "E0246",
       );
       return;
     }
@@ -564,7 +564,7 @@ export function exportSignatureDiagnostics(
             : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far`,
         ),
         nameSpan,
-        "E0201",
+        "E0206",
       );
     }
   }
@@ -589,8 +589,8 @@ export function exportSignatureDiagnostics(
  *
  * The composite kinds and the typed scalar arrays ride the SAME closure law
  * the export side runs (`exportClosureWalk`): every type the signature
- * reaches must be `pub` (E0227) and carry no member outside the boundary set
- * (E0228, the path spelled `fn → Type.field → Member`), because the section's
+ * reaches must be `pub` (E0233) and carry no member outside the boundary set
+ * (E0234, the path spelled `fn → Type.field → Member`), because the section's
  * import row spells the shape inline and the host decodes the borrowed tree
  * through it. A top-level `Result` stays refused on this side: the
  * error-throwing mapping lives at a signature's own result position, and an
@@ -637,7 +637,7 @@ export function externSignatureDiagnostics(
           `takes a '${typeName(param.type)}' parameter ('${param.name}') — a Result has no receiving mapping on the extern side: the error-throwing mapping only answers a module export's own result, so the host cannot read an Err arm here; pass the Ok type directly, or carry the arms in a plain struct`,
         ),
         param.nameSpan,
-        "E0202",
+        "E0207",
       );
       continue;
     }
@@ -660,7 +660,7 @@ export function externSignatureDiagnostics(
             : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far`,
         ),
         param.nameSpan,
-        "E0202",
+        "E0207",
       );
     }
   }
@@ -683,7 +683,7 @@ export function externSignatureDiagnostics(
     }
     const value =
       returnType.kind === "prim" && returnType.name === "unit" ? undefined : boundaryAbiValue(returnType);
-    // An fn result refuses with the position law (E0249): the fn kind rides
+    // An fn result refuses with the position law (E0246): the fn kind rides
     // a PARAMETER of an extern — the result side's flat set has no fn door.
     if (value !== undefined && value.kind === "fn") {
       checker.error(
@@ -692,7 +692,7 @@ export function externSignatureDiagnostics(
           `returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the parameter side); return a boundary kind, or take a callback parameter instead`,
         ),
         returnSpan,
-        "E0249",
+        "E0246",
       );
       return;
     }
@@ -711,7 +711,7 @@ export function externSignatureDiagnostics(
             : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the composite kinds, the typed scalar arrays and the element-walking collections are parameter-side only, and Array over a '#[repr(packed)]' struct crosses OUT of a module only — this side has no builder door for the packed-element array shape)`,
         ),
         returnSpan,
-        "E0202",
+        "E0207",
       );
     }
   }
@@ -750,7 +750,7 @@ export function externClosureVoice(
           `takes a '${typeName(root)}' parameter whose boundary closure reaches '${name}', which is not pub — every type an extern's signature crosses the host ABI with is named and shaped there, so it must be pub (the path ${pathText}): make '${name}' pub`,
         ),
         span,
-        "E0227",
+        "E0233",
         { data: { fix: "make-pub", name } },
       );
     },
