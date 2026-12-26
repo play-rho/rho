@@ -4,7 +4,7 @@ import { IrFunc, IrInstr, IrModule } from "../../ir.js";
 import { setConstPoolEmit } from "./state.js";
 
 /** The pruned pool's emit plan: the data segments and their byte weight. */
-export interface ConstPoolPlan {
+interface ConstPoolPlan {
   /** One segment per maximal run of live objects, at the builder's original offsets. */
   segments: { addr: number; bytes: number[] }[];
   /** The live objects' total byte weight (the report's `constPoolBytes`). */

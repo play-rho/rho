@@ -358,7 +358,7 @@ export const STR_CAP_MASK = 0x7fffffff;
 
 // Scratch cells in the reserved low memory (below STRING_POOL_BASE), only live
 // between a call into the module and the host call it makes.
-export const SCRATCH_BASE = 32;
+const SCRATCH_BASE = 32;
 /** An iovec: pointer, then length. Used by fd_write and by fd_read refills. */
 export const SCRATCH_IOV = SCRATCH_BASE;
 /** Count fd_write reported writing, or fd_read reported reading. */

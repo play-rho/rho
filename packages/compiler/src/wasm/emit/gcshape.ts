@@ -44,7 +44,7 @@ export function moduleHasDropHooks(module: IrModule): boolean {
 // ---------------------------------------------------------------------------
 
 /** The builtin tags' aligned logical sizes (the trailer base offsets). */
-export const GC_BUILTIN_SIZE_ALIGNED: Record<number, number> = {
+const GC_BUILTIN_SIZE_ALIGNED: Record<number, number> = {
   [STRING_TYPE_TAG]: 0, // dynamic: align8(20 + masked capacity), read off the object
   [ARRAY_TYPE_TAG]: 24,
   [ARRAY_HEAP_TYPE_TAG]: 24,
@@ -60,7 +60,7 @@ export const GC_BUILTIN_SIZE_ALIGNED: Record<number, number> = {
   [ARRAY_WIDE_TYPE_TAG]: 24,
 };
 
-export interface GcShapeTable {
+interface GcShapeTable {
   /** The table's u32 words, little-endian order, hooks still 0. */
   words: number[];
   /** Record-start word index and type id of every record carrying a hook. */
@@ -68,12 +68,12 @@ export interface GcShapeTable {
 }
 
 /** The strong (heap && !weak) fields of a struct-like def, as offsets. */
-export function gcStrongFields(def: { fields: { heap: boolean; weak?: boolean; offset: number }[] }): number[] {
+function gcStrongFields(def: { fields: { heap: boolean; weak?: boolean; offset: number }[] }): number[] {
   return def.fields.filter((f) => f.heap && f.weak !== true).map((f) => f.offset);
 }
 
 /** The strong (heap && !weak) payload slots of one enum variant, as offsets. */
-export function gcStrongSlots(variant: { slots: { heap: boolean; weak?: boolean; offset: number }[] }): number[] {
+function gcStrongSlots(variant: { slots: { heap: boolean; weak?: boolean; offset: number }[] }): number[] {
   return variant.slots.filter((s) => s.heap && s.weak !== true).map((s) => s.offset);
 }
 

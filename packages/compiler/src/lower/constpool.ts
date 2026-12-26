@@ -49,7 +49,7 @@ function i64LeBytes(v: bigint): number[] {
 }
 
 /** One pool object: its payload, its reservation, and the ids it points at. */
-export interface ConstPoolObject {
+interface ConstPoolObject {
   /** The root constant's merged name (roots only; nested objects unnamed). */
   name?: string;
   /** Pool-relative byte offset — never moves, so baked pointers stay true. */
@@ -60,7 +60,7 @@ export interface ConstPoolObject {
   bytes: number[];
 }
 
-export interface ConstPoolBuild {
+interface ConstPoolBuild {
   /** The pool's absolute base: 8-aligned above the string pool's end. */
   base: number;
   /** The objects, in deterministic build order (first mention, depth-first). */

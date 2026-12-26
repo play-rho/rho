@@ -29,7 +29,7 @@ import { walkInstrs, writerOf } from "./irwalk.js";
 import type { IrInstr, IrModule } from "./ir.js";
 
 /** The dev switches, all off by default. */
-export interface PassDevOptions {
+interface PassDevOptions {
   /** Per-pass wall timing (performance.now around each pass's run). */
   timing?: boolean;
   /** Per-pass changed-shape summaries: instruction counts by kind, before/after. */
@@ -46,7 +46,7 @@ export interface PassDevOptions {
 }
 
 /** One pass's dev record: what the pass cost and what it changed. */
-export interface PassDevRecord {
+interface PassDevRecord {
   /** The pass's registry name. */
   name: string;
   /** Wall milliseconds, when timing asked. */
@@ -60,7 +60,7 @@ export interface PassDevRecord {
 }
 
 /** The dev report the controller collects: one record per ran pass. */
-export interface PassDevReport {
+interface PassDevReport {
   passes: PassDevRecord[];
 }
 

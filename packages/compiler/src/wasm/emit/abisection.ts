@@ -80,7 +80,7 @@ export interface LinkPlan {
   coreRequires: string[];
 }
 
-export interface AbiSectionInput {
+interface AbiSectionInput {
   out: ByteWriter;
   /** The export entries, in the export section's order (plumbing entries included). */
   exports: AbiExportEntry[];

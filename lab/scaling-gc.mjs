@@ -5,6 +5,15 @@
  * measured. Prints scavenger/major-incremental/mark-compact counts and
  * durations per side.
  *
+ * Attribution: the PerformanceObserver callback fires on the task queue,
+ * after the synchronous compile returned — never attribute by "who is
+ * compiling right now" at delivery time. Every GC entry carries its
+ * startTime, and every timed compile records its [start, end] interval;
+ * the entry belongs to the build whose interval contains it (compiles are
+ * sequential, so intervals never overlap across builds). Entries landing
+ * in the gaps between compiles (JIT housekeeping, warm-up) stay
+ * unattributed.
+ *
  * Usage: node lab/scaling-gc.mjs --dist <distA> --dist <distB> [--pairs N]
  */
 
@@ -44,33 +53,29 @@ if (dists.length !== 2) throw new Error("need exactly two --dist args");
 const builds = [];
 for (let i = 0; i < 2; i++) {
   if (!existsSync(join(dists[i], "src", "index.js"))) throw new Error(`${dists[i]} not built`);
-  builds.push({ label: dists[i].split("/").filter(Boolean).slice(-2).join("/"), compiler: null, gc: new Map(), wall: [] });
+  // The label must separate the two sides: take the dist path far enough
+  // back to carry the ref name (…/<ref>/packages/compiler/dist).
+  const label = dists[i].split("/").filter(Boolean).slice(-4).join("/");
+  builds.push({ label, compiler: null, intervals: [], wall: [] });
   const c = await import(pathToFileURL(join(dists[i], "src", "index.js")).href + `#g${i}`);
   builds[i].compiler = c;
 }
 
+// Every GC event the process sees, with its start time; attributed later
+// against the per-build compile intervals.
+const gcEvents = [];
 const obs = new PerformanceObserver((list) => {
   for (const e of list.getEntries()) {
-    // Attribute by the currently-compiling build (the observer fires on the
-    // GC that ran inside whichever compile is on the stack).
-    if (currentBuild !== null) {
-      const kind = `${e.detail.kind}`;
-      const m = currentBuild.gc;
-      m.set(kind, (m.get(kind) ?? 0) + 1);
-      currentBuild.gcMs += e.duration;
-    }
+    gcEvents.push({ start: e.startTime, duration: e.duration, kind: `${e.detail.kind}` });
   }
 });
 obs.observe({ entryTypes: ["gc"], buffered: false });
 
-let currentBuild = null;
-
 function compileOne(b) {
-  currentBuild = b;
   const t0 = performance.now();
   const r = b.compiler.compile(KERNEL);
   const ms = performance.now() - t0;
-  currentBuild = null;
+  b.intervals.push([t0, ms]);
   if (r.ok !== true) throw new Error("compile failed");
   b.wall.push(ms);
 }
@@ -83,12 +88,27 @@ for (let p = 0; p < pairs; p++) {
   for (const i of order) compileOne(builds[i]);
 }
 
+// The observer's callbacks queue behind the synchronous compiles and fire on
+// a loop turn; give the process that turn before reading gcEvents.
+await new Promise((resolve) => setImmediate(resolve));
+await new Promise((resolve) => setTimeout(resolve, 50));
+
 const kinds = { "1": "scavenge", "2": "major-incr", "4": "mark-compact", "8": "weak-callbacks" };
 for (const b of builds) {
+  const perKind = new Map();
+  let gcMs = 0;
+  for (const e of gcEvents) {
+    const [t0, dur] = b.intervals.find(([s, d]) => e.start >= s && e.start < s + d) ?? [];
+    if (t0 === undefined) continue;
+    perKind.set(e.kind, (perKind.get(e.kind) ?? 0) + 1);
+    gcMs += e.duration;
+  }
   const rounds = b.wall.length - 1; // the warm-up round is not a sample
-  const parts = [...b.gc.entries()].map(([k, n]) => `${kinds[k] ?? k}=${n}`).join(" ");
+  const parts = Object.keys(kinds)
+    .map((k) => `${kinds[k]}=${perKind.get(k) ?? 0}`)
+    .join(" ");
   const minWall = Math.min(...b.wall.slice(1));
   console.log(
-    `${b.label}  rounds=${rounds}  gcMs=${b.gcMs.toFixed(0)}  ${parts}  wallMin=${minWall.toFixed(0)}ms`,
+    `${b.label}  rounds=${rounds}  gcMs=${gcMs.toFixed(0)}  ${parts}  wallMin=${minWall.toFixed(0)}ms`,
   );
 }
