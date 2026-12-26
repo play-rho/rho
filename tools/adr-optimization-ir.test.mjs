@@ -1,0 +1,183 @@
+/**
+ * The optimizer ADR's freshness pin: the errors-page pattern applied to
+ * the architecture decision record. `spec/internals/optimization-ir.md`
+ * states the optimizer's architecture decisions — the structured-SSA
+ * optimization IR, the MIR/OIR split, the declared dialect laws, the
+ * gated migration order — and every load-bearing name it uses must be
+ * the tree's: every compiler module the record cites must exist, the
+ * spike it cites as step 1's evidence of shape must exist with the
+ * surface the record claims, the record must be discoverable from the
+ * internals index and from the pipeline page, and the not-wired law
+ * (the spike is dev-only; the production pipeline imports none of it)
+ * must hold in the source. A change that moves the tree away from what
+ * the record says — a pass module renamed without the record following,
+ * the spike surface changed, the index link dropped — fails here, and
+ * so does an edit that detaches the record from the tree it describes.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const read = (p) => readFileSync(`${ROOT}/${p}`, "utf8");
+
+const ADR_PATH = "spec/internals/optimization-ir.md";
+const adr = read(ADR_PATH);
+
+describe("the optimizer ADR's discovery and structure", () => {
+  it("exists under spec/internals/ and states its decisions", () => {
+    assert.ok(existsSync(`${ROOT}/${ADR_PATH}`), `${ADR_PATH} must exist`);
+    for (const section of [
+      "## Decision 1 — structured SSA with block arguments, region at a time",
+      "## Decision 2 — MIR stays; OIR is a projection",
+      "## Decision 3 — declared laws, not lowerer spelling",
+      "## Decision 4 — the migration order, gated",
+      "## Decision 5 — ownership, surface, and what this record forbids",
+      "## Status",
+    ]) {
+      assert.ok(adr.includes(section), `the record must state '${section}'`);
+    }
+  });
+
+  it("is linked from the internals index and from the pipeline page", () => {
+    const overview = read("spec/overview.md");
+    assert.ok(
+      overview.includes("optimization-ir.md"),
+      "spec/overview.md's internals list must name the record",
+    );
+    const pipeline = read("spec/internals/pipeline.md");
+    assert.ok(
+      pipeline.includes("spec/internals/optimization-ir.md"),
+      "spec/internals/pipeline.md must point at the record",
+    );
+  });
+});
+
+describe("the optimizer ADR's names are the tree's", () => {
+  it("every compiler module the record cites exists", () => {
+    // Every `*.ts` span in the record resolves under packages/compiler/
+    // — a pass module of src/, or the test tree's dev-only spike — so a
+    // rename that leaves the record behind fails here.
+    const cited = [...adr.matchAll(/`([a-z][a-z0-9-]*\.ts)`/g)].map((m) => m[1]);
+    assert.ok(cited.length >= 5, `the record must cite its pass modules (found ${cited.length})`);
+    const missing = cited.filter(
+      (name) =>
+        !existsSync(join(ROOT, "packages", "compiler", "src", name)) &&
+        !existsSync(join(ROOT, "packages", "compiler", "test", name)),
+    );
+    assert.deepEqual(missing, [], "the record cites compiler modules that do not exist");
+  });
+
+  it("the migration order names the passes their modules carry", () => {
+    // Each migration step's current MIR pass module must carry the
+    // function the pipeline calls, so the record's order stays the
+    // tree's order.
+    const expectations = [
+      ["constprop.ts", "export function propagateConstants"],
+      ["bounds.ts", "export function elideBoundsChecks"],
+      ["hoist.ts", "export function hoistInvariantAccess"],
+      ["strength.ts", "export function reduceInductionAddresses"],
+      ["unroll.ts", "export function unrollCountingLoops"],
+      ["lcgunroll.ts", "export function unrollLcgRecurrences"],
+      ["vec.ts", "export function vectorizeElementwiseLoops"],
+      ["rc.ts", "export function insertRc"],
+      ["rc.ts", "export function verifyRcBalance"],
+    ];
+    for (const [file, symbol] of expectations) {
+      const src = read(`packages/compiler/src/${file}`);
+      assert.ok(src.includes(symbol), `${file} must carry ${symbol} (the record's migration order names it)`);
+    }
+  });
+
+  it("names the opt levels the gate rides on", () => {
+    const index = read("packages/compiler/src/index.ts");
+    assert.ok(
+      index.includes('opt?: "none" | "size" | "speed"'),
+      "ProjectOptions carries the opt levels the record's gate compares across",
+    );
+    assert.ok(
+      read("packages/cli/src/help.ts").includes("--opt"),
+      "the CLI help spells --opt (the record's `--opt none` oracle)",
+    );
+  });
+});
+
+describe("the spike the record cites as step 1's evidence", () => {
+  const SPIKE = "packages/compiler/test/ssair.ts";
+  const SPIKE_TEST = "packages/compiler/test/ssair.test.ts";
+
+  it("exists in the test tree with the surface the record claims, and the record names it", () => {
+    assert.ok(existsSync(`${ROOT}/${SPIKE}`), "the spike module must exist in the compiler test tree");
+    assert.ok(existsSync(`${ROOT}/${SPIKE_TEST}`), "the spike's tests must exist");
+    const spike = read(SPIKE);
+    for (const name of ["toSsa", "legalize", "foldAndGvn", "dominates", "usesOf", "immediateDominator", "Bail"]) {
+      assert.ok(spike.includes(`export ${name === "Bail" ? "class" : "function"} ${name}`) || spike.includes(`export function ${name}`), `the spike must export ${name} (the record's evidence names it)`);
+    }
+    assert.ok(adr.includes("ssair.ts") && adr.includes("ssair.test.ts"), "the record must cite the spike by name");
+  });
+
+  it("is not wired into the production pipeline (the record's not-wired law)", () => {
+    // No module under packages/compiler/src may import the spike: the
+    // conversion reaches the pipeline only through the gated migration
+    // steps, never through a hidden hook.
+    const offenders = [];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (entry.name.endsWith(".ts")) {
+          const src = readFileSync(p, "utf8");
+          if (src.includes("ssair")) offenders.push(p);
+        }
+      }
+    };
+    walk(join(ROOT, "packages", "compiler", "src"));
+    assert.deepEqual(offenders, [], "the production pipeline must not import the spike");
+  });
+
+  it("answers the record's round-trip claim through the real emitter", async () => {
+    // The spike's own suite holds the evidence; this pin keeps the
+    // surface honest end to end: a converted-and-legalized body runs
+    // through the production emitter and answers identically.
+    const { compile, instantiateRho } = await import("../packages/compiler/dist/src/index.js");
+    const { toSsa, legalize } = await import("../packages/compiler/dist/test/ssair.js");
+    const { emitWasm } = await import("../packages/compiler/dist/src/wasm/emit.js");
+    const source = [
+      "fn main() -> i32 {",
+      "  let mut sum = 0;",
+      "  let mut i = 0;",
+      "  while i < 10 {",
+      "    sum += i * 2;",
+      "    i += 1;",
+      "  }",
+      "  print(sum);",
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(source, { path: "adr-spike.rho", opt: "none" });
+    assert.equal(result.ok, true, result.ok ? "" : result.diagnostics.map((d) => d.message).join("; "));
+    const main = result.ir.funcs.find((f) => f.name === "main");
+    assert.ok(main, "the module carries main");
+    const ssa = toSsa(main);
+    const leg = legalize(main, ssa);
+    const spliced = {
+      ...result.ir,
+      funcs: result.ir.funcs.map((f) => (f.name === "main" ? { ...f, body: leg.body, locals: leg.locals } : f)),
+    };
+    const bytes = emitWasm(spliced, "adr-spike.rho", undefined);
+    const runOf = async (wasm) => {
+      let out = "";
+      const instance = await instantiateRho(wasm.slice(), (t) => {
+        out += t;
+      });
+      return { out, exit: instance.exports.main(), live: instance.exports.__rho_live_objects() };
+    };
+    const original = await runOf(result.wasm);
+    const legalized = await runOf(bytes);
+    assert.deepEqual(legalized, original, "the legalized body answers identically");
+    assert.equal(original.live, 0, "the run leaks nothing");
+  });
+});

@@ -1,0 +1,259 @@
+# The optimizer's IR architecture
+
+*Architecture decision record — accepted for 0.1.x. This page states the
+decisions, not a survey: what the optimization IR is, what stays MIR, the
+laws its passes may depend on, the migration order, and the evidence bar
+each step must clear. The pipeline it governs the evolution of is
+`spec/internals/pipeline.md`; the memory laws its ownership dialect
+serves are `spec/internals/memory.md`.*
+
+## The problem
+
+The mid-level IR (MIR) is a structured slot IR: every value lives in an
+IR local that mirrors a wasm local one-to-one, and control flow nests
+(`if`, `while`, `switch`, `blockScope`) the way the wasm binary nests.
+That shape is exactly right for half the pipeline — the lowering, the RC
+insertion, the balance verifier, the wasm emitter and the ABI thunk
+machinery all read it directly and stay on it — and exactly wrong for the
+other half: global dataflow facts do not exist in a slot IR, so every
+analysis-minded pass (constant propagation, bounds elision, hoisting,
+strength reduction, unrolling, vectorization) re-derives the same facts
+from scratch with per-pass local pattern matching over the lowerer's
+spelling. Each pass re-walks the structured tree, re-chases write-once
+copies to recover values, and re-states its own loop notion; the facts do
+not compose, and a new pass must guess which earlier rewrite shaped its
+input.
+
+The standard substrate for the missing facts is SSA: def-use chains,
+dominance and a loop tree that every classic pass consumes. Rewriting the
+compiler onto SSA in one move before 0.1.0 would risk the working
+pipeline, and 0.1.0 is precisely the point where the external contracts
+freeze — so the optimizer's evolution has to be planned instead of
+accidental. This record makes the plan binding.
+
+## Decision 1 — structured SSA with block arguments, region at a time
+
+The optimization IR (OIR) is **structured SSA with explicit block
+arguments**, built **per analyzable region or per function**, never as a
+whole-module storage format.
+
+- **Why not flat CFG+SSA?** A flat basic-block SSA with phi nodes is the
+  best-known substrate, and the analyses (dominator trees, use-def, loop
+  forests) it enables are exactly what this record wants. But rho's emit
+  target is structured wasm, and a flat CFG loses the structure the
+  emitter spells: re-materializing nested control from an arbitrary CFG
+  (relooping) is a lossy, bug-prone step the pipeline would run on every
+  compile for the rest of its life. The decision keeps rho's structured
+  regions first-class: converting a region to blocks preserves the
+  skeleton it came from, so legalization re-materializes the same
+  nesting and only the dataflow inside it changes. Where a future pass
+  genuinely needs flat-CFG freedom (trace scheduling, if-conversion
+  beyond the existing unswitch), the skeleton law can be widened then —
+  by amending this record, not by drift.
+- **Why not sea-of-nodes?** Sea-of-nodes defers instruction order to a
+  scheduler. rho's observable behavior is deterministic by charter: RC
+  placement, trap order, allocation order and the float association
+  order are all load-bearing, and a scheduler that reorders effects
+  breaks them or needs effect chains heavy enough to erase the gain. The
+  emit side is structured, not scheduled. The trade is wrong for this
+  compiler.
+- **Why not more MIR passes?** The status quo is the problem statement:
+  slot-based local matching does not compose. Rejected.
+- **Block arguments, not phis.** A join block's conflicting incoming
+  values become the block's declared parameters, and each predecessor's
+  terminator carries the values it hands over. Loop headers take block
+  arguments for loop-carried values, which makes induction variables
+  ordinary values with one def — the shape strength reduction and the
+  vectorizer consume. Block arguments also legalize mechanically: a
+  parameter is a fresh slot, each incoming edge stores its value into it,
+  and no phi-to-slot resolution pass is needed.
+
+Conversion bails to MIR wholesale and the pass stands down for that
+function whenever the region carries a shape the conversion does not
+model (an unsupported instruction kind, a slot read with no incoming
+definition on some path, a control shape outside `if`/`while`/
+`blockScope`/`break`/`continue`/`return`). A bail is the normal path for
+a body the substrate does not yet model — the original MIR body compiles
+unchanged, and widening the modeled surface is exactly the incremental
+introduction plan below. No partial conversion ever reaches legalization.
+
+## Decision 2 — MIR stays; OIR is a projection
+
+MIR remains the module's storage format and the substrate of everything
+that touches ownership or the wasm boundary: the lowering, tail-recursion
+elimination, inlining, devirtualization, escape promotion, bulk fill/copy
+and pre-sizing, RC insertion and the balance verifier, the borrow-elision
+passes, the thunk injection and the emitter. None of them move onto OIR
+in this plan; several of them are the reason MIR is shaped as it is.
+
+OIR is derived on demand and consumed in place:
+
+    MIR function/region --lower--> OIR blocks+values
+      -> OIR passes (pure dataflow, loop tree, ranges, cost models)
+    OIR --legalize--> structured MIR body
+      -> the ordinary pipeline continues (later passes, RC, emit)
+
+No module is ever *stored* in OIR; there is no OIR serializer; the
+incremental machinery invalidates by function, and a function's OIR lives
+no longer than its passes run. `lower` is structure-preserving (Decision
+1) and `legalize` is its inverse plus the rewrites the passes made:
+block parameters become fresh slots with one store per incoming edge,
+values become their defining instructions or slot copies, and the
+structured nesting re-materializes from the preserved skeleton. The
+legalized body is ordinary MIR to everything downstream — rc-insert and
+`verifyRcBalance` re-check it like any pass's output, and an OIR pass
+that runs in the pre-insert window must emit only shapes rc-insert
+already sees (the same law the loop rewrites carry today).
+
+## Decision 3 — declared laws, not lowerer spelling
+
+The reason OIR passes compose is that the facts they consume are declared
+on the IR, not re-derived from what the lowerer happens to emit. The
+dialect contract:
+
+- **Ownership.** Every OIR value carries an ownership class: `owned` (a
+  strong reference this code must release or hand over exactly once),
+  `borrowed` (a view; readable freely, never released), or `scalar`
+  (untracked). A `dup` or a `drop` is an explicit memory-effect
+  operation that legalization re-emits verbatim; a pass may never
+  duplicate a use of an `owned` value, never invent a release, and never
+  move an effect across a release of an operand it reads. These are the
+  MIR RC discipline restated on values; the balance verifier remains the
+  mechanical gate that catches a violation after legalization.
+- **Effects.** Every operation declares an effect class: `pure`
+  (GVN-able, LICM-able under the trap and float laws), `readonly`
+  (hoistable across unrelated writes, not CSE-able across a possible
+  writer), `write` (memory-writing; ordered), `alloc` (a fresh object;
+  CSE-able only by proof the two sites cannot both run), and `opaque`
+  (an un-inlined call or an indirect call; a full barrier for every
+  other effect). Passes consult the declaration, never a per-pass
+  allowlist keyed on instruction kinds spelled by the lowerer.
+- **Traps.** Operations that can trap (division and remainder by a
+  possibly-zero operand, `MIN / -1`, the checked-arithmetic shapes of a
+  debug build, bounds-refused accesses) declare it. A trapping pure
+  operation may be commoned or hoisted only when the pass can prove the
+  trap still occurs on exactly the paths it occurred on; the declared
+  law is the constprop table's — trap-shaped divisions are never folded
+  or moved past their guard.
+- **Float and order.** Scalar floats answer the wasm scalar ops
+  bit-for-bit: no reassociation across the written association order, no
+  fold except by the constprop table (every operand and the result
+  finite; `-1.0 * 0.0` folds to `-0.0`; a NaN operand never folds
+  through), no `fmin`/`fmax` operand swap (the NaN payload follows the
+  written order). Integer arithmetic wraps; shift counts mask. These
+  laws are already pinned in `constprop.test.ts` for the MIR pass; the
+  OIR passes inherit them verbatim.
+- **Bounds and ranges.** Range facts (an interval per integer value,
+  length-relation facts such as `i < len(a)` derived from the dominating
+  conditions) are produced by declared analyses and consumed by bounds
+  elision and the vectorizer. No pass matches the lowerer's access
+  spelling to recover a proof the range analysis can state directly.
+- **Phases.** An OIR pass declares its phase: `pre-rc` (it may rewrite
+  shapes rc-insert consumes; its outputs must be ordinary pre-insert
+  MIR shapes) or `post-rc` (it must keep the RC discipline its rewrites
+  inherit, and the balance verifier re-checks the module after it). A
+  pass may not sit before RC insertion by accident: the phase
+  declaration is what the pipeline checks, and a pass whose rewrites
+  need the pre-insert window but declare `post-rc` is rejected by the
+  pipeline builder, not silently misplaced.
+
+## Decision 4 — the migration order, gated
+
+The substrate lands first, then passes migrate in descending payoff.
+Each step is separately gated, and the pipeline runs old and new side by
+side until the gate clears:
+
+1. **The substrate.** `lower`/`legalize` over structured SSA with block
+   arguments, the dominator tree, use-def chains, the loop tree, and the
+   range/effect/ownership declarations of Decision 3 — demonstrated on
+   the numeric-loop regions the later passes target. The dev spike
+   (the compiler test tree's `ssair.ts`, its `ssair.test.ts`) is this
+   step's evidence of shape: construction, dominance and use-def queries,
+   a GVN-and-fold rewrite, and a legalized round-trip through the real
+   emitter on a post-RC body. It lives outside the production pipeline
+   by design; wiring it to a pass-manager hook is the next step's first
+   change, made through the pipeline builder (whose extraction is its
+   own record), not by editing the compile tail.
+2. **Constant propagation and GVN** (today `constprop.ts`). The
+   highest-payoff, lowest-risk pass, and the one whose MIR twin already
+   states the fold tables this record defers to. The OIR version
+   replaces the per-region binding tables and the block-local GVN-lite
+   with global value numbering over the def-use graph, with the
+   join-merge law (a binding either arm killed joins as killed) falling
+   out of block arguments instead of a special-case merge rule.
+3. **Bounds and range elision** (today `bounds.ts`). The range analysis
+   produces facts once; elision consumes them. The compound-condition
+   proofs the MIR pass re-scans per shape become ordinary
+   dominating-condition queries.
+4. **LICM / hoisting** (today `hoist.ts`). The hoist's allow-lists
+   become effect declarations: an operation hoists out of a loop when
+   its effect class allows it, its operands are loop-invariant values
+   (a dominance query), and its traps stay on their paths. The
+   per-receiver alias identity the stage-C scan carries becomes an
+   alias fact on the values.
+5. **Strength reduction** (today `strength.ts`). Induction variables
+   are header block arguments with one def; the base-plus-step
+   rewrites read the loop tree, and the frozen-value law becomes a
+   dataflow fact (a value whose chain never reaches the induction)
+   instead of a copy-chase.
+6. **Unrolling** (today `unroll.ts`, with `lcgunroll.ts`'s recurrence
+   rewrite beside it). The counting-loop unroll reads trip counts from
+   the range analysis on the loop tree. The growth budget and the size
+   level's stand-down carry over unchanged.
+7. **SIMD vectorization** (today `vec.ts`). Last, highest-risk, and
+   the pass whose MIR form is most spelling-bound. Legality comes from
+   the declared analyses (dependence distance on the loop tree, alias
+   facts on the receivers, trip bounds from ranges) and profitability
+   from a target cost model: the element type must map to a lane
+   operation the tier's surface carries, the windowed main loop must
+   beat its scalar body on the engine record, and the legal scalar
+   fallback (the original body as the tail, the current rewrite's law)
+   is always emitted — a refused vectorization keeps the scalar loop,
+   exactly as today. An off-tier build refuses by capability, before
+   cost, byte for byte.
+
+**The gate, every step.** New and old run behind internal pipeline
+configuration (`optPipeline: "legacy" | "oir"`, default `legacy` —
+internal configuration of the pass manager, not a public flag). The
+differential harness compiles the whole corpus — the claimcheck probe
+set, the examples, the std test programs, the lab kernels — under both
+pipelines at every opt level and compares: stdout bytes, exit codes,
+trap records, `__rho_live_objects` at exit, and the bit patterns of
+every float answer (NaN payloads and `-0` included). The parity law is
+semantic, not byte-identical: an OIR pass may produce different bytes
+(its point is to), and when it does, the A/B record names the shape and
+the measured win or loss. Byte-identical refusal pins (a shape a pass
+deliberately does not take) stay pinned on the legacy pipeline, which
+keeps running until the last pass has migrated and soaked for one
+release cycle — then retirement of the legacy path is a deliberate
+amendment of this record with the differential gate's last green run
+cited. `--opt none` never changes: it remains the lowering-plus-RC
+scalar oracle both pipelines are debugged against.
+
+## Decision 5 — ownership, surface, and what this record forbids
+
+- **OIR lives in the compiler package**, under `src/oir/`, and obeys the
+  browser-compatibility law — no Node-only APIs, bundleable like the
+  rest of `@play-rho/compiler`. Until a production pass ships on it, its
+  only consumer is the test tree (the spike), so nothing is exported
+  from the package's public barrel and nothing ships in the npm surface.
+- **The old pipeline is a semantic oracle, permanently for `none`, for
+  the migration's length for `speed`/`size`.** Differential evidence is
+  the acceptance bar of every step; a step whose gate has not cleared
+  does not flip the default, and the flag exists so the flip is a
+  configuration change, not a code event.
+- **No hidden rewrite after release.** After 0.1.0, the architecture
+  this record names changes only by amending this record — a new
+  decision section with its own evidence — never by a pass creeping
+  onto a different substrate or a pipeline reordering that the pin
+  suite cannot see. The pass-manager lane's descriptors and this
+  record's dialect declarations are the two halves of the same contract:
+  the manager owns *when* passes run, this record owns *what they may
+  assume*.
+
+## Status
+
+Accepted for the 0.1.x development cycle. Steps 2 and later are planned
+work gated by the differential harness; step 1's evidence of shape is
+the compiler test tree's spike, and no production-pipeline behavior
+changed on the strength of this record alone.

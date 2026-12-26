@@ -50,6 +50,12 @@ stdout and exit bit-identical across `none`, `size` and `speed`. The level
 is orthogonal to the debug/release profile (the build configuration),
 which decides what the passes emit, never which of them run.
 
+The passes' substrate architecture — the structured-SSA optimization IR
+the dataflow passes migrate onto, its declared laws, and the gated
+migration order — is the optimizer's architecture decision record,
+`spec/internals/optimization-ir.md`. This page states today's pipeline;
+the record states where the optimizer is going and what may change it.
+
 - **`speed`** — every pass, byte for byte today's release pipeline. The
   explicit spelling compiles byte-identical to the flag's absence.
 - **`size`** — the shrink passes keep running; the code-growth passes stand
