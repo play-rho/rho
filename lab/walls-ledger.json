@@ -2564,7 +2564,7 @@
       "record": "nnmig159.json",
       "kind": "absolute",
       "harness": "lab/nnmig159-ab.mjs",
-      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per config the migrated public API (Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm.matmulF32, shape checks and call boundary inside the timed call) against the pre-migration hand pairs spelled verbatim from the old nn/product.rho, both builds, byte-identical checksums asserted across every arm and build before any timing counts",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per config the migrated public API against the pre-migration hand pairs spelled verbatim from the old unit sources, both builds, byte-identical checksums asserted across every arm and build before any timing counts. Two halves: the matmul half (Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm.matmulF32, shape checks and call boundary inside the timed call) and the op half (the elementwise family, the two SGD steps and denseBackward \u2014 the second slice off the raw SIMD surface, same call-shape law)",
       "retake": {
         "command": [
           "node",
@@ -2573,15 +2573,18 @@
           "{out}"
         ],
         "out": "results/walls-retake/",
-        "headlines": [
+"headlines": [
           "v8.configs.nnmig159-bench-64.ratios.migrated matmul over hand (default build, v8)",
           "wasmtime.configs.nnmig159-bench-64.ratios.migrated matmul over hand (default build, wasmtime)",
           "v8.configs.nnmig159-scale-tile.ratios.migrated matmul over hand (default build, v8)",
           "v8.configs.nnmig159-api-blocked.ratios.migrated matmul over hand (default build, v8)",
-          "v8.configs.nnmig159-api-sq3.ratios.migrated matmul over hand (default build, v8)"
+          "v8.configs.nnmig159-api-sq3.ratios.migrated matmul over hand (default build, v8)",
+          "v8.configs.nnmig159-ew-add-4096.ratios.migrated add over hand (default build, v8)",
+          "v8.configs.nnmig159-opt-momentum-4096.ratios.migrated sgdMomentumStep over hand (default build, v8)",
+          "v8.configs.nnmig159-bwd-dense-16.ratios.migrated denseBackward over hand (default build, v8)"
         ]
       },
-      "note": "the nn-matmul migration's consumer record (the consumers migration's first slice off the raw SIMD surface): parity-or-better binds at the shapes where matmul is a measured cost center and holds — the api-blocked twin, the scale driver's second tile and the 64^3 bench shape read better on both engines (the wasmtime ratios land far under the V8 ones; the features=[] consumer side gains the contiguous i-k-j scalar walk, so the SIMD-off bulk rows improve too) — while the tiny correctness-pin shapes (api-sq3, api-ns, api-rowcol, mlp-dense) carry the shared kernel's fixed per-call boundary premium, named in the record's gate as the measured miss it is with the absolute per-call context. The interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
+      "note": "the nn consumers-migration's consumer record (the first two slices off the raw SIMD surface). The matmul half: parity-or-better binds at the shapes where matmul is a measured cost center and holds \u2014 the api-blocked twin, the scale driver's second tile and the 64^3 bench shape read better on both engines (the wasmtime ratios land far under the V8 ones; the features=[] consumer side gains the contiguous i-k-j scalar walk, so the SIMD-off bulk rows improve too) \u2014 while the tiny correctness-pin shapes (api-sq3, api-ns, api-rowcol, mlp-dense) carry the shared kernel's fixed per-call boundary premium, named in the record's gate as the measured miss it is with the absolute per-call context. The op half: the elementwise family and both SGD steps land 4-7x UNDER the pre-migration public calls on both engines (the old unit walks paid per-access field loads the kernels cores' local-array spelling never carries \u2014 the kernelcons walk-level rows' parity was the bare-walk story; the consumer call is where the old spelling's cost lived), denseBackward lands at parity after the db leg's second spelling (ones(1 x rows) x dY; the transpose twin is held bitwise beside it in the bit-law probe). The interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
     }
   ]
 }
