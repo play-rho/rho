@@ -35,6 +35,19 @@
  *   node lab/walls-retake.mjs --only strascii   # subset by record substring
  *   node lab/walls-retake.mjs --list   # print the ledger, measure nothing
  *
+ * THE OUT PATHS. `{out}` substitutes the refreshed record's absolute path in
+ * lab/results/walls-retake/ — the convention of every --out/--json/--out-dir
+ * flag that resolves or writes its argument verbatim takes. The run.mjs
+ * family (lab/run.mjs, lab/compute-run.mjs) and lab/libbudget.mjs instead
+ * join their tree's lab/ (libbudget: the repo root) onto a RELATIVE
+ * argument, so those rows write the literal `results/walls-retake/<record>`
+ * (libbudget: `lab/results/walls-retake/<record>`); in an era worktree that
+ * literal lands inside the era tree, and the runner carries the written
+ * record out before the cleanup removes the worktrees. `{era:name}`
+ * substitutes the era's compiler dist; `{eraPath:name}` the era worktree's
+ * own root, for the harnesses that import the checkout's dist and tools
+ * themselves.
+ *
  * ERA SIDES. A landed lever's before/after record is re-taken as
  * current-master vs the pre-lever commit: the era commit is built in a
  * DETACHED worktree under /tmp (the lab/strascii-ab.mjs recipe — `git
@@ -409,7 +422,14 @@ export async function runRow(row, gate, builtEras, { labDir = LAB_DIR } = {}) {
   for (const era of retake.eras ?? []) eras.push(materializeEra(era, builtEras));
 
   const outPath = join(labDir, retake.out);
-  mkdirSync(dirname(outPath), { recursive: true });
+  // A dir-shaped `out` ("results/walls-retake/") is the --outDir convention's
+  // target — the harness joins its own record name onto it, so the directory
+  // itself must exist; a file-shaped `out` needs its parent only.
+  if (retake.out.endsWith("/")) {
+    mkdirSync(outPath, { recursive: true });
+  } else {
+    mkdirSync(dirname(outPath), { recursive: true });
+  }
 
   const substitute = (arg) =>
     arg
@@ -418,12 +438,27 @@ export async function runRow(row, gate, builtEras, { labDir = LAB_DIR } = {}) {
         const era = eras.find((e) => e.name === name);
         if (!era) throw new Error(`${row.record}: no such era ${name}`);
         return era.dist;
+      })
+      .replace(/\{eraPath:([^}]+)\}/g, (_, name) => {
+        const era = eras.find((e) => e.name === name);
+        if (!era) throw new Error(`${row.record}: no such era ${name}`);
+        return era.path;
       });
 
   // prep copies ride the era worktrees (the compspeed old-side snapshot)
   for (const prep of retake.prep ?? []) {
     const era = eras.find((e) => e.name === prep.fromEra);
     copyFileSync(join(era.path, prep.from), prep.to);
+  }
+
+  // The run.mjs family's `--out` joins its own tree's lab/ onto a RELATIVE
+  // argument, so an era-cwd row's record lands inside the era worktree at
+  // <era>/lab/<out>. Prepare that directory (the era tree carries no
+  // walls-retake/ of its own) and carry the written record out after the
+  // run — the worktrees are removed at cleanup, and a record left inside
+  // one would be deleted before the summary ever read it.
+  if (eraName && !retake.out.endsWith("/")) {
+    mkdirSync(join(eras.find((e) => e.name === eraName).path, "lab", dirname(retake.out)), { recursive: true });
   }
 
   const command = retake.command.map(substitute);
@@ -455,6 +490,14 @@ export async function runRow(row, gate, builtEras, { labDir = LAB_DIR } = {}) {
   });
   const wallMs = performance.now() - t0;
   if (capture) writeFileSync(outPath, proc.stdout ?? "");
+
+  // The era carry-out (the era-side mkdir above names the convention): an
+  // era tree's lab-relative record lands inside the worktree; move it
+  // beside the other refreshed records before the cleanup removes the tree.
+  if (eraName && !retake.out.endsWith("/") && !existsSync(outPath)) {
+    const eraSide = join(eras.find((e) => e.name === eraName).path, "lab", retake.out);
+    if (existsSync(eraSide)) copyFileSync(eraSide, outPath);
+  }
 
   const ok = proc.status === 0;
   if (!ok) {

@@ -244,6 +244,53 @@ describe("the retake spawn", { skip: loadSkip }, () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("carries an era tree's lab-relative record out to the retake dir", async () => {
+    // The run.mjs family's convention: the harness joins its own tree's
+    // lab/ onto a lab-relative --out argument, so an era-cwd row's record
+    // lands inside the era worktree — and the worktrees are removed at
+    // cleanup. The runner must carry the written record out to the retake
+    // dir. The sentinel mimics the family exactly (its record path is its
+    // own location's lab/ plus the relative argument), the synthetic era
+    // stands in for the materialized worktree, and the row's record must
+    // exist at the out path the summary reads — never only inside the tree
+    // that is about to disappear.
+    const dir = mkdtempSync(join(tmpdir(), "rho-walls-era-"));
+    try {
+      const eraPath = join(dir, "era-tree");
+      mkdirSync(join(eraPath, "lab"), { recursive: true });
+      writeFileSync(
+        join(eraPath, "lab", "sentinel-runner.mjs"),
+        [
+          'import { writeFileSync } from "node:fs";',
+          'import { dirname, join } from "node:path";',
+          'import { fileURLToPath } from "node:url";',
+          "const lab = dirname(fileURLToPath(import.meta.url));",
+          "const [, , rel] = process.argv;",
+          'writeFileSync(join(lab, rel), "era record");',
+        ].join("\n"),
+      );
+      const row = {
+        record: "era-pin.json",
+        kind: "absolute",
+        note: "the era carry-out pin's synthetic row",
+        retake: {
+          command: ["node", "lab/sentinel-runner.mjs", "results/walls-retake/era-pin.json"],
+          cwd: "era:pin",
+          out: "results/walls-retake/era-pin.json",
+          eras: [{ name: "pin", commit: "0" }],
+        },
+      };
+      const builtEras = new Map([["pin", { name: "pin", path: eraPath, dist: join(eraPath, "dist") }]]);
+      const result = await runRow(row, pinGate, builtEras, { labDir: dir });
+      assert.equal(result.ok, true, "the era row ran clean");
+      const outPath = join(dir, "results", "walls-retake", "era-pin.json");
+      assert.equal(readFileSync(outPath, "utf8"), "era record", "the record was carried out of the era tree");
+      assert.equal(existsSync(join(dir, "results", "walls-retake", "era-pin.quiet.json")), true, "the sidecar landed beside the carried record");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the timing classifier", () => {
