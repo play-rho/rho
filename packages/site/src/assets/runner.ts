@@ -10,9 +10,19 @@
  * any more than a `main` that never does. This module stays out of that
  * path (the landing page imports only `runInWorker`, and its bundle carries
  * no export-call machinery).
+ *
+ * The worker under a run comes from the page's pool (`worker-pool.ts`): the
+ * first run spawns, and every run after rides the spare the last clean run
+ * handed back, instead of paying the worker's boot again. The time-limit
+ * law is unchanged — the limit still terminates the worker — and the pool
+ * adds the killability rule on top: a timed-out worker, like an errored
+ * one, dies and is never recycled, because a worker that ignored its
+ * ceiling is precisely the worker no later run may inherit. A clean run's
+ * worker becomes the next run's spare.
  */
 
 import { executeProgram, type ExecutionResult } from "@play-rho/playground/core";
+import { WorkerPool } from "./worker-pool.js";
 
 // The worker file is referenced by URL so the bundler (vite, since the
 // React port) compiles it as its own worker chunk and the page resolves it
@@ -124,11 +134,34 @@ export interface RunRequestMessage {
 }
 
 /**
+ * The page's run-worker pool: one idle spare over the `run-worker` script,
+ * shared by every run path that posts to it — the plain runs, the export
+ * calls (through `export-runner.ts`) and the interactive stdin runs are
+ * one call at a time per handed-out worker, so the worker's message
+ * protocol is unchanged; only its lifetime grew from one run to as many
+ * clean runs as the page makes. Exported for the pages that own the
+ * pool's lifetime (and the tests that reset it between cases).
+ */
+export const runWorkerPool = new WorkerPool(() =>
+  new Worker(new URL("./run-worker.ts", import.meta.url), { type: "module" }),
+);
+
+/**
+ * How a settled run's worker ends: `"recycle"` — the run answered cleanly,
+ * its worker goes back to the pool as the next call's spare — or `"kill"`,
+ * the killability law's path (the limit fired, or the worker already
+ * errored) where the worker terminates and is never recycled.
+ */
+type WorkerDisposition = "recycle" | "kill";
+
+/**
  * One worker round trip: post a request, take the result back, and stop the
- * whole thing after `limitMs` with `timedOut`. `runInPlace` covers the pages
- * without workers (and a worker script that fails to load) — each caller
- * supplies its own, so this module never pulls the export-call machinery in.
- * The fallback races the same `limitMs` (a fresh window from its own start),
+ * whole thing after `limitMs` with `timedOut`. The worker comes from the
+ * page's pool — the warm spare when one waits, a fresh spawn otherwise —
+ * and a clean answer hands it back. `runInPlace` covers the pages without
+ * workers (and a worker script that fails to load) — each caller supplies
+ * its own, so this module never pulls the export-call machinery in. The
+ * fallback races the same `limitMs` (a fresh window from its own start),
  * so a run answers within the limit on either path. `M` lets the export
  * runner extend the message with its call.
  */
@@ -144,42 +177,48 @@ export function viaWorker<M extends RunRequestMessage>(
   }
 
   return new Promise((resolve) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL("./run-worker.ts", import.meta.url), { type: "module" });
-    } catch {
+    const worker = runWorkerPool.acquire();
+    if (worker === undefined) {
+      // The spawn threw (no worker support here, or the constructor
+      // refused): the page can still run in place, with no race — the same
+      // shape a bare `new Worker` throw had before the pool.
       resolve(runInPlace());
       return;
     }
 
     let finished = false;
     let timer: ReturnType<typeof setTimeout>;
-    const finish = (result: ExecutionResult): void => {
+    const finish = (result: ExecutionResult, disposition: WorkerDisposition): void => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      worker.terminate();
+      if (disposition === "recycle") runWorkerPool.release(worker);
+      else runWorkerPool.kill(worker);
       resolve(result);
     };
-    timer = setTimeout(() => finish({ ok: false, timedOut: true }), limitMs);
+    timer = setTimeout(() => finish({ ok: false, timedOut: true }, "kill"), limitMs);
 
     worker.onmessage = (event: MessageEvent<{ id: number; result: ExecutionResult }>) => {
-      finish(event.data.result);
+      finish(event.data.result, "recycle");
     };
     worker.onerror = (event) => {
-      // The worker script itself failed to load: the page can still run here,
-      // with the same limit the worker would have had. The failed attempt has
-      // already spent part of the window, so the stale timer is retired and
-      // the limit restarts from the fallback's first tick: the fallback is
-      // raced against limitMs, and a fallback that never settles reports
-      // timedOut like a worker run would. (A fallback blocked inside a
-      // synchronous infinite `main` cannot be preempted on the page thread —
-      // no timer can fire while wasm holds the thread — so this race bounds
-      // every case the event loop can serve.)
+      // The worker script itself failed to load: the worker is done — the
+      // killability law stops it here, never to be recycled — but the page
+      // can still run in place, with the same limit the worker would have
+      // had. The failed attempt has already spent part of the window, so
+      // the stale timer is retired and the limit restarts from the
+      // fallback's first tick: the fallback is raced against limitMs, and
+      // a fallback that never settles reports timedOut like a worker run
+      // would. (A fallback blocked inside a synchronous infinite `main`
+      // cannot be preempted on the page thread — no timer can fire while
+      // wasm holds the thread — so this race bounds every case the event
+      // loop can serve.) The restarted limit's own finish kills again,
+      // harmlessly: the worker died at the error.
       event.preventDefault();
+      runWorkerPool.kill(worker);
       clearTimeout(timer);
-      timer = setTimeout(() => finish({ ok: false, timedOut: true }), limitMs);
-      void runInPlace().then(finish);
+      timer = setTimeout(() => finish({ ok: false, timedOut: true }, "kill"), limitMs);
+      void runInPlace().then((result) => finish(result, "kill"));
     };
     worker.postMessage({ id: 0, wasm, ...message });
   });
@@ -236,26 +275,25 @@ export function runInteractiveInWorker(
     return Promise.resolve({ ok: false, runtimeError: "the interactive run needs workers, which this page does not have" });
   }
   return new Promise((resolve) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL("./run-worker.ts", import.meta.url), { type: "module" });
-    } catch {
+    const worker = runWorkerPool.acquire();
+    if (worker === undefined) {
       resolve({ ok: false, runtimeError: "the interactive run's worker could not start" });
       return;
     }
 
     let finished = false;
     let timer: ReturnType<typeof setTimeout>;
-    const finish = (result: ExecutionResult): void => {
+    const finish = (result: ExecutionResult, disposition: WorkerDisposition): void => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
-      worker.terminate();
+      if (disposition === "recycle") runWorkerPool.release(worker);
+      else runWorkerPool.kill(worker);
       resolve(result);
     };
     const arm = (): void => {
       clearTimeout(timer);
-      timer = setTimeout(() => finish({ ok: false, timedOut: true }), limitMs);
+      timer = setTimeout(() => finish({ ok: false, timedOut: true }, "kill"), limitMs);
     };
     arm();
 
@@ -279,11 +317,15 @@ export function runInteractiveInWorker(
           });
         return;
       }
-      finish(data.result ?? { ok: false, runtimeError: "the interactive run ended without a result" });
+      finish(data.result ?? { ok: false, runtimeError: "the interactive run ended without a result" }, "recycle");
     };
     worker.onerror = (event) => {
+      // The worker is done the moment it errors — killed, never recycled
+      // (the killability law) — and the interactive run has no in-place
+      // fallback: a page without a working worker reports the refusal.
       event.preventDefault();
-      finish({ ok: false, runtimeError: "the interactive run's worker failed to load" });
+      runWorkerPool.kill(worker);
+      finish({ ok: false, runtimeError: "the interactive run's worker failed to load" }, "kill");
     };
     worker.postMessage({
       id: 0,
