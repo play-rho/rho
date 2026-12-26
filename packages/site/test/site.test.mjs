@@ -545,11 +545,12 @@ describe("built website", () => {
       "docs/cookbook/index.html": 11,
       // One linked card per trap. Raise when the FAQ answers a new trap.
       "docs/faq/index.html": 8,
-      // The spec page's formatter card (rho fmt — before and after) links
-      // too: its `data-open-after` marker opens the AFTER program, the
-      // deterministic form the tool produces; the card shows both halves,
-      // the link carries the runnable one.
-      "docs/spec/index.html": 6,
+      // The spec overview renders its body from spec/overview.md and the
+      // diagnostic registry at build time (the old hand-ported chapter
+      // cards are gone — their laws live on the pages the overview's map
+      // cards link), so the page carries no rho cards of its own. Raise
+      // when the page gains a runnable card again.
+      "docs/spec/index.html": 0,
       "std/index.html": 4,
       // One linked card per gallery example. Every plain rho program links
       // (including examples that carry their own extern declarations); the
@@ -581,7 +582,7 @@ describe("built website", () => {
 
         const panes = panesOf(figure);
         const root = panes.find((pane) => pane.name === "main.rho") ?? panes[0];
-        // A `data-open-after` card (the spec page's formatter card) shows a
+        // A `data-open-after` card (a tool's before/after demo) shows the
         // tool's before and after in one block; the link opens the program
         // that follows the marker line — the same slice rule the build
         // applied when it computed the href.
@@ -723,9 +724,9 @@ describe("built website", () => {
         // else.
         const isProjectLink = query.getAll("file").length > 0;
         if (!isProjectLink) {
-          // A `data-open-after` figure opens the program that follows the
-          // marker line (the spec page's formatter card: before and after in
-          // one block, the after half is the program).
+        // A `data-open-after` figure opens the program that follows the
+        // marker line (a tool's before/after demo: the after half is the
+        // program).
           const afterMarker = /data-open-after="([^"]*)"/.exec(figure)?.[1];
           const expected = afterMarker === undefined
             ? shownOf(figure)
@@ -979,7 +980,7 @@ describe("built website", () => {
           `  href: ${href.slice(0, 120)}…`,
       );
     }
-    // The unique-payload totals: the landing's, guide's and spec's cards,
+    // The unique-payload totals: the landing's, guide's and interop's cards,
     // the gallery, the api fences, the bench kernels and the std fences'
     // programs, plus one ?std= arrival per shipped std unit and per
     // importable library module (a sub-module is not an
@@ -992,41 +993,15 @@ describe("built website", () => {
     // projects — std/future's door joined) and the multi-file arrivals 80
     // (every ?std= door is one — the synthesized main.rho plus the unit's
     // own file — and the 2 project cards ride beside them). The unique
-    // total re-measures 627 after the examples reorg: the gallery's folded
-    // cards left the link set (their programs now ride the guide's
-    // collections and loops pages, whose cards share the examples'
-    // payloads), the docs IA's new pages added theirs, and the kernels and
-    // the ndarray modules joined the ?std= doors — ndarray/core's spine
-    // page among them (the shared-spine module the element faces
-    // delegate to, 87 doors total, its arrival payload unique at 628, the
-    // multi-file arrivals at 90 — its door is one synthesized main.rho
-    // plus the module's own file).
+    // total re-measures 627 after the examples reorg, 628 after
+    // std/future's door, and 616 when the spec overview's six hand-ported
+    // cards left the page (the registry-render conversion: six payloads ×
+    // the page's two routes), the ?std= doors standing at 87 and the
+    // multi-file arrivals at 90 — each ?std= door one synthesized main.rho
+    // plus the unit's own file.
     assert.equal(stdPayloads, 87, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 628, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 616, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 90, "the multi-file arrivals (the project cards + the ?std= projects)");
-
-    // The spec page's formatter demo is a real program on both halves now:
-    // the "after" its link opens is the formatter's exact reprint of the
-    // "before" — the demo's own caption claim, pinned.
-    const spec = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
-    const formatterCard = [...spec.matchAll(/<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g)]
-      .map((m) => m[0])
-      .find((figure) => figure.includes("data-open-after"));
-    assert.ok(formatterCard !== undefined, "the spec page lost its formatter demo card");
-    const marker = decodeEntities(/data-open-after="([^"]*)"/.exec(formatterCard)[1]);
-    const pane = decodeEntities(
-      /<pre class="code"><code>([\s\S]*?)<\/code><\/pre>/.exec(formatterCard)[1].replace(/<\/?span[^>]*>/g, ""),
-    );
-    const lines = pane.split("\n");
-    const markerAt = lines.findIndex((line) => line.startsWith(marker));
-    assert.ok(markerAt !== -1, "the formatter demo's marker matches no shown line");
-    const beforeProgram = lines.slice(1, markerAt).join("\n");
-    const afterProgram = lines.slice(markerAt + 1).join("\n");
-    assert.equal(
-      compiler.format(`${beforeProgram}\n`),
-      `${afterProgram}\n`,
-      "the formatter demo's after half is not rho fmt's reprint of its before half",
-    );
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -1244,22 +1219,23 @@ describe("built website", () => {
       assert.ok(spec.includes(sentinel), `the spec safety section lost its sentinel: '${sentinel}'`);
     }
     assert.ok(spec.includes('id="safety"'), "the spec safety section anchor exists");
-    // The spec page ports the reference split: each ported section names its
-    // markdown source — the reference section or internals file the split
-    // moved the overview's chapters into — and the page carries no roadmap
-    // port (spec/roadmap.md owns the version plan; the overview is the tour).
-    // Pinned from both sides so a drift in either fails loudly.
-    for (const [mdFile, mdHeading, pageSentinel] of [
-      ["spec/reference/types.md", "### SIMD vectors: the lane-typed families", "SIMD vectors: the lane-typed families"],
-      ["spec/reference/types.md", "### Collection literals and constructor sugar", "Collection literals and constructor sugar"],
-      ["spec/reference/generics.md", "### Function overloads", "Function overloads"],
-      ["spec/reference/modules.md", "### Documentation", "Documentation"],
-      ["spec/reference/formatting.md", "### The formatter (`rho fmt`)", "The formatter (<code>rho fmt</code>)"],
-      ["spec/internals/abi.md", "# The module boundary: exports, imports and WASI", "7 · Modules and WASI"],
+    // The spec page points at the laws instead of porting them: each law
+    // area's chapter lives in its spec file, and the page's map cards link
+    // the site page that carries it (the overview's body is the rendered
+    // spec/overview.md, whose map names the files). Pinned from both sides
+    // so a drift in either fails loudly: the source file keeps the section,
+    // the page keeps the pointer.
+    for (const [mdFile, mdHeading, pageHref] of [
+      ["spec/reference/types.md", "### SIMD vectors: the lane-typed families", 'href="../guide/"'],
+      ["spec/reference/types.md", "### Collection literals and constructor sugar", 'href="../guide/"'],
+      ["spec/reference/generics.md", "### Function overloads", 'href="../guide/"'],
+      ["spec/reference/modules.md", "### Documentation", 'href="../modules/"'],
+      ["spec/internals/diagnostics.md", "# Diagnostics", 'href="../errors/"'],
+      ["spec/internals/abi.md", "# The module boundary: exports, imports and WASI", 'href="./abi/"'],
     ]) {
       const source = readFileSync(join(SITE, "../..", mdFile), "utf8");
       assert.ok(source.includes(mdHeading), `${mdFile} lost the section '${mdHeading}'`);
-      assert.ok(spec.includes(pageSentinel), `the spec page lost the port '${pageSentinel}'`);
+      assert.ok(spec.includes(pageHref), `the spec page lost the pointer '${pageHref}'`);
     }
     assert.ok(
       spec.includes("This section is the page's own"),
@@ -2040,21 +2016,27 @@ describe("built website", () => {
     const alias = readFileSync(join(DIST, "spec/index.html"), "utf8");
     const canonical = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
     assert.match(alias, /<link rel="canonical" href="\.\.\/docs\/spec\/"\s*\/>/, "the alias lacks the canonical link");
-    // The affordances sit at the alias's depth: the cards open the
-    // playground one directory up (the canonical page's cards need two).
-    const aliasLinks = [...alias.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
-    const canonicalLinks = [...canonical.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
-    assert.ok(aliasLinks.length > 0, "the alias page lost its card links");
-    assert.equal(aliasLinks.length, canonicalLinks.length, "the alias lost a card link");
-    for (const href of aliasLinks) {
-      assert.ok(href.startsWith("../playground/?code="), `alias card link at the wrong depth: '${href.slice(0, 40)}…'`);
-    }
-    for (const href of canonicalLinks) {
-      assert.ok(
-        href.startsWith("../../playground/?code="),
-        `canonical card link at the wrong depth: '${href.slice(0, 40)}…'`,
-      );
-    }
+    // The affordances sit at the alias's depth: the overview's map cards
+    // open their docs pages one directory up (the canonical page's cards
+    // spell the same doors from docs/spec/'s depth), and both pages render
+    // the same registry table.
+    const aliasCards = [...alias.matchAll(/class="std-unit-card" href="([^"]+)"/g)].map((m) => m[1]);
+    const canonicalCards = [...canonical.matchAll(/class="std-unit-card" href="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(aliasCards.length > 0, "the alias page lost its map cards");
+    assert.equal(aliasCards.length, canonicalCards.length, "the alias lost a map card");
+    assert.ok(aliasCards.includes("../docs/guide/"), "the alias's guide card is at the wrong depth");
+    assert.ok(canonicalCards.includes("../guide/"), "the canonical's guide card is at the wrong depth");
+    assert.ok(aliasCards.includes("../docs/spec/style/"), "the alias's style card is at the wrong depth");
+    assert.ok(canonicalCards.includes("./style/"), "the canonical's style card is at the wrong depth");
+    assert.ok(aliasCards.includes("../docs/spec/abi/"), "the alias's ABI card is at the wrong depth");
+    assert.ok(canonicalCards.includes("./abi/"), "the canonical's ABI card is at the wrong depth");
+    const aliasCodes = new Set([...alias.matchAll(/[EW]\d{4}/g)].map((m) => m[0]));
+    const canonicalCodes = new Set([...canonical.matchAll(/[EW]\d{4}/g)].map((m) => m[0]));
+    assert.deepEqual(
+      [...aliasCodes].sort(),
+      [...canonicalCodes].sort(),
+      "the alias's diagnostics table drifted from the canonical's",
+    );
     // The section chrome rides the alias too, at the alias's depth.
     assert.ok(alias.includes('<a href="../docs/" data-i18n="nav.group.docs">'), "the alias's Docs crumb is at the wrong depth");
     assert.ok(alias.includes('href="../docs/guide/"'), "the alias's pager does not reach the guide");
@@ -4109,36 +4091,26 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("spec page: the overview's cards compile and run, and every outline link lands", { skip }, async () => {
+  it("spec page: the overview renders from source, and every outline link lands", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/docs/spec/?selftest=1` });
     try {
       const report = await page.selftest(120000);
-      // Five runnable cards since the overview sync: the two originals plus
-      // one probe per new section that benefits — simd-f32x4,
-      // collection-literals, fn-overloads. The doc and formatter sections
-      // carry static cards (shell output, before/after), not runnable ones.
+      // The page carries no runnable cards of its own: the body is the
+      // build's render of spec/overview.md and the diagnostic registry (the
+      // old hand-ported chapter cards moved out with their sections — the
+      // laws' live demos live on the pages the overview's map cards link).
       assert.equal(
         report.cards.length,
-        5,
-        "the operator-trait, dyn-dispatch, simd-f32x4, collection-literals and fn-overloads cards",
+        0,
+        "the spec overview renders from source and carries no cards of its own",
       );
-      for (const card of report.cards) {
-        assert.equal(card.state, "done", `${card.name}: ${card.output}`);
-        const want = badgeExpect(card.expect);
-        assert.ok(
-          card.output.includes(`main() → ${want}`),
-          `${card.name}: expected main() → ${want}, got ${card.output}`,
-        );
-      }
       // The outline lists the sections and every link lands on its section.
       const outline = await page.evaluate(
         "[...document.querySelectorAll('.spec-outline a')].map((a) => a.getAttribute('href'))",
       );
-      // 37 links after the overview sync (26 before): the SIMD and literal
-      // sections join 2, function overloads joins 3, documentation joins 4,
-      // the formatter joins 5, and Modules and WASI joins with five of its
-      // own subsections.
-      assert.ok(outline.length >= 30, `the outline lists the sections (got ${outline.length})`);
+      // The overview's three sections plus the map cards, the diagnostics
+      // table and the safety collection.
+      assert.ok(outline.length >= 6, `the outline lists the sections (got ${outline.length})`);
       for (const href of outline) {
         const id = href.slice(1);
         assert.ok(
@@ -4146,9 +4118,9 @@ describe("website in a real browser", () => {
           `the outline links '#${id}', which the page does not have`,
         );
       }
-      // Every code card carries the copy affordance — the deliberately
-      // static ones (the manifest, the pipeline diagram, the formatter's
-      // before/after) included; they just have no Run button.
+      // Every code card carries the copy affordance — the page ships none
+      // today, so this holds vacuously and catches a card that joins
+      // without one.
       assert.equal(
         await page.evaluate(
           "[...document.querySelectorAll('figure.code-card')].filter((c) => !c.querySelector('.btn-copy')).length",
@@ -4163,22 +4135,22 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
-        /完整总览/,
+        /语言之旅与规范地图/,
       );
       assert.equal(
-        await page.evaluate("document.querySelector('#principles h2').textContent"),
-        "1 · Design principles",
+        await page.evaluate("document.querySelector('#s-design-principles h2').textContent"),
+        "Design principles",
         "the body headings stay English under the Chinese chrome",
       );
       assert.equal(
         await page.evaluate("document.querySelector('.spec-outline a').textContent"),
-        "1 · Design principles",
+        "Design principles",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
       assert.equal(
-        await page.evaluate("document.querySelector('#principles h2').textContent"),
-        "1 · Design principles",
+        await page.evaluate("document.querySelector('#s-design-principles h2').textContent"),
+        "Design principles",
       );
       assert.deepEqual(page.problems, []);
     } finally {
@@ -5970,12 +5942,6 @@ describe("website in a real browser", () => {
       const figure = firstLinkedFigure(html, selector);
       return figure === undefined ? undefined : /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
     };
-    const afterSliceOf = (shown, marker) => {
-      const lines = shown.split("\n");
-      const at = lines.findIndex((line) => line.startsWith(marker));
-      assert.ok(at !== -1, "the formatter card's marker matches no shown line");
-      return lines.slice(at + 1).join("\n").replace(/^\n+/, "");
-    };
     // The page kinds: [label, page path, figure filter, ready condition,
     // expected editor text]. `editorExpected === undefined` reads the
     // clicked figure's own shown source (the payload the markup test
@@ -5984,17 +5950,9 @@ describe("website in a real browser", () => {
     // unit's tab, and its adoption is async — the ready condition waits
     // for the unit tab before reading).
     const unitSource = readFileSync(join(SITE, "..", "..", "packages", "std", "src", "arrays.rho"), "utf8");
-    const fmtFigure = pageHtml("docs/spec/index.html").match(/<figure class="code-card" data-open-after[\s\S]*?<\/figure>/)[0];
     const kinds = [
       ["landing", "index.html", undefined, undefined, undefined],
       ["guide", "docs/guide/index.html", undefined, undefined, undefined],
-      [
-        "spec formatter card (after-slice)",
-        "docs/spec/index.html",
-        (f) => f.includes("data-open-after"),
-        undefined,
-        afterSliceOf(shownOf(fmtFigure), "// after `rho fmt`"),
-      ],
       ["examples", "docs/examples/index.html", undefined, undefined, undefined],
       ["std index", "std/index.html", undefined, undefined, undefined],
       ["std unit doc fence", "std/fmt/index.html", (f) => f.includes("api-doc-code"), undefined, undefined],

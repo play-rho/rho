@@ -17,7 +17,9 @@
  * - the interop page's generated files come from compiling the page's own
  *   demo module the way `rho build --web` would;
  * - the landing teaser's declarations come from compiling its own card;
- * - the /spec/style body renders the repository's spec/style.md.
+ * - the /spec body renders the repository's spec/overview.md and the
+ *   compiler's diagnostic registry; the /spec/style body renders the
+ *   repository's spec/style.md; the /spec/abi body renders spec/abi.md.
  *
  * NEW in this build: the interop page's "vite plugin, for real" section is
  * produced by an actual `vite build` (see buildVitePluginProbe) over the
@@ -1364,6 +1366,158 @@ function renderAbiMd(markdown) {
   return out.join("\n");
 }
 
+/* The language-overview renderer: spec/overview.md, a strict markdown    */
+/* subset                                                                 */
+/* ---------------------------------------------------------------------- */
+
+/**
+ * Render the repository's language overview to the /docs/spec page's body
+ * from spec/overview.md. The document is a fixed markdown subset — `## `
+ * section headings, one `> ` status blockquote, one ordered list, one
+ * bullet list, plain paragraphs, and inline code and bold — and the
+ * renderer fails the build on anything outside it rather than guessing,
+ * exactly like the style-guide and ABI renderers. A `## ` heading's slug
+ * follows the shared section-id law (`s-` + the slugified heading text).
+ * The `# ` document title is skipped: the page's own head (the bilingual
+ * chrome) names the page. Each rendered section closes itself, so the
+ * fragment stays well-formed HTML inside the page's own `<main>`.
+ */
+function renderOverviewMd(markdown) {
+  const inlineMd = (text) =>
+    esc(text)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+
+  const slugOf = (heading) =>
+    heading
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9\s-]/g, "")
+      .trim()
+      .replace(/\s+/g, "-");
+
+  // One pass over the document: sections, the status blockquote (its `> `
+  // lines fold into one lead paragraph), the ordered and bullet lists
+  // (wrapped continuation lines fold into the item they sit under) and
+  // paragraphs, in document order.
+  const blocks = [];
+  let section = null;
+  let list = null; // "ol" | "ul" | null
+  let match;
+
+  const endList = () => {
+    if (list !== null) blocks.push({ list: "close" });
+    list = null;
+  };
+
+  for (const raw of markdown.split("\n")) {
+    const line = raw.trimEnd();
+    const trimmed = line.trim();
+    if (trimmed === "") {
+      endList();
+      continue;
+    }
+    if (trimmed.startsWith("```")) {
+      throw new Error(
+        `spec/overview.md carries a fence the overview renderer does not implement: '${trimmed}'`,
+      );
+    }
+    if (trimmed.startsWith("|")) {
+      throw new Error(
+        `spec/overview.md carries a table the overview renderer does not implement: '${trimmed}'`,
+      );
+    }
+    if (trimmed.startsWith("# ")) {
+      continue; // the document title: the page head names it bilingually
+    }
+    if (trimmed.startsWith("###")) {
+      throw new Error(
+        `spec/overview.md carries a heading the overview renderer does not implement: '${trimmed}'`,
+      );
+    }
+    if ((match = /^## (.+)$/.exec(trimmed)) !== null) {
+      endList();
+      if (section !== null) blocks.push({ section: "close" });
+      const name = match[1];
+      section = { name, id: `s-${slugOf(name)}` };
+      blocks.push({ section: "open", id: section.id, name: section.name });
+      continue;
+    }
+    // The status blockquote: every `> ` line folds into one lead paragraph
+    // (the source's own status note, dressed like the changelog intro).
+    if (trimmed.startsWith(">")) {
+      endList();
+      const text = trimmed.replace(/^>\s?/, "");
+      const last = blocks[blocks.length - 1];
+      if (last !== undefined && last.quote !== undefined) {
+        last.quote += ` ${text}`;
+      } else {
+        blocks.push({ quote: text });
+      }
+      continue;
+    }
+    if ((match = /^(\d+)\. (.+)$/.exec(trimmed)) !== null) {
+      if (list !== "ol") {
+        endList();
+        blocks.push({ list: "open", kind: "ol" });
+        list = "ol";
+      }
+      blocks.push({ item: match[2] });
+      continue;
+    }
+    if ((match = /^- (.+)$/.exec(trimmed)) !== null) {
+      if (list !== "ul") {
+        endList();
+        blocks.push({ list: "open", kind: "ul" });
+        list = "ul";
+      }
+      blocks.push({ item: match[1] });
+      continue;
+    }
+    if (/^[\*\+] /.test(trimmed)) {
+      throw new Error(
+        `spec/overview.md carries a bullet shape the overview renderer does not implement: '${trimmed}'`,
+      );
+    }
+    // A continuation line folds into the open list item, the open quote, or
+    // the open paragraph; otherwise it opens one.
+    const last = blocks[blocks.length - 1];
+    if (list !== null && last !== undefined && last.item !== undefined) {
+      last.item += ` ${trimmed}`;
+    } else if (last !== undefined && last.quote !== undefined) {
+      last.quote += ` ${trimmed}`;
+    } else if (last !== undefined && last.paragraph !== undefined) {
+      last.paragraph += ` ${trimmed}`;
+    } else {
+      blocks.push({ paragraph: trimmed });
+    }
+  }
+  endList();
+  if (section !== null) blocks.push({ section: "close" });
+  if (section === null)
+    throw new Error("spec/overview.md carries no ## section");
+
+  const out = [];
+  for (const block of blocks) {
+    if (block.section === "open") {
+      out.push(`        <section class="spec-stop" id="${block.id}">`);
+      out.push(`          <h2>${inlineMd(block.name)}</h2>`);
+    } else if (block.section === "close") {
+      out.push(`        </section>`);
+    } else if (block.list === "open") {
+      out.push(`          <${block.kind} class="spec-list">`);
+    } else if (block.list === "close") {
+      out.push(`          </${block.kind}>`);
+    } else if (block.item !== undefined) {
+      out.push(`            <li>${inlineMd(block.item)}</li>`);
+    } else if (block.quote !== undefined) {
+      out.push(`          <p class="release-intro">${inlineMd(block.quote)}</p>`);
+    } else {
+      out.push(`          <p>${inlineMd(block.paragraph)}</p>`);
+    }
+  }
+  return out.join("\n");
+}
+
 /* ------------------------------------------------------------------ */
 /* The std reference: the index, the per-unit pages and the api page   */
 /* ------------------------------------------------------------------ */
@@ -2662,8 +2816,62 @@ function cheatMethodTables() {
 function errorIndexRows() {
   return compiler.DIAGNOSTIC_CODES.map(
     (row) =>
-      `              <tr><td><a href="https://github.com/play-rho/rho/blob/master/docs/errors.md#${row.code}" rel="noopener noreferrer"><code>${esc(row.code)}</code></a></td><td>${esc(row.name)}</td><td>${esc(row.summary)}</td></tr>`,
+      `              <tr><td><a href="${errorsPageHref(row.code)}" rel="noopener noreferrer"><code>${esc(row.code)}</code></a></td><td>${esc(row.name)}</td><td>${esc(row.summary)}</td></tr>`,
   ).join("\n");
+}
+
+/**
+ * The generated errors page's anchor for one diagnostic code — the same
+ * page (`docs/errors.md`, one `<a id>` per code) the checker, the LSP and
+ * `rho --explain` cite.
+ */
+function errorsPageHref(code) {
+  return `https://github.com/play-rho/rho/blob/master/docs/errors.md#${code}`;
+}
+
+/**
+ * The spec overview's diagnostics table body: one row per code in the
+ * compiler's registry — the same DIAGNOSTIC_CODES table the errors page's
+ * index renders — each with its phase, family and one-line summary, and
+ * the code's anchor on the generated errors page. The rows are the
+ * registry's own render, so a code the registry gains or rewords appears
+ * here by construction; the page carries no hand-pinned codes to mirror.
+ */
+function specDiagnosticsRows() {
+  return compiler.DIAGNOSTIC_CODES.map(
+    (row) =>
+      `                <tr><th scope="row"><a href="${errorsPageHref(row.code)}" rel="noopener noreferrer"><code>${esc(row.code)}</code></a></th><td>${esc(row.phase)}</td><td>${esc(row.family)}</td><td>${esc(row.summary)}</td></tr>`,
+  ).join("\n");
+}
+
+/**
+ * The spec page's outline entries, generated from the page's own assembled
+ * body: one top-level entry per `spec-stop` section, its name the section's
+ * h2 text. The outline cannot name a section the body lost, nor miss one it
+ * gains — the entries are the body's own walk.
+ */
+function specOutlineEntries(body) {
+  const sections = [
+    ...body.matchAll(/<section class="spec-stop" id="([a-z0-9-]+)">/g),
+  ];
+  const entries = [];
+  for (const [at, match] of sections.entries()) {
+    const end = sections[at + 1]?.index ?? body.length;
+    const heading = /<h2>([\s\S]*?)<\/h2>/.exec(body.slice(match.index, end));
+    if (heading === null) {
+      throw new Error(
+        `the spec page's outline found no h2 in the section '${match[1]}'`,
+      );
+    }
+    const name = heading[1].replace(/<[^>]+>/g, "").trim();
+    entries.push(
+      `          <li class="spec-outline-top"><a href="#${match[1]}">${esc(name)}</a></li>`,
+    );
+  }
+  if (entries.length === 0) {
+    throw new Error("the spec page's outline found no sections to list");
+  }
+  return entries.join("\n");
 }
 
 /* ------------------------------------------------------------------ */
@@ -2838,11 +3046,40 @@ const inlineSources = new Map();
     renderGuideSections(GUIDE_SECTIONS, GUIDE_COPY.en),
   );
   if (body.includes("<!-- @guide-blocks")) {
-    throw new Error(
-      "the guide still carries an unexpanded @guide-blocks marker",
-    );
+    throw new Error("the guide still carries an unexpanded @guide-blocks marker");
   }
   pages.set("guide", { ...data, body });
+}
+/* The spec overview page's generated pieces, expanded before decoration:
+   the body rendered from the repository's spec/overview.md (the same
+   strict-subset renderer family as the style guide and the ABI), the
+   diagnostics table rendered from the compiler's registry, and the
+   outline generated from the assembled body's own sections. The page's
+   hand-written fragment carries the chrome only — no ported law prose, no
+   hand-pinned diagnostic codes — so a registry or overview change lands
+   on the page without a hand edit. An unexpanded marker fails the build,
+   like every other @ marker. */
+{
+  const data = pages.get("spec");
+  let body = data.body.replace(
+    "<!-- @spec-overview -->",
+    () =>
+      renderOverviewMd(readFileSync(join(REPO, "spec", "overview.md"), "utf8")),
+  );
+  body = body.replace("<!-- @spec-diagnostics -->", () => specDiagnosticsRows());
+  body = body.replace("<!-- @spec-outline -->", () => specOutlineEntries(body));
+  if (body.includes("<!-- @spec-")) {
+    throw new Error("the spec page still carries an unexpanded @spec marker");
+  }
+  const sectionIds = [
+    ...body.matchAll(/<section class="spec-stop" id="([a-z0-9-]+)">/g),
+  ].map((match) => match[1]);
+  if (new Set(sectionIds).size !== sectionIds.length) {
+    throw new Error(
+      `the spec page's sections carry a duplicate id: ${sectionIds.join(", ")}`,
+    );
+  }
+  pages.set("spec", { ...data, body });
 }
 /* The examples gallery's cards: GENERATED from the catalog —
    examples/catalog.ts is the ONE curated list (each example's stable slug,
@@ -2975,8 +3212,9 @@ for (const [page, data] of pages) {
 }
 
 /* The docs pages' TOC entries, from their own sections; the fragments
-   carry the nav shells. (The spec page ships its hand-authored outline;
-   the style guide's TOC is generated with its body further below.) The
+   carry the nav shells. (The spec page's outline is generated with its
+   body further down — its entries walk the assembled page's own sections;
+   the style guide's TOC is generated with its body there too.) The
    same pass hangs the section chrome — breadcrumb ahead of the page head,
    the pager behind the body — on the fragment pages; the hub is the
    section's root and carries neither. */
@@ -4773,6 +5011,9 @@ pages.set("spec", {
 const SPEC_ALIAS_REWRITES = [
   ['href="../../playground/', 'href="../playground/'],
   ['href="../guide/"', 'href="../docs/guide/"'],
+  ['href="../modules/"', 'href="../docs/modules/"'],
+  ['href="../errors/"', 'href="../docs/errors/"'],
+  ['href="../interop/"', 'href="../docs/interop/"'],
   ['href="./style/"', 'href="../docs/spec/style/"'],
   ['href="./abi/"', 'href="../docs/spec/abi/"'],
   ['href="../examples/"', 'href="../docs/examples/"'],

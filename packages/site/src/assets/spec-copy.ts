@@ -1,7 +1,8 @@
 /**
  * The spec page's own copy (English + Simplified Chinese): the page title,
- * meta, head and lede, and the chrome around the ported overview body. The
- * body itself is English.
+ * meta, head and lede, and the chrome around the rendered overview body
+ * (the body is the build's render of spec/overview.md and the registry).
+ * The body itself is English.
  */
 
 import type { Copy } from "./i18n.js";
@@ -14,7 +15,7 @@ export const SPEC_COPY: Copy = {
     "spec.eyebrow": "The language overview",
     "spec.head": "The language, <em>rule by rule</em>",
     "spec.lede":
-      "The complete overview of what rho 0.1.x implements today, ported from the repository's language specification and typeset for the web: every rule below is compiled and run by the test suite, and the code cards compile right here in your browser.",
+      "The language tour and the map of the specification, rendered at build time from the repository's spec/overview.md and the compiler's own diagnostic registry: every rule the tour states is compiled and run by the test suite, and the registry table below is the compiler's own set.",
     "spec.outline.aria": "On this page",
     "spec.style": "The style guide →",
     "spec.abi": "The ABI specification →",
@@ -29,7 +30,7 @@ export const SPEC_COPY: Copy = {
     "spec.eyebrow": "语言规范",
     "spec.head": "这门语言，<em>逐条规则</em>",
     "spec.lede":
-      "rho 0.1.x 今日实现的完整总览，移植自仓库的语言规范并按网页排版：下面的每条规则都被测试套件编译并运行过，页面上的代码卡片就在你的浏览器里编译。",
+      "语言之旅与规范地图，由仓库的 spec/overview.md 和编译器自己的诊断注册表在构建时渲染而成：之旅陈述的每条规则都由测试套件编译并运行，下方的注册表就是编译器的真实集合。",
     "spec.outline.aria": "本页目录",
     "spec.style": "风格指南 →",
     "spec.abi": "ABI 规范 →",

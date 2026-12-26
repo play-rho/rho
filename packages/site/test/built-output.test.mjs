@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import * as compiler from "@play-rho/compiler";
 import { STD_ROOT, stdUnits, unitComposite } from "../../../tools/package-catalog.mjs";
 import { listExamples } from "../../../tools/examples.mjs";
 import { EXAMPLE_CATALOG } from "../../../examples/catalog.ts";
@@ -36,6 +37,12 @@ import { EXAMPLE_CATALOG } from "../../../examples/catalog.ts";
  * - the changelog and the spec pages render the whole sources: every
  *   release heading and every `##` chapter of the markdown files appears
  *   on its page with its anchor and its TOC link.
+ * - the spec page's diagnostics table is the compiler registry's own
+ *   render: the rendered page's code set equals DIAGNOSTIC_CODES exactly
+ *   (registry → site build → page, both routes), every row carries its
+ *   errors-page anchor, and the page's hand-written source fragment pins
+ *   no code at all — the drift the old hand-ported table carried is
+ *   structurally impossible again.
  */
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
@@ -539,4 +546,85 @@ describe("the spec pages render the whole sources", { skip: SKIP }, () => {
       assert.deepEqual(tocAnchors, ids, `${route}/'s sidebar TOC drifted from its sections`);
     });
   }
+
+  it("the overview: every ## section of spec/overview.md renders its section, its heading and its outline entry", () => {
+    const markdown = readFileSync(join(REPO, "spec", "overview.md"), "utf8");
+    const headings = [...markdown.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+    assert.ok(headings.length >= 3, "spec/overview.md lost its sections");
+    const slugOf = (heading) =>
+      `s-${heading
+        .toLowerCase()
+        .replaceAll(/[^a-z0-9\s-]/g, "")
+        .trim()
+        .replace(/\s+/g, "-")}`;
+    // The canonical page and the /spec alias both render the one generated
+    // body, so both hold to the source.
+    for (const route of ["docs/spec", "spec"]) {
+      const page = readFileSync(join(DIST, route, "index.html"), "utf8");
+      for (const heading of headings) {
+        const id = slugOf(heading);
+        assert.ok(
+          page.includes(`id="${id}"`),
+          `${route}/: spec/overview.md's '${heading}' rendered no section`,
+        );
+        assert.ok(
+          page.includes(`>${heading}</h2>`),
+          `${route}/: the '${heading}' heading text is gone`,
+        );
+        assert.ok(
+          page.includes(`href="#${id}"`),
+          `${route}/: the outline lost the '${heading}' entry`,
+        );
+      }
+    }
+  });
+});
+
+describe("the spec page's diagnostics render the registry end to end", { skip: SKIP }, () => {
+  it("the rendered page's diagnostic codes equal the registry's set exactly", () => {
+    const documented = compiler.DIAGNOSTIC_CODES.map((row) => row.code).sort();
+    for (const [name, file] of [
+      ["docs/spec/", "docs/spec/index.html"],
+      ["the /spec alias", "spec/index.html"],
+    ]) {
+      const page = readFileSync(join(DIST, file), "utf8");
+      const codes = new Set([...page.matchAll(/[EW]\d{4}/g)].map((m) => m[0]));
+      assert.deepEqual(
+        [...codes].sort(),
+        documented,
+        `${name}'s diagnostic codes drifted from the registry`,
+      );
+    }
+  });
+
+  it("every registry row renders a table row anchored at the generated errors page", () => {
+    const page = readFileSync(join(DIST, "docs", "spec", "index.html"), "utf8");
+    const rows = [...page.matchAll(/<tr><th scope="row"><a href="[^"]*#([EW]\d{4})"/g)].map(
+      (m) => m[1],
+    );
+    assert.deepEqual(
+      rows,
+      compiler.DIAGNOSTIC_CODES.map((row) => row.code),
+      "the spec page's diagnostics table is not the registry's own render",
+    );
+    const { errorsAnchor } = compiler;
+    for (const row of compiler.DIAGNOSTIC_CODES) {
+      assert.ok(
+        page.includes(errorsAnchor(row.code)),
+        `the table lost ${row.code}'s errors-page anchor`,
+      );
+    }
+  });
+});
+
+describe("the spec page's source fragment carries no hand-pinned law", () => {
+  it("packages/site/src/spec/index.html names no diagnostic code — the table is the build's render", () => {
+    const fragment = readFileSync(join(SITE, "src", "spec", "index.html"), "utf8");
+    const codes = [...fragment.matchAll(/[EW]\d{4}/g)].map((m) => m[0]);
+    assert.equal(
+      codes.length,
+      0,
+      `the spec fragment hand-pins diagnostic codes again: ${codes.join(", ")}`,
+    );
+  });
 });
