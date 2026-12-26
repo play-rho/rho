@@ -3118,8 +3118,13 @@ describe("built website", () => {
     // heaviest, and the small frames' own pins. The kernels and ndarray
     // packages carried the count from 45 to 53 modules and the
     // union to 1005.93; 1015 records it; ndarray/core (the element faces'
-    // shared-spine module) carried the count to 54. Raise when the
-    // libraries' docs or sources grow.
+    // shared-spine module) carried the count to 54. Re-measured after the
+    // std and libraries doc lanes (the okOr bridge, the loop-shape walks
+    // and the ndarray spine's voice among them): the union reads 1015.10
+    // on this tree, and the engine-matrix workflow's first composite run
+    // measured 1015.06 on the CI runner (run 51914150367 of 93246f153) —
+    // both past the 1015 the 1005.93 measurement recorded; 1025 records
+    // it. Raise when the libraries' docs or sources grow.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3131,7 +3136,7 @@ describe("built website", () => {
     }
     assert.equal(libChunks.size, 54, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 1015,
+      libChunkTotal < 1025,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3317,7 +3322,11 @@ describe("built website", () => {
     // 460 records — the same tight margin the pin has always kept, and
     // the union's growth is the size-review lane's to attribute. The SIMD
     // demote's lane-typed family tables measured 461.54; 466 records it.
-    assert.ok(gzipKb("compiler") < 466, "compiler.js grew past its budget");
+    // Re-measured on this tree: 466.78 (the engine-matrix workflow's first
+    // composite run failed the union pin one assert before this one, so
+    // its runner never read this chunk — run 51914150367 of 93246f153);
+    // 470 records it, the same tight margin.
+    assert.ok(gzipKb("compiler") < 470, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the

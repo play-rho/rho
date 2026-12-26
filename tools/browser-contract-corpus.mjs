@@ -592,7 +592,14 @@ export const SYNC_RUNNER = `(function runContract(modulesB64, ops) {
       report.push({
         op: "inst",
         key,
-        imports: WebAssembly.Module.imports(module),
+        // The stable triple the contract names, projected: the JS API's
+        // function-import type reflection is engine-private in presence
+        // and shape (JavaScriptCore reports {parameters, results}; V8 and
+        // SpiderMonkey omit the field), so a cell here must not depend on
+        // it — one corpus, judged identically per browser.
+        imports: WebAssembly.Module.imports(module).map(
+          ({ module: namespace, name, kind }) => ({ module: namespace, name, kind }),
+        ),
         exports: WebAssembly.Module.exports(module).map((e) => e.kind + ":" + e.name),
       });
     } else if (op.op === "instExpectFail") {
