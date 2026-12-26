@@ -9,7 +9,8 @@
  */
 
 import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
-import { lintCode, lintFixFamily, lintRuleFor, missingDocSkeleton } from "@play-rho/compiler/lint-rules";
+import { rangeLoopConversionEdits } from "@play-rho/compiler";
+import { lintCarriedFix, lintCode, lintFixFamily, lintRuleFor, missingDocSkeleton } from "@play-rho/compiler/lint-rules";
 import type { BlockExpr, EnumDecl, Expr, ExternDecl, FnDecl, LetStmt, Module, Span, Stmt, StructDecl, TraitDecl } from "./compiler-types.js";
 import {
   positionToOffset,
@@ -84,11 +85,18 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (bareCtor !== null) fixes.push(bareCtor);
     const collectionInfo = collectionTypeInfoFix(doc, diagnostic);
     if (collectionInfo !== null) fixes.push(collectionInfo);
-    // The rule table's compiler-voice fixes whose edits the compiler built:
-    // the diagnostic carries the SAME edits `rho lint --fix` applies (the
-    // manual-index-loop rewrite, the unwrap-or rewrite) — the code action
-    // offers them under the table's title. A dedicated builder above
-    // (the cast deletion, the doc skeleton) already handled its rule.
+    // W0210's opt-in range-loop conversion: the rule table's editor-only
+    // fix under the range-loop proof, re-derived against the current
+    // buffer. The lint command never applies it; a failing proof (a grown
+    // sequence, an aliased mutation, a comment in a rewritten region)
+    // offers no action.
+    const rangeLoop = rangeLoopFix(doc, diagnostic);
+    if (rangeLoop !== null) fixes.push(rangeLoop);
+    // The rule table's compiler-voice carried fixes whose edits the
+    // compiler built (the unwrap-or rewrite) — the code action offers the
+    // SAME edits `rho lint --fix` applies, under the table's title. A
+    // dedicated builder above (the cast deletion, the doc skeleton)
+    // already handled its rule.
     const carried = carriedEditsFix(doc, diagnostic);
     if (carried !== null) fixes.push(carried);
     fixes.push(...exportClosureFixes(doc, diagnostic));
@@ -345,7 +353,7 @@ function collectionTypeInfoFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): Qui
 function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
   if (diagnostic.code !== lintCode("redundant-widening-cast")) return null;
   return {
-    title: lintRuleFor(diagnostic.code)!.fix!.title,
+    title: lintCarriedFix(diagnostic.code)!.title,
     kind: "quickfix",
     diagnostic,
     edit: { range: diagnostic.range, newText: "" },
@@ -354,28 +362,69 @@ function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
 
 /**
  * A compiler-voice rule's carried edits: the diagnostic transports the
- * compiler's own mechanical fix (the table's `fix`, computed once in the
- * shared lint pass), and this builds the code action from it — the editor's
- * edit IS `rho lint --fix`'s edit, byte for byte. A diagnostic without
- * carried edits (the rule reports but does not fix, or a dedicated builder
- * served it) gets none.
+ * compiler's own mechanical fix (the table's carried fix, computed once in
+ * the shared lint pass), and this builds the code action from it — the
+ * editor's edit IS `rho lint --fix`'s edit, byte for byte. Only a fix the
+ * table declares `carried` qualifies; an editor-only fix (W0210's
+ * conversion) and a rule whose dedicated builder answered first get
+ * nothing here.
  */
 function carriedEditsFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
   if (diagnostic.fixEdits === undefined || diagnostic.fixEdits.length === 0) return null;
   const code = typeof diagnostic.code === "string" ? diagnostic.code : undefined;
-  const rule = code !== undefined ? lintRuleFor(code) : undefined;
-  if (rule?.fix === undefined || rule.voice !== "compiler") return null;
+  const carried = code !== undefined ? lintCarriedFix(code) : undefined;
+  if (carried === undefined) return null;
   // The dedicated builders (the cast deletion, the doc skeleton) answer for
-  // their rules first; the carried branch serves the rest (W0210, W0211).
+  // their rules first; the carried branch serves the rest (W0211).
   if (code === lintCode("redundant-widening-cast") || code === lintCode("missing-doc")) {
     return null;
   }
   return {
-    title: rule.fix.title,
+    title: carried.title,
     kind: "quickfix",
     diagnostic,
     edit: diagnostic.fixEdits[0]!,
     extraEdits: diagnostic.fixEdits.slice(1),
+  };
+}
+
+/**
+ * W0210's opt-in range-loop conversion, the rule table's editor-only fix
+ * under the `range-loop` proof: the compiler's
+ * `rangeLoopConversionEdits` re-derives the strict proof over the CURRENT
+ * buffer (a stale diagnostic over an edited loop finds no hit) and hands
+ * back the three edits — the counter's line gone, the header rewritten to
+ * `for i in 0..seq.len()`, the step's line gone — refusing when a comment
+ * sits in any rewritten region. The lint command never applies this fix;
+ * the proof's own law (recompile, and the program still answers the same
+ * value) is pinned by the parity test over real fixtures.
+ */
+function rangeLoopFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  const code = typeof diagnostic.code === "string" ? diagnostic.code : undefined;
+  const rule = code !== undefined ? lintRuleFor(code) : undefined;
+  const declared = rule?.fixes.find((fix) => fix.proof === "range-loop");
+  if (declared === undefined) return null;
+  const anchor = positionToOffset(doc.text, diagnostic.range.start);
+  const conversion = rangeLoopConversionEdits(
+    doc.text,
+    doc.module,
+    0,
+    doc.analysis?.typeOf,
+    anchor,
+  );
+  if (conversion === undefined) return null;
+  return {
+    title: `${declared.title} '${conversion.spelling}'`,
+    kind: "quickfix",
+    diagnostic,
+    edit: {
+      range: spanToRange(doc.text, { start: conversion.edits[0]!.start, end: conversion.edits[0]!.end }),
+      newText: conversion.edits[0]!.text,
+    },
+    extraEdits: conversion.edits.slice(1).map((edit) => ({
+      range: spanToRange(doc.text, { start: edit.start, end: edit.end }),
+      newText: edit.text,
+    })),
   };
 }
 
@@ -444,7 +493,7 @@ function missingDocFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | 
   const indent = doc.text.slice(lineStart, nameOffset).match(/^[ \t]*/)?.[0] ?? "";
   const skeleton = missingDocSkeleton(kind, name, indent);
   return {
-    title: `${lintRuleFor(lintCode("missing-doc"))!.fix!.title} for '${name}'`,
+    title: `${lintCarriedFix(lintCode("missing-doc"))!.title} for '${name}'`,
     kind: "quickfix",
     diagnostic,
     edit: { range: spanToRange(doc.text, { start: lineStart, end: lineStart }), newText: skeleton },

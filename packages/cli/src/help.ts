@@ -459,10 +459,11 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
     ],
     notes: [
-      "Every finding is a warning carrying its code and its errors-page anchor; 'rho lint --list' enumerates the lints and 'rho --explain <CODE>' explains one.",
-      "The exit status is 1 while any finding stands, so a CI gates on it; a file the compiler refuses is reported in full and counts as failed.",
+      "Every finding carries its code and its errors-page anchor; 'rho lint --list' enumerates the lints with their declared dispositions and 'rho --explain <CODE>' explains one.",
+      "The exit status is 1 while any warning stands, so a CI gates on it; a rule the table declares a hint (pure style advice) reports and never fails the run. A file the compiler refuses is reported in full and counts as failed.",
       "A file with a finding that has no mechanical fix is left untouched, never half-edited; a fully fixed run exits 0.",
-      "A finding a tree's authors judged and chose to leave is a deliberate keep: a lint-keeps.toml beside the linted tree (the nearest one walking up names it) lists one [keep.<label>] table per keep — code, path, line, and the reason — and the run suppresses exactly those findings. A keep whose finding moved or was fixed is stale: the run names it and exits 1, so the list stays every keep's honest home.",
+      "Every finding is reported: there is no suppression list, baseline file or ignore directive. A warning either describes code to rewrite or a lint that should stay silent; it is never silenced by an allowlist.",
+      "The manual-index-loop advisory's range-loop conversion is an editor quick fix only, offered where the strict proof holds (a built-in sequence, no alias escape or counter reuse, no 'continue', no comment in a rewritten region); 'rho lint --fix' never rewrites it, and a deliberate plain walk needs no suppression to keep the exit at 0.",
       "A file lints as the module it ships as; a *.test.rho file or a file declaring fn main lints as the root it is.",
       "The std profile is the one selection the module-example rule defines: 'rho lint --std-profile std' is the std tree's own gate; a plain 'rho lint std' runs the general lints and no profile.",
     ],
@@ -472,7 +473,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho lint --fix src", comment: "apply the mechanical fixes in place" },
       { line: "rho lint --list", comment: "every lint, its rule and its fix" },
     ],
-    exit: "Exit status: 0 no finding stands (an all-fixed --fix run included); 1 findings stand, a stale keep, or a file failed to compile; 2 a usage refusal (an unknown format, an unknown flag).",
+    exit: "Exit status: 0 no warning stands (an all-fixed --fix run included; standing hints do not fail the run); 1 warnings stand or a file failed to compile; 2 a usage refusal (an unknown format, an unknown flag).",
   },
   {
     name: "doc",

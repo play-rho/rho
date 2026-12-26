@@ -3271,6 +3271,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
           isProfiledUnit,
           isTopLevelProfiledUnit,
           voice,
+          types: checked.typeOf,
         }),
       );
       if (voice.indexLoop) {

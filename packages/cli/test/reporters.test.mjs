@@ -276,7 +276,7 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
     const dir = fixtureCopy("rho-sarif-");
     try {
       const result = rhoIn(dir, "lint", "--format", "sarif", "src");
-      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.equal(result.status, 0, `a hint-only run never fails:\n${result.stdout}\n${result.stderr}`);
       const doc = JSON.parse(result.stdout);
       assert.equal(doc.$schema, "https://json.schemastore.org/sarif-2.1.0.json");
       assert.equal(doc.version, "2.1.0");
@@ -288,24 +288,23 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
       // The rules are the diagnostics registry's rows, serialized — never a
       // hand-maintained copy.
       assert.equal(run.tool.driver.rules.length, DIAGNOSTIC_CODES.length);
-      const w0209 = run.tool.driver.rules.find((rule) => rule.id === "W0210");
-      assert.deepEqual(w0209, {
-        id: "W0210",
-        name: "manual-index-loop",
-        shortDescription: { text: "a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand — a report-only style warning, never an automatic rewrite" },
-        fullDescription: {
-          text: "a `let mut` counter starts at 0 and a `while` compares it against a `.len()` whose sequence the body indexes by that counter, stepping it with a trailing `i += 1` — the manual spelling of an indexed walk. The lints ride `rho lint` and the language server, never a plain compile; a loop whose body lacks the `xs[i]` read (a bare counting loop) is not the shape and stays silent",
-        },
-        help: {
-          text: "rewrite by hand only after checking that `for i in 0..xs.len()` preserves meaning: a range evaluates its bounds once, while the `while` re-evaluates `xs.len()` every iteration. Arrays alias, so a call or another binding may grow the sequence; a user-defined `len`, `Index.get` or `Index.set` may also have effects, and the counter may be read after the loop or captured by a closure. `rho lint --fix` deliberately never rewrites W0210",
-        },
+      const w0210Row = DIAGNOSTIC_CODES.find((row) => row.code === "W0210");
+      assert.match(w0210Row.summary, /hint/, "the registry names W0210's declared severity");
+      const w0210Rule = run.tool.driver.rules.find((rule) => rule.id === "W0210");
+      assert.deepEqual(w0210Rule, {
+        id: w0210Row.code,
+        name: w0210Row.name,
+        shortDescription: { text: w0210Row.summary },
+        fullDescription: { text: w0210Row.cause },
+        help: { text: w0210Row.fix },
         helpUri: errorsUrl("W0210"),
       });
-      // One result: the fixture's deliberate finding, warning level, located.
+      // One result: the fixture's deliberate advisory, the SARIF note level
+      // (the spelling a hint takes), located.
       assert.equal(run.results.length, 1);
       assert.deepEqual(run.results[0], {
         ruleId: "W0210",
-        level: "warning",
+        level: "note",
         message: {
           text: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)",
         },
@@ -313,7 +312,7 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
           {
             physicalLocation: {
               artifactLocation: { uri: "src/loop.rho" },
-              region: { startLine: 7, startColumn: 3 },
+              region: { startLine: 8, startColumn: 3 },
             },
           },
         ],
@@ -332,6 +331,9 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
         join(dir, "broken.rho"),
         'fn main() -> i32 {\n  let count: i32 = "four";\n  0\n}\n',
       );
+      // A gating warning beside them: an undocumented pub fn's W0208 rides
+      // at the warning level, the level a standing finding fails the run on.
+      writeFileSync(join(dir, "bare.rho"), "pub fn area(w: i32, h: i32) -> i32 { w * h }\nfn main() -> i32 { 0 }\n");
       writeFileSync(join(dir, "clean.rho"), "fn main() -> i32 {\n  0\n}\n");
       const result = rhoIn(dir, "lint", "--format", "sarif", ".");
       assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -345,6 +347,10 @@ describe("rho lint --format sarif — the SARIF 2.1.0 document's schema", { skip
       assert.equal(first.locations[0].physicalLocation.region.startLine, 2);
       assert.ok(typeof first.locations[0].physicalLocation.region.startColumn, "number");
       assert.match(first.message.text, /expected 'i32', found 'string'/);
+      const warning = doc.runs[0].results.find((row) => row.level === "warning");
+      assert.ok(warning !== undefined, "a gating warning rides at the warning level");
+      assert.equal(warning.ruleId, "W0208");
+      assert.equal(warning.locations[0].physicalLocation.artifactLocation.uri, "bare.rho");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -383,18 +389,20 @@ describe("rho lint --format json — the plain JSON document's schema", { skip: 
     const dir = fixtureCopy("rho-lintjson-");
     try {
       const result = rhoIn(dir, "lint", "--format", "json", "src");
-      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.equal(result.status, 0, `a hint-only run never fails:\n${result.stdout}\n${result.stderr}`);
       const doc = JSON.parse(result.stdout);
+      const w0210Message = "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)";
       assert.deepEqual(doc, {
         tool: "rho",
         command: "lint",
-        summary: { files: 2, findings: 1, errors: 0, failedFiles: 0, keptFindings: 0 },
-        findings: [
+        summary: { files: 2, findings: 0, hints: 1, errors: 0, failedFiles: 0 },
+        findings: [],
+        hints: [
           {
             code: "W0210",
-            message: "'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)",
+            message: w0210Message,
             file: "src/loop.rho",
-            line: 7,
+            line: 8,
             column: 3,
             fixable: false,
           },
@@ -415,8 +423,9 @@ describe("rho lint --format json — the plain JSON document's schema", { skip: 
       assert.deepEqual(JSON.parse(result.stdout), {
         tool: "rho",
         command: "lint",
-        summary: { files: 1, findings: 0, errors: 0, failedFiles: 0, keptFindings: 0 },
+        summary: { files: 1, findings: 0, hints: 0, errors: 0, failedFiles: 0 },
         findings: [],
+        hints: [],
         errors: [],
       });
     } finally {

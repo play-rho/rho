@@ -157,15 +157,13 @@ fn main() -> i32 {
       }
       s.eq("stream biquad length", whole.len(), joined.len());
       let mut same = true;
-      let mut i = 0;
-      while i < joined.len() {
+      for i in 0..joined.len() {
         // The streaming answers are the f32 stores of the f64 walk —
         // each joined sample is the whole walk's sample, rounded the
         // one store the block path runs.
         if joined[i] != whole[i] as f32 {
           same = false;
         }
-        i += 1;
       }
       s.isTrue("stream biquad answers the whole walk sample for sample", same);
       // The gain block's clamp law: gain 2 pushes a 0.6 ride past the

@@ -28,6 +28,15 @@ highlights, references, rename (with `prepareRename`, across the project's
 files) and whole-document formatting that follows the same contract as
 `rho fmt`: a comment the formatter cannot place leaves the text untouched.
 
+The lint warnings (the `W02xx` block) publish at the rule table's declared
+severity — the style advice (W0210) as the editor's Hint, the rest as
+warnings — and none of them can be silenced from the source: no ignore
+directive, suppression file or baseline exists, and `rho.lint.disabled`
+(hiding whole codes globally) is the only knob. Where the rule table declares
+a fix, the code action applies exactly what `rho lint --fix` applies; W0210's
+one offer is the opt-in range-loop conversion, shown only where the strict
+proof holds over the current buffer and never applied by the batch fixer.
+
 On top of that: semantic tokens (a small, honest legend driven by the real
 token stream and the analysis tables), quick fixes whose every edit is exact —
 the `f[T](x)` turbofish removal, a rename to a single close candidate, and an
