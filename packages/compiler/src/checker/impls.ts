@@ -105,17 +105,6 @@ return class extends Base {
       );
       return;
     }
-    // A generic impl over the slice view (`impl[T] Slice[T]`) is refused like
-    // the concrete form (E0216): the view's surface is the compiler's own
-    // spellings, with no user-method dispatch to extend.
-    if (baseName === "Slice") {
-      this.error(
-        `cannot impl for a slice type: a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own`,
-        decl.targetType.span,
-        "E0216",
-      );
-      return;
-    }
     const genericDecl = this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!;
     const params = genericDecl.typeParams!;
 
@@ -530,7 +519,21 @@ return class extends Base {
       return;
     }
     const targetType = this.resolveTypeExpr(decl.targetType);
-    if (targetType.kind === "error") return;
+    if (targetType.kind === "error") {
+      // The parameterized spelling (`impl Slice[T]`) never resolves: Slice
+      // registers no generic template, so the resolver answers "unknown
+      // type 'T'" and buries the actual law. Refuse at the header with the
+      // slice view's own voice — the same refusal a concrete target gets
+      // below, for every spelling that names the view.
+      if (decl.targetType.kind === "NamedType" && decl.targetType.name === "Slice") {
+        this.error(
+          `cannot impl for a slice type: a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own`,
+          decl.targetType.span,
+          "E0216",
+        );
+      }
+      return;
+    }
     // An impl on a slice view is refused (E0216): the view's surface is the
     // builtin spellings (len/getUnchecked/setUnchecked, s[i], s[a..b], for)
     // — there is no user-method dispatch to extend, and the receiver's

@@ -639,8 +639,10 @@ return class extends Base {
         (expr.object.kind === "SliceExpr" ? this.sliceOwnerScopes.get(expr.object) : undefined);
       this.sliceOwnerScopes.set(expr, ownerScope ?? this.scope.length - 1);
       if (info !== undefined) {
-        const root = info.roots.length === 1 ? info.roots[0] : undefined;
-        if (root !== undefined) this.sliceRootOwners.set(expr, root);
+        // The whole root set carries through the re-slice (an `if` value's
+        // united arms included): the slice-return law judges the chain
+        // spelling by the same facts as the two-step spelling.
+        this.sliceRootOwners.set(expr, [...info.roots]);
       }
       return objectType;
     }
@@ -756,7 +758,7 @@ return class extends Base {
     this.sliceOwnerScopes.set(expr, binding.scopeIndex);
     // The root owner is the moved binding itself — the slice-return law
     // reads it (a view rooted at a parameter is returnable; a local is not).
-    this.sliceRootOwners.set(expr, binding);
+    this.sliceRootOwners.set(expr, [binding]);
     return objectType.kind === "array" ? this.ctx.sliceType(objectType.elem) : this.ctx.sliceType(this.ctx.byte);
   }
 
@@ -980,7 +982,7 @@ return class extends Base {
     this.sliceOwnerScopes.set(expr, this.scope.length - 1);
     // The root owner is the path's ROOT binding — the slice-return law
     // reads it (a field-path view rooted at a parameter is returnable).
-    this.sliceRootOwners.set(expr, path.root);
+    this.sliceRootOwners.set(expr, [path.root]);
     return regionType.kind === "array" ? this.ctx.sliceType(regionType.elem) : this.ctx.sliceType(this.ctx.byte);
   }
 

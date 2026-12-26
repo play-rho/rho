@@ -426,7 +426,7 @@ return class extends Base {
     // parameter is returnable; a re-slice of a local slice is not).
     if (isParameter && isSlice(type)) {
       const created = this.scope[this.scope.length - 1]!.get(name);
-      if (created !== undefined) created.sliceRootOwner = created;
+      if (created !== undefined) created.sliceRootOwners = [created];
     }
     // A deferred declaration starts unassigned — the one state its
     // declaration position can ever answer with.

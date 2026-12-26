@@ -2001,15 +2001,14 @@ return class extends Base {
     if (expr.kind === "SliceExpr") {
       const scope = this.sliceOwnerScopes.get(expr);
       if (scope === undefined) return undefined;
-      const root = this.sliceRootOwners.get(expr);
-      return { scope, roots: root !== undefined ? [root] : [] };
+      return { scope, roots: this.sliceRootOwners.get(expr) ?? [] };
     }
     if (expr.kind === "IdentExpr") {
       const local = this.lookupLocal(expr.name);
       if (local === undefined || !isSlice(local.type)) return undefined;
       return {
         scope: local.sliceOwnerScope ?? local.scopeIndex,
-        roots: local.sliceRootOwner !== undefined ? [local.sliceRootOwner] : [],
+        roots: local.sliceRootOwners ?? [],
       };
     }
     if (expr.kind === "CallExpr") {
@@ -2175,7 +2174,7 @@ return class extends Base {
           sawOwner = true;
         } else if (isSlice(root.type)) {
           scope = Math.max(scope, root.sliceOwnerScope ?? root.scopeIndex);
-          argRoots = [root.sliceRootOwner ?? root];
+          argRoots = root.sliceRootOwners ?? [root];
           sawOwner = true;
         } else {
           scope = Math.max(scope, root.scopeIndex);

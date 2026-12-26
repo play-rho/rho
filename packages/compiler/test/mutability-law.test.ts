@@ -11,13 +11,40 @@ import { check, compile, format, instantiateRho } from "../src/index.js";
  * `mut self` call — requires the root binding to be mutable. Readers (`get`,
  * `len`, `keys`, `values`, `has`, snapshots, `for (k, v) in m`) stay free on
  * `let`. A parameter is a binding like any other (`mut xs: Array[T]`), and
- * so is a `for` element binding (`for mut x in xs`).
+ * so is a `for` element binding (`for mut x in xs`). The law crosses the
+ * closure boundary too: a write through a CAPTURED binding needs the single
+ * boxed cell only a `let mut` declaration creates, and a capture of a
+ * borrowing view is refused outright — both pinned below in the refusal's
+ * own exact voice.
  */
 
 function errorsOf(source: string): { code: string; message: string }[] {
   return check(source)
     .diagnostics.filter((d) => d.severity === "error")
     .map((d) => ({ code: d.code ?? "", message: d.message }));
+}
+
+/**
+ * Assert the ONLY error carries `text` exactly, with `code`, and its span
+ * covers the first occurrence of `spanText` (trimmed to `spanLength` bytes
+ * when the refusal points at the written name inside a longer statement).
+ */
+function expectRefusalSpan(
+  source: string,
+  code: string,
+  text: string,
+  spanText: string,
+  spanLength?: number,
+): void {
+  const diags = check(source).diagnostics.filter((d) => d.severity === "error");
+  assert.ok(
+    diags.length === 1 && diags[0]!.code === code && diags[0]!.message === text,
+    `expected exactly one ${code} '${text}', got: ${JSON.stringify(diags)}`,
+  );
+  const at = source.indexOf(spanText);
+  assert.ok(at >= 0, `the fixture must contain '${spanText}'`);
+  assert.equal(diags[0]!.start, at, `wrong span start for '${text}'`);
+  assert.equal(diags[0]!.end, at + (spanLength ?? spanText.length), `wrong span end for '${text}'`);
 }
 
 /** Assert the ONLY error is an E0218 whose message is exactly `text`. */
@@ -502,5 +529,95 @@ describe("one mutability law: the formatter round-trips the new spellings", () =
     assert.equal(once, src, `formatter changed the source:\n${once}`);
     const twice = format(once);
     assert.equal(twice, src, "formatter is not idempotent");
+  });
+});
+
+// The coverage-audit pins (2026-12-26): the capture side of the law whose
+// exact refusal voices no other test held. A write through a captured
+// binding needs the one boxed cell only a `let mut` DECLARATION creates —
+// a `mut` parameter, a `for mut` element and a `let mut` destructure have
+// no declaring let to box with, so the write would land in the closure's
+// own copy and the mutation would be silently lost. An index write through
+// a captured IMMUTABLE binding refuses with the capture voice. And a
+// capture of a borrowing view refuses outright, in both view families'
+// voices — every pin holds the whole message, the code and the span.
+describe("one mutability law: writes through captured bindings", () => {
+  it("a write through a captured mut parameter refuses: no cell can carry it", () => {
+    expectRefusalSpan(
+      "fn bump(mut n: i32) -> i32 {\n  let f = fn() -> i32 {\n    n += 1;\n    return n;\n  };\n  return f();\n}\nfn main() -> i32 { return bump(1); }",
+      "E0218",
+      "cannot write through captured variable 'n': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = n;')",
+      "n += 1;",
+      1,
+    );
+  });
+
+  it("a write through a captured `for mut` element refuses the same way", () => {
+    expectRefusalSpan(
+      "fn main() -> i32 {\n  let xs = [1, 2];\n  let mut acc = 0;\n  for mut x in xs {\n    let f = fn() -> i32 {\n      x += 1;\n      return x;\n    };\n    acc += f();\n  }\n  return acc;\n}",
+      "E0218",
+      "cannot write through captured variable 'x': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = x;')",
+      "x += 1;",
+      1,
+    );
+  });
+
+  it("a write through a captured `let mut` destructure element refuses: no declaring let to box", () => {
+    expectRefusalSpan(
+      "fn main() -> i32 {\n  let mut (a, b) = (1, 2);\n  let g = fn() -> i32 {\n    a = a + 1;\n    return a;\n  };\n  return g() + a;\n}",
+      "E0218",
+      "cannot write through captured variable 'a': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = a;')",
+      "a = a + 1;",
+      1,
+    );
+  });
+
+  it("an index write through a captured immutable binding refuses with the capture voice", () => {
+    expectRefusalSpan(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let f = fn() -> i32 {\n    xs[0] = 7;\n    return 0;\n  };\n  return f();\n}",
+      "E0218",
+      "cannot write through captured variable 'xs' by index; captures are immutable",
+      "xs[0] = 7;",
+      "xs[0]".length,
+    );
+  });
+
+  it("a slice capture refuses with the view's own voice, exactly", () => {
+    expectRefusalSpan(
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let f = fn() -> i32 {\n    return s.len();\n  };\n  return f();\n}",
+      "E0216",
+      "cannot capture a 'Slice[i32]' value in a closure: a slice is a borrowing three-i32 view that never lives on the heap and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter",
+      "s.len();",
+      1,
+    );
+  });
+
+  it("a packed-struct view capture refuses exactly: two borrowed words, no owner", () => {
+    expectRefusalSpan(
+      '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 {\n  let hdr = Bytes.new();\n  let v = V.view(hdr, 0);\n  let f = fn() -> i32 {\n    return v.a as i32;\n  };\n  return f();\n}',
+      "E0216",
+      "cannot capture a view 'View[V]' in a closure: the view's words are a borrowed address over the Bytes it was created from, and the closure may outlive that binding's frame — copy the fields out first ('let x = v.field;') and capture the copies, or pass the fields as closure parameters",
+      "v.a as i32;",
+      1,
+    );
+  });
+
+  it("the legal contrasts: a read-only capture moves the value; a boxed capture shares the cell", async () => {
+    // A `mut` parameter captured without a write is the ordinary value
+    // capture: the closure sees the moved value, the run stays leak-free.
+    const readonly =
+      "fn give(mut n: i32) -> i32 {\n  let g = fn() -> i32 {\n    return n;\n  };\n  return g();\n}\nfn main() -> i32 { return give(7); }";
+    expectCompiles(readonly);
+    const read = await run(readonly);
+    assert.equal(read.ret, 7);
+    assert.equal(read.liveObjects, 0);
+    // The declared `let mut` boxes: both closure and enclosing body write
+    // the one shared cell, so every read sees the same mutation.
+    const boxed =
+      "fn main() -> i32 { let mut n = 0; let f = fn() -> i32 { n += 1; return n; }; let a = f() + f(); return a + n; }";
+    expectCompiles(boxed);
+    const shared = await run(boxed);
+    assert.equal(shared.ret, 5);
+    assert.equal(shared.liveObjects, 0);
   });
 });
