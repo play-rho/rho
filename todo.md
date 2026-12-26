@@ -78,42 +78,6 @@ per-commit artifact, and the Firefox cells land in
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 in `docs/engine-matrix.md` from the green run.
 
-### 152. Generate or derive every fact that user docs currently hard-code
-
-**Why.** User and release prose repeats counts that drift:
-`README.md` called the workspace tarballs "eleven" while the release
-metadata lists twenty-five public packages, `docs/release-gates.md` and
-`docs/RELEASE-READINESS.md` hard-code package counts, commit hashes,
-dates and check totals, and `AGENTS.md`'s measured check counts and
-timings are hand-maintained. `lab/notes/kernels149.md` still publishes a
-1.00x table while the refreshed `lab/results/kernels149.json` records
-2.9x/5.45x/2.74x gains. Each copy is an independent stale candidate.
-
-**Change.** Give every changing fact one authority and derive or check
-the copies: package/library inventories and counts come from
-`tools/public-packages.mjs`, `tools/package-catalog.mjs` or the generated
-catalog; version lists from the versions metadata; probe/test/status
-counts from the generated status and claimcheck outputs; benchmark
-numbers from the committed JSON record; commit hashes/dates from git or
-generated footers. Rewrite user prose to say "the published packages" and
-link the generated reference instead of spelling totals. Move release
-ledgers out of the user documentation path and mark them maintainer-only;
-their volatile evidence cells should be generated or dated/committed
-from evidence, never copied by hand into normative docs. Add a drift
-test that scans README, public docs, package READMEs, site copy and
-AGENTS.md for hand-written package/test totals, bare commit hashes,
-dated measurements and "eleven/twelve/thirteen/25" style inventories,
-with generated files exempt by path; benchmark notes must be refreshed
-from the current JSON or carry a freshness assertion.
-
-**Acceptance.** Changing the package catalog, version metadata or a
-benchmark result requires no hand edit to user prose; generated views
-and tests fail when a derived count disagrees with its source; no
-user-facing doc hard-codes package/library/test totals, hashes or
-dates; the kernels note agrees with the current committed result (or is
-generated from it); the drift guard runs green and catches a planted
-stale count.
-
 ### 153. Source comments and public module docs: caller contracts, not engineering chronicles
 
 **Why.** Item 147 landed only a diet and a style-guide rule; the prose
