@@ -78,46 +78,6 @@ per-commit artifact, and the Firefox cells land in
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 in `docs/engine-matrix.md` from the green run.
 
-### 151. Finish the user-first front door: npm install everywhere, no maintainer narration
-
-**Why.** The README was a 482-line engineering chronicle: it opened with
-`pnpm install && pnpm build` and `npm link` because the packages were not
-published, taught tarballs until the registry, enumerated the catalog with
-stale counts, and ended with repository rules. `tools/readme.test.mjs`
-actively forbade `npm install -g @play-rho/cli`. The site landing, the
-getting-started copy and their tests repeat the pre-registry narrative
-(`not on a registry yet`, tarball steps, `as-if-published` claims), and
-package READMEs such as the CLI carry a pre-registry tarball fallback in
-their install section. A user arriving from npm sees the maintainers'
-release diary instead of how to install and use the product.
-
-**Change.** Make the published npm install the first instruction on every
-user entry point, and keep the repository's development workflow in
-CONTRIBUTING.md or internal docs. The root README and its test are the
-first slice. Finish the rest: rewrite the site landing, getting-started
-page, publishing and CLI copy so they install `@play-rho/cli`,
-`@play-rho/std` and the extension libraries with npm, with a local
-preview/publish flow only where a library author needs it; move the
-pre-registry tarball recipe to maintainer docs. Remove maintainer
-narration from package README install sections. Replace the tests that
-assert transitional wording (`not on a registry yet`, `as-if-published`,
-repository-build landing, tarball-only install) with tests that pin the
-user install path and forbid checkout/ledger instructions in user
-surfaces. Before the release is actually published, the one release-status
-note may say what is not yet available; it must not replace the install
-instructions or turn the page into a ledger.
-
-**Acceptance.** README, site landing, getting-started page and package
-install sections show npm install commands for the actual published
-package names; no user-facing install section teaches `pnpm build`,
-`npm link`, tarball-only install or a pre-registry recipe; repository
-build/test instructions live only in CONTRIBUTING/maintainer docs and are
-linked from the README; built-site and README tests assert the install
-lines and reject pre-registry/ledger wording; a fresh directory following
-the getting-started page succeeds once the 0.1.0 packages are in the
-registry, and that registry smoke is recorded before the release is
-announced.
-
 ### 152. Generate or derive every fact that user docs currently hard-code
 
 **Why.** User and release prose repeats counts that drift:
