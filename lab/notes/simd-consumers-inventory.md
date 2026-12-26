@@ -4,8 +4,9 @@ The read-only inventory the consumers-migration item stands on: every
 place in `@rho-libs/audio`, `@rho-libs/graphics` and `@rho-libs/nn` that
 touches the SIMD surface today, the shape each site needs from a shared
 numeric substrate, and the sites where order or semantics makes a
-substitution dangerous. Nothing here migrated; the packages are untouched
-by this note.
+substitution dangerous. MIGRATION STATUS: the nn matmul pair is migrated
+(see the blocked-matmul grouping); the packages' remaining arms are the
+pending slices this note's groupings name.
 
 ## How the consumers touch SIMD
 
@@ -25,15 +26,33 @@ by this note.
   plus the units' own `std/tests` drivers). Any migration that changes
   a bit breaks a pin that exists today — that is the bar each grouping
   below carries.
+- **The boundary is pinned mechanically** (`tools/consumers-boundary.test.mjs`):
+  no `std/simd` import anywhere in the three packages, and the raw
+  lane-typed surface only in the files the test's pending register names
+  — the not-yet-migrated arms below. A migrated path that regains the
+  surface, or a finished migration that lingers on the register, fails
+  the suite.
 
 ## Site counts
+
+The nn matmul pair's rows below carry MIGRATED status: `nn/product.rho`
+no longer carries any vector arm (the file imports `kernels/gemm` and
+answers zero lane-typed tokens), so the migrated table is 8 files /
+17 kernels:
 
 | package | files carrying vector calls | `#[cfg(simd)]` kernels | notes |
 | --- | --- | --- | --- |
 | `@rho-libs/audio` | 2 (`audio.rho`, `dsp.rho`) | 2 | resample, the FIR |
 | `@rho-libs/graphics` | 2 (`image/png/mod.rho`, `image/yuv/mod.rho`) | 6 | PNG row pair, the two YUV converts, 2 lane helpers |
-| `@rho-libs/nn` | 5 (`backward.rho`, `conv.rho`, `elementwise.rho`, `optim.rho`, `product.rho`) | 11 | the elementwise family, both matmuls, the conv2d pair, the SGD steps, denseBackward |
-| **total** | **9** | **19** | `image/mod.rho` and `nn/mod.rho` name the walks only in prose |
+| `@rho-libs/nn` | 4 (`backward.rho`, `conv.rho`, `elementwise.rho`, `optim.rho`) | 9 | the elementwise family, the conv2d pair, the SGD steps, denseBackward |
+| **total** | **8** | **17** | `image/mod.rho` and `nn/mod.rho` name the walks only in prose |
+
+(Migrated away: `nn/product.rho`'s `matmulImpl` and `matmulBlockedImpl`
+pair — both matmuls now ride `kernels/gemm.matmulF32`, the shared
+register-tiled core's own capability pair; the consumer record is
+`lab/results/nnmig159.json`, the kernel-side three-way record
+`lab/results/kernelsgemm155.json`. `denseBackward`'s dW/dX legs and
+`dense` ride the migrated `matmul` unchanged.)
 
 ## Grouped by the primitive each site needs
 
@@ -55,16 +74,25 @@ by this note.
 
 ### blocked matmul
 
-- `nn/product` `matmulImpl` — the i-j-k walk with an `F32x4` column
-  accumulator per output cell, k ascending (the same accumulation the
-  kernels gemm spells); contiguous row-major f32.
-- `nn/product` `matmulBlockedImpl` — the register-tiled variant: inner
-  tiles of the j dimension with `aik` splatted once per k step, in-place
-  `load/add/store` on output tiles; contiguous row-major f32, block sizes
-  in the unit.
-- `nn/backward` `denseBackwardImpl` — its `dW`/`dX` legs ride the paired
-  `matmul` (so they move with it); only the `db` column walk is its own
-  (see reductions).
+- MIGRATED — `nn/product` `matmulImpl` and `matmulBlockedImpl`: both
+  public methods are now one call into `kernels/gemm.matmulF32` (the
+  shared register-tiled core's own `#[cfg(simd)]`/`#[cfg(not(simd))]`
+  pair carries the acceleration; the unit carries no lane-typed surface
+  on the product path and imports no raw layer — the boundary test's
+  migrated-site pin holds both). Bit-exactness needed no new pin: every
+  cell takes the same k-ascending multiply-add chain, so the migrated
+  paths answer the pre-migration bits and the existing pins
+  (`tools/std-tests-nn.test.mjs`'s differential lines,
+  `tools/capabilities.test.mjs`'s both-builds drivers) pass unchanged
+  under both builds. The consumer record — migrated paths vs the hand
+  arms they replaced, both engines, nn's own shapes — is
+  `lab/results/nnmig159.json`: parity-or-better at the cost-center
+  shapes (the api-blocked twin, the scale driver's second tile, the
+  64^3 bench shape read 2-11.6x better on V8), with the tiny
+  correctness-pin shapes' fixed wrapper premium named beside them.
+- `nn/backward` `denseBackwardImpl` — its `dW`/`dX` legs ride the
+  migrated `matmul` (so they moved with it); only the `db` column walk
+  is its own (see reductions).
 
 ### conv / stencil / window
 
@@ -185,4 +213,6 @@ interleave/deinterleave/pack quartet, a strided reduction with the
 lane law for `db`-shaped sites, and either a fused momentum-shaped axpy
 pair or the acceptance of two passes there. The whole-array f32 members
 are already expressible today — their adoption is decided by measured
-regressions, recorded per site in `lab/results/kernelcons.json`.
+regressions, recorded per site in `lab/results/kernelcons.json`; the
+gemm adoption's own consumer record is `lab/results/nnmig159.json`
+(the first migration slice to move).
