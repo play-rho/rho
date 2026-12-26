@@ -1020,6 +1020,156 @@ describe("--inline-max-bytes: the small module's self-contained glue", () => {
 });
 
 /**
+ * The loop vectorizer's per-loop remarks (`rho build --vectorize-report`,
+ * or the `[build] vectorize-report` manifest key). The rendered lines are a
+ * machine-stable surface — "a script can parse it" — one `vec ` line per
+ * candidate loop with fixed fields, and the one `vectorization report: no
+ * candidate loops` line for a module with nothing to scan. The pins below
+ * hold the exact spellings from real `rho build` runs; the compiler-side
+ * refusal vocabulary they render is pinned string for string in the
+ * compiler's vec-reasons suite.
+ */
+describe("rho build --vectorize-report", () => {
+  /**
+   * A guarded f32 reduction: the checked-wrapper shape whose length guard
+   * proves the second receiver in range, so the loop fires with one guard
+   * discharged — the only spelling whose line carries all four fields
+   * (width, family, shape, guards). The span offset is a byte offset into
+   * THIS source text; the pin holds it against the text below, byte for
+   * byte.
+   */
+  const DOT = `fn dot(a: Array[f32], w: Array[f32]) -> f32 {
+  let n = a.len();
+  if w.len() != n {
+    return 0.0;
+  }
+  let mut total: f32 = 0.0;
+  let mut i = 0;
+  while i < n {
+    total += a[i] * w[i];
+    i += 1;
+  }
+  total
+}
+fn main() -> i32 {
+  let a: Array[f32] = Array.new(16, 2.0);
+  let w: Array[f32] = Array.new(16, 0.5);
+  println(dot(a, w));
+  0
+}
+`;
+
+  /** An integer-division map: the body op with no per-lane trap twin. */
+  const DIVLOOP = `fn divHalf(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> i32 {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = a[i] / b[i];
+    i += 1;
+  }
+  0
+}
+fn main() -> i32 { 0 }
+`;
+
+  const LOOPLESS = "fn main() -> i32 {\n  0\n}\n";
+
+  /** The default tier's demand-included runtime machinery carries a `while`
+   * loop of its own — the panic hook's fire path — so every default-tier
+   * report names it as a candidate that stayed scalar. Its span rides the
+   * prelude's composite offset (the user source's length shifts it), so the
+   * pin holds that line's shape and reason, not the prelude-relative number.
+   */
+  const PANIC_HOOK_LINE = /^vec builtins\.panicHookFire @\d+ scalar reason="not a counting loop"$/;
+
+  it("the vectorized loop's exact line names width, family, shape and guards", () =>
+    inScratch((dir) => {
+      const file = join(dir, "dot.rho");
+      writeFileSync(file, DOT);
+      const result = rho("build", file, "-o", join(dir, "dot.wasm"), "--vectorize-report");
+      assert.equal(result.status, 0, result.stderr);
+      const lines = result.stdout.split("\n");
+      assert.equal(lines.length, 4, `stdout is the wrote line, two vec lines, the trailing newline: ${JSON.stringify(result.stdout)}`);
+      assert.match(lines[0], /^wrote .*dot\.wasm \(\d+ bytes\)$/);
+      assert.equal(
+        lines[1],
+        `vec dot @179 vectorized width=4 family="f32x4 f32x4_mul" shape=reduce guards=1`,
+        `the vectorized line is exact: ${JSON.stringify(lines[1])}`,
+      );
+      assert.match(lines[2], PANIC_HOOK_LINE);
+    }));
+
+  it("the refused loop's exact scalar line names its reason and span", () =>
+    inScratch((dir) => {
+      const file = join(dir, "divloop.rho");
+      writeFileSync(file, DIVLOOP);
+      const result = rho("build", file, "-o", join(dir, "div.wasm"), "--vectorize-report");
+      assert.equal(result.status, 0, result.stderr);
+      const lines = result.stdout.split("\n");
+      assert.equal(lines.length, 4, `stdout is the wrote line, two vec lines, the trailing newline: ${JSON.stringify(result.stdout)}`);
+      assert.match(lines[0], /^wrote .*div\.wasm \(\d+ bytes\)$/);
+      assert.equal(
+        lines[1],
+        `vec divHalf @136 scalar reason="integer division"`,
+        `the scalar line is exact: ${JSON.stringify(lines[1])}`,
+      );
+      assert.match(lines[2], PANIC_HOOK_LINE);
+    }));
+
+  it("a loop-free program spells the one no-candidate line", () =>
+    inScratch((dir) => {
+      // The default tier always carries the panic hook's fire loop (a
+      // candidate of every build), so the no-candidate line is the
+      // loop-free program on the off-tier build: with the SIMD feature off,
+      // the pass scans a module with no while loops at all.
+      const project = join(dir, "quiet");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "quiet"\n\n[build]\nfeatures = []\n');
+      writeFileSync(join(project, "src", "main.rho"), LOOPLESS);
+      const result = rhoIn(project, "build", "--vectorize-report");
+      assert.equal(result.status, 0, result.stderr);
+      const lines = result.stdout.split("\n");
+      assert.equal(lines.length, 3, `stdout is the wrote line, the one line, the trailing newline: ${JSON.stringify(result.stdout)}`);
+      assert.match(lines[0], /^wrote target\/quiet\/quiet\.wasm \(\d+ bytes\)$/);
+      assert.equal(lines[1], "vectorization report: no candidate loops");
+    }));
+
+  it("the [build] vectorize-report key drives the report and prints the flag's exact stdout", () =>
+    inScratch((dir) => {
+      const project = join(dir, "keyed");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "keyed"\n\n[build]\nvectorize-report = true\n');
+      writeFileSync(join(project, "src", "main.rho"), DOT);
+      const byKey = rhoIn(project, "build");
+      assert.equal(byKey.status, 0, byKey.stderr);
+      assert.ok(
+        byKey.stdout.includes(`vec dot @179 vectorized width=4 family="f32x4 f32x4_mul" shape=reduce guards=1`),
+        `the key's build prints the report: ${JSON.stringify(byKey.stdout)}`,
+      );
+      const byFlag = rhoIn(project, "build", "--vectorize-report");
+      assert.equal(byFlag.status, 0, byFlag.stderr);
+      assert.equal(byFlag.stdout, byKey.stdout, "the key and the flag print the same stdout");
+
+      // A non-boolean value refuses naming the key.
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "keyed"\n\n[build]\nvectorize-report = 1\n');
+      const bad = rhoIn(project, "build");
+      assert.equal(bad.status, 1);
+      assert.equal(bad.stderr, "error: rho.toml: 'vectorize-report' must be true or false, found integer\n");
+    }));
+
+  it("a plain build prints no report", () =>
+    inScratch((dir) => {
+      const file = join(dir, "dot.rho");
+      writeFileSync(file, DOT);
+      const result = rho("build", file, "-o", join(dir, "dot.wasm"));
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /^wrote .*dot\.wasm \(\d+ bytes\)\n$/);
+      assert.ok(!result.stdout.includes("vec "), "no vec line without the flag");
+      assert.ok(!result.stdout.includes("vectorization report"), "no report header without the flag");
+    }));
+});
+
+/**
  * The plain scaffold's full acceptance — the program scaffold's twin of the
  * library scaffold's treatise (lib-scaffold.test.mjs): the fresh project is
  * green out of the box under every command its own README names, run in the
