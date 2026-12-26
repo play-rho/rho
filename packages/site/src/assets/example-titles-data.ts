@@ -86,7 +86,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "sort-once.rho": { en: "Sort once, search many times — the sorted array as an index", zh: "排序一次，查找多次：把有序数组当索引用" },
   "leaderboard.rho": { en: "The club leaderboard — stable sort over an ordered map", zh: "俱乐部排行榜：有序 Map 上的稳定排序" },
   "print-queue.rho": { en: "The print queue — pqueue and deque together", zh: "打印队列：pqueue 与 deque" },
-  "bitset.rho": { en: "Bitset — a presence map in 64-bit words", zh: "位数组：64 位字里的在场表" },
+  "bitset.rho": { en: "Bitset — a presence map in 64-bit words, sieved at run time and at compile time", zh: "位图：64 位字内的存在表，运行时与编译时各筛一遍" },
   "seeded-darts.rho": { en: "Seeded darts — a Monte Carlo estimate that repeats forever", zh: "带种子的飞镖：永远可复现的蒙特卡洛" },
   "random-shapes.rho": { en: "Beyond uniform — one seed, the shapes a simulation asks for", zh: "不止均匀分布：一颗种子，模拟要问的各种形状" },
   "clock-bench.rho": { en: "Bench a busy loop — clock and bench together", zh: "给热循环计时：clock 与 bench 同行" },

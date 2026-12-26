@@ -536,8 +536,8 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     file: "bitset.rho",
     group: "compute",
     title: {
-      en: "Bitset — a presence map in 64-bit words",
-      zh: "位数组：64 位字里的在场表",
+      en: "Bitset — a presence map in 64-bit words, sieved at run time and at compile time",
+      zh: "位图：64 位字内的存在表，运行时与编译时各筛一遍",
     },
   },
   {

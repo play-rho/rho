@@ -1,12 +1,50 @@
-// title: Bitset — a presence map in 64-bit words
+// title: Bitset — a presence map in 64-bit words, sieved at run time and at compile time
 
 // A bitset is a set of small non-negative indices where one i64 word
 // holds 64 members: the index write and flip are single-bit writes,
 // count is a population count per word, and the whole set compares
-// with ==. The classic presence-map workload is a sieve.
+// with ==. The classic presence-map workload is a sieve — and the
+// prime list is a PURE function of the bound, so a comptime constant
+// folds the same builder into a static pool object at compile time:
+// the golden table the run-time sieve checks itself against, rebuilt
+// by no run.
 import "collections/bitset";
 import "std/iter";
 import "std/text";
+
+// The sieve, one pure builder the two faces share: mark 0 and 1, then
+// cross each prime's multiples below `n`, and list the survivors.
+fn sievePrimes(n: i32) -> Array[i32] {
+  let mut comp: Array[bool] = Array.new(n, false);
+  comp[0] = true;
+  comp[1] = true;
+  let mut d = 2;
+  while d * d < n {
+    if !comp[d] {
+      let mut m = d * d;
+      while m < n {
+        comp[m] = true;
+        m += d;
+      }
+    }
+    d += 1;
+  }
+  let mut out: Array[i32] = Array.new();
+  let mut i = 2;
+  while i < n {
+    if !comp[i] {
+      out.push(i);
+    }
+    i += 1;
+  }
+  out
+}
+
+// The compile-time face: the builder evaluates once, when the module
+// compiles, under the build's own budgets — the pool emits only
+// mentioned constants, and every read below is a read of the one
+// static object, never a rebuild.
+const PRIMES_GOLDEN: Array[i32] = comptime sievePrimes(50);
 
 fn main() {
   // Mark the composite numbers below 50. Setting a bit past the span
@@ -45,6 +83,19 @@ fn main() {
   let listed = primes.bits();
   let line = text.join(iter.map(listed, fn(p) => "${p}"), " ");
   println("primes: ${line}");
+
+  // The golden check: the run-time sieve's list against the
+  // compile-time fold, element by element — one agreement line, and
+  // the constant rebuilt nothing.
+  let mut golden = listed.len() == PRIMES_GOLDEN.len();
+  let mut gi = 0;
+  while golden && gi < listed.len() {
+    if listed[gi] != PRIMES_GOLDEN[gi] {
+      golden = false;
+    }
+    gi += 1;
+  }
+  println("the compile-time table agrees: ${golden}");
 
   // The set algebra closes over itself: union says every number below
   // 50 is composite OR prime, difference carves the primes out of the
