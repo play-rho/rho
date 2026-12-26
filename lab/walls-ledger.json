@@ -2535,6 +2535,30 @@
           "wasmtime.configs.gemm155-f32-64.ratios.gemm over nn (default build, wasmtime)"
         ]
       }
+    },
+    {
+      "record": "ndarray155.json",
+      "kind": "absolute",
+      "harness": "lab/ndarray155-ab.mjs",
+      "engines": "rho on V8 (one instance per arm, 3 warm-ups then min-of-ROUNDS interleaved rounds — the --rounds flag, 3 by default — the order rotated per round, one calibration kernel read between rounds, the naive-JS arm interleaved beside the rho arms) and wasmtime when on PATH (one process per spawn, min of --wasmtimeSpawns timed spawns per side, 5 by default; both engines ride the same module bytes, the cross-engine checksum law asserted before any timing counts)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/ndarray155-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "advertisedGains.holdsCount",
+          "advertisedGains.missCount",
+          "engines.v8.configs.nd-add-4096.ratios",
+          "engines.wasmtime.configs.nd-add-4096.ratios",
+          "engines.v8.configs.nd-matmul-64.ratios",
+          "engines.wasmtime.configs.nd-matmul-64.ratios"
+        ]
+      },
+      "note": "the ndarray library paths' A/B (the ndarray lane's landing record): every benchmarked library path — the allocating elementwise family, the no-temporary/Into family, the broadcast zips, the reductions, the matmul — against the naive rho loop a consumer could hand-roll and, on the V8 leg, a naive Float32Array arm; the record's advertisedGains block carries the per-config verdicts under its 1.10 parity bar on both engines, and the misses stay named beside them (the 64-cell rows' wrapper share, the broadcast stretch walk)"
     }
   ]
 }
