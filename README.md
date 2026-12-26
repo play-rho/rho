@@ -397,7 +397,9 @@ The site carries one reading path, in this order — every page links the next:
    the artifact set, npm, and the hosts a module runs on.
 7. **[CLI reference](https://play-rho.github.io/rho/docs/cli/)** — every
    command, its flags and its exit statuses.
-8. **[FAQ and troubleshooting](https://play-rho.github.io/rho/docs/faq/)** —
+8. **[Performance](https://play-rho.github.io/rho/docs/perf/)** — what the
+   kernels measure against, and the levers the compiler pulls.
+9. **[FAQ and troubleshooting](https://play-rho.github.io/rho/docs/faq/)** —
    the traps written down, each answered with a runnable card.
 
 Beside them: the [migration guides](https://play-rho.github.io/rho/docs/migration/)

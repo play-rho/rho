@@ -27,7 +27,7 @@ this plugin depends on `@play-rho/cli` and `@play-rho/compiler`, so the
 tarballs install together in one npm command, and this plugin's own
 `webpack` peer comes from the app that hosts it. The full recipe (packing
 with pnpm, all public packages) lives in the root README's
-[Packages section](../../README.md).
+[The tarballs until the registry](../../README.md).
 
 ## Quick start
 

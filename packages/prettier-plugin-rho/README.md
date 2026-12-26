@@ -16,7 +16,7 @@ npm install -D prettier @play-rho/prettier-plugin-rho
 Before the packages are on a registry, a checkout consumes them as tarballs:
 this plugin depends on `@play-rho/compiler`, so the tarballs install
 together in one npm command (the recipe lives in the root README's
-[Packages section](../../README.md)).
+[The tarballs until the registry](../../README.md)).
 
 ## Configure
 

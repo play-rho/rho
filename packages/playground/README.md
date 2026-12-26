@@ -45,7 +45,7 @@ tarballs install in the same npm command, so the inter-package `^0.1.0`
 ranges resolve against the siblings), plus the CodeMirror packages from the
 registry as usual. The full recipe (packing with pnpm, all six public
 packages) lives in the root README's
-[Packages section](../../README.md).
+[The tarballs until the registry](../../README.md).
 
 ## License
 

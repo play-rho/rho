@@ -148,7 +148,7 @@ extension starts and talks to over stdio)
   everything it depends on (the cli with the compiler, the lsp with the cli
   and the compiler), so npm resolves the inter-package `^0.1.0` ranges
   against the siblings; the recipe lives in the root README's
-  [Packages section](../../README.md).
+  [The tarballs until the registry](../../README.md).
 
 - VS Code 1.85 or newer.
 

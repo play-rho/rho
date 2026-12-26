@@ -14,8 +14,8 @@ Before the packages are on a registry, a checkout consumes them as tarballs:
 name the cli tarball and the compiler tarball it depends on in one global
 install — npm resolves the `^0.1.0` range against the sibling tarball named
 in the same command (packed with `pnpm pack`, which rewrites the
-`workspace:^` ranges; see the root README's Packages section for the whole
-six-tarball recipe):
+`workspace:^` ranges; see the root README's tarballs section for the whole
+eleven-tarball recipe):
 
 ```sh
 pnpm --filter @play-rho/cli --filter @play-rho/compiler pack --pack-destination /tmp/rho-packs
@@ -80,10 +80,13 @@ TypeScript declarations for the exported `pub fn`s beside the module,
 validated method per export — the glue
 [`@play-rho/vite-plugin`](https://github.com/play-rho/rho/tree/master/packages/vite-plugin)
 serves for `.rho` imports), and `rho build --lib` writes the publishable
-library package — the dynamic shape: the module imports its runtime from a
-core instance, and the set is wasm + glue loader + declarations +
-`abi.json` + a `package.json` skeleton. The loader takes a core instance (a
-core provider build's exports object) in its options; `--names` keeps the
+library package — the standalone shape by default: one wasm carries its own
+runtime, and the set is wasm + glue + declarations + `abi.json` + a
+`package.json` skeleton. `--shared` builds the dynamic shape instead — the
+module imports the `rho.core` surface and the glue acquires the runtime
+from `@play-rho/runtime` or takes a core instance (a core provider build's
+exports object) in its options, one runtime serving every library the app
+ships — and `--both` writes the two shapes side by side; `--names` keeps the
 name section a release lib build strips. Both glues are ES modules. A `--web` glue lands in the project that builds
 it, so that project's package must say `"type": "module"` (or the glue must
 be renamed `.mjs`) — requiring the `.js` glue from a CommonJS package fails

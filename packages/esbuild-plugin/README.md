@@ -27,7 +27,7 @@ tarballs install together in one npm command — npm resolves the
 inter-package `^0.1.0` ranges against the sibling tarballs named in it, and
 this plugin's own `esbuild` peer comes from the app that hosts it. The full
 recipe (packing with pnpm, all public packages) lives in the root README's
-[Packages section](../../README.md).
+[The tarballs until the registry](../../README.md).
 
 ## Quick start
 

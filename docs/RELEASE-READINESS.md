@@ -119,7 +119,9 @@ claims.
    note (docs-only, records the decision for the post-release work) and the
    lane's merge deleting nothing from todo.md — 148/149/150 stay in
    todo.md across the release, which the ledger records as debt D1 rather
-   than as an open gate.
+   than as an open gate. (Update 2026-12-26: the implementation landed
+   whole the same day and all three items left todo.md; D1's evidence
+   below now points at the merged state.)
 
 ## 4. Cleanup wave closure
 
@@ -152,7 +154,7 @@ the 0.x law) or on their own cadence, each with its own acceptance.
 
 | # | Debt | Where it lives today | Why it does not block |
 |---|---|---|---|
-| D1 | **148/149/150 implementation** — vectorizer coverage + vectorization remarks + typed explicit vectors + the demoted raw surface; `@rho-libs/kernels`; `@rho-libs/ndarray` (slices 150a-150d) | `todo.md` §§148-150 (they stay in todo.md across the release); lane-vecdesign's note records the 148 decision | Rows I7-I9; additive work, versions cleanly as 0.2.0 (reasoning above) |
+| D1 | **148/149/150 implementation** — vectorizer coverage + vectorization remarks + typed explicit vectors + the demoted raw surface; `@rho-libs/kernels`; `@rho-libs/ndarray` (slices 150a-150d) | `packages/rho-libs/kernels/`, `packages/rho-libs/ndarray/`, the typed-vector surface under `packages/std/src/simd/` (all landed 2026-12-26; the items left todo.md); lane-vecdesign's note records the 148 decision | Rows I7-I9; additive work, versions cleanly as 0.2.0 (reasoning above) |
 | D2 | **B9-style API polish** — the ext/API polish bucket the owner's working list names; a placeholder branch exists with no landing on it | `lane-extb9` (no unique commits: `git log master..lane-extb9` empty); the polish direction's public-facing lines at `spec/roadmap.md` (declaration/boundary polish) | API-surface growth is additive under `spec/versions.md`; `rho api diff` classifies it at landing |
 | D3 | **The nullable-Option lever** — the optimizer lever named on the owner's working list; no live committed record carries it (the survey round that discussed levers is retired to git history by lane-notesdiet's deletions) | Owner's working list; `git log` history of the retired survey notes | A performance lever lands with its A/B record under `lab/results/` whenever taken; the perf law is already met on the committed record (G15) |
 | D4 | **Escape widening** — the escape analysis's widening path (shadow-stack design stays the widening route; per-site widening shapes pinned) | `lab/notes/escape.md` §"The widening path"; `lab/notes/escape-analysis.md` | Performance work with its own probe notes; no acceptance depends on it |
@@ -164,17 +166,19 @@ the 0.x law) or on their own cadence, each with its own acceptance.
 
 ---
 
-## Tally (2026-12-26, lane-cleanup-p0)
+## Tally (2026-12-26, re-counted after the docsaccuracy audit)
 
 - 52 rows: 7 version-moment, 15 gates, 9 item-closure, 5 cleanup, 7 owner
   actions, 9 debts.
-- green: 21 (V1-V3, V6, G1-G7, G9-G13, G14, G15, I5, C1, C3).
+- green: 25 (V1-V4, V6, G1-G7, G9-G13, G14, G15, I4, I5, I6, C1, C3).
+- partial: 1 (V7 — legs (a) and (b) green; leg (c) is the cut-day run).
 - owner-action: 11 (V5, I2, I3, C4, O1-O7).
-- pending-lane: 5 (V4, V7, I1, I6, C5).
-- pending (no lane yet): 2 (I4 — the 139 audit re-run; C2 — the renumber
-  apply, ordered after the compiler lanes drain).
+- pending-lane: 2 (I1 — the engine-matrix composite, owner push first; C5 —
+  the working-tree clutter sweep, its gitignored residue deleted).
+- pending (no lane yet): 1 (C2 — the renumber apply, ordered after the
+  compiler lanes drain; its machinery retires in the same landing).
 - unverified: 1 (G8 — the full suite; re-run at the cut on a quiet machine).
-- decided-not-gating: 3 (I7-I9; I7's design note itself rides pending-lane);
+- decided-not-gating: 3 (I7-I9, all landed and left todo.md);
   debts: 9 (D1-D9).
 
 The release moment, in one line: every row above green or owner-action, and

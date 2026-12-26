@@ -1075,7 +1075,6 @@ registry disagree, so the page cannot drift from the probes.
 ## primitives
 
 - `primitives/bare-weak-refuse`
-- `primitives/bare-array-refuse`
 - `primitives/qualified-snake-refuse`
 - `primitives/weak-type-refuse`
 - `primitives/camelcase-surface-run`
