@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
+import { compileProject, instantiateRho, readRhoAbi } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
+const root = fileURLToPath(new URL("../", import.meta.url));
 
 /**
  * The @rho-libs/kernels pins: `tests/kernels/*.test.rho`, ordinary rho
@@ -34,7 +35,7 @@ function listTestFiles(dir) {
 
 const resolveImport = diskResolver();
 
-async function runSuite(file) {
+async function runSuite(file, build) {
   const source = readFileSync(join(TESTS_DIR, file), "utf8");
   const suiteDir = TESTS_DIR.replace(/[/\\]+$/, "");
   const compiled = compileProject(source, {
@@ -42,16 +43,20 @@ async function runSuite(file) {
     resolve: resolveImport,
     scopes: [{ dir: suiteDir, dependencies: repoDependencyTable() }],
     dependencyUnits: ["test"],
+    ...(build !== undefined ? { build } : {}),
   });
   assert.equal(
     compiled.result.ok,
     true,
     `compile failed:\n${compiled.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
-  const instance = await instantiateRho(compiled.result.wasm.slice(), () => {});
+  let stdout = "";
+  const instance = await instantiateRho(compiled.result.wasm.slice(), (t) => {
+    stdout += t;
+  });
   const result = instance.exports.main();
   const live = instance.exports.__rho_live_objects();
-  return { source, result, live };
+  return { source, result, live, stdout };
 }
 
 /**
@@ -215,4 +220,355 @@ describe("kernels test suites (tests/kernels/*.test.rho)", () => {
       `an answer-free kernel allocates (${freeAllocs} allocation instructions)`,
     );
   });
+});
+
+// ---------------------------------------------------------------------------
+// The acceleration contract's pins. The package's elementwise kernels carry
+// explicit arms — the `#[cfg(simd)]` window walk and the `#[cfg(not(simd))]`
+// scalar loop — so the pair law is pins, not prose:
+//
+// 1. The identical-results law: every suite (and a driver exercising every
+//    accelerated kernel over the empty/singleton/tail/bulk sizes) runs under
+//    the default build and under `features: []`, and the runs agree byte for
+//    byte. A divergence is a bug, not a rounding story.
+// 2. The tier law: a driver whose hot calls are the accelerated kernels
+//    records the simd tier under the default build and none under
+//    `features = []` (the recording follows the bytes: the scalar fallback
+//    build stays on the baseline).
+// 3. The perf-class manifest: every public operation of every module states
+//    its class in its doc (`# Performance`, **Accelerated** or **Scalar**
+//    with the reason), and the manifest table below — the test-side list the
+//    measured record's classes answer to — names exactly the exported
+//    operations with exactly the classes the docs state. Docs, manifest and
+//    bytes must agree; any drift reds here.
+// ---------------------------------------------------------------------------
+
+/** The performance-class manifest: module -> operation -> class. `reason`
+ * rides every Scalar entry (the doc states the same reason); Accelerated
+ * entries carry the window family the arm walks. */
+const PERF_CLASSES = {
+  vector: {
+    accelerated: [
+      "fillInto", "fill", "copyInto", "copy",
+      "scaleInto", "scale", "axpyInto", "axpy",
+      "addInto", "add", "subInto", "sub", "mulInto", "mul", "divInto", "div",
+      "addScalarInto", "addScalar", "subScalarInto", "subScalar",
+      "mulScalarInto", "mulScalar", "divScalarInto", "divScalar",
+      "min", "max", "countEq",
+    ],
+    scalar: {
+      mapInto: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      map: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      zipMapInto: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      zipMap: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      sum: "the strict left-to-right IEEE chain is the contract; a wider walk would reassociate it",
+      dot: "the strict left-to-right IEEE chain is the contract; a wider walk would reassociate it",
+    },
+  },
+  vectorf32: {
+    accelerated: [
+      "fillInto", "fill", "copyInto", "copy",
+      "scaleInto", "scale", "axpyInto", "axpy",
+      "addInto", "add", "subInto", "sub", "mulInto", "mul", "divInto", "div",
+      "addScalarInto", "addScalar", "subScalarInto", "subScalar",
+      "mulScalarInto", "mulScalar", "divScalarInto", "divScalar",
+      "min", "max", "countEq",
+    ],
+    scalar: {
+      mapInto: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      map: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      zipMapInto: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      zipMap: "an arbitrary closure call sits in the loop body; no lane face exists for one",
+      sum: "the strict left-to-right IEEE chain is the contract; a wider walk would reassociate it",
+      dot: "the strict left-to-right IEEE chain is the contract; a wider walk would reassociate it",
+    },
+  },
+  intvector: {
+    accelerated: [
+      "fillInto", "fill", "copyInto", "copy",
+      "addInto", "add", "subInto", "sub", "mulInto", "mul",
+      "addScalarInto", "addScalar", "subScalarInto", "subScalar",
+      "mulScalarInto", "mulScalar",
+      "min", "max", "countEq",
+    ],
+    scalar: {
+      divInto: "the tier's lane vocabulary spells no integer divide",
+      div: "the tier's lane vocabulary spells no integer divide",
+      divScalarInto: "the tier's lane vocabulary spells no integer divide",
+      divScalar: "the tier's lane vocabulary spells no integer divide",
+      sum: "the exact wide face needs i32-to-i64 lane widening, which the tier's vocabulary does not spell",
+      dot: "the exact wide face needs i32-to-i64 lane widening, which the tier's vocabulary does not spell",
+    },
+  },
+};
+
+/** The module roots the manifest names, under the package's src. */
+const KERNELS_SRC = join(root, "packages", "rho-libs", "kernels", "src");
+
+/** One public operation's declared class, read out of its doc comment: the
+ * `# Performance` section's first bold class line. Answers undefined when
+ * the doc states no class — which is itself a manifest failure below. */
+function declaredClass(source, fnName) {
+  const decl = source.indexOf(`pub fn ${fnName}(`);
+  if (decl < 0) return undefined;
+  // Walk back over the doc comment block (contiguous `///` lines). The
+  // slice ends mid-line (at the declaration's own start), so drop that
+  // partial line before the walk.
+  const lines = source.slice(0, decl).split("\n");
+  lines.pop();
+  let i = lines.length - 1;
+  const doc = [];
+  while (i >= 0 && lines[i].trimStart().startsWith("///")) {
+    doc.unshift(lines[i]);
+    i -= 1;
+  }
+  const perf = doc.findIndex((l) => l.includes("# Performance"));
+  if (perf < 0) return undefined;
+  for (const line of doc.slice(perf)) {
+    if (line.includes("- **Accelerated**")) return "Accelerated";
+    if (line.includes("- **Scalar**")) return "Scalar";
+  }
+  return undefined;
+}
+
+/** The source's exported functions, in declaration order. */
+function exportedFns(source) {
+  return [...source.matchAll(/^pub fn ([a-zA-Z][a-zA-Z0-9]*)\(/gm)].map((m) => m[1]);
+}
+
+describe("kernels acceleration contract: the perf-class manifest", () => {
+  for (const [module, manifest] of Object.entries(PERF_CLASSES)) {
+    it(`${module}: every export carries its class, docs and manifest agree`, () => {
+      const source = readFileSync(join(KERNELS_SRC, `${module}.rho`), "utf8");
+      const fns = exportedFns(source).filter((f) => f !== "errMsg");
+      const want = [...manifest.accelerated, ...Object.keys(manifest.scalar)].sort();
+      assert.deepEqual(
+        [...fns].sort(),
+        want,
+        `${module}: the manifest must name exactly the exported operations`,
+      );
+      for (const fn of manifest.accelerated) {
+        assert.equal(
+          declaredClass(source, fn),
+          "Accelerated",
+          `${module}.${fn}: the doc must state the Accelerated class the manifest names`,
+        );
+      }
+      for (const [fn, reason] of Object.entries(manifest.scalar)) {
+        assert.equal(
+          declaredClass(source, fn),
+          "Scalar",
+          `${module}.${fn}: the doc must state the Scalar class the manifest names`,
+        );
+        // The doc states the reason too: the reason's head noun rides the
+        // doc line inside the same `# Performance` section.
+        const decl = source.indexOf(`pub fn ${fn}(`);
+        const section = source.slice(Math.max(0, decl - 2000), decl);
+        const perfIdx = section.lastIndexOf("# Performance");
+        const perfText = section.slice(perfIdx);
+        const heads = {
+          "closure": "closure",
+          "left-to-right": "left-to-right",
+          "wide face": "wide face",
+          "integer divide": "integer divide",
+        };
+        const key = reason.includes("closure") ? "closure"
+          : reason.includes("left-to-right") ? "left-to-right"
+            : reason.includes("wide face") ? "wide face"
+              : "integer divide";
+        assert.ok(
+          perfText.includes(heads[key]),
+          `${module}.${fn}: the Scalar doc must name its reason (${heads[key]})`,
+        );
+      }
+    });
+  }
+});
+
+// The identical-results driver: every accelerated kernel (and the scalar
+// classes beside them) over the shape sweep the suites pin — empty,
+// singleton, odd, tail, bulk — printing one checksum line per size, spelled
+// identically on both sides of the build split.
+const SWEEP_DRIVER = `import "kernels/vector";
+import "kernels/vectorf32";
+import "kernels/intvector";
+
+fn main() -> i32 {
+  let sizes: Array[i32] = [0, 1, 3, 7, 37, 4095, 4096];
+  let mut k = 0;
+  while k < sizes.len() {
+    let n = sizes[k];
+    let a: Array[f64] = Array.new(n, 1.5);
+    let b: Array[f64] = Array.new(n, 2.0);
+    let mut z: Array[f64] = Array.new(n, 0.0);
+    let fa: Array[f32] = Array.new(n, 1.5);
+    let fb: Array[f32] = Array.new(n, 2.0);
+    let mut fz: Array[f32] = Array.new(n, 0.0);
+    let ia: Array[i32] = Array.new(n, 3);
+    let ib: Array[i32] = Array.new(n, 5);
+    let mut iz: Array[i32] = Array.new(n, 0);
+    let mut accF = 0.0;
+    let mut accS: f64 = 0.0;
+    let mut accI: i64 = 0;
+    let mut cnt = 0;
+    vector.fillInto(z, 1.0);
+    accF += vector.sum(z);
+    vector.copyInto(z, a);
+    accF += vector.sum(z);
+    vector.scaleInto(z, a, 2.0);
+    accF += vector.sum(z);
+    vector.axpyInto(z, 2.0, a, b);
+    accF += vector.sum(z);
+    vector.addInto(z, a, b);
+    accF += vector.sum(z);
+    vector.subInto(z, a, b);
+    accF += vector.sum(z);
+    vector.mulInto(z, a, b);
+    accF += vector.sum(z);
+    vector.divInto(z, b, a);
+    accF += vector.sum(z);
+    vector.addScalarInto(z, a, 1.0);
+    accF += vector.sum(z);
+    vector.subScalarInto(z, a, 0.5);
+    accF += vector.sum(z);
+    vector.mulScalarInto(z, a, 2.0);
+    accF += vector.sum(z);
+    vector.divScalarInto(z, b, 4.0);
+    accF += vector.sum(z);
+    match vector.min(a) { Some(v) => { accS += v; }, None => { cnt += 1; } }
+    match vector.max(a) { Some(v) => { accS += v; }, None => { cnt += 1; } }
+    cnt += vector.countEq(a, 1.5);
+    accS += vector.dot(a, b).unwrapOr(0.0);
+    let mapped = vector.map(a, fn(v: f64) -> f64 { v + 1.0 });
+    accF += vector.sum(mapped);
+    match vector.add(a, b) { Ok(w) => { accF += vector.sum(w); }, Err(_) => { cnt += 1; } }
+    match vector.sub(a, b) { Ok(w) => { accF += vector.sum(w); }, Err(_) => { cnt += 1; } }
+    match vector.mul(a, b) { Ok(w) => { accF += vector.sum(w); }, Err(_) => { cnt += 1; } }
+    match vector.div(b, a) { Ok(w) => { accF += vector.sum(w); }, Err(_) => { cnt += 1; } }
+    accF += vector.sum(vector.addScalar(a, 1.0));
+    accF += vector.sum(vector.subScalar(a, 1.0));
+    accF += vector.sum(vector.mulScalar(a, 2.0));
+    accF += vector.sum(vector.divScalar(b, 2.0));
+    vectorf32.fillInto(fz, 1.0);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.copyInto(fz, fa);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.scaleInto(fz, fa, 2.0);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.axpyInto(fz, 2.0, fa, fb);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.addInto(fz, fa, fb);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.subInto(fz, fa, fb);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.mulInto(fz, fa, fb);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.divInto(fz, fb, fa);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.addScalarInto(fz, fa, 1.0);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.subScalarInto(fz, fa, 0.5);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.mulScalarInto(fz, fa, 2.0);
+    accS += vectorf32.sum(fz) as f64;
+    vectorf32.divScalarInto(fz, fb, 4.0);
+    accS += vectorf32.sum(fz) as f64;
+    match vectorf32.min(fa) { Some(v) => { accS += v as f64; }, None => { cnt += 1; } }
+    match vectorf32.max(fa) { Some(v) => { accS += v as f64; }, None => { cnt += 1; } }
+    cnt += vectorf32.countEq(fa, 1.5);
+    accS += vectorf32.dot(fa, fb).unwrapOr(0.0) as f64;
+    intvector.fillInto(iz, 1);
+    accI += intvector.sum(iz);
+    intvector.copyInto(iz, ia);
+    accI += intvector.sum(iz);
+    intvector.addInto(iz, ia, ib);
+    accI += intvector.sum(iz);
+    intvector.subInto(iz, ia, ib);
+    accI += intvector.sum(iz);
+    intvector.mulInto(iz, ia, ib);
+    accI += intvector.sum(iz);
+    intvector.addScalarInto(iz, ia, 1);
+    accI += intvector.sum(iz);
+    intvector.subScalarInto(iz, ia, 1);
+    accI += intvector.sum(iz);
+    intvector.mulScalarInto(iz, ia, 2);
+    accI += intvector.sum(iz);
+    match intvector.min(ia) { Some(v) => { accI += v as i64; }, None => { cnt += 1; } }
+    match intvector.max(ia) { Some(v) => { accI += v as i64; }, None => { cnt += 1; } }
+    cnt += intvector.countEq(ia, 3);
+    accI += intvector.dot(ia, ib).unwrapOr(0);
+    accI += intvector.sum(intvector.add(ia, ib).unwrapOr(iz));
+    println("n=\${n} f=\${accF} s=\${accS} i=\${accI} c=\${cnt}");
+    k += 1;
+  }
+  0
+}
+`;
+
+async function runSweep(build) {
+  const compiled = compileProject(SWEEP_DRIVER, {
+    path: join(root, "tools", "kern155-sweep.rho"),
+    resolve: resolveImport,
+    scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+    ...(build !== undefined ? { build } : {}),
+  });
+  assert.equal(
+    compiled.result.ok,
+    true,
+    `the sweep driver failed to compile:\n${compiled.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+  );
+  let stdout = "";
+  const instance = await instantiateRho(compiled.result.wasm.slice(), (t) => {
+    stdout += t;
+  });
+  const rc = Number(instance.exports.main());
+  const live = instance.exports.__rho_live_objects();
+  return { rc, live, stdout, wasm: compiled.result.wasm };
+}
+
+describe("kernels acceleration contract: the pair law", () => {
+  it("every accelerated kernel answers the same bits under the default build and features: []", async () => {
+    const accelerated = await runSweep(undefined);
+    const baseline = await runSweep({ features: [] });
+    assert.equal(accelerated.rc, 0, "the default-build sweep must exit 0");
+    assert.equal(baseline.rc, 0, "the features=[] sweep must exit 0");
+    assert.equal(accelerated.live, 0, "the sweep leaked under the default build");
+    assert.equal(baseline.live, 0, "the sweep leaked under features=[]");
+    assert.equal(
+      accelerated.stdout,
+      baseline.stdout,
+      "both builds must print the same checksum lines — a divergence is a bug, not a rounding story",
+    );
+    assert.equal(accelerated.stdout.split("\n").filter((l) => l.startsWith("n=")).length, 7);
+  });
+
+  it("the accelerated kernels record the simd tier; the fallback build stays baseline", async () => {
+    const accelerated = compileProject(SWEEP_DRIVER, {
+      path: join(root, "tools", "kern155-sweep.rho"),
+      resolve: resolveImport,
+      scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+    });
+    assert.equal(accelerated.result.ok, true);
+    assert.deepEqual(readRhoAbi(accelerated.result.wasm).features, ["simd"]);
+    const baseline = compileProject(SWEEP_DRIVER, {
+      path: join(root, "tools", "kern155-sweep.rho"),
+      resolve: resolveImport,
+      scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+      build: { features: [] },
+    });
+    assert.equal(
+      baseline.result.ok,
+      true,
+      `the features=[] sweep must compile (the scalar arms are the whole unit):\n${baseline.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+    );
+    assert.deepEqual(readRhoAbi(baseline.result.wasm).features, []);
+  });
+
+  for (const file of listTestFiles(TESTS_DIR)) {
+    it(`${file}: the suite passes under features: [] too (the scalar arms)`, async () => {
+      const { result, live } = await runSuite(file, { features: [] });
+      assert.equal(result, 0, `${file}: test.exitCode must be 0 under features=[]`);
+      assert.equal(live, 0, `${file}: leaked under features=[]`);
+    });
+  }
 });

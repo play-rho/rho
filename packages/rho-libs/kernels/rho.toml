@@ -10,7 +10,7 @@
 [package]
 name = "@rho-libs/kernels"
 version = "0.1.0"
-description = "The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays — the one-dimensional hot loops plain scalar code the compiler's vectorizer is free to widen, the matmul cores a blocked register-tiled vector walk beside its scalar twin under the simd feature gate."
+description = "The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays — every one-dimensional kernel carries an explicit SIMD window arm under #[cfg(simd)] beside its scalar fallback and states its performance class (Accelerated / Scalar+reason), the matmul cores are a blocked register-tiled vector walk beside their scalar twin under the same gate, and every answer is one fixed bit pattern under every build."
 license = "MIT"
 
 [dependencies]

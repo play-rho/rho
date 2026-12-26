@@ -4,7 +4,8 @@ The numeric kernels for rho: the compute primitives — fill/copy, map/zipMap,
 scale/axpy, elementwise add/sub/mul/div with scalar-operand forms, exact
 reductions, dot and row-major dense matmul — as safe, typed operations over
 contiguous `Array[f64]` / `Array[f32]` / `Array[i32]` storage. Pure rho; no
-host, no unsafe surface, no vector types in any signature.
+host, no unsafe surface, no vector types in any public signature (the SIMD
+walks live inside the private cores, behind `#[cfg(simd)]`).
 
 The package ships rho sources at its root: a project depending on it
 with
@@ -21,24 +22,23 @@ one version (spec/versions.md).
 
 ## The design
 
-Every hot loop in this package is **plain scalar code** — a simple counting
-loop over one or more whole arrays, no explicit vector spelling, no step-4
-window — with one documented exception: the `kernels/gemm` matmul cores run
-a blocked, register-tiled vector walk under `#[cfg(simd)]` beside the plain
-scalar spelling under `#[cfg(not(simd))]`. The pair is the capability
-contract `std/simd` spells: one private name per width, the build's
-features list picks the arm, and the arms answer identical bits (every
-output cell still takes its k-ascending, one-multiply-one-add chain in a
-register accumulator — the vector walk moves no arithmetic). Everywhere
-else the
-compiler's element-wise loop vectorizer owns
-the widening: where a loop's shape is one it can prove safe (and under the
-default SIMD tier) it rewrites the loop into a windowed main pass plus the
-scalar tail, bit-identically. Where it cannot, the same source stays scalar
-and still answers the documented order. A kernel's speed may therefore move
-with the compiler's vectorizer coverage; its **results never do** — every
-operation's accumulation order is fixed by this package's source and holds
-under every build, every engine and every vectorizer.
+Every one-dimensional kernel in this package carries an **explicit vector
+arm**: a private core declared twice, the `#[cfg(simd)]` walk through the
+builtin vector families (`F64x2`, `F32x4`, `I32x4`) and their unchecked
+array
+windows, and the `#[cfg(not(simd))]` plain scalar loop that the tail of
+every accelerated walk uses too and that a `features = []` build answers
+with alone. The `kernels/gemm` matmul cores run the same pair shape at
+tile grain — a blocked, register-tiled vector walk beside the plain scalar
+spelling (every output cell still takes its k-ascending,
+one-multiply-one-add chain in a register accumulator — the vector walk
+moves no arithmetic). No kernel leans on the compiler's auto-vectorizer to
+honor its speed: the vector operation is the same per-cell IEEE (or wrapping
+integer) operation the scalar loop performs, so **results never move** —
+every answer is one fixed bit pattern under every build, every engine and
+every tail shape, and the package's pins hold every driver's output
+byte-identical under both builds. A kernel's speed is the source's stated
+class, not the recognizer's coverage.
 
 The matmul cores' tile arithmetic (why four rows per register tile, why the
 32 KiB column blocks, where the remainders go) is stated once on the core
@@ -51,6 +51,13 @@ holds the declared minimum speedup (`tools/kernelsgemm155.test.mjs`).
 
 Per operation the contract is:
 
+- **A stated performance class.** Every public operation's doc carries a
+  `# Performance` section: **Accelerated** (the window arm under a simd
+  build, the scalar loop under `features = []`), or **Scalar** with the
+  reason — the float `sum`/`dot` promise the strict left-to-right IEEE
+  chain (a wider walk would reassociate it), the closure `map`/`zipMap`
+  apply a caller function no vector face exists for, and the integer
+  division walks have no lane divide in the wasm SIMD set.
 - **Deterministic order, documented.** Integer operations are bit-identical
   under any build. Float reductions and dot accumulate strictly
   left to right (element 0, element 1, …, one multiply then one add per
@@ -72,6 +79,12 @@ Per operation the contract is:
   its `out` must be a third array, a documented caller obligation (rho has
   no identity test, so the check lives in the caller, not in a runtime
   branch).
+- **Integer overflow, stated.** The i32 vector arithmetic follows the
+  release wrap rule; the vector instruction has no trap face, so a build
+  stamping overflow (`[build] overflow = "trap"` or the debug build) must
+  hunt through the scalar arm — spell `features = []` beside the trap knob.
+  `intvector`'s `sum`/`dot` accumulate in i64, so realistic inputs never
+  wrap at all.
 
 ## The modules
 

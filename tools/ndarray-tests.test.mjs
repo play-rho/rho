@@ -771,8 +771,16 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       // public name may call its own core (which the inliner may fold
       // away entirely), nothing else.
       const own = unit === "densei64" ? ownCoreCallees : {};
-      const allowedOf = (method) =>
-        new Set(unitKernels[method] ? [unitKernels[method]] : own[method] ? [`${unit}.${own[method]}`] : []);
+      const allowedOf = (method) => {
+        if (unitKernels[method]) {
+          // The kernels' public name rides an explicit private core behind
+          // it now (the kernels155 window arms): the inliner may fold the
+          // core in or leave it a call — both spellings pass.
+          const pub = unitKernels[method];
+          return new Set([pub, `${pub}Core`]);
+        }
+        return new Set(own[method] ? [`${unit}.${own[method]}`] : []);
+      };
       const allowed = {
         sum: allowedOf("sum"),
         product: allowedOf("product"),
