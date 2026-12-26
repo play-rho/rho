@@ -424,6 +424,22 @@ return class extends Base {
         );
         return { kind: "error" };
       }
+      // An async fn has no first-class value either: its call allocates the
+      // state machine's frame and answers the future, and the delivery law
+      // is provable only where the call site's own `await` consumes that one
+      // future. A fn value would give the machine a copyable face — the
+      // value could be called twice, and the checker's call typing would
+      // name the delivered answer while the entry returns the frame. The
+      // direct call stays legal (the await or the callback face consumes
+      // it); only taking the value refuses.
+      if (fnSig.async === true) {
+        this.error(
+          `'${expr.name}' is an async fn and has no first-class value — its call runs the state machine and answers the future the call site's 'await' must consume ('await ${expr.name}(...)' or 'let f = ${expr.name}(...); await f;'); a fn value could be copied and called twice, and a second delivery would silently drop the first awaiter`,
+          expr.span,
+          "E0255",
+        );
+        return { kind: "error" };
+      }
       // First-class function value: `let f = twice;` produces a zero-capture
       // closure object wrapping the function.
       const fnType = this.ctx.internFn(

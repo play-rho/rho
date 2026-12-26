@@ -794,6 +794,144 @@ describe("async: the checked laws (slice 2)", () => {
   });
 });
 
+/** The refusal held to exact message, code and pointed span (the house pin). */
+function expectExactDiagnostic(source: string, message: string, code: string, start: number, end: number): void {
+  const result = check(source);
+  assert.equal(result.ok, false, "expected a compile error");
+  const hit = result.diagnostics.find((d) => d.message === message);
+  assert.ok(
+    hit !== undefined,
+    `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
+  );
+  assert.equal(hit.code, code, `wrong code for '${message}'`);
+  assert.equal(hit.start, start, `wrong span start for '${message}'`);
+  assert.equal(hit.end, end, `wrong span end for '${message}'`);
+}
+
+describe("async: the operand and entry laws, exact pins", () => {
+  it("an await of a non-future operand refuses naming the future law, at the operand", () => {
+    // `await 5;` is a legal statement shape, so the position law passes and
+    // the operand law speaks: the operand must answer a future (or be the
+    // async extern call whose completion the machinery registers).
+    expectExactDiagnostic(
+      [
+        "async fn one() -> i32 {",
+        "  await 5;",
+        "  return 0;",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "'await' needs a future — the operand must answer an async fn's future (the call itself: 'await fetch(u)') or an async extern's completion (an async-marked extern call), found 'i32'",
+      "E0255",
+      32,
+      33,
+    );
+  });
+
+  it("an await of a future read out of an index cannot prove single delivery, at the index", () => {
+    // The array literal collects the call's frames; the await's operand is
+    // the index read — a shape that may have copies elsewhere, so the
+    // single-delivery law refuses before any delivery machinery is built.
+    expectExactDiagnostic(
+      [
+        "enum Fail { Bad }",
+        "async fn make() -> Result[i32, Fail] { return Ok(7); }",
+        "async fn one() -> i32 {",
+        "  let arr = [make()];",
+        "  await arr[0];",
+        "  return 0;",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "this await's operand shape cannot prove single delivery — a future read out of a field, an index or a call result may have copies elsewhere, and a second delivery would silently drop the first awaiter; await a binding ('let f = fetch(); await f;'), an async fn call ('await fetch(u)'), or an async extern call ('await fetch(u)')",
+      "E0255",
+      127,
+      133,
+    );
+  });
+
+  it("an await of a future read out of a tuple field cannot prove single delivery, at the field", () => {
+    // The same delivery law from the field leg of the family the message
+    // names: the tuple holds the frames, the field read hands the await a
+    // future whose other copies the checker cannot account for.
+    expectExactDiagnostic(
+      [
+        "enum Fail { Bad }",
+        "async fn make() -> Result[i32, Fail] { return Ok(7); }",
+        "async fn one() -> i32 {",
+        "  let t = (make(), make());",
+        "  await t.0;",
+        "  return 0;",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "this await's operand shape cannot prove single delivery — a future read out of a field, an index or a call result may have copies elsewhere, and a second delivery would silently drop the first awaiter; await a binding ('let f = fetch(); await f;'), an async fn call ('await fetch(u)'), or an async extern call ('await fetch(u)')",
+      "E0255",
+      133,
+      136,
+    );
+  });
+
+  it("cancelled probes a future: a scalar argument refuses at the argument", () => {
+    // The cancellation probe's own operand law: one future argument, and the
+    // probe reads without consuming — a scalar has no pending state to read.
+    expectExactDiagnostic(
+      [
+        "async fn one() -> i32 {",
+        "  let b = cancelled(5);",
+        "  return b as i32;",
+        "}",
+        "fn main() -> i32 { return 0; }",
+      ].join("\n"),
+      "cancelled probes a future — an async fn call's answer ('let f = load(); cancelled(f)') — found 'i32'",
+      "E0205",
+      44,
+      45,
+    );
+  });
+
+  it("an async fn has no first-class value: taking the bare name refuses at the read", () => {
+    // The value face would give the machine a copyable handle — the fn
+    // value could be called twice, and the delivery could not be proven
+    // single. The direct call keeps the await-consumed law; only taking
+    // the value refuses.
+    expectExactDiagnostic(
+      [
+        "async fn make() -> i32 { return 7; }",
+        "fn main() -> i32 {",
+        "  let g = make;",
+        "  return 0;",
+        "}",
+      ].join("\n"),
+      "'make' is an async fn and has no first-class value — its call runs the state machine and answers the future the call site's 'await' must consume ('await make(...)' or 'let f = make(...); await f;'); a fn value could be copied and called twice, and a second delivery would silently drop the first awaiter",
+      "E0255",
+      66,
+      70,
+    );
+  });
+
+  it("the async faces stay legal beside the refusals: a plain fn value, a direct async call", () => {
+    const plainValue = check([
+      "fn add(a: i32, b: i32) -> i32 { return a + b; }",
+      "fn main() -> i32 {",
+      "  let g = add;",
+      "  return g(1, 2);",
+      "}",
+    ].join("\n"));
+    assert.equal(plainValue.ok, true, JSON.stringify(plainValue.diagnostics));
+    const directCall = check([
+      "enum Fail { Bad }",
+      "async fn make() -> Result[i32, Fail] { return Ok(7); }",
+      "async fn one() -> i32 {",
+      "  let r = await make();",
+      "  return match r { Ok(x) => x, Err(_) => 0 };",
+      "}",
+      "fn main() -> i32 { return 0; }",
+    ].join("\n"));
+    assert.equal(directCall.ok, true, JSON.stringify(directCall.diagnostics));
+  });
+});
+
 describe("async: the registry's defensive laws", () => {
   it("a stale or doubled resolve no-ops: the ticket claims once", async () => {
     const source = [

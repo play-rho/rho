@@ -91,6 +91,29 @@ function expectDiagnostic(source: string, message: string): void {
   );
 }
 
+/** The same std probe, held also to the diagnostic's code and pointed span. */
+function expectDiagnosticFull(source: string, message: string, code: string, start: number, end: number): void {
+  const checked = checkProject(source, {
+    path: join(REPO.replace(/[/\\]+$/, ""), "json-synthesis-probe.rho"),
+    resolve: resolveImport,
+    scopes: [
+      {
+        dir: REPO.replace(/[/\\]+$/, ""),
+        dependencies: [{ name: "std", root: STD_DIR.replace(/[/\\]+$/, "") }],
+      },
+    ],
+  });
+  assert.equal(checked.ok, false, "expected a compile error, got ok");
+  const hit = checked.diagnostics.find((d) => d.message === message);
+  assert.ok(
+    hit !== undefined,
+    `expected the diagnostic '${message}', got: ${JSON.stringify(checked.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
+  );
+  assert.equal(hit.code, code, `wrong code for '${message}'`);
+  assert.equal(hit.start, start, `wrong span start for '${message}'`);
+  assert.equal(hit.end, end, `wrong span end for '${message}'`);
+}
+
 describe("the synthesized ToJson/FromJson impls", () => {
   it("a struct rides the tree and back, the round trip a fixed point", async () => {
     await runMain(
@@ -372,7 +395,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
     `,
       "a FromJson impl cannot target a generic type's parameter form — the compiler provides a generic type's conversions per instantiation; write the impl for a concrete type or take the synthesized one",
     );
-    expectDiagnostic(
+    expectDiagnosticFull(
       `
       import "std/json";
 
@@ -387,6 +410,43 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
     `,
       "a FromJson impl decodes into a user struct or enum — 'i32' has no tree decoding to join",
+      "E0206",
+      56,
+      59,
+    );
+  });
+
+  it("a FromJson-named trait whose signature names no Json shape refuses at the impl header", () => {
+    // The trait-declaration law relaxes the self rule for a FromJson-named
+    // trait whose one method is a non-self `fromJson`; the impl side then
+    // holds the trait's own signature to the shape law: its parameter must
+    // be the module's Json shape enum and its answer the JErr Result. A
+    // trait naming any other type never arms the conversion surface, so the
+    // impl over it refuses naming the signature the trait must declare.
+    expectDiagnosticFull(
+      `
+      trait FromJson {
+        fn fromJson(v: i32) -> Result[i32, i32];
+      }
+
+      struct P {
+        x: i32,
+      }
+
+      impl FromJson for P {
+        fn fromJson(v: i32) -> Result[P, i32] {
+          Ok(P { x: 1 })
+        }
+      }
+
+      fn main() -> i32 {
+        return 0;
+      }
+    `,
+      "the FromJson trait must declare one method 'fn fromJson(v: JSON) -> Result[_, JERR]' over the module's Json shape enum",
+      "E0206",
+      135,
+      143,
     );
   });
 
