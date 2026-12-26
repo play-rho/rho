@@ -2016,8 +2016,7 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
  * (`package.json`) spells the author's three commands — `npm test`,
  * `npm run build`, `npm run pack` — every one runnable as it stands, with
  * the `rho` command on PATH the only prerequisite. Exported so the tests
- * can assert the exact bytes and pin docs/libraries.md's rho fences to
- * them.
+ * can assert the exact bytes.
  */
 export function scaffoldLibFiles(projectName: string): Record<string, string> {
   // The names the emitted rho and JS code spell: the module's qualified
@@ -2040,7 +2039,7 @@ export function scaffoldLibFiles(projectName: string): Record<string, string> {
       "# exports functions, it does not run; 'rho test' runs the *.test.rho",
       "# files beside the module. The manifest's full key reference ([build],",
       "# [profiles], [dependencies]) is documented in the program scaffold",
-      "# ('rho init') and in docs/libraries.md.",
+      "# ('rho init').",
       `entry = "src/${projectName}.rho"`,
       "",
     ].join("\n"),
@@ -2154,8 +2153,8 @@ export function scaffoldLibFiles(projectName: string): Record<string, string> {
       "",
       "The generated `dist/" + projectName + ".d.ts` is the surface's contract: a program",
       "importing the package under `tsc --strict` is the acceptance. The authoring",
-      "guide — the two library shapes, versioning, publishing — is",
-      "`docs/libraries.md` in the toolchain checkout.",
+      "guide — the two library shapes, versioning, publishing — is the site's",
+      "publishing page: https://play-rho.github.io/rho/docs/publishing/.",
       "",
     ].join("\n"),
     ".gitignore": "/target\n/dist\nnode_modules/\n*.tgz\n",

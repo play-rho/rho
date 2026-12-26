@@ -38,14 +38,21 @@
           <p data-i18n-html="publishing.artifacts.body">
             <code>rho build --lib</code> roots the wasm's exports on the entry module's
             <code>pub fn</code>s alone — everything without <code>pub</code> stays
-            private, and unused private code is tree-shaken out of the build. The set
+            private, and unused private code is tree-shaken out of the build; a
+            <code>pub const</code> marks the module's rho-side surface for importers
+            and <code>rho doc</code>, and never becomes a wasm export. The set
             lands in <code>dist/</code>: the static <code>&lt;name&gt;.wasm</code>, the
             ES-module glue <code>&lt;name&gt;.js</code> (the import initializes the
             module once and answers one validated method per export, the module object
-            as the default export, a direct named export beside it), the declarations
+            as the default export, a direct named export beside the named
+            <code>load&lt;Name&gt;</code>, whose options carry the host-managed
+            overrides — <code>write</code>, <code>read</code>,
+            <code>imports</code>), the declarations
             <code>&lt;name&gt;.d.ts</code>, <code>&lt;name&gt;.abi.json</code> — the
             memory and boundary signatures a host reads without parsing the wasm — and
-            the publish manifest <code>package.json</code>. Publish the set whole; the
+            the publish manifest <code>package.json</code>, which carries no toolchain
+            marker: the wasm's own <code>rho_abi</code> section is the one ABI record.
+            Publish the set whole; the
             registry never sees the sources.
           </p>
         </div>
@@ -68,7 +75,10 @@
             makes each import the runtime instead of embedding it: the glue acquires a
             core through the <code>@play-rho/runtime</code> package, or takes
             <code>options.core</code> from a host that owns the runtime, so one runtime
-            instance serves every library. <code>--both</code> writes the two loaders
+            instance serves every library — the core's major/minor pair must meet
+            each module's requirement, and the refusal names both sides; the shared
+            glue keeps the callable loader, with <code>load&lt;Name&gt;FromUrl</code>
+            as its default export. <code>--both</code> writes the two loaders
             beside one wasm.
           </p>
         </div>

@@ -545,7 +545,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
     notes: [
       "The program scaffold writes rho.toml (every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore.",
-      "The --lib scaffold writes the library-entry manifest, src/<name>.rho, the std/test suite beside it, the npm dev scripts (test, build, pack), a README and .gitignore; the authoring guide is docs/libraries.md in the toolchain checkout.",
+      "The --lib scaffold writes the library-entry manifest, src/<name>.rho, the std/test suite beside it, the npm dev scripts (test, build, pack), a README and .gitignore; the authoring guide is the site's publishing page (play-rho.github.io/rho/docs/publishing/).",
       "A non-empty directory refuses without --force. 'rho new' is an alias.",
       "'rho run' inside the program directory builds and runs the program; in a --lib directory 'rho test' runs the suite.",
     ],
