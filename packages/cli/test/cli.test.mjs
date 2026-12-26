@@ -1228,13 +1228,13 @@ describe("rho CLI", () => {
       writeFileSync(
         join(dir, "vector.rho"),
         [
-          "struct Point { x: i32, y: i32 }",
+          "pub struct Point { x: i32, y: i32 }",
           "",
-          "fn make(x: i32, y: i32) -> Point {",
+          "pub fn make(x: i32, y: i32) -> Point {",
           "  return Point { x: x, y: y };",
           "}",
           "",
-          "fn sum(p: Point) -> i32 {",
+          "pub fn sum(p: Point) -> i32 {",
           "  return p.x + p.y;",
           "}",
           "",
@@ -1273,14 +1273,14 @@ describe("rho CLI", () => {
 
   it("check: passes a three-file chain and a library without main", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "c.rho"), "fn deepest() -> i32 { return 100; }\n");
+      writeFileSync(join(dir, "c.rho"), "pub fn deepest() -> i32 { return 100; }\n");
       writeFileSync(
         join(dir, "b.rho"),
-        'import "c";\nfn deeper() -> i32 { return c.deepest() + 10; }\n',
+        'import "c";\npub fn deeper() -> i32 { return c.deepest() + 10; }\n',
       );
       writeFileSync(
         join(dir, "a.rho"),
-        'import "b";\nfn deep() -> i32 { return b.deeper() + 1; }\n',
+        'import "b";\npub fn deep() -> i32 { return b.deeper() + 1; }\n',
       );
       writeFileSync(
         join(dir, "main.rho"),
@@ -1293,14 +1293,14 @@ describe("rho CLI", () => {
 
   it("errors name the file they came from", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
+      writeFileSync(join(dir, "bad.rho"), "pub fn f() -> i32 { return x; }\n");
       writeFileSync(
         join(dir, "main.rho"),
         'import "bad";\nfn main() -> i32 { return bad.f(); }\n',
       );
       const result = rho("check", join(dir, "main.rho"));
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /bad\.rho:1:24: error/);
+      assert.match(result.stderr, /bad\.rho:1:28: error/);
       assert.match(result.stderr, /undefined variable 'x'/);
     }));
 

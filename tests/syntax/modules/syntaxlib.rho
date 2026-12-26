@@ -1,18 +1,21 @@
 // A module fixture for the syntax index: the imports entry imports this file
 // the way any program imports a sibling module. Its stem, `syntax-lib`, is
-// the module name every reference qualifies through.
+// the module name every reference qualifies through. A module's import
+// surface is its `pub` declarations, so everything the importing entry
+// reads qualified carries the mark; `LIB_SPAN` also shows a constant
+// expression over a surface constant declared beside it.
 
-struct Item {
+pub struct Item {
   name: string,
   amount: i32,
 }
 
-enum Level {
+pub enum Level {
   Low,
   High(i32),
 }
 
-const LIB_SCALE: i32 = 10;
+pub const LIB_SCALE: i32 = 10;
 
 /// The module's aggregate surface: an array constant the importing program
 /// reads qualified (`syntaxlib.LIB_TABLE`), and a constant expression over
@@ -21,7 +24,7 @@ pub const LIB_TABLE: Array[i32] = [3, 6, 9];
 
 pub const LIB_SPAN: i32 = LIB_SCALE * 2;
 
-fn total(xs: Array[Item]) -> i32 {
+pub fn total(xs: Array[Item]) -> i32 {
   let mut sum = 0;
   for it in xs {
     sum += it.amount;

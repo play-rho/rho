@@ -187,7 +187,7 @@ describe("dts: generateDeclarations", () => {
       "}",
       "",
     ].join("\n"), {
-      resolve: (path: string) => (path === "m.rho" ? 'extern "env" fn drop_one(a: Array[byte]);\nfn noop2(a: Array[byte]) { drop_one(a); }\n' : null),
+      resolve: (path: string) => (path === "m.rho" ? 'extern "env" fn drop_one(a: Array[byte]);\npub fn noop2(a: Array[byte]) { drop_one(a); }\n' : null),
     });
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
     const generated = generateDeclarations(project.result.wasm!, { moduleName: "shop" })!;
@@ -230,7 +230,7 @@ describe("dts: generateDeclarations", () => {
         "}",
         "",
       ].join("\n"),
-      { resolve: (path: string) => (path === "m.rho" ? 'extern "env" fn noop(c: char) -> char;\nfn noop2(c: char) -> char { noop(c) }\n' : null) },
+      { resolve: (path: string) => (path === "m.rho" ? 'extern "env" fn noop(c: char) -> char;\npub fn noop2(c: char) -> char { noop(c) }\n' : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
     const generated = generateDeclarations(project.result.wasm!, { moduleName: "demo" })!;

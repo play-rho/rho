@@ -1792,18 +1792,18 @@ describe("LSP robustness against pathological messages", () => {
 // ---------------------------------------------------------------------------
 
 const VEC_SOURCE = [
-  "struct Vec3 { a: i32, b: i32, c: i32 }",
+  "pub struct Vec3 { a: i32, b: i32, c: i32 }",
   "",
-  "enum Color {",
+  "pub enum Color {",
   "  Red,",
   "  Green,",
   "}",
   "",
-  "fn make(x: i32, y: i32) -> i32 {",
+  "pub fn make(x: i32, y: i32) -> i32 {",
   "  return x + y;",
   "}",
   "",
-  "fn pick[T](flag: bool, a: T, b: T) -> T {",
+  "pub fn pick[T](flag: bool, a: T, b: T) -> T {",
   "  let chosen = if flag { a } else { b };",
   "  chosen",
   "}",
@@ -1851,7 +1851,7 @@ describe("LSP multi-file projects", () => {
     const h = createHarness();
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
     try {
-      writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
+      writeFileSync(join(dir, "bad.rho"), "pub fn f() -> i32 { return x; }\n");
       const main = 'import "bad";\n\nfn main() -> i32 {\n  bad.f()\n}\n';
       writeFileSync(join(dir, "main.rho"), main);
       const uri = pathToFileURL(join(dir, "main.rho")).href;
@@ -1983,13 +1983,13 @@ describe("LSP multi-file projects", () => {
           position: { line, character },
         }).result as LspLocation | null;
 
-      // `make` in `vec.make(20, 22)` -> `fn make` at vec.rho line 7.
+      // `make` in `vec.make(20, 22)` -> `pub fn make` at vec.rho line 7.
       const fnDef = defAt(3, 16);
       assert.ok(fnDef !== null);
       assert.equal(fnDef.uri, vecUri);
       assert.deepEqual(fnDef.range, {
-        start: { line: 7, character: 3 },
-        end: { line: 7, character: 7 },
+        start: { line: 7, character: 7 },
+        end: { line: 7, character: 11 },
       });
 
       // `Vec3` in the type annotation `let v: vec.Vec3` -> the struct decl.
@@ -1997,8 +1997,8 @@ describe("LSP multi-file projects", () => {
       assert.ok(typeDef !== null);
       assert.equal(typeDef.uri, vecUri);
       assert.deepEqual(typeDef.range, {
-        start: { line: 0, character: 7 },
-        end: { line: 0, character: 11 },
+        start: { line: 0, character: 11 },
+        end: { line: 0, character: 15 },
       });
 
       // `Vec3` in the struct literal `vec.Vec3 { ... }` -> the same decl.
@@ -2006,8 +2006,8 @@ describe("LSP multi-file projects", () => {
       assert.ok(litDef !== null);
       assert.equal(litDef.uri, vecUri);
       assert.deepEqual(litDef.range, {
-        start: { line: 0, character: 7 },
-        end: { line: 0, character: 11 },
+        start: { line: 0, character: 11 },
+        end: { line: 0, character: 15 },
       });
 
       // `Color` in the value `vec.Color.Red` -> the enum decl.
@@ -2015,8 +2015,8 @@ describe("LSP multi-file projects", () => {
       assert.ok(enumDef !== null);
       assert.equal(enumDef.uri, vecUri);
       assert.deepEqual(enumDef.range, {
-        start: { line: 2, character: 5 },
-        end: { line: 2, character: 10 },
+        start: { line: 2, character: 9 },
+        end: { line: 2, character: 14 },
       });
 
       // `Red` in the same path -> the variant decl.
@@ -2033,8 +2033,8 @@ describe("LSP multi-file projects", () => {
       assert.ok(patternEnumDef !== null);
       assert.equal(patternEnumDef.uri, vecUri);
       assert.deepEqual(patternEnumDef.range, {
-        start: { line: 2, character: 5 },
-        end: { line: 2, character: 10 },
+        start: { line: 2, character: 9 },
+        end: { line: 2, character: 14 },
       });
 
       const patternVariantDef = defAt(7, 15);
@@ -2140,8 +2140,8 @@ describe("LSP multi-file projects", () => {
         assert.ok(loc !== null, `expected a location on line ${line}`);
         assert.equal(loc.uri, vecUri);
         assert.deepEqual(loc.range, {
-          start: { line: 11, character: 3 },
-          end: { line: 11, character: 7 },
+          start: { line: 11, character: 7 },
+          end: { line: 11, character: 11 },
         });
       }
     } finally {
@@ -2702,25 +2702,25 @@ describe("LSP references", () => {
 // file (the area impl calls `make` unqualified), and carries a local that
 // shadows `make` — rename and references must leave that local alone.
 const CROSS_VEC = [
-  "struct Vec3 {",                                  //  0
+  "pub struct Vec3 {",                                  //  0
   "  a: i32,",                                      //  1
   "  b: i32,",                                      //  2
   "}",                                              //  3
   "",                                               //  4
-  "enum Color {",                                   //  5
+  "pub enum Color {",                                   //  5
   "  Red,",                                         //  6
   "  Green(i32),",                                  //  7
   "}",                                              //  8
   "",                                               //  9
-  "trait Shape {",                                  // 10
+  "pub trait Shape {",                                  // 10
   "  fn area(self) -> i32;",                        // 11
   "}",                                              // 12
   "",                                               // 13
-  "fn make(x: i32, y: i32) -> i32 {",               // 14
+  "pub fn make(x: i32, y: i32) -> i32 {",               // 14
   "  return x + y;",                                // 15
   "}",                                              // 16
   "",                                               // 17
-  "fn pick[T](flag: bool, a: T, b: T) -> T {",      // 18
+  "pub fn pick[T](flag: bool, a: T, b: T) -> T {",      // 18
   "  let chosen = if flag { a } else { b };",       // 19
   "  chosen",                                       // 20
   "}",                                              // 21
@@ -2731,7 +2731,7 @@ const CROSS_VEC = [
   "  }",                                            // 26
   "}",                                              // 27
   "",                                               // 28
-  "fn confuse() -> i32 {",                          // 29
+  "pub fn confuse() -> i32 {",                          // 29
   "  let make = 7;",                                // 30
   "  make + pick(true, 1, 2)",                      // 31
   "}",                                              // 32
@@ -3167,7 +3167,7 @@ describe("LSP cross-file rename and references", () => {
   it("another module's same-named function never joins the rename", () => {
     const h = createHarness();
     const UTIL = [
-      "fn make(x: i32) -> i32 {",
+      "pub fn make(x: i32) -> i32 {",
       "  return x;",
       "}",
     ].join("\n");
@@ -3176,7 +3176,7 @@ describe("LSP cross-file rename and references", () => {
     const VEC_WITH_UTIL = [
       'import "util";',
       "",
-      "fn make(x: i32, y: i32) -> i32 {",
+      "pub fn make(x: i32, y: i32) -> i32 {",
       "  return x + y;",
       "}",
       "",

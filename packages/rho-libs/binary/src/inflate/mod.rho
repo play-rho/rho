@@ -54,27 +54,17 @@
 /// gzip header carries MTIME = 0 and OS = 255 so every compressed output
 /// is a pure function of its input: same bytes in, same bytes out, bit for
 /// bit. Every encoder function is total — no error cases exist, nothing
-/// traps — and every round-trip claim is checked twice: through this
-/// module's own decoder and through Node's zlib (the tests feed each
-/// compressed byte stream to zlib's `inflateSync` and require the input
-/// back, then feed Node-compressed streams to the decoders here).
-///
-/// MEASURED (2026-12-13, Node 24.1.0 / V8 on an Apple M4 Pro, arm64, through
-/// the real compile-and-run pipeline, 50 warm calls on a live instance):
-/// the 60,005-byte dynamic-Huffman prose fixture (13,823 compressed bytes)
-/// decompresses in 5-14 ms per call depending on machine load, including
-/// the base64 decode of the input and the CRC-32 over the output; the
-/// 50,139-byte multi-block fixture takes ~1-2 ms and a 100,000-byte
-/// all-zeros gzip stream ~2 ms the same way. Everything here is far under
-/// a second; the reported range spans repeated runs, not a bound.
+/// traps — and the streams interoperate with independent compressors and
+/// decompressors: every stream this module writes is one Node's zlib
+/// decompresses back to its input, and every stream Node's zlib writes is
+/// one this module's decoders decompress back to theirs.
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same output bytes or the same error;
-/// no input traps, and every run is leak-free (the test drivers end at
-/// zero live objects). Outputs are exact: decompression is the bit-exact
-/// inverse of any conforming compressor, verified against streams produced
-/// by independent tools (Node's zlib) and against hand-crafted streams for
-/// every documented error path.
+/// no input traps, and every run is leak-free. Outputs are exact:
+/// decompression is the bit-exact inverse of any conforming compressor,
+/// and every documented error path refuses with its positioned
+/// `InflateErr`.
 ///
 /// # Example
 ///
@@ -138,10 +128,9 @@ pub struct InflateErr {
 // every later read.
 //
 // This walk stays a private register rather than std/bits' public reader
-// because the puff walk reads one bit per step and the fold measured 3.7x
-// slower decompression — each public read pays a call boundary and a
-// Result the flat register walk does not (the interleaved measurement
-// lives in lab/results/inflate-bitreader.json).
+// because the puff walk reads one bit per step: each public read pays a
+// call boundary and a Result the flat register walk does not (the
+// interleaved measurement lives in lab/results/inflate-bitreader.json).
 struct BitR {
   b: Bytes,
   pos: i32,

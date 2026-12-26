@@ -20,9 +20,9 @@
 ///
 /// MEASUREMENT, NEVER ASSERTION. Nothing here compares a timing to a
 /// threshold or a machine to another: the stats are the caller's to print or
-/// ignore, and the tests pin only the laws any run must satisfy (positive
-/// spans, min <= median, the recorded batch and iteration counts) — never a
-/// wall number, because machines differ.
+/// ignore, and what the module guarantees is only the laws any run must
+/// satisfy (positive spans, min <= median, the recorded batch and iteration
+/// counts) — never a wall number, because machines differ.
 ///
 /// THE NUMBERS. `nsPerOpMin`/`nsPerOpMedian` scale a batch span into
 /// nanoseconds per `body()` call (`ms * 1e6 / iters`); `summarize` renders
@@ -46,7 +46,7 @@
 /// import "std/bench";
 ///
 /// fn main() -> i32 {
-///   // MEASUREMENT, never assertion: what the suite pins are the LAWS —
+///   // MEASUREMENT, never assertion: the answers obey the LAWS —
 ///   // a non-negative min, min <= median, the requested counts — never a
 ///   // wall number, because machines differ.
 ///   let r = bench.bench("sum", 1000, fn() -> unit {

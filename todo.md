@@ -78,70 +78,6 @@ per-commit artifact, and the Firefox cells land in
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 in `docs/engine-matrix.md` from the green run.
 
-### 153. Source comments and public module docs: caller contracts, not engineering chronicles
-
-**Why.** Item 147 landed only a diet and a style-guide rule; the prose
-audit explicitly excludes every source file's comments, so long
-development narratives, measurement history and reviewer-directed prose
-still sit above compiler passes, std modules and rho-libs sources. The
-same commit-history voice appears in internal notes. A comment should
-explain the invariant or non-obvious why beside the code it governs, and
-public `///` docs should state the caller's contract; neither is a diary.
-
-**Change.** Audit every public `///` block and the largest compiler,
-std and rho-libs comment headers against spec/style.md's two shapes.
-Keep one-sentence contracts, arguments, returns, errors and lifetimes on
-public APIs; move proofs, alternatives considered and measured history
-to the reference chapter or `lab/notes/`; delete self-narration and
-stale counts. Treat copied measurements in comments as data that must be
-removed or generated. Extend the mechanical prose audit with a
-source-comment register check (banned historical/ledger markers in
-comments, publishable `///` pages rendered by `rho doc`), while keeping
-an allowlist for ordinary technical uses. Record a per-area
-disposition for the largest comment blocks and have a fresh reader
-verify the public API pages read as contracts without consulting the
-compiler source.
-
-**Acceptance.** No public `///` module/function page narrates history,
-test runs or reviewer commentary; the largest comment blocks are
-shortened, moved or justified as invariants; every normative sentence
-that was removed lands in the owning reference page; comments contain
-no stale hand-copied test/benchmark counts, commit hashes or dates; the
-generated API pages render cleanly and the style-guide check plus a
-fresh-reader sample review are green.
-
-### 154. Release pipeline hardening: self-contained artifacts and real install gates
-
-**Why.** The release path still has known holes that cannot be deferred
-as debt. `packages/vscode` depends on `vscode-languageclient` while the
-release workflow packages it with `vsce package --no-dependencies`, so
-the VSIX can ship without its runtime dependency. Tag builds run only a
-fast subset rather than the full release gate; publish jobs time out at
-fifteen minutes while every one of the thirteen library manifests runs a
-workspace-wide `prepublishOnly`; there is no dry-run, resumable publish
-or post-publish registry installation check. CI installs neither
-wasmtime nor wasm-tools/wasm-opt, so those tests silently skip.
-
-**Change.** Make every published artifact self-contained: bundle or
-whitelist the VS Code client runtime, pin the vsce version, and add a
-clean-profile VSIX install/activation smoke. Pin and install the wasm
-toolchain in CI so parity/component/opt tests execute or fail loudly.
-Run the complete release gate (browser, soak, Electron, engine matrix
-where available) for a release candidate, not only the fast suite.
-Replace per-package workspace-wide prepublish hooks with a per-package
-prepack build, split publish into bounded resumable jobs with a
-dry-run, and add a fresh-registry install/import smoke that verifies
-every public package. Update release docs and tests to match the real
-workflow; these are release blockers, not post-release debts.
-
-**Acceptance.** A clean machine can install the VSIX and activate the
-language server; packed artifacts contain their runtime dependencies;
-CI fails or runs the wasm-tool tests with the pinned tools; a dry-run
-rehearses the full publish without network credentials, a resumed
-publish skips already-published versions safely, and the registry smoke
-installs and imports every public package from the real registry; tag
-release runs the full gate.
-
 ### 155. Make @rho-libs/kernels and @rho-libs/ndarray genuinely fast, with guaranteed accelerated paths
 
 **Why.** `@rho-libs/kernels` is meant to be the shared performance
@@ -295,49 +231,6 @@ check restores performance; cached analyses are invalidated on mutation
 (tested with a mutating pass); existing pass-off A/B switches and their
 records still work through internal pipeline configuration; the full
 compiler and release gates stay green.
-
-### 158. Optimization IR and SSA migration: an explicit incremental architecture program
-
-**Why.** The mid-level IR's local slots mirror wasm locals and its
-control flow is structured; that is convenient for RC insertion and the
-wasm emitter (keep it as MIR/LIR), but global dataflow, value numbering,
-LICM, alias-aware bounds and loop vectorization are then forced into
-per-pass local pattern matching. SSA is the standard substrate for those
-analyses, yet a big-bang rewrite before 0.1.0 would risk the working
-compiler. Leaving this undecided is also not acceptable: 0.1.0 is the
-point where external contracts freeze, while the optimizer architecture
-needs a planned evolution rather than more ad-hoc passes.
-
-**Change.** Write and accept an architecture decision record before
-starting the migration: compare CFG+SSA with structured SSA/block
-arguments (and region/sea-of-nodes alternatives) for a structured wasm
-target; separate MIR (typed ownership/RC, memory effects, trap and
-region facts preserved) from an optimization IR and a lowering/legalize
-step back to structured LIR. Make ownership, alias, effects, bounds and
-float/order laws explicit enough that optimization passes do not depend
-on lowerer spelling or sit before RC insertion by accident. Introduce
-the chosen optimization IR incrementally: first a canonical,
-def-use/dominance-bearing form for analyzable regions or functions,
-then migrate passes in descending payoff — constant propagation/GVN,
-bounds/range, LICM/hoisting, strength reduction, unrolling, then the
-SIMD vectorization pass with a target cost model and legal scalar
-fallback. Keep the old pipeline and `--opt none` as semantic oracles;
-new and old run behind a flag with differential output, trap, NaN/-0 and
-leak comparisons until the new path is proven. The ADR names SSA/IR
-ownership, the migration order and what remains MIR; no hidden rewrite
-after release.
-
-**Acceptance.** The ADR is accepted and linked from `spec/internals/`;
-a spike demonstrates canonical SSA (or structured-SSA) construction,
-round-trip to wasm and dominance/use-def queries on a real numeric
-loop; at least one substantial pass (constant propagation/GVN or the
-vectorizer) runs on the new IR with output identical to the old
-pipeline on the corpus and equal-or-better measured performance;
-ownership/RC/trap/NaN differential tests run both pipelines; the
-vectorizer obtains its facts from declared analyses and target/cost
-model rather than matched lowerer shapes; `--opt none` remains the
-independent scalar oracle. This is scheduled architecture work, not a
-deferred debt entry.
 
 ### 159. Move nn, audio and graphics off direct SIMD: consumers use kernels/ndarray
 

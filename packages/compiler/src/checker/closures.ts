@@ -215,7 +215,16 @@ return class extends Base {
     };
 
     const prevFnCtx = this.fnCtx;
-    this.fnCtx = { sig: closureSig, loopDepth: 0, labels: [], loopStack: [] };
+    // A closure checks in its creating function's module: `<closure>` names
+    // no module itself, so the visibility law's exemption reads the
+    // creation point's answer.
+    this.fnCtx = {
+      sig: closureSig,
+      loopDepth: 0,
+      labels: [],
+      loopStack: [],
+      modulePrefix: prevFnCtx?.modulePrefix ?? "",
+    };
     const prevClosureBody = this.closureBodyChecking;
     this.closureBodyChecking = expr;
     const errorsAtEntry = this.errorCount;

@@ -6,6 +6,7 @@
 
 import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, DestructurePattern, Diagnostic, Expr, ExprStmt, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, LetStmt, Param, Pattern, RhoType, Span, Stmt, StructDef, Token, TraitDecl, VariantPat } from "./compiler-types.js";
 import { formatRhoType, type AnalysisDoc } from "./doc.js";
+import { lintCode } from "@play-rho/compiler/lint-rules";
 import { validateRenameName } from "./rename.js";
 
 // ---------------------------------------------------------------------------
@@ -48,7 +49,7 @@ import { validateRenameName } from "./rename.js";
  * `_` (the language writes both). Everything else that starts uppercase
  * warns.
  */
-export const CAMELCASE_LINT_CODE = "W0212";
+export const CAMELCASE_LINT_CODE = lintCode("camelcase-law");
 
 /** True for a name the camelCase law accepts: it starts lowercase. */
 function isCamelCaseName(name: string): boolean {
@@ -354,7 +355,7 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
  * own `typeOf` table. `error`-typed and unresolved expressions stay silent —
  * a broken program is the checker's voice, not the lint's.
  */
-export const DISCARDED_RESULT_LINT_CODE = "W0213";
+export const DISCARDED_RESULT_LINT_CODE = lintCode("discarded-result");
 
 /**
  * The float-equality lint (W0214): `==` / `!=` between two computed
@@ -366,7 +367,7 @@ export const DISCARDED_RESULT_LINT_CODE = "W0213";
  * offers no quick fix — the right epsilon (or the deliberate exact spelling)
  * is the program's own decision, not the editor's.
  */
-export const FLOAT_EQUALITY_LINT_CODE = "W0214";
+export const FLOAT_EQUALITY_LINT_CODE = lintCode("float-equality");
 
 /**
  * The reference-cycle lint (W0215): an assignment or push that stores an
@@ -394,7 +395,7 @@ export const FLOAT_EQUALITY_LINT_CODE = "W0214";
  * remedy, and offers no quick fix — which side turns weak is the
  * program's own decision.
  */
-export const CYCLE_LINT_CODE = "W0215";
+export const CYCLE_LINT_CODE = lintCode("reference-cycle");
 
 /**
  * The lint codes the language server allocates, in order. The compiler's

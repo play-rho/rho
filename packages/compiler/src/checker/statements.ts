@@ -56,7 +56,7 @@ import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.
 import type { CheckerCtor } from "./core.js";
 import { isMatchableScrutinee, patternIsIrrefutable } from "./coverage.js";
 import { blockDiverges, containsReturn, exprDiverges } from "./diverges.js";
-import { bindingMovedMessage } from "./overload-types.js";
+import { bindingMovedMessage, modulePrefixOf } from "./overload-types.js";
 import { LoopBreakRecord, moduleOfName } from "./records.js";
 
 export function WithStatements<TBase extends CheckerCtor>(Base: TBase) {
@@ -1353,6 +1353,18 @@ return class extends Base {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
+    // A future exposes no fields to write either: the frame's words are the
+    // state machine's own representation, and a hand-written store would
+    // corrupt the machine (the same law the read path spells).
+    if (objectType.def.future !== undefined) {
+      this.error(
+        `a future exposes no fields — the frame's words are the state machine's own: await it ('await f', or 'await f?' across a Result answer), or read its state with 'cancelled(f)'`,
+        fieldTarget.fieldSpan,
+        "E0205",
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
     // A packed-struct view target: the elem's fields are the write surface
     // (the write lands in the borrowed region at the packed offset).
     const fieldType =
@@ -2086,7 +2098,7 @@ return class extends Base {
     if (this.currentSelfType === undefined && sig.isImplMethod === true && sig.params[0] !== undefined) {
       this.currentSelfType = sig.params[0].type;
     }
-    this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [] };
+    this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [], modulePrefix: modulePrefixOf(sig.name) };
     // The slice-return law's seat: a slice-returning signature
     // opens the body law — every `return` of a slice value and the body's
     // tail must root their view chains at one of THESE parameters, and the

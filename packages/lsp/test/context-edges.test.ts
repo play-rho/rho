@@ -378,11 +378,11 @@ describe("JSON-RPC plumbing negatives", () => {
 // ---------------------------------------------------------------------------
 
 const VEC_SOURCE = [
-  "struct Vec3 {",
+  "pub struct Vec3 {",
   "  a: i32,",
   "}",
   "",
-  "enum Color {",
+  "pub enum Color {",
   "  Red,",
   "  Green(i32),",
   "}",
@@ -442,7 +442,7 @@ describe("LSP cross-file qualified variant patterns", () => {
       const enumSeg = defAt(h, uri, main, "Color.Green(7)", "let e = ");
       assert.ok(enumSeg !== null);
       assert.equal(enumSeg.uri, vecUri);
-      assert.equal(lines[enumSeg.range.start.line], "enum Color {");
+      assert.equal(lines[enumSeg.range.start.line], "pub enum Color {");
 
       const variantSeg = defAt(h, uri, main, "Green(7)", "let e = ");
       assert.ok(variantSeg !== null);
@@ -456,7 +456,7 @@ describe("LSP cross-file qualified variant patterns", () => {
       assert.equal(lines[patVariant.range.start.line], "  Green(i32),");
       const patEnum = defAt(h, uri, main, "Color.Green(k)", "    vec.");
       assert.ok(patEnum !== null);
-      assert.equal(lines[patEnum.range.start.line], "enum Color {");
+      assert.equal(lines[patEnum.range.start.line], "pub enum Color {");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

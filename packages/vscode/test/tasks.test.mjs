@@ -573,7 +573,7 @@ describe("the $rho problem matcher against real CLI output", () => {
   });
 
   it("maps a runtime test failure's `at file:line:col` to a problem", () => {
-    writeFileSync(join(workspace, "lib.rho"), "fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n");
+    writeFileSync(join(workspace, "lib.rho"), "pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n");
     writeFileSync(
       join(workspace, "lib.test.rho"),
       'import "lib";\n\nfn main() -> i32 {\n  assert(lib.add(1, 2) == 4, "add broken");\n  0\n}\n',
@@ -643,7 +643,7 @@ describe("the $rho problem matcher against real CLI output", () => {
 
   it("matches nothing on a passing build or a passing test", () => {
     writeFileSync(join(workspace, "main.rho"), "fn main() -> i32 {\n  0\n}\n");
-    writeFileSync(join(workspace, "quiet.rho"), "fn twice(n: i32) -> i32 {\n  n * 2\n}\n");
+    writeFileSync(join(workspace, "quiet.rho"), "pub fn twice(n: i32) -> i32 {\n  n * 2\n}\n");
     writeFileSync(
       join(workspace, "quiet.test.rho"),
       'import "quiet";\n\nfn main() -> i32 {\n  assert(quiet.twice(3) == 6, "twice");\n  0\n}\n',

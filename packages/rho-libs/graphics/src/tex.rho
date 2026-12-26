@@ -427,7 +427,7 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
 /// penalties `linePen`/`hyphenPen`/`exHyphenPen`, the demerit trio
 /// `adjDem`/`dblHyphDem`/`finalHyphDem`, and `emergency` the
 /// \emergencystretch. All widths are scaled points (`spOf` converts).
-struct Typeset {
+pub struct Typeset {
   font: TexFont,
   measure: i64,
   pageHeight: i64,
@@ -1384,7 +1384,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
 /// glyph-index ends, each line's badness, demerits, overfull flag,
 /// baseline and depth, the text block's width and content height, and
 /// the paragraph's total demerits. `Laid` is the unit's whole output
-/// surface: `svgOf` renders it, the tests pin it.
+/// surface: `svgOf` renders it.
 struct Laid {
   cp: Array[i32],
   x: Array[f64],

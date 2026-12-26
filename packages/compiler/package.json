@@ -34,6 +34,10 @@
       "types": "./dist/src/builtins-doc.d.ts",
       "import": "./dist/src/builtins-doc.js"
     },
+    "./lint-rules": {
+      "types": "./dist/src/lint-rules.d.ts",
+      "import": "./dist/src/lint-rules.js"
+    },
     "./doc-text": {
       "types": "./dist/src/doc-text.d.ts",
       "import": "./dist/src/doc-text.js"

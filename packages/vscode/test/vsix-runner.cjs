@@ -19,6 +19,7 @@
 
 const assert = require("node:assert/strict");
 const { appendFileSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
 
 console.log("[vsix-runner] module loaded");
 
@@ -123,7 +124,9 @@ function run() {
       trace(`FAILED: ${err && err.stack ? err.stack : err}`);
       throw err;
     }
-  });
+  })(); // Invoked: the harness awaits run()'s return, so this must be the
+  // running check's promise — an uncalled async function resolves as a
+  // vacuous pass and the window never signals, wedging the launch.
 }
 
 module.exports = { run };

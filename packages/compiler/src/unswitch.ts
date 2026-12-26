@@ -642,8 +642,8 @@ function findCandidate(fn: IrFunc, loop: Extract<IrInstr, { k: "while" }>): Cand
     // before the `if`, exactly once, and the producer chain back through
     // pure scalar computation reaches only invariant leaves. The prefix
     // walk records each producer's body index as it finds it — the chain
-    // walk below used to re-derive the same index per member with a
-    // `body.indexOf` identity scan.
+    // walk below would otherwise re-derive the same index per member with
+    // a `body.indexOf` identity scan.
     const prefix = new Map<number, { n: number; instr: IrInstr; at: number }>();
     for (let q = 0; q < ifPos; q++) {
       const w = writerOf(body[q]!);

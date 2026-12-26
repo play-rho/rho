@@ -2436,7 +2436,8 @@ fn main() -> i32 {
             <code>*.test.rho</code> check as the programs they are — the same root rules, the
             manifest's <code>[dependencies]</code> routing their imports — while any other file
             checks as a module, exactly the way an import of it compiles: <code>pub</code> stays
-            the module's public-surface notation, the export rules do not apply, and
+            the module's import-surface notation (the visibility law in the imports section
+            below), the export rules do not apply, and
             <code>main</code> there is still E0201.
           </p>
           <p>
@@ -2492,6 +2493,25 @@ fn main() -> i32 {
               types, enums, traits and structs, <code>vector.fn_name(...)</code> for functions,
               <code>vector.Color.Red</code> for enum variants. Inside its own file an item keeps
               its plain name; two files can both define <code>helper</code> without colliding.
+            </li>
+            <li>
+              <strong><code>pub</code> is the module's import surface</strong> (E0251): the
+              module's own files read every name bare — two files of one module share one
+              namespace — while another file reaches the module only through an import, so every
+              qualified head the import map resolves (<code>lib.helper</code>, a type or
+              struct-literal head, a pattern's variant path, an impl header's trait, a bound)
+              answers the module's <code>pub</code> declarations alone; a fn, constant, type or
+              trait without the mark refuses at the use, naming the declaring module and the fix
+              — spell <code>pub</code> on the declaration (the quick fix inserts it), or keep the
+              use inside the declaring module. The method-call sugar resolves over the same
+              surface: a unit fn whose declaration is not <code>pub</code> is no sugar candidate.
+              Two shapes ride the surface beside the <code>pub</code> rows: an
+              <code>extern</code> declaration (the host import the module boundary itself owns,
+              so the qualified call reaches it), and an overload set's name (the set is one name
+              the module offers; E0206 keeps a <code>pub fn</code> name unique — an export is one
+              ABI row — so a set carries no mark of its own). The root file owns no import
+              surface: nothing imports it, and its <code>pub</code> stays the export law's
+              material.
             </li>
             <li>
               <strong>Nothing is re-exported</strong>, not transitively: if
@@ -3078,7 +3098,7 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0250</code> (E0204 the import file spellings
+              <code>E0251</code> (E0204 the import file spellings
               family, E0208 the float literal fit
               family, E0211 the top-level-constant family, E0212 the
               mutating-methods family, E0213 the Map/Set key-type family,
@@ -3145,7 +3165,11 @@ fn main() -&gt; i32 {
               value-struct-returning, an <code>async</code> extern paired
               with <code>optional</code> or <code>throws</code> or returning
               unit, an <code>async</code> method, a <code>defer</code> inside
-              an <code>async fn</code>)), the capability block through
+              an <code>async fn</code>), E0251 the import visibility law
+              family (a cross-module use of a non-<code>pub</code>
+              declaration — any qualified head an import map resolves
+              reaching a declaration the declaring module does not mark
+              <code>pub</code>)), the capability block through
               <code>E0305</code> (E0301 the panic hook's registration family,
               E0302 the host surface's
               wasi-tier gate (the manifest's <code>[host] wasi</code> key
@@ -3187,6 +3211,15 @@ fn main() -&gt; i32 {
               free warning number.
             </li>
           </ul>
+          <p>
+            One rule table backs both lint ends:
+            <code>packages/compiler/src/lint-rules.ts</code> (exported as
+            <code>@play-rho/compiler/lint-rules</code>) holds every lint's code, stable name,
+            voice and quick-fix family and title, and the lint pass and the language server both
+            derive from it — where a rule carries a mechanical fix, the editor's code action
+            applies <code>rho lint --fix</code>'s exact edits, so the two ends cannot drift apart
+            (parity tests hold the table to it over real fixtures).
+          </p>
           <div class="table-scroll">
             <table class="spec-table">
               <thead>
@@ -3566,6 +3599,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>the async marks' laws</td>
                   <td>an <code>async</code> spelling breaking the async laws: an <code>await</code> outside an <code>async fn</code> (a closure inside one included), an <code>await</code> inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an <code>async fn</code> that is generic, carries the export mark, is <code>main</code>, returns a value struct, or an <code>async</code> extern marked <code>optional</code> or <code>throws</code> too, an <code>async</code> extern returning unit, an <code>async</code> impl or trait method, or a <code>defer</code> inside an <code>async fn</code> — each refusal names the law that shape breaks; follow the message's named fix</td>
+                </tr>
+<tr>
+                  <th scope="row"><code>E0251</code></th>
+                  <td>project driver</td>
+                  <td>the import visibility law</td>
+                  <td>a cross-module use of a non-<code>pub</code> declaration: a qualified name (<code>helper.helper</code>), a type, pattern or struct-literal head, an impl header's target or trait, a bound, a variant path — any head an import map resolves — reaching a declaration the declaring module does not mark <code>pub</code>; <code>pub</code> is the module's import surface (its own files read every name bare, and the method-call sugar resolves over the same surface), so the fix is to spell <code>pub</code> on the declaration in its own module (the quick fix inserts the mark) or keep the use inside the declaring module</td>
                 </tr>
 <tr>
                   <th scope="row"><code>E0300</code></th>

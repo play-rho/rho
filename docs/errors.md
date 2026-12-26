@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0205 is the checker's fallback voice, the checker block runs through E0250 (E0231-E0234 are the #[export] attribute and the export-closure families; E0221 the generic-declaration family, E0222 closure inference, E0213 the Map/Set key-type law, E0224 collection construction without type information, E0235 the build-time constant override family, E0208 the float literal fit family, E0229 the associated-member binding law, E0230 the impl-ownership and extension-method families, E0236 the comptime evaluation law, E0239 the binary dependency link surfaces, E0240 the [lib.instantiate] instantiation lists, E0241 the link door boundary, E0237 the const generic arguments family, E0242 the real-time allocation law, E0243-E0245 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0246 the fn-value position family, E0247 the fn invoke set family, E0238 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0248 the worker export's module law, E0249 the extern class member law, E0250 the async marks' laws) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0251` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0205 is the checker's fallback voice, the checker block runs through E0251 (E0231-E0234 are the #[export] attribute and the export-closure families; E0221 the generic-declaration family, E0222 closure inference, E0213 the Map/Set key-type law, E0224 collection construction without type information, E0235 the build-time constant override family, E0208 the float literal fit family, E0229 the associated-member binding law, E0230 the impl-ownership and extension-method families, E0236 the comptime evaluation law, E0239 the binary dependency link surfaces, E0240 the [lib.instantiate] instantiation lists, E0241 the link door boundary, E0237 the const generic arguments family, E0242 the real-time allocation law, E0243-E0245 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0246 the fn-value position family, E0247 the fn invoke set family, E0238 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0248 the worker export's module law, E0249 the extern class member law, E0250 the async marks' laws, E0251 the import visibility law — the cross-module use of a non-pub declaration) and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0252` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (E0300 the build feature gates family — the disabled-feature refusal, E0301 the panic hook's intrinsic-module-only registration, E0302 the host surface's wasi-tier gate, E0303 the target-arm coverage family, E0304 the handle capability law, E0305 the shared region's build contract) and the next capability or feature family takes the table's next code — allocated through the current set; the next family takes `E0306` |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2064,6 +2064,38 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:3:11: error[E0250]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+```
+
+<a id="E0251"></a>
+
+### E0251 — visibility-boundary
+
+`E0251` · project driver · the import visibility law
+
+a cross-module use of a non-`pub` declaration: a qualified name (`helper.helper`), a type, pattern or struct-literal head, an impl header's target or trait, a bound, a variant path — any head an import map resolves — reaching a declaration the declaring module does not mark `pub`
+
+**Cause.** `pub` is the module's import surface: a module's own files read every name bare, and another file reaches the module only through an import, so the qualified heads the driver resolves through an import map answer the module's `pub` declarations alone — a fn, a constant, a type or a trait without the mark is the module's own, and the method-call sugar resolves over the same surface (a non-pub unit fn is no sugar candidate)
+
+**Fix.** spell `pub` on the declaration in its own module (the quick fix inserts the mark), or keep the use inside the declaring module (its files read the name bare); an extern is a host import and never crosses — the module that needs the host function declares its own extern
+
+**Example message.**
+
+```text
+'helper.helper' is not pub — a module's import surface is its 'pub' declarations: 'helper' declares the function without the mark, so spell 'pub' on it in 'helper', or keep the use inside 'helper' (a module's own files read every name bare)
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "helper";
+fn main() -> i32 {
+  let n = helper.helper();
+  0
+}
+```
+
+```text
+main.rho:3:18: error[E0251]: 'helper.helper' is not pub — a module's import surface is its 'pub' declarations: 'helper' declares the function without the mark, so spell 'pub' on it in 'helper', or keep the use inside 'helper' (a module's own files read every name bare)
 ```
 
 <a id="E0300"></a>

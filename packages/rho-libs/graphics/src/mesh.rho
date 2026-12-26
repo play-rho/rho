@@ -8,7 +8,7 @@
 /// interleaved flat storage graphics/linalg's storage law states ("the
 /// GPU upload paths consume interleaved scalar runs"). `vertexCount()`
 /// and `triangleCount()` read the arrays' shape; every generator's counts
-/// are exact functions of its arguments, and the drivers pin them.
+/// are exact functions of its arguments.
 ///
 /// THE GENERATORS' LAWS. Each generator is a pure function of its
 /// arguments: no randomness, no host state, and every run answers the

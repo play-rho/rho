@@ -35,7 +35,7 @@
 /// THE NUMBER LAW. Storage and accumulation are f32: matmul, the elementwise
 /// ops, dense, conv2d and maxpool2d multiply and add in f32 exactly as
 /// written, so a naive reference looping in the same order reproduces them
-/// bit for bit (the test drivers do). The transcendentals — sigmoid, tanh
+/// bit for bit. The transcendentals — sigmoid, tanh
 /// and softmax's exponentials — are f64 functions in std/math, so each
 /// operand widens, computes, and rounds to f32 once, on store. Xavier's
 /// limit and He's sigma are f64 math for the same reason, rounded once per
@@ -58,15 +58,14 @@
 /// kernels — so the vector form is bit-identical to the scalar one for
 /// EVERY input, NaN payloads and signed zeros included: the width comes
 /// from independent outputs, never from reassociating one sum (dense rides
-/// matmul's walk; its own bias row measured slower as a window add and
-/// stays scalar). What stays scalar, on purpose: softmax's and mse's
+/// matmul's walk; its own bias row stays scalar, a window add would
+/// reassociate it). What stays scalar, on purpose: softmax's and mse's
 /// reductions and every single-chain sum (reassociation would change the
-/// bits — measured on denseBackward's db shape, whose four-column walk
-/// lands only 1.1x because the accumulator chain, not the loads, sets the
-/// pace), and maxpool2d's `if >` chain (f32x4Max carries the wasm
-/// NaN/signed-zero law, not the strict-`>` law, and the surface still has
-/// no lane compare or blend to reproduce it — relu's strict law is refused
-/// for the same reason).
+/// bits — the accumulator chain, not the loads, sets the pace, so a lane
+/// split buys nothing), and maxpool2d's `if >` chain (f32x4Max carries the
+/// wasm NaN/signed-zero law, not the strict-`>` law, and the surface still
+/// has no lane compare or blend to reproduce it — relu's strict law is
+/// refused for the same reason).
 ///
 /// THE ERROR LAW. Every call that can fail answers `Result[_, NnErr]`; the
 /// four variants classify the failure and carry a short message (the

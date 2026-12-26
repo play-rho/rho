@@ -1,6 +1,6 @@
 /**
  * The optimization pass pipeline: the descriptors, the builder and the
- * manager that runs the sequence `compileChecked` used to hand-unroll.
+ * manager that runs the sequence `compileChecked` spells.
  *
  * The three pieces:
  *

@@ -740,7 +740,7 @@ return class extends Base {
     binding.moved = true;
     binding.movedKind = "slice";
     // A slice resolved outside any scope frame (signature validation, error
-    // recovery) keeps the old permanent silence — no frame exists whose pop
+    // recovery) keeps the permanent silence — no frame exists whose pop
     // could end it.
     const undoFrame = this.frozenUndo[this.frozenUndo.length - 1];
     if (undoFrame !== undefined) {

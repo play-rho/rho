@@ -383,8 +383,8 @@ return class extends Base {
    * segment after it, so the diagnostic names the module and what it lacks.
    * When the name matches a unit the host enumerated (the toolchain's std, a
    * project dependency) the diagnostic BECOMES the fix: the import spelling
-   * is the primary message, the forgotten-import shape the survey measured as
-   * the highest-frequency low-cost repair. An empty hint (two units answering
+   * is the primary message, the forgotten-import shape being the commonest
+   * cheap repair. An empty hint (two units answering
    * one name) is no hint; a name nothing offers keeps the plain unknown
    * wording, so a typo never gets a false suggestion.
    */
@@ -2194,7 +2194,7 @@ return class extends Base {
             root.movedBy = expr;
             // The un-move rides the CURRENT scope's undo log when one exists
             // (body checking); a call resolved outside any scope frame keeps
-            // the old permanent silence — there is no frame whose pop could
+            // the permanent silence — there is no frame whose pop could
             // end it.
             const undoFrame = this.frozenUndo[this.frozenUndo.length - 1];
             if (undoFrame !== undefined) {

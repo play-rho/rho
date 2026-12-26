@@ -53,6 +53,21 @@ kernel exists whose calls could move to a relaxed op (the capabilities
 page's cfg(simd) pairs are unlanded stage-8 units). Nothing else in the
 tier table touches results.
 
+One non-tier corner belongs in the same record: a NaN an operation
+generates from non-NaN operands (`0.0 / 0.0`, `inf - inf`, `sqrt` of a
+negative) answers the spec's canonical payload with a sign the spec leaves
+non-deterministic, and the hardware under one engine answers per ISA —
+x86's `divss`/`sqrtss` yield the negative indefinite NaN where ARM yields
+the positive canonical one (the f32 round-trip pin in the compiler's
+unroll suite red-ed on CI on exactly this). So code that needs specific
+NaN bits builds them through `fromBits`; a generated NaN is pinned by its
+canonical payload either sign, or relationally — its `toBits` equality
+across a round trip. What the spec does NOT pin even for an operand NaN
+is payload propagation (an arbitrary payload in may answer any arithmetic
+NaN); V8 and wasmtime carry an operand quiet NaN's payload and sign
+through the scalar ops verbatim, and the float-intrinsics suite pins that
+de-facto law on from_bits-fed patterns only.
+
 ## The engines
 
 The probe grid, answered per engine by `node tools/enginematrix.mjs`

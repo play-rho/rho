@@ -199,7 +199,7 @@ describe("naming lint W0201: the warning fires", () => {
       {
         resolve: (path) =>
           path === "lib.rho"
-            ? "fn lib_total(n: i32) -> i32 {\n  let part_sum = n;\n  return part_sum;\n}\n"
+            ? "pub fn lib_total(n: i32) -> i32 {\n  let part_sum = n;\n  return part_sum;\n}\n"
             : null,
       },
     );

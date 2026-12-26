@@ -174,6 +174,19 @@ export interface StructDef {
    */
   view?: { elem: RhoType };
   /**
+   * The future marker: an async fn's call value — the state-machine frame
+   * the async lowering allocates (`Future$<fnName>` internally). `result`
+   * is the fn's declared return type, the value `await` delivers. The
+   * frame's fields are the machine's own representation, never surface:
+   * the checker refuses field access on a future (the async surface is
+   * `await f` and `cancelled(f)`), and the DISPLAY spelling every
+   * user-facing surface prints is `Future[result]` — the designed async
+   * type name, never the internal `Future$<name>` mangled form. No source
+   * spelling exists for the type: a future is obtained only from an async
+   * fn's call.
+   */
+  future?: { result: RhoType };
+  /**
    * True for `#[repr(packed)]` — the packed memory layout: fields in
    * declaration order at their byte widths, no padding, little-endian (the
    * wasm law), alignment 1. Implies `value`: the value rides the same flat
@@ -1065,6 +1078,9 @@ export function typeName(type: RhoType): string {
       // (diagnostics and mangled names print this).
       return type.name === "v128" ? "V128" : isSimdLanesName(type.name) ? simdSurfaceName(type.name) : type.name;
     case "struct":
+      // A future prints the designed async name, never the internal
+      // `Future$<fnName>` mangled form (see the def marker's law).
+      if (type.def.future !== undefined) return `Future[${typeName(type.def.future.result)}]`;
       return displayTypeName(type.def.name);
     case "enum":
       return displayTypeName(type.def.name);
@@ -2444,14 +2460,25 @@ export interface FnSignature {
    */
   variadic?: VariadicSig;
   /**
+   * True when the declaration carries the `pub` mark (a module fn's own
+   * boundary fact): the name sits in its module's import surface, so the
+   * method-call sugar may resolve a `recv.name(...)` site to it. The
+   * method-sugar eligibility reads it per name — a unit fn whose
+   * declaration is not pub is not on the module's surface, and no sugar
+   * resolves to it (the boundary refusal names the qualified spelling,
+   * E0251). Set by the top-level signature collection; impl methods and
+   * instances carry whatever their declarations spell, but no sugar reads
+   * them (their names are method names, never module-qualified).
+   */
+  pub?: boolean;
+  /**
    * True for a root-module function that is one of the compiled module's
    * exports: under the default mode (no `#[export]` anywhere) every top-level
    * `pub fn`; in explicit mode (at least one `#[export]` on a root item) only
    * the `#[export]`-annotated ones. The function is exported from the
    * compiled module and roots the dead-code walk (see emitWasm). Set only by
    * the top-level signature collection — impl methods and monomorphized
-   * instances are never exports, and `pub` inside an imported module stays
-   * inert (its items are only reachable through the importing program).
+   * instances are never exports.
    */
   isExport?: boolean;
   /**

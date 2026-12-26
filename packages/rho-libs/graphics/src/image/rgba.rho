@@ -203,8 +203,8 @@ impl Rgba {
   /// transparent pixel premultiplies to all zeros (the black-transparent
   /// convention the Porter-Duff arithmetic composes in), an opaque one is
   /// the identity, and `premultiply` then `unpremultiply` answers within the
-  /// one-byte rounding drift the floor of the inverse carries (the drift the
-  /// driver pins, never claimed lossless). Fresh surface; the argument's
+  /// one-byte rounding drift the floor of the inverse carries — bounded,
+  /// never claimed lossless). Fresh surface; the argument's
   /// pixels are untouched.
   pub fn premultiply(self) -> Rgba {
     let mut out = blankRgba(self.w, self.h);

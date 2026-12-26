@@ -54,8 +54,7 @@ export function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
  * 0..255. The unsigned domain is its own row: a `u32` literal ranges
  * 0..4294967295 — so `0xFFFFFFFF` spells legally as a u32 (hex and decimal
  * range-check identically; there is no bit-pattern window under a signed
- * type). The old i32 window that accepted 0..4294967295 and wrapped
- * `2147483648` into `-2147483648` silently is gone.
+ * type, and a literal past the domain refuses rather than wrapping).
  */
 const I32_MIN = -2147483648n;
 export const I32_MAX = 2147483647n;

@@ -82,11 +82,8 @@
 /// PERFORMANCE. Compile is one pass over the pattern plus one pass over
 /// the small AST, and it builds the one Scratch the Regex will ever need,
 /// so a search allocates nothing but its input snapshot and the matches
-/// it returns. The measured record and its bounds live in
-/// std/tests/regex_perf.rho (the driver self-times with std/bench);
-/// tools/std-tests-text.test.mjs bounds the figures generously. The full
-/// numbers and the stamp-counter bound are spec/reference/stdlib.md's
-/// std/regex section.
+/// it returns. The full numbers and the stamp-counter bound are
+/// spec/reference/stdlib.md's std/regex section.
 ///
 /// Deterministic behavior: every function is a pure function of its inputs;
 /// the same pattern and text always yield the same value or error, no

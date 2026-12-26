@@ -38,6 +38,7 @@ import {
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { dependencyUnitsFor } from "@play-rho/cli/embed";
 import { installedTreeFor, manifestTargetFor, projectScopesFor } from "./manifest.js";
@@ -3314,7 +3315,7 @@ export class LspServer {
     // notification: its edits are stale, the stored state is already newer.
     // An equal-or-newer version is the document moving forward and is
     // analyzed. A client that omits the version (the interface types it as
-    // required, but the wire is not to be trusted) keeps the old behavior:
+    // required, but the wire is not to be trusted) keeps the safe default:
     // every change is analyzed.
     if (typeof version === "number" && typeof baseVersion === "number" && version < baseVersion) {
       return;
@@ -6068,6 +6069,14 @@ export class LspServer {
     const filePath = uriToFilePath(params.textDocument.uri);
     if (filePath !== null) {
       for (const diagnostic of collected) {
+        const boundaryFix = this.boundaryPubFix(doc, filePath, diagnostic);
+        if (boundaryFix !== null) {
+          actions.push({
+            ...boundaryFix,
+            isPreferred: actions.length === 0,
+          });
+          continue;
+        }
         const importFix = this.missingImportFix(doc, filePath, diagnostic);
         if (importFix !== null) {
           actions.push({
@@ -6153,6 +6162,94 @@ export class LspServer {
    * a mechanical fix — and outside any rho.toml project the directory scan is
    * the whole search.
    */
+  /**
+   * The visibility boundary's fix (E0251): "make '<name>' pub" — the edit
+   * lands in the DECLARING module's file, which the use site's own import
+   * spells: the qualified head before the dot names the import (alias or
+   * stem), the decl's path resolves beside the open document (the file
+   * module or the directory entry), and the top-level declaration of the
+   * name takes the mark at its line start. A head no import of this file
+   * spells, a target whose declaration is already pub or cannot be found,
+   * and a stale diagnostic whose span no longer anchors the name all get no
+   * fix — the message's own words carry the repair.
+   */
+  private boundaryPubFix(
+    doc: DocumentState,
+    filePath: string,
+    diagnostic: LspDiagnostic,
+  ): CodeAction | null {
+    if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0251") return null;
+    const name = diagnostic.data.name;
+    if (name === undefined) return null;
+    // The name's own token inside the diagnostic's span (a value refusal
+    // anchors the item's segment; a type position anchors the whole head —
+    // either way the named token sits inside the range).
+    const rangeStart = positionToOffset(doc.text, diagnostic.range.start);
+    const rangeEnd = positionToOffset(doc.text, diagnostic.range.end);
+    let idx = -1;
+    for (let i = 0; i < doc.tokens.length; i++) {
+      const t = doc.tokens[i]!;
+      if (t.kind !== "Ident" || t.text !== name) continue;
+      if (t.span.start < rangeStart || t.span.start > rangeEnd) continue;
+      idx = i;
+      break;
+    }
+    if (idx < 2) return null;
+    const dot = doc.tokens[idx - 1]!;
+    if (dot.kind !== "Dot") return null;
+    const head = doc.tokens[idx - 2]!;
+    if (head.kind !== "Ident") return null;
+    // The import that binds the head: alias match first, else the path's
+    // stem.
+    const decl = importDeclsOf(doc).find(
+      (candidate) =>
+        candidate.alias === head.text ||
+        (candidate.alias === undefined && importStemOf(candidate.path) === head.text),
+    );
+    if (decl === undefined) return null;
+    // The declaring file: the file module beside this document, or the
+    // directory entry.
+    const dir = dirname(filePath);
+    const file = [join(dir, `${decl.path}.rho`), join(dir, decl.path, "mod.rho")].find((candidate) =>
+      existsSync(candidate),
+    );
+    if (file === undefined) return null;
+    let target: string;
+    try {
+      target = readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+    // The top-level declaration of the name without the mark: the line
+    // takes `pub ` at its first non-whitespace character. A declaration
+    // already pub (the diagnostic is stale) and a name the file does not
+    // declare at top level get no fix.
+    const lines = target.split("\n");
+    const linePattern = new RegExp(`^(?:fn|struct|enum|const|trait)\\s+${name}\\b`);
+    const declLine = lines.findIndex(
+      (line) => DECL_KEYWORDS_PREFIX_PATTERN.test(line.trimStart()) && linePattern.test(line.trimStart()),
+    );
+    if (declLine === -1) return null;
+    const trimmed = lines[declLine]!.trimStart();
+    const lineOffset =
+      lines.slice(0, declLine).reduce((sum, line) => sum + line.length + 1, 0) +
+      (lines[declLine]!.length - trimmed.length);
+    const targetUri = pathToFileURL(file).href;
+    return {
+      title: `Make '${name}' pub`,
+      kind: "quickfix" as const,
+      diagnostics: [diagnostic],
+      isPreferred: false,
+      edit: {
+        changes: {
+          [targetUri]: [
+            { range: spanToRange(target, { start: lineOffset, end: lineOffset }), newText: "pub " },
+          ],
+        },
+      },
+    };
+  }
+
   private missingImportFix(
     doc: DocumentState,
     filePath: string,
@@ -6677,6 +6774,15 @@ function qualifyUseEdit(doc: DocumentState, span: Span, importPath: string): Lsp
  * an unparseable sibling exports nothing. readdir order decides nothing — the
  * caller's exactly-one law does.
  */
+/** The declaration keywords a top-level `pub` insertion lands before. */
+const DECL_KEYWORDS_PREFIX_PATTERN = /^(fn|struct|enum|const|trait)\s/;
+
+/** A module import path's stem: the segment after the last slash. */
+function importStemOf(path: string): string {
+  const cut = path.lastIndexOf("/");
+  return cut === -1 ? path : path.slice(cut + 1);
+}
+
 function siblingExporters(
   dir: string,
   self: string,

@@ -227,7 +227,7 @@ describe("method navigation across files", () => {
   const dir = mkdtempSync(join(tmpdir(), "rho-lsp-methodx-"));
   const LIB = [
     "/// A point on the integer grid.",
-    "struct Point {",
+    "pub struct Point {",
     "  x: i32,",
     "  y: i32,",
     "}",
@@ -330,7 +330,7 @@ describe("method navigation across files", () => {
     // A second open document whose own type carries a `len` method: its
     // sites must stay out of lib.Point's method identity.
     const otherLib = [
-      "struct Rope {",
+      "pub struct Rope {",
       "  n: i32,",
       "}",
       "",
@@ -462,7 +462,7 @@ function editsByFile(edit: WorkspaceEdit | null): Map<string, LspTextEdit[]> {
 describe("trait-method navigation across the project", () => {
   const dir = mkdtempSync(join(tmpdir(), "rho-lsp-traitdyn-"));
   const SHAPES = [
-    "trait Area {",
+    "pub trait Area {",
     "  fn area(self) -> f64;",
     "}",
     "",
@@ -470,7 +470,7 @@ describe("trait-method navigation across the project", () => {
   const CIRCLE = [
     'import "shapes";',
     "",
-    "struct Circle {",
+    "pub struct Circle {",
     "  r: f64,",
     "}",
     "",
@@ -480,11 +480,11 @@ describe("trait-method navigation across the project", () => {
     "  }",
     "}",
     "",
-    "fn makeArea(r: f64) -> dyn shapes.Area {",
+    "pub fn makeArea(r: f64) -> dyn shapes.Area {",
     "  return Circle { r: r } as dyn shapes.Area;",
     "}",
     "",
-    "fn directArea(c: Circle) -> f64 {",
+    "pub fn directArea(c: Circle) -> f64 {",
     "  return c.area();",
     "}",
     "",
@@ -640,11 +640,11 @@ describe("trait-method rename across the project", () => {
     sources: Map<string, string>;
   } {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-traitren-"));
-    const SHAPES = ["trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
+    const SHAPES = ["pub trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
     const CIRCLE = [
       'import "shapes";',
       "",
-      "struct Circle {",
+      "pub struct Circle {",
       "  r: f64,",
       "}",
       "",
@@ -654,11 +654,11 @@ describe("trait-method rename across the project", () => {
       "  }",
       "}",
       "",
-      "fn makeArea(r: f64) -> dyn shapes.Area {",
+      "pub fn makeArea(r: f64) -> dyn shapes.Area {",
       "  return Circle { r: r } as dyn shapes.Area;",
       "}",
       "",
-      "fn directArea(c: Circle) -> f64 {",
+      "pub fn directArea(c: Circle) -> f64 {",
       "  return c.area();",
       "}",
       "",
@@ -827,7 +827,7 @@ describe("trait-method rename's honest limits", () => {
     try {
       mkdirSync(join(outer, "proj"));
       mkdirSync(join(outer, "other"));
-      const shapes = ["trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
+      const shapes = ["pub trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
       const user = [
         'import "../proj/shapes";',
         "",
@@ -868,11 +868,11 @@ describe("trait-method rename's honest limits", () => {
 
   it("an in-memory declaring file keeps the rename refusal, naming the limit", () => {
     const source = [
-      "trait Area {",
+      "pub trait Area {",
       "  fn area(self) -> f64;",
       "}",
       "",
-      "struct Circle {",
+      "pub struct Circle {",
       "  r: f64,",
       "}",
       "",
