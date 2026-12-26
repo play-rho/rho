@@ -1,0 +1,776 @@
+{
+  "date": "2026-12-26",
+  "lever": "item 20's widening: boxed-enum scalar replacement — escape promotion dissolves non-escaping boxed enums into a tag slot plus per-variant payload slots (packages/compiler/src/escape.ts's enum widening, the widen99 landing); this re-take measures the enum-churn kernel through this harness and answers the counters leg",
+  "base": "master 4ccd41a0d (the widening's parent — the vec widenings, no enum widening), built at /tmp/enum-base",
+  "post": "the widening's landing tree, master's widen99 commit 2883099fc, built at /tmp/enum-widen99",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro (darwin arm64)",
+    "load_note": "The legs interleave base/post inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so both sides sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load.",
+    "loadavg_start": [
+      25.65,
+      22.76,
+      16.29
+    ],
+    "loadavg_mid": [
+      25.65,
+      22.76,
+      16.29
+    ],
+    "loadavg_end": [
+      33,
+      24.47,
+      17.01
+    ]
+  },
+  "method": "Era compilers (the widening's parent vs the widened tree), same kernels; stdout equality and live-objects == 0 asserted on every run of every leg; refusal controls (the escaping enum twin, array-stored structs, the no-struct control) asserted byte-identical across the compilers. Counter tables read from a separate counters build (instrumentation never rides the timing modules). V8: min-of-12 interleaved rounds after 3 warm-ups with an 8-round churn re-check. wasmtime: min of 5 interleaved whole-process spawns per side (engine startup inside the wall — only ratios are claims). Compile speed: 2000 six-line functions (4000 constructor pairings), whole-compile interleaved A/B/A/B, min-of-3.",
+  "kernels": {
+    "churn-2m": {
+      "shape": "Node { id, weight } built and read every iteration, loop-carried `mut` binding (the standing struct-churn benchmark at 2M)",
+      "refusal_control": false,
+      "module_bytes": {
+        "base": 5159,
+        "post": 5159
+      }
+    },
+    "vec3-2m": {
+      "shape": "Vec3 { x, y, z } (f64 fields) built per iteration inside the loop body, dot-read on the spot (2M)",
+      "refusal_control": false,
+      "module_bytes": {
+        "base": 5227,
+        "post": 5227
+      }
+    },
+    "named-500k": {
+      "shape": "Named { id, name: string } (a heap field) built and read per iteration; the field slot keeps its per-iteration release, the container alloc/drop goes (500k)",
+      "refusal_control": false,
+      "module_bytes": {
+        "base": 5236,
+        "post": 5236
+      }
+    },
+    "enum-500k": {
+      "shape": "boxed enum built through the if-merge and matched per iteration (500k) — the widening's shape: the tag slot answers the dispatch, the payload slots answer the reads, the merge arms expand as slot stores",
+      "refusal_control": false,
+      "module_bytes": {
+        "base": 5542,
+        "post": 5468
+      }
+    },
+    "enum-esc-200k": {
+      "shape": "boxed enum pushed into an Array per iteration (200k) — refusal control: the constructor feeds a call argument, the enum escapes",
+      "refusal_control": true,
+      "module_bytes": {
+        "base": 6311,
+        "post": 6311
+      }
+    },
+    "stored-200k": {
+      "shape": "Node stored into an Array per iteration (200k) — refusal control: the constructor feeds a call argument",
+      "refusal_control": true,
+      "module_bytes": {
+        "base": 5946,
+        "post": 5946
+      }
+    },
+    "control-sum": {
+      "shape": "a pure-arithmetic loop, no struct at all — the trivial parity control",
+      "refusal_control": true,
+      "module_bytes": {
+        "base": 5151,
+        "post": 5151
+      }
+    }
+  },
+  "traffic": {
+    "churn-2m": {
+      "base": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      }
+    },
+    "vec3-2m": {
+      "base": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      }
+    },
+    "named-500k": {
+      "base": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 500000,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 500000,
+        "live": 0
+      }
+    },
+    "enum-500k": {
+      "base": {
+        "allocs": 500001,
+        "dups": 750000,
+        "drops": 1500000,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 250000,
+        "drops": 1000000,
+        "live": 0
+      }
+    },
+    "enum-esc-200k": {
+      "base": {
+        "allocs": 400002,
+        "dups": 700001,
+        "drops": 600002,
+        "live": 0
+      },
+      "post": {
+        "allocs": 400002,
+        "dups": 700001,
+        "drops": 600002,
+        "live": 0
+      }
+    },
+    "stored-200k": {
+      "base": {
+        "allocs": 400002,
+        "dups": 200001,
+        "drops": 200002,
+        "live": 0
+      },
+      "post": {
+        "allocs": 400002,
+        "dups": 200001,
+        "drops": 200002,
+        "live": 0
+      }
+    },
+    "control-sum": {
+      "base": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      },
+      "post": {
+        "allocs": 1,
+        "dups": 0,
+        "drops": 0,
+        "live": 0
+      }
+    }
+  },
+  "v8": {
+    "churn-2m": {
+      "checksum": "-1449759936",
+      "base": {
+        "min_ms": 0.598,
+        "re_min_ms": 0.58,
+        "churn_ok": true,
+        "all": [
+          0.598,
+          0.63,
+          0.611,
+          0.611,
+          0.6,
+          0.6,
+          0.61,
+          0.617,
+          0.611,
+          0.611,
+          0.611,
+          0.611,
+          0.588,
+          0.583,
+          0.58,
+          0.598,
+          0.598,
+          0.598,
+          0.611,
+          0.611
+        ]
+      },
+      "post": {
+        "min_ms": 0.592,
+        "re_min_ms": 0.588,
+        "churn_ok": true,
+        "all": [
+          0.595,
+          0.611,
+          0.638,
+          0.6,
+          0.599,
+          0.611,
+          0.611,
+          0.611,
+          0.61,
+          0.61,
+          0.61,
+          0.592,
+          0.588,
+          0.588,
+          0.598,
+          0.625,
+          0.609,
+          0.623,
+          0.614,
+          0.627
+        ]
+      },
+      "ratio": 0.99
+    },
+    "vec3-2m": {
+      "checksum": "5333343",
+      "base": {
+        "min_ms": 1.319,
+        "re_min_ms": 1.34,
+        "churn_ok": true,
+        "all": [
+          1.421,
+          1.447,
+          1.423,
+          1.434,
+          1.42,
+          1.319,
+          1.433,
+          1.418,
+          1.401,
+          1.438,
+          1.321,
+          1.418,
+          1.44,
+          1.43,
+          1.423,
+          1.453,
+          1.438,
+          1.354,
+          1.425,
+          1.34
+        ]
+      },
+      "post": {
+        "min_ms": 1.294,
+        "re_min_ms": 1.306,
+        "churn_ok": true,
+        "all": [
+          1.438,
+          1.418,
+          1.403,
+          1.418,
+          1.459,
+          1.294,
+          1.422,
+          1.397,
+          1.401,
+          1.32,
+          1.42,
+          1.428,
+          1.426,
+          1.454,
+          1.369,
+          1.412,
+          1.37,
+          1.444,
+          1.345,
+          1.306
+        ]
+      },
+      "ratio": 0.981
+    },
+    "named-500k": {
+      "checksum": "448198416",
+      "base": {
+        "min_ms": 0.683,
+        "re_min_ms": 0.671,
+        "churn_ok": true,
+        "all": [
+          0.697,
+          0.714,
+          0.699,
+          0.699,
+          0.7,
+          0.7,
+          0.703,
+          0.697,
+          0.699,
+          0.683,
+          0.702,
+          0.687,
+          0.689,
+          0.699,
+          0.699,
+          0.699,
+          0.679,
+          0.671,
+          0.685,
+          0.699
+        ]
+      },
+      "post": {
+        "min_ms": 0.638,
+        "re_min_ms": 0.627,
+        "churn_ok": true,
+        "all": [
+          0.685,
+          0.696,
+          0.698,
+          0.696,
+          0.697,
+          0.696,
+          0.707,
+          0.688,
+          0.638,
+          0.641,
+          0.731,
+          0.638,
+          0.683,
+          0.643,
+          0.68,
+          0.627,
+          0.638,
+          0.638,
+          0.68,
+          0.727
+        ]
+      },
+      "ratio": 0.934
+    },
+    "enum-500k": {
+      "checksum": "447198416",
+      "base": {
+        "min_ms": 6.569,
+        "re_min_ms": 6.337,
+        "churn_ok": true,
+        "all": [
+          7.136,
+          7.387,
+          6.711,
+          7.283,
+          6.619,
+          6.899,
+          6.969,
+          6.612,
+          6.569,
+          6.631,
+          6.625,
+          6.816,
+          6.843,
+          6.659,
+          7.102,
+          7.304,
+          6.775,
+          6.945,
+          7.192,
+          6.337
+        ]
+      },
+      "post": {
+        "min_ms": 1.369,
+        "re_min_ms": 1.387,
+        "churn_ok": true,
+        "all": [
+          1.409,
+          1.407,
+          1.395,
+          1.396,
+          1.395,
+          1.416,
+          1.409,
+          1.395,
+          1.372,
+          1.369,
+          1.471,
+          1.395,
+          1.393,
+          1.411,
+          1.411,
+          1.395,
+          1.401,
+          1.387,
+          1.395,
+          1.389
+        ]
+      },
+      "ratio": 0.208
+    },
+    "enum-esc-200k": {
+      "checksum": "-1474336480",
+      "base": {
+        "min_ms": 4.891,
+        "re_min_ms": 5.091,
+        "churn_ok": true,
+        "all": [
+          5.169,
+          5.01,
+          5.028,
+          5.299,
+          5.044,
+          5.124,
+          5.48,
+          5.101,
+          5.059,
+          4.891,
+          5.188,
+          5.168,
+          5.12,
+          5.091,
+          5.566,
+          5.517,
+          5.559,
+          26.829,
+          5.138,
+          6.201
+        ]
+      },
+      "post": {
+        "min_ms": 4.924,
+        "re_min_ms": 5.058,
+        "churn_ok": true,
+        "all": [
+          5.053,
+          4.961,
+          4.998,
+          5.112,
+          5.098,
+          5.091,
+          5.108,
+          5.046,
+          4.924,
+          9.685,
+          5.208,
+          5.142,
+          5.076,
+          5.197,
+          5.572,
+          5.444,
+          60.338,
+          5.058,
+          5.899,
+          5.105
+        ]
+      },
+      "ratio": 1.007
+    },
+    "stored-200k": {
+      "checksum": "1345494336",
+      "base": {
+        "min_ms": 3.481,
+        "re_min_ms": 3.528,
+        "churn_ok": true,
+        "all": [
+          3.511,
+          3.537,
+          3.481,
+          3.517,
+          3.497,
+          3.495,
+          3.512,
+          57.441,
+          52.753,
+          3.638,
+          7.498,
+          3.656,
+          3.654,
+          3.646,
+          3.728,
+          3.528,
+          3.529,
+          3.685,
+          3.704,
+          3.532
+        ]
+      },
+      "post": {
+        "min_ms": 3.47,
+        "re_min_ms": 3.54,
+        "churn_ok": true,
+        "all": [
+          3.488,
+          3.572,
+          3.487,
+          3.482,
+          3.514,
+          3.47,
+          3.968,
+          22.74,
+          3.622,
+          3.598,
+          3.671,
+          17.554,
+          3.722,
+          11.036,
+          3.54,
+          3.55,
+          4.388,
+          3.734,
+          3.597,
+          3.555
+        ]
+      },
+      "ratio": 0.997
+    },
+    "control-sum": {
+      "checksum": "14000007000000",
+      "base": {
+        "min_ms": 0.577,
+        "re_min_ms": 0.577,
+        "churn_ok": true,
+        "all": [
+          0.59,
+          0.59,
+          0.577,
+          0.577,
+          0.59,
+          0.577,
+          0.577,
+          0.577,
+          0.59,
+          0.577,
+          0.593,
+          0.59,
+          0.59,
+          0.577,
+          0.578,
+          0.589,
+          0.591,
+          0.59,
+          0.59,
+          0.577
+        ]
+      },
+      "post": {
+        "min_ms": 0.577,
+        "re_min_ms": 0.577,
+        "churn_ok": true,
+        "all": [
+          0.59,
+          0.59,
+          0.59,
+          0.59,
+          0.589,
+          0.593,
+          0.577,
+          0.577,
+          0.589,
+          0.59,
+          0.59,
+          0.577,
+          0.577,
+          0.595,
+          0.577,
+          0.577,
+          0.587,
+          0.59,
+          0.59,
+          0.578
+        ]
+      },
+      "ratio": 1
+    }
+  },
+  "wasmtime": {
+    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "churn-2m": {
+      "base": {
+        "min_ms": 7.719,
+        "all": [
+          9.688,
+          13.835,
+          7.719,
+          7.993,
+          10.523
+        ]
+      },
+      "post": {
+        "min_ms": 10.902,
+        "all": [
+          22.36,
+          29.593,
+          19.451,
+          10.902,
+          14.226
+        ]
+      },
+      "ratio": 1.412
+    },
+    "vec3-2m": {
+      "base": {
+        "min_ms": 9.627,
+        "all": [
+          17.192,
+          11.299,
+          17.58,
+          20.958,
+          9.627
+        ]
+      },
+      "post": {
+        "min_ms": 10.087,
+        "all": [
+          10.997,
+          10.087,
+          11.66,
+          14.473,
+          12.164
+        ]
+      },
+      "ratio": 1.048
+    },
+    "named-500k": {
+      "base": {
+        "min_ms": 10.911,
+        "all": [
+          13.064,
+          16.673,
+          10.911,
+          12.385,
+          13.992
+        ]
+      },
+      "post": {
+        "min_ms": 11.29,
+        "all": [
+          11.29,
+          16.066,
+          12.049,
+          12.035,
+          11.844
+        ]
+      },
+      "ratio": 1.035
+    },
+    "enum-500k": {
+      "base": {
+        "min_ms": 32.312,
+        "all": [
+          32.907,
+          34.272,
+          32.312,
+          34.881,
+          33.273
+        ]
+      },
+      "post": {
+        "min_ms": 16.003,
+        "all": [
+          16.003,
+          18.933,
+          22.025,
+          16.102,
+          16.035
+        ]
+      },
+      "ratio": 0.495
+    },
+    "enum-esc-200k": {
+      "base": {
+        "min_ms": 22.007,
+        "all": [
+          26.225,
+          25.857,
+          22.007,
+          36.57,
+          28.612
+        ]
+      },
+      "post": {
+        "min_ms": 20.137,
+        "all": [
+          23.242,
+          20.137,
+          22.877,
+          32.181,
+          20.96
+        ]
+      },
+      "ratio": 0.915
+    },
+    "stored-200k": {
+      "base": {
+        "min_ms": 16.93,
+        "all": [
+          22.049,
+          37.966,
+          16.93,
+          19.31,
+          17.956
+        ]
+      },
+      "post": {
+        "min_ms": 15.706,
+        "all": [
+          35.085,
+          25.661,
+          16.798,
+          15.706,
+          27.661
+        ]
+      },
+      "ratio": 0.928
+    },
+    "control-sum": {
+      "base": {
+        "min_ms": 11.913,
+        "all": [
+          18.128,
+          13.139,
+          13.709,
+          11.913,
+          22.85
+        ]
+      },
+      "post": {
+        "min_ms": 10.471,
+        "all": [
+          11.013,
+          18.028,
+          13.739,
+          10.471,
+          10.647
+        ]
+      },
+      "ratio": 0.879
+    }
+  },
+  "compile_speed": {
+    "base": {
+      "min_ms": 1277.521,
+      "all": [
+        1592.323,
+        1516.052,
+        1277.521
+      ]
+    },
+    "post": {
+      "min_ms": 1209.865,
+      "all": [
+        1708.145,
+        1614.904,
+        1209.865
+      ]
+    },
+    "ratio": 0.947
+  }
+}

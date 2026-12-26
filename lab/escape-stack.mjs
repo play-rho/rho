@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 /**
- * Escape-promotion A/B (lab/results/escape-stack.json) — item 20's
+ * Escape-promotion A/B (lab/results/escape-stack.json, and the enum
+ * widening's re-take lab/results/escape-stack-enum.json) — item 20's
  * Allocation-and-RC row, the stack-allocation half. The pass
  * (packages/compiler/src/escape.ts) dissolves every non-escaping struct
- * constructor into plain frame slots; this script measures what that buys
- * on the allocate-then-read shapes and proves the refused shapes untouched.
+ * constructor — and, since the widening, every non-escaping boxed enum —
+ * into plain frame slots; this script measures what that buys on the
+ * allocate-then-read shapes and proves the refused shapes untouched.
  *
  * The A/B is era-compilers, exactly the unswitch/strascii pattern: the same
- * kernels compiled by the fork-base compiler (--base, master 9de5d4ad, no
- * pass) and by this lane's compiler (--post, the escape-promotion pass),
- * run interleaved so both sides share the machine's load window. Two
- * kernels are REFUSAL CONTROLS: every constructor in them escapes (a boxed
- * enum, an array store), so the pass must leave the module byte-identical —
- * asserted per round, the harness's own parity check beside the no-struct
- * control.
+ * kernels compiled by the fork-base compiler (--base) and by this lane's
+ * compiler (--post), run interleaved so both sides share the machine's load
+ * window. Three kernels are REFUSAL CONTROLS: every constructor in them
+ * escapes (an enum pushed into an array, a struct pushed into an array) or
+ * no constructor exists at all (the arithmetic control), so the pass must
+ * leave the module byte-identical — asserted up front, the harness's own
+ * parity check. The boxed-enum churn kernel is a MEASURED kernel since the
+ * widening landed: the pre-widening base era answers the heap path, the
+ * post era answers the slot shape.
  *
  * Validity law per run: stdout equality across runs and across the two
  * compilers, live objects == 0. Timing: 3 warm-ups then min-of-12
@@ -26,11 +30,13 @@
  * answers the traffic record: allocations, dups and drops each side's
  * module moves per run.
  *
- * Materialize the era compiler beside this repo (paths are the defaults):
- *   git worktree add --detach /tmp/escape-base 9de5d4ad
- *   ln -s <this repo>/node_modules /tmp/escape-base/node_modules
- *   (cd /tmp/escape-base && pnpm --filter @play-rho/compiler build)
- * Then: pnpm build && node lab/escape-stack.mjs [--out-dir lab/results]
+ * Materialize the era compiler beside this repo (the enum re-take's base is
+ * the widening's parent; the struct landing's base was 9de5d4ad):
+ *   git worktree add --detach /tmp/enum-base 4ccd41a0d
+ *   ln -s <this repo>/node_modules /tmp/enum-base/node_modules
+ *   (cd /tmp/enum-base && pnpm --filter @play-rho/compiler build)
+ * Then: pnpm build && node lab/escape-stack.mjs --base /tmp/enum-base/packages/compiler/dist
+ *       [--out-dir lab/results] [--record escape-stack-enum.json]
  *       (--smoke compiles and checks every kernel without timing or writing)
  */
 
@@ -48,10 +54,11 @@ const REPO = resolve(LAB, "..");
 
 const args = parseArgs({
   options: {
-    base: { type: "string", default: "/tmp/escape-base/packages/compiler/dist" },
+    base: { type: "string", default: "/tmp/enum-base/packages/compiler/dist" },
     post: { type: "string", default: join(REPO, "packages/compiler/dist") },
     rounds: { type: "string", default: "12" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
+    record: { type: "string", default: "escape-stack.json" },
     smoke: { type: "boolean", default: false },
   },
 });
@@ -133,8 +140,8 @@ fn main() -> i32 {
   },
   {
     name: "enum-500k",
-    shape: "boxed enum built and matched per iteration (500k) — refusal control: allocEnum is not this landing's shape",
-    refusalControl: true,
+    shape: "boxed enum built through the if-merge and matched per iteration (500k) — the widening's shape: the tag slot answers the dispatch, the payload slots answer the reads, the merge arms expand as slot stores",
+    refusalControl: false,
     src: `
 enum Shape {
   Pt(i32),
@@ -150,6 +157,33 @@ fn main() -> i32 {
       Shape.Round(w, u) => { acc += w as i32 + u.len() as i32; }
     }
     i += 1;
+  }
+  println("\${acc}");
+  0
+}`,
+  },
+  {
+    name: "enum-esc-200k",
+    shape: "boxed enum pushed into an Array per iteration (200k) — refusal control: the constructor feeds a call argument, the enum escapes",
+    refusalControl: true,
+    src: `
+enum Shape {
+  Pt(i32),
+  Round(f64, string),
+}
+fn main() -> i32 {
+  let mut acc = 0;
+  let mut xs: Array[Shape] = [];
+  let mut i = 1;
+  while i <= 200000 {
+    xs.push(if i % 2 == 0 { Shape.Pt(i) } else { Shape.Round(i as f64, "unit") });
+    i += 1;
+  }
+  for s in xs {
+    match s {
+      Shape.Pt(v) => { acc += v; }
+      Shape.Round(w, u) => { acc += w as i32 + u.len() as i32; }
+    }
   }
   println("\${acc}");
   0
@@ -466,18 +500,18 @@ const load2 = osMod.loadavg();
 
 const record = {
   date: new Date().toISOString().slice(0, 10),
-  lever: "item 20's Allocation and RC row — the stack-allocation half: escape promotion dissolves non-escaping struct constructors into frame slots (packages/compiler/src/escape.ts)",
-  base: "master 9de5d4ad (no pass), built at /tmp/escape-base",
-  post: "this lane (lane-escape20), the escape-promotion pass wired before rc-insert",
+  lever: "item 20's widening: boxed-enum scalar replacement — escape promotion dissolves non-escaping boxed enums into a tag slot plus per-variant payload slots (packages/compiler/src/escape.ts's enum widening, the widen99 landing); this re-take measures the enum-churn kernel through this harness and answers the counters leg",
+  base: "master 4ccd41a0d (the widening's parent — the vec widenings, no enum widening), built at /tmp/enum-base",
+  post: "the widening's landing tree, master's widen99 commit 2883099fc, built at /tmp/enum-widen99",
   machine: {
     node: process.version,
     cpu: `${osMod.cpus()[0].model} (darwin arm64)`,
-    load_note: "TEN parallel agent lanes ran on this machine during measurement. The legs interleave base/post inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so both sides sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load.",
+    load_note: "The legs interleave base/post inside every round (3 warm-ups, min-of-12, an 8-round churn re-check at 1.5x), so both sides sample the same load window; only within-record ratios are claims and every absolute wall is provisional under the load.",
     loadavg_start: load0.map((n) => Math.round(n * 100) / 100),
     loadavg_mid: load1.map((n) => Math.round(n * 100) / 100),
     loadavg_end: load2.map((n) => Math.round(n * 100) / 100),
   },
-  method: "Era compilers (master base vs this lane), same kernels; stdout equality and live-objects == 0 asserted on every run of every leg; refusal controls (boxed-enum churn, array-stored structs, the no-struct control) asserted byte-identical across the compilers. Counter tables read from a separate counters build (instrumentation never rides the timing modules). V8: min-of-12 interleaved rounds after 3 warm-ups with an 8-round churn re-check. wasmtime: min of 5 interleaved whole-process spawns per side (engine startup inside the wall — only ratios are claims). Compile speed: 2000 six-line functions (4000 constructor pairings), whole-compile interleaved A/B/A/B, min-of-3.",
+  method: "Era compilers (the widening's parent vs the widened tree), same kernels; stdout equality and live-objects == 0 asserted on every run of every leg; refusal controls (the escaping enum twin, array-stored structs, the no-struct control) asserted byte-identical across the compilers. Counter tables read from a separate counters build (instrumentation never rides the timing modules). V8: min-of-12 interleaved rounds after 3 warm-ups with an 8-round churn re-check. wasmtime: min of 5 interleaved whole-process spawns per side (engine startup inside the wall — only ratios are claims). Compile speed: 2000 six-line functions (4000 constructor pairings), whole-compile interleaved A/B/A/B, min-of-3.",
   kernels: {},
   traffic,
   v8,
@@ -493,8 +527,8 @@ for (const kernel of KERNELS) {
   };
 }
 
-writeFileSync(join(args.values.outDir, "escape-stack.json"), `${JSON.stringify(record, null, 2)}\n`);
-console.log("wrote", join(args.values.outDir, "escape-stack.json"));
+writeFileSync(join(args.values.outDir, args.values.record), `${JSON.stringify(record, null, 2)}\n`);
+console.log("wrote", join(args.values.outDir, args.values.record));
 for (const kernel of KERNELS) {
   const v = v8[kernel.name];
   const t = traffic[kernel.name];
