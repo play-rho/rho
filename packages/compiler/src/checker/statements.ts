@@ -56,7 +56,7 @@ import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.
 import type { CheckerCtor } from "./core.js";
 import { isMatchableScrutinee, patternIsIrrefutable } from "./coverage.js";
 import { blockDiverges, containsReturn, exprDiverges } from "./diverges.js";
-import { bindingMovedMessage } from "./overload-types.js";
+import { bindingMovedMessage, modulePrefixOf } from "./overload-types.js";
 import { LoopBreakRecord, moduleOfName } from "./records.js";
 
 export function WithStatements<TBase extends CheckerCtor>(Base: TBase) {
@@ -2098,7 +2098,7 @@ return class extends Base {
     if (this.currentSelfType === undefined && sig.isImplMethod === true && sig.params[0] !== undefined) {
       this.currentSelfType = sig.params[0].type;
     }
-    this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [] };
+    this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [], modulePrefix: modulePrefixOf(sig.name) };
     // The slice-return law's seat: a slice-returning signature
     // opens the body law — every `return` of a slice value and the body's
     // tail must root their view chains at one of THESE parameters, and the

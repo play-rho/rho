@@ -32,7 +32,7 @@ import "std/time";
 
 /// The severity ladder: the report's column order and the analyzer's
 /// bucket indexes both come from this enum's declaration order.
-enum Level {
+pub enum Level {
   Trace,
   Debug,
   Info,
@@ -72,7 +72,7 @@ pub fn levelParse(s: string) -> Result[Level, string] {
 /// One normalized log event; see the module header. `svc` is "-" when the
 /// input named no service; `dur` is None when it carried no
 /// duration.
-struct Event {
+pub struct Event {
   secs: i64,
   millis: i32,
   level: Level,

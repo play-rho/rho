@@ -32,6 +32,7 @@ import {
   formatDiagnostic,
   instantiateRho,
   locateDiagnostic,
+  MISSING_DOC_LINT_CODE,
   type ProjectOptions,
   type ProjectScope,
 } from "../src/index.js";
@@ -2108,6 +2109,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     );
     assert.deepEqual(checked.check.diagnostics, []);
   });
+});
 
 describe("multi-file: the fixed resolution order around module names", () => {
   const files = (m: Record<string, string>) => (candidate: string) => m[candidate] ?? null;
@@ -2784,7 +2786,7 @@ describe("multi-file: the module refusals", () => {
     assert.equal(value, 5);
     assert.equal(live, 0);
   });
-});});
+});
 
 describe("multi-file: pub is the import gate", () => {
   // `pub` is the module's import surface: the module's own files read every
@@ -2888,5 +2890,92 @@ describe("multi-file: pub is the import gate", () => {
       },
     );
     assert.equal(ok.result.ok, true, JSON.stringify(ok.result.diagnostics));
+  });
+
+  it("a name the module declares nowhere keeps its own diagnostic: the boundary speaks only about declared names", () => {
+    // `pair.addI8` names no declaration of the module — the refusal is the
+    // checker's unknown-member voice (E0218), never the visibility gate's
+    // E0251, which would invent a declaration that does not exist.
+    const refused = checkProject(
+      'import "pair";\nfn main() -> i32 {\n  return pair.addI8(0, 1);\n}',
+      {
+        resolve: files({
+          "pair.rho": `
+          pub fn add(a: i32, b: i32) -> i32 { return a + b; }
+          `,
+        }),
+      },
+    );
+    assert.equal(refused.ok, false);
+    assert.equal(
+      refused.diagnostics.filter((d) => d.code === "E0251").length,
+      0,
+      JSON.stringify(refused.diagnostics),
+    );
+    const hit = refused.diagnostics.find((d) => d.code === "E0218");
+    assert.ok(hit !== undefined, JSON.stringify(refused.diagnostics));
+    assert.match(hit.message, /addI8/);
+  });
+
+  it("the module's own method-call sugar reads its non-pub helpers inside the consumer compile", async () => {
+    // The shape every library lives: a pub method's body calls the module's
+    // non-pub free fn through the sugar. The consumer compile re-checks the
+    // library's bodies in its own scope — the declaring module's own code
+    // reads every name it declares there too, or no library with an
+    // internal helper could compile for any importer.
+    const { value, live } = await runProject(
+      `
+      import "lib";
+      fn main() -> i32 {
+        return lib.Meter { v: 6 }.scaled();
+      }
+      `,
+      {
+        "lib.rho": `
+        pub struct Meter { v: i32 }
+        fn scaleImpl(n: i32) -> i32 { return n * 3; }
+        impl Meter {
+          pub fn scaled(self) -> i32 {
+            return self.v.scaleImpl();
+          }
+        }
+        `,
+      },
+    );
+    assert.equal(value, 18);
+    assert.equal(live, 0);
+  });
+});
+
+describe("the mapped diagnostic carries its mechanical fix in the module's own coordinates", () => {
+  it("a lint aimed at an imported module maps its fix edits to the file's own offsets", () => {
+    // The lint voice computes its mechanical edits over the composite
+    // (module-base-offset) spans; `locateDiagnostic`'s answer is the
+    // diagnostic in the file's own coordinates, so the fix must ride the
+    // same mapping — the exact bytes `rho lint --fix` applies to the file
+    // and the quick-fix layer offers, wherever the mapped diagnostic lands.
+    const libSource = "pub fn f() -> i32 {\n  return 1;\n}\n";
+    const project = compileProject('import "lib";\nfn main() -> i32 {\n  return lib.f();\n}\n', {
+      resolve: files({ "lib.rho": libSource }),
+      lints: { targets: ["lib.rho"] },
+    });
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    const raw = project.result.diagnostics.find((d) => d.code === MISSING_DOC_LINT_CODE);
+    assert.ok(raw !== undefined, JSON.stringify(project.result.diagnostics));
+    const { module, local } = locateDiagnostic(raw, project.modules);
+    assert.equal(module.path, "lib.rho");
+    assert.ok(local.fix !== undefined, "the mapped diagnostic carries the fix");
+    const edit = local.fix!.edits[0]!;
+    // The offsets are the FILE's own: every edit lands inside the module's
+    // source, and applying it there inserts the skeleton at the fn's line.
+    assert.ok(edit.start < libSource.length, `${edit.start} must be file-local`);
+    const fixed = libSource.slice(0, edit.start) + edit.text + libSource.slice(edit.end);
+    assert.match(fixed, /\/\/\/ Describe fn `f`\.\npub fn f\(\)/);
+    // And the mapped offsets are the composite's minus the module's base —
+    // the arithmetic every consumer of the mapped shape reads.
+    const rawEdit = raw.fix!.edits[0]!;
+    assert.equal(edit.start, rawEdit.start - module.base);
+    assert.equal(edit.end, rawEdit.end - module.base);
+    assert.equal(edit.text, rawEdit.text);
   });
 });

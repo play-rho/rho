@@ -34,21 +34,28 @@ import type { RedundantCast, UnwrapOrMatch } from "./checker.js";
 import { scanComments, type CommentToken } from "./lexer.js";
 import { docExampleBlocks, isRhoDocBlock, parseDocSections } from "./doc-text.js";
 import { makeWarning, type Diagnostic } from "./span.js";
+import { lintCode, lintFixFamily, missingDocSkeleton } from "./lint-rules.js";
 
+// The lint rule ids derive from the rule table (the one source of truth the
+// CLI and the language server read beside this pass): the code, the quick
+// fix's structured family and the edits' consumer all read one row.
 /** The missing-doc lint: a `pub` item with no `///` paragraph above it. */
-export const MISSING_DOC_LINT_CODE = "W0208";
+export const MISSING_DOC_LINT_CODE = lintCode("missing-doc");
 
 /** The missing-module-example lint: a std-profile unit with no fenced rho example. */
-export const MISSING_MODULE_EXAMPLE_LINT_CODE = "W0209";
+export const MISSING_MODULE_EXAMPLE_LINT_CODE = lintCode("missing-module-example");
 
 /** The manual-index-loop lint: the `let mut i = 0; while i < xs.len()` shape. */
-export const MANUAL_INDEX_LOOP_LINT_CODE = "W0210";
+export const MANUAL_INDEX_LOOP_LINT_CODE = lintCode("manual-index-loop");
 
 /** The redundant-widening-cast lint: a scalar cast the implicit widening absorbs. */
-export const REDUNDANT_CAST_LINT_CODE = "W0203";
+export const REDUNDANT_CAST_LINT_CODE = lintCode("redundant-widening-cast");
 
 /** The manual-unwrap-or lint: the `match o { Some(x) => x, None => d }` shape. */
-export const UNWRAP_OR_LINT_CODE = "W0211";
+export const UNWRAP_OR_LINT_CODE = lintCode("manual-unwrap-or");
+
+/** The missing-doc fix's structured family (the quick-fix payload's key). */
+export const MISSING_DOC_FIX_FAMILY = lintFixFamily(MISSING_DOC_LINT_CODE);
 
 /** The lint options a compile carries: which modules the lint voice runs over. */
 export interface LintOptions {
@@ -491,9 +498,7 @@ const DOC_ITEM_KINDS: Partial<Record<Item["kind"], string>> = {
  * documentation — the author's words replace it; the lint goes quiet the
  * moment a real paragraph sits above the item.
  */
-export function missingDocSkeleton(kind: string, name: string, indent: string): string {
-  return `${indent}/// Describe ${kind} \`${name}\`.\n${indent}`;
-}
+export { missingDocSkeleton } from "./lint-rules.js";
 
 /** A warning carrying mechanical edits, the shape `--fix` and the LSP read. */
 function warningWithFix(
@@ -547,7 +552,7 @@ function missingDocLints(input: LintModuleInput): Diagnostic[] {
           MISSING_DOC_LINT_CODE,
           [{ start: editStart, end: editStart, text: missingDocSkeleton(kind, name, indent) }],
         ),
-        { fix: "insert-doc", name, kind },
+        { fix: MISSING_DOC_FIX_FAMILY!, name, kind },
       ),
     );
   }

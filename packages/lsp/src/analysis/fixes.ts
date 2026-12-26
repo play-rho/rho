@@ -9,6 +9,7 @@
  */
 
 import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
+import { lintCode, lintFixFamily, lintRuleFor, missingDocSkeleton } from "@play-rho/compiler/lint-rules";
 import type { BlockExpr, EnumDecl, Expr, ExternDecl, FnDecl, LetStmt, Module, Span, Stmt, StructDecl, TraitDecl } from "./compiler-types.js";
 import {
   positionToOffset,
@@ -83,6 +84,13 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (bareCtor !== null) fixes.push(bareCtor);
     const collectionInfo = collectionTypeInfoFix(doc, diagnostic);
     if (collectionInfo !== null) fixes.push(collectionInfo);
+    // The rule table's compiler-voice fixes whose edits the compiler built:
+    // the diagnostic carries the SAME edits `rho lint --fix` applies (the
+    // manual-index-loop rewrite, the unwrap-or rewrite) — the code action
+    // offers them under the table's title. A dedicated builder above
+    // (the cast deletion, the doc skeleton) already handled its rule.
+    const carried = carriedEditsFix(doc, diagnostic);
+    if (carried !== null) fixes.push(carried);
     fixes.push(...exportClosureFixes(doc, diagnostic));
     const exportPub = exportAttrPubFix(doc, diagnostic);
     if (exportPub !== null) fixes.push(exportPub);
@@ -335,12 +343,39 @@ function collectionTypeInfoFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): Qui
  * comment could hide in.
  */
 function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "W0203") return null;
+  if (diagnostic.code !== lintCode("redundant-widening-cast")) return null;
   return {
-    title: "Remove the redundant cast",
+    title: lintRuleFor(diagnostic.code)!.fix!.title,
     kind: "quickfix",
     diagnostic,
     edit: { range: diagnostic.range, newText: "" },
+  };
+}
+
+/**
+ * A compiler-voice rule's carried edits: the diagnostic transports the
+ * compiler's own mechanical fix (the table's `fix`, computed once in the
+ * shared lint pass), and this builds the code action from it — the editor's
+ * edit IS `rho lint --fix`'s edit, byte for byte. A diagnostic without
+ * carried edits (the rule reports but does not fix, or a dedicated builder
+ * served it) gets none.
+ */
+function carriedEditsFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.fixEdits === undefined || diagnostic.fixEdits.length === 0) return null;
+  const code = typeof diagnostic.code === "string" ? diagnostic.code : undefined;
+  const rule = code !== undefined ? lintRuleFor(code) : undefined;
+  if (rule?.fix === undefined || rule.voice !== "compiler") return null;
+  // The dedicated builders (the cast deletion, the doc skeleton) answer for
+  // their rules first; the carried branch serves the rest (W0210, W0211).
+  if (code === lintCode("redundant-widening-cast") || code === lintCode("missing-doc")) {
+    return null;
+  }
+  return {
+    title: rule.fix.title,
+    kind: "quickfix",
+    diagnostic,
+    edit: diagnostic.fixEdits[0]!,
+    extraEdits: diagnostic.fixEdits.slice(1),
   };
 }
 
@@ -395,18 +430,21 @@ function bareCtorFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | nu
  * goes quiet the moment the author's own paragraph replaces the skeleton.
  */
 function missingDocFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.data?.fix !== "insert-doc") return null;
-  const name = diagnostic.data.name;
-  const kind = diagnostic.data.kind;
+  const data = diagnostic.data;
+  if (data === undefined || data.fix !== lintFixFamily(lintCode("missing-doc"))) return null;
+  const name = data.name;
+  const kind = data.kind;
   if (name === undefined || kind === undefined) return null;
   // The diagnostic spans the item's name; the declaration shares its line,
   // so that line's start and its leading whitespace are the insertion home.
+  // The skeleton is the rule table's own — the same text `rho lint --fix`
+  // inserts.
   const nameOffset = positionToOffset(doc.text, diagnostic.range.start);
   const lineStart = doc.text.lastIndexOf("\n", Math.max(0, nameOffset - 1)) + 1;
   const indent = doc.text.slice(lineStart, nameOffset).match(/^[ \t]*/)?.[0] ?? "";
-  const skeleton = `${indent}/// Describe ${kind} \`${name}\`.\n${indent}`;
+  const skeleton = missingDocSkeleton(kind, name, indent);
   return {
-    title: `Add the /// doc paragraph for '${name}'`,
+    title: `${lintRuleFor(lintCode("missing-doc"))!.fix!.title} for '${name}'`,
     kind: "quickfix",
     diagnostic,
     edit: { range: spanToRange(doc.text, { start: lineStart, end: lineStart }), newText: skeleton },
@@ -655,9 +693,10 @@ function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string)
  * the style guide wants.
  */
 function namingLintFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.data?.fix !== "rename-style") return null;
-  const name = diagnostic.data.name;
-  const suggested = diagnostic.data.suggested;
+  const data = diagnostic.data;
+  if (data === undefined || data.fix !== lintFixFamily(lintCode("camelcase-law"))) return null;
+  const name = data.name;
+  const suggested = data.suggested;
   if (name === undefined || suggested === undefined || suggested === name) return null;
   if (validateRenameName(suggested) !== undefined) return null;
   const start = positionToOffset(doc.text, diagnostic.range.start);

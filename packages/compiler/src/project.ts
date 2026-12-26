@@ -2060,10 +2060,12 @@ function rewriteQualifiedHead(name: string, ctx: RewriteContext, span: Span): st
  * declaration of that module the head reaches. The module's import surface
  * is its `pub` declarations — anything else refuses (E0251) naming the
  * declaring module, the declaration and the fix; the name still rewrites,
- * so the merged checker resolves it and the report stays one line. A
- * module's own files read every name bare (the prefix path never routes
- * through an import map), so the law never fires inside the declaring
- * module.
+ * so the merged checker resolves it and the report stays one line. A name
+ * the module declares nowhere keeps its own diagnostic (the checker's
+ * unknown-member voice, E0218) — the boundary speaks only about names the
+ * module declares without the mark. A module's own files read every name
+ * bare (the prefix path never routes through an import map), so the law
+ * never fires inside the declaring module.
  */
 function refuseNonPubUse(bound: string, item: string, ctx: RewriteContext, span: Span): void {
   const scope = ctx.pubSurfaces.get(bound);
@@ -2072,6 +2074,12 @@ function refuseNonPubUse(bound: string, item: string, ctx: RewriteContext, span:
   // scope field's law): the qualified call reaches it, the boundary never
   // refuses it.
   if (scope.externs.has(item)) return;
+  const declared =
+    scope.fns.has(item) ||
+    scope.types.has(item) ||
+    scope.consts.has(item) ||
+    scope.traits.has(item);
+  if (!declared) return;
   const modName = `'${bound}'`;
   const kind = scope.types.has(item)
     ? "type"

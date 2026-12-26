@@ -161,6 +161,13 @@ The allocation policy:
   sarif|json`, as the machine documents (SARIF 2.1.0 whose rules are this
   registry's rows imported, or rho's own findings shape) — applying every
   mechanical fix in place under the formatter's never-lose-a-comment law.
+  One rule table backs both ends: `packages/compiler/src/lint-rules.ts`
+  (exported as `@play-rho/compiler/lint-rules`) holds every lint's code,
+  stable name, voice and quick-fix family and title, and the lint pass and
+  the language server both derive from it — where a rule carries a mechanical
+  fix, the editor's code action applies `rho lint --fix`'s exact edits, so
+  the two ends cannot drift apart (parity tests hold the table to it over
+  real fixtures).
 
 | code | phase | family | covers |
 |---|---|---|---|

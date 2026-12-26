@@ -255,6 +255,14 @@ export interface LspDiagnostic {
    */
   relatedInformation?: DiagnosticRelatedInformation[];
   /**
+   * The compiler's own mechanical fix edits (the diagnostic's
+   * `Diagnostic.fix.edits`, passed through in this file's coordinates): the
+   * table's compiler-voice fixes reach the editor as the SAME edits
+   * `rho lint --fix` applies — one fix, two appliers. Present only when the
+   * diagnostic carries edits.
+   */
+  fixEdits?: LspTextEdit[];
+  /**
    * The structured payload the quick-fix layer matches on (the compiler's
    * `Diagnostic.data`, passed through verbatim): `fix` names the mechanical
    * family, the other keys carry the family's values. A code action never
@@ -728,6 +736,12 @@ export function diagnosticToLsp(
   // The structured did-you-mean travels beside the human clause, and the
   // quick-fix family travels as data — the code actions read the fields,
   // never the message text.
+  if (diag.fix !== undefined) {
+    lspDiag.fixEdits = diag.fix.edits.map((edit) => ({
+      range: spanToRange(source, { start: edit.start, end: edit.end }),
+      newText: edit.text,
+    }));
+  }
   if (diag.data !== undefined) {
     lspDiag.data = diag.data;
   }

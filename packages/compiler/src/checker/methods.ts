@@ -1810,8 +1810,10 @@ return class extends Base {
       }
     }
     if (candidates.length === 0) return undefined;
-    // The import boundary (E0251): only the module's surface names resolve.
-    const surface = sugarCandidatesOnSurface(candidates);
+    // The import boundary (E0251): only the module's surface names resolve —
+    // the declaring module's own code exempt (its files read every name, the
+    // same clause the qualified head's refusal carries).
+    const surface = sugarCandidatesOnSurface(candidates, this.fnCtx?.modulePrefix ?? "");
     if (surface === undefined) return undefined;
     candidates.length = 0;
     candidates.push(...surface);

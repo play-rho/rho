@@ -238,6 +238,16 @@ export interface FnContext {
   sig: FnSignature;
   loopDepth: number;
   /**
+   * The declaring module of the body being checked: the head of the
+   * signature's mangled key (`nn` of `nn.Matrix__add`), `""` for the root
+   * file's own bare names. The import visibility law reads it at the
+   * method-call sugar — a module's own code resolves every name it
+   * declares, the same clause the qualified head's refusal carries — and a
+   * closure inherits its creating function's answer (`<closure>` names no
+   * module).
+   */
+  modulePrefix: string;
+  /**
    * The labeled loops enclosing the current point, outermost first, each with
    * its label name and node. A `break`/`continue` with a label resolves to the
    * nearest entry with that name; closures start a fresh (empty) stack, so a
