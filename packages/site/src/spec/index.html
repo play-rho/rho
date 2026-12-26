@@ -1779,7 +1779,7 @@ fn main() -> i32 {
               takes the parameter form whole (<code>ext[const N: i32] Tile[N] { ... }</code>),
               its const parameters binding the target's const positions positionally and
               readable in the bodies; a fixed instance in an ext header is the specialization
-              the ext law already refuses (E0229).
+              the ext law already refuses (E0230).
             </li>
             <li>
               Across a binary package the boundary is the packaging law's, unchanged: a
@@ -1843,9 +1843,12 @@ fn main() -> i32 {
             An ext block adds methods to a type from a module that does not own it:
             <code>ext[T] List[T] { fn sum() -&gt; T { ... } }</code> makes <code>.sum()</code>
             an ordinary method of every <code>List</code> instantiation — static dispatch
-            through the ordinary method lookup after the type's own surface misses,
-            listed by <code>rho doc</code> under the type and offered by the dot
-            completions. The header takes the type's parameter form whole (the block's
+            through the ordinary method lookup after the type's own surface misses and
+            before the imported-unit sugar, listed by <code>rho doc</code> in the ext
+            block's own module under the target type's name and offered by the dot
+            completions. The target names a user struct or enum (the primitives, the
+            collections and <code>Option</code>/<code>Result</code> refuse); the header
+            takes the type's parameter form whole (the block's
             parameters bind the target's positionally; a non-generic target takes none);
             <code>ext List[i32]</code> refuses — a fixed-argument ext is a
             specialization, and specialization belongs to the inherent impls, which only
@@ -1854,7 +1857,17 @@ fn main() -> i32 {
             method name is unique per type across its impls and every ext block (the
             type's own wins; an ext that shadows refuses; two ext blocks adding the same
             name refuse as the ambiguity they are), and the block takes no
-            <code>pub</code> and its methods no <code>#[export]</code>.
+            <code>pub</code> and its methods no <code>#[export]</code>. Two module laws
+            bound the block: the edge is one-way (the ext module imports the type's
+            module to spell the target; the type's own module can never import the ext
+            module back — the import graph stays acyclic), and the block joins a program
+            only when its own module loads, after which its methods dispatch
+            program-wide, at call sites that never import the ext module too. The
+            corollary a library reads first: a package cannot carry its own type's
+            operations in a sibling module with ext — the package's own calls compile
+            only while the program using the package imports that sibling — so
+            package-internal organization spells impl blocks and free functions, and
+            the ext block serves the program that extends a library type it imports.
           </p>
 
           <h3 id="fn-overloads">Function overloads</h3>
