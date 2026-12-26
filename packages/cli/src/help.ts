@@ -155,7 +155,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho api dist/app-0.1.0.wasm dist/app-0.2.0.wasm", comment: "classify the release-to-release surface changes" },
       { line: "rho api old.wasm new.wasm", comment: "exit 0 only when nothing broke" },
     ],
-    exit: "Exit status: 0 only additive/patch changes; 1 a breaking change or a module without a readable rho_abi section (named on stderr); 2 a usage refusal — an unknown flag, a missing or extra module, an unreadable file.",
+    exit: "Exit status: 0 only additive/patch changes; 1 a breaking change, a module without a readable rho_abi section, or a file that cannot be read (named on stderr); 2 a usage refusal — an unknown flag, a missing or extra module, a module file that does not resolve.",
   },
   {
     name: "abi",
@@ -172,7 +172,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho abi dist/app.wasm", comment: "write app.d.ts and app.abi.json beside the module" },
       { line: "rho abi image.wasm --out gen", comment: "the dependency's surface for a code generator" },
     ],
-    exit: "Exit status: 0 the artifacts wrote; 1 a module the section reader refuses, or a file that cannot be read; 2 a usage refusal (an invocation with no module file among them).",
+    exit: "Exit status: 0 the artifacts wrote; 1 a module the section reader refuses, or a file that cannot be read; 2 a usage refusal — a module file that does not resolve, an invocation with no module file among them.",
   },
   {
     name: "check",
@@ -526,7 +526,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho externs from demo --ns demo --out src/demo.rho", comment: "spell the namespace and the destination" },
     ],
     exit:
-      "Exit status: 0 the file written; 1 the declarations did not resolve or nothing generated (the skips are named); 2 a usage refusal — a form or selection that names nothing, an unknown flag.",
+      "Exit status: 0 the file written; 1 nothing generated (the skips are named) or a file that cannot be read; 2 a usage refusal — a form or selection that names nothing, a .d.ts input that does not resolve, a --ns value that is not a rho identifier, an unknown flag.",
   },
   {
     name: "init",

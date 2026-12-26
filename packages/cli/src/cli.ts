@@ -8378,13 +8378,14 @@ async function runCommand(): Promise<void> {
     const featureOverride = featuresFlagValue(values);
 
     // 'rho bench' stays a source command, the gate `rho test` keeps: a
-    // compiled module named as a path is refused by its extension alone.
+    // compiled module named as a path is refused as a usage refusal, by
+    // its extension alone.
     for (const input of inputs) {
       if (isWasmPath(input)) {
         console.error(
           `error: '${displayPath(input)}' is a compiled module — compiled modules are not bench sources: 'rho bench' compiles *.bench.rho files every run; run a module with 'rho run'`,
         );
-        process.exit(1);
+        process.exit(USAGE_EXIT);
       }
     }
 
@@ -10132,15 +10133,11 @@ async function runCommand(): Promise<void> {
       process.exit(USAGE_EXIT);
     }
     const readSide = (input: string) => {
+      // The shared module read: a module that does not resolve is the
+      // usage refusal's 2, an unreadable one the compile lane's 1 — the
+      // same split `rho abi` keeps for the identical shape.
+      const bytes = readModuleBytes(input);
       const wasmPath = resolve(process.cwd(), input);
-      let bytes: Uint8Array;
-      try {
-        bytes = readFileSync(wasmPath);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error(`error: failed to read '${displayPath(wasmPath)}': ${msg}`);
-        process.exit(USAGE_EXIT);
-      }
       let refusal: string | undefined;
       const abi = readRhoAbi(bytes, { refuse: (reason) => (refusal = reason) });
       if (abi === undefined) {
@@ -10181,14 +10178,11 @@ async function runCommand(): Promise<void> {
       process.exit(USAGE_EXIT);
     }
     const wasmPath = resolve(process.cwd(), input);
-    let wasm: Uint8Array;
-    try {
-      wasm = new Uint8Array(readFileSync(wasmPath));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`error: failed to read '${displayPath(wasmPath)}': ${msg}`);
-      process.exit(1);
-    }
+    // The bytes go through the shared module read: a module file that does
+    // not resolve is the usage refusal's 2 — the same words every source
+    // command speaks — and an unreadable one the compile lane's 1, the
+    // split `rho api diff` keeps for the identical shape.
+    const wasm = readModuleBytes(input);
     let refuse: string | undefined;
     const abi = readRhoAbi(wasm, { refuse: (reason) => { refuse = reason; } });
     if (abi === undefined) {
@@ -10370,8 +10364,11 @@ async function runCommand(): Promise<void> {
     const memberNames = inputs.slice(2);
     const resolved = resolveDeclarationFile(spec, process.cwd());
     if (!resolved.ok) {
+      // The from-argument names no .d.ts on disk — an input that does not
+      // resolve, the usage refusal's class (a missing .d.ts path here, a
+      // directory or package name that names no declarations there).
       console.error(`error: ${resolved.error}`);
-      process.exit(1);
+      process.exit(USAGE_EXIT);
     }
     const ns = values.get("--ns") ?? resolved.source.pkgName;
     const generation = generateExternDeclarations(resolved.source.file, {
@@ -10381,10 +10378,11 @@ async function runCommand(): Promise<void> {
     });
     if (!generation.ok) {
       console.error(`error: ${generation.error}`);
-      // A selection that names nothing is a usage refusal (the argument
-      // names no declaration); every other generation failure — an
+      // The marked refusals — a selection that names nothing, a --ns value
+      // that is not a rho identifier — are the invocation's fault, the
+      // usage refusal's class; every other generation failure — an
       // unreadable file, nothing generated — is operational.
-      process.exit(generation.error.includes("names no exported") ? USAGE_EXIT : 1);
+      process.exit(generation.refusal === true ? USAGE_EXIT : 1);
     }
     // The destination: --out wins; inside a project the file joins
     // src/externs/ (an importable module beside the sources), outside one

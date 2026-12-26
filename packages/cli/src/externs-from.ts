@@ -624,10 +624,11 @@ interface TopEntry {
 export function generateExternDeclarations(
   file: string,
   options: { ns: string; members?: string[] | undefined; pkgName: string },
-): { ok: true; result: GenerationResult } | { ok: false; error: string } {
+): { ok: true; result: GenerationResult } | { ok: false; refusal?: boolean; error: string } {
   const { ns, members, pkgName } = options;
   if (!isRhoIdentifier(ns)) {
-    return { ok: false, error: `the namespace '${ns}' is not a rho identifier (--ns <name>)` };
+    // A bad flag value: the caller classes it a usage refusal.
+    return { ok: false, refusal: true, error: `the namespace '${ns}' is not a rho identifier (--ns <name>)` };
   }
   let text: string;
   try {
@@ -690,8 +691,11 @@ export function generateExternDeclarations(
   if (members !== undefined && members.length > 0) {
     for (const want of members) {
       if (!topLevel.some((t) => t.name === want)) {
+        // A selection that names nothing: the caller classes it a usage
+        // refusal too.
         return {
           ok: false,
+          refusal: true,
           error: `'${want}' names no exported class, interface, function, var or namespace in '${basename(file)}'`,
         };
       }
