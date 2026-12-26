@@ -97,10 +97,13 @@ describe("Map.getOr: the checker's resolution law", () => {
     );
   });
 
-  it("refuses a wrong arity with the plain no-method error", () => {
+  it("refuses a wrong arity with the method-arity error", () => {
+    // `getOr` IS on the Map surface — the miscount names the expected
+    // count, never the no-method line that would claim the method is not
+    // there.
     assert.match(
       errorsOf("fn main() { let m: Map[string, i32] = Map.new(); let _ = m.getOr(\"a\"); }")[0]!,
-      /has no method 'getOr'/,
+      /method 'Map\[string, i32\]\.getOr' expects 2 argument\(s\), found 1/,
     );
   });
 });

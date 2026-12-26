@@ -13,14 +13,30 @@
  * manifest tables). The temp directories the routes family lays its
  * packages under differ per run, but the accept/refuse shape and every
  * counter a summary carries must not.
+ *
+ * The second half is the replay fence: `fuzz-seeds/` holds the minimized
+ * failing sources past fuzzer campaigns recorded (the live dump area
+ * `tools/fuzz-fail/` is gitignored scratch — current bugs land there, and
+ * each fixed one graduates here). Every seed replays through the same
+ * invariants the fuzzer enforces — the compiler never throws, every
+ * diagnostic obeys the span law, the formatter contract on anything
+ * parseable (the formatted text re-parses, fmt∘fmt is idempotent, no
+ * comment is lost, an unplaceable comment leaves the source untouched,
+ * and the formatted text re-parses to the same AST up to spans) — and a
+ * seed that compiles runs too, deterministic stdout and main() twice with
+ * zero live objects at the end. One named case per seed file, so a
+ * regression names its seed.
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { compile, parse, formatResult, instantiateRho } from "../packages/compiler/dist/src/index.js";
 
 const FUZZ = fileURLToPath(new URL("./fuzz.mjs", import.meta.url));
+const SEEDS_DIR = fileURLToPath(new URL("./fuzz-seeds/", import.meta.url));
 
 function fuzz(...args) {
   const proc = spawnSync(process.execPath, [FUZZ, ...args], { encoding: "utf8" });
@@ -159,4 +175,159 @@ describe("the fuzz harness's seeded reproducibility", () => {
     assert.match(a.stdout, /manifest 1 accepted \/ 1 refused \(1 mutated/);
     assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same manifests, same verdicts");
   });
+});
+
+// ---------- the replay fence ----------
+// The oracle legs, word for word the fuzzer's own (checkFormatter,
+// spanLaw and the run oracle in fuzz.mjs): a replay must judge a seed
+// exactly as the campaign would, or the fence drifts from the fuzzer.
+
+function spanLawViolation(diags, src) {
+  for (const d of diags) {
+    if (
+      !(
+        Number.isInteger(d.start) &&
+        Number.isInteger(d.end) &&
+        d.start >= 0 &&
+        d.start <= d.end &&
+        d.end <= src.length
+      )
+    ) {
+      return `span law violated: [${d.start}, ${d.end}) len=${src.length} msg=${JSON.stringify(d.message)}`;
+    }
+    if (typeof d.message !== "string" || d.message.length === 0) return "empty diagnostic message";
+  }
+  return null;
+}
+
+/**
+ * The structural formatter contract for anything parseable: the formatted
+ * text parses, fmt∘fmt is idempotent, no comment is lost, unplacedComments
+ * implies the source came back untouched, and the formatted text re-parses
+ * to the same AST up to spans (the same canonicalization the fuzzer
+ * compares with: spans dropped, BigInts type-tagged, import runs folded to
+ * sorted paths). Returns the reason the contract broke, or null.
+ */
+function formatterViolation(src) {
+  const parsed = parse(src);
+  if (parsed.diagnostics.length > 0) return null; // the contract covers parseable sources only
+  const res = formatResult(src);
+  if (res.unplacedComments > 0) {
+    return res.text !== src ? "unplacedComments set but the source was modified (must leave the file alone)" : null;
+  }
+  const reparsed = parse(res.text);
+  const sl = spanLawViolation(reparsed.diagnostics, res.text);
+  if (sl) return sl;
+  if (reparsed.diagnostics.length > 0) {
+    return `formatted output must re-parse: ${reparsed.diagnostics[0].message}`;
+  }
+  const again = formatResult(res.text);
+  if (again.text !== res.text) return "fmt∘fmt not idempotent";
+  const count = (s) => (s.match(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g) || []).length;
+  if (count(src) !== count(res.text)) {
+    return `comment count changed: ${count(src)} -> ${count(res.text)}`;
+  }
+  const canon = (node) =>
+    JSON.stringify(node, (k, v) => {
+      if (typeof v === "bigint") return "BIGINT:" + v.toString();
+      if (k === "span" || k.endsWith("Span") || k.endsWith("Spans")) return undefined;
+      return v;
+    });
+  const canonModule = (mod) => {
+    const items = [];
+    let run = [];
+    const flushRun = () => {
+      if (run.length > 0) {
+        items.push({ kind: "ImportDecl", paths: run.map((imp) => imp.path).sort() });
+        run = [];
+      }
+    };
+    for (const item of mod.items) {
+      if (item.kind === "ImportDecl") run.push(item);
+      else {
+        flushRun();
+        items.push(item);
+      }
+    }
+    flushRun();
+    return canon({ ...mod, items });
+  };
+  const before = canonModule(parsed.module);
+  const after = canonModule(reparsed.module);
+  if (before !== after) {
+    let at = 0;
+    while (at < before.length && before[at] === after[at]) at++;
+    return `formatter changed the AST at byte ${at}: original ${before.slice(at, at + 80)} vs formatted ${after.slice(at, at + 80)}`;
+  }
+  return null;
+}
+
+describe("the fuzz-seeds replay fence", () => {
+  const seedNames = readdirSync(SEEDS_DIR).filter((n) => n.endsWith(".rho")).sort();
+  const seedSrc = (name) => readFileSync(SEEDS_DIR + name, "utf8");
+
+  it("the fence holds a real corpus, not a hollow directory", () => {
+    assert.ok(seedNames.length >= 10, `the replay fence holds only ${seedNames.length} seeds`);
+    // Each mode that ever recorded a failure keeps its graduate here, so a
+    // family losing its fence names itself.
+    for (const mode of ["gen", "multi"]) {
+      assert.ok(
+        seedNames.some((n) => n.startsWith(`${mode}-`)),
+        `no ${mode} seeds remain in the replay fence`,
+      );
+    }
+  });
+
+  for (const name of seedNames) {
+    it(`replays ${name} through the fuzzer's invariants`, async () => {
+      const src = seedSrc(name);
+      const problems = [];
+      let compiled;
+      try {
+        compiled = compile(src);
+      } catch (e) {
+        compiled = undefined;
+        problems.push(`compiler threw: ${e.stack || e}`);
+      }
+      if (compiled !== undefined) {
+        const sl = spanLawViolation(compiled.diagnostics, src);
+        if (sl) problems.push(sl);
+        if (compiled.ok) {
+          // The run oracle: two runs answer the same stdout and the same
+          // main() value, and the module ends with zero live objects.
+          let out1 = "";
+          let out2 = "";
+          let ret1;
+          let ret2;
+          try {
+            const i1 = await instantiateRho(compiled.wasm.slice(), (t) => {
+              out1 += t;
+            });
+            ret1 = typeof i1.exports.main === "function" ? i1.exports.main() : undefined;
+            const live = i1.exports.__rho_live_objects ? i1.exports.__rho_live_objects() : -1;
+            if (live > 0) problems.push(`leaked ${live} objects after main()`);
+            const i2 = await instantiateRho(compiled.wasm.slice(), (t) => {
+              out2 += t;
+            });
+            ret2 = typeof i2.exports.main === "function" ? i2.exports.main() : undefined;
+            if (out1 !== out2) {
+              problems.push(`nondeterministic stdout: ${JSON.stringify(out1)} vs ${JSON.stringify(out2)}`);
+            }
+            if (ret1 !== ret2 || typeof ret1 !== typeof ret2) {
+              problems.push(`nondeterministic main(): ${ret1} vs ${ret2}`);
+            }
+          } catch (e) {
+            problems.push(`run threw: ${e.message}`);
+          }
+        }
+      }
+      try {
+        const fv = formatterViolation(src);
+        if (fv) problems.push(fv);
+      } catch (e) {
+        problems.push(`formatter threw: ${e.stack || e}`);
+      }
+      assert.deepEqual(problems, [], `seed ${name} broke the replay invariants`);
+    });
+  }
 });

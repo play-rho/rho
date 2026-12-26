@@ -1,7 +1,7 @@
 // The type checker, capabilities, name/deprecation lints, scopes, locals and capture bookkeeping.
 
 import { LetStmt, Module, StructDecl } from "../ast.js";
-import { builtinMethodsOf } from "../builtins-doc.js";
+import { builtinMethodsOf, builtinSignatureArgCount } from "../builtins-doc.js";
 import { DEFAULT_FEATURES, statedRequires, type WasiTierName, wasiSettingAllows } from "../capabilities.js";
 import { isWasmFeatureName } from "../features.js";
 import { Span, closestName, makeWarning, MAX_DIAGNOSTICS } from "../span.js";
@@ -529,6 +529,8 @@ return class extends Base {
         return "Map[K, V]";
       case "set":
         return "Set[T]";
+      case "weak":
+        return "Weak[T]";
       case "struct":
         if (recvType.def.fixArray !== undefined) return "[T; N]";
         if ((recvType.def as { slice?: unknown }).slice !== undefined) return "Slice[T]";
@@ -541,6 +543,26 @@ return class extends Base {
       default:
         return undefined;
     }
+  }
+
+  /**
+   * The refusal for a method call whose name the receiver's builtin surface
+   * carries with a different argument count: `method 'Array[i32].push'
+   * expects 1 argument(s), found 2` — the arity family's own voice, so a
+   * miscounted call never reads as the no-method line (the method exists;
+   * the count is what refuses). Undefined when the name is not on the
+   * surface (the generic no-method answer with its did-you-mean stands) or
+   * when the count matches (the call belongs to the surface dispatch). The
+   * expected count is `builtins-doc`'s signature — the arity truth the docs
+   * render — so a surface change that moves a method's arity moves this
+   * refusal with it.
+   */
+  builtinArityRefusal(recvType: RhoType, tName: string, methodName: string, found: number): string | undefined {
+    const surfaceKey = this.builtinMethodSurfaceKey(recvType);
+    if (surfaceKey === undefined) return undefined;
+    const spec = builtinMethodsOf(surfaceKey)?.methods.find((m) => m.name === methodName);
+    if (spec === undefined) return undefined;
+    return `method '${tName}.${methodName}' expects ${builtinSignatureArgCount(spec.signature)} argument(s), found ${found}`;
   }
 
   isAggregateType(type: RhoType): boolean {

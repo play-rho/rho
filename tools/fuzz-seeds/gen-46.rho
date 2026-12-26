@@ -1,0 +1,58 @@
+import "../text.rho";
+import "../sort.rho";
+
+struct Pt {
+  x: i32,
+  y: i32,
+}
+fn main() -> i32 {
+  let mut x0 = 0;
+  let xs: Array[i32] = [0, 31, 30, 20, 8, 27];
+  let asc = sort.byCmp(xs, fn(a, b) => a - b);
+  let desc = sort.byCmp(xs, fn(a, b) => b - a);
+  x0 += asc[0] * 100 + asc[asc.len() - 1] + desc[0] * 10;
+  let sorted = sort.sortBy(xs, fn(a, b) => a < b);
+  let ded = sort.dedupAdjacent(sorted, fn(a, b) => a == b);
+  x0 += sorted[0] + sorted[sorted.len() - 1] + ded.len();
+  let lbIn = sort.lowerBound(sorted, 31, fn(a, b) => a < b);
+  let ubIn = sort.upperBound(sorted, 31, fn(a, b) => a < b);
+  match sort.binarySearch(sorted, 31, fn(a, b) => a < b) {
+    Some(i) => { x0 += i * 10 + 1; }
+    None => { x0 += 2; }
+  }
+  match sort.binarySearch(sorted, 9, fn(a, b) => a < b) {
+    Some(i) => { x0 += i * 10 + 3; }
+    None => { x0 += 4; }
+  }
+  x0 += lbIn + ubIn;
+  let rev = sort.reverse(xs);
+  x0 += rev[0] + rev[rev.len() - 1];
+  let mut filled: Array[i32] = [0, 0, 0, 0];
+  let n = sort.fill(filled, 7, 1, 3);
+  x0 += n + filled[1] + filled[3];
+  let mut toKeep: Array[i32] = [0, 31, 30, 20, 8, 27];
+  let kept = sort.retain(toKeep, fn(x) => x % 2 == 1);
+  x0 += kept + toKeep.len();
+  let pts: Array[Pt] = [Pt { x: 0, y: 2 }, Pt { x: 3, y: 9 }, Pt { x: 6, y: 3 }];
+  let byX = sort.byCmp(pts, fn(a, b) => a.x - b.x);
+  x0 += byX[0].x * 10 + byX[2].y;
+  let s3 = "Hello Wide";
+  x0 += text.trim(s3).len() * 10;
+  let parts = text.split("ab cd ef", " ");
+  x0 += parts.len() + parts[parts.len() - 1].len();
+  x0 += text.join(parts, "-").len();
+  x0 += text.padStart(s3, 12, '.').len() + text.padEnd(s3, 12, '.').len();
+  x0 += text.repeat("xy", 2).len();
+  if text.startsWith(s3, " ") == false {
+    x0 += 3;
+  }
+  if text.endsWith(s3, "c") == false {
+    x0 += 5;
+  }
+  match text.indexOf(s3, "Wide") {
+    Some(i) => { x0 += i; }
+    None => { x0 += 11; }
+  }
+  x0 += text.compare(s3, "m");
+  return x0;
+}

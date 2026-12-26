@@ -581,6 +581,106 @@ describe("tuples: rejections", () => {
   });
 });
 
+describe("tuples: exact refusal pins", () => {
+  // The rejections above hold the messages by substring; these pins hold
+  // each structural-law refusal by its exact message, code and span — the
+  // tuple family's diagnostics name the count on both sides, and editors
+  // underline the span directly, so a widened span or a reworded count
+  // must fail here, not drift through.
+  interface Expected {
+    message: string;
+    code: string;
+    start: number;
+    end: number;
+  }
+
+  function expectDiag(source: string, expected: Expected): void {
+    const result = check(source);
+    const hit = result.diagnostics.find((d) => d.message === expected.message);
+    assert.ok(
+      hit !== undefined,
+      `expected diagnostic '${expected.message}' in: ${JSON.stringify(
+        result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+      )}`,
+    );
+    assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
+    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
+    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
+    // The pinned range really is the text the message is about.
+    assert.ok(source.slice(expected.start, expected.end).length > 0, "span must be non-empty");
+  }
+
+  it("a tuple literal with the wrong arity names both counts, on the literal", () => {
+    const src = `fn main() -> i32 { let t: (i32, string) = (1, 2, 3); return 0; }`;
+    expectDiag(src, {
+      message: "tuple literal has 3 element(s), but the expected type '(i32, string)' has 2",
+      code: "E0200",
+      start: 42,
+      end: 51,
+    });
+  });
+
+  it("a match tuple pattern with the wrong arity names both counts, on the pattern", () => {
+    const src = `fn main() -> i32 { let t = (1, 2); match t { (a, b, c) => { return a; } } }`;
+    expectDiag(src, {
+      message: "tuple pattern has 3 element(s), but tuple '(i32, i32)' has 2",
+      code: "E0204",
+      start: 45,
+      end: 54,
+    });
+  });
+
+  it("an if-let tuple pattern answers the same arity law as match", () => {
+    const src = `fn main() -> i32 { let o = Some((1, 2)); if let Some((a, b, c)) = o { return a; } return 0; }`;
+    expectDiag(src, {
+      message: "tuple pattern has 3 element(s), but tuple '(i32, i32)' has 2",
+      code: "E0204",
+      start: 53,
+      end: 62,
+    });
+  });
+
+  it("a destructuring let with the wrong arity names the bindings and the fields", () => {
+    const src = `fn main() -> i32 { let (a, b, c) = (1, 2); return 0; }`;
+    expectDiag(src, {
+      message: "pattern binds 3 name(s), but '(i32, i32)' has 2 field(s)",
+      code: "E0204",
+      start: 23,
+      end: 32,
+    });
+  });
+
+  it("destructuring a non-tuple refuses on the initializer, naming the type", () => {
+    const src = `fn main() -> i32 { let (a, b) = 42; return a; }`;
+    expectDiag(src, {
+      message: "destructuring requires a tuple value, found 'i32'",
+      code: "E0204",
+      start: 32,
+      end: 34,
+    });
+  });
+
+  it("a nested pattern element that is not a tuple refuses on the element", () => {
+    const src = `struct S { v: i32 }\nfn main() -> i32 { let (a, (b, c)) = (1, S { v: 2 }); return a; }`;
+    expectDiag(src, {
+      message: "cannot destructure 'S'; only tuples nest in a destructuring pattern",
+      code: "E0204",
+      start: 47,
+      end: 53,
+    });
+  });
+
+  it("a tuple field write refuses on the field name", () => {
+    const src = `fn main() -> i32 { let mut t = (1, 2); t.0 = 5; return t.0; }`;
+    expectDiag(src, {
+      message: "tuple fields are immutable; bind a new tuple instead",
+      code: "E0200",
+      start: 41,
+      end: 42,
+    });
+  });
+});
+
 describe("tuples: compile to balanced RC in hard spots", () => {
   it("a tuple-typed parameter consumed by a helper verifies statically", () => {
     const src = `

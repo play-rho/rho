@@ -939,6 +939,9 @@ describe("collections: iteration rejections", () => {
   });
 
   it("rejects keys()/values() with arguments or on a non-map receiver", () => {
+    // A miscounted call to a method the surface carries names the count —
+    // the method exists, the arity is what refuses — never the no-method
+    // line, which would claim `keys` is not there.
     reject(
       `
       fn main() -> i32 {
@@ -949,7 +952,7 @@ describe("collections: iteration rejections", () => {
         0
       }
     `,
-      "type 'Map[string, i32]' has no method 'keys'",
+      "method 'Map[string, i32].keys' expects 0 argument(s), found 1",
     );
     reject(
       `

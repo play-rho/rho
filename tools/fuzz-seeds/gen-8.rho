@@ -1,0 +1,17 @@
+fn main() -> i32 {
+  let mut x0 = 0;
+  let c1 = 'x';
+  let t = c1 as string;
+  x0 += t.len();
+  let mut s = "a";
+  s += c1;
+  for i in 0..2 {
+    s += c1;
+  // note
+  }
+  x0 += s.len() * 100;
+  if c1 as string == "x" {
+    x0 += 7;
+  }
+  return x0;
+}

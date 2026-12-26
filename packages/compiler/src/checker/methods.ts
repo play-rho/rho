@@ -448,6 +448,18 @@ return class extends Base {
           return { kind: "error" };
         }
       }
+      // A miscounted call to one of the surface's own methods (both take
+      // none): the method exists, the count refuses — the arity voice,
+      // not the no-method line below.
+      if ((methodName === "toArray" || methodName === "show") && expr.args.length > 0) {
+        this.error(
+          `method '${typeName(recvType)}.${methodName}' expects 0 argument(s), found ${expr.args.length}`,
+          callee.fieldSpan,
+          "E0206",
+        );
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
       this.error(
         `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's methods are 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]') and 'show()' (the '[a, b, c]' printer); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
         callee.fieldSpan,
@@ -1549,6 +1561,16 @@ return class extends Base {
       // is what a no-method call falls to, never what it loses to.
       const sugared = this.tryImportedUnitMethodSugar(expr, callee, recvType, tName, expected);
       if (sugared !== undefined) return sugared;
+      // A miscounted call to a method the builtin surface DOES carry: the
+      // no-method line below would lie — the method exists, the count is
+      // what refuses — so the registry answers with the arity family's
+      // own message first (the count reads builtins-doc's signatures).
+      const arityRefusal = this.builtinArityRefusal(recvType, tName, methodName, expr.args.length);
+      if (arityRefusal !== undefined) {
+        this.error(arityRefusal, callee.fieldSpan, "E0206");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
       // The retired unsigned method family gets a pointed refusal, never the
       // bare no-method line: the view the call asks for IS expressible — as
       // the operator on the unsigned word type — and the error names that

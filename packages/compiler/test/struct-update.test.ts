@@ -331,3 +331,51 @@ describe("struct update: generic and heap-field edges", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+describe("struct update: the base-type law, pinned exactly", () => {
+  // The laws above hold the refusal by regex; these pins hold the exact
+  // message, code and span — the '..' law's diagnostic names both types and
+  // points at the base expression alone, and a span that widens to the
+  // whole literal (or a code that drifts off E0200) must fail here.
+  interface Expected {
+    message: string;
+    code: string;
+    start: number;
+    end: number;
+  }
+
+  function expectDiag(source: string, expected: Expected): void {
+    const result = check(source);
+    const hit = result.diagnostics.find((d) => d.message === expected.message);
+    assert.ok(
+      hit !== undefined,
+      `expected diagnostic '${expected.message}' in: ${JSON.stringify(
+        result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+      )}`,
+    );
+    assert.equal(hit.code, expected.code, `wrong code for '${expected.message}'`);
+    assert.equal(hit.start, expected.start, `wrong span start for '${expected.message}'`);
+    assert.equal(hit.end, expected.end, `wrong span end for '${expected.message}'`);
+  }
+
+  it("a base of a different nominal struct refuses on the base expression", () => {
+    const src =
+      "struct P { x: i32, y: i32 }\nstruct Q { x: i32, y: i32 }\nfn main() -> i32 { let p = P { x: 1, y: 2 }; let q = Q { x: 9, ..p }; return q.x; }";
+    expectDiag(src, {
+      message: "struct update '..' needs a base of type 'Q', found 'P'",
+      code: "E0200",
+      start: 121,
+      end: 122,
+    });
+  });
+
+  it("a base that is not a struct at all refuses the same way, naming the type", () => {
+    const src = "struct P { x: i32, y: i32 }\nfn main() -> i32 { let p = P { x: 1, y: 2 }; let r = P { x: 9, ..5 }; return r.x; }";
+    expectDiag(src, {
+      message: "struct update '..' needs a base of type 'P', found 'i32'",
+      code: "E0200",
+      start: 93,
+      end: 94,
+    });
+  });
+});
