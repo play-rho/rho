@@ -638,6 +638,26 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
     if (m.boxedBytes === 2) return "h"; // the half-float storage span
     return widthLetter(m.wasm);
   });
+  // The twin-home guard: the runtime family derives every member's boxed
+  // home from the suffix letters alone (the boxed-field law from +12 —
+  // parseUnboxedArrayHelper's walk), while this walk derives them from the
+  // checker's field embedding (f.offset + m.offset). They agree exactly
+  // when no field needed a wider alignment than its first member's letter
+  // carries — a wide-payload inline enum's field rides an 8-aligned base
+  // the letters cannot spell, so its twin words would land at different
+  // addresses than the reads expect (the multi-value probe's silent
+  // no-arm match). Any divergence refuses the unboxing: the array keeps
+  // the boxed pointer law, which is correct for every shape — the
+  // unboxed lever only claims the shapes the name can state.
+  let derivedCursor = TYPE_TAG_OFFSET + 4;
+  for (let k = 0; k < members.length; k++) {
+    const m = members[k]!;
+    const letter = letters[k]!;
+    const law = letter === "h" ? { bytes: 2, align: 2 } : boxedFieldLaw(m.wasm);
+    const derivedOffset = alignTo(derivedCursor, law.align);
+    if (derivedOffset !== m.boxedOffset || law.bytes !== m.boxedBytes) return undefined;
+    derivedCursor = derivedOffset + law.bytes;
+  }
   return { suffix: "g" + letters.join(""), stride, members, handleMembers };
 }
 
