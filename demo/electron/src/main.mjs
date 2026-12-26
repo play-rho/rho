@@ -21,6 +21,7 @@
  */
 
 import { app, BrowserWindow, Menu, protocol } from "electron";
+import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,9 +98,26 @@ function canonicalStdLayer() {
       const parts = rel.split("/");
       return parts.includes("node_modules") || (parts[0] === "tests" && parts.length === 1);
     });
-    const libsFiles = await collectRho(LIBS_ROOT, (rel) => rel, (rel) =>
-      rel.split("/").includes("node_modules"),
-    );
+    // Each @rho-libs package keeps its units under its own source root
+    // (`src/`, the tree its rho.toml declares — the 139c package layout),
+    // and the layer keys them by the display route an import spells,
+    // `<pkg>/<module>/...`, joined past that source root — exactly the keys
+    // the std side carries and the ones the compiler's candidate law probes
+    // (`graphics/image` → `graphics/image/mod.rho`). Keying the raw walk of
+    // rho-libs would spell every unit `graphics/src/image/...` and leave
+    // every @rho-libs import unresolved.
+    const libsFiles = [];
+    for (const entry of await readdir(LIBS_ROOT, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pkgSrc = join(LIBS_ROOT, entry.name, "src");
+      if (!existsSync(pkgSrc)) continue;
+      const pkg = entry.name;
+      libsFiles.push(
+        ...(await collectRho(pkgSrc, (rel) => `${pkg}/${rel}`, (rel) =>
+          rel.split("/").includes("node_modules"),
+        )),
+      );
+    }
     return { files: [...stdFiles, ...libsFiles] };
   })();
   return stdLayerPromise;
