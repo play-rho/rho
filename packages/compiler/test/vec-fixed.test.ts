@@ -269,6 +269,42 @@ fn main() -> i32 {
     assert.equal(on, "24.0 7\n");
   });
 
+  it("a field-chain WRITE fires and the widened stores land at the member base", async () => {
+    // The store half of the field chain: case k of the write dispatch is one
+    // uniform `groupSet` at member `start + k`, the recognizer reads the
+    // member base from the bodies, and the widening scatters the lane
+    // extracts back to those same slots. (Before the write dispatch carried
+    // real bodies, this shape did not exist to widen — the cases were empty
+    // and the scalar write itself dropped.) The lane op is the same-local
+    // RMW: the window loads the members first, the lanes compute, the
+    // stores scatter — the values must CHANGE.
+    const src = `value struct Grid {
+  tag: i32,
+  rows: [f32; 16],
+}
+fn fill(mut g: Grid) -> Grid {
+  let mut i = 0;
+  while i < 16 {
+    g.rows[i] = g.rows[i] * 2.0 + 1.0;
+    i += 1;
+  }
+  g
+}
+fn main() -> i32 {
+  let g: Grid = Grid { tag: 7, rows: [1.0; 16] };
+  let h = fill(g);
+  println("\${h.rows[0]} \${h.rows[8]} \${h.rows[15]} \${h.tag} \${g.rows[0]}");
+  0
+}`;
+    const rem = remarkFor(remarksOf(src), "fill");
+    assert.equal(rem.vectorized, true, `the field-chain write loop fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.shape, "map");
+    const on = await runMain(src);
+    const off = await runMain(src, { build: { features: [] } });
+    assert.equal(on, off);
+    assert.equal(on, "3.0 3.0 3.0 7 1.0\n");
+  });
+
   it("a copy shape (`d[i] = a[i]`) fires without lane ops", async () => {
     const src = `fn main() -> i32 {
   let a: [f32; 16] = [1.5; 16];

@@ -538,7 +538,7 @@ return class extends Base {
     | { kind: "capturedCell"; slot: CaptureSlot }
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
-    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
+    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef }
     | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
     | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
     | undefined {
@@ -659,7 +659,7 @@ return class extends Base {
   ):
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
     | { kind: "groupMember"; local: IrLocal; start: number; count: number }
-    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
+    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef }
     | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
     | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
     | undefined {
@@ -745,7 +745,7 @@ return class extends Base {
   resolveFixArrayRuntimeWrite(
     target: AssignTarget,
   ):
-    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType }
+    | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef }
     | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
     | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
     | undefined {
@@ -889,6 +889,7 @@ return class extends Base {
       memberDelta: folded.memberDelta,
       count: groupTypeMembers(folded.addressed)?.length ?? 1,
       elemType: fa.elem,
+      fixDef: objType.def,
     };
   }
 
@@ -925,7 +926,7 @@ return class extends Base {
    */
   lowerFixSwitchWrite(
     stmt: AssignStmt,
-    r: { local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType },
+    r: { local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef },
   ): void {
     this.devirtFacts.delete(r.local.index);
     const def = r.local.type.kind === "struct" ? r.local.type.def : undefined;
@@ -933,8 +934,22 @@ return class extends Base {
       this.evalExpr(stmt.value, undefined);
       return;
     }
+    // Two different defs, each with its own job — the split the read path
+    // (`emitFixArraySwitchRead`) spells as `start + span.start + m`:
+    // - the member LIST comes from the receiver binding's own def: the
+    //   addressed slots are the head group's flattened members, so the slot
+    //   index `r.start + span.start + r.memberDelta + m` reads that list's
+    //   wasm (the receiver's members mirror the array's layout exactly).
+    // - the element SPANS come from the DISPATCHED fixed array's own def,
+    //   whose fields are named "0".."n-1" (`r.fixDef`, the type of the
+    //   chain's indexed receiver). Looking a span up in the receiver's def
+    //   answers undefined whenever the chain roots at a value-struct field
+    //   (`g.rows[i]`: the receiver binding is `g`, which has no field "0"),
+    //   and every case body then stayed EMPTY — the switch dispatched, the
+    //   write silently dropped. A direct binding binds the array itself, so
+    //   both defs were the same and the write worked.
     const members = valueStructMembers(def);
-    const spanOf = (k: number) => valueStructFieldSpan(def, String(k));
+    const spanOf = (k: number) => valueStructFieldSpan(r.fixDef, String(k));
     const overloaded = stmt.op !== "=" ? this.check.compoundAssignCalls.get(stmt) : undefined;
     const rhs = stmt.op !== "=" ? this.evalToTemp(stmt.value, "rhs") : undefined;
     if (stmt.op !== "=" && rhs === undefined) return;
