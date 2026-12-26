@@ -18,6 +18,8 @@ import {
   rhoClockImports,
   rhoEnvGroupFor,
   rhoProcessGroupFor,
+  RHO_ENV_NAMESPACE,
+  RHO_PROCESS_NAMESPACE,
 } from "@play-rho/compiler/host";
 import type { TrapRecord } from "../cli.js";
 import { rhoCacheLookup, rhoCachedProjectCompile, type TypeTagRecord } from "../cache.js";
@@ -59,6 +61,7 @@ import {
   cachedRunProject,
   compileManifestEntry,
   declaredEnvFields,
+  declaredFunctionImports,
   declaredProcessFields,
   externShims,
   leakTypeTags,
@@ -684,18 +687,23 @@ export async function runRun({ args, cmd }: CommandContext): Promise<void> {
   // which replace a namespace wholesale when the flag names it. A shim
   // loads only once the module is in hand (a load error is this command's
   // own clean exit-1 line) — the same instant the flags are complete, so a
-  // bad flag or a bad build never leaves a shim half-loaded.
+  // bad flag or a bad build never leaves a shim half-loaded. The one walk
+  // gates the env and process probes (each compiles the bytes internally
+  // just to answer "does the module name my namespace") and hands its
+  // compiled module to `runMainBytes`, so a plain run pays exactly one
+  // compile — the walk's own, the object the instantiate binds.
+  const declared = declaredFunctionImports(wasm);
   const envSnapshot: RhoEnvSnapshot = {
     args: [label, ...programArgs],
     vars: processEnvVars(),
   };
-  const envGroup = rhoEnvGroupFor(wasm, envSnapshot);
+  const envGroup = declared.namespaces.has(RHO_ENV_NAMESPACE) ? rhoEnvGroupFor(wasm, envSnapshot) : undefined;
   // The built-in process surface rides the same merge (std/process's
   // group — exit ends the run with the relayed status, the cancellation
   // poll answers "never cancelled" on a run, the interrupt registration
   // refuses by name); --extern replaces the namespace wholesale like
   // every built-in group's.
-  const procGroup = rhoProcessGroupFor(wasm);
+  const procGroup = declared.namespaces.has(RHO_PROCESS_NAMESPACE) ? rhoProcessGroupFor(wasm) : undefined;
   if (pendingLinkManifest !== undefined) {
     pendingLinkManifestChain = await loadLinkChain(input, pendingLinkManifest, (text, fd) => writeRaw(new TextEncoder().encode(text), fd), stdinSource(), chainPrinted);
   }
@@ -753,6 +761,7 @@ export async function runRun({ args, cmd }: CommandContext): Promise<void> {
     // std/fs program names resolve from where the run was launched.
     process.cwd(),
     () => chainPrinted.on,
+    declared,
   );
   if (!run.ok) {
     // `--leak-report` rides every failed run that left an instance — the
