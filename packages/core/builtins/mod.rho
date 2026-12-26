@@ -97,6 +97,20 @@ fn optionUnwrapOr[T](o: Option[T], fb: T) -> T {
   }
 }
 
+/// What `o.okOr(err)` computes: the Option-to-Result bridge. The carrying
+/// arm wraps the payload in `Ok`; the absent one answers `Err(err)` —
+/// `err` is an ordinary argument, always evaluated, and its type IS the
+/// answer's error type, so the answer never widens. This is the one Option
+/// method whose answer is a DIFFERENT enum family than the receiver's: the
+/// match spells the rebuild both arms perform, and `?` on the answer is
+/// the flat spelling at the call site.
+fn optionOkOr[T, E](o: Option[T], err: E) -> Result[T, E] {
+  match o {
+    Some(v) => Ok(v),
+    None => Err(err),
+  }
+}
+
 /// What `o.isSome()` computes: the variant tag test, as a `match`. The
 /// receiver keeps its value (the pattern binds nothing; the wildcard
 /// payload `_` discards without consuming), which is the builtin's own

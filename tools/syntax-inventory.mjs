@@ -599,8 +599,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "option-methods.rho",
     group: "errors",
-    spellings: ["o.unwrapOr(fallback)", "o.andThen(f)", "r.mapErr(f)"],
-    spec: ["unwrapOr(fallback)", "andThen(f)", "mapErr(f)"],
+    spellings: ["o.unwrapOr(fallback)", "o.okOr(err)", "o.andThen(f)", "r.mapErr(f)"],
+    spec: ["unwrapOr(fallback)", "okOr(err)", "andThen(f)", "mapErr(f)"],
     readme: [],
     sections: ["Built-in generic and collection types"],
   },

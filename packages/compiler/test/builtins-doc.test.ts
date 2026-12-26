@@ -83,7 +83,9 @@ const RECEIVER_DECLS: Record<string, { decl: string; recv: string; subs: Record<
     recv: "w",
     subs: { T: "Array[i32]" },
   },
-  option: { decl: "let o = Some(1);", recv: "o", subs: { T: "i32" } },
+  // F is okOr's error payload: a fresh type var the argument's own type
+  // pins, substituted here so the fixture can build one.
+  option: { decl: "let o = Some(1);", recv: "o", subs: { T: "i32", F: "string" } },
   result: { decl: "let r: Result[i32, string] = Ok(1);", recv: "r", subs: { T: "i32", E: "string" } },
   i32: { decl: "let n = 1;", recv: "n", subs: {} },
   i64: { decl: "let n = 1i64;", recv: "n", subs: {} },

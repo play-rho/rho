@@ -337,6 +337,12 @@ dispatch.
   - `unwrapOr(fallback)` answers the payload on the carrying variant and the
     fallback on the other. The fallback is checked against the payload's type, and
     the receiver keeps its value — `m.get(k)` bound once can be asked twice.
+  - `okOr(err)` (Option only) answers `Ok(v)` on the carrying variant and `Err(err)`
+    on `None` — the Option-to-Result bridge, so `?` in a Result-returning function
+    carries an absence out as a failure. The argument is an ordinary value (always
+    evaluated, like `unwrapOr`'s fallback) and its own type is the answer's error
+    type; Result has no `okOr` (its error payload is already there — `mapErr`
+    re-renders it).
   - `map(f)` applies a one-parameter function to the payload and rebuilds the enum
     around the answer (`Option[R]`, `Result[R, E]`); `mapErr(f)` (Result only)
     re-renders the error payload and keeps the ok value; `andThen(f)` chains a

@@ -1,4 +1,4 @@
-// title: Option and Result methods — unwrapOr(fallback), map, mapErr, andThen
+// title: Option and Result methods — unwrapOr(fallback), okOr(err), map, mapErr, andThen
 
 import "std/test";
 
@@ -7,6 +7,13 @@ fn errText(r: Result[i32, string]) -> string {
     Ok(_) => "ok",
     Err(e) => e,
   }
+}
+
+// okOr hands an absence to `?` as a failure: the bridge a Result-returning
+// caller composes with the operator.
+fn bridge(o: Option[i32]) -> Result[i32, string] {
+  let v = o.okOr("absent")?;
+  Ok(v * 2)
 }
 
 fn main() -> i32 {
@@ -48,6 +55,17 @@ fn main() -> i32 {
     Some(v + 1)
   });
   s.eqI32("the absent arm's payload propagates unchanged", -2, stopped.unwrapOr(-2));
+
+  let bridged = none.okOr("absent");
+  s.eqStr(
+    "okOr answers Err on the empty side, the argument the payload",
+    "absent",
+    errText(bridged),
+  );
+  let kept = some.okOr("absent");
+  s.eqI32("okOr answers Ok on the carrying side", 5, kept.unwrapOr(0));
+  s.eqI32("okOr feeds ? in a Result-returning function", 6, bridge(Some(3)).unwrapOr(0));
+  s.eqStr("the bridged absence rides ? out as the error", "absent", errText(bridge(None)));
 
   println(s.report());
   s.exitCode()

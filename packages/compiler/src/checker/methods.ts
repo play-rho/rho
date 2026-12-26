@@ -2336,6 +2336,12 @@ return class extends Base {
    *   the assert family's, not unwrapOr's: no Default exists for a heap
    *   payload, so the absent arm has nothing honest to answer and stops the
    *   program instead.
+   * - `okOr(err)` (Option only) answers `Ok(v)` on the carrying variant and
+   *   `Err(err)` on `None` — the Option-to-Result bridge that hands an
+   *   absence to `?` in a Result-returning function. The argument becomes
+   *   the error payload, so its own type is the answer's error type F, and
+   *   the answer is `Result[T, F]`. Result has no okOr: its error payload
+   *   is already there (mapErr re-renders it).
    * - `map(f)` / `mapErr(f)` / `andThen(f)` take ONE function value (a
    *   closure or a first-class fn) whose parameter is the payload (or, for
    *   mapErr, the error) type; the answer is the same enum shape over the
@@ -2418,6 +2424,40 @@ return class extends Base {
       }
       this.builtinCalls.set(expr, { kind: "enum_method", isMethod: true, enumMethod: "unwrap" });
       return payloadType;
+    }
+    if (methodName === "okOr") {
+      // Option's Option-to-Result bridge: Some(v) answers Ok(v), None
+      // answers Err(err). The argument is an ordinary value evaluated
+      // before the call (the same law unwrapOr's fallback keeps), and its
+      // own type IS the answer's error type F — checked with no expected
+      // type, so the inference pins F at the argument and the answer is
+      // Result[T, F]. Method form only, Option only.
+      if (base !== "Option") {
+        this.error(`type '${typeName(recvEnum)}' has no method 'okOr'`, fieldSpan, "E0206");
+        return argError();
+      }
+      if (expr.args.length !== 1) {
+        this.error(
+          `method 'okOr' expects 1 argument(s), found ${expr.args.length}`,
+          expr.span,
+          "E0206",
+        );
+        return argError();
+      }
+      const et = this.checkExpr(expr.args[0]!, undefined);
+      if (et.kind === "error") {
+        // The argument already reported its own error; stop without a
+        // second diagnosis.
+        return { kind: "error" };
+      }
+      const resType = this.ctx.getOrCreateResult(payloadType, et);
+      this.builtinCalls.set(expr, {
+        kind: "enum_method",
+        isMethod: true,
+        enumMethod: "okOr",
+        enumResultType: resType,
+      });
+      return resType;
     }
     if (methodName === "map" || methodName === "mapErr") {
       const isMapErr = methodName === "mapErr";

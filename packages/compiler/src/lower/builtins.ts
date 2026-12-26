@@ -1188,9 +1188,9 @@ return class extends Base {
       //   the RC pass drops right after, which is the same move `?`'s Ok arm
       //   performs; a named binding keeps its payload intact;
       // - the result enum (map/mapErr's Some/Ok rebuild, andThen's absent
-      //   arm, unwrapOr has none) is built with `emitAllocEnum`, the exact
-      //   shape `?` emits, so allocation consumes its payload and the RC
-      //   discipline needs no new IR.
+      //   arm, okOr's both arms, unwrapOr has none) is built with
+      //   `emitAllocEnum`, the exact shape `?` emits, so allocation consumes
+      //   its payload and the RC discipline needs no new IR.
       case "enum_method": {
         const args = evalArgs();
         if (dst === undefined || dst.wasm === "none") return;
@@ -1244,6 +1244,32 @@ return class extends Base {
               wasm: wasmOf(carryingSlot.type) as WasmVal,
               heap: carryingSlot.heap,
             });
+            return;
+          }
+          if (method === "okOr") {
+            // Ok(v): the receiver's payload becomes the answer's Ok payload.
+            // The copy leaves the receiver container to the RC pass (dead
+            // temp = dropped, binding = kept) and the enum build consumes
+            // it — the exact shape `?`'s carrying arm emits.
+            if (wasmOf(carryingSlot.type) === "none") {
+              this.emitAllocEnum({ def: resultEnum!.def, variantIndex: payloadTag, payloadTypes: [] }, dst, []);
+              return;
+            }
+            const payload = this.newTemp(carryingSlot.type, "okOrPay");
+            this.emit({
+              k: "loadPayload",
+              dst: payload.index,
+              local: args[0]!.index,
+              slot: 0,
+              offset: carryingSlot.offset,
+              wasm: wasmOf(carryingSlot.type) as WasmVal,
+              heap: carryingSlot.heap,
+            });
+            this.emitAllocEnum(
+              { def: resultEnum!.def, variantIndex: payloadTag, payloadTypes: [carryingSlot.type] },
+              dst,
+              [payload],
+            );
             return;
           }
           // map / mapErr / andThen: extract the payload (when the width is
@@ -1319,6 +1345,23 @@ return class extends Base {
               args: [kind.index, zeroIndex.index, zeroLength.index, offset.index, msgPtr.index, msgLen.index],
             });
             this.emit({ k: "const", dst: dst.index, wasm: dst.wasm as WasmVal, value: 0 });
+            return;
+          }
+          if (method === "okOr") {
+            // Err(err): the argument — evalArgs moved it into its temp, the
+            // same law unwrapOr's fallback keeps — becomes the answer's Err
+            // payload instead of being copied bare into dst.
+            const errVariant = resultEnum!.def.variants[1 - payloadTag]!;
+            const errSlot = errVariant.slots[0]!;
+            if (errSlot === undefined || wasmOf(errSlot.type) === "none") {
+              this.emitAllocEnum({ def: resultEnum!.def, variantIndex: 1 - payloadTag, payloadTypes: [] }, dst, []);
+              return;
+            }
+            this.emitAllocEnum(
+              { def: resultEnum!.def, variantIndex: 1 - payloadTag, payloadTypes: [errSlot.type] },
+              dst,
+              [args[1]!],
+            );
             return;
           }
           // The absent variant of the answer enum. Option's None is

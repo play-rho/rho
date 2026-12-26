@@ -889,6 +889,14 @@ fn unwrapOr(fallback: T) -> T
 
 The payload when the value is `Some(v)`, the fallback when it is `None`. The fallback is checked against T, so a mismatch is a type error at the argument.
 
+#### `okOr`
+
+```rho
+fn okOr(err: F) -> Result[T, F]
+```
+
+`Ok(v)` when the value is `Some(v)`, `Err(err)` when it is `None` — the Option-to-Result bridge, so `?` in a Result-returning function carries the absence out as a failure. The argument is an ordinary value (always evaluated) and its own type is the answer's error type.
+
 #### `map`
 
 ```rho

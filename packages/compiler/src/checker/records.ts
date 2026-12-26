@@ -115,11 +115,11 @@ export const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
  * payload on both); `mapErr` is the one method whose payload-carrying variant
  * is tag 1 (Result's Err). Receivers keep their value — the read of the tag
  * and the payload COPY leave the receiver's reference alone — except that the
- * payload-producing methods (unwrapOr/map/mapErr/andThen) consume a receiver
- * that was already a temporary (the RC pass drops the dead enum container
- * after the payload copy, exactly like `?`'s Ok arm).
+ * payload-producing methods (unwrapOr/okOr/map/mapErr/andThen) consume a
+ * receiver that was already a temporary (the RC pass drops the dead enum
+ * container after the payload copy, exactly like `?`'s Ok arm).
  */
-export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap" | "map" | "mapErr" | "andThen";
+export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap" | "okOr" | "map" | "mapErr" | "andThen";
 
 /**
  * One resolved member of an `extern "ns" class`:
@@ -332,12 +332,12 @@ export interface BuiltinCallInfo {
    * receiver's EnumType (the typeOf of the callee's object) supplies the
    * variant layout the lowering reads; `enumFnType` supplies the function
    * argument's signature for map/mapErr/andThen; `enumResultType` supplies
-   * the enum the call builds for those three.
+   * the enum the call builds for those three and for okOr.
    */
   enumMethod?: OptionResultMethod;
   /** For enum_method's map / mapErr / andThen: the function argument's type. */
   enumFnType?: FnType;
-  /** For enum_method's map / mapErr / andThen: the enum the call builds. */
+  /** For enum_method's map / mapErr / andThen / okOr: the enum the call builds. */
   enumResultType?: EnumType;
   /**
    * For print, println, eprint and eprintln: the type of the value written.
