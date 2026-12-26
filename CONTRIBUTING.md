@@ -73,7 +73,25 @@ User-facing documents explain what a caller can do and link to the relevant
 guide or reference. Maintainer ledgers, measurement narratives and release
 checklists belong in `lab/notes/`, `docs/release-gates.md` or
 `docs/RELEASE-READINESS.md`, never in the README or package installation
-instructions.
+instructions. The two release documents carry a **Maintainer
+documentation** banner: their evidence cells are dated readings entered by
+hand from the cited commands' own output, re-entered at the cut — never
+numbers a reader should trust as current.
+
+Changing facts have one authority each, and user prose points at it instead
+of spelling the value: the public package inventory is
+`tools/public-packages.mjs` (the workflow, the pack gate and the docs read
+it), the library set is `tools/package-catalog.mjs`, the probe tally lives
+in the generated [status page](https://play-rho.github.io/rho/docs/status/)
+(regenerated from the claimcheck registry by `node tools/status-page.mjs`),
+and benchmark numbers live in the committed `lab/results/*.json` records —
+a lab note citing a record names it in a `source:` line, which
+`tools/doc-drift.test.mjs` holds against the committed file. The drift test
+also scans the user-facing prose (README, public docs, package READMEs,
+site copy) for hand-written totals, bare commit hashes and dated
+measurements; `docs/release-gates.md`, `docs/RELEASE-READINESS.md` (by
+their maintainer banners) and the generated pages are exempt by marker, and
+`AGENTS.md`'s measured counts are allowed with their stated counting basis.
 
 The published install is `npm install -g @play-rho/cli`; library consumers
 install packages such as `@play-rho/std` or `@rho-libs/ndarray` with npm. Until

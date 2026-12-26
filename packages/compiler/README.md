@@ -52,7 +52,7 @@ npm install /tmp/rho-packs/play-rho-compiler-<version>.tgz \
             /tmp/rho-packs/play-rho-std-<version>.tgz
 ```
 
-Every workspace package declares the compiler's version, so the ten
+Every workspace package declares the compiler's version, so the
 tarballs share one `<version>` (`node packages/cli/dist/cli.js version`
 prints it from a built checkout). The third-party dependencies — vite and
 esbuild for the bundler plugins, the CodeMirror packages for the playground

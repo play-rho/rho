@@ -150,7 +150,7 @@ export const SYNTAX_INVENTORY = [
     group: "flow",
     spellings: ["for x in a..b", "for x in a..=b"],
     spec: ["a..b", "for x in a..b", "exact at the top of `i64`"],
-    readme: ["for n in 1..5"],
+    readme: [],
     sections: [],
   },
   {
@@ -158,7 +158,7 @@ export const SYNTAX_INVENTORY = [
     group: "flow",
     spellings: ["for x in xs", "for (k, v) in map"],
     spec: ["map pairs", "for (k, v) in map", "walks the table's own slots", "decoded IN PLACE"],
-    readme: ["(key, value)"],
+    readme: ["for c in readings"],
     sections: [],
   },
   {
@@ -359,7 +359,7 @@ export const SYNTAX_INVENTORY = [
     group: "types",
     spellings: ["xs[start..end]", "Slice[T]"],
     spec: ["slice", "Slice[T]", "xs[start..end]"],
-    readme: ["Slice[T]"],
+    readme: ["slices"],
     sections: ["Slices"],
   },
   {
@@ -679,7 +679,7 @@ export const SYNTAX_INVENTORY = [
     group: "memory",
     spellings: ["fn bump(mut self)"],
     spec: ["mut self", "fn bump(mut self)"],
-    readme: ["mut self"],
+    readme: [],
     sections: ["Mutating methods: `mut self`"],
   },
   {
@@ -728,7 +728,7 @@ export const SYNTAX_INVENTORY = [
     group: "modules",
     spellings: ["import \"std/json\";"],
     spec: ["std", "import \"std/json\";"],
-    readme: ["import \"std/json\";"],
+    readme: [],
     sections: ["Imports and multi-file programs"],
   },
   {
@@ -753,7 +753,7 @@ export const SYNTAX_INVENTORY = [
     group: "printing",
     spellings: ["print(x)", "println(x)", "eprintln(x)"],
     spec: ["eprintln"],
-    readme: ["fd_write"],
+    readme: ["println"],
     sections: ["Printing"],
   },
   {

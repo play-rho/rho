@@ -270,6 +270,12 @@ boundary's contract.
   formatter and browser playground share the same compiler, written in
   TypeScript with no runtime dependencies.
 
+## Status
+
+What this tree verifies is a generated list, not a promise:
+[docs/status.md](docs/status.md) — one line per claim, each a probe the real
+pipeline compiles, runs and checks for leaks (`node tools/claimcheck.mjs`).
+
 ## Documentation
 
 - **[Getting started](https://play-rho.github.io/rho/docs/start/)** — install
@@ -294,9 +300,9 @@ boundary's contract.
 - **[Standard library](https://play-rho.github.io/rho/std/)** and
   **[extension libraries](https://play-rho.github.io/rho/libs/)** — generated
   API reference for every published package.
-- **[Status](https://play-rho.github.io/rho/docs/status/)**, the
-  [changelog](CHANGELOG.md) and [release gates](docs/release-gates.md) — what
-  is verified in this tree and what a release requires.
+- **[Status](https://play-rho.github.io/rho/docs/status/)** and the
+  [changelog](CHANGELOG.md) — what is verified in this tree, and how the
+  language has moved between releases.
 
 ## Contributing
 

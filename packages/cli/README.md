@@ -15,7 +15,7 @@ name the cli tarball and the compiler tarball it depends on in one global
 install — npm resolves the `^0.1.0` range against the sibling tarball named
 in the same command (packed with `pnpm pack`, which rewrites the
 `workspace:^` ranges; see the root README's tarballs section for the whole
-eleven-tarball recipe):
+tarball recipe):
 
 ```sh
 pnpm --filter @play-rho/cli --filter @play-rho/compiler pack --pack-destination /tmp/rho-packs

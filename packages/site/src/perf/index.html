@@ -214,25 +214,27 @@
             harness, and the exact command that re-takes it
             (<code>retake.command</code>), plus the headline fields a re-take must
             reproduce. The four-kernel record the perf gate judges is
-            <code>lab/results/baseline.json</code> (taken 2026-12-21 on an Apple M4
-            Pro at a 1-minute load of 74.16 — the machine block names it beside the
-            numbers); its mandel row is the shape every row shares:
+            <code>lab/results/baseline.json</code> — the machine block at its head
+            names the machine, the day and the load beside the numbers; its mandel
+            row is the shape every row shares:
           </p>
         </div>
         <div class="guide-cards">
-          <figure class="code-card" data-static="a lab record's kernel row, shown verbatim">
+          <figure class="code-card" data-static="a lab record's kernel row, its shape">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="name">lab/results/baseline.json — the mandel row</span>
+              <span class="name">lab/results/baseline.json — a kernel row's shape</span>
             </figcaption>
-            <pre class="code"><code>{"name":"mandel", "rho_ms":219.01, "rust_ms":198.18, "ratio_rust":1.11,
- "load_1m":"74.16", "cpu":"Apple M4 Pro", "date":"2026-12-21"}</code></pre>
+            <pre class="code"><code>{"name":"mandel", "rho_ms":&lt;rho's wall in ms&gt;,
+ "rust_ms":&lt;Rust-on-V8's wall&gt;, "ratio_rust":&lt;rho/rust&gt;,
+ "load_1m":&lt;the 1-minute load it rode&gt;, "cpu":&lt;the machine&gt;,
+ "date":&lt;the day it was taken&gt;}</code></pre>
           </figure>
         </div>
         <div class="wrap-inner">
           <p data-i18n-html="perf.seconds.baseline">
-            Mandelbrot escape counts, f64, 1600x1000 grid: rho at 219.01 ms against
-            Rust-on-V8's 198.18 — 1.11x, with the load it rode named in the record.
+            Mandelbrot escape counts, f64, 1600x1000 grid: the record names rho's
+            wall, Rust-on-V8's wall, the ratio, and the load the walls rode.
             The CLI reads the same records back as regression baselines:
             <code>rho bench --baseline &lt;record&gt;</code> accepts a lab record's
             <code>kernels.&lt;name&gt;.rho_ms</code> beside its own <code>--json</code>
@@ -377,7 +379,7 @@
         <div class="wrap-inner">
           <p data-i18n-html="perf.bytes.elided">
             (Both <code>...</code> lines hide nothing you need — the first elides the
-            build's output path prefix, the second the twenty runtime-helper lines
+            build's output path prefix, the second the runtime-helper lines
             between <code>__rho_live_objects</code> and the start wrapper, each named
             with its bytes in the full output — and the weights are the code
             section's own entry sizes: the entries plus the one count prefix per

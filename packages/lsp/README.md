@@ -26,7 +26,7 @@ npm install -g /tmp/rho-packs/play-rho-lsp-<version>.tgz \
                /tmp/rho-packs/play-rho-resolver-<version>.tgz
 ```
 
-The packs and the whole eleven-tarball recipe live in the root README's
+The packs and the whole tarball recipe live in the root README's
 [The tarballs until the registry](../../README.md).
 
 ## What it serves
