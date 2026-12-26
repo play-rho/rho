@@ -134,8 +134,10 @@ JSON module in one line.
 
 Control flow is expression-shaped: `for n in 1..5` walks a range, `for x in xs`
 walks arrays, strings and slices, and `if let`, `while let` and `let ... else`
-unwrap one pattern at a time. `struct` and `enum` support payloads, generics
-and exhaustive `match`; traits dispatch statically or through `dyn Trait`.
+unwrap one pattern at a time. Arrays come in two shapes — heap `[i32]` grows,
+fixed `[T; N]` lives on the stack — and `struct`/`enum` support payloads,
+generics and exhaustive `match`; traits dispatch statically or through
+`dyn Trait`, and one `Show` impl gives any type its `.show()` printer.
 The [language overview](spec/overview.md)
 covers the rules, and the
 [guide](https://play-rho.github.io/rho/docs/guide/) teaches them one

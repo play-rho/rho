@@ -1,6 +1,6 @@
 // The lowering pass, statements: let/assign/while and their targets.
 
-import {
+import { FieldTarget, 
   ArrayLitExpr,
   AssignStmt,
   AssignTarget,
@@ -42,6 +42,7 @@ import {
   IrLocal,
   TRAP_KIND_INDEX_OOB,
 } from "../ir.js";
+import type { Span } from "../span.js";
 import type { PatternInfo } from "../checker/records.js";
 import {
   FieldLayout,
@@ -60,9 +61,9 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout, type GroupArrayMember } from "../grouparray.js";
+import { unboxedStructLayout,  fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout, type GroupArrayMember } from "../grouparray.js";
 
-import {
+import { unboxedArrayElem, unboxedHelperName,
   DeferReg,
   BOOL_TYPE,
   CaptureSlot,
@@ -513,6 +514,7 @@ return class extends Base {
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef }
     | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
     | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
+    | { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span }
     | undefined {
     if (target.kind === "VarTarget") {
       const entry = this.lookupEntry(target.name);
@@ -551,6 +553,15 @@ return class extends Base {
     }
     const field = objType.def.fields.find((f) => f.name === target.field);
     if (field === undefined) return undefined;
+    // An unboxed-struct element's field place rides FIRST: the chain may
+    // address the element's own fields or descend into an inline value-struct
+    // field of the element (`items[0].g.a = v` — objType here is the VALUE
+    // struct, whose own memory place would evaluate the element into a twin
+    // and store into the dying copy). The round-trip place keeps the write:
+    // the element boxes once, the folded-offset write lands on the twin, the
+    // set decomposes it back.
+    const elemBoxed = this.resolveUnboxedElemFieldWrite(target);
+    if (elemBoxed !== undefined) return elemBoxed;
     // Writing through a VALUE STRUCT object: its members are wasm locals
     // (a group binding) or inline words of the containing heap object (a
     // group field read) — never a pointer, so the ordinary "copy the object
@@ -603,6 +614,154 @@ return class extends Base {
   }
 
   /**
+   * The field-write place over an unboxed-struct element (`items[0].n = v`,
+   * `items[0].p = v`, `items[0].g.x = v`): the chain's index step over an
+   * Array whose element is an unboxed struct answers the round-trip place —
+   * the receiver and index evaluated once, and the TARGET field folded to
+   * its offset inside the BOXED twin (the twin is the struct the `s` get
+   * allocates, so its field offsets are the def's own). The write lands on
+   * the twin through the ordinary field-write body and the `s` set
+   * decomposes it back. The place's span is the INDEX STEP's own — the trap
+   * record stages it, so an out-of-range box reports the indexing site.
+   * A chain descending THROUGH a handle field answers undefined — the
+   * ordinary owned evaluation handles it soundly, because the deeper write
+   * reaches shared pointee objects the element's handle word names.
+   */
+  resolveUnboxedElemFieldWrite(target: FieldTarget): { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span } | undefined {
+    // Collect the chain steps from the target down to the root: field steps
+    // only here (the literal fixed-array index spellings ride the IndexTarget
+    // resolver, which collects its own outer step before calling the walk).
+    const collected: ({ kind: "field"; field: string } | { kind: "litIndex"; lit: number })[] = [];
+    let cursor: Expr | FieldTarget = target;
+    let depth = 0;
+    while (depth++ < 64) {
+      if (cursor.kind === "FieldTarget") {
+        collected.push({ kind: "field", field: cursor.field });
+        cursor = cursor.object;
+        continue;
+      }
+      if (cursor.kind === "FieldExpr") {
+        collected.push({ kind: "field", field: cursor.field });
+        cursor = cursor.object;
+        continue;
+      }
+      break;
+    }
+    if (cursor.kind !== "IndexExpr") return undefined;
+    return this.resolveUnboxedElemPlaceWalk(cursor, collected);
+  }
+
+  /**
+   * The shared walk behind the unboxed element's write places: the chain
+   * above `root` (an index step over an unboxed-element array) is `collected`
+   * — field steps and checker-proven literal fixed-array index steps. Folds
+   * the target field's offset inside the BOXED twin and answers the
+   * round-trip place; undefined for every chain the twin law cannot carry.
+   */
+  resolveUnboxedElemPlaceWalk(
+    root: IndexExpr,
+    collected: ({ kind: "field"; field: string } | { kind: "litIndex"; lit: number })[],
+  ): { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span } | undefined {
+    const objType = this.typeOf(root.object);
+    if (objType.kind !== "array") return undefined;
+    const ub = unboxedArrayElem(objType.elem);
+    if (ub === undefined) return undefined;
+    const recv = this.evalBorrowedReceiver(root.object);
+    if (recv === undefined) return undefined;
+    const idx = this.evalToTemp(root.index, "elemPlaceIdx");
+    if (idx === undefined) return undefined;
+    // The field steps above the index step, addressed type outward-in. The
+    // step directly on the element folds its BOXED def offset (the twin IS
+    // the boxed struct, so the storeField law matches the def's field list
+    // exactly); every deeper step lives inside a value-struct or fixed-array
+    // field, whose members ride the GROUP law from zero (valueStructMembers —
+    // the boxed def offsets carry the heap header the group doesn't have). A
+    // heap-typed descent answers undefined (the shared pointee's own law).
+    let addressed: RhoType = objType.elem;
+    let offset = 0;
+    let targetField: FieldLayout | undefined;
+    for (let k = collected.length - 1; k >= 0; k--) {
+      const step = collected[k]!;
+      if (step.kind === "litIndex") {
+        // A literal fixed-array element: the members ride the group law off
+        // the anonymous def (the member named by the literal index).
+        if (!isFixArray(addressed)) return undefined;
+        const span = valueStructFieldSpan(addressed.def, String(step.lit));
+        const m = span !== undefined ? valueStructMembers(addressed.def)[span.start] : undefined;
+        if (m === undefined) return undefined;
+        offset += m.offset;
+        if (k === 0) {
+          const slotField = addressed.def.fields[step.lit]!;
+          targetField = { ...slotField, type: m.type, offset: 0 };
+        } else {
+          addressed = addressed.def.fields[step.lit]!.type;
+        }
+        continue;
+      }
+      if (addressed.kind !== "struct") return undefined;
+      const field = addressed.def.fields.find((f) => f.name === step.field);
+      if (field === undefined || field.size === 0) return undefined;
+      // A heap-typed field keeps boxed semantics: only the TARGET field may
+      // be one (the whole-field write releases the old word); a deeper chain
+      // through it falls back to the owned evaluation (sound: the deeper
+      // write reaches the shared pointee).
+      if (field.heap && k > 0) return undefined;
+      if (k === collected.length - 1) {
+        offset += field.offset;
+      } else {
+        const span = valueStructFieldSpan(addressed.def, step.field);
+        const m = span !== undefined ? valueStructMembers(addressed.def)[span.start] : undefined;
+        if (m === undefined) return undefined;
+        offset += m.offset;
+      }
+      if (k === 0) {
+        targetField = field;
+      } else {
+        addressed = field.type;
+      }
+    }
+    if (targetField === undefined) return undefined;
+    return { kind: "elemBoxed", recv, idx, elem: objType.elem, field: { ...targetField, offset }, span: root.span };
+  }
+
+  /**
+   * The write through an unboxed-struct element's round-trip place: the `s`
+   * get boxes the element into a fresh twin (bounds-checked, the receiver
+   * borrowed), the ordinary field-write body lands the write on the twin's
+   * struct-def'd slot (rc-insert keeps every heap-field law there), and the
+   * `s` set decomposes the twin back into the element — releasing the old
+   * element's handle words, dup'ing the twin's in, dropping the twin. The
+   * bounds check rides the get, so an out-of-range index traps exactly like
+   * the whole-element assign does.
+   */
+  lowerElemBoxedFieldWrite(
+    stmt: AssignStmt,
+    r: { recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span },
+  ): void {
+    const ub = unboxedArrayElem(r.elem)!;
+    const twin = this.newTemp(r.elem, "elemTwin");
+    const tag = this.emitConstI32(ub.structTypeId, "elemTwinTag");
+    // Both calls stage the INDEX STEP's own span (the place carried it): a
+    // trapping bounds check reports the indexing site, not the statement.
+    this.emit({
+      k: "call",
+      dst: twin.index,
+      func: unboxedHelperName("get", ub.layout, false),
+      args: [r.recv, r.idx.index, tag.index],
+      borrowRecv: true,
+      span: r.span,
+    });
+    this.lowerFieldWriteBody(stmt, twin, r.field);
+    this.emit({
+      k: "call",
+      func: unboxedHelperName("set", ub.layout, false),
+      args: [r.recv, r.idx.index, twin.index],
+      borrowRecv: true,
+      span: r.span,
+    });
+  }
+
+  /**
    * The place object of a field write whose chain carries an indexed step:
    * the borrowed element pointer (`items[0].n = v`'s write place), zero RC
    * operations on the chain. Undefined — and the caller falls back to the
@@ -634,6 +793,7 @@ return class extends Base {
     | { kind: "fixSwitchWrite"; local: IrLocal; start: number; n: number; idx: IrLocal; memberDelta: number; count: number; elemType: RhoType; fixDef: StructDef }
     | { kind: "fixMemWrite"; base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType }
     | { kind: "viewField"; viewTemp: IrLocal; elem: RhoType; start: number; count: number }
+    | { kind: "elemBoxed"; recv: number; idx: IrLocal; elem: RhoType; field: FieldLayout; span: Span }
     | undefined {
     const objType = this.typeOf(target.object);
     if (!isFixArray(objType)) return undefined;
@@ -666,7 +826,37 @@ return class extends Base {
       };
     }
     // A chain over heap objects: evaluate the base once, write at the
-    // absolute offset.
+    // absolute offset. The unboxed element's round-trip rides FIRST: when the
+    // chain below the literal index bottoms at an unboxed index step, the
+    // memory place would evaluate the element into a twin and store into the
+    // dying copy — the round-trip keeps the write (box, fold the member
+    // offset, set back).
+    if (target.object.kind === "FieldExpr" || target.object.kind === "IndexExpr") {
+      const below: ({ kind: "field"; field: string } | { kind: "litIndex"; lit: number })[] = [];
+      let cursor: Expr = target.object;
+      let depth = 0;
+      while (depth++ < 64) {
+        if (cursor.kind === "FieldExpr") {
+          below.push({ kind: "field", field: cursor.field });
+          cursor = cursor.object;
+          continue;
+        }
+        if (cursor.kind === "IndexExpr") {
+          const innerType = this.typeOf(cursor.object);
+          const innerLit = cursor.index.kind === "IntLitExpr" ? Number(cursor.index.value) : undefined;
+          if (isFixArray(innerType) && innerLit !== undefined && innerLit >= 0 && innerLit < innerType.def.fixArray!.n) {
+            below.push({ kind: "litIndex", lit: innerLit });
+            cursor = cursor.object;
+            continue;
+          }
+        }
+        break;
+      }
+      if (cursor.kind === "IndexExpr") {
+        const elemBoxed = this.resolveUnboxedElemPlaceWalk(cursor, [{ kind: "litIndex", lit: literal }, ...below]);
+        if (elemBoxed !== undefined) return elemBoxed;
+      }
+    }
     const place = this.resolveGroupMemoryPlace(target.object);
     if (place === undefined) {
       // A runtime-indexed step inside the chain (`heap.rows[i][0] = v`): the
@@ -1002,13 +1192,6 @@ return class extends Base {
   }
 
   /**
-   * The runtime-indexed write over a MEMORY-BACKED receiver: one
-   * `rho_fix_setg` call — the helper's compare-and-trap carries the bounds
-   * law, the member stores land at `base + off + idx * stride`. The value
-   * evaluates once; a compound form reads through the get helper, applies
-   * the operator, and writes the result back through the set helper.
-   */
-  /**
    * The write through a packed-struct view (`v.f = e` / `v.f += e`): the
    * view temp's two words give the region address (owner + off, computed
    * once per write), and each of the field's PACKED members stores through
@@ -1090,6 +1273,13 @@ return class extends Base {
     storeMember(result.index, m);
   }
 
+  /**
+   * The runtime-indexed write over a MEMORY-BACKED receiver: one
+   * `rho_fix_setg` call — the helper's compare-and-trap carries the bounds
+   * law, the member stores land at `base + off + idx * stride`. The value
+   * evaluates once; a compound form reads through the get helper, applies
+   * the operator, and writes the result back through the set helper.
+   */
   lowerFixMemWrite(
     stmt: AssignStmt,
     r: { base: IrLocal; off: number; idx: IrLocal; len: number; stride: number; members: GroupArrayMember[]; safe: boolean; type: RhoType },
@@ -1257,7 +1447,9 @@ return class extends Base {
   groupMemberByteOffset(def: StructDef, fieldName: string): number {
     const span = valueStructFieldSpan(def, fieldName);
     if (span === undefined || span.count === 0) return 0;
-    return valueStructMembers(def)[span.start]!.offset;
+    const mem = valueStructMembers(def);
+    if (process.env.RHO_DBG !== undefined) console.error("DBG gMBO def.fields=", def.fields.map((f) => f.name + (f.type.kind === "struct" ? "{val:" + (f.type.def.value === true ? 1 : 0) + ",tuple:" + (f.type.def.isTuple === true ? 1 : 0) + "}" : "")), "fieldName=", fieldName, "span=", JSON.stringify(span), "mem.len=", mem.length);
+    return mem[span.start]!.offset;
   }
 
   /**
@@ -1433,6 +1625,10 @@ return class extends Base {
     }
     if (resolved.kind === "viewField") {
       this.lowerViewFieldWrite(stmt, resolved);
+      return;
+    }
+    if (resolved.kind === "elemBoxed") {
+      this.lowerElemBoxedFieldWrite(stmt, resolved);
       return;
     }
 
@@ -1618,7 +1814,18 @@ return class extends Base {
     }
 
     // Field assignment
-    const { objTemp, field } = resolved;
+    this.lowerFieldWriteBody(stmt, resolved.objTemp, resolved.field);
+  }
+
+  /**
+   * The field-place write body (`x.f = v` and every compound spelling): the
+   * plain store, the overloaded compound's read-call-store, and the scalar
+   * compound arithmetic — all riding `storeField`/`loadField` on the
+   * struct-def'd base slot, whose heap-field overwrite law rc-insert keeps
+   * (the dropField + move). The unboxed-element round-trip arm calls this
+   * with the boxed twin as the base slot.
+   */
+  lowerFieldWriteBody(stmt: AssignStmt, objTemp: IrLocal, field: FieldLayout): void {
     if (field.size === 0) return;
     const fieldWasm = wasmOf(field.type) as WasmVal;
 

@@ -745,7 +745,12 @@ describe("indexing: field writes through indexed places", () => {
     assert.equal(source.slice(rec.offset, rec.offset + 8).startsWith("items[3]"), true);
   });
 
-  it("the place's element read is a borrowed-result get off a borrowed receiver", () => {
+  it("the unboxed place's write rides the box/write/set-back round-trip with zero chain RC ops", () => {
+    // The struct-array lever moved the place's law: Item qualifies, so the
+    // write boxes the element into a fresh twin (the checked s get, the
+    // receiver borrowed), stores the field on the twin's struct-def'd slot,
+    // and the s set decomposes it back — no dup anywhere on the chain, and
+    // no borrowResult plain get remains for the unboxed element.
     const result = compile(`
       struct Item { n: i32 }
       fn main() -> i32 {
@@ -774,12 +779,21 @@ describe("indexing: field writes through indexed places", () => {
       return out;
     };
     const all = collect(main.body as AnyInstr[], []);
-    const get = all.find(
-      (i) => i.k === "call" && i.func === "rho_array_get" && i.borrowResult === true,
+    assert.equal(
+      all.some((i) => i.k === "call" && i.func === "rho_array_get" && i.borrowResult === true),
+      false,
+      "the unboxed element keeps no pointer-law borrowed get",
     );
-    assert.ok(get, "the indexed place's element read carries borrowResult");
-    assert.equal(get.borrowRecv, true, "the array place rides the borrowed ABI");
-    const recvTmp = get.args[0];
+    const box = all.find((i) => i.k === "call" && typeof i.func === "string" && i.func.startsWith("rho_array_gets"));
+    assert.ok(box, "the write site boxes the element through the s get");
+    assert.equal(box.borrowRecv, true, "the box borrows the array place");
+    const twin = box.dst;
+    assert.ok(twin !== undefined);
+    const set = all.find((i) => i.k === "call" && typeof i.func === "string" && i.func.startsWith("rho_array_sets"));
+    assert.ok(set, "the s set decomposes the twin back into the element");
+    assert.deepEqual(set.args?.slice(0, 2), box.args?.slice(0, 2), "the set-back addresses the same place");
+    assert.equal(set.args?.[2], twin, "the set-back consumes the twin");
+    const recvTmp = box.args[0];
     const producer = all.find((i) => i.k === "loadLocal" && i.dst === recvTmp);
     assert.ok(producer !== undefined && producer.borrow === true, "the array place is read as a borrowed load");
     assert.equal(
@@ -787,18 +801,16 @@ describe("indexing: field writes through indexed places", () => {
       false,
       "no dup feeds the place's receiver",
     );
-    const elemTmp = get.dst;
-    assert.ok(elemTmp !== undefined);
-    // The element pointer is a non-owning view: no dup after the get, no
-    // frame-end drop — the storeField is the only mention.
+    // The twin is owned by the round-trip itself: it never dups, and its
+    // release is the s set's own (the body drops it) — no IR drop names it.
     assert.equal(
-      all.some((i) => (i.k === "dup" && i.dst === elemTmp) || (i.k === "drop" && i.local === elemTmp)),
+      all.some((i) => (i.k === "dup" && i.dst === twin) || (i.k === "drop" && i.local === twin)),
       false,
-      "the borrowed element pointer performs zero RC operations",
+      "the twin performs zero IR-level RC operations",
     );
     assert.ok(
-      all.some((i) => i.k === "storeField" && i.local === elemTmp),
-      "the write goes through the element pointer itself",
+      all.some((i) => i.k === "storeField" && i.local === twin),
+      "the write goes through the twin's struct-def'd slot",
     );
   });
 });

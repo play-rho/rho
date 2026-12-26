@@ -4,6 +4,7 @@
  */
 
 import { Span } from "./span.js";
+import { unboxedStructLayout } from "./grouparray.js";
 
 /** Wasm value representations used for rho types. */
 export type WasmVal = "i32" | "i64" | "f32" | "f64" | "v128";
@@ -41,6 +42,25 @@ export interface FieldLayout {
   size: number;
   heap: boolean;
   weak?: boolean;
+}
+
+export interface UnboxedArrayShape {
+  /** The array object's runtime tag (the disposal walk's branch key). */
+  tag: number;
+  /** Byte stride between elements. */
+  stride: number;
+  /** The helper-name suffix the family bodies parse. */
+  suffix: string;
+  /** Each handle word's byte offset inside ONE element (the RC walk's member list). */
+  handleElementOffsets: number[];
+  /** Each member's byte offset in the boxed struct object. */
+  boxedOffsets: number[];
+  /** Each member's boxed byte width. */
+  boxedWidths: number[];
+  /** The boxed twin's type tag (get/pop allocate it). */
+  structTypeId: number;
+  /** The boxed twin's aligned byte size (the allocation request). */
+  structSize: number;
 }
 
 export interface StructDef {
@@ -126,6 +146,17 @@ export interface StructDef {
    * compiler's cells never carry one (E0227 refuses the impls).
    */
   dropFunc?: string;
+  /**
+   * The runtime type tag of the `Array[T]` objects whose elements store this
+   * struct's fields INLINE (the unboxed-element lever, `grouparray.ts`'s
+   * unboxedStructLayout law): minted once per qualifying concrete struct at
+   * the first `Array[S]` mention, `undefined` on every struct the boxed
+   * pointer-array law keeps. The tag names the disposal walk's unboxed
+   * branch — the walk releases each element's heap-field handles and
+   * recycles the buffer at `cap * stride` — so it must be distinct from the
+   * plain array tags and from every other registered type.
+   */
+  unboxedArrayTag?: number;
   /**
    * Present only on a fixed-array type `[T; N]`. A fixed array IS an inline
    * group of N same-typed members: the def is an anonymous VALUE struct  
@@ -646,6 +677,15 @@ const TAG_MEMBER_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap:
 export function inlineEnumMembers(def: EnumDef): ValueStructMember[] {
   const cached = inlineEnumMembersCache.get(def);
   if (cached !== undefined) return cached;
+  // A body-collection-order guard, shared with valueStructMembers: the first
+  // ask can arrive while this enum's own variant bodies are still being
+  // collected (a struct declared earlier lays out its fields first, and an
+  // alignOfType over an inline-enum field re-enters here with the variant
+  // list not yet gathered). Caching that empty walk would poison every later
+  // reader — the members answer [] forever. An empty variant list has no
+  // members to speak of; answer the walk's (empty) result UNCACHED so the
+  // post-collection walk installs the real list.
+  if (def.variants.length === 0) return [];
   inlineEnumMembersCache.set(def, []); // in-progress: a cyclic walk re-enters to []
   const out: ValueStructMember[] = [
     { type: TAG_MEMBER_TYPE, wasm: "i32", offset: 0, align: 4, size: 4, index: 0 },
@@ -1407,6 +1447,15 @@ export function packedFieldTypeLegal(type: RhoType): boolean {
 export function valueStructMembers(def: StructDef): ValueStructMember[] {
   const cached = valueMembersCache.get(def);
   if (cached !== undefined) return cached;
+  // The body-collection-order guard, inlineEnumMembers' twin: the first ask
+  // can arrive while this struct's own field bodies are still being collected
+  // (a struct declared earlier lays out its fields first, and an alignOfType
+  // or sizeOfType over a field of THIS struct's type re-enters here with the
+  // field list not yet gathered). Caching that empty walk would poison every
+  // later reader — the members answer [] forever and the group places crash.
+  // An empty field list has no members; answer the walk's (empty) result
+  // UNCACHED so the post-collection walk installs the real list.
+  if (def.fields.length === 0) return [];
   valueMembersCache.set(def, []); // in-progress: cycle re-entry reads []
   const out: ValueStructMember[] = [];
   let cursor = 0;
@@ -1705,6 +1754,8 @@ export class TypeContext {
   private closureLayouts = new Map<string, ClosureDef>();
   /** Heap cell layouts for mutably captured variables, keyed by value type. */
   private cellLayouts = new Map<string, StructDef>();
+  /** The unboxed-array tags minted per qualifying struct (see unboxedArrayTagFor). */
+  private unboxedArrayTags = new Map<number, StructDef>();
   /** The extern handle declarations, in registration order. */
   private handles: HandleType[] = [];
   /**
@@ -2312,6 +2363,47 @@ export class TypeContext {
     def.name = `Cell[${typeName(valueType)}]`;
     this.cellLayouts.set(key, def);
     return def;
+  }
+
+  /**
+   * The unboxed-element array tag for one qualifying heap struct, minted
+   * once and memoized on the def (see StructDef.unboxedArrayTag). The
+   * qualification walk is `unboxedStructLayout`'s (grouparray.ts): the
+   * caller passes the layout it derived, so the mint and the layout answer
+   * ride together and a refused struct never mints.
+   */
+  unboxedArrayTagFor(def: StructDef): number {
+    if (def.unboxedArrayTag !== undefined) return def.unboxedArrayTag;
+    const tag = this.mintTypeId();
+    def.unboxedArrayTag = tag;
+    this.unboxedArrayTags.set(tag, def);
+    return tag;
+  }
+
+  /**
+   * Every unboxed-array shape this module minted (for the disposal walk's
+   * per-shape branches and the gc build's shape table): one row per tagged
+   * struct, in tag order for deterministic emission.
+   */
+  unboxedArrayShapes(): UnboxedArrayShape[] {
+    const rows: UnboxedArrayShape[] = [];
+    const tags = [...this.unboxedArrayTags.keys()].sort((a, b) => a - b);
+    for (const tag of tags) {
+      const def = this.unboxedArrayTags.get(tag)!;
+      const layout = unboxedStructLayout({ kind: "struct", def });
+      if (layout === undefined) continue;
+      rows.push({
+        tag,
+        stride: layout.stride,
+        suffix: layout.suffix,
+        handleElementOffsets: layout.handleMembers.map((i) => layout.members[i]!.offset),
+        boxedOffsets: layout.members.map((m) => m.boxedOffset),
+        boxedWidths: layout.members.map((m) => m.boxedBytes),
+        structTypeId: def.typeId,
+        structSize: def.size,
+      });
+    }
+    return rows;
   }
 
   /** All user-declared struct defs (for lowering and code emission). */

@@ -290,6 +290,23 @@ export interface ProjectOptions {
    */
   strengthDivRemOpt?: boolean;
   /**
+   * Internal configuration of the pass manager (default "legacy"): the
+   * optimizer ADR's gated-migration engine
+   * (spec/internals/optimization-ir.md, decision 4). "oir" swaps the
+   * constprop step for the structured-SSA constant-propagation/GVN
+   * rewrite (src/oir/) — per function the conversion can model, the
+   * legalized SSA body replaces the original; a function it bails on
+   * takes the MIR pass's own treatment, so exactly one constprop path
+   * touches any one function. "legacy" is the byte-identity baseline
+   * and stays the default until the differential gate clears. This is
+   * NOT a public flag: the CLI and the docs never name it, the option
+   * exists so the flip is a configuration change, not a code event, and
+   * the differential gate (tools/oir-parity) and the lab A/B harness are
+   * its drivers. `--opt none` is unaffected at every spelling — the
+   * scalar oracle both engines are debugged against.
+   */
+  optPipeline?: "legacy" | "oir";
+  /**
    * Internal switch for the interprocedural devirtualization pass (default
    * on): the callee whose provable arguments the caller-side facts carry is
    * specialized per argument set and the clone's dispatches rewrite direct
@@ -637,19 +654,56 @@ function joinDisplay(dir: string, path: string): string {
  */
 function shiftSpans<T>(value: T, base: number): T {
   if (Array.isArray(value)) {
-    return value.map((item) => shiftSpans(item, base)) as unknown as T;
+    // An indexed loop over a pre-sized result: the same array `map` builds,
+    // without the per-element closure call.
+    const out = new Array<unknown>(value.length);
+    for (let i = 0; i < value.length; i++) out[i] = shiftSpans(value[i], base);
+    return out as unknown as T;
   }
   if (value !== null && typeof value === "object") {
     const source = value as Record<string, unknown>;
+    const keys = Object.keys(source);
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(source)) {
-      out[k] = shiftSpans(v, base);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      out[k] = shiftSpans(source[k], base);
     }
     if (typeof out.start === "number" && typeof out.end === "number") {
       out.start = (out.start as number) + base;
       out.end = (out.end as number) + base;
     }
     return out as unknown as T;
+  }
+  return value;
+}
+
+/**
+ * The clone-free twin of `shiftSpans`: shift every `{ start, end }` span of
+ * `value` by `base` in place and return `value` itself. The spans land on
+ * the exact numbers the clone would carry, and every object keeps its
+ * identity — the caller takes this path only for a parse result this run
+ * freshly owns (no host-held supply recorded it, nobody else references it),
+ * so the objects the clone handed out and the objects walked here are
+ * equally private to the run.
+ */
+function shiftSpansInPlace<T>(value: T, base: number): T {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) shiftSpansInPlace(value[i], base);
+    return value;
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const keys = Object.keys(source);
+    for (let i = 0; i < keys.length; i++) {
+      shiftSpansInPlace(source[keys[i]!], base);
+    }
+    const start = source.start;
+    const end = source.end;
+    if (typeof start === "number" && typeof end === "number") {
+      source.start = start + base;
+      source.end = end + base;
+    }
+    return value;
   }
   return value;
 }
@@ -1084,8 +1138,22 @@ function loadModuleFile(
   // except a supplied root parse, which enters as a structural copy: the
   // merge below rewrites names on the run's own nodes, and the host's
   // cached object must stay the pristine parse it recorded.
+  //
+  // A fresh parse of an IMPORTED file (base past the root's) shifts in place
+  // when no supply is riding this load: the run exclusively owns the fresh
+  // AST (nothing else references it, and nothing records it), so shifting
+  // spans on the run's own objects lands the exact numbers and the exact
+  // privacy the structural copy bought — at none of its cost. Any
+  // supply on the load (a recorded entry, or the host table itself) keeps
+  // the copy, because the recorded object must stay the pristine parse.
   const ast: Module =
-    base === 0 ? (fromSupply ? shiftSpans(parsed.module, 0) : parsed.module) : shiftSpans(parsed.module, base);
+    base === 0
+      ? fromSupply
+        ? shiftSpans(parsed.module, 0)
+        : parsed.module
+      : fromSupply || state.options.parsedModules !== undefined
+        ? shiftSpans(parsed.module, base)
+        : shiftSpansInPlace(parsed.module, base);
 
   // A synthesized module's extern fields (the link dependencies' `$name`
   // doors): the source spells legal rho identifiers, the wasm field rides
@@ -3271,6 +3339,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
           isProfiledUnit,
           isTopLevelProfiledUnit,
           voice,
+          types: checked.typeOf,
         }),
       );
       if (voice.indexLoop) {

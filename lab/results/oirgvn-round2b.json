@@ -1,0 +1,1175 @@
+{
+  "date": "2026-12-26",
+  "what": "the oir-GVN pipeline vs legacy on numeric-loop-heavy programs (the ADR's step-2 A/B leg)",
+  "adr": "spec/internals/optimization-ir.md (decision 4, step 2)",
+  "runner": "node lab/oirgvn-ab.mjs --out lab/results/oirgvn.json [--compare <round1.json>]",
+  "method": {
+    "reps": 21,
+    "compile_samples": 7,
+    "wasmtime_reps": 7,
+    "in_process": "the rho run engine path: fresh instantiate, one warmup call, then timed main() calls; min and median",
+    "acceptance": "equal-or-better runtime where the pass fires; no runtime regression where it bails (the bytes there are the legacy bytes); the compile wall carries the bail path's cost"
+  },
+  "machine": {
+    "platform": "darwin arm64 25.2.0",
+    "cpus": 12,
+    "loadavg_start": [
+      19.982421875,
+      52.59423828125,
+      82.927734375
+    ],
+    "load_note": "Parallel dev lanes run on this box; the quiet-window bar is not assumed. The recipe's alternative holds: the whole A/B runs twice separated in time and the record names the round-to-round drift; a verdict is quoted only where the rounds agree.",
+    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "loadavg_end": [
+      27.60546875,
+      49.64013671875,
+      80.251953125
+    ]
+  },
+  "programs": [
+    {
+      "label": "kernels/fir.rho",
+      "loadavg": [
+        [
+          19.1826171875,
+          51.88671875,
+          82.5
+        ],
+        [
+          18.20703125,
+          51.14111328125,
+          82.0576171875
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 4,
+          "cse": 0
+        },
+        "oir": {
+          "folded": 4,
+          "cse": 3,
+          "oirFuncs": 31,
+          "bailedFuncs": 3
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 7.975584,
+          "median": 8.681292
+        },
+        "oir": {
+          "min": 7.857709,
+          "median": 8.223708
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 12.339334,
+          "median": 12.532,
+          "reps": 21
+        },
+        "oir": {
+          "min": 12.32975,
+          "median": 12.502791,
+          "reps": 21
+        },
+        "ratio_min": 0.9992232968165058
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 28.555917,
+          "median": 28.908
+        },
+        "oir": {
+          "min": 28.755125,
+          "median": 29.312292
+        },
+        "ratio_min": 1.0069760673418402
+      }
+    },
+    {
+      "label": "kernels/fnv.rho",
+      "loadavg": [
+        [
+          18.20703125,
+          51.14111328125,
+          82.0576171875
+        ],
+        [
+          18.20703125,
+          51.14111328125,
+          82.0576171875
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 1,
+          "cse": 0
+        },
+        "oir": {
+          "folded": 1,
+          "cse": 3,
+          "oirFuncs": 31,
+          "bailedFuncs": 3
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 4.88975,
+          "median": 5.200166
+        },
+        "oir": {
+          "min": 4.599166,
+          "median": 5.178084
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 1.34075,
+          "median": 1.359959,
+          "reps": 21
+        },
+        "oir": {
+          "min": 1.33675,
+          "median": 1.358708,
+          "reps": 21
+        },
+        "ratio_min": 0.9970165951892598
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 6.702,
+          "median": 7.145
+        },
+        "oir": {
+          "min": 6.771792,
+          "median": 6.803291
+        },
+        "ratio_min": 1.0104136078782453
+      }
+    },
+    {
+      "label": "kernels/luma.rho",
+      "loadavg": [
+        [
+          18.20703125,
+          51.14111328125,
+          82.0576171875
+        ],
+        [
+          18.20703125,
+          51.14111328125,
+          82.0576171875
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 1,
+          "cse": 0
+        },
+        "oir": {
+          "folded": 1,
+          "cse": 3,
+          "oirFuncs": 33,
+          "bailedFuncs": 3
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 6.158125,
+          "median": 6.505333
+        },
+        "oir": {
+          "min": 6.045459,
+          "median": 6.649125
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 74.743,
+          "median": 75.255875,
+          "reps": 21
+        },
+        "oir": {
+          "min": 74.349833,
+          "median": 76.30075,
+          "reps": 21
+        },
+        "ratio_min": 0.9947397482038453
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 104.163542,
+          "median": 111.409833
+        },
+        "oir": {
+          "min": 107.09125,
+          "median": 113.211666
+        },
+        "ratio_min": 1.0281068399152555
+      }
+    },
+    {
+      "label": "kernels/mandel.rho",
+      "loadavg": [
+        [
+          18.3505859375,
+          50.6240234375,
+          81.69384765625
+        ],
+        [
+          22.0380859375,
+          49.87109375,
+          80.88232421875
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 3,
+          "cse": 0
+        },
+        "oir": {
+          "folded": 3,
+          "cse": 3,
+          "oirFuncs": 33,
+          "bailedFuncs": 3
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 5.645,
+          "median": 8.830125
+        },
+        "oir": {
+          "min": 5.0685,
+          "median": 5.532375
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 214.048666,
+          "median": 215.279666,
+          "reps": 21
+        },
+        "oir": {
+          "min": 251.741334,
+          "median": 476.835667,
+          "reps": 21
+        },
+        "ratio_min": 1.1760939168852376
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 285.56575,
+          "median": 309.736542
+        },
+        "oir": {
+          "min": 256.571917,
+          "median": 271.945542
+        },
+        "ratio_min": 0.8984688009679032
+      }
+    },
+    {
+      "label": "kernels/f64mix.rho",
+      "loadavg": [
+        [
+          21.47412109375,
+          49.2919921875,
+          80.49609375
+        ],
+        [
+          21.47412109375,
+          49.2919921875,
+          80.49609375
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 4,
+          "cse": 0
+        },
+        "oir": {
+          "folded": 4,
+          "cse": 3,
+          "oirFuncs": 30,
+          "bailedFuncs": 2
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 9.296459,
+          "median": 15.169708
+        },
+        "oir": {
+          "min": 7.113958,
+          "median": 8.329584
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 0.298042,
+          "median": 0.324083,
+          "reps": 21
+        },
+        "oir": {
+          "min": 0.303375,
+          "median": 0.327875,
+          "reps": 21
+        },
+        "ratio_min": 1.0178934512585476
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 10.809959,
+          "median": 16.234667
+        },
+        "oir": {
+          "min": 12.076625,
+          "median": 14.324625
+        },
+        "ratio_min": 1.1171758375771823
+      }
+    },
+    {
+      "label": "examples/loops.rho",
+      "loadavg": [
+        [
+          21.47412109375,
+          49.2919921875,
+          80.49609375
+        ],
+        [
+          21.47412109375,
+          49.2919921875,
+          80.49609375
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 1,
+          "cse": 0
+        },
+        "oir": {
+          "folded": 1,
+          "cse": 3,
+          "oirFuncs": 30,
+          "bailedFuncs": 2
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 7.378583,
+          "median": 10.360625
+        },
+        "oir": {
+          "min": 7.564584,
+          "median": 8.394375
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 0.004208,
+          "median": 0.0045,
+          "reps": 21
+        },
+        "oir": {
+          "min": 0.002917,
+          "median": 0.004292,
+          "reps": 21
+        },
+        "ratio_min": 0.6932034220532319
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 10.410209,
+          "median": 13.258791
+        },
+        "oir": {
+          "min": 9.643875,
+          "median": 11.907459
+        },
+        "ratio_min": 0.9263863002174115
+      }
+    },
+    {
+      "label": "examples/sort-once.rho",
+      "loadavg": [
+        [
+          21.47412109375,
+          49.2919921875,
+          80.49609375
+        ],
+        [
+          20.95556640625,
+          48.72265625,
+          80.1123046875
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 1,
+          "cse": 9
+        },
+        "oir": {
+          "folded": 1,
+          "cse": 38,
+          "oirFuncs": 55,
+          "bailedFuncs": 70
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 84.429458,
+          "median": 144.772958
+        },
+        "oir": {
+          "min": 125.196917,
+          "median": 173.975
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 0.007958,
+          "median": 0.008375,
+          "reps": 21
+        },
+        "oir": {
+          "min": 0.007833,
+          "median": 0.008,
+          "reps": 21
+        },
+        "ratio_min": 0.9842925358130183
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 7.141583,
+          "median": 11.198375
+        },
+        "oir": {
+          "min": 8.168792,
+          "median": 11.769833
+        },
+        "ratio_min": 1.143834917272543
+      }
+    },
+    {
+      "label": "examples/mlp-xor.rho",
+      "loadavg": [
+        [
+          20.95556640625,
+          48.72265625,
+          80.1123046875
+        ],
+        [
+          27.60546875,
+          49.64013671875,
+          80.251953125
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 311,
+          "cse": 90
+        },
+        "oir": {
+          "folded": 239,
+          "cse": 326,
+          "oirFuncs": 138,
+          "bailedFuncs": 297
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 453.149541,
+          "median": 575.842666
+        },
+        "oir": {
+          "min": 407.453542,
+          "median": 551.743166
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 0.035042,
+          "median": 0.065792,
+          "reps": 21
+        },
+        "oir": {
+          "min": 0.039042,
+          "median": 0.059625,
+          "reps": 21
+        },
+        "ratio_min": 1.114148735802751
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 9.672791,
+          "median": 10.700125
+        },
+        "oir": {
+          "min": 6.832458,
+          "median": 11.704708
+        },
+        "ratio_min": 0.7063584853637384
+      }
+    },
+    {
+      "label": "inline/vec-zip.rho",
+      "loadavg": [
+        [
+          27.60546875,
+          49.64013671875,
+          80.251953125
+        ],
+        [
+          27.60546875,
+          49.64013671875,
+          80.251953125
+        ]
+      ],
+      "bytes_differ": false,
+      "counters": {
+        "legacy": {
+          "folded": 4,
+          "cse": 0
+        },
+        "oir": {
+          "folded": 4,
+          "cse": 3,
+          "oirFuncs": 30,
+          "bailedFuncs": 2
+        }
+      },
+      "compile_ms": {
+        "legacy": {
+          "min": 4.311375,
+          "median": 5.116
+        },
+        "oir": {
+          "min": 4.508208,
+          "median": 4.853709
+        }
+      },
+      "run_ms": {
+        "legacy": {
+          "min": 0.009375,
+          "median": 0.009459,
+          "reps": 21
+        },
+        "oir": {
+          "min": 0.0095,
+          "median": 0.009667,
+          "reps": 21
+        },
+        "ratio_min": 1.0133333333333334
+      },
+      "live_objects": {
+        "legacy": 0,
+        "oir": 0
+      },
+      "wasmtime_ms": {
+        "legacy": {
+          "min": 8.376709,
+          "median": 13.094458
+        },
+        "oir": {
+          "min": 11.686959,
+          "median": 12.809208
+        },
+        "ratio_min": 1.3951730924400023
+      }
+    }
+  ],
+  "bailCensus": {
+    "what": "the conversion split over examples/*.rho (the corpus-wide shape; the per-program split rides the counters below)",
+    "converted": 6132,
+    "bailed": 6427,
+    "rate": 0.5117445656501314,
+    "entries": [
+      {
+        "label": "examples/arc-dial.rho",
+        "oirFuncs": 180,
+        "bailedFuncs": 300
+      },
+      {
+        "label": "examples/async-timeout.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 14
+      },
+      {
+        "label": "examples/atomic-ledger.rho",
+        "oirFuncs": 32,
+        "bailedFuncs": 3
+      },
+      {
+        "label": "examples/audio-chain.rho",
+        "oirFuncs": 97,
+        "bailedFuncs": 165
+      },
+      {
+        "label": "examples/audio-from-stdin.rho",
+        "oirFuncs": 122,
+        "bailedFuncs": 188
+      },
+      {
+        "label": "examples/audio-spectrum.rho",
+        "oirFuncs": 93,
+        "bailedFuncs": 121
+      },
+      {
+        "label": "examples/bigint-counting.rho",
+        "oirFuncs": 31,
+        "bailedFuncs": 21
+      },
+      {
+        "label": "examples/bit-writers.rho",
+        "oirFuncs": 59,
+        "bailedFuncs": 44
+      },
+      {
+        "label": "examples/bitset.rho",
+        "oirFuncs": 55,
+        "bailedFuncs": 73
+      },
+      {
+        "label": "examples/bounds-and-unchecked.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/bytesio-format.rho",
+        "oirFuncs": 52,
+        "bailedFuncs": 24
+      },
+      {
+        "label": "examples/case-map.rho",
+        "oirFuncs": 52,
+        "bailedFuncs": 49
+      },
+      {
+        "label": "examples/casts-and-bytes.rho",
+        "oirFuncs": 32,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/cat.rho",
+        "oirFuncs": 59,
+        "bailedFuncs": 97
+      },
+      {
+        "label": "examples/checked-arith.rho",
+        "oirFuncs": 39,
+        "bailedFuncs": 16
+      },
+      {
+        "label": "examples/civil-time.rho",
+        "oirFuncs": 82,
+        "bailedFuncs": 62
+      },
+      {
+        "label": "examples/clock-bench.rho",
+        "oirFuncs": 112,
+        "bailedFuncs": 128
+      },
+      {
+        "label": "examples/closures.rho",
+        "oirFuncs": 34,
+        "bailedFuncs": 6
+      },
+      {
+        "label": "examples/collection-literals.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/collections.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/compress.rho",
+        "oirFuncs": 91,
+        "bailedFuncs": 79
+      },
+      {
+        "label": "examples/csv-to-json.rho",
+        "oirFuncs": 154,
+        "bailedFuncs": 245
+      },
+      {
+        "label": "examples/decimal-money.rho",
+        "oirFuncs": 113,
+        "bailedFuncs": 152
+      },
+      {
+        "label": "examples/defer-cleanup.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 6
+      },
+      {
+        "label": "examples/deferred-init.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/device-session.rho",
+        "oirFuncs": 92,
+        "bailedFuncs": 201
+      },
+      {
+        "label": "examples/dynamic-dispatch.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 11
+      },
+      {
+        "label": "examples/eq-cmp.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 11
+      },
+      {
+        "label": "examples/extern-clock.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/fibonacci.rho",
+        "oirFuncs": 31,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/fixed-arrays.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/for-and-patterns.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 3
+      },
+      {
+        "label": "examples/format-specs.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/function-overloads.rho",
+        "oirFuncs": 35,
+        "bailedFuncs": 6
+      },
+      {
+        "label": "examples/generics.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/greet.rho",
+        "oirFuncs": 36,
+        "bailedFuncs": 16
+      },
+      {
+        "label": "examples/grep.rho",
+        "oirFuncs": 81,
+        "bailedFuncs": 139
+      },
+      {
+        "label": "examples/heart-svg.rho",
+        "oirFuncs": 180,
+        "bailedFuncs": 300
+      },
+      {
+        "label": "examples/hex-codec.rho",
+        "oirFuncs": 33,
+        "bailedFuncs": 8
+      },
+      {
+        "label": "examples/image-from-stdin.rho",
+        "oirFuncs": 171,
+        "bailedFuncs": 246
+      },
+      {
+        "label": "examples/image-pipeline.rho",
+        "oirFuncs": 168,
+        "bailedFuncs": 240
+      },
+      {
+        "label": "examples/index-and-conversions.rho",
+        "oirFuncs": 111,
+        "bailedFuncs": 150
+      },
+      {
+        "label": "examples/ini.rho",
+        "oirFuncs": 79,
+        "bailedFuncs": 96
+      },
+      {
+        "label": "examples/json-walk.rho",
+        "oirFuncs": 143,
+        "bailedFuncs": 193
+      },
+      {
+        "label": "examples/lazy-views.rho",
+        "oirFuncs": 114,
+        "bailedFuncs": 149
+      },
+      {
+        "label": "examples/leaderboard.rho",
+        "oirFuncs": 108,
+        "bailedFuncs": 132
+      },
+      {
+        "label": "examples/loop-consts.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/loop-labels.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/loops.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/match-guards.rho",
+        "oirFuncs": 31,
+        "bailedFuncs": 3
+      },
+      {
+        "label": "examples/midi-scale.rho",
+        "oirFuncs": 65,
+        "bailedFuncs": 103
+      },
+      {
+        "label": "examples/mlp-xor.rho",
+        "oirFuncs": 138,
+        "bailedFuncs": 297
+      },
+      {
+        "label": "examples/mutating-methods.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 5
+      },
+      {
+        "label": "examples/nn-train.rho",
+        "oirFuncs": 138,
+        "bailedFuncs": 302
+      },
+      {
+        "label": "examples/numbers.rho",
+        "oirFuncs": 33,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/packed-frames.rho",
+        "oirFuncs": 33,
+        "bailedFuncs": 10
+      },
+      {
+        "label": "examples/parallel-filter.rho",
+        "oirFuncs": 31,
+        "bailedFuncs": 6
+      },
+      {
+        "label": "examples/patterns-strings.rho",
+        "oirFuncs": 31,
+        "bailedFuncs": 3
+      },
+      {
+        "label": "examples/pendulum-table.rho",
+        "oirFuncs": 108,
+        "bailedFuncs": 122
+      },
+      {
+        "label": "examples/picture-ppm.rho",
+        "oirFuncs": 168,
+        "bailedFuncs": 240
+      },
+      {
+        "label": "examples/primitive-methods.rho",
+        "oirFuncs": 32,
+        "bailedFuncs": 5
+      },
+      {
+        "label": "examples/print-queue.rho",
+        "oirFuncs": 52,
+        "bailedFuncs": 63
+      },
+      {
+        "label": "examples/printing.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/property-testing.rho",
+        "oirFuncs": 125,
+        "bailedFuncs": 141
+      },
+      {
+        "label": "examples/random-shapes.rho",
+        "oirFuncs": 107,
+        "bailedFuncs": 109
+      },
+      {
+        "label": "examples/read-line.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/regex-log.rho",
+        "oirFuncs": 115,
+        "bailedFuncs": 184
+      },
+      {
+        "label": "examples/result.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/ring-pipeline.rho",
+        "oirFuncs": 32,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/route-ledger.rho",
+        "oirFuncs": 108,
+        "bailedFuncs": 124
+      },
+      {
+        "label": "examples/seeded-darts.rho",
+        "oirFuncs": 114,
+        "bailedFuncs": 140
+      },
+      {
+        "label": "examples/sets-bytes-maps.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/shared-captures.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 7
+      },
+      {
+        "label": "examples/show-trait.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 9
+      },
+      {
+        "label": "examples/simd-lanes.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/sine-tone.rho",
+        "oirFuncs": 104,
+        "bailedFuncs": 63
+      },
+      {
+        "label": "examples/slice-walks.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/slices.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/sort-once.rho",
+        "oirFuncs": 55,
+        "bailedFuncs": 70
+      },
+      {
+        "label": "examples/stderr.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/strings.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 2
+      },
+      {
+        "label": "examples/struct-patterns.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 3
+      },
+      {
+        "label": "examples/struct-punning.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 5
+      },
+      {
+        "label": "examples/structs-and-traits.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 5
+      },
+      {
+        "label": "examples/tail-recursion.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 3
+      },
+      {
+        "label": "examples/test-suite.rho",
+        "oirFuncs": 31,
+        "bailedFuncs": 17
+      },
+      {
+        "label": "examples/text-encodings.rho",
+        "oirFuncs": 52,
+        "bailedFuncs": 49
+      },
+      {
+        "label": "examples/toml-config.rho",
+        "oirFuncs": 164,
+        "bailedFuncs": 312
+      },
+      {
+        "label": "examples/trait-bounds.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 9
+      },
+      {
+        "label": "examples/transport-checksum.rho",
+        "oirFuncs": 59,
+        "bailedFuncs": 25
+      },
+      {
+        "label": "examples/tuples-and-operators.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 4
+      },
+      {
+        "label": "examples/typed-args.rho",
+        "oirFuncs": 31,
+        "bailedFuncs": 8
+      },
+      {
+        "label": "examples/value-structs.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 5
+      },
+      {
+        "label": "examples/video-motion.rho",
+        "oirFuncs": 54,
+        "bailedFuncs": 39
+      },
+      {
+        "label": "examples/video-write.rho",
+        "oirFuncs": 80,
+        "bailedFuncs": 60
+      },
+      {
+        "label": "examples/wc.rho",
+        "oirFuncs": 60,
+        "bailedFuncs": 97
+      },
+      {
+        "label": "examples/weak.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 3
+      },
+      {
+        "label": "examples/word-frequency.rho",
+        "oirFuncs": 30,
+        "bailedFuncs": 21
+      }
+    ]
+  },
+  "stability": {
+    "compared_against": "lab/results/oirgvn-round2.json",
+    "worst_round_drift": 1.7802165642376353,
+    "verdict": "unstable — the rounds disagree; the numbers are facts, not verdicts",
+    "per_program": [
+      {
+        "label": "kernels/fir.rho",
+        "legacy_round_drift": 0.016371443929070025,
+        "oir_round_drift": 0.017047280904723766
+      },
+      {
+        "label": "kernels/fnv.rho",
+        "legacy_round_drift": 0.012611617416919699,
+        "oir_round_drift": 0.015436308838130004
+      },
+      {
+        "label": "kernels/luma.rho",
+        "legacy_round_drift": 0.0036076779385079663,
+        "oir_round_drift": 0.01113994912207175
+      },
+      {
+        "label": "kernels/mandel.rho",
+        "legacy_round_drift": 0.002669818979646659,
+        "oir_round_drift": 0.1703176946620868
+      },
+      {
+        "label": "kernels/f64mix.rho",
+        "legacy_round_drift": 0.002384531821223879,
+        "oir_round_drift": 0.04073756432247007
+      },
+      {
+        "label": "examples/loops.rho",
+        "legacy_round_drift": 0.06316321374431537,
+        "oir_round_drift": 0.06656000000000009
+      },
+      {
+        "label": "examples/sort-once.rho",
+        "legacy_round_drift": 0.31711353856338964,
+        "oir_round_drift": 0.28768699654775604
+      },
+      {
+        "label": "examples/mlp-xor.rho",
+        "legacy_round_drift": 0.15209100473435028,
+        "oir_round_drift": 0.287070613832663
+      },
+      {
+        "label": "inline/vec-zip.rho",
+        "legacy_round_drift": 1.74443793911007,
+        "oir_round_drift": 1.7802165642376353
+      }
+    ]
+  }
+}

@@ -89,6 +89,7 @@ export function buildGcShapeTable(module: IrModule): GcShapeTable {
   for (const e of module.enums) maxTag = Math.max(maxTag, e.typeId);
   for (const c of module.closures ?? []) maxTag = Math.max(maxTag, c.typeId);
   for (const h of module.handles ?? []) maxTag = Math.max(maxTag, h.typeId);
+  for (const shape of module.unboxedArrays ?? []) maxTag = Math.max(maxTag, shape.tag);
   const dirWords = maxTag + 1;
   for (let i = 0; i < dirWords; i++) words.push(0);
 
@@ -109,6 +110,12 @@ export function buildGcShapeTable(module: IrModule): GcShapeTable {
   // Builtins: size only (their child walks are inline in __rho_gc_walk).
   for (const tag of Object.keys(GC_BUILTIN_SIZE_ALIGNED)) {
     emitRecord(Number(tag), GC_BUILTIN_SIZE_ALIGNED[Number(tag)]!, GC_KIND_BUILTIN, false, [0]);
+  }
+  // The unboxed-struct array tags (the struct-array lever): the same
+  // 24-byte object shape, their child walks inline in __rho_gc_walk keyed
+  // by the minted tags.
+  for (const shape of module.unboxedArrays ?? []) {
+    emitRecord(shape.tag, 24, GC_KIND_BUILTIN, false, [0]);
   }
   // Structs (user and tuple), cells, closures: plain field lists. Only
   // structs can carry hooks; the record spells the slot word for either.

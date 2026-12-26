@@ -1,5 +1,43 @@
 import "std/sort";
-import "std/text";
+
+// The key builder is the probe's own (the std/text padStart it was written
+// against moved into a module-internal file, and modules re-export nothing):
+// the SAME 7-zero-padded decimal spelling, built in place.
+fn pad7(i: i32) -> string {
+  let s = "${i}";
+  let mut out = "";
+  let mut need = if 7 > s.charsCount() { 7 - s.charsCount() } else { 0 };
+  while need > 0 {
+    out += "0";
+    need -= 1;
+  }
+  out += s;
+  out
+}
+
+// The compare twin: byte-wise lexicographic — on the probe's fixed-width
+// ASCII keys it answers exactly what std/text's compare answered when the
+// probe was written (that helper also moved into a module-internal file).
+fn compare(a: string, b: string) -> i32 {
+  let la = a.len();
+  let lb = b.len();
+  let mut i = 0;
+  while i < la && i < lb {
+    let ca = a.byteAt(i);
+    let cb = b.byteAt(i);
+    if ca != cb {
+      return if ca < cb { -1 } else { 1 };
+    }
+    i += 1;
+  }
+  if la < lb {
+    return -1;
+  }
+  if la > lb {
+    return 1;
+  }
+  0
+}
 
 // The string spelling of 25 (round three): the SAME 100k keys as
 // Array[string], sorted through text.compare (strings have no `<` —
@@ -14,10 +52,10 @@ fn main() -> i32 {
   let mut keys: Array[string] = Array.new();
   let mut i = 0;
   while i < 100000 {
-    keys.push("k" + text.padStart("${i}", 7, '0'));
+    keys.push("k" + pad7(i));
     i += 1;
   }
-  let sorted = sort.sortBy(keys, fn(a, b) => text.compare(a, b) < 0);
+  let sorted = sort.sortBy(keys, fn(a, b) => compare(a, b) < 0);
   let pin = (sorted.get(0).len() + sorted.get(99999).len()) * 10 +
     if sorted.get(0) == "k0000000" { 5 } else { 0 } +
     if sorted.get(99999) == "k0099999" { 3 } else { 0 };

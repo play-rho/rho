@@ -1,9 +1,10 @@
 // The collection primitives: slot widths, the array/bytes bodies and array pop.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_REINTERPRET_I32, OP_F64_REINTERPRET_I64, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_S, OP_I32_LOAD8_U, OP_I32_LOAD16_S, OP_I32_LOAD16_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_OR, OP_I64_REINTERPRET_F64, OP_I64_SHL, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY, SUB_MEMORY_FILL, SUB_V128_LOAD, SUB_V128_STORE, loadOp, storeOp } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_F32_REINTERPRET_I32, OP_F64_REINTERPRET_I64, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_S, OP_I32_LOAD8_U, OP_I32_LOAD16_S, OP_I32_LOAD16_U, OP_I32_MUL, OP_I32_REINTERPRET_F32, OP_I32_LT_S, OP_I32_LT_U, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE16, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_OR, OP_I64_REINTERPRET_F64, OP_I64_SHL, OP_I64_SHR_U, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY, SUB_MEMORY_FILL, SUB_V128_LOAD, SUB_V128_STORE, binOpOpcode, loadOp, storeOp } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, encodeLocals, ValType, valTypeByte } from "../encoder.js";
-import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
+import { FN_RHO_ALLOC, FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
+import { FREE_LIST_CLASSES } from "./layout.js";
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
 import { emitBoundsCheck } from "./traps.js";
 import { rt } from "./state.js";
@@ -519,11 +520,81 @@ export function emitRhoBytesFillBody(): Uint8Array {
 }
 
 /**
- * Emit `rho_array_push(a: i32, v)`: appends v, growing cap*2 if needed, drops
- * a. With `dropReceiver` false (the `_b` borrowed-receiver variants) the body
- * is identical except it leaves the receiver's reference with the caller: the
- * RC pass only picks a borrowed variant when the receiver local provably stays
- * owned across the call, so no drop must happen here.
+ * The array-buffer grow-to-class cap fill (the string lever's law,
+ * generalized to every collection buffer): inside a push-growth branch, pick
+ * the fresh buffer's capacity into `newCapL`.
+ *
+ * Above the fine band the classes are powers of two (256 B .. 32 MiB), and a
+ * DOUBLED cap (`2 * cap` elements at `stride` bytes) straddles a class
+ * boundary whenever the stride is not itself a power-of-two-friendly width:
+ * `rho_raw_alloc(newCap * stride)` then reserves the next power of two — up
+ * to a block twice the bytes the live elements need. So when the request's
+ * class is one of the table's power-of-two classes, the capacity rounds UP to
+ * fill that class exactly (`classSize(idx) / stride`, floor — the request
+ * `newCap * stride` then lands inside the class it names and still covers the
+ * needed element count, since a class size is >= the request that named it).
+ * Invariants, in order: the stored cap is always >= the length the growth
+ * serves (needed = len + 1, and a class size is >= the request); the
+ * free-list law's "stated size never overstates the block" holds exactly
+ * (the stated `cap * stride` IS the request the block was allocated with);
+ * and growth stays amortized (each realloc lands one class above the last,
+ * so a growing array copies O(total) bytes overall, the doubling chain's own
+ * bound).
+ *
+ * Below class 14 (the 224 B fine-band top) the doubling stands unchanged —
+ * the fine classes make the straddle at most one 8-step, and the fine-band
+ * cap sequence is pinned behavior (the string law's own exception). At class
+ * 32+ (requests of 32 MiB and up) the table is skipped and the oversized
+ * path reserves the request exactly, so there is nothing to fill — doubling
+ * stands there too. `lenL` holds the length local, `capL` the capacity local
+ * the fallback doubles, `idxL` a scratch local (the small-copy loop's
+ * counter at every call site — first written after the growth block).
+ */
+export function emitGrowBufferCapToClass(w: ByteWriter, lenL: number, capL: number, newCapL: number, stride: number, idxL: number): void {
+  // idx = __rho_class_index(stride * (len + 1)): the ladder is
+  // align-invariant — every class size is a multiple of 8, so no class size
+  // lies in [x, align8(x)) and the un-aligned product names the class the
+  // aligned request lands in (the string law's own note).
+  w.byte(OP_LOCAL_GET).u32(lenL);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(stride);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
+  w.byte(OP_LOCAL_SET).u32(idxL);
+  // 14 <= idx < FREE_LIST_CLASSES: the power-of-two band (256 B .. 32 MiB).
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_I32_CONST).s32(14);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // newCap = __rho_class_size(idx) / stride: the request fills the class
+  // (floor — exact for the 1/2/4/8 slot strides, and for any wider group
+  // stride the floored cap keeps the request inside the class it names).
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
+  w.byte(OP_I32_CONST).s32(stride);
+  w.byte(binOpOpcode("div", "i32"));
+  w.byte(OP_LOCAL_SET).u32(newCapL);
+  w.byte(OP_ELSE);
+  // Fine band or oversized: the doubling law as it stood.
+  w.byte(OP_LOCAL_GET).u32(capL);
+  w.byte(OP_I32_CONST).s32(2);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_LOCAL_SET).u32(newCapL);
+  w.byte(OP_END);
+}
+
+/**
+ * Emit `rho_array_push(a: i32, v)`: appends v, growing to the class-filled
+ * cap when needed (the grow-to-class law above), drops a. With
+ * `dropReceiver` false (the `_b` borrowed-receiver variants) the body is
+ * identical except it leaves the receiver's reference with the caller: the
+ * RC pass only picks a borrowed variant when the receiver local provably
+ * stays owned across the call, so no drop must happen here.
  */
 export function emitRhoArrayPushBody(slot: SlotWidth, dropReceiver = true): Uint8Array {
   // params: 0 = a, 1 = v (i32 word slot / i64 wide slot)
@@ -534,10 +605,12 @@ export function emitRhoArrayPushBody(slot: SlotWidth, dropReceiver = true): Uint
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(3);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(4);
 
-  // if len >= cap: grow. Small tables go through the word loop, larger ones
-  // through one bulk-memory copy (see RT_BULK_COPY_MIN).
+  // if len >= cap: grow — the cap fills the class the request lands in above
+  // the fine band (the grow-to-class law), doubling stands below it. Small
+  // tables go through the word loop, larger ones through one bulk-memory
+  // copy (see RT_BULK_COPY_MIN).
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(5);
+  emitGrowBufferCapToClass(w, 2, 3, 5, slot.size, 7);
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN / slot.size).byte(OP_I32_GT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);

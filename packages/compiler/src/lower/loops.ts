@@ -50,6 +50,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
+import { unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import {
   BOOL_TYPE,
   BYTE_TYPE,
@@ -148,15 +149,32 @@ return class extends Base {
           // owner word is a kept reference, and the owned body's release
           // freed the array under the live walk (the audit's finding).
           const groupElem = groupArrayLayout(elemType) !== undefined;
-          this.emit({
-            k: "call",
-            dst: elem.index,
-            func: `rho_array_get${arrayElemSuffix(elemType)}_unchecked${groupElem ? "_b" : ""}`,
-            args: [owner.index, addr.index, heapFlag.index],
-            borrowRecv: true,
-            resultConv: this.f32ResultConv(elemType),
-            span: elemAccessSpan,
-          });
+          const ubFor = unboxedArrayElem(elemType);
+          if (ubFor !== undefined) {
+            // The per-iteration read boxes (the `s` get, the owner word
+            // borrowed): the loop variable owns a fresh struct each
+            // iteration, dropped at its end — the same copy law the
+            // value-struct loop variable's member-wise read keeps.
+            const tagF = this.emitConstI32(ubFor.structTypeId, "forElemTag");
+            this.emit({
+              k: "call",
+              dst: elem.index,
+              func: unboxedHelperName("get", ubFor.layout, true),
+              args: [owner.index, addr.index, tagF.index],
+              borrowRecv: true,
+              span: elemAccessSpan,
+            });
+          } else {
+            this.emit({
+              k: "call",
+              dst: elem.index,
+              func: `rho_array_get${arrayElemSuffix(elemType)}_unchecked${groupElem ? "_b" : ""}`,
+              args: [owner.index, addr.index, heapFlag.index],
+              borrowRecv: true,
+              resultConv: this.f32ResultConv(elemType),
+              span: elemAccessSpan,
+            });
+          }
         }
         this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
       } else {
@@ -328,8 +346,17 @@ return class extends Base {
       elemType = srcType.kind === "array" ? srcType.elem : varType;
       seqType = srcType;
       lenFunc = "rho_array_len";
-      getFunc = `rho_array_get${arrayElemSuffix(elemType)}`;
-      getNeedsHeapFlag = true;
+      const ubLoop = unboxedArrayElem(elemType);
+      if (ubLoop !== undefined) {
+        // The per-iteration read boxes (the `s` get): the receiver rides a
+        // borrowed read (the sequence temp keeps its own reference until the
+        // loop's scope end), and the boxed twin's tag rides the call.
+        getFunc = unboxedHelperName("get", ubLoop.layout, false);
+        getNeedsHeapFlag = false;
+      } else {
+        getFunc = `rho_array_get${arrayElemSuffix(elemType)}`;
+        getNeedsHeapFlag = true;
+      }
     }
 
     const seqTemp = this.evalToTemp(iterable.expr, "forSeq");
@@ -377,7 +404,15 @@ return class extends Base {
         const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
         this.emit({ k: "loadLocal", dst: idxArg.index, src: cursor.index, wasm: "i32" });
         const elem = this.newTemp(elemType, "forElem");
-        if (elem.wasm === "none") {
+        const ubLoopCall = unboxedArrayElem(elemType);
+        if (ubLoopCall !== undefined) {
+          const tagLoop = this.emitConstI32(ubLoopCall.structTypeId, "forElemTag");
+          const loopCall: IrInstr =
+            elem.wasm === "none"
+              ? { k: "call", func: getFunc, args: [recv.index, idxArg.index, tagLoop.index], borrowRecv: true, span: elemAccessSpan }
+              : { k: "call", dst: elem.index, func: getFunc, args: [recv.index, idxArg.index, tagLoop.index], borrowRecv: true, span: elemAccessSpan };
+          this.emit(loopCall);
+        } else if (elem.wasm === "none") {
           if (getNeedsHeapFlag) {
             const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
             this.emit({ k: "call", func: getFunc, args: [recv.index, idxArg.index, heapFlag.index], span: elemAccessSpan });
@@ -1316,7 +1351,22 @@ return class extends Base {
             const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
             this.emit({ k: "loadLocal", dst: idxArg.index, src: ordinal.index, wasm: "i32" });
             const elemTmp = this.newTemp(elem, "forElem");
-            if (getNeedsHeapFlag) {
+            // An unboxed element boxes per iteration (the `s` get): the loop
+            // variable owns a fresh struct each round, dropped at its end —
+            // the copy law the plain for-in's element read keeps.
+            const ubZip = unboxedArrayElem(elem);
+            if (ubZip !== undefined) {
+              const tagZ = this.emitConstI32(ubZip.structTypeId, "forElemTag");
+              this.emit({
+                k: "call",
+                dst: elemTmp.index,
+                func: unboxedHelperName("get", ubZip.layout, false),
+                args: [recv.index, idxArg.index, tagZ.index],
+                borrowRecv: true,
+                resultConv: this.f32ResultConv(elem),
+                span: elemAccessSpan,
+              });
+            } else if (getNeedsHeapFlag) {
               const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "forElemHeap");
               this.emit({
                 k: "call",
@@ -1395,15 +1445,32 @@ return class extends Base {
               // owner word is a kept reference, and the owned body's release
               // freed the array under the live walk (the audit's finding).
               const groupElem = groupArrayLayout(elem) !== undefined;
-              this.emit({
-                k: "call",
-                dst: elemTmp.index,
-                func: `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
-                args: [owner.index, addr.index, heapFlag.index],
-                borrowRecv: true,
-                resultConv: this.f32ResultConv(elem),
-                span: elemAccessSpan,
-              });
+              const ubFor2 = unboxedArrayElem(elem);
+              if (ubFor2 !== undefined) {
+                // The per-iteration read boxes (the `s` get, the owner word
+                // borrowed): the loop variable owns a fresh struct each
+                // iteration — the same copy law the value-struct loop
+                // variable's member-wise read keeps.
+                const tagF2 = this.emitConstI32(ubFor2.structTypeId, "forElemTag");
+                this.emit({
+                  k: "call",
+                  dst: elemTmp.index,
+                  func: unboxedHelperName("get", ubFor2.layout, true),
+                  args: [owner.index, addr.index, tagF2.index],
+                  borrowRecv: true,
+                  span: elemAccessSpan,
+                });
+              } else {
+                this.emit({
+                  k: "call",
+                  dst: elemTmp.index,
+                  func: `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
+                  args: [owner.index, addr.index, heapFlag.index],
+                  borrowRecv: true,
+                  resultConv: this.f32ResultConv(elem),
+                  span: elemAccessSpan,
+                });
+              }
             }
             this.emit({ k: "declareLocal", local: loopVar.index, init: elemTmp.index });
           } else {

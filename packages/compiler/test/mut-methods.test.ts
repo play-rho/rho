@@ -951,9 +951,12 @@ describe("the borrowed-receiver surface: place chains and the read-only user cal
         return a[0].value() * 10 + b[0].value();
       }
     `);
-    // The element slot holds the one object: every bump is visible through
-    // both places.
-    assert.equal(ret, 33);
+    // The struct-array lever moved the law: C qualifies, so each push copies
+    // the value into its own array's slot — the two slots are independent
+    // values and the bumps land separately (2 and 1), where the pointer law
+    // shared the one object (33). The copies read the pushed value either
+    // way; the run stays leak-free.
+    assert.equal(ret, 21);
     assert.equal(liveObjects, 0);
   });
 

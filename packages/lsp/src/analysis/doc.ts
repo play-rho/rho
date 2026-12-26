@@ -721,7 +721,9 @@ export function diagnosticToLsp(
     severity:
       diag.severity === "warning"
         ? DiagnosticSeverity.Warning
-        : DiagnosticSeverity.Error,
+        : diag.severity === "hint"
+          ? DiagnosticSeverity.Hint
+          : DiagnosticSeverity.Error,
     source: "rho",
     message: diag.message,
   };

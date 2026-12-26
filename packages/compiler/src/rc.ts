@@ -1577,10 +1577,21 @@ class RcInserter {
 
         case "loadPacked": {
           // A packed member load through a dynamic address (a view field's
-          // read): every packed member is a scalar, so the bookkeeping is
-          // the scalar law — nothing to dup, nothing to drop.
+          // read, or the struct-array lever's direct element field read):
+          // every packed member is a scalar, so the bookkeeping is the
+          // scalar law — nothing to dup, nothing to drop — EXCEPT the
+          // direct read's handle word (`heap: true`, the loadField law's
+          // twin): the loaded handle joins the frame as owned, the flag
+          // rewrites to the dupReg.
           this.initSlot(instr.dst, out, state, "owned");
-          out.push(instr);
+          if (instr.heap === true) {
+            const stripped: typeof instr = { ...instr };
+            delete stripped.heap;
+            out.push(stripped);
+            out.push({ k: "dupReg", reg: instr.dst });
+          } else {
+            out.push(instr);
+          }
           break;
         }
 
@@ -2418,6 +2429,19 @@ export class RcVerifier {
           } else {
             this.writeSlot(instr.dst);
           }
+          break;
+        }
+
+        case "loadPacked": {
+          // A packed member load: the destination is a scalar the write-slot
+          // law tracks — except the direct element read's handle word
+          // (`heap: true`, the loadField law's twin), whose flag rc-insert
+          // must have rewritten to the dupReg; a survivor is an insert-pass
+          // bug the verifier refuses here the same way.
+          if (instr.heap === true) {
+            this.error(`heap loadPacked survived rc-insert (missing dupReg)`);
+          }
+          this.writeSlot(instr.dst);
           break;
         }
 

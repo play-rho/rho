@@ -200,10 +200,6 @@ function isIdentContinue(ch: number): boolean {
   return isIdentStart(ch) || isDigit(ch);
 }
 
-function isWhitespace(ch: number): boolean {
-  return ch === 32 || ch === 9 || ch === 10 || ch === 13;
-}
-
 /** Every numeric literal suffix of the language; none is a prefix of another. */
 const NUMERIC_SUFFIXES: readonly string[] = ["byte", "f32", "f64", "i32", "i64", "u32", "u64", "u16", "i8", "i16"];
 
@@ -638,31 +634,37 @@ export function tokenize(
 
   const skipWhitespaceAndComments = (): void => {
     while (pos < len) {
-      const ch = peek();
-      if (isWhitespace(ch)) {
+      // The per-character reads go straight at the source: the whitespace
+      // run is the lexer's hottest loop and the closure call per character
+      // costs more than the four comparisons it wraps (`charCodeAt` past
+      // the end answers NaN, which fails every check below exactly the way
+      // `peek`'s -1 sentinel does).
+      const ch = source.charCodeAt(pos);
+      if (ch === 32 || ch === 9 || ch === 10 || ch === 13) {
         pos++;
         continue;
       }
       // Line comment: // ...
-      if (ch === 47 && peek(1) === 47) {
+      if (ch === 47 && source.charCodeAt(pos + 1) === 47) {
         const start = pos;
         pos += 2;
-        while (pos < len && peek() !== 10) {
+        while (pos < len && source.charCodeAt(pos) !== 10) {
           pos++;
         }
         onComment?.({ text: source.slice(start, pos), start, end: pos });
         continue;
       }
       // Nested block comment: /* ... */
-      if (ch === 47 && peek(1) === 42) {
+      if (ch === 47 && source.charCodeAt(pos + 1) === 42) {
         const start = pos;
         pos += 2;
         let depth = 1;
         while (pos < len && depth > 0) {
-          if (peek() === 47 && peek(1) === 42) {
+          const c = source.charCodeAt(pos);
+          if (c === 47 && source.charCodeAt(pos + 1) === 42) {
             depth++;
             pos += 2;
-          } else if (peek() === 42 && peek(1) === 47) {
+          } else if (c === 42 && source.charCodeAt(pos + 1) === 47) {
             depth--;
             pos += 2;
           } else {
@@ -753,16 +755,27 @@ export function tokenize(
         );
       }
     } else {
-      // Decimal integer or float
-      while (pos < len && (isDigit(peek()) || peek() === 95)) {
-        pos++;
+      // Decimal integer or float — the digit-run loops inline their
+      // character class (the same hot-loop law the identifier scan spells).
+      while (pos < len) {
+        const c = source.charCodeAt(pos);
+        if ((c >= 48 && c <= 57) || c === 95) {
+          pos++;
+          continue;
+        }
+        break;
       }
       // Fractional part: '.' followed by a digit
       if (peek() === 46 && isDigit(peek(1))) {
         isFloat = true;
         pos++; // consume '.'
-        while (pos < len && (isDigit(peek()) || peek() === 95)) {
-          pos++;
+        while (pos < len) {
+          const c = source.charCodeAt(pos);
+          if ((c >= 48 && c <= 57) || c === 95) {
+            pos++;
+            continue;
+          }
+          break;
         }
       }
       // Exponent part: e/E [+/-] digits
@@ -773,9 +786,18 @@ export function tokenize(
           pos++;
         }
         let expDigits = 0;
-        while (pos < len && (isDigit(peek()) || peek() === 95)) {
-          if (peek() !== 95) expDigits++;
-          pos++;
+        while (pos < len) {
+          const c = source.charCodeAt(pos);
+          if (c >= 48 && c <= 57) {
+            expDigits++;
+            pos++;
+            continue;
+          }
+          if (c === 95) {
+            pos++;
+            continue;
+          }
+          break;
         }
         // Separator-only runs (`1e_`) are not digits: report the literal as
         // malformed instead of accepting an exponent with no digits.
@@ -790,8 +812,18 @@ export function tokenize(
     // Optional numeric type suffix (e.g., i32, i64, u32, f32, f64, byte)
     if (isIdentStart(peek())) {
       const suffixStart = pos;
-      while (pos < len && isIdentContinue(peek())) {
-        pos++;
+      while (pos < len) {
+        const c = source.charCodeAt(pos);
+        if (
+          (c >= 97 && c <= 122) || // 'a'..'z'
+          (c >= 48 && c <= 57) || // '0'..'9'
+          (c >= 65 && c <= 90) || // 'A'..'Z'
+          c === 95 // '_'
+        ) {
+          pos++;
+          continue;
+        }
+        break;
       }
       const suffix = source.slice(suffixStart, pos);
       if (suffix === "f32" || suffix === "f64") {
@@ -1232,8 +1264,22 @@ export function tokenize(
     }
     if (isIdentStart(ch)) {
       pos++;
-      while (pos < len && isIdentContinue(peek())) {
-        pos++;
+      // The identifier body is the lexer's per-character hot loop: the
+      // character classes are inlined here (`charCodeAt` past the end
+      // answers NaN, which fails each range the way `peek`'s -1 does) and
+      // the arms sit in the frequency order rho identifiers read at.
+      while (pos < len) {
+        const c = source.charCodeAt(pos);
+        if (
+          (c >= 97 && c <= 122) || // 'a'..'z'
+          (c >= 48 && c <= 57) || // '0'..'9'
+          (c >= 65 && c <= 90) || // 'A'..'Z'
+          c === 95 // '_'
+        ) {
+          pos++;
+          continue;
+        }
+        break;
       }
       const text = source.slice(start, pos);
       const kw = KEYWORDS[text];

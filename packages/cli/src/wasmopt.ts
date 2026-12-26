@@ -34,7 +34,9 @@
  * leak counter agreeing, and instantiation under both engines.
  *
  * The invocation is fixed: `--all-features` (rho's feature tiers — SIMD,
- * threads and friends — must all parse), `--debuginfo` (the wasm `name`
+ * threads and friends — must all parse), the version-aware feature flags
+ * (`compactImportsOffArgs` below — the one place the binaryen version
+ * steers the command line), `--debuginfo` (the wasm `name`
  * section is metadata the compiler emitted and the pass has no business
  * dropping; the module's own `rho_abi` section survives as any custom
  * section does), and the level flag. wasm-opt without a level flag does no
@@ -147,15 +149,61 @@ export function wasmOptLevel(raw: string | undefined, flag = "--wasm-opt"): "1" 
 const REPORT_TAIL_LINES = 8;
 
 /**
+ * The first Binaryen version whose feature set knows the compact-import
+ * section proposal (`src/wasm-features.h` gains `CompactImports`, spelled
+ * `--enable-compact-imports` / `--disable-compact-imports` on the command
+ * line — the flag pair's name is `compact-imports` in both v131 and v134).
+ * From v132 the binary writer also emits the compact encoding
+ * opportunistically whenever the feature is on (WebAssembly/binaryen#8926,
+ * "Opportunisticly emit compact imports").
+ */
+const COMPACT_IMPORTS_FIRST_VERSION = 131;
+
+/**
+ * The binaryen major version carried in a `--version` first line
+ * ("wasm-opt version 125", "wasm-opt version 134 (version_134.a)").
+ * Undefined when the line names no version — a fake binary in tests, an
+ * unknown build — which the flag law below treats as "before the feature".
+ */
+export function binaryenMajorVersion(version: string): number | undefined {
+  const match = /version (\d+)/.exec(version);
+  return match === null ? undefined : Number(match[1]);
+}
+
+/**
+ * The version-aware flag law (the CI find on the release gate's wasm-opt
+ * leg): `--all-features` turns on every feature the installed binaryen
+ * knows, and from v131 that includes the compact-import-section proposal —
+ * so the binary writer re-encodes the import section into the proposal's
+ * compact format, which neither engine on the matrix (Node/V8, wasmtime)
+ * implements yet: the module fails `WebAssembly.validate` ("unknown import
+ * kind 0x7f" — the compact encoding's inline value-type import kinds) and
+ * the validate-after-opt guard refuses it, exactly as designed. The cure
+ * keeps `--all-features` (rho's modules need it to parse at all) and pins
+ * the emission off, so the artifact stays in the standard encoding and
+ * every other feature and pass is untouched. The version gate keeps the
+ * invocation untouched before v131, where the flag does not exist and
+ * would be refused as unknown — an unparseable version line (a fake
+ * binary, an unknown build) takes the untouched invocation too: the flag
+ * must never be given to a binaryen that may not know it.
+ */
+export function compactImportsOffArgs(version: string): string[] {
+  const major = binaryenMajorVersion(version);
+  return major !== undefined && major >= COMPACT_IMPORTS_FIRST_VERSION ? ["--disable-compact-imports"] : [];
+}
+
+/**
  * Hand one compiled module to the resolved `wasm-opt` and return the
  * optimized bytes. The invocation is fixed: `--all-features` (every feature
- * tier rho can emit must parse), `--debuginfo` (the `name` section is
- * metadata rho emitted and stays), the level flag, one input, one output.
- * Every failure throws `WasmOptError` and the caller stops the build before
- * anything is written — a nonzero exit carries wasm-opt's own report as the
- * named cause, and an exit-0 run whose output fails `WebAssembly.validate`
- * is refused the same way, so a broken module can never pass through
- * silently as the artifact.
+ * tier rho can emit must parse), the version-aware feature flags
+ * (`compactImportsOffArgs` — the compact-import-section emission pinned off
+ * on the binaryen versions that carry it), `--debuginfo` (the `name`
+ * section is metadata rho emitted and stays), the level flag, one input,
+ * one output. Every failure throws `WasmOptError` and the caller stops the
+ * build before anything is written — a nonzero exit carries wasm-opt's own
+ * report as the named cause, and an exit-0 run whose output fails
+ * `WebAssembly.validate` is refused the same way, so a broken module can
+ * never pass through silently as the artifact.
  */
 function optimizeModule(wasm: Uint8Array, bin: ResolvedWasmOpt, level: "1" | "2" | "3"): Uint8Array<ArrayBufferLike> {
   const dir = mkdtempSync(join(tmpdir(), "rho-wasm-opt-"));
@@ -163,9 +211,11 @@ function optimizeModule(wasm: Uint8Array, bin: ResolvedWasmOpt, level: "1" | "2"
     const input = join(dir, "in.wasm");
     const output = join(dir, "out.wasm");
     writeFileSync(input, wasm);
-    const proc = spawnSync(bin.path, ["--all-features", "--debuginfo", LEVELS[level], input, "-o", output], {
-      encoding: "utf8",
-    });
+    const proc = spawnSync(
+      bin.path,
+      ["--all-features", ...compactImportsOffArgs(bin.version), "--debuginfo", LEVELS[level], input, "-o", output],
+      { encoding: "utf8" },
+    );
     if (proc.error !== undefined) {
       throw new WasmOptError(`wasm-opt ('${bin.path}') could not run: ${proc.error.message}`);
     }

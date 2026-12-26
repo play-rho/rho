@@ -52,6 +52,7 @@ import { inlineFunctions } from "./inline.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { presizeComputedFills } from "./presize.js";
 import { propagateConstants } from "./constprop.js";
+import { oirConstprop } from "./oir/constprop.js";
 import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import {
   elideBorrowSandwiches,
@@ -100,6 +101,20 @@ const PHASE_RANK: Record<PassPhase, number> = {
 interface PipelineConfig {
   /** The optimization level (see ProjectOptions.opt); the default is "speed". */
   level: "none" | "size" | "speed";
+  /**
+   * The optimizer's pipeline engine, per the optimizer ADR's gated
+   * migration (spec/internals/optimization-ir.md, decision 4): "legacy"
+   * (the default) runs the MIR passes exactly as they always ran;
+   * "oir" swaps the constprop step for the structured-SSA rewrite
+   * (`oir/constprop.ts`), which converts each function it can model,
+   * folds and commons on the form, and legalizes back — a function the
+   * conversion cannot model takes the MIR pass's own treatment inside
+   * the OIR step (exactly one constprop path per function, never both).
+   * The gate runs both engines behind this configuration until the
+   * differential parity holds; the flip is a configuration change, not
+   * a code event.
+   */
+  optPipeline: "legacy" | "oir";
   /** The self-tail-recursion rewrite's switch (default on; runs at every level). */
   tailCallOpt: boolean;
   /** The borrow-sandwich elision's switch (default on). */
@@ -379,10 +394,53 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // the range analysis that reads folded producers) and the safety laws
     // (trap shapes never fold; only non-heap scalars are rewritten; the
     // balance verifier re-checks the module after it, like after every IR
-    // pass). The result's counters ride the compile result.
-    included: (config) => levelRunsOptimizing(config),
+    // pass). The result's counters ride the compile result. The OIR engine
+    // (`optPipeline: "oir"`, the ADR's gated migration) stands this pass
+    // down wholesale — the oir-constprop descriptor below takes the slot
+    // and runs the MIR treatment itself for the functions its conversion
+    // bails on, so exactly one constprop path ever touches a function.
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline !== "oir",
     run: (ctx) => {
       ctx.outputs.constProp = propagateConstants(ctx.module);
+    },
+  },
+  {
+    name: "oir-constprop",
+    phase: "pre-insert",
+    dialect: "pre-insert",
+    produces: ["constprop-counters"],
+    // The optimizer ADR's migration step 2 (spec/internals/
+    // optimization-ir.md): constant propagation + GVN over the
+    // structured-SSA form. Per function: lowerToOir -> foldAndGvn ->
+    // legalizeOir, the legalized body spliced back in place of the
+    // original; a function the conversion bails on (an unmodeled kind,
+    // a control shape outside if/blockScope, a while-bearing body — the
+    // loop rewrites own the loop spelling until they migrate onto the
+    // form, the ADR's steps 3-6) takes the MIR constprop pass's own
+    // per-function treatment inside this pass — the ADR's
+    // all-or-nothing law, and exactly one constprop path per function.
+    // Pure value rewrites only: the legalize re-materializes the same
+    // structured nesting the conversion preserved (no splice, no
+    // duplication, no dissolution of a construct), so this is NOT a
+    // control-flow rewriter — the shape check that runs after it is the
+    // base IR-shape law. The balance verifier re-checks the module
+    // after rc-insert, like after every pre-insert pass. Registered
+    // directly after the MIR constprop so the stable phase sort lands
+    // it in exactly the slot it replaces; the default configuration
+    // ("legacy") never includes it and resolves byte-identically.
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline === "oir",
+    run: (ctx) => {
+      const result = oirConstprop(ctx.module);
+      ctx.outputs.constProp = {
+        folded: result.folded,
+        cse: result.cse,
+        clonedEntries: result.clonedEntries,
+        oirFuncs: result.oirFuncs,
+        bailedFuncs: result.bailedFuncs,
+      };
+      ctx.remark(
+        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR pass`,
+      );
     },
   },
   {
@@ -885,6 +943,15 @@ export interface PipelineOverrides {
    * compile reads. The lowering builds with it, the pipeline does not.
    */
   strengthDivRemOpt?: boolean;
+  /**
+   * The optimizer's pipeline engine (the ADR's gated-migration lever,
+   * see PipelineConfig.optPipeline): "legacy" is the default and the
+   * byte-identity baseline; "oir" swaps the constprop step for the
+   * structured-SSA rewrite. Internal configuration of the pass manager
+   * — the differential gate and the lab A/B harness drive it; it is not
+   * a public flag and the CLI and the docs never name it.
+   */
+  optPipeline?: "legacy" | "oir";
 }
 
 /**
@@ -902,6 +969,9 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
   const switches = opts?.switches;
   return {
     level: opts?.opt ?? "speed",
+    // The optimizer's engine: "legacy" unless the internal configuration
+    // named the ADR's gated migration engine explicitly.
+    optPipeline: switches?.optPipeline === "oir" ? "oir" : "legacy",
     tailCallOpt: switches?.tailCallOpt !== false,
     borrowSandwichOpt: switches?.borrowSandwichOpt !== false,
     elementGetBorrowOpt: switches?.elementGetBorrowOpt !== false,

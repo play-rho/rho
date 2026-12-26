@@ -18,7 +18,8 @@ Status vocabulary:
 
 - **green** — verified on the releaseprep tree (worktree of `master` at
   `842eae3c5`), 2026-12-25, by the cited command, unless the row says
-  otherwise. A green row from an earlier date says so.
+  otherwise. A green row from an earlier date says so. A cell re-entered
+  after that baseline carries its own later date and the tree it ran on.
 - **pending-lane** — a queued or active lane owns it; the row turns green
   when the lane merges and its evidence command passes.
 - **pending** — owed work with no lane on it yet.
@@ -43,12 +44,12 @@ Status vocabulary:
 | # | Condition at the moment of release | Evidence | Status |
 |---|---|---|---|
 | V1 | The compiler's `VERSION` reads `"0.1.0"` — the single source of truth every package's version derives from | `packages/compiler/src/version.ts` | green (read on this tree) |
-| V2 | Every version-locked manifest declares the compiler's `VERSION` (the public packages — `tools/public-packages.mjs`'s `PUBLIC` list — plus `core`, `vscode`, `site`, `realhw`), MIT license copies match the root, `files` whitelists are exact, internal ranges use `workspace:^` | `node --test tools/versions.test.mjs`; the set is that file's `PACKAGES` | green (run 2026-12-25: fail 0) |
+| V2 | Every version-locked manifest declares the compiler's `VERSION` (the public packages — `tools/public-packages.mjs`'s `PUBLIC` list — plus `core`, `vscode`, `site`, `realhw`), MIT license copies match the root, `files` whitelists are exact, internal ranges use `workspace:^` | `node --test tools/versions.test.mjs`; the set is that file's `PACKAGES` | green (run 2026-12-25: fail 0; re-run 2026-12-27 on the release-prep worktree of `master`@`78d094917`: 8 pass, 0 fail) |
 | V3 | The ABI format pair is unchanged from the tree the entry describes — `RHO_ABI_MAJOR`/`RHO_ABI_MINOR` = 1/9; it moves only when the *published* ABI changes, and nothing in 0.1.0 moves it | `packages/compiler/src/abi.ts` (lines 63-64); `spec/versions.md` §"The ABI format version" | green (read on this tree) |
 | V4 | The changelog carries one curated 0.1.0 entry — the whole pre-publication history distilled, section dated `[0.1.0]` with the date slot reading `Unreleased` | `CHANGELOG.md` (`## [0.1.0] - Unreleased` at its head) | green (read on this tree) |
 | V5 | At the cut: the date slot takes the publication date and a fresh empty `[Unreleased]` section begins — the changelog move of release.yml's step 2 | `.github/workflows/release.yml` header steps 1-2; `docs/release-gates.md` §"The owner's steps" step 2 | owner-action |
 | V6 | One release tag covers all packages; the workflow verifies every manifest and `VERSION` against the tag and stops on any mismatch before publishing; its verify, publish and pack lists equal the catalogs (`tools/public-packages.mjs`, `tools/versions.test.mjs`) | `.github/workflows/release.yml` (publish job, `NPM_TOKEN`-gated, `github.com/play-rho/rho` only); pinned by `node --test tools/release-workflow.test.mjs` | green (machinery; the tag push itself is row O4) |
-| V7 | The freeze law holds at release — three legs: (a) no `### Breaking` entry in `[Unreleased]` for 14 consecutive days, read from the changelog's git history; (b) the syntax index green; (c) the gate run itself. release-gates.md flags the 14-day rule as legacy, "to be reviewed with the first real release decision", not a settled version law | `node tools/freeze-check.mjs` (legs a+b); `docs/release-gates.md` `freeze` row | partial — leg (a) green (re-run 2026-12-26: calm across 844 commits of the section's history); leg (b) green (re-run 2026-12-26: `node --test tools/syntax-index.test.mjs` → 98 pass, 0 fail — the gate4 cure merged as 093d307cb); leg (c) is the gate run itself, re-run at the cut (rows G8/G14); the review call is row O7 |
+| V7 | The freeze law holds at release — three legs: (a) no `### Breaking` entry in `[Unreleased]` for 14 consecutive days, read from the changelog's git history; (b) the syntax index green; (c) the gate run itself. release-gates.md flags the 14-day rule as legacy, "to be reviewed with the first real release decision", not a settled version law | `node tools/freeze-check.mjs` (legs a+b); `docs/release-gates.md` `freeze` row | partial — leg (a) green (re-run 2026-12-27 on the release-prep worktree of `master`@`78d094917`: calm across 854 commits of the section's history); leg (b) green (re-run 2026-12-27: `node --test tools/syntax-index.test.mjs` → 98 pass, 0 fail — the npm-first README rewrite had dropped the two showcased constructs the index cross-checks; cured on the release-prep tree); leg (c) is the gate run itself, re-run at the cut (rows G8/G14); the review call is row O7 |
 
 ## 2. Gates — release-gates.md's table as rows
 
@@ -59,29 +60,37 @@ this tree's, 2026-12-25.
 
 | # | Gate | Command | Status |
 |---|---|---|---|
-| G1 | `build` — every package compiles; the website builds from live repository data; the tree stays clean (no `.rho.d.ts` trace) | `pnpm build` (ends in `tools/build-tree-clean.mjs`) | green (run 2026-12-25: build done, "git status carries no .rho.d.ts trace — clean") |
+| G1 | `build` — every package compiles; the website builds from live repository data; the tree stays clean (no `.rho.d.ts` trace) | `pnpm build` (ends in `tools/build-tree-clean.mjs`) | green (run 2026-12-25: build done, "git status carries no .rho.d.ts trace — clean"; re-run 2026-12-27 on the release-prep worktree of `master`@`78d094917`: same clean line) |
 | G2 | `typecheck` — every package's tsconfig accepts its own sources, website included | `pnpm typecheck` | green (run 2026-12-25) |
 | G3 | `probes` — one probe per language claim, compiled, run, leak-free; tally `RED=0`, `GREEN` > 0. The generated readiness page `docs/status.md` lists the same probes one line each and regenerates from the registry (`node tools/status-page.mjs`) | `node tools/claimcheck.mjs` | green (run 2026-12-25: `GREEN=1037 RED=0`) |
-| G4 | `metadata` — the release-metadata law of row V2 | `node --test tools/versions.test.mjs` | green (run 2026-12-25) |
-| G5 | `sync-check` — every tracked rho source package's materialized `package.json` matches its `rho.toml` projection | `node tools/sync-check.mjs` | green (run 2026-12-25: "GREEN — 12 rho source packages in sync") |
-| G6 | `security-policy` — `SECURITY.md` beside the changelog states the private reporting channel, the supported-versions law, response windows, coordinated disclosure | `node --test tools/security-policy.test.mjs` | green (run 2026-12-25: pass 5, fail 0) |
+| G4 | `metadata` — the release-metadata law of row V2 | `node --test tools/versions.test.mjs` | green (run 2026-12-25; re-run 2026-12-27 on the release-prep worktree of `master`@`78d094917`: 8 pass, 0 fail) |
+| G5 | `sync-check` — every tracked rho source package's materialized `package.json` matches its `rho.toml` projection | `node tools/sync-check.mjs` | green (run 2026-12-25: "GREEN — 12 rho source packages in sync"; re-run 2026-12-27 on the release-prep worktree of `master`@`78d094917`: "GREEN — 14 rho source packages in sync" — kernels and ndarray joined the tracked set) |
+| G6 | `security-policy` — `SECURITY.md` beside the changelog states the private reporting channel, the supported-versions law, response windows, coordinated disclosure | `node --test tools/security-policy.test.mjs` | green (run 2026-12-25: pass 5, fail 0; re-run 2026-12-27: same) |
 | G7 | `bench-programs` — every `lab/kernels/bench/` program compiles, runs, pins its result, leaves zero live objects | `node lab/bench-run.mjs` | green (run 2026-12-25 via the parity test's fast subset) |
 | G8 | `suite` — the whole corpus: fast suite, browser legs, Electron smoke, soak pins. Must be re-run green on a **quiet machine** at the cut (the wall pins inside it skip on load, by their own calibration law) | `pnpm test:all` | unverified — not run in full on this tree; the fast legs it composes are green individually (G1-G7, G9-G13). Re-run at the cut |
-| G9 | `pack` — every public package (`tools/public-packages.mjs`'s `PUBLIC` list) packs into tarballs holding only shipping files, published semver, no `workspace:`, resolvable JS surfaces where authored, README/LICENSE aboard, bare-prefix std install | `node --test tools/publish.test.mjs` | green (run 2026-12-25: pass 108, fail 0) |
+| G9 | `pack` — every public package (`tools/public-packages.mjs`'s `PUBLIC` list) packs into tarballs holding only shipping files, published semver, no `workspace:`, resolvable JS surfaces where authored, README/LICENSE aboard, bare-prefix std install | `node --test tools/publish.test.mjs` | green (run 2026-12-25: pass 108, fail 0; re-run 2026-12-27 on the release-prep worktree of `master`@`78d094917`: pass 120, fail 0) |
 | G10 | `consumer` — two packed `--lib` artifact sets installed together, `tsc --strict` accepts/refuses, Node runs values across both boundaries | `node --test tools/libpack.test.mjs` | green (run 2026-12-25: pass 4, fail 0) |
 | G11 | `isolated-consumer` — tarball-alone and shared variants install into an OS-temp consumer with no workspace reach, typecheck strict, run, bundle with esbuild | `node --test tools/isolated-consumer.test.mjs` | green (run 2026-12-25: pass 14, fail 0) |
-| G12 | `site` — the website builds from live data only | `pnpm --filter @play-rho/site build` | green (ran inside G1's `pnpm build`, 2026-12-25) |
+| G12 | `site` — the website builds from live data only | `pnpm --filter @play-rho/site build` | green (ran inside G1's `pnpm build`, 2026-12-25; re-run 2026-12-27 inside the release-prep tree's build) |
 | G13 | `fuzz` — seeded grammar/mutation/stress/multi-file fuzz plus the formatter invariants (`fmt∘fmt` idempotence, never lose a comment) | `node tools/fuzz.mjs --quiet` | green (run 2026-12-25: "FUZZ OK — 4000 seeds") |
-| G14 | `freeze` — V7's three legs as a gate row | `node tools/freeze-check.mjs`; third leg = the runner itself | green (legs 1+2, run 2026-12-26: `node tools/freeze-check.mjs` → PASS, exit 0 — the changelog calm holds across 844 commits, the syntax index 98 pass 0 fail, the gate4 cure merged as 093d307cb); the third leg is the runner itself — re-run at the cut, rides G8 |
+| G14 | `freeze` — V7's three legs as a gate row | `node tools/freeze-check.mjs`; third leg = the runner itself | green (legs 1+2, run 2026-12-26: `node tools/freeze-check.mjs` → PASS, exit 0 — the changelog calm holds across 844 commits, the syntax index 98 pass 0 fail, the gate4 cure merged as 093d307cb; re-run 2026-12-27 on the release-prep worktree of `master`@`78d094917` → PASS, exit 0, calm across 854 commits — the npm-first README rewrite's syntax-index break cured on that tree); the third leg is the runner itself — re-run at the cut, rides G8 |
 | G15 | `perf-record` — the committed lab record judged against the perf law (every kernel within 1.5x of Rust on V8); a red is roadmap work, not a mechanics failure | `node tools/release-gate.mjs --only perf-record`; record: `lab/results/baseline.json` | green (run 2026-12-25 via the fast subset; all four kernels inside the bound on the 2026-12-19 record). The published-numbers bar is a quiet window — row O6 |
 
 Gate-table maintenance: a gate added or removed changes `docs/release-gates.md`
 and `GATES` in `tools/release-gate.mjs` in the same commit — parity is pinned
-by `node --test tools/release-gates.test.mjs` (green, run 2026-12-25: pass 10).
+by `node --test tools/release-gates.test.mjs` (green, run 2026-12-25: pass 10; re-run 2026-12-27: pass 10, fail 0).
 
 ## 3. Item closure — todo.md's remaining items and what each owes the release
 
-todo.md (read 2026-12-26) holds one item: 118 (owner-blocked).
+todo.md (read 2026-12-27) holds three items: 118 (the engine matrix's first
+green composite run, owner-blocked), 161 (npm-first installation and
+end-user documentation — the publication action it names is owner-blocked,
+its prepare-and-verify work is in the item) and 162 (the website
+assessment — the decision note is written, `docs/website-decision.md`,
+recommending keep; the owner review the acceptance names is row O7's
+neighbor, not entered as a row below yet). Rows for 161 and 162 join this
+table when the lanes landing them name what they owe the release; nothing
+here judges that yet.
 "An item leaves this file in the commit that meets its acceptance" — at the
 moment of release todo.md must carry no item whose acceptance the release
 claims.
@@ -139,7 +148,7 @@ claims.
 | C2 | The renumber applied, **after the compiler-touching lanes drain** (suggestfix, gate4 and any registry-raising lane first — the applier refuses a late-landing code by name). Then: `node tools/renumber-map.mjs --check` green → `node tools/renumber-apply.mjs` (330 files / 4041 moved-code literals on master@3798cad63, the dry's print on a built tree; the gitignored generated data the apply also touches is the site build's output, not tracked work) → **the two hand-pinned surfaces re-edited**: `packages/site/src/spec/index.html` (147 moved-code literals) and `spec/internals/diagnostics.md` (116) — the census pins both to the allocated set — then the content edits: the registry's block notes and policy header, `diagnostics-codes.test.ts`'s contiguity loops (E0200..E0250 + E0300..E0305) and `diagnostics-law.test.ts`'s next-code pins (E02 → E0251, E03 → E0306), `pnpm build && node tools/gen-errors-page.mjs`, and the five machinery files deleted (the plan's own disposition: on an applied registry the machinery computes from codes that no longer exist, so it cannot load — its permanent laws live in the census and the errors-page pin) | applied 2026-12-26 on lane-renumber (one commit over master@3798cad63, rehearsed on scratch-rehnumber@master-5b03459c1): registry gate fresh, 330 files rewritten, census green, compiler fast suite green, errors-page and reference-page pins green, every package's fast suite green | green (the machinery retired with the apply; `lab/notes/renumber-plan.md` keeps the plan) |
 | C3 | The docs set is in its final form: the three relocations landed (security review → `spec/internals/`, site plan → beside its package, perf walkthrough → the site's performance page) and the spec pages state rules without landing narration | `git show lane-docsmove` (the relocation commit + its 7 inbound-reference updates); `git show lane-specdiet` | green (docsmove merged as 5f0bc9efe with the relocations in 67b6beb26 — re-verified 2026-12-26: `spec/internals/security-review.md`, `packages/site/ARCHITECTURE.md`, `packages/site/src/perf/index.html` and `lab/perf-walkthrough/` all present, the old `docs/` paths gone; specdiet merged as 509ca8e55) |
 | C4 | The changelog date stamped and `[Unreleased]` restarted at the cut (= V5; listed here because it is also the cleanup wave's last edit) | `.github/workflows/release.yml` header step 2 | owner-action |
-| C5 | The dead-artifact sweep closed: lab notes consolidated (testaudit, fir-scheduling), zero-reference notes/results/dead scripts removed, references re-homed — done by lane-notesdiet and lane-docsmove; what remains afterwards is nothing known. Any finding a later sweep surfaces goes to section 6, not here | `git show lane-notesdiet` (the merged/deleted lists with their reference checks); `lab/README.md`'s ledger after merge | pending-lane (lane-notesdiet); after the merge, re-verify `node --test tools/status-page.test.mjs` and the ledger pins ride G8 |
+| C5 | The dead-artifact sweep closed: lab notes consolidated (testaudit, fir-scheduling), zero-reference notes/results/dead scripts removed, references re-homed — done by lane-notesdiet and lane-docsmove; what remains afterwards is nothing known. Any finding a later sweep surfaces goes to section 6, not here | `git show lane-notesdiet` (the merged/deleted lists with their reference checks); `lab/README.md`'s ledger after merge | green (merged as ad5565134; re-verified 2026-12-27 on the release-prep worktree of `master`@`78d094917`: `lab/notes/testaudit.md` and `lab/notes/fir-scheduling.md` present, `node --test tools/status-page.test.mjs` → 5 pass, 0 fail; the ledger pins ride G8) |
 
 ## 5. Owner actions — the steps only the owner can do
 
@@ -174,15 +183,16 @@ the 0.x law) or on their own cadence, each with its own acceptance.
 
 ---
 
-## Tally (2026-12-26, re-counted after the docsaccuracy audit)
+## Tally (2026-12-27, re-counted after the release-prep refresh)
 
 - 52 rows: 7 version-moment, 15 gates, 9 item-closure, 5 cleanup, 7 owner
   actions, 9 debts.
-- green: 26 (V1-V4, V6, G1-G7, G9-G13, G14, G15, I4, I5, I6, C1, C2, C3).
+- green: 27 (V1-V4, V6, G1-G7, G9-G13, G14, G15, I4, I5, I6, C1, C2, C3,
+  C5).
 - partial: 1 (V7 — legs (a) and (b) green; leg (c) is the cut-day run).
 - owner-action: 11 (V5, I2, I3, C4, O1-O7).
-- pending-lane: 2 (I1 — the engine-matrix composite, owner push first; C5 —
-  the working-tree clutter sweep, its gitignored residue deleted).
+- pending-lane: 1 (I1 — the engine-matrix composite, owner push first; its
+  lane is landing — see the row).
 - unverified: 1 (G8 — the full suite; re-run at the cut on a quiet machine).
 - decided-not-gating: 3 (I7-I9, all landed and left todo.md);
   debts: 9 (D1-D9).

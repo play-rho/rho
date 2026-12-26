@@ -37,7 +37,8 @@
 #         packages/rho-libs/web/package.json, packages/rho-libs/nn/package.json,
 #         packages/rho-libs/kernels/package.json,
 #         packages/rho-libs/ndarray/package.json,
-#         packages/vscode/package.json, packages/site/package.json — the
+#         packages/vscode/package.json, packages/site/package.json,
+#         packages/realhw/package.json — the
 #         same set tools/versions.test.mjs pins
 #       - packages/compiler/src/version.ts (`export const VERSION = "..."`,
 #         the single source of truth; tools/versions.test.mjs enforces the

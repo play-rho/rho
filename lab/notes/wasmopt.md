@@ -12,6 +12,12 @@ invokes it with a fixed invocation: `--all-features` (every feature tier
 rho can emit must parse), `--debuginfo` (the `name` section is metadata the
 compiler emitted and the pass has no business dropping; the module's own
 `rho_abi` section survives as any custom section does), and the level flag.
+The one version-aware element: on binaryen >= 131 the CLI appends
+`--disable-compact-imports` right after `--all-features` — from v132 the
+writer re-encodes the import section into the compact-imports proposal's
+format under `--all-features` (WebAssembly/binaryen#8926) and no engine on
+the matrix implements it, so the emission is pinned off and the artifact
+stays in the standard encoding (the release-gates doc carries the law).
 
 ## The laws the flag carries
 

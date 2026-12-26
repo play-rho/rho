@@ -17,6 +17,11 @@
  * in every failure shape nothing is written, so a broken module can never
  * pass through silently as the artifact. The fakes are real executables
  * driven through `RHO_WASM_OPT`, so the refusal paths run on any machine.
+ * The fakes also pin the invocation's version-aware flag law (the
+ * compact-import-section emission pinned off on binaryen >= 131 — the CI
+ * find the release gate's wasm-opt leg caught on binaryen 134): one fake
+ * records the argv it was handed, so the law holds on any machine against
+ * any version string, real binaryen or not.
  *
  * The resolution probe below mirrors the CLI's (RHO_WASM_OPT, $PATH, the
  * Homebrew locations): when no binary resolves, the end-to-end legs skip
@@ -164,6 +169,26 @@ function fakeBinary(dir, name, body) {
 }
 
 const FAKE_VERSION = 'if [ "$1" = "--version" ]; then echo "wasm-opt version fake"; exit 0; fi\n';
+
+/** A `--version` responder naming an arbitrary version line. */
+function fakeVersionLine(version) {
+  return `if [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi\n`;
+}
+
+/**
+ * The pass body for the invocation-law legs: record the full argv into
+ * `$FAKE_ARGS_LOG` (the caller sets the variable), copy the input module
+ * to the output (so the validate-after-opt guard sees a real module), and
+ * exit 0. The input is the argument before `-o`, the output the one after.
+ */
+const FAKE_ARGS_COPY =
+  'out=""\ninw=""\nprev=""\nfor a in "$@"; do\n' +
+  '  if [ "$prev" = "-o" ]; then out="$a"; fi\n' +
+  '  if [ "$a" = "-o" ]; then inw="$prev"; fi\n' +
+  '  prev="$a"\ndone\n' +
+  "printf '%s\\n' \"$@\" > \"$FAKE_ARGS_LOG\"\n" +
+  'cp "$inw" "$out"\nexit 0\n';
+
 const FAKE_OUT = 'out=""\nprev=""\nfor a in "$@"; do\n  if [ "$prev" = "-o" ]; then out="$a"; fi\n  prev="$a"\ndone\n';
 
 describe("rho build --wasm-opt: the refusal shapes (any machine)", () => {
@@ -259,6 +284,57 @@ describe("rho build --wasm-opt: the refusal shapes (any machine)", () => {
     }));
 });
 
+describe("the wasm-opt invocation's version-aware flag law (any machine)", () => {
+  it("pins the compact-import emission off on binaryen >= 131, leaves the command line untouched before", () =>
+    inScratch((dir) => {
+      const file = join(dir, "k.rho");
+      writeFileSync(file, KERNEL);
+      const out = join(dir, "out.wasm");
+      // The CI find on the release gate's wasm-opt leg: binaryen 134's
+      // `--all-features` turns on the compact-import-section proposal and
+      // the writer re-encodes the import section into it (opportunistic
+      // emission since v132, WebAssembly/binaryen#8926) — a format neither
+      // engine on the matrix implements, so the module fails
+      // WebAssembly.validate and the guard refused it. The CLI's cure is a
+      // version-aware flag law: `--disable-compact-imports` on the
+      // versions that know the feature (v131+), the untouched command line
+      // before that and on any version line that parses to nothing.
+      const cases = [
+        ["wasm-opt version 125", false],
+        ["wasm-opt version 130", false],
+        ["wasm-opt version 131", true],
+        ["wasm-opt version 132", true],
+        ["wasm-opt version 134 (version_134.a)", true],
+        ["wasm-opt version fake", false],
+      ];
+      for (const [version, pinnedOff] of cases) {
+        const slug = version.replace(/\W+/g, "-");
+        const log = join(dir, `args-${slug}.txt`);
+        const fake = fakeBinary(dir, `fake-${slug}.sh`, fakeVersionLine(version) + FAKE_ARGS_COPY);
+        const result = rhoEnv(
+          { ...process.env, RHO_WASM_OPT: fake, FAKE_ARGS_LOG: log },
+          "build",
+          file,
+          "-o",
+          out,
+          "--wasm-opt",
+        );
+        assert.equal(result.status, 0, `${version}: ${result.stderr}`);
+        assert.ok(
+          result.stderr.includes(`wasm-opt: -O2 pass applied via RHO_WASM_OPT (${version})`),
+          `${version}: ${result.stderr}`,
+        );
+        const argv = readFileSync(log, "utf8").split("\n").filter((line) => line.length > 0);
+        const fixed = pinnedOff
+          ? ["--all-features", "--disable-compact-imports", "--debuginfo", "-O2"]
+          : ["--all-features", "--debuginfo", "-O2"];
+        assert.deepEqual(argv.slice(0, fixed.length), fixed, `${version}: got [${argv.join(" ")}]`);
+        assert.equal(argv.includes("--disable-compact-imports"), pinnedOff, version);
+        assert.equal(WebAssembly.validate(readFileSync(out)), true, `${version}: the pass-through module validates`);
+      }
+    }));
+});
+
 describe(
   "rho build --wasm-opt: the end-to-end legs (a resolvable binary)",
   { skip: WASMOPT_AVAILABLE ? false : "no wasm-opt binary resolvable (probed $PATH and the Homebrew locations; set RHO_WASM_OPT)" },
@@ -274,7 +350,13 @@ describe(
         assert.equal(a.status, 0, a.stderr);
         const b = rho("build", file, "-o", opt, "--wasm-opt");
         assert.equal(b.status, 0, b.stderr);
-        assert.match(b.stderr, /wasm-opt: -O2 pass applied via (PATH|Homebrew) \(wasm-opt version \d+/);
+        // The applied line names the probe that resolved the binary — any
+        // of the three documented probes — and the binary's version line
+        // (which may carry a tag suffix, e.g. "134 (version_134.a)").
+        assert.match(
+          b.stderr,
+          /wasm-opt: -O2 pass applied via (RHO_WASM_OPT|PATH|Homebrew) \(wasm-opt version \d+( \([^)]*\))?/,
+        );
         // The bare spelling is the same request as =2: the same deterministic
         // pass, the same bytes.
         const c = rho("build", file, "-o", bare, "--wasm-opt=2");

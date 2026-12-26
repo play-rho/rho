@@ -174,6 +174,14 @@ export interface ConstPropResult {
    * proportional to an arm count, never hidden.
    */
   clonedEntries: number;
+  /**
+   * The OIR engine's conversion split (oir/constprop.ts), present only
+   * when the step ran under `optPipeline: "oir"`: the functions whose
+   * conversion succeeded and the ones that bailed to this pass's own
+   * treatment. The differential gate's bail-rate census reads it.
+   */
+  oirFuncs?: number;
+  bailedFuncs?: number;
 }
 
 /**
@@ -1211,10 +1219,21 @@ export function propagateConstants(module: IrModule): ConstPropResult {
   const result: ConstPropResult = { folded: 0, cse: 0, clonedEntries: 0 };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
-    if (!hasConstpropWork(fn)) continue; // nothing bindable, foldable or CSE-able
-    propagateFunc(fn, result);
+    propagateConstantsInFunc(fn, result);
   }
   return result;
+}
+
+/**
+ * The per-function entry the module walk above and the OIR pass's bail
+ * fallback (oir/constprop.ts) share: one function through the tables,
+ * the fold and the GVN-lite, into `result`. The gate is the same cheap
+ * scan the module walk always applied, so a bailed function pays exactly
+ * what the legacy pipeline pays it — no more, no less.
+ */
+export function propagateConstantsInFunc(fn: IrFunc, result: ConstPropResult): void {
+  if (!hasConstpropWork(fn)) return; // nothing bindable, foldable or CSE-able
+  propagateFunc(fn, result);
 }
 
 /**

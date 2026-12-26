@@ -5,15 +5,12 @@
  * canonical package's source root), and `rho lint packages/std` — the
  * unprofiled walk that expands to every @rho-libs package's source root
  * beside it — plus `rho lint packages/std/tests` for the std test drivers where
- * they live. Every style finding the lints raise is either rewritten by
- * the tool (the 2026-12 sweep's hand-verified rewrites, the
- * redundant-cast singles, the unwrap-or matches W0211 rewrote) or recorded
- * as a deliberate keep — the units' keeps in `packages/std/lint-keeps.toml`,
- * each @rho-libs package's in its own `lint-keeps.toml` at the package
- * root, and the drivers' in the package's own `lint-keeps.toml` (one keep home per package).
- * The runs honor the keep files and refuse a stale entry (one whose finding
- * moved or was fixed), so the lists stay every keep's honest home and the
- * exit status is the whole-library verdict.
+ * they live. Every style finding the lints raise is either rewritten by the
+ * tool (the redundant-cast singles, the unwrap-or matches W0211 rewrote) or
+ * absent: there is no suppression file or allowlist, so the exit status is
+ * the whole-library verdict. W0210 is report-only and deliberately silent on
+ * every walk with behavior beyond a plain local index read, which is why a
+ * clean result here needs no exemptions.
  *
  * The profile is the capability boundary's explicit selection: the run is
  * `rho lint --std-profile packages/std/src` from the repository root, and
@@ -21,10 +18,9 @@
  * tree under a plain `rho lint packages/std` runs the general lints and no
  * W0209, which this suite pins beside the gate. The profiled files lint as
  * the modules they ship as, so the W0209 law applies to the units. This
- * test reads the same reports the human sees and pins the doc lints to
- * zero, the style lints to their keep-backed state, and the keep counts
- * non-empty (so the lints' coverage is proven, never assumed); the counts
- * print on every run without the suite pinning a moving number.
+ * test reads the same reports the human sees and pins every lint family to
+ * zero: a finding is a failure to fix in source, never a candidate for
+ * suppression.
  */
 
 import { describe, it } from "node:test";
@@ -50,23 +46,19 @@ describe("the std library's lint gate", () => {
   const unprofiled = rhoLint("packages/std");
   const drivers = rhoLint("packages/std/tests");
 
-  it("the profiled gate exits 0: every finding is rewritten or a named keep", () => {
+  it("the profiled gate exits 0 with every lint family at zero", () => {
     assert.equal(
       run.status,
       0,
       `rho lint --std-profile packages/std/src must pass:\n${run.stdout}\n${run.stderr}`,
     );
-    assert.match(
-      run.stdout,
-      /clean \(\d+ files?\)|\d+ keeps? honored/,
-      `the lint summary is missing:\n${run.stdout}\n${run.stderr}`,
-    );
+    assert.match(run.stdout, /clean \(\d+ files?\)/, `the lint summary is missing:\n${run.stdout}\n${run.stderr}`);
   });
 
-  it("the same tree without the profile runs no W0209 and no stale W0209 keep", () => {
+  it("the same tree without the profile runs no W0209", () => {
     // No directory or route name selects the profile: `rho lint
-    // packages/std` runs the general lints, and the W0209 keeps are out of
-    // that run's scope.
+    // packages/std` runs the general lints, and W0209 is out of that run's
+    // scope.
     assert.equal(
       unprofiled.status,
       0,
@@ -77,7 +69,7 @@ describe("the std library's lint gate", () => {
       [],
       "the unprofiled run must raise no W0209",
     );
-    assert.doesNotMatch(unprofiled.stderr, /stale keep.*W0209/);
+    assert.match(unprofiled.stdout, /clean \(\d+ files?\)/, unprofiled.stdout);
   });
 
   it("every pub item of every unit carries a /// paragraph (W0208: zero)", () => {
@@ -90,18 +82,9 @@ describe("the std library's lint gate", () => {
     assert.deepEqual(hits, [], `units without a module example:\n${hits.join("\n")}`);
   });
 
-  it("the manual-index-loop backlog stands only as named keeps (non-empty, the count prints)", () => {
-    const printed = run.stderr.split("\n").filter((line) => line.includes("warning[W0210]"));
-    assert.deepEqual(printed, [], `unkept manual-index-loop findings in the library:\n${printed.join("\n")}`);
-    const keeps = /(\d+) keeps? honored/.exec(run.stdout);
-    assert.ok(
-      keeps !== undefined && Number(keeps[1]) > 0,
-      "the keep list must name the library's deliberate manual-index loops — an empty list means the backlog vanished without a rewrite, and the lints' coverage is unproven",
-    );
-    // The count is a watch line, not a pin: printed on every run, so a
-    // rewrite session can watch it fall without the suite pinning a moving
-    // number.
-    console.log(`library manual-index-loop keeps (W0210): ${keeps[1]} named across the keep files (@play-rho/std's and the packages' own)`);
+  it("the conservative manual-index-loop lint raises nothing for the library's deliberate walks", () => {
+    const printed = run.stderr.split("\n").filter((line) => line.includes("[W0210]"));
+    assert.deepEqual(printed, [], `manual-index-loop findings (warnings or hints) in the library:\n${printed.join("\n")}`);
   });
 
   it("no manual-unwrap-or match stands in the library (W0211: zero)", () => {
@@ -109,7 +92,7 @@ describe("the std library's lint gate", () => {
     // two-arm shape only in forms the mechanical fix rewrites (plain-value
     // fallbacks), and --fix applied every one; the tree carries none, and a
     // new one fails this gate until it is spelled as `.unwrapOr(...)` or the
-    // fix's law refuses it and the shape is recorded as a keep.
+    // fix's law refuses it and the shape reports without an automatic edit.
     const hits = run.stderr.split("\n").filter((line) => line.includes("warning[W0211]"));
     assert.deepEqual(hits, [], `manual unwrap-or matches in the library:\n${hits.join("\n")}`);
     console.log("library manual-unwrap-or matches (W0211): 0 (the census shapes were rewritten)");
@@ -120,22 +103,15 @@ describe("the std library's lint gate", () => {
     assert.deepEqual(hits, [], `redundant widening casts in the library:\n${hits.join("\n")}`);
   });
 
-  it("the keep lists name no stale entry", () => {
-    const stale = run.stderr.split("\n").filter((line) => line.includes("stale keep"));
-    assert.deepEqual(stale, [], `stale keeps under the library's keep files:\n${stale.join("\n")}`);
-  });
-
-  it("the std test drivers lint clean against their own keep file", () => {
-    // The drivers are programs, not shipped units: the same style lints
-    // walk them where they live (packages/std/tests), their deliberate
-    // manual-index loops kept in the package's lint-keeps.toml (the nearest
-    // keep file walking up — one keep home per package).
+  it("the std test drivers lint clean with no suppression file", () => {
+    // The drivers are programs, not shipped units: the same lints walk them
+    // where they live (packages/std/tests), and every warning would fail
+    // the run.
     assert.equal(
       drivers.status,
       0,
       `rho lint packages/std/tests must pass:\n${drivers.stdout}\n${drivers.stderr}`,
     );
-    const stale = drivers.stderr.split("\n").filter((line) => line.includes("stale keep"));
-    assert.deepEqual(stale, [], `stale keeps in packages/std/lint-keeps.toml:\n${stale.join("\n")}`);
+    assert.match(drivers.stdout, /clean \(\d+ files?\)/, drivers.stdout);
   });
 });

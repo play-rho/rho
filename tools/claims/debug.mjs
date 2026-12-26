@@ -248,11 +248,14 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new(10, 0);\n  let mut s = 0;\n  for v in a { s += v; }\n  let mut b: Array[i32] = Array.new(4, 16909060);\n  let mut ok = 0;\n  for v in b { if v == 16909060 { ok += 1; } }\n  let mut c: Array[i64] = Array.new(3, 7);\n  let mut w: i32 = 0;\n  for v in c { w += v as i32; }\n  return a.len() * 1000000 + ok * 10000 + w * 100 + s;\n}\n',
     "", 10042100],
   // The tabulate overload: the closure called per index (the capture counter
-  // proves 4 calls), each slot a FRESH object — writing through one element
-  // leaves its neighbors exactly as tabulated.
+  // proves 4 calls), each slot a FRESH VALUE — the struct-array lever makes
+  // the elements values, so a field write through a get's twin mutates the
+  // copy alone (the pointer law aliased the slot and answered 100/110); the
+  // element write spelling persists through the round-trip place, and the
+  // neighbors stay exactly as tabulated (0/4/6, the loop sum 0+7+4+6).
   ["array/new-tabulate-distinct",
-    'struct P { x: i32 }\nfn main() -> i32 {\n  let mut c = 0;\n  let mut a: Array[P] = Array.new(4, fn(i: i32) -> P { c += 1; return P { x: i * 2 }; });\n  let mut p1 = a.get(1);\n  p1.x = 100;\n  let p0 = a.get(0);\n  let p2 = a.get(2);\n  let p1again = a.get(1);\n  let mut s = 0;\n  for p in a { s += p.x; }\n  if c != 4 { return 1; }\n  if p0.x != 0 { return 2; }\n  if p2.x != 4 { return 3; }\n  if p1again.x != 100 { return 4; }\n  if s != 110 { return 5; }\n  return a.len() * 100 + c;\n}\n',
-    "", 404],
+    'struct P { x: i32 }\nfn main() -> i32 {\n  let mut c = 0;\n  let mut a: Array[P] = Array.new(4, fn(i: i32) -> P { c += 1; return P { x: i * 2 }; });\n  let mut p1 = a.get(1);\n  p1.x = 100;\n  let p0 = a.get(0);\n  let p2 = a.get(2);\n  let p1again = a.get(1);\n  a[1].x = 7;\n  let mut s = 0;\n  for p in a { s += p.x; }\n  if c != 4 { return 1; }\n  if p0.x != 0 { return 2; }\n  if p2.x != 4 { return 3; }\n  if p1again.x != 2 { return 4; }\n  if s != 17 { return 5; }\n  let p1b = a.get(1);\n  if p1b.x != 7 { return 6; }\n  return a.len() * 1000 + c * 10 + p1b.x;\n}\n',
+    "", 4047],
   // The sharing law: a mutable reference fill refuses with the type named
   // and the tabulate spelling as the fix (the exact wording the docs and
   // the LSP carry).

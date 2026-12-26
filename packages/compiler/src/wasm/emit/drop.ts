@@ -1,6 +1,6 @@
 // The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker.
 
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, UnboxedArrayShape } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
 import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS } from "./layout.js";
@@ -202,7 +202,7 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // and sets 32; struct/enum/closure tags get their layout size in their
   // disposal branch below. Unknown tags leave 0, which suppresses the recycle
   // push — the block is abandoned, never misclassified.
-  emitBuiltinObjSize(w, 10, 2, 8);
+  emitBuiltinObjSize(w, 10, 2, 8, (module.unboxedArrays ?? []).map((sh) => sh.tag));
 
   // Built-in collection element disposal:
   // Array[heap]: loop i = 0..len-1, drop *(dataPtr + i*4)
@@ -258,6 +258,42 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   w.byte(OP_IF).byte(BLOCK_VOID);
   emitDropBufferPush(w, 10, 1, 4, 1, 5);
   w.byte(OP_END);
+
+  // Unboxed-struct arrays (the struct-array lever): one branch per shape
+  // the module minted. Every element's heap-field words release (the
+  // element-level field law — the same per-slot story a boxed struct's
+  // fields keep), and the buffer recycles at the TRUE cap * stride (the
+  // tag names the shape, the stride rides it).
+  for (const shape of (module.unboxedArrays ?? []) as UnboxedArrayShape[]) {
+    w.byte(OP_LOCAL_GET).u32(2);
+    w.byte(OP_I32_CONST).s32(shape.tag);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
+    w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
+    w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+    w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+    for (const off of shape.handleElementOffsets) {
+      w.byte(OP_LOCAL_GET).u32(6);
+      w.byte(OP_LOCAL_GET).u32(4);
+      w.byte(OP_I32_CONST).s32(shape.stride);
+      w.byte(OP_I32_MUL);
+      w.byte(OP_I32_ADD);
+      if (off > 0) {
+        w.byte(OP_I32_CONST).s32(off);
+        w.byte(OP_I32_ADD);
+      }
+      w.byte(OP_I32_LOAD).u32(2).u32(0);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+    }
+    w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+    w.byte(OP_BR).u32(0);
+    w.byte(OP_END).byte(OP_END);
+    // The buffer recycles at the true cap * stride.
+    emitDropBufferPush(w, 10, shape.stride, 4, 1, 5);
+    w.byte(OP_END);
+  }
 
   // Half-packed scalar arrays (11, Array[f16]/Array[bf16]): two bytes per
   // element — same free-list law as the byte arrays, recycle at cap * 2.
