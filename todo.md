@@ -78,4 +78,73 @@ per-commit artifact, and the Firefox cells land in
 `engine-startup-<commit>` artifact and the Firefox row's cells published
 in `docs/engine-matrix.md` from the green run.
 
+### 161. Npm-first installation and end-user documentation
 
+**Why.** A new user cannot install rho from the instructions as the tree
+stands. The registry answers E404 for `@play-rho/cli`, `@play-rho/std` and
+`@rho-libs/ndarray`; the README discloses that 0.1.0 is unpublished and
+sends the reader to a source-build path in CONTRIBUTING that packs a long
+list of tarballs with pnpm. The root README is a long language tour,
+library-publishing tutorial and maintainer index in one, with
+`mkdir ../consumer` and `npm install ../sample/dist/...tgz` in its main
+library walkthrough. Deep parent-relative paths are concentrated in site
+imports and tooling rather than tracked Markdown, but they show the same
+problem: user guidance is organized around a checkout tree instead of
+`npm install`. Several public package READMEs are stubs, while others mix
+ordinary usage with design essays and maintainer commands.
+
+**Change.** Make npm the primary supported installation: publish the CLI
+and required toolchain packages, then the std and extension libraries, so
+`npm install -g @play-rho/cli` and `npm install @play-rho/std` work without
+a checkout. Treat the publication action as owner-blocked, but prepare and
+verify every package and its README first. Rewrite the root README for
+someone who has never seen the repository: what rho is, one install
+command, one hello-world run, `rho init`, and links to deeper learning;
+move type-system detail, repo layout, benchmarks and contribution rules to
+CONTRIBUTING or dedicated guides. Remove every `../` path from
+new-user-facing instructions; local-tarball recipes belong only in a
+maintainer release runbook. Give every public package README the same
+short shape: install command, minimal working example, essential API
+links and compatibility note, with normal links that work on npm and
+GitHub rather than relative escapes out of the package.
+
+**Acceptance.** On a clean machine with only Node and npm, a fresh user
+can install the released CLI from the registry, run `rho --version` and
+the README's first program, scaffold a project, install a library by
+package name and import it without rho sources. Automated checks pin that
+the root and every public package README's install commands use the
+registry package names, that no new-user instruction contains a
+parent-relative filesystem path or source-build workaround, and that
+documented snippets compile and run. Source-checkout instructions remain
+tested in CONTRIBUTING, not in the user path.
+
+### 162. Evaluate whether the website is needed
+
+**Why.** The website is already a private package, separate from what a
+user needs to install and use rho, yet it is woven through the repository.
+It is a React/React Router/Vite application with prerendering, generated
+API and std pages, a browser playground, compiler bundles, search data,
+browser tests and large ignored fixtures. Its preparation script imports
+the compiler, CLI helpers, playground and repository tools; root
+`pnpm build` always builds it, browser and documentation tests depend on
+its assets, and the release ledger and Pages workflow treat it as a gate.
+That makes every compiler, CLI, example or documentation change pay a
+website-maintenance cost before the first npm release has shipped.
+
+**Change.** Evaluate, before removing or moving anything, whether a
+website is needed for 0.1.0 and what it uniquely contributes over the
+npm-first README, package READMEs and plain text reference docs. Weigh
+the user-facing value (discoverability, playground, generated API pages,
+guides) against the maintenance and release cost documented above, and
+compare keeping the full site, reducing it to a minimal static docs home,
+or deferring it entirely. Record a written recommendation for the owner
+with the concrete dependencies and follow-up scope of the chosen option.
+This item is an assessment only: it does not design or change the
+monorepo. When a finished site exists elsewhere later, this repository
+only links to it.
+
+**Acceptance.** An owner-reviewed decision note states whether the
+website is needed for 0.1.0, recommends keep, simplify or defer, and
+names the measurable costs and benefits behind that choice. No code,
+build, workflow, release-gate or external-repository changes are part of
+this evaluation.
