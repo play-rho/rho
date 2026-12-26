@@ -111,6 +111,17 @@ export const core = [
   ["for/array", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(10);\n  a.push(20);\n  let mut s = 0;\n  for v in a {\n    s += v;\n  }\n  return s;\n}\n', "", 30],
   ["for/array-strings-no-leak", 'fn main() -> i32 {\n  let mut a: Array[string] = Array.new();\n  a.push("x");\n  a.push("yy");\n  let mut n = 0;\n  for s in a {\n    n += s.len();\n  }\n  return n;\n}\n', "", 3],
   ["for/break-continue", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..10 {\n    if x == 3 {\n      continue;\n    }\n    if x == 6 {\n      break;\n    }\n    s += x;\n  }\n  return s;\n}\n', "", 12],
+  // The for-index freshness law: `for i, x in xs` reads its element
+  // fresh off the live array at every step — a mid-iteration write by
+  // index lands on every later read (the library's walks ride on this),
+  // and a write at the cursor never retroacts on the step's own read.
+  // Arm one writes index 2 every step — ahead of the cursor, then AT
+  // it, then behind — so steps 2 through 4 must read the 99 the earlier
+  // steps landed; arm two writes the cursor itself after the step's
+  // read, so every step still reads the cell as the step opened it.
+  // Each arm is held, in code, to the identical line of its hand-spelled
+  // while twin, and the four printed lines are the exact expectation.
+  ["forindex-fresh", 'fn main() -> i32 {\n  let mut a: Array[i32] = [1, 2, 3, 4, 5];\n  let mut la = "";\n  for i, x in a {\n    la = la + "${i}:${x} ";\n    a.set(2, 99);\n  }\n  let mut b: Array[i32] = [1, 2, 3, 4, 5];\n  let mut lb = "";\n  let mut j = 0;\n  while j < b.len() {\n    let y = b[j];\n    lb = lb + "${j}:${y} ";\n    b.set(2, 99);\n    j += 1;\n  }\n  let mut c: Array[i32] = [1, 2, 3, 4, 5];\n  let mut lc = "";\n  for i, x in c {\n    lc = lc + "${i}:${x} ";\n    c.set(i, 50 + i);\n  }\n  let mut d: Array[i32] = [1, 2, 3, 4, 5];\n  let mut ld = "";\n  let mut k = 0;\n  while k < d.len() {\n    let w = d[k];\n    ld = ld + "${k}:${w} ";\n    d.set(k, 50 + k);\n    k += 1;\n  }\n  println(la);\n  println(lb);\n  println(lc);\n  println(ld);\n  if la != lb || lc != ld {\n    return 7;\n  }\n  return 0;\n}\n', "0:1 1:2 2:99 3:4 4:5 \n0:1 1:2 2:99 3:4 4:5 \n0:1 1:2 2:3 3:4 4:5 \n0:1 1:2 2:3 3:4 4:5 \n", 0],
   // The for-over-temporary law: the iterable is an EXPRESSION RESULT — a
   // combinator's answer, a view, a call's return, a literal — never a named
   // binding. The loop owns the temporary across the walk (retained at entry,
