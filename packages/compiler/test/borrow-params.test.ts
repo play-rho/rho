@@ -22,15 +22,19 @@ import { Buffer } from "node:buffer";
  *    naming the source locals (the argument dups delete), and each refusal
  *    shape — the slot moved into a consuming call by the last-use move, one
  *    site whose argument is a fresh call result, a call inside the site's
- *    window, a padDefers replay calling the callee with a heap argument —
- *    keeps the owned ABI with byte-identical output (a refusal never
- *    changes a byte);
+ *    window, a padDefers replay calling the callee with a heap argument, a
+ *    parameter captured into a returned closure (rho's captures are moves,
+ *    so the capture rides the moved slot) — keeps the owned ABI with
+ *    byte-identical output (a refusal never changes a byte);
  *  - the runtime behavior: every converted shape answers the same values
  *    under both switch states, with zero leaked objects and statically
  *    balanced RC (compile implies the balance verifier ran clean); the
- *    recursion pin chains borrowed views down the frames, and the weak pin
- *    holds the count-during-the-call law (the caller's own reference pins
- *    the object, so `weak_upgrade` answers identically).
+ *    recursion pins chain borrowed views down the frames — single
+ *    recursion, mutual recursion (both frames convert whole, the sweep's
+ *    verdicts composing through the flag checks), and a three-frame chain
+ *    whose refused h keeps the owned ABI beside its converted callers — and
+ *    the weak pin holds the count-during-the-call law (the caller's own
+ *    reference pins the object, so `weak_upgrade` answers identically).
  */
 
 /** Per-instruction-kind counts over one function's body, nested flow included. */
@@ -555,6 +559,74 @@ describe("borrow-params: the refusals keep the owned ABI (byte-identity controls
     const observeSites = callSites(on.ir!, "observe");
     assert.ok(observeSites.every((s) => !s.borrowArgs), "no observe site rides the borrowed marking");
   });
+
+  it("a parameter captured into a returned closure keeps the owned ABI (byte-identity)", async () => {
+    // rho's captures are moves — the checker refuses any later use of the
+    // captured local — so the capture temp rides the last-use move's slot
+    // transfer (the store into the capture temp names the parameter's slot
+    // itself, no dup), and the closure environment owns the reference from
+    // there on: it leaves through the capture and outlives the call window,
+    // exactly what a borrowed parameter (the caller's reference pinned for
+    // the call only) cannot honor. The verdict's mention law refuses that
+    // moved slot (the pass's consumption enumeration counts a closure
+    // capture among the consuming roles wherever a window walks one), the
+    // callee keeps the owned ABI everywhere, and the program is a pure
+    // refusal: byte-identical on both switch states. The returned closure
+    // still runs after holder returned — the owned ABI serves the escaping
+    // capture, leak-free on both states.
+    const src = `
+      struct Tag { id: i32, name: string }
+      fn mk() -> Tag { Tag { id: 7, name: "tag" } }
+      fn holder(k: i32, t: Tag) -> (i32) -> i64 {
+        let w0 = (t.id + k) as i64;
+        let w1 = w0 + (t.name.len() as i64);
+        let w2 = w1 * 3 - w0;
+        let w3 = w2 ^ (w1 + 7);
+        let w4 = w3 + w2 - w1;
+        let w5 = w4 ^ (w0 + 11);
+        let w6 = w5 + w4 - w3;
+        let w7 = w6 * 2 - w5;
+        let w8 = w7 + w6 - w4;
+        let w9 = w8 ^ (w2 + 13);
+        let w10 = w9 + w8 - w7;
+        let w11 = w10 * 3 - w9;
+        let w12 = w11 + w10 - w8;
+        let w13 = w12 ^ (w4 + 17);
+        let w14 = w13 + w12 - w11;
+        let w15 = w14 * 2 - w13;
+        let w16 = w15 + w14 - w12;
+        let w17 = w16 ^ (w6 + 19);
+        let weight = w17 + w16 - w15;
+        let f = fn(i: i32) -> i64 { (i + t.id) as i64 + weight };
+        return f;
+      }
+      fn main() -> i32 {
+        let t = mk();
+        let f = holder(2, t);
+        println("\${f(1)} \${f(2)} \${t.name.len()}");
+        0
+      }
+    `;
+    const { off, on } = compileBoth(src);
+    const onHolder = on.ir!.funcs.find((f) => f.name === "holder")!;
+    assert.equal(onHolder.params[1]!.borrowedRecv, undefined, "the captured parameter keeps the owned ABI");
+    assert.equal(
+      dropsOfParam(on.ir!, "holder", onHolder.params[1]!.index),
+      0,
+      "the capture consumed the slot: no frame-end release exists to keep or delete",
+    );
+    const sites = callSites(on.ir!, "holder");
+    assert.equal(sites.length, 1, "the call survives to the pass (the body escapes the inliner)");
+    assertBytesIdentical(off, on);
+    const outs: string[] = [];
+    for (const opts of [{ readOnlyParamsOpt: false }, { readOnlyParamsOpt: true }] as const) {
+      const { ret, out, liveObjects } = await runMain(src, { ...opts });
+      assert.equal(ret, 0);
+      assert.equal(liveObjects, 0);
+      outs.push(out);
+    }
+    assert.equal(outs[0], outs[1], "both switch states answer identically");
+  });
 });
 
 describe("borrow-params: the run laws", () => {
@@ -604,6 +676,226 @@ describe("borrow-params: the run laws", () => {
       assert.equal(ret, 0);
       assert.equal(liveObjects, 0);
     }
+  });
+
+  it("mutual recursion converts both frames: every cross-call rides borrowArgs", async () => {
+    // The ABI is shared per callee, and the sweep's verdicts compose: the
+    // first-processed frame's conversion marks its call sites — the other
+    // frame's internal call included, naming that frame's own parameter as
+    // the source — and the later verdict admits the mention through the
+    // flag checks (a borrowArgs mention needs the inner callee's every heap
+    // parameter borrowed, which the earlier conversion set). Both frames
+    // convert whole, every site — the two mutual cross-calls, the main
+    // entry and the score reads — rides the fully-borrowed marking, and the
+    // chained borrowed views answer identically down the mutual recursion,
+    // leak-free on both switch states. The trailing loop's reads keep every
+    // dup honest (the same law the single-callee recursion pin carries).
+    const src = `
+      ${SCORE}
+      fn ping(n: i32, t: Tag) -> i64 {
+        if n <= 0 {
+          return 0;
+        }
+        let own = score(n, t);
+        let rest = pong(n - 1, t);
+        let mut acc: i64 = 0;
+        let mut j = 0;
+        while j < 2 {
+          acc += score(j, t);
+          j += 1;
+        }
+        rest + acc
+      }
+      fn pong(n: i32, t: Tag) -> i64 {
+        if n <= 0 {
+          return 0;
+        }
+        let own = score(n, t);
+        let rest = ping(n - 1, t);
+        let mut acc: i64 = 0;
+        let mut j = 0;
+        while j < 2 {
+          acc += score(j, t);
+          j += 1;
+        }
+        rest + acc
+      }
+      fn main() -> i32 {
+        let t = mk();
+        let total = ping(4, t);
+        println("\${total} len \${t.name.len()}");
+        0
+      }
+    `;
+    const { off, on } = compileBoth(src);
+    // Off: the owned pairs everywhere — each frame's parameter keeps its
+    // releases (the early return materializes a second one beside the frame
+    // end) and every site keeps its argument dup.
+    for (const name of ["ping", "pong"] as const) {
+      const offFn = off.ir!.funcs.find((f) => f.name === name)!;
+      assert.equal(offFn.params[1]!.borrowedRecv, undefined, `the off build keeps ${name}'s owned parameter`);
+      assert.equal(dropsOfParam(off.ir!, name, offFn.params[1]!.index), 2, `the off build keeps ${name}'s releases`);
+      assert.equal(kindCounts(off.ir!, name).dup, 3, `the off build keeps ${name}'s argument dups`);
+    }
+    assert.equal(kindCounts(off.ir!, "main").dup, 1, "the off entry site keeps its argument dup");
+    // On: both frames convert, every site rides the fully-borrowed marking,
+    // every argument dup and every frame-end release is gone.
+    for (const name of ["ping", "pong"] as const) {
+      const onFn = on.ir!.funcs.find((f) => f.name === name)!;
+      assert.equal(onFn.params[1]!.borrowedRecv, true, `${name}'s parameter enters borrowedRecv`);
+      assert.equal(dropsOfParam(on.ir!, name, onFn.params[1]!.index), 0, `${name}'s releases delete`);
+      assert.equal(kindCounts(on.ir!, name).dup ?? 0, 0, `${name}'s argument dups are gone`);
+    }
+    assert.equal(callSites(on.ir!, "ping").length, 2, "the main entry and pong's cross-call");
+    assert.equal(callSites(on.ir!, "pong").length, 1, "ping's cross-call back");
+    assert.ok(callSites(on.ir!, "ping").every((s) => s.borrowArgs), "every ping site rides the borrowed marking");
+    assert.ok(callSites(on.ir!, "pong").every((s) => s.borrowArgs), "every pong site rides the borrowed marking");
+    assert.ok(callSites(on.ir!, "score").every((s) => s.borrowArgs), "the score reads convert with the frames");
+    assert.equal(kindCounts(on.ir!, "main").dup ?? 0, 0, "the entry site's dup is gone");
+    assert.ok(on.wasm!.length < off.wasm!.length, "the converted module carries fewer RC calls");
+    const outs: string[] = [];
+    for (const opts of [{ readOnlyParamsOpt: false }, { readOnlyParamsOpt: true }] as const) {
+      const { ret, out, liveObjects } = await runMain(src, { ...opts });
+      assert.equal(ret, 0);
+      assert.equal(liveObjects, 0);
+      outs.push(out);
+    }
+    assert.equal(outs[0], outs[1], "both switch states answer identically down the mutual recursion");
+  });
+
+  it("a chain whose h refuses keeps the owned callee beside its converted callers", async () => {
+    // The ABI-sharing law's hardest shape: f -> g -> h, and h's only site —
+    // the call inside g — vetoes (its third argument is a fresh call result
+    // whose evaluation also sits inside the first argument's dup-opened
+    // window). The verdict is per callee: h keeps the owned ABI, its
+    // frame-end releases stay, and its one site keeps the dup-opened shape
+    // (the argument is still the dup temp, never the source binding) —
+    // while g and f convert beside it, and g, now a converted caller of an
+    // owned callee, keeps exactly one argument dup: the one the owned h is
+    // defined by. The refused link alone is a pure refusal — byte-identical
+    // on both switch states — and the whole chain answers identically,
+    // leak-free.
+    const H_BODY = `
+      fn h(k: i32, t: Tag, spare: Tag) -> i64 {
+        let s0 = (t.id + spare.id + k) as i64;
+        let s1 = s0 + (t.name.len() as i64);
+        let s2 = s1 * 3 - s0;
+        let s3 = s2 ^ (s1 + 7);
+        let s4 = s3 + s2 - s1;
+        let s5 = s4 ^ (s0 + 11);
+        let s6 = s5 + s4 - s3;
+        let s7 = s6 * 2 - s5;
+        let s8 = s7 + s6 - s4;
+        let s9 = s8 ^ (s2 + 13);
+        let s10 = s9 + s8 - s7;
+        let s11 = s10 * 3 - s9;
+        let s12 = s11 + s10 - s8;
+        let s13 = s12 ^ (s4 + 17);
+        let s14 = s13 + s12 - s11;
+        let s15 = s14 * 2 - s13;
+        let s16 = s15 + s14 - s12;
+        let s17 = s16 ^ (s6 + 19);
+        let s18 = s17 + s16 - s15;
+        let s19 = s18 + s17 - s16;
+        let s20 = s19 ^ (s10 + 23);
+        s20 + s18 - s11
+      }
+    `;
+    const chain = `
+      ${SCORE}
+      fn mk2() -> Tag { Tag { id: 8, name: "other" } }
+      ${H_BODY}
+      fn g(k: i32, t: Tag) -> i64 {
+        if k <= 0 {
+          return 0;
+        }
+        let own = score(k, t);
+        let rest = h(k - 1, t, mk2());
+        let mut acc: i64 = 0;
+        let mut j = 0;
+        while j < 2 {
+          acc += score(j, t);
+          j += 1;
+        }
+        rest + acc
+      }
+      fn f(k: i32, t: Tag) -> i64 {
+        if k <= 0 {
+          return 0;
+        }
+        let own = score(k, t);
+        let rest = g(k - 1, t);
+        let mut acc: i64 = 0;
+        let mut j = 0;
+        while j < 2 {
+          acc += score(j, t);
+          j += 1;
+        }
+        rest + acc
+      }
+      fn main() -> i32 {
+        let t = mk();
+        let total = f(3, t);
+        println("\${total} len \${t.name.len()}");
+        0
+      }
+    `;
+    const link = `
+      struct Tag { id: i32, name: string }
+      fn mk() -> Tag { Tag { id: 7, name: "tag" } }
+      fn mk2() -> Tag { Tag { id: 8, name: "other" } }
+      ${H_BODY}
+      fn main() -> i32 {
+        let t = mk();
+        let mut total: i64 = 0;
+        let mut i = 0;
+        while i < 5 {
+          total += h(i, t, mk2());
+          i += 1;
+        }
+        println("\${total}");
+        0
+      }
+    `;
+    const { off, on } = compileBoth(chain);
+    // h stays owned: the veto is per callee, and nothing else in the chain
+    // poisons it into converting.
+    const onH = on.ir!.funcs.find((f) => f.name === "h")!;
+    assert.equal(onH.params[1]!.borrowedRecv, undefined, "the vetoed h keeps its first heap parameter owned");
+    assert.equal(onH.params[2]!.borrowedRecv, undefined, "the vetoed h keeps its second heap parameter owned");
+    assert.equal(dropsOfParam(on.ir!, "h", onH.params[1]!.index), 1, "h's releases stay");
+    assert.equal(dropsOfParam(on.ir!, "h", onH.params[2]!.index), 1);
+    const onHSites = callSites(on.ir!, "h");
+    assert.equal(onHSites.length, 1, "h's one site lives inside g");
+    assert.equal(onHSites[0]!.borrowArgs, false, "the owned call keeps no borrowed marking");
+    const g = on.ir!.funcs.find((f) => f.name === "g")!;
+    const hArg = g.locals[onHSites[0]!.args[1]!]!;
+    assert.equal(hArg.isTemp, true, "the refused site's argument is still the dup temp");
+    assert.equal(hArg.heap, true, "the refused site's argument is the heap temp, never the source binding");
+    // The callers convert beside the owned h.
+    for (const name of ["g", "f"] as const) {
+      const onFn = on.ir!.funcs.find((f) => f.name === name)!;
+      assert.equal(onFn.params[1]!.borrowedRecv, true, `${name} converts beside the owned h`);
+      assert.equal(dropsOfParam(on.ir!, name, onFn.params[1]!.index), 0, `${name}'s releases delete`);
+    }
+    assert.equal(callSites(on.ir!, "g").length, 1);
+    assert.equal(callSites(on.ir!, "g")[0]!.borrowArgs, true);
+    assert.equal(callSites(on.ir!, "f")[0]!.borrowArgs, true);
+    assert.equal(kindCounts(on.ir!, "g").dup, 1, "the converted caller keeps the dup its owned callee needs");
+    assert.equal(kindCounts(on.ir!, "f").dup ?? 0, 0, "the frame whose callees all converted keeps no dup");
+    assert.equal(on.ir!.funcs.find((f) => f.name === "score")!.params[1]!.borrowedRecv, true, "score has no vetoing site and converts");
+    assert.ok(on.wasm!.length < off.wasm!.length, "the chain's converted frames carry fewer RC calls");
+    const outs: string[] = [];
+    for (const opts of [{ readOnlyParamsOpt: false }, { readOnlyParamsOpt: true }] as const) {
+      const { ret, out, liveObjects } = await runMain(chain, { ...opts });
+      assert.equal(ret, 0);
+      assert.equal(liveObjects, 0);
+      outs.push(out);
+    }
+    assert.equal(outs[0], outs[1], "both switch states answer identically down the chain");
+    // The refused link alone is a pure refusal: byte-identical.
+    const { off: linkOff, on: linkOn } = compileBoth(link);
+    assertBytesIdentical(linkOff, linkOn);
   });
 
   it("a weak module observes the same answers through the converted call", async () => {

@@ -244,6 +244,20 @@ describe("build gates: the SIMD tier off", () => {
       source: `fn probe(v: F32x4, w: F32x4) -> i32 { let r = v.select(w, v); return 0; }\nfn main() -> i32 { 0 }`,
       message: /SIMD method 'select' is disabled by this build/,
     },
+    // The per-family extension pins: one operator spelling and one method
+    // call on families the earlier entries never name, so a new family
+    // whose operator or method row misses the gate table trips the same
+    // way the per-family bits pins do.
+    {
+      name: "an I64x2 operator use",
+      source: `fn probe(v: I64x2, w: I64x2) -> i32 { let r = v + w; return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD operator '\+' on 'I64x2' is disabled by this build/,
+    },
+    {
+      name: "an I8x16 method call",
+      source: `fn probe(v: I8x16, w: I8x16) -> i32 { let r = v.add(w); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'add' is disabled by this build/,
+    },
   ];
 
   describe("the typed SIMD surface answers to the same gate", () => {

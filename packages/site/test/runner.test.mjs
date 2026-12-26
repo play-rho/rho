@@ -32,7 +32,10 @@ registerHooks({
  * worker path answers the posted result; a worker whose script fails falls
  * back to `runInPlace` with its OWN full limit — the failed attempt's stale
  * timer is retired, the fallback is raced against `limitMs`, and a fallback
- * that never settles reports `timedOut` like a worker run would.
+ * that never settles reports `timedOut` like a worker run would. Dispose
+ * answers only the spare slot — a run still in flight settles normally and
+ * its worker re-parks — and `kill` is idempotent on an already-stopped
+ * worker: the second call finds it stopped, changes nothing, throws nothing.
  */
 
 /** The fake Worker: records the post, answers through test-driven events. */
@@ -388,6 +391,91 @@ describe("the run worker pool: one spare, the killability law over it", () => {
       assert.equal(FakeWorker.constructed, 2, "the pool is cold after dispose");
       FakeWorker.last.answer(OK);
       await next;
+    });
+  });
+
+  it("dispose while a run is in flight stops only the spare: the pending run settles and its worker re-parks", async () => {
+    // Dispose answers only the spare slot — nothing it does touches a
+    // worker a caller holds. With one run in flight and another worker
+    // parked as the spare, dispose stops the parked worker, the in-flight
+    // run's promise still settles RESOLVED with its worker's answer (the
+    // pool never rejects a handed-out run), and the answered worker is
+    // released into the emptied pool — it re-parks as the spare and the
+    // next run rides it without a new spawn.
+    const { viaWorker, runWorkerPool } = await import("../src/assets/runner.ts");
+    await withFakeWorker(async () => {
+      const first = viaWorker(WASM, 5000, {}, async () => OK);
+      const workerA = FakeWorker.last;
+      workerA.answer(OK);
+      assert.deepEqual(await first, OK);
+      assert.equal(workerA.terminated, false, "workerA is parked as the spare");
+
+      // workerA leaves the spare slot for the second run (in flight); a
+      // third run spawns fresh and its clean answer parks it — one worker
+      // in flight, one parked, two spawns in the pool's whole life.
+      const second = viaWorker(WASM, 5000, {}, async () => OK);
+      assert.equal(FakeWorker.last, workerA, "the second run rode the spare — no second spawn");
+      const secondPost = workerA.posted;
+      const third = viaWorker(WASM, 5000, {}, async () => OK);
+      const workerC = FakeWorker.last;
+      assert.equal(FakeWorker.constructed, 2, "no spare at hand-out time: the third run spawned fresh");
+      assert.notEqual(workerC, workerA);
+      workerC.answer(OK);
+      assert.deepEqual(await third, OK);
+      assert.equal(workerC.terminated, false, "the third worker is parked as the spare");
+      assert.equal(workerA.terminated, false, "the second run's worker is in flight");
+
+      runWorkerPool.dispose();
+      assert.equal(workerC.terminated, true, "dispose stops the parked spare even while a run is in flight");
+      assert.equal(workerA.terminated, false, "dispose never touches a worker a caller holds");
+
+      workerA.answer(OK);
+      assert.deepEqual(await second, OK, "the pending run settles resolved with its worker's answer");
+
+      const next = viaWorker(WASM, 5000, {}, async () => OK);
+      assert.equal(FakeWorker.constructed, 2, "no new spawn: the settled run's worker re-parked as the spare");
+      assert.notEqual(workerA.posted, secondPost, "the next run's request landed on the re-parked worker");
+      workerA.answer(OK);
+      await next;
+    });
+  });
+
+  it("kill on an already-stopped worker is idempotent: no throw, no double-terminate corruption", async () => {
+    // kill is the pool's unconditional stop: the first call terminates the
+    // worker and clears the spare slot if it held it; a second call on the
+    // same worker finds it already stopped and the slot already empty —
+    // nothing throws, the state does not double-apply, and the killed
+    // workers are never handed back out.
+    const { WorkerPool } = await import("../src/assets/worker-pool.ts");
+    await withFakeWorker(async () => {
+      const pool = new WorkerPool(() => new FakeWorker());
+
+      // Kill a worker the pool never parked, twice over.
+      const lonely = pool.acquire();
+      assert.ok(lonely !== undefined, "the cold pool spawned once");
+      pool.kill(lonely);
+      pool.kill(lonely);
+      assert.equal(lonely.terminated, true, "the untracked worker stopped at the first kill");
+
+      // Kill the parked spare, then kill it again: the first kill stops it
+      // and empties the spare slot, the second finds both already done.
+      const parked = pool.acquire();
+      assert.ok(parked !== undefined);
+      pool.release(parked);
+      assert.equal(parked.terminated, false, "the released worker parked clean");
+      pool.kill(parked);
+      assert.equal(parked.terminated, true, "the first kill stopped the parked worker");
+      pool.kill(parked);
+      assert.equal(parked.terminated, true, "the second kill found the worker already stopped");
+
+      // The pool is cold and honest: the next acquire spawns fresh, and
+      // neither killed worker is handed out.
+      const next = pool.acquire();
+      assert.ok(next !== undefined);
+      assert.equal(FakeWorker.constructed, 3, "the spawn counter saw every fresh spawn");
+      assert.notEqual(next, lonely, "no killed worker is handed back out");
+      assert.notEqual(next, parked, "no killed worker is handed back out");
+      assert.equal(next.terminated, false, "the fresh spawn is alive");
     });
   });
 });
