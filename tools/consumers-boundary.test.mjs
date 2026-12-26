@@ -47,23 +47,10 @@ const CONSUMER_PACKAGES = ["audio", "graphics", "nn"];
  * the same change.
  */
 const PENDING_ARMS = {
-  "packages/rho-libs/nn/src/nn/elementwise.rho": {
-    arms: "the elementwise family (addImpl, subImpl, hadamardImpl, scaleImpl)",
-    owner: "lab/results/kernelcons.json's elementwise refusal rows",
-  },
-  "packages/rho-libs/nn/src/nn/optim.rho": {
-    arms: "the SGD pair (sgdStepImpl, sgdMomentumStepImpl)",
-    owner: "lab/results/kernelcons.json's momentum refusal row",
-  },
   "packages/rho-libs/nn/src/nn/conv.rho": {
     arms: "the conv2d pair (conv2dValidImpl, conv2dSameImpl)",
     owner:
       "lab/notes/simd-consumers-inventory.md's conv/stencil grouping — no kernels primitive expresses a strided-window walk",
-  },
-  "packages/rho-libs/nn/src/nn/backward.rho": {
-    arms: "denseBackwardImpl's db column walk",
-    owner:
-      "lab/notes/simd-consumers-inventory.md's reductions grouping — a whole-array sum reassociates the strided lane law",
   },
   "packages/rho-libs/audio/src/audio.rho": {
     arms: "resampleImpl",
@@ -84,13 +71,36 @@ const PENDING_ARMS = {
   },
 };
 
-/** The migrated matmul site: the path the law positively pins to the
- * shared kernel (its consumer record rides beside the pin). */
-const MIGRATED_SITE = {
-  file: "packages/rho-libs/nn/src/nn/product.rho",
-  kernelImport: "kernels/gemm",
-  record: "lab/results/nnmig159.json",
-};
+/** The migrated sites: the paths the law positively pins to the shared
+ * kernels — each must import the kernel it rides, answer zero surface
+ * tokens, and carry its consumer record beside the pin. */
+const MIGRATED_SITES = [
+  {
+    file: "packages/rho-libs/nn/src/nn/product.rho",
+    kernelImport: "kernels/gemm",
+    record: "lab/results/nnmig159.json",
+  },
+  {
+    file: "packages/rho-libs/nn/src/nn/elementwise.rho",
+    kernelImport: "kernels/vectorf32",
+    record: "lab/results/nnmig159.json",
+  },
+  {
+    file: "packages/rho-libs/nn/src/nn/optim.rho",
+    kernelImport: "kernels/vectorf32",
+    record: "lab/results/nnmig159.json",
+  },
+  {
+    // No import of its own: every denseBackward leg rides the migrated
+    // matmul (product.rho's kernels/gemm path), db included — the column
+    // sums as transpose(dY) x ones, the bit-law probe in
+    // tests/nnmig159/probes holding the shape bitwise against the column
+    // walk it replaced.
+    file: "packages/rho-libs/nn/src/nn/backward.rho",
+    kernelImport: null,
+    record: "lab/results/nnmig159.json",
+  },
+];
 
 /** The `.rho` files under one package's source root, recursively. */
 function rhoFiles(pkg) {
@@ -169,8 +179,9 @@ describe("consumers-boundary: the import-boundary law (audio, graphics, nn)", ()
 
   it("the raw vector surface appears only in the pending register's files", () => {
     const offenders = [];
+    const migrated = new Set(MIGRATED_SITES.map((s) => s.file));
     for (const [rel, mod] of files) {
-      if (rel in PENDING_ARMS || rel === MIGRATED_SITE.file) continue;
+      if (rel in PENDING_ARMS || migrated.has(rel)) continue;
       const hits = surfaceTokens(mod);
       if (hits.length > 0) offenders.push(`${rel}: ${hits.join(", ")}`);
     }
@@ -181,21 +192,25 @@ describe("consumers-boundary: the import-boundary law (audio, graphics, nn)", ()
     );
   });
 
-  it("the migrated matmul site rides the shared kernel, not the raw surface", () => {
-    const mod = files.get(MIGRATED_SITE.file);
-    assert.ok(mod, `the migrated site ${MIGRATED_SITE.file} must exist`);
-    const imports = mod.items
-      .filter((item) => item.kind === "ImportDecl")
-      .map((item) => item.path);
-    assert.ok(
-      imports.includes(MIGRATED_SITE.kernelImport),
-      `${MIGRATED_SITE.file} must import ${MIGRATED_SITE.kernelImport} (its consumer record is ${MIGRATED_SITE.record})`,
-    );
-    assert.deepEqual(
-      surfaceTokens(mod),
-      [],
-      "the migrated site carries no lane-typed vector surface — the capability pair lives in the kernel it calls",
-    );
+  it("every migrated site rides the shared kernel it names, not the raw surface", () => {
+    for (const site of MIGRATED_SITES) {
+      const mod = files.get(site.file);
+      assert.ok(mod, `the migrated site ${site.file} must exist`);
+      const imports = mod.items
+        .filter((item) => item.kind === "ImportDecl")
+        .map((item) => item.path);
+      if (site.kernelImport !== null) {
+        assert.ok(
+          imports.includes(site.kernelImport),
+          `${site.file} must import ${site.kernelImport} (its consumer record is ${site.record})`,
+        );
+      }
+      assert.deepEqual(
+        surfaceTokens(mod),
+        [],
+        `the migrated site ${site.file} carries no lane-typed vector surface — the capability pair lives in the kernel it calls`,
+      );
+    }
   });
 
   it("every register entry names arms its file still carries", () => {

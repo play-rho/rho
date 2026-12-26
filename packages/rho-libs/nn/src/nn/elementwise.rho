@@ -1,16 +1,22 @@
-// The elementwise ops and the vector stats: the binary maps with their
-// simd arms, the activations, and the reductions.
+// The elementwise ops and the vector stats: the binary maps, the scale,
+// the activations, and the reductions.
+
+// The binary maps and the scale ride @rho-libs/kernels' public vectorf32
+// elementwise cores (`vectorf32.add` / `sub` / `mul` / `scale`) — no
+// lane-typed vector surface and no `#[cfg]` pair lives in this unit any
+// more. The capability pair moved into the substrate: each kernels core is
+// its window walk beside a scalar twin, the build's features list picking
+// the arm, so the same call answers the vector walk under the default
+// build and the scalar walk under a build whose features list omits
+// `simd` — identical bits either way, every cell one IEEE operation the
+// scalar loop performs. The identical-results pins run under both builds
+// (tools/capabilities.test.mjs and tools/std-tests-nn.test.mjs), and the
+// consumer record that holds the migrated paths against the hand arms they
+// replaced — call boundary, shape checks and all — is
+// lab/results/nnmig159.json.
 
 import "kernels/vectorf32";
 import "std/math";
-
-// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
-// builtin methods, operators and collection windows) — no import: the
-// family values are builtin surface. Under a build whose features list
-// omits `simd` the gated arms drop out (the unit compiles pure — every
-// accelerated kernel below carries its baseline arm) and a family value
-// refuses by name through the feature gate. Identical results under both
-// arms are pinned in tools/capabilities.test.mjs.
 
 // -------------------------------------------------------- elementwise --
 
@@ -24,28 +30,25 @@ fn sameShape(a: Matrix, b: Matrix) -> bool {
 impl Matrix {
   /// Elementwise self + b into self fresh matrix. Shapes must agree exactly.
   ///
-  /// The loop walks FOUR elements at self time through the F32x4 window
-  /// lanes: the lane add is
-  /// the same one IEEE addition per lane that the scalar loop performs, so
-  /// every cell — NaN, signed zero and all — lands the scalar bits. The
-  /// last n % 4 cells stay scalar. The Unchecked window spellings carry the
-  /// walk: i + 4 <= n keeps every window inside all three buffers, so the
-  /// width checks the stride-4 loop keeps are dead. The accelerated arm of
-  /// the capability pair: the body is one call into the private `addImpl`
-  /// pair, whose baseline arm is the plain scalar loop.
+  /// The body is one call into @rho-libs/kernels' public `vectorf32.add`:
+  /// the substrate's lane-add window walk under the default build, its
+  /// plain scalar loop under `features = []` — the capability pair lives in
+  /// the kernel, not here. Every cell takes the same one IEEE addition the
+  /// scalar loop performs, so the answer is one fixed bit pattern for one
+  /// input pair under every build, engine and vectorizer, NaN payloads and
+  /// signed zeros included. The measured consumer record against the hand
+  /// walk this call replaced (wrapper, shape checks and all) is
+  /// lab/results/nnmig159.json.
   pub fn add(self, b: Matrix) -> Result[Matrix, NnErr] {
     self.addImpl(b)
   }
 
   /// Elementwise self - b into self fresh matrix. Shapes must agree exactly.
   ///
-  /// The loop walks FOUR elements at self time through the F32x4 window
-  /// lanes: the lane subtract is
-  /// the same one IEEE subtraction per lane that the scalar loop performs,
-  /// so every cell lands the scalar bits. The last n % 4 cells stay scalar
-  /// (the add doc carries the window law the walk shares). The accelerated
-  /// arm of the capability pair: the body is one call into the private
-  /// `subImpl` pair, whose baseline arm is the plain scalar loop.
+  /// The body is one call into @rho-libs/kernels' public `vectorf32.sub`
+  /// (the add doc carries the bit law and the record pointers the family
+  /// shares): every cell one IEEE subtraction, identical bits under every
+  /// build.
   pub fn sub(self, b: Matrix) -> Result[Matrix, NnErr] {
     subImpl(self, b)
   }
@@ -53,28 +56,20 @@ impl Matrix {
   /// Elementwise self * b (the Hadamard product) into self fresh matrix. Shapes
   /// must agree exactly.
   ///
-  /// The loop walks FOUR elements at self time through the F32x4 window
-  /// lanes: the lane multiply is
-  /// the same one IEEE multiplication per lane that the scalar loop
-  /// performs, so every cell lands the scalar bits. The last n % 4 cells
-  /// stay scalar (the add doc carries the window law the walk shares). The
-  /// accelerated arm of the capability pair: the body is one call into the
-  /// private `hadamardImpl` pair, whose baseline arm is the plain scalar
-  /// loop.
+  /// The body is one call into @rho-libs/kernels' public `vectorf32.mul`
+  /// (the add doc carries the bit law and the record pointers the family
+  /// shares): every cell one IEEE multiplication, identical bits under
+  /// every build.
   pub fn hadamard(self, b: Matrix) -> Result[Matrix, NnErr] {
     hadamardImpl(self, b)
   }
 
   /// Every weight times `k`, in f32, into a fresh matrix. Cannot fail.
   ///
-  /// The loop walks FOUR elements at a time through the F32x4 window
-  /// lanes: the scale splat once, then the lane multiply — the same one
-  /// IEEE multiplication per lane
-  /// that the scalar loop performs, so every cell lands the scalar bits.
-  /// The last n % 4 cells stay scalar (the add doc carries the window law
-  /// the walk shares). The accelerated arm of the capability pair: the body
-  /// is one call into the private `scaleImpl` pair, whose baseline arm is
-  /// the plain scalar loop.
+  /// The body is one call into @rho-libs/kernels' public `vectorf32.scale`
+  /// (the add doc carries the bit law and the record pointers the family
+  /// shares): the splat-once window multiply under the default build, the
+  /// plain scalar loop under `features = []`, identical bits either way.
   pub fn scale(self, k: f32) -> Matrix {
     scaleImpl(self, k)
   }
@@ -190,166 +185,50 @@ impl Matrix {
   }
 }
 
-// The accelerated/baseline pair behind `add` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `add` (the capability pair lives in the substrate):
+// one call into the shared vectorf32 elementwise core over the operands'
+// flat row-major storage. The shape law stays nn's own: the shapes-agree
+// guard answers before either buffer is read, and the kernel's own
+// refusals cannot fire on a builder-pinned matrix (every matrix the
+// constructors answer carries exactly rows*cols cells) — they map to
+// `ShapeMismatch` without touching the operands if one ever could.
 fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
-  let mut out = built(a.rows, a.cols);
-  let n = a.rows * a.cols;
-  let mut i = 0;
-  while i + 4 <= n {
-    out.data.storeF32x4Unchecked(i, a.data.loadF32x4Unchecked(i) + b.data.loadF32x4Unchecked(i));
-    i += 4;
+  match vectorf32.add(a.data, b.data) {
+    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data: data }),
+    Err(_) => shapeM("elementwise buffers do not fill their shapes"),
   }
-  while i < n {
-    out.data[i] = a.data[i] + b.data[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
-// The baseline arm of the `add` pair: under a build whose features list
-// omits `simd` this is the `add` the unit offers — the plain scalar loop,
-// one IEEE addition per cell, the bits the accelerated arm's lanes land.
-#[cfg(not(simd))]
-fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
-  if !sameShape(a, b) {
-    return shapeM("shapes differ");
-  }
-  let mut out = built(a.rows, a.cols);
-  let n = a.rows * a.cols;
-  let mut i = 0;
-  while i < n {
-    out.data[i] = a.data[i] + b.data[i];
-    i += 1;
-  }
-  Ok(out)
-}
-
-// The accelerated/baseline pair behind `sub` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `sub`: addImpl's shape, one `vectorf32.sub` call.
 fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
-  let mut out = built(a.rows, a.cols);
-  let n = a.rows * a.cols;
-  let mut i = 0;
-  while i + 4 <= n {
-    out.data.storeF32x4Unchecked(i, a.data.loadF32x4Unchecked(i) - b.data.loadF32x4Unchecked(i));
-    i += 4;
+  match vectorf32.sub(a.data, b.data) {
+    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data: data }),
+    Err(_) => shapeM("elementwise buffers do not fill their shapes"),
   }
-  while i < n {
-    out.data[i] = a.data[i] - b.data[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
-// The baseline arm of the `sub` pair: under a build whose features list
-// omits `simd` this is the `sub` the unit offers — the plain scalar loop,
-// one IEEE subtraction per cell, the bits the accelerated arm's lanes
-// land.
-#[cfg(not(simd))]
-fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
-  if !sameShape(a, b) {
-    return shapeM("shapes differ");
-  }
-  let mut out = built(a.rows, a.cols);
-  let n = a.rows * a.cols;
-  let mut i = 0;
-  while i < n {
-    out.data[i] = a.data[i] - b.data[i];
-    i += 1;
-  }
-  Ok(out)
-}
-
-// The accelerated/baseline pair behind `hadamard` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `hadamard`: addImpl's shape, one `vectorf32.mul` call.
 fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
-  let mut out = built(a.rows, a.cols);
-  let n = a.rows * a.cols;
-  let mut i = 0;
-  while i + 4 <= n {
-    out.data.storeF32x4Unchecked(i, a.data.loadF32x4Unchecked(i) * b.data.loadF32x4Unchecked(i));
-    i += 4;
+  match vectorf32.mul(a.data, b.data) {
+    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data: data }),
+    Err(_) => shapeM("elementwise buffers do not fill their shapes"),
   }
-  while i < n {
-    out.data[i] = a.data[i] * b.data[i];
-    i += 1;
-  }
-  Ok(out)
 }
 
-// The baseline arm of the `hadamard` pair: under a build whose features
-// list omits `simd` this is the `hadamard` the unit offers — the plain
-// scalar loop, one IEEE multiplication per cell, the bits the accelerated
-// arm's lanes land.
-#[cfg(not(simd))]
-fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
-  if !sameShape(a, b) {
-    return shapeM("shapes differ");
-  }
-  let mut out = built(a.rows, a.cols);
-  let n = a.rows * a.cols;
-  let mut i = 0;
-  while i < n {
-    out.data[i] = a.data[i] * b.data[i];
-    i += 1;
-  }
-  Ok(out)
-}
-
-// The accelerated/baseline pair behind `scale` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
+// The kernel behind `scale`: one `vectorf32.scale` call, which allocates
+// and fills the fresh storage itself — nothing to check first (scale
+// cannot fail) and nothing to map.
 fn scaleImpl(m: Matrix, k: f32) -> Matrix {
-  let mut out = built(m.rows, m.cols);
-  let n = m.rows * m.cols;
-  let kv = F32x4.splat(k);
-  let mut i = 0;
-  while i + 4 <= n {
-    out.data.storeF32x4Unchecked(i, m.data.loadF32x4Unchecked(i) * kv);
-    i += 4;
-  }
-  while i < n {
-    out.data[i] = m.data[i] * k;
-    i += 1;
-  }
-  out
-}
-
-// The baseline arm of the `scale` pair: under a build whose features list
-// omits `simd` this is the `scale` the unit offers — the plain scalar
-// loop, one IEEE multiplication per cell, the bits the accelerated arm's
-// lanes land.
-#[cfg(not(simd))]
-fn scaleImpl(m: Matrix, k: f32) -> Matrix {
-  let mut out = built(m.rows, m.cols);
-  let n = m.rows * m.cols;
-  let mut i = 0;
-  while i < n {
-    out.data[i] = m.data[i] * k;
-    i += 1;
-  }
-  out
+  Matrix { rows: m.rows, cols: m.cols, data: vectorf32.scale(m.data, k) }
 }
 
 // ------------------------------------------------------- vector stats --
