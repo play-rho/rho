@@ -544,5 +544,36 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
       assert.match(result.stderr, /local count too large/);
       assert.doesNotMatch(result.stderr, /node:internal/);
     }));
+
+  // `rho build` hears the same engine voice before the artifact lands: the
+  // final bytes are validated once per build output, so an over-ceiling
+  // program is a named refusal with nothing written — never exit 0 shipping
+  // a module no engine can load. A program the engine accepts builds
+  // exactly as before.
+  it("build: an over-ceiling program is a named refusal with nothing written; a normal build is unchanged", () =>
+    inScratch((dir) => {
+      const file = join(dir, "wide.rho");
+      const elems = Array.from({ length: 30000 }, (_, i) => i % 97);
+      writeFileSync(
+        file,
+        `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut s = 0;\n  for v in a { s += v; }\n  return s;\n}\n`,
+      );
+      const out = join(dir, "wide.wasm");
+      const refused = rho("build", file, "-o", out);
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /^error: /);
+      assert.match(refused.stderr, /fails the WebAssembly engine's own validation/);
+      assert.match(refused.stderr, /local count too large/);
+      assert.match(refused.stderr, /nothing written/);
+      assert.equal(existsSync(out), false, "no unloadable artifact lands");
+
+      const okFile = join(dir, "ok.rho");
+      writeFileSync(okFile, OK_MAIN);
+      const okOut = join(dir, "ok.wasm");
+      const built = rho("build", okFile, "-o", okOut);
+      assert.equal(built.status, 0, built.stderr);
+      assert.match(built.stdout, /^wrote /);
+      assert.equal(existsSync(okOut), true);
+    }));
 });
 
