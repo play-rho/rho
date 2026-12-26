@@ -1,13 +1,13 @@
 // The composite-key hash-table operations (ordinals 62+).
 
 import { BLOCK_VOID, OP_CALL, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_LOAD, OP_I32_LT_S, OP_I32_LT_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_RETURN, loadOp, storeOp } from "./ops.js";
-import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
+import { ByteWriter, encodeLocals, ValType, valTypeByte } from "../encoder.js";
 import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP } from "./ordinals.js";
 import { HT_CTRL_TOMB, HT_LEN, HT_SLOT_CTRL, HT_SLOT_KEY, HT_SLOT_VAL } from "./layout.js";
 import { HtInsertLocals, emitHtBumpMod, emitHtGrow, emitHtLoadHeader, emitHtProbe, emitHtWriteEntry, htScratch } from "./hashtable.js";
 import { SlotWidth, WORD_SLOT } from "./collections.js";
 import { TYPE_TAG_OFFSET } from "../../types.js";
-import { TypeTable, encodeLocals } from "./typetable.js";
+import { TypeTable } from "./typetable.js";
 import { emitAllocSiteArg } from "./alloc.js";
 import { rt } from "./state.js";
 

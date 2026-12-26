@@ -9,8 +9,7 @@
 // over the kept externs' interned namespace/field literals, then the same
 // nullness read.
 
-import { ByteWriter, ValType } from "../encoder.js";
-import { encodeLocals } from "./typetable.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import {
   BLOCK_VOID,
   OP_BLOCK,

@@ -1,13 +1,12 @@
 // The string runtime: allocation, the concat family, the scalar formatters and the UTF-8 decode step.
 
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_DIV_U, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_NE, OP_I32_OR, OP_I32_REM_U, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_DIV_U, OP_I64_EQZ, OP_I64_LT_S, OP_I64_REM_U, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
-import { ByteWriter, ValType } from "../encoder.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { FN_RHO_ALLOC, FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_STR_EQ_BORROW } from "./ordinals.js";
 import { FREE_LIST_CLASSES, STR_ASCII_FLAG, STR_CAP, STR_CAP_MASK, STR_DATA, STR_IDX, STR_LEN } from "./layout.js";
 import { InterpPieceKind } from "../../ir.js";
 import { STRING_TYPE_TAG } from "../../types.js";
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
-import { encodeLocals } from "./typetable.js";
 import { rt } from "./state.js";
 
 /**

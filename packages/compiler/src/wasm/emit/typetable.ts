@@ -1,6 +1,4 @@
-// The module's type table and the locals encoder.
-
-import { ByteWriter } from "../encoder.js";
+// The module's type table.
 
 export interface FuncTypeSig {
   params: number[];
@@ -20,23 +18,4 @@ export class TypeTable {
     this.keyToIndex.set(key, idx);
     return idx;
   }
-}
-
-export function encodeLocals(localTypes: number[]): Uint8Array {
-  // Run-length encode local declarations as (count, valtype) groups.
-  const groups: { count: number; type: number }[] = [];
-  for (const t of localTypes) {
-    const last = groups[groups.length - 1];
-    if (last !== undefined && last.type === t) {
-      last.count++;
-    } else {
-      groups.push({ count: 1, type: t });
-    }
-  }
-  const w = new ByteWriter();
-  w.u32(groups.length);
-  for (const g of groups) {
-    w.u32(g.count).byte(g.type);
-  }
-  return w.bytes;
 }

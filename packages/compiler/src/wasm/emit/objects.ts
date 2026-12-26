@@ -2,12 +2,11 @@
 
 import { ARRAY_BYTE_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_NE, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_RETURN } from "./ops.js";
-import { ByteWriter, ValType } from "../encoder.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { FN_RHO_ALLOC, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
 import { FREE_LIST_CLASSES, GC_REG_BYTES, GLOBAL_LIVE_OBJECTS, HT_OBJ_SIZE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
 import { IrModule } from "../../ir.js";
 import { emitAllocSiteArg, emitBumpPath, emitFreeListPopKnownIdx, emitFreeListPush, emitNotHeapObject, emitSizeClassIndex, emitStatsFreeCall, emitZeroRange } from "./alloc.js";
-import { encodeLocals } from "./typetable.js";
 import { gcEmit, rt } from "./state.js";
 
 /**

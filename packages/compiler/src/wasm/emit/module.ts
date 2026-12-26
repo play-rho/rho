@@ -1,7 +1,7 @@
 // The emitter's assembly: emitWasm composing the FuncEmitter mixin chain (the definition tables and the fixed body list live as runtimedefs.ts builders, the state writes go through state.ts's setters).
 
 import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
-import { ByteWriter, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
+import { ByteWriter, encodeLocals, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
 import { BOUNDARY_REGION_SIZE, DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
 import { EmitOptions, EmitReport, ReportDataBlock, ReportFunction } from "./options.js";
 import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_GC_DISPOSE_ONE, FN_RHO_RAW_ALLOC, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
@@ -18,7 +18,7 @@ import { AbiExportEntry, ExportSig, LinkPlan, emitAbiSection } from "./abisectio
 import { COMPONENT_RUNTIME_SEEDS } from "./componentruntime.js";
 import { HANDLE_RUNTIME_SEEDS } from "./boundaryfns.js";
 import { buildLinkPlan } from "./linkplan.js";
-import { TypeTable, encodeLocals } from "./typetable.js";
+import { TypeTable } from "./typetable.js";
 import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
 import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, writeWasmImport } from "./threads.js";
 import { pushAsyncDoneImports } from "./asyncrt.js";
