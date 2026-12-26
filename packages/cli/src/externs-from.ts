@@ -37,7 +37,31 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
-import ts from "typescript";
+import { createRequire } from "node:module";
+// Type-space only: the parser's VALUE rides the lazy require below, so the
+// module graph never loads TypeScript for the commands that never generate
+// declarations (the static import made the parser the single largest item
+// of every CLI invocation's bootstrap — measured ~135 ms of the ~215 ms
+// `rho run` graph import, every warm run included).
+import type ts from "typescript";
+
+let typescriptModule: typeof import("typescript") | undefined;
+
+/**
+ * The TypeScript parser, required on first use and held. `rho externs
+ * from` is the only reader in the CLI graph, and it reaches this file
+ * through `commands/externs.js`, which every command's dispatcher imports
+ * statically — so the parser's parse cost rode every `rho` invocation's
+ * bootstrap. The require is synchronous (the CJS parser, the same
+ * `module.exports` object the static default import answered), so every
+ * function below keeps its synchronous signature and its call sites are
+ * untouched: each one binds the parser's value to the file's own `ts`
+ * spelling on entry, while the type-space `ts` import keeps spelling every
+ * annotation exactly as before.
+ */
+function typescript(): typeof import("typescript") {
+  return (typescriptModule ??= createRequire(import.meta.url)("typescript") as typeof import("typescript"));
+}
 
 /** The boundary typed arrays the table names, by their JS class spelling. */
 const TYPED_ARRAYS: Readonly<Record<string, string>> = {
@@ -193,6 +217,7 @@ function mapNo(reason: string): MapNo {
 
 /** The `null`/`undefined` spellings a union strips before the mapping. */
 function isNullish(t: ts.TypeNode): boolean {
+  const ts = typescript();
   return (
     t.kind === ts.SyntaxKind.UndefinedKeyword ||
     t.kind === ts.SyntaxKind.NullKeyword ||
@@ -209,6 +234,7 @@ function isNullish(t: ts.TypeNode): boolean {
  * prints.
  */
 function mapType(t: ts.TypeNode, ctx: { surface: FileSurface; thisName?: string }): MapOk | MapNo {
+  const ts = typescript();
   if (t.kind >= ts.SyntaxKind.FirstKeyword && t.kind <= ts.SyntaxKind.LastKeyword) {
     switch (t.kind) {
       case ts.SyntaxKind.NumberKeyword:
@@ -347,6 +373,7 @@ function addRefs(target: Set<string>, source: Set<string>): void {
 
 /** The object-typed references one type node reaches (handles to declare). */
 function objectRefs(t: ts.TypeNode, ctx: { surface: FileSurface }): Set<string> {
+  const ts = typescript();
   const refs = new Set<string>();
   const walk = (node: ts.TypeNode): void => {
     if (ts.isParenthesizedTypeNode(node) || (ts.isTypeOperatorNode(node) && node.operator === ts.SyntaxKind.ReadonlyKeyword)) {
@@ -419,6 +446,7 @@ function mapReturn(
   ctx: { surface: FileSurface; thisName?: string },
   path: string,
 ): { ok: true; plan: MemberPlan } | { ok: false; reason: string } {
+  const ts = typescript();
   const plan = emptyPlan();
   if (type === undefined) return { ok: true, plan };
   // A `T | null` result has no door: Option crosses as a PARAMETER only
@@ -461,6 +489,7 @@ function collectObjectMembers(
   ctx: { surface: FileSurface; skipped: SkippedMember[] },
   className: string,
 ): ClassPlan {
+  const ts = typescript();
   const plan: ClassPlan = { name: className, members: [], refs: new Set() };
   const memberCtx = { surface: ctx.surface, thisName: className };
   const ctorArities = new Set<number>();
@@ -625,6 +654,7 @@ export function generateExternDeclarations(
   file: string,
   options: { ns: string; members?: string[] | undefined; pkgName: string },
 ): { ok: true; result: GenerationResult } | { ok: false; refusal?: boolean; error: string } {
+  const ts = typescript();
   const { ns, members, pkgName } = options;
   if (!isRhoIdentifier(ns)) {
     // A bad flag value: the caller classes it a usage refusal.

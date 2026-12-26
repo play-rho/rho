@@ -1,0 +1,359 @@
+{
+ "record": "rtperf-runpath",
+ "harness": "lab/rtperf-ab.mjs",
+ "date": "2026-12-26T19:29:38.921Z",
+ "basis": "warm `rho run` walls, two complete binaries interleaved per round with a rotating first side; the before side is the lane's base commit (78d094917) built into its own snapshot, the after side is this worktree's dist; one shared .rho-cache (the compiler identity is content-identical, harness-verified), so a cache hit serves both; walls are load-inflated and only the interleaved ratios are the verdict; every round opens with the compiler's calibration kernel and the window is valid only at ratio <= 2.5",
+ "levers": [
+  "externs-from.ts loads the TypeScript parser on use (was: every command's bootstrap)",
+  "the compile cache's compiler-build identity answers from a stat-attested record (was: full re-hash per process)",
+  "one import walk per run gates every built-in group probe; the instantiate binds the walk's module (was: ~13 compiles per run)"
+ ],
+ "rounds": 12,
+ "roundsValid": 12,
+ "roundsDiscarded": 0,
+ "discardedCalibrations": [],
+ "calibrationRange": {
+  "min": 0.93,
+  "max": 0.99
+ },
+ "identity": {
+  "stdoutHashes": {
+   "version": "65e1bfac6902d201",
+   "greet": "853ff93762a06ddb",
+   "fib30": "93a9b2b38d0ff170"
+  },
+  "externsGenerationHash": "d7f2f033c977e891",
+  "compilerIdentity": "53c366e10374159c"
+ },
+ "breakdown": {
+  "graphImportMs": {
+   "typescript": 107.7,
+   "beforeCli": 135.1,
+   "afterCli": 29.7
+  },
+  "enginePhases": [
+   {
+    "bytes": 1602,
+    "phases": {
+     "probeCompiles11": 0.184,
+     "walkAndBind": 0.049
+    }
+   },
+   {
+    "bytes": 13056,
+    "phases": {
+     "probeCompiles11": 0.245,
+     "walkAndBind": 0.045
+    }
+   }
+  ],
+  "enginePhaseNote": "probeCompiles11 = the before shape's per-run engine cost (one compile per host-group probe, 11 for a plain module — the first cold, the rest engine-cache hits); walkAndBind = the after shape (the one walk's compile, bound by the instantiate)"
+ },
+ "walls": {
+  "version": {
+   "before": {
+    "min": 153.2,
+    "p50": 160.5,
+    "max": 167.9
+   },
+   "after": {
+    "min": 54.5,
+    "p50": 57.8,
+    "max": 60.5
+   },
+   "ratio": {
+    "min": 0.35093367675466836,
+    "p50": 0.36270096463022505,
+    "max": 0.37374371859296485
+   }
+  },
+  "greet": {
+   "before": {
+    "min": 169.4,
+    "p50": 177.7,
+    "max": 185.4
+   },
+   "after": {
+    "min": 63.2,
+    "p50": 69.1,
+    "max": 70.9
+   },
+   "ratio": {
+    "min": 0.361763022323984,
+    "p50": 0.3853989813242784,
+    "max": 0.397874852420307
+   }
+  },
+  "fib30": {
+   "before": {
+    "min": 173.6,
+    "p50": 183.1,
+    "max": 188.7
+   },
+   "after": {
+    "min": 68.3,
+    "p50": 72.8,
+    "max": 75
+   },
+   "ratio": {
+    "min": 0.378598587724063,
+    "p50": 0.39716312056737585,
+    "max": 0.41417050691244245
+   }
+  }
+ },
+ "roundDetails": [
+  {
+   "round": 0,
+   "calibration": {
+    "observedMs": 7.704,
+    "referenceMs": 8,
+    "ratio": 0.96,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "before": {
+     "version": 159.2,
+     "greet": 176,
+     "fib30": 183.3
+    },
+    "after": {
+     "version": 59.5,
+     "greet": 66.5,
+     "fib30": 72.8
+    }
+   }
+  },
+  {
+   "round": 1,
+   "calibration": {
+    "observedMs": 7.727,
+    "referenceMs": 8,
+    "ratio": 0.97,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "after": {
+     "version": 57.7,
+     "greet": 67.4,
+     "fib30": 71.9
+    },
+    "before": {
+     "version": 160.2,
+     "greet": 169.4,
+     "fib30": 173.6
+    }
+   }
+  },
+  {
+   "round": 2,
+   "calibration": {
+    "observedMs": 7.444,
+    "referenceMs": 8,
+    "ratio": 0.93,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "before": {
+     "version": 153.4,
+     "greet": 170.9,
+     "fib30": 176.3
+    },
+    "after": {
+     "version": 55.8,
+     "greet": 63.3,
+     "fib30": 68.3
+    }
+   }
+  },
+  {
+   "round": 3,
+   "calibration": {
+    "observedMs": 7.432,
+    "referenceMs": 8,
+    "ratio": 0.93,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "after": {
+     "version": 54.5,
+     "greet": 67.3,
+     "fib30": 69.3
+    },
+    "before": {
+     "version": 155.3,
+     "greet": 170.1,
+     "fib30": 177.2
+    }
+   }
+  },
+  {
+   "round": 4,
+   "calibration": {
+    "observedMs": 7.478,
+    "referenceMs": 8,
+    "ratio": 0.93,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "before": {
+     "version": 155.5,
+     "greet": 174.7,
+     "fib30": 179.1
+    },
+    "after": {
+     "version": 56.4,
+     "greet": 63.2,
+     "fib30": 71.1
+    }
+   }
+  },
+  {
+   "round": 5,
+   "calibration": {
+    "observedMs": 7.617,
+    "referenceMs": 8,
+    "ratio": 0.95,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "after": {
+     "version": 55.7,
+     "greet": 68.1,
+     "fib30": 69.7
+    },
+    "before": {
+     "version": 153.2,
+     "greet": 176.7,
+     "fib30": 184.1
+    }
+   }
+  },
+  {
+   "round": 6,
+   "calibration": {
+    "observedMs": 7.873,
+    "referenceMs": 8,
+    "ratio": 0.98,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "before": {
+     "version": 167.9,
+     "greet": 185.4,
+     "fib30": 188.7
+    },
+    "after": {
+     "version": 59,
+     "greet": 69.3,
+     "fib30": 74
+    }
+   }
+  },
+  {
+   "round": 7,
+   "calibration": {
+    "observedMs": 7.926,
+    "referenceMs": 8,
+    "ratio": 0.99,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "after": {
+     "version": 60.5,
+     "greet": 69.5,
+     "fib30": 73.9
+    },
+    "before": {
+     "version": 166.1,
+     "greet": 180.9,
+     "fib30": 183.9
+    }
+   }
+  },
+  {
+   "round": 8,
+   "calibration": {
+    "observedMs": 7.622,
+    "referenceMs": 8,
+    "ratio": 0.95,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "before": {
+     "version": 161.2,
+     "greet": 178.5,
+     "fib30": 183.1
+    },
+    "after": {
+     "version": 59.6,
+     "greet": 70.1,
+     "fib30": 74.1
+    }
+   }
+  },
+  {
+   "round": 9,
+   "calibration": {
+    "observedMs": 7.708,
+    "referenceMs": 8,
+    "ratio": 0.96,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "after": {
+     "version": 57.7,
+     "greet": 70.9,
+     "fib30": 73
+    },
+    "before": {
+     "version": 162.7,
+     "greet": 179.7,
+     "fib30": 182.9
+    }
+   }
+  },
+  {
+   "round": 10,
+   "calibration": {
+    "observedMs": 7.69,
+    "referenceMs": 8,
+    "ratio": 0.96,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "before": {
+     "version": 160.5,
+     "greet": 177.7,
+     "fib30": 183.2
+    },
+    "after": {
+     "version": 57.8,
+     "greet": 69.2,
+     "fib30": 71.7
+    }
+   }
+  },
+  {
+   "round": 11,
+   "calibration": {
+    "observedMs": 7.658,
+    "referenceMs": 8,
+    "ratio": 0.96,
+    "verdict": "healthy"
+   },
+   "sides": {
+    "after": {
+     "version": 58.2,
+     "greet": 69.1,
+     "fib30": 75
+    },
+    "before": {
+     "version": 162.4,
+     "greet": 181,
+     "fib30": 181.1
+    }
+   }
+  }
+ ]
+}

@@ -455,9 +455,16 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  * - Content, not stat. A content hash answers the same identity across
  *   rebuilds that emit identical bytes (an incremental `tsc -b` that
  *   produces no changed output) and cannot be forged the way a
- *   userland-settable mtime can; the dist tree is small enough that the
- *   pass is milliseconds (198 files, ~7.5 MiB, single-digit ms warm —
- *   beside the pipeline load the same invocation pays on a miss).
+ *   userland-settable mtime can. The pass is content over every file, so
+ *   the per-process cost is the read-and-hash of the dist tree — and the
+ *   attestation fast path (the record beside the tree, the laws at
+ *   IdentityAttestation) lets a process whose dist still carries the last
+ *   hash's stat triples answer that hash without re-reading it: stat-only
+ *   when attested, full hash on the first open after any rebuild (which
+ *   re-records), and every mismatch falls to content. The trust chain is
+ *   the entry units' own: a recorded stat attests content because the
+ *   write hashed the very bytes it stat'ed, and ctime closes the forging
+ *   gap the same way.
  * - Emitted code only. The `.d.ts` and `.js.map` siblings ride nothing the
  *   compile reads; the `.js` tree is what the compile executes.
  * - Resolved, not imported. The package is located through
@@ -479,6 +486,119 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
  *   close.
  */
 let heldBuildIdentity: string | undefined | null = null;
+
+/**
+ * The identity fast path's on-disk attestation, at the compiler package's
+ * own root (`.rho-build-identity.json` beside its package.json — the
+ * package's `files` ships `dist/src` only, so the record never rides the
+ * published tarball, and one record per package checkout means per-dist
+ * attestation with no cross-tree state): the identity the last full
+ * content hash answered, recorded with the (mtimeMs, size, ctimeMs) triple
+ * every hashed file carried AT WRITE TIME — stat taken first, bytes read
+ * and hashed second, the stat recorded beside the hash of the very bytes
+ * the read answered. The trust law is the entry units' own (readHit's,
+ * verifiedStatRecord's order): a recorded stat attests "this content hash
+ * was on disk under this stat", the ctime leg is the kernel-maintained one
+ * no userland call sets, so a lookup whose fresh walk stats every file
+ * equal to the record answers the recorded identity WITHOUT re-reading or
+ * re-hashing — the same shortcut the units' stat fast path takes, applied
+ * to the identity's own inputs. A rebuild writes new files (new stats) or
+ * edits one (mtime and ctime move) and the triple comparison refuses into
+ * the full content hash, which re-answers and re-records. The residual is
+ * readHit's own: a platform whose stat ctime is the birth time rather than
+ * the inode change time degrades to mtime+size there, exactly as the
+ * units' fast path does. Content, not stat, stays the law — the stat is
+ * only ever read THROUGH a content-verified attestation, and every
+ * mismatch, absence or unreadable record falls to the full hash.
+ */
+interface IdentityAttestation {
+  /** The record's own shape version. */
+  v: 1;
+  /** The content identity the full hash answered. */
+  identity: string;
+  /** Slash-relative dist path -> (mtimeMs, size, ctimeMs) per hashed file. */
+  files: Record<string, [number, number, number]>;
+}
+
+/** The attestation file's name, at the compiler package's root (outside
+ * the shipped `dist/src`, so the publish gate's file-kind law never sees
+ * it; the walk collects `.js` files under `dist/src` only, so the record
+ * never feeds the identity it attests). */
+const IDENTITY_ATTESTATION_NAME = ".rho-build-identity.json";
+
+/**
+ * The attested identity for the walked file list, when the on-disk record
+ * still holds: every file's fresh stat must equal the recorded triple and
+ * the file SETS must match exactly (an added or removed file is a new
+ * build). Undefined on any mismatch — the caller runs the full hash.
+ */
+function attestedIdentity(packageRoot: string, distSrc: string, files: string[]): string | undefined {
+  const raw = readOrNull(path.join(packageRoot, IDENTITY_ATTESTATION_NAME));
+  if (raw === null) return undefined;
+  let record: IdentityAttestation;
+  try {
+    const parsed = JSON.parse(raw.toString("utf8")) as IdentityAttestation;
+    if (
+      parsed?.v !== 1 ||
+      typeof parsed.identity !== "string" ||
+      parsed.identity.length === 0 ||
+      parsed.files === null ||
+      typeof parsed.files !== "object" ||
+      Array.isArray(parsed.files)
+    ) {
+      return undefined;
+    }
+    record = parsed;
+  } catch {
+    return undefined;
+  }
+  const recorded = record.files;
+  if (Object.keys(recorded).length !== files.length) return undefined;
+  for (const file of files) {
+    const relative = path.relative(distSrc, file).split(path.sep).join("/");
+    const triple = recorded[relative];
+    const st = statOrNull(file);
+    if (
+      triple === undefined ||
+      !Array.isArray(triple) ||
+      triple.length !== 3 ||
+      st === null ||
+      st.mtimeMs !== triple[0] ||
+      st.size !== triple[1] ||
+      st.ctimeMs !== triple[2]
+    ) {
+      return undefined;
+    }
+  }
+  return record.identity;
+}
+
+/**
+ * Record the identity the full hash just answered, with each file's
+ * write-time stat. Best effort throughout — a read-only or vanished dist
+ * (the npm-installed package) records nothing and every process pays the
+ * full hash, exactly the pre-attestation law; a raced write is last-writer
+ * -wins and every record's identity is a content hash of that record's own
+ * file set. The write lands through a temp file renamed into place, so a
+ * concurrent lookup never parses a torn record.
+ */
+function recordIdentityAttestation(packageRoot: string, distSrc: string, files: string[], identity: string): void {
+  try {
+    const record: IdentityAttestation = { v: 1, identity, files: {} };
+    for (const file of files) {
+      const st = statOrNull(file);
+      if (st === null) return; // a file gone between hash and stat: no record at all
+      record.files[path.relative(distSrc, file).split(path.sep).join("/")] = [st.mtimeMs, st.size, st.ctimeMs];
+    }
+    const target = path.join(packageRoot, IDENTITY_ATTESTATION_NAME);
+    const tmp = path.join(packageRoot, `${IDENTITY_ATTESTATION_NAME}.${process.pid}.tmp`);
+    writeFileSync(tmp, JSON.stringify(record));
+    renameSync(tmp, target);
+  } catch {
+    // A dist the process cannot write (an npm install, a read-only mount)
+    // keeps the full-hash law; nothing here is a build failure.
+  }
+}
 
 /** The compiler package root of the module URL `import.meta.resolve`
  * answered: the nearest enclosing directory whose package.json names the
@@ -545,6 +665,16 @@ export function compilerBuildIdentity(): string | undefined {
     const rb = path.relative(distSrc, b).split(path.sep).join("/");
     return ra < rb ? -1 : ra > rb ? 1 : 0;
   });
+  // The attested fast path: the walk already stat'ed nothing, so the
+  // attestation's own stat pass (one stat per file, no reads) decides —
+  // all triples equal means the last full hash's inputs stand unchanged
+  // and its identity answers again, without the read-and-hash pass the
+  // unattested shape pays per process.
+  const attested = root !== undefined ? attestedIdentity(root, distSrc, files) : undefined;
+  if (attested !== undefined) {
+    heldBuildIdentity = attested;
+    return heldBuildIdentity;
+  }
   const hash = createHash("sha256");
   for (const file of files) {
     let bytes: Buffer;
@@ -559,6 +689,7 @@ export function compilerBuildIdentity(): string | undefined {
     hash.update(bytes);
   }
   heldBuildIdentity = hash.digest("hex");
+  if (root !== undefined) recordIdentityAttestation(root, distSrc, files, heldBuildIdentity);
   return heldBuildIdentity;
 }
 

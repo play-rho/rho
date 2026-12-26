@@ -1941,17 +1941,44 @@ function resultErrWhat(instance: WebAssembly.Instance, trap: TrapRecord): string
 }
 
 /**
- * Whether the module's import section names a `rho_debug` function — the
- * instrumented build's step hook (or a program's own extern in the
- * reserved namespace). The built-in no-op binding keys off this.
+ * The module's declared FUNCTION imports, read off one compile: every
+ * built-in host group's probe (`rhoClockGroupFor` and its peers) re-compiles
+ * the bytes internally just to answer "does the module name my namespace",
+ * so the caller that gates each probe on one shared walk keeps a plain
+ * module's run at zero pre-instantiate compiles and a declaring module's
+ * at one per actually-declared namespace, instead of one per probe. The
+ * compiled module rides along so the instantiate that follows binds the
+ * SAME object (the engine's own compile — the only one the run pays) and
+ * `undefined` when the bytes do not parse, with the empty list: every
+ * probe's own unreadable-module answer is `undefined`/false, and the
+ * instantiate reports the engine's error exactly as before. The walk is
+ * exported because the run arm (commands/run.ts) gates its own env and
+ * process group probes on it and hands the result to `runMainBytes`, so
+ * one run pays exactly one compile for a plain module.
  */
-function importsStepHook(wasm: Uint8Array<ArrayBuffer>): boolean {
+export interface DeclaredImports {
+  module: WebAssembly.Module | undefined;
+  namespaces: Set<string>;
+}
+
+export function declaredFunctionImports(wasm: Uint8Array<ArrayBufferLike>): DeclaredImports {
   try {
-    return WebAssembly.Module.imports(new WebAssembly.Module(wasm)).some(
-      (imp) => imp.kind === "function" && imp.module === RHO_DEBUG_NAMESPACE,
-    );
+    // The ArrayBuffer-backed re-wrap the compiler host's loaders keep (a
+    // view, no copy): `WebAssembly.Module` wants a `BufferSource`, and a
+    // producer this API documents never hands a SharedArrayBuffer-backed
+    // view — the engine throws its own TypeError before any import is
+    // read then, the same unreadable-module answer the empty set spells.
+    const bytes: Uint8Array<ArrayBuffer> = ArrayBuffer.isView(wasm)
+      ? new Uint8Array(wasm.buffer as ArrayBuffer, wasm.byteOffset, wasm.byteLength)
+      : new Uint8Array(wasm);
+    const module = new WebAssembly.Module(bytes);
+    const namespaces = new Set<string>();
+    for (const imp of WebAssembly.Module.imports(module)) {
+      if (imp.kind === "function") namespaces.add(imp.module);
+    }
+    return { module, namespaces };
   } catch {
-    return false; // let the engine report an unreadable module
+    return { module: undefined, namespaces: new Set<string>() };
   }
 }
 
@@ -2079,24 +2106,35 @@ export async function runMainText(
   // canvas-, audio-, serial-, webcodecs-, webgl-, webgpu- or env-reading
   // suite runs with no flag. Anything past the covered names still refuses
   // with the missing-import line.
-  const clock = rhoClockGroupFor(wasm);
-  const canvas = rhoCanvasGroupFor(wasm);
+  // One shared walk decides which built-in groups the module actually
+  // declares: a probe whose namespace the module never names returns
+  // `undefined` by its own law, so gating the call on the walk's answer
+  // changes nothing observable — it only keeps a suite that imports none
+  // of the rich namespaces from paying a compile per probe (each probe
+  // compiles the bytes internally just to answer the question). The
+  // unreadable-module shape falls out naturally: the walk answers an empty
+  // set, every probe skips, and the instantiate below reports the engine's
+  // error exactly as it did.
+  const declared = declaredFunctionImports(wasm);
+  const declares = (namespace: string): boolean => declared.namespaces.has(namespace);
+  const clock = declares(RHO_CLOCK_NAMESPACE) ? rhoClockGroupFor(wasm) : undefined;
+  const canvas = declares(RHO_CANVAS_NAMESPACE) ? rhoCanvasGroupFor(wasm) : undefined;
   // The step hook binds as a no-op here too: a suite compiled with
   // `debug = "full"` runs like any other, the debugger absent.
-  const stepImports = importsStepHook(wasm) ? { rho_debug: { step: () => {} } } : undefined;
-  const audio = rhoWebAudioGroupFor(wasm);
-  const serialGroup = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
-  const webcodecsGroup = rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? []));
-  const webglGroup = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
-  const webgpuGroup = rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? []));
-  const midiGroup = rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? []));
-  const envGroup = env !== undefined ? rhoEnvGroupFor(wasm, env) : undefined;
+  const stepImports = declares(RHO_DEBUG_NAMESPACE) ? { rho_debug: { step: () => {} } } : undefined;
+  const audio = declares(RHO_WEBAUDIO_NAMESPACE) ? rhoWebAudioGroupFor(wasm) : undefined;
+  const serialGroup = declares(RHO_SERIAL_NAMESPACE) ? rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? [])) : undefined;
+  const webcodecsGroup = declares(RHO_WEBCODECS_NAMESPACE) ? rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? [])) : undefined;
+  const webglGroup = declares(RHO_WEBGL_NAMESPACE) ? rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? [])) : undefined;
+  const webgpuGroup = declares(RHO_WEBGPU_NAMESPACE) ? rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? [])) : undefined;
+  const midiGroup = declares(RHO_MIDI_NAMESPACE) ? rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? [])) : undefined;
+  const envGroup = env !== undefined && declares(RHO_ENV_NAMESPACE) ? rhoEnvGroupFor(wasm, env) : undefined;
   // The built-in process surface (std/process's group) binds under the
   // same law: exit ends the run (the caller reads the relayed status off
   // the RhoExit throw), the cancellation poll answers "never cancelled" —
   // a run's own signals end the process — and the interrupt registration
   // refuses by name.
-  const procGroup = rhoProcessGroupFor(wasm);
+  const procGroup = declares(RHO_PROCESS_NAMESPACE) ? rhoProcessGroupFor(wasm) : undefined;
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
     ...(clock !== undefined ||
@@ -2228,14 +2266,24 @@ export async function runMainBytes(
   root?: string,
   /** The chain's own printed flag: a linked app's prints flow through the CORE instance's fd_write (rho_print is the core's helper), so the quiet-status law reads this too. */
   chainPrinted?: () => boolean,
+  /** The caller's own walk over the same bytes (the run arm's env and process gates share it): when handed, this call walks nothing and binds the caller's module. */
+  precompiled?: DeclaredImports,
 ): Promise<MainRun> {
+  // One shared walk decides which built-in groups the module actually
+  // declares (the runMainText comment spells the law): a plain module —
+  // WASI imports alone — pays zero pre-instantiate compiles, a declaring
+  // module one per declared namespace, instead of one per probe. The walk's
+  // compiled module is the one the instantiate below binds, so the run's
+  // only engine compile is the instantiate's own.
+  const declared = precompiled ?? declaredFunctionImports(wasm);
+  const declares = (namespace: string): boolean => declared.namespaces.has(namespace);
   // The built-in canvas, audio, serial, webcodecs, webgl and webgpu
   // groups bind for exactly the modules that declare them; a caller's own
   // rho_canvas, rho_webaudio, rho_serial, rho_webcodecs, rho_webgl or
   // rho_webgpu table (--extern, or an import object an embedder path
   // assembled) replaces it wholesale, the namespace-level replace law the
   // clock keeps.
-  const canvasBinding = rhoCanvasGroupFor(wasm);
+  const canvasBinding = declares(RHO_CANVAS_NAMESPACE) ? rhoCanvasGroupFor(wasm) : undefined;
   const userProvidesCanvas = externs?.[RHO_CANVAS_NAMESPACE] !== undefined;
   const canvasAttach =
     canvasBinding !== undefined && !userProvidesCanvas ? canvasBinding.attach : undefined;
@@ -2244,31 +2292,30 @@ export async function runMainBytes(
   // debugger drives it — under the same replace law (a caller's own
   // rho_debug table wins).
   const userProvidesStep = externs?.[RHO_DEBUG_NAMESPACE] !== undefined;
-  const stepGroup =
-    !userProvidesStep && importsStepHook(wasm)
-      ? { [RHO_DEBUG_NAMESPACE]: { step: () => {} } }
-      : undefined;
-  const audioBinding = rhoWebAudioGroupFor(wasm);
+  const stepGroup = !userProvidesStep && declares(RHO_DEBUG_NAMESPACE)
+    ? { [RHO_DEBUG_NAMESPACE]: { step: () => {} } }
+    : undefined;
+  const audioBinding = declares(RHO_WEBAUDIO_NAMESPACE) ? rhoWebAudioGroupFor(wasm) : undefined;
   const userProvidesAudio = externs?.[RHO_WEBAUDIO_NAMESPACE] !== undefined;
   const audioAttach =
     audioBinding !== undefined && !userProvidesAudio ? audioBinding.attach : undefined;
-  const serialBinding = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
+  const serialBinding = declares(RHO_SERIAL_NAMESPACE) ? rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? [])) : undefined;
   const userProvidesSerial = externs?.[RHO_SERIAL_NAMESPACE] !== undefined;
   const serialAttach =
     serialBinding !== undefined && !userProvidesSerial ? serialBinding.attach : undefined;
-  const webcodecsBinding = rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? []));
+  const webcodecsBinding = declares(RHO_WEBCODECS_NAMESPACE) ? rhoWebcodecsGroupFor(wasm, replayEncoderMaker(webcodecs ?? [])) : undefined;
   const userProvidesWebcodecs = externs?.[RHO_WEBCODECS_NAMESPACE] !== undefined;
   const webcodecsAttach =
     webcodecsBinding !== undefined && !userProvidesWebcodecs ? webcodecsBinding.attach : undefined;
-  const webglBinding = rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? []));
+  const webglBinding = declares(RHO_WEBGL_NAMESPACE) ? rhoWebglGroupFor(wasm, replayContextMaker(webgl ?? [])) : undefined;
   const userProvidesWebgl = externs?.[RHO_WEBGL_NAMESPACE] !== undefined;
   const webglAttach =
     webglBinding !== undefined && !userProvidesWebgl ? webglBinding.attach : undefined;
-  const webgpuBinding = rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? []));
+  const webgpuBinding = declares(RHO_WEBGPU_NAMESPACE) ? rhoWebgpuGroupFor(wasm, replayDeviceMakerForWebgpu(webgpu ?? [])) : undefined;
   const userProvidesWebgpu = externs?.[RHO_WEBGPU_NAMESPACE] !== undefined;
   const webgpuAttach =
     webgpuBinding !== undefined && !userProvidesWebgpu ? webgpuBinding.attach : undefined;
-  const midiBinding = rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? []));
+  const midiBinding = declares(RHO_MIDI_NAMESPACE) ? rhoMidiGroupFor(wasm, replayDeviceMakerForMidi(midi ?? [])) : undefined;
   const userProvidesMidi = externs?.[RHO_MIDI_NAMESPACE] !== undefined;
   const midiAttach = midiBinding !== undefined && !userProvidesMidi ? midiBinding.attach : undefined;
   const builtInHost =
@@ -2297,7 +2344,8 @@ export async function runMainBytes(
   // reported by the CLI's own message instead of the engine's loader text:
   // one line naming exactly the `namespace.name` pairs the module wanted and
   // the run did not have.
-  const externGroups = effectiveExterns === undefined ? undefined : externGroupsFor(wasm, effectiveExterns);
+  const externGroups =
+    effectiveExterns === undefined ? undefined : externGroupsFor(wasm, effectiveExterns, declared.module);
   if (externGroups !== undefined && externGroups.missing.length > 0) {
     return {
       ok: false,
@@ -2333,28 +2381,59 @@ export async function runMainBytes(
       : { ...host.imports, rho: { ...host.imports.rho, memory: sharedMemory } };
   let compiled: WebAssembly.Module;
   try {
-    const bound = await WebAssembly.instantiate(wasm, {
-      ...stepGroup,
-      // The caller's raw externs bind first: a linked app's rho.core
-      // carries the shared memory and the runtime globals — non-function
-      // imports the groups' walk (functions only) never binds.
-      ...effectiveExterns,
-      // The per-function groups then merge PER NAMESPACE over them: the
-      // groups carry the dotted-field spellings the raw namespace tables
-      // cannot name (an extern declared in an imported file imports as
-      // `file.name`, and the raw table's plain `name` would leave it
-      // unbound), while the raw namespace's non-function bindings — the
-      // chain's memory and runtime globals — survive the merge.
-      ...Object.fromEntries(
-        Object.entries(externGroups?.groups ?? {}).map(([ns, group]) => [
-          ns,
-          { ...(effectiveExterns ?? {})[ns], ...group },
-        ]),
-      ),
-      ...hostImports,
-    });
-    instance = bound.instance;
-    compiled = bound.module;
+    // The shared walk's compiled module is the instantiate's own source
+    // when the bytes parsed (the run's only engine compile); an unreadable
+    // module instantiates from the bytes and reports the engine's error
+    // exactly as before. The two `WebAssembly.instantiate` overloads shape
+    // the answer differently — bytes answer the `{ module, instance }`
+    // pair, a compiled module answers the instance — so each arm takes
+    // its own shape.
+    if (declared.module !== undefined) {
+      compiled = declared.module;
+      instance = await WebAssembly.instantiate(compiled, {
+        ...stepGroup,
+        // The caller's raw externs bind first: a linked app's rho.core
+        // carries the shared memory and the runtime globals — non-function
+        // imports the groups' walk (functions only) never binds.
+        ...effectiveExterns,
+        // The per-function groups then merge PER NAMESPACE over them: the
+        // groups carry the dotted-field spellings the raw namespace tables
+        // cannot name (an extern declared in an imported file imports as
+        // `file.name`, and the raw table's plain `name` would leave it
+        // unbound), while the raw namespace's non-function bindings — the
+        // chain's memory and runtime globals — survive the merge.
+        ...Object.fromEntries(
+          Object.entries(externGroups?.groups ?? {}).map(([ns, group]) => [
+            ns,
+            { ...(effectiveExterns ?? {})[ns], ...group },
+          ]),
+        ),
+        ...hostImports,
+      });
+    } else {
+      const bound = await WebAssembly.instantiate(wasm, {
+        ...stepGroup,
+        // The caller's raw externs bind first: a linked app's rho.core
+        // carries the shared memory and the runtime globals — non-function
+        // imports the groups' walk (functions only) never binds.
+        ...effectiveExterns,
+        // The per-function groups then merge PER NAMESPACE over them: the
+        // groups carry the dotted-field spellings the raw namespace tables
+        // cannot name (an extern declared in an imported file imports as
+        // `file.name`, and the raw table's plain `name` would leave it
+        // unbound), while the raw namespace's non-function bindings — the
+        // chain's memory and runtime globals — survive the merge.
+        ...Object.fromEntries(
+          Object.entries(externGroups?.groups ?? {}).map(([ns, group]) => [
+            ns,
+            { ...(effectiveExterns ?? {})[ns], ...group },
+          ]),
+        ),
+        ...hostImports,
+      });
+      instance = bound.instance;
+      compiled = bound.module;
+    }
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2644,12 +2723,13 @@ export async function externShims(specs: ExternSpec[]): Promise<WebAssembly.Impo
 function externGroupsFor(
   wasm: Uint8Array<ArrayBuffer>,
   externs: WebAssembly.Imports,
+  precompiled?: WebAssembly.Module,
 ): { groups: WebAssembly.Imports; missing: string[] } {
   const bound: WebAssembly.Imports = {};
   const missing: string[] = [];
   let mod: WebAssembly.Module;
   try {
-    mod = new WebAssembly.Module(wasm);
+    mod = precompiled ?? new WebAssembly.Module(wasm);
   } catch {
     return { groups: bound, missing }; // let instantiate report an unreadable module
   }
