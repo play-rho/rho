@@ -70,6 +70,6 @@ extension for rho, and the bytes never differ. Set `[rho]`'s
 
 The plugin requires Node.js 24 or newer and declares no prettier version
 range: it rides prettier's stable plugin and parser APIs, and the canonical
-formatter it calls lives in the pinned
+formatter it calls lives in the
 [`@play-rho/compiler`](https://www.npmjs.com/package/@play-rho/compiler)
 dependency — the same release the `rho` command of that version carries.

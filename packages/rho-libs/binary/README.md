@@ -30,7 +30,7 @@ npm install @rho-libs/binary
 import "binary/codec";
 import "binary/io";
 
-fn main() -> i32 {
+fn main() {
   let mut e = codec.encoder();
   let _ = e.varint(1, 1337);
   let mut r = io.overBytes(e.intoBytes());
@@ -41,7 +41,6 @@ fn main() -> i32 {
   if let Ok(None) = d.tag() {
     println("end of fields");
   }
-  0
 }
 ```
 

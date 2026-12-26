@@ -25,6 +25,10 @@ with
 ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }
 ```
 
+```sh
+npm install @rho-libs/ndarray
+```
+
 resolves import "ndarray/<module>"; under node_modules/@rho-libs/ndarray/
 (npm installs; the compiler never fetches). The modules' kernels imports
 ride the kernels route the package's own manifest declares — npm installs

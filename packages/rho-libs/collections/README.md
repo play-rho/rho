@@ -27,7 +27,7 @@ fetches.
 ```rho
 import "collections/deque";
 
-fn main() -> i32 {
+fn main() {
   let mut d = deque.new[i32]();
   d.pushBack(1);
   d.pushBack(2);
@@ -35,7 +35,6 @@ fn main() -> i32 {
   let front = d.popFront().unwrapOr(0);
   let back = d.popBack().unwrapOr(0);
   println("${front} ${back} ${d.len()}");
-  0
 }
 ```
 

@@ -28,7 +28,7 @@ npm installs, the compiler never fetches.
 ```rho
 import "web/canvas";
 
-fn main() -> i32 {
+fn main() {
   let c = canvas.open(4, 2);
   c.setFill(255, 0, 0, 255);
   c.fillRect(1, 0, 2, 2);
@@ -36,7 +36,6 @@ fn main() -> i32 {
   let _ = c.getPixels(px, 0, 0, 4, 2);
   println("at 1,0: ${px.get(4)} ${px.get(5)} ${px.get(6)} ${px.get(7)}");
   println("at 0,0: ${px.get(0)} ${px.get(1)} ${px.get(2)} ${px.get(3)}");
-  0
 }
 ```
 

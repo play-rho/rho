@@ -28,10 +28,9 @@ fetches.
 ```rho
 import "graphics/image";
 
-fn main() -> i32 {
+fn main() {
   println(image.alphaOf(0.5));
   println(image.combineAlpha(255, 190));
-  0
 }
 ```
 

@@ -26,9 +26,8 @@ npm install @rho-libs/crypto
 import "crypto/crypto";
 import "std/hex";
 
-fn main() -> i32 {
+fn main() {
   println(hex.encode(crypto.sha256Str("abc"), false));
-  0
 }
 ```
 

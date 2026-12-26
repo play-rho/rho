@@ -26,7 +26,7 @@ installs, the compiler never fetches.
 ```rho
 import "xml/xml";
 
-fn main() -> i32 {
+fn main() {
   let mut t = xml.overStr("<p>hi</p>");
   while let Some(tok) = t.next() {
     match tok {
@@ -36,7 +36,6 @@ fn main() -> i32 {
       _ => println("other"),
     }
   }
-  0
 }
 ```
 
