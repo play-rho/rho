@@ -710,17 +710,75 @@ export function runPassPipeline(
 /** The options `pipelineConfigOf` reads: the compile options' pipeline-relevant slice. */
 export interface PipelineOptions {
   opt?: "none" | "size" | "speed";
-  tailCallOpt?: boolean;
-  borrowSandwichOpt?: boolean;
-  elementGetBorrowOpt?: boolean;
-  boundsCompoundOpt?: boolean;
-  readOnlyCallOpt?: boolean;
-  readOnlyParamsOpt?: boolean;
-  devirtInterOpt?: boolean;
+  /** The internal A/B bag: the switches' one spelling (see PipelineOverrides). */
+  switches?: PipelineOverrides;
   vectorizeReport?: boolean;
   build?: EmitOptions;
   /** The checker's fn declarations (CheckResult.fnDecls), for the boundary doors. */
   fnDecls?: ReadonlyMap<string, FnDecl>;
+}
+
+/**
+ * The A/B switches' internal bag — the pipeline's configuration, spelled
+ * with the names the public options carry. The public option names keep
+ * working (the compile entry maps each into this bag), so the lab A/B
+ * harness's records and the off-build pins ride one compiler exactly as
+ * they did; the bag is what the pipeline (and the lowering's division
+ * lever) actually reads. Every switch defaults on: an absent field is the
+ * pass running, `false` stands it down — the same `!== false` spellings the
+ * hand-unrolled body held, resolved once in `pipelineConfigOf`.
+ */
+export interface PipelineOverrides {
+  /**
+   * The self-tail-recursion IR pass (tailrec.ts): the language's
+   * constant-stack recursion law runs it at every level, none included.
+   */
+  tailCallOpt?: boolean;
+  /**
+   * The borrow-sandwich elision (rcborrow.ts): the paired dup/drop deletion
+   * around borrow-only reads of heap locals.
+   */
+  borrowSandwichOpt?: boolean;
+  /**
+   * The indexed-element read's retained-window elision (rcborrow.ts): the
+   * element get marked `borrowResult`, the read temp's drop deleted where
+   * the window law pins the array slot.
+   */
+  elementGetBorrowOpt?: boolean;
+  /**
+   * The counting law's compound condition (bounds.ts): a `while` whose
+   * condition is `counter < end && REST` — the filter, take and search
+   * spellings, std/iter's terminals among them — matches the counting proof
+   * when the REST is a pure scalar spine.
+   */
+  boundsCompoundOpt?: boolean;
+  /**
+   * The read-only user call's borrowed rewrite (rcborrow.ts): the callee
+   * whose first parameter the escape analysis proves never stored enters
+   * `borrowedRecv`, every dup-shaped call site names the source local under
+   * `borrowRecv`.
+   */
+  readOnlyCallOpt?: boolean;
+  /**
+   * The read-only heap parameters' borrowed rewrite above position 0
+   * (rcborrow.ts): the callee whose every heap parameter the escape
+   * analysis proves never stored enters `borrowedRecv` on all of them.
+   */
+  readOnlyParamsOpt?: boolean;
+  /**
+   * The interprocedural devirtualization pass (devirt-inter.ts, with its
+   * paired second inline round). Both levels run the pair — it rides the
+   * inliner's own size treatment, the size level at the halved budgets —
+   * so the switch is the lab A/B harness's and the byte-identity pins', not
+   * a level dial.
+   */
+  devirtInterOpt?: boolean;
+  /**
+   * The division-by-constant strength reduction (lower/binary.ts) — the
+   * lowering-side lever, carried here so one bag holds every switch the
+   * compile reads. The lowering builds with it, the pipeline does not.
+   */
+  strengthDivRemOpt?: boolean;
 }
 
 /**
@@ -735,15 +793,16 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
   const vectorizeReport = opts?.vectorizeReport === true || build?.vectorizeReport === true;
   const features = new Set<string>();
   if (simdSurfaceEnabled(build)) features.add("simd");
+  const switches = opts?.switches;
   return {
     level: opts?.opt ?? "speed",
-    tailCallOpt: opts?.tailCallOpt !== false,
-    borrowSandwichOpt: opts?.borrowSandwichOpt !== false,
-    elementGetBorrowOpt: opts?.elementGetBorrowOpt !== false,
-    boundsCompoundOpt: opts?.boundsCompoundOpt !== false,
-    readOnlyCallOpt: opts?.readOnlyCallOpt !== false,
-    readOnlyParamsOpt: opts?.readOnlyParamsOpt !== false,
-    devirtInterOpt: opts?.devirtInterOpt !== false,
+    tailCallOpt: switches?.tailCallOpt !== false,
+    borrowSandwichOpt: switches?.borrowSandwichOpt !== false,
+    elementGetBorrowOpt: switches?.elementGetBorrowOpt !== false,
+    boundsCompoundOpt: switches?.boundsCompoundOpt !== false,
+    readOnlyCallOpt: switches?.readOnlyCallOpt !== false,
+    readOnlyParamsOpt: switches?.readOnlyParamsOpt !== false,
+    devirtInterOpt: switches?.devirtInterOpt !== false,
     features,
     ...(build?.canonical === "flat" ? { canonical: "flat" as const } : {}),
     ...(build?.component === true &&

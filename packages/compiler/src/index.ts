@@ -18,7 +18,7 @@ import { UnwindPadResult } from "./unwind.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
 import { simdSurfaceEnabled } from "./features.js";
-import { pipelineConfigOf, runPassPipeline } from "./pipeline.js";
+import { pipelineConfigOf, runPassPipeline, type PipelineOverrides } from "./pipeline.js";
 import { attributesSelect, buildTarget, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
 import {
@@ -447,6 +447,34 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
 }
 
 /**
+ * The A/B switches' public names, mapped into the pipeline's internal bag
+ * (pipeline.ts's PipelineOverrides): the option names keep working exactly
+ * as the lab A/B harness and the off-build pins spell them — each one
+ * configures the pipeline's pass (the division lever configures the
+ * lowering) — while the pipeline reads the bag, not the public fields.
+ */
+function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides | undefined {
+  if (opts === undefined) return undefined;
+  const switches: PipelineOverrides = {};
+  let any = false;
+  const pick = (value: boolean | undefined, key: keyof PipelineOverrides) => {
+    if (value !== undefined) {
+      switches[key] = value;
+      any = true;
+    }
+  };
+  pick(opts.tailCallOpt, "tailCallOpt");
+  pick(opts.borrowSandwichOpt, "borrowSandwichOpt");
+  pick(opts.elementGetBorrowOpt, "elementGetBorrowOpt");
+  pick(opts.boundsCompoundOpt, "boundsCompoundOpt");
+  pick(opts.readOnlyCallOpt, "readOnlyCallOpt");
+  pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");
+  pick(opts.devirtInterOpt, "devirtInterOpt");
+  pick(opts.strengthDivRemOpt, "strengthDivRemOpt");
+  return any ? switches : undefined;
+}
+
+/**
  * Compile rho source code through the full pipeline:
  * Lexer -> Parser -> Type Checker -> IR Lowering -> RC Insert + Verify -> Wasm Binary.
  *
@@ -462,8 +490,10 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
       diagnostics: checked.diagnostics,
     };
   }
+  const switches = pipelineSwitchesOf(opts);
   return compileChecked(checked, {
     ...opts,
+    ...(switches !== undefined ? { switches } : {}),
     source,
     // The source map's one-file table (a single-file compile's `sources`
     // carries the root path exactly as the caller spelled it).
@@ -486,56 +516,6 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
 function compileChecked(
   checked: CheckResult,
   opts: {
-    tailCallOpt?: boolean;
-    borrowSandwichOpt?: boolean;
-    /**
-     * Internal switch for the indexed-element read's retained-window elision
-     * (default on): the element get marked `borrowResult` and the read temp's
-     * drop deleted where the window law pins the array slot (rcborrow.ts).
-     * Test code and the lab A/B harness pass false to keep the get's
-     * retain/release pair, so both sides of the record ride one compiler.
-     */
-    elementGetBorrowOpt?: boolean;
-    /**
-     * Internal switch for the counting law's compound condition (default on):
-     * a `while` whose condition is `counter < end && REST` — the filter, take
-     * and search spellings, std/iter's terminals among them — matches the
-     * counting proof when the REST is a pure scalar spine (bounds.ts). Test
-     * code and the lab A/B harness pass false to keep those loops' per-element
-     * checks, so both sides of the record ride one compiler.
-     */
-    boundsCompoundOpt?: boolean;
-    /**
-     * Internal switch for the read-only user call's borrowed rewrite (default
-     * on): the callee whose first parameter the escape analysis proves never
-     * stored enters `borrowedRecv` and every dup-shaped call site names the
-     * source local under `borrowRecv` (rcborrow.ts) — `self.report()` inside
-     * a mut body costs no retain/release pair. Test code and the lab A/B
-     * harness pass false to keep the owned pairs, so both sides of the record
-     * ride one compiler.
-     */
-    readOnlyCallOpt?: boolean;
-    /**
-     * Internal switch for the read-only heap parameters' borrowed rewrite
-     * above position 0 (default on): the callee whose every heap parameter
-     * the escape analysis proves never stored enters `borrowedRecv` on all
-     * of them and every dup-shaped call site names the source locals under
-     * `borrowArgs` (rcborrow.ts) — a read-only cross-call parameter costs no
-     * retain/release pair. Test code and the lab A/B harness pass false to
-     * keep the owned pairs, so both sides of the record ride one compiler.
-     */
-    readOnlyParamsOpt?: boolean;
-    /**
-     * Internal switch for the interprocedural devirtualization pass (default
-     * on): the callee whose provable arguments the caller-side facts carry is
-     * specialized per argument set and the clone's dispatches rewrite direct
-     * (devirt-inter.ts, immediately after the same-frame devirt pass). Test
-     * code and the lab A/B harness pass false to keep the indirect form, so
-     * both sides of the record ride one compiler; the off build is the
-     * pass's byte-identity baseline. A size build stands down with the other
-     * growth passes regardless of the switch.
-     */
-    devirtInterOpt?: boolean;
     path?: string;
     modulePath?: string;
     /**
@@ -547,8 +527,13 @@ function compileChecked(
     build?: EmitOptions;
     /** The optimization level (see ProjectOptions.opt); the default is "speed". */
     opt?: "none" | "size" | "speed";
-    /** The division-by-constant strength reduction's switch (default on). */
-    strengthDivRemOpt?: boolean;
+    /**
+     * The A/B switches' internal bag (pipeline.ts's PipelineOverrides): the
+     * levers that configure the pass pipeline and the lowering's division
+     * lever, mapped from the public option names by `compile`/`compileProject`
+     * (`pipelineSwitchesOf`). The per-switch prose lives on the bag.
+     */
+    switches?: PipelineOverrides;
     /**
      * Collect the loop vectorizer's per-loop remarks (vec.ts) onto the
      * result's `vectorizeReport`. Diagnostic only — the compiled bytes are
@@ -593,7 +578,9 @@ function compileChecked(
     // lowering bakes every literal address with it; the emitter segments and
     // lays out the heap with the same number).
     ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
-    ...(opts?.strengthDivRemOpt !== undefined ? { strengthDivRem: opts.strengthDivRemOpt } : {}),
+    ...(opts?.switches?.strengthDivRemOpt !== undefined
+      ? { strengthDivRem: opts.switches.strengthDivRemOpt }
+      : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     ...(opts?.path !== undefined ? { path: opts.path } : {}),
     ...(opts?.reuse !== undefined && opts?.sourceFiles !== undefined
@@ -782,9 +769,11 @@ export function compileProject(
 ): ProjectCompileResult {
   const project = buildProject(source, opts);
   const checked = project.check;
+  const switches = pipelineSwitchesOf(opts);
   const result: CompileResult = checked.ok
     ? compileChecked(checked, {
         ...opts,
+        ...(switches !== undefined ? { switches } : {}),
         source,
         // The source map's file table: every loaded file at its composite
         // offset, root first — the same order the composite joins.
