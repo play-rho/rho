@@ -40,9 +40,6 @@ import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const REPO_STD = fileURLToPath(new URL("../../../packages/std/src/", import.meta.url));
-// The copied units' keep home: the canonical package's lint-keeps.toml (the
-// root std tree's own file holds only the test drivers' keeps).
-const REPO_STD_KEEPS = fileURLToPath(new URL("../../../packages/std/lint-keeps.toml", import.meta.url));
 
 /** Run the CLI from inside `dir`, so manifest discovery and search see that tree. */
 function rhoIn(dir, ...args) {
@@ -100,19 +97,6 @@ function vendorStd(projectDir, route) {
       cpSync(src, join(out, entry));
     }
   }
-  // The keep file rides the tree: the keeps are the copied units' own
-  // deliberate findings, so the copied tree answers the same gate. The
-  // units' keeps live in the canonical package's keep home (its paths
-  // spell the source root); the vendored tree is flat, so the src/
-  // prefix comes off each path. The drivers' keeps stay behind with the
-  // tests themselves — the tests directory is not vendored, so their
-  // tables (path under tests/) drop out of the copied list.
-  const unitKeeps = readFileSync(REPO_STD_KEEPS, "utf8")
-    .replaceAll('path = "src/', 'path = "')
-    .split(/(?=\[keep\.)/)
-    .filter((chunk) => !chunk.includes('path = "tests/'))
-    .join("");
-  writeFileSync(join(out, "lint-keeps.toml"), unitKeeps);
   const rewrite = (file) => {
     const text = readFileSync(file, "utf8");
     // The package-internal spellings become the vendored package's
@@ -288,17 +272,6 @@ describe("the capability boundary: no name, route or filename grants anything", 
       for (const unit of ["stream.rho", "io.rho", "bytesio.rho"]) {
         cpSync(join(REPO_STD, unit), join(alone, unit));
       }
-      // The style keeps ride the canonical package's keep home: the copied
-      // units' own deliberate findings, with the src/ prefix stripped off
-      // each path (the alone dir's units sit flat beside the keep file) and
-      // the drivers' tables dropped (their tests/ paths name nothing here),
-      // so the exit status stays the compile's verdict.
-      const unitKeeps = readFileSync(REPO_STD_KEEPS, "utf8")
-        .replaceAll('path = "src/', 'path = "')
-        .split(/(?=\[keep\.)/)
-        .filter((chunk) => !chunk.includes('path = "tests/'))
-        .join("");
-      writeFileSync(join(alone, "lint-keeps.toml"), unitKeeps);
       const check = rhoIn(dir, "lint", join(alone, "stream.rho"));
       assert.equal(
         check.status,

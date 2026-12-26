@@ -5,8 +5,8 @@
      (packages/compiler/test/diagnostics-codes.test.ts) holds this section's
      codes to exactly the allocated set. -->
 
-Every diagnostic carries a stable code, a source span, a severity (`error` or
-`warning`) and a plain-English message. Codes are grouped by phase into blocks, and
+Every diagnostic carries a stable code, a source span, a severity (`error`,
+`warning` or `hint`) and a plain-English message. Codes are grouped by phase into blocks, and
 inside a block each family of errors holds exactly one code — the compiler's own
 table (`@play-rho/compiler/diagnostics`) is the single source of truth for the set,
 and a census test fails the build the moment the compiled diagnostic surface, this
@@ -162,12 +162,54 @@ The allocation policy:
   registry's rows imported, or rho's own findings shape) — applying every
   mechanical fix in place under the formatter's never-lose-a-comment law.
   One rule table backs both ends: `packages/compiler/src/lint-rules.ts`
-  (exported as `@play-rho/compiler/lint-rules`) holds every lint's code,
-  stable name, voice and quick-fix family and title, and the lint pass and
-  the language server both derive from it — where a rule carries a mechanical
-  fix, the editor's code action applies `rho lint --fix`'s exact edits, so
-  the two ends cannot drift apart (parity tests hold the table to it over
-  real fixtures).
+  (exported as `@play-rho/compiler/lint-rules`) holds every lint's whole
+  DECLARED DISPOSITION — the code, the stable name, the voice that computes
+  the diagnostic, the severity, whether `rho lint` gates on it, whether a
+  source site may acknowledge it, and the safe quick fixes with the surface
+  each applies on — and the lint pass, the CLI command and the language
+  server all derive from that one row. No surface keeps an ad-hoc list that
+  overrides a severity, re-gates a hint, or offers a fix the row does not
+  declare.
+
+  The disposition law:
+  - The severity is the registry's vocabulary (`error`, `warning`, `hint`)
+    on every surface: the CLI prints and counts the finding at it, and the
+    language server publishes the matching LSP severity (error, warning,
+    hint). A hint row never gates — `rho lint` exits 0 while only hints
+    stand — and a language-server-voice row never gates, because the lint
+    command never computes it. Today exactly one rule declares the hint:
+    W0210, pure style advice, where needing a suppression to keep a
+    deliberate manual loop would be the wrong shape.
+  - No rule may be acknowledged at a source site, and no user-authored
+    suppression file, baseline or inline ignore directive exists — for any
+    rule, in any spelling. A finding is fixed in the source or the lint
+    must not raise it; a hint needs no suppression to keep the exit at 0.
+    A general acknowledgement policy (identical mechanics for every rule
+    that declares it, a required non-empty reason, one line, one rule, one
+    file) would have to exist before any rule declares it acknowledgable,
+    and none does.
+  - "Worth suggesting" and "safe to rewrite" are separate declarations.
+    Every fix names its surface: `carried` — the compiler attaches the
+    edits, `rho lint --fix` applies them in place (recompiling and
+    reverting on any refusal), and the editor offers the same edits as a
+    code action; or `lsp` — an editor-only quick fix the lint command never
+    applies. Every fix names its proof: `shape` (the diagnostic's own span
+    proves the edit) or `range-loop` (W0210's conversion, offered only
+    under the stricter proof: the checker resolves a built-in indexable
+    sequence, so `.len()` and the index read are compiler operations rather
+    than a user-defined `len` or `Index`; the body carries no call,
+    closure, deferred statement, index write or other alias escape that
+    could change the length; the counter is not written elsewhere,
+    rebound, captured or read after the loop; no `continue` targets the
+    loop; and no comment sits in a rewritten region). The proof is the same
+    predicate that makes the finding a finding — where it fails, the
+    conversion is offered nowhere. The editor re-derives the proof over the
+    current buffer at action time, and the conversion's acceptance is a
+    differential one: the rewritten program recompiles and runs to the same
+    value with its comments intact.
+  - Parity tests hold every row's declared CLI severity, LSP severity, fix
+    surface and acknowledgement to the real fixtures, so the table, the
+    compiler, the command and the editor cannot disagree in any direction.
 
 | code | phase | family | covers |
 |---|---|---|---|
@@ -249,7 +291,7 @@ The allocation policy:
 | `W0207` | type checker | redundant qualified constructors | a built-in Option/Result constructor spelled qualified (`Option.Some(x)`, `Result.Err(e)`, the value `Option.None`, a `Result.Ok(v)` pattern) where the bare form resolves to the same constructor — bare spellings resolve by the expected type (a pattern, by the scrutinee's) unless a user function or variant shadows them; the lint stays silent on explicit type arguments, shadowing names, constructor-value positions, constructor prefixes under further dots (whose bare spelling parses as a path call) and synthesized bodies, and the fix deletes the `Option.`/`Result.` head |
 | `W0208` | documentation | missing doc paragraphs | a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it; the lints ride `rho lint` and the language server, never a plain compile, and the fix inserts a skeleton |
 | `W0209` | documentation | module example coverage | a std-profile unit — selected only by the lint command's `--std-profile <root>` flag, never by a directory name, a route or a filename — whose header `///` run carries no fenced `rho` example — the tested-examples law compiles and runs the block; the std suite gates on it |
-| `W0210` | style lint | manual index loops | a `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop pacing itself by hand — a report-only warning: a range evaluates its bound once while the `while` re-evaluates it each iteration, so aliasing, calls or user-defined `len`/`Index` access can change the meaning; `rho lint --fix` never rewrites it |
+| `W0210` | style lint | manual index loops | a plain `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop over a compiler-owned sequence, pacing itself by hand — the block's one declared hint: it reports on every surface and never fails `rho lint` (exit 0), and no directive, suppression file or baseline may silence it. A range evaluates its bound once while the `while` re-evaluates it each iteration, so aliasing can change the meaning; `rho lint --fix` never rewrites it. Every walk with additional behavior (counter writes or reads after the loop, `continue`, sequence access by name, calls, closures, deferred or indexed writes) and every user-defined `len`/`Index` type stays silent. The editor offers the conversion as an opt-in quick fix exactly where the strict proof holds (see the disposition law), and nowhere else |
 | `W0211` | style lint | manual unwrap-or matches | a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand; the checker records only matches it resolved over the builtin Option/Result, `rho lint --fix` rewrites the plain-value fallbacks, and a computed fallback (whose eager evaluation the method would change) never reports |
 | `W0212` | language server | camelCase law | a value or function name that starts uppercase — the camelCase law of the style guide, served by the language server's lint voice over the open buffer |
 | `W0213` | language server | discarded statement values | an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes |

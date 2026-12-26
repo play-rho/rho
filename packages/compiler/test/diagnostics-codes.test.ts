@@ -214,14 +214,16 @@ describe("diagnostics code census", () => {
         );
         continue;
       }
-      // The severity law: an E code refuses the compile, a W code only warns.
+      // The severity law: an E code refuses the compile, a W code warns or
+      // hints at the lint table's declared severity (W0210, the one hint,
+      // advises without gating).
       const isError = row.code.startsWith("E") && row.code !== "E0008";
       if (isError) {
         assert.equal(result.ok, false, `${row.code}: the reproducer must fail the compile`);
       } else {
         assert.ok(
-          hits.every((d) => d.severity === "warning"),
-          `${row.code}: every raised diagnostic must be a warning`,
+          hits.every((d) => d.severity === "warning" || d.severity === "hint"),
+          `${row.code}: every raised diagnostic must be a warning or a declared hint`,
         );
       }
     }

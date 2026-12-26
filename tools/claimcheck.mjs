@@ -2371,7 +2371,8 @@ for (const [name, src, wantOut, wantRet] of P) {
         console.log("RED " + name + " — main()=" + ret + ", want " + wantRet.want + ", live " + live + ", out " + JSON.stringify(out));
       } else {
         green++;
-        console.log("OK  " + name + " -> " + wantRet.code + " warning + runs clean (" + ret + ")");
+        const severity = hits.length === 1 ? hits[0].severity : "warning";
+        console.log("OK  " + name + " -> " + wantRet.code + " " + severity + " + runs clean (" + ret + ")");
       }
     } catch (e) {
       red++; reds.push(name);

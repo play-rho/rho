@@ -433,6 +433,7 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
                   path === `${root}/${dirSegmentAbove(path)}/mod.rho`),
             ),
           voice,
+          types: checked.typeOf,
         }),
       );
       if (voice.indexLoop) {
@@ -1588,8 +1589,17 @@ export {
   lintModule,
   lintVoiceFor,
   missingDocSkeleton,
+  rangeLoopConversionEdits,
 } from "./lints.js";
-export type { LintOptions, LintVoice, LintModuleInput } from "./lints.js";
+export type { LintOptions, LintVoice, LintModuleInput, RangeLoopConversion } from "./lints.js";
+export type {
+  LintAcknowledgement,
+  LintFixProof,
+  LintFixSurface,
+  LintRule,
+  LintRuleFix,
+  LintSeverity,
+} from "./lint-rules.js";
 export {
   DIAGNOSTIC_CODES,
   DIAGNOSTIC_BLOCKS,

@@ -13,7 +13,14 @@ export interface LineCol {
   col: number;
 }
 
-export type Severity = "error" | "warning";
+/**
+ * The severity one diagnostic reports at. `"hint"` is the lint table's
+ * advisory voice (the disposition law in spec/internals/diagnostics.md): a
+ * hint reports on every surface but never gates — `rho lint` exits 0 while
+ * only hints stand, and the language server publishes the LSP's Hint
+ * severity for it.
+ */
+export type Severity = "error" | "warning" | "hint";
 
 /**
  * One secondary label under a diagnostic: a span of the same file plus the
@@ -161,6 +168,13 @@ export function makeWarning(message: string, span: Span, code?: string): Diagnos
     return { severity: "warning", message, start: span.start, end: span.end, code };
   }
   return { severity: "warning", message, start: span.start, end: span.end };
+}
+
+export function makeHint(message: string, span: Span, code?: string): Diagnostic {
+  if (code !== undefined) {
+    return { severity: "hint", message, start: span.start, end: span.end, code };
+  }
+  return { severity: "hint", message, start: span.start, end: span.end };
 }
 
 /**
