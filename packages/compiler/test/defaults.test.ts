@@ -427,6 +427,20 @@ describe("default parameter values", () => {
     );
     assert.ok(result.diagnostics.some((d) => d.code === "E0201"));
   });
+
+  it("refuses a default on a trait requirement's parameter (the surface law, E0200)", () => {
+    // A trait requirement is the signature every impl and every bound call
+    // must match; the default is one function's own call-site law, so it has
+    // no meaning there. The span is the default expression itself.
+    const source = "trait Speak { fn speak(self, times: i32 = 1); }\nfn main() -> i32 { 0 }";
+    const message =
+      "a parameter default has no meaning here: a trait requirement's signature is the surface every impl and every bound call must match — defaults are one function's own call-site law, so they have no meaning here";
+    const hit = check(source).diagnostics.find((d) => d.message === message);
+    assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
+    assert.equal(hit.code, "E0200");
+    assert.equal(hit.start, source.indexOf("= 1") + 2);
+    assert.equal(hit.end, source.indexOf("= 1") + 3);
+  });
 });
 
 describe("default parameters: recovery keeps the checker total", () => {

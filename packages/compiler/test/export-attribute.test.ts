@@ -144,6 +144,31 @@ describe("#[export]: the placement law (E0225)", () => {
       "E0201",
     );
   });
+
+  it("refuses #[export(handle)] on the types with no handle face: a value struct and an enum", () => {
+    // The handle face is a heap struct's face: a value struct's instances
+    // are inline member groups with no pointer to hold, and an enum's are
+    // tagged values with no identity — both refuse the handle spelling at
+    // the mode law (E0225), spanned on the type's own name.
+    const valueStruct = "#[export(handle)]\npub value struct P { n: i32 }\nfn main() -> i32 { 0 }";
+    const pStart = valueStruct.indexOf("pub value struct ") + "pub value struct ".length;
+    expectError(
+      valueStruct,
+      "#[export(handle)] on 'P' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face",
+      pStart,
+      pStart + 1,
+      "E0225",
+    );
+    const enumDecl = "#[export(handle)]\npub enum M { On, Off }\nfn main() -> i32 { 0 }";
+    const mStart = enumDecl.indexOf("pub enum ") + "pub enum ".length;
+    expectError(
+      enumDecl,
+      "#[export(handle)] on 'M' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face",
+      mStart,
+      mStart + 1,
+      "E0225",
+    );
+  });
 });
 
 describe("#[export]: the export names (E0226)", () => {

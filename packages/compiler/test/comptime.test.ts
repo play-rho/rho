@@ -402,6 +402,21 @@ fn main() -> i32 { 0 }
     const res = formatResult(source);
     assert.equal(res.unplacedComments, 0, "no comment placement loss");
   });
+
+  it("refuses the statement form: comptime names a whole constant initializer (E0240)", () => {
+    // A comptime prefix reached inside a body is the form-misuse refusal,
+    // spanned on the whole wrapped expression — the wrap's own spelling is
+    // the whole initializer, never a statement's evaluation.
+    const source = "fn build() -> i32 { return 7; }\nfn main() -> i32 { comptime build(); return 0; }";
+    const message =
+      "comptime is a constant-initializer form — write the whole initializer as 'const NAME: T = comptime f(...);' (E0240)";
+    const hit = check(source).diagnostics.find((d) => d.message === message);
+    assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
+    assert.equal(hit.code, "E0240");
+    const start = source.indexOf("comptime build()");
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + "comptime build()".length);
+  });
 });
 
 // -- the audit's edges: recursion shapes, modules, strings, budgets, and the

@@ -308,4 +308,23 @@ describe("never-pinned primitive receiver contracts (intrinsic vocabulary)", () 
       `the four receivers are the whole report: ${JSON.stringify(diagnostics.map((d) => d.message))}`,
     );
   });
+
+  it("weak_upgrade refuses a non-weak argument, spanned on the argument", () => {
+    // The weak observer's own type contract: the argument must already be a
+    // Weak[T] (the method surface's twin `w.upgrade()` answers only on a
+    // weak receiver), so an i32 is refused at the argument itself.
+    const src = "fn main() -> i32 { weak_upgrade(7); return 0; }";
+    const diagnostics = checkIntrinsic(src).diagnostics;
+    expectDiagInResult(diagnostics, {
+      message: "weak_upgrade requires a weak[T] value, found 'i32'",
+      code: "E0205",
+      start: src.indexOf("7"),
+      end: src.indexOf("7") + 1,
+    });
+    assert.equal(
+      diagnostics.length,
+      1,
+      `the refusal is the whole report: ${JSON.stringify(diagnostics.map((d) => d.message))}`,
+    );
+  });
 });

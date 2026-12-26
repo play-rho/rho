@@ -177,6 +177,75 @@ describe("interpolation format specs: width and flags", () => {
   });
 });
 
+describe("interpolation format specs: dynamic width and precision", () => {
+  it("takes the precision from a run-time i32 (`${f:.${p}}`)", async () => {
+    // A dynamic width or precision is never a no-op: its value is a
+    // run-time fact, so the piece leaves every constant path.
+    await pin("${f:.${p}}", "3.14", "let f = 3.14159; let p = 2;");
+  });
+
+  it("takes the width from a run-time i32 (`${v:${w}}`)", async () => {
+    await pin("${v:${w}}", "    42", "let v = 42; let w = 6;");
+  });
+
+  it("refuses a dynamic precision whose value is not i32 (E0200 at the expression)", () => {
+    const src = 'fn main() -> i32 { let f = 1.5; let p = 2.5; let s = "${f:.${p}}"; println(s); return 0; }';
+    const hit = compile(src).diagnostics.find(
+      (d) => d.message === "a dynamic format-spec precision must be i32, found 'f64'",
+    );
+    assert.ok(hit !== undefined, `expected the precision refusal in: ${JSON.stringify(compile(src).diagnostics)}`);
+    assert.equal(hit.code, "E0200");
+    const start = src.indexOf(".${p}") + 3; // the `p` the runtime formatter would read
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + 1);
+    const str = 'fn main() -> i32 { let f = 1.5; let p = "x"; let s = "${f:.${p}}"; println(s); return 0; }';
+    assert.ok(
+      compile(str).diagnostics.some(
+        (d) => d.message === "a dynamic format-spec precision must be i32, found 'string'",
+      ),
+      "a string-valued precision refuses with the same voice",
+    );
+  });
+
+  it("refuses an exponent spec whose operand is not a float (E0200 at the spec)", () => {
+    const src = 'fn main() -> i32 { let x = 3; let s = "${x:e}"; println(s); return 0; }';
+    const hit = compile(src).diagnostics.find(
+      (d) => d.message === "exponent spec 'e' applies to f64 and f32 only, found 'i32'",
+    );
+    assert.ok(hit !== undefined, `expected the exponent refusal in: ${JSON.stringify(compile(src).diagnostics)}`);
+    assert.equal(hit.code, "E0200");
+    const start = src.indexOf(":e") + 1; // the spec text the grammar read
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + 1);
+    const str = 'fn main() -> i32 { let x = "a"; let s = "${x:E}"; println(s); return 0; }';
+    assert.ok(
+      compile(str).diagnostics.some(
+        (d) => d.message === "exponent spec 'E' applies to f64 and f32 only, found 'string'",
+      ),
+      "the exponent spec refuses a string operand with the same voice",
+    );
+  });
+
+  it("refuses the ',' grouping on a non-number piece (E0200 at the spec)", () => {
+    const src = 'fn main() -> i32 { let s0 = "a"; let s = "${s0:,}"; println(s); return 0; }';
+    const hit = compile(src).diagnostics.find(
+      (d) => d.message === "the ',' grouping applies to numbers only, found 'string'",
+    );
+    assert.ok(hit !== undefined, `expected the grouping refusal in: ${JSON.stringify(compile(src).diagnostics)}`);
+    assert.equal(hit.code, "E0200");
+    const start = src.indexOf(":,") + 1;
+    assert.equal(hit.start, start);
+    assert.equal(hit.end, start + 1);
+    const bool = 'fn main() -> i32 { let b = true; let s = "${b:,}"; println(s); return 0; }';
+    assert.ok(
+      compile(bool).diagnostics.some(
+        (d) => d.message === "the ',' grouping applies to numbers only, found 'bool'",
+      ),
+      "the grouping refuses bool with the same voice",
+    );
+  });
+});
+
 describe("interpolation format specs: strings", () => {
   it("truncates on a character boundary", async () => {
     await pin("${s:.1}", "h", 'let s = "héllo";');
