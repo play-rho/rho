@@ -12,10 +12,8 @@
         <p class="eyebrow" data-i18n="faq.eyebrow">The FAQ</p>
         <h1 data-i18n-html="faq.head">The traps, <em>each one runnable</em></h1>
         <p class="lede" data-i18n-html="faq.lede">
-          The corners of rho that surprise a reader arriving from another language — every
-          trap stated as a question, answered with a program that compiles and runs right
-          here, its result pinned like every card on the site.
-        </p>
+            The corners of rho that surprise a reader arriving from another language — every trap stated as a question, answered with a program that compiles and runs right here, its result checked like every card on the site.
+          </p>
         <div class="actions">
           <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
           <a class="btn" href="../cookbook/" data-i18n="nav.cookbook">Cookbook</a>
@@ -300,14 +298,7 @@ fn main() -> i32 {
         <div>
           <h2 data-i18n="faq.i64.title">What does an i64 look like from JavaScript?</h2>
           <p data-i18n-html="faq.i64.body">
-            A <code>bigint</code>. At the rho_abi boundary an <code>i64</code> parameter
-            accepts a plain number when it is a safe integer (the glue converts) or a
-            <code>bigint</code> spelled directly, and an <code>i64</code> <em>result</em> always
-            comes back a <code>bigint</code> — because JavaScript's <code>number</code> cannot
-            carry the range exactly. Inside rho the width is exact everywhere: the card
-            computes fib(79) = 14472334024676221, digits past
-            <code>Number.MAX_SAFE_INTEGER</code>, and holds it against the literal. The
-            interop page pins the boundary calls themselves.
+            A <code>bigint</code>. At the rho_abi boundary an <code>i64</code> parameter accepts a plain number when it is a safe integer (the glue converts) or a <code>bigint</code> spelled directly, and an <code>i64</code> <em>result</em> always comes back a <code>bigint</code> — because JavaScript's <code>number</code> cannot carry the range exactly. Inside rho the width is exact everywhere: the card computes fib(79) = 14472334024676221, digits past <code>Number.MAX_SAFE_INTEGER</code>, and holds it against the literal. The interop page checks the boundary calls themselves.
           </p>
         </div>
         <div class="guide-cards">

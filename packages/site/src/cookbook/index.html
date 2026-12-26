@@ -12,10 +12,8 @@
         <p class="eyebrow" data-i18n="cookbook.eyebrow">The cookbook</p>
         <h1 data-i18n-html="cookbook.head">Recipes for <em>jobs that come up</em></h1>
         <p class="lede" data-i18n-html="cookbook.lede">
-          Each recipe is one task, stated in a sentence, done in a program small enough to
-          read whole — and every card compiles and runs right here, its result pinned the way
-          the guide's cards are.
-        </p>
+            Each recipe is one task, stated in a sentence, done in a program small enough to read whole — and every card compiles and runs right here, its result checked the way the guide's cards are.
+          </p>
         <div class="actions">
           <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
           <a class="btn" href="../faq/" data-i18n="nav.faq">FAQ</a>
@@ -33,16 +31,7 @@
         <div>
           <h2 data-i18n="cookbook.json.title">Parse JSON into a tree and walk it</h2>
           <p data-i18n-html="cookbook.json.body">
-            <code>std/json</code> parses bytes into the <code>Json</code> enum —
-            <code>Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>,
-            <code>Str</code>, <code>Arr</code>, <code>Obj</code> — never a trap: a malformed
-            document answers a positioned error. A field reads through <code>get</code>
-            (an <code>Option</code>, because a key can be missing) or
-            <code>getOr</code> with the fallback spelled; the walk below sums every
-            <code>Int</code> with an explicit stack, so a deep document is bounded by memory,
-            not by the wasm stack. The canonical serialization round-trips:
-            <code>serialize(parse(text))</code> is a fixed point, and object members come back
-            sorted by key bytes.
+            <code>std/json</code> parses bytes into the <code>Json</code> enum — <code>Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>Str</code>, <code>Arr</code>, <code>Obj</code> — never a trap: a malformed document answers a positioned error. A field reads through <code>get</code> (an <code>Option</code>, because a key can be missing) or <code>getOr</code> with the fallback spelled; the walk below sums every <code>Int</code> with an explicit stack, so a deep document is bounded by memory, not by the wasm stack. The canonical serialization round-trips: <code>serialize(parse(text))</code> is a fixed point, and object members come back sorted by key bytes. The error side is the library tier: the card matches the positioned <code>JErr</code> at the call (<code>errMsg</code> for the reason, <code>errPos</code> for the byte); a script that only reports and stops may carry the plain <code>Result[T, string]</code> instead — the one <code>impl From[JErr] for string</code> bridge where the two types meet, then <code>?</code> at every crossing (the guide's errors stop runs both shapes).
           </p>
         </div>
         <div class="guide-cards">
@@ -248,14 +237,7 @@ fn main() -> i32 {
         <div>
           <h2 data-i18n="cookbook.png.title">Build and transform a PNG from code</h2>
           <p data-i18n-html="cookbook.png.body">
-            <code>graphics/image</code> writes and reads real PNGs: <code>encodePng</code> stores
-            a pixel buffer as a valid file's bytes (the stored-block encoder),
-            <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib
-            stream and the five row filters, and answers RGB8 — or refuses with a positioned
-            error. The transforms are the analysis front end's classics: a bilinear resize and
-            a BT.601 gray conversion, then a CRC-32 over the result the way a test fixture
-            pins it. The pixel layout is one law everywhere:
-            <code>pixels[(y * width + x) * 3]</code> is the red byte.
+            <code>graphics/image</code> writes and reads real PNGs: <code>encodePng</code> stores a pixel buffer as a valid file's bytes (the stored-block encoder), <code>decodePng</code> walks the chunks, verifies every CRC, undoes the zlib stream and the five row filters, and answers RGB8 — or refuses with a positioned error. The transforms are the analysis front end's classics: a bilinear resize and a BT.601 gray conversion, then a CRC-32 over the result, held against the recorded value the way a test fixture checks it. The pixel layout is one rule everywhere: <code>pixels[(y * width + x) * 3]</code> is the red byte.
           </p>
         </div>
         <div class="guide-cards">
@@ -339,21 +321,11 @@ fn main() -> i32 {
 
       <section class="guide-stop" id="audio">
         <div>
-          <h2 data-i18n="cookbook.audio.title">Write an AudioWorklet filter's math, and pin it</h2>
+          <h2 data-i18n="cookbook.audio.title">
+            Write an AudioWorklet filter's math, and verify it
+          </h2>
           <p data-i18n-html="cookbook.audio.body">
-            The effect an AudioWorklet runs on the browser's audio thread is a per-sample
-            loop over one render quantum — the 128 frames a processor's <code>process()</code>
-            answers — and that loop is plain arithmetic, so it can be written and pinned
-            before it ships. The card spells the math
-            <code>webaudioWorkletProcessorSource()</code> packages into the shipped
-            processor: the four oscillator shapes, the linear parameter ramp, the gain
-            multiplying its mixed input, the destination summing and clamping once. It
-            builds the same graph through <code>web/webaudio</code> — a 440 Hz sine into
-            a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds
-            every sample the loop computes against the engine's: bit for bit once the
-            f64 mix narrows into the f32 samples the destination writes. The context and
-            its nodes close when the frame ends (the Drops), so a finished run leaves
-            nothing live.
+            The effect an AudioWorklet runs on the browser's audio thread is a per-sample loop over one render quantum — the 128 frames a processor's <code>process()</code> answers — and that loop is plain arithmetic, so it can be written and verified before it ships. The card spells the math <code>webaudioWorkletProcessorSource()</code> packages into the shipped processor: the four oscillator shapes, the linear parameter ramp, the gain multiplying its mixed input, the destination summing and clamping once. It builds the same graph through <code>web/webaudio</code> — a 440 Hz sine into a gain that ramps 0.8 down to 0.2 across the block — renders it, and holds every sample the loop computes against the engine's: bit for bit once the f64 mix narrows into the f32 samples the destination writes. The context and its nodes close when the frame ends (the Drops), so a finished run leaves nothing live.
           </p>
         </div>
         <div class="guide-cards">

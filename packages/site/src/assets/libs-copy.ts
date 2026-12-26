@@ -72,7 +72,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/svg":
       "SVG path data's fill and stroke halves: the `d` attribute subset walked into graphics/geom rings and outlines, rasterized onto a graphics/image Image, written in rho.",
     "lib.tagline.graphics/design":
-      "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face, written in rho on top of the units that own those rules (graphics/image's RGBA surface and alpha handling, graphics/geom's Mat2d and coverage machinery, graphics/color's pixel, graphics/font's outlines).",
+      "the image-design toolkit: the layer stack with the separable blend modes, the affine image transform, the multi-stop gradients, the anti-aliased strokes and fills, and text set from a TrueType face, written in rho on top of the units that state the rules (graphics/image's RGBA surface and alpha behavior, graphics/geom's Mat2d and coverage machinery, graphics/color's pixel, graphics/font's outlines).",
     "lib.tagline.graphics/hyphen":
       "Liang's English hyphenation patterns: TeX's own en-US pattern set as ONE bucketed string with the exact tex.web matcher, the answer graphics/tex builds its discretionary breaks from.",
     "lib.tagline.graphics/tex":
@@ -95,30 +95,30 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/serial":
       "the host's serial ports: open a port with its line settings, write request frames, read the answers back, and drive the signal lines.",
     "lib.tagline.web/midi":
-      "the host's MIDI devices: open the recorded device session, send messages to its output side, read its recorded answers off the input side, and speak the message shapes — the channel voice messages and the SysEx envelope, their byte spellings and their range rules — that the Standard MIDI File (web/midi/smf) rides.",
+      "the host's MIDI devices: open the recorded device session, send messages to its output side, read its recorded answers off the input side, and speak the message format — the channel voice messages and the SysEx envelope, their byte spellings and their range checks — that the Standard MIDI File (web/midi/smf) rides.",
     "lib.tagline.web/webgl":
-      "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the pixels and state back exactly as drawn.",
+      "the host's WebGL contexts: open a recorded context, build the shader/program/buffer pipeline, upload vertices and textures as plain bytes, draw, and read the drawn pixels and state back.",
     "lib.tagline.web/webcodecs":
       "video frames in and out: build a frame from rho memory with its sizes, strides, pixel format and 64-bit microsecond timestamp stated, read its planes back, view an i420 frame's YUV planes, recycle frames through a strictly-owned pool, run the sequential decode -> process -> encode pipeline, and encode through a recorded encoder.",
     "lib.tagline.web/webgpu":
       "the host's WebGPU devices: open the recorded device session, read the recorded adapter's facts, state buffers and textures with their sizes and usages, write and copy bytes under the stated layout rules, run compute passes over a recorded WGSL pipeline's outputs, and read the mapped ranges back.",
     "lib.tagline.nn/nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
     "lib.tagline.kernels/vector":
-      "the one-dimensional numeric kernels over Array[f64] — plain scalar loops with fixed, documented accumulation orders, so the vectorizer may speed them up but never move their answers, written in rho.",
+      "the one-dimensional numeric kernels over `Array[f64]`, written in rho.",
     "lib.tagline.kernels/vectorf32":
-      "kernels/vector's f32 twin: the same one-dimensional kernels over Array[f32], one shared error shape, the same aliasing and allocation behavior.",
+      "the one-dimensional numeric kernels over `Array[f32]`, written in rho; `kernels/vector`'s f32 twin.",
     "lib.tagline.kernels/intvector":
-      "kernels/vector's integer twin: the exact one-dimensional kernels over Array[i32], bit-identical under every build, engine and vectorizer.",
+      "the exact one-dimensional integer kernels over `Array[i32]`, written in rho; `kernels/vector`'s integer twin.",
     "lib.tagline.kernels/gemm":
-      "dense matrix multiply over flat row-major arrays: the i-k-j walk order stated once, the inner dimension checked on entry.",
+      "dense matrix multiply over flat row-major arrays, written in rho.",
     "lib.tagline.ndarray/dense":
-      "the dense row-major ndarray over Array[f64]: one shape fixed at construction with checked reshape and flatten, its copies riding the kernels package.",
+      "the dense row-major ndarray over `Array[f64]`, written in rho on the kernels package's copies.",
     "lib.tagline.ndarray/densef32":
-      "ndarray/dense's f32 twin, its copies riding kernels/vectorf32.",
+      "the dense row-major ndarray over `Array[f32]`, written in rho on the kernels package's copies — `kernels/vectorf32`'s shape twin.",
     "lib.tagline.ndarray/densei32":
-      "ndarray/dense's exact-integer twin over Array[i32].",
+      "the dense row-major ndarray over `Array[i32]`, written in rho on the kernels package's copies — the exact-integer twin.",
     "lib.tagline.ndarray/densei64":
-      "ndarray/dense's wide-integer twin over Array[i64].",
+      "the dense row-major ndarray over `Array[i64]`, written in rho — the wide-integer twin (its copy walks an ordinary loop: the kernels package ships no i64 copy kernel today).",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
@@ -206,7 +206,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/svg":
       "SVG 路径数据的填充与描边两半：`d` 属性子集走进 graphics/geom 的环与轮廓，再光栅化到 graphics/image 图像上，用 rho 写成。",
     "lib.tagline.graphics/design":
-      "图像设计工具箱：带可分离混合模式的图层栈、仿射图像变换、多站点渐变、抗锯齿描边与填充，以及来自 TrueType 字面的文字——架在拥有法则的单元之上用 rho 写成（graphics/image 的 RGBA 面与 alpha 法则、graphics/geom 的 Mat2d 与覆盖机制、graphics/color 的像素、graphics/font 的轮廓）。",
+      "图像设计工具箱：带可分离混合模式的图层栈、仿射图像变换、多站点渐变、抗锯齿描边与填充，以及来自 TrueType 字面的文字——架在陈述法则的单元之上用 rho 写成（graphics/image 的 RGBA 面与 alpha 行为、graphics/geom 的 Mat2d 与覆盖机制、graphics/color 的像素、graphics/font 的轮廓）。",
     "lib.tagline.graphics/hyphen":
       "Liang 英文断字模式集：TeX 自己的 en-US 全集以一个分桶字符串承载，配上 tex.web 的精确匹配器——graphics/tex 构建软连字符断点所依据的正是这份答案。",
     "lib.tagline.graphics/tex": "排版内核：TeX 的节点模型、感知字距的水平组装、Knuth-Plass 断行器（真实的 1981 年动态规划），以及绘制真实字形轮廓的 SVG 墨水，用 rho 写成。",
@@ -225,26 +225,29 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.web/webaudio": "宿主的离线音频图——源、增益与渲染出的目标混音，用 rho 包成。",
     "lib.tagline.web/serial": "宿主的串行端口：按线路设置打开端口，写请求帧，读回答，驱动 DTR/RTS/break 信号线。",
     "lib.tagline.web/midi":
-      "宿主的 MIDI 设备：打开录制的设备会话，向输出侧发送消息，从输入侧读回答，并说出消息法则——通道语音消息与 SysEx 包络、它们的字节拼写与范围法则——标准 MIDI 文件骑在其上。",
-    "lib.tagline.web/webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并读回钉住的像素与状态。",
+      "宿主的 MIDI 设备：打开录制的设备会话，向输出侧发送消息，从输入侧读回答，并说出消息格式——通道语音消息与 SysEx 包络、它们的字节拼写与范围规则——标准 MIDI 文件骑在其上。",
+    "lib.tagline.web/webgl": "宿主的 WebGL 上下文：打开录制的上下文，搭建着色器/程序/缓冲管线，以普通字节上传顶点与纹理，绘制并按所绘读回像素与状态。",
     "lib.tagline.web/webcodecs":
       "视频帧的进出：用 rho 内存构建帧——尺寸、步长、像素格式与 64 位微秒时间戳在构造时声明，读回平面字节，查看 i420 帧的 YUV 平面，经严格持有权的池回收帧，运行顺序的解码 -> 处理 -> 编码管线，通过录制好的编码器编码。",
     "lib.tagline.web/webgpu":
       "宿主的 WebGPU 设备：打开录制的设备会话，读回录制适配器的事实，按尺寸与用途声明缓冲与纹理，在声明布局法则下写入与拷贝字节，在录制 WGSL 管线的输出上运行计算通道，并读回映射区间。",
     "lib.tagline.nn/nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",
     "lib.tagline.kernels/vector":
-      "Array[f64] 上的一维数值内核——纯标量循环承载固定且文档写明的累加顺序，向量化可以提速，答案分毫不动，用 rho 写成。",
+      "`Array[f64]` 上的一维数值内核，用 rho 写成。",
     "lib.tagline.kernels/vectorf32":
-      "kernels/vector 的 f32 孪生：同一组一维内核架在 Array[f32] 上，共用一个错误形状与同样的别名与分配法则。",
+      "`Array[f32]` 上的一维数值内核，用 rho 写成；`kernels/vector` 的 f32 孪生。",
     "lib.tagline.kernels/intvector":
-      "kernels/vector 的整数孪生：Array[i32] 上的精确一维内核，在一切构建、引擎与向量化之下位位相同。",
+      "`Array[i32]` 上的精确一维整数内核，用 rho 写成；`kernels/vector` 的整数孪生。",
     "lib.tagline.kernels/gemm":
-      "平坦行主数组上的稠密矩阵乘：i-k-j 的遍历顺序一次言明，内积维度在门口校验。",
+      "平坦行主数组上的稠密矩阵乘，用 rho 写成。",
     "lib.tagline.ndarray/dense":
-      "Array[f64] 上的稠密行主多维数组：构造即定形，重排与摊平都经校验，拷贝架在 kernels 包之上。",
-    "lib.tagline.ndarray/densef32": "ndarray/dense 的 f32 孪生，拷贝架在 kernels/vectorf32 之上。",
-    "lib.tagline.ndarray/densei32": "ndarray/dense 的精确整数孪生，架在 Array[i32] 上。",
-    "lib.tagline.ndarray/densei64": "ndarray/dense 的宽整数孪生，架在 Array[i64] 上。",
+      "`Array[f64]` 上的稠密行主多维数组，架在 kernels 包的拷贝之上用 rho 写成。",
+    "lib.tagline.ndarray/densef32":
+      "`Array[f32]` 上的稠密行主多维数组，架在 kernels 包的拷贝之上用 rho 写成——`kernels/vectorf32` 的形状孪生。",
+    "lib.tagline.ndarray/densei32":
+      "`Array[i32]` 上的稠密行主多维数组，架在 kernels 包的拷贝之上用 rho 写成——精确整数孪生。",
+    "lib.tagline.ndarray/densei64":
+      "`Array[i64]` 上的稠密行主多维数组，用 rho 写成——宽整数孪生（其拷贝走普通循环：kernels 包今天不附带 i64 拷贝内核）。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",

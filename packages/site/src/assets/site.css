@@ -6300,10 +6300,29 @@ figure.api-doc-code .api-doc-copy:focus-visible {
 
   body:has(.pg-app) .pg-status-right {
     margin-left: auto;
+    /* The right group may not hold the bar out past the viewport: it
+       shrinks like its left sibling (the base rule's flex:none keeps the
+       where-am-I strip's full width on wide windows) and clips inside. */
+    flex: 0 1 auto;
+    overflow: hidden;
   }
 
-  body:has(.pg-app) .pg-status-right {
+  /* The where-am-I read yields its tail instead of pushing the bar wider:
+     one nowrap line, ellipsized at the group's edge (it is aria-hidden
+     chrome; the caret's real reading is the editor's own). */
+  body:has(.pg-app) .pg-status-right .pg-info {
+    min-width: 0;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0;
+  }
+
+  body:has(.pg-app) .pg-status-right .pg-status-wasm {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
