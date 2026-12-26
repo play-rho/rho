@@ -25,8 +25,9 @@ import type { IrModule, IrInstr } from "../src/ir.js";
  *   length), and the REDUCTION (the horizontal add the lane vocabulary
  *   lacks: four lane extracts chained onto the accumulator in the exact
  *   scalar order);
- * - the refusals: a parameter bound (no len call, no length law), a
- *   constant-bound loop, an offset index, integer division, a byte add
+ * - the refusals: a parameter bound with an exact-index site (no len call,
+ *   no length law), a constant-bound loop, a shifted or multiplied index
+ *   (not a base+counter offset), integer division, a byte add
  *   (8-bit wrap is not the lane's 32-bit wrap), nested control or any
  *   non-recognized call in the body, a RAW push in the scanned stretch (a
  *   shape presize refuses — a conditional fill keeps its pushes), a user
@@ -503,7 +504,7 @@ fn main() -> i32 { 0 }`);
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("an offset index refuses (no second induction, no offsets)", () => {
+  it("a shifted index refuses (no second induction — the subtraction spelling is not an offset base)", () => {
     const r = compileOk(`fn main() -> i32 {
   let mut a: Array[f32] = Array.new(1024, 0.0);
   let mut c: Array[f32] = Array.new(1024, 0.0);

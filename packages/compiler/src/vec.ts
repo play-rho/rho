@@ -49,9 +49,11 @@
  *   values equal; the conjunct carries the bounds), and so do two-parameter
  *   bodies. A build-proven receiver never
  *   gains the prelude, so the build-law shapes keep their exact rewrite.
- * - Every access site's index is EXACTLY the counter — no offsets, no second
- *   induction — and every get precedes every set (the map shape; a body that
- *   reads a slot it already wrote this iteration refuses). The body writes
+ * - Every access site's index is the counter — exactly, or plus ONE base the
+ *   offset law proved loop-invariant (THE OFFSET WINDOWS below); no second
+ *   induction, no counter multiple — and every get precedes every set (the
+ *   map shape; a body that reads a slot it already wrote this iteration
+ *   refuses). The body writes
  *   nothing but the counter's step — and, under the REDUCTION
  *   widening, the one accumulator: a final image whose four lanes add onto
  *   the accumulator in the exact scalar order (`total += a[i]`), replacing
@@ -105,6 +107,71 @@
  * fall-throughs, where the guard runs unconditionally on the way to the
  * loop. Anything else a candidate might write stays refused (`bounds`),
  * the guard's exit arm included.
+ *
+ * THE OFFSET WINDOWS. An access may index `base + counter` where `base` is
+ * loop-invariant on the widened loop: a non-negative i32 constant, or a
+ * non-heap i32 local nothing under the loop's subtree writes and neither the
+ * counter nor the bound. The window at `base + i` covers
+ * `base + i .. base + i + step - 1`, so an offset receiver's range law is
+ * its own MIN-BOUND conjunct, widened by the base: the prelude computes
+ * `dY = len(Y) - base` and `okY = base >= 0` once before the main loop, and
+ * the main condition conjuncts `i + step <= dY` with `okY`. The pair proves
+ * every executed window in range for Y in exact i32 arithmetic — when the
+ * conjunct passes, the base is non-negative and `i + step <= dY` holds over
+ * true values (the counter's own condition keeps `i + step` from wrapping),
+ * so `base + i + step <= len(Y)` with no wrap on either side. A negative
+ * base, or one past its receiver's length, fails the conjunct at the first
+ * iteration and the main loop hands the whole trip to the tail — the
+ * scalar's checked accesses, trapping exactly where the scalar traps and
+ * leaving the same pre-trap state (the tail replays every element the
+ * windows did not cover). A build-proven or guard-discharged length
+ * (`len(Y) >= end`) never covers an offset window: an offset receiver
+ * always takes the widened conjunct, never the discharge. The bound itself
+ * may be any stable scalar local rather than a length read — a parameter
+ * (`while j < n`), a hoisted constant or product — when EVERY site carries
+ * an offset base: no window then leans on `end == len(X)` for its range,
+ * each receiver's own conjunct carries it, and the bound is only the trip
+ * count (both the main loop's `i + step <= end` and the tail's `i < end`
+ * read the same live local; nothing the rewrite emits writes it and the
+ * loop subtree may not either — the counter's start stays a non-negative
+ * constant either way). A loop with an exact-index site or a slice view
+ * still needs the length law and refuses (`bound is not a length`), exactly
+ * as before.
+ *
+ * THE ALIGNMENT LAW. Loads and stores whose window phases differ — one
+ * exact against one offset, or two different bases — can overlap across
+ * iterations in a way the scalar's element-at-a-time order never produces
+ * (the write window of iteration k against the read window of iteration
+ * k - d), so every (write, read) site pair whose bases are not provably
+ * the same value takes one runtime conjunct in the main condition:
+ * `(baseWrite - baseRead) mod step == 0`, computed once in the prelude.
+ * Aligned phases make the windowed chain replay the scalar's element chain
+ * exactly — each read window then coincides with one earlier write window
+ * lane for lane, aliased receivers included, value-exact by induction over
+ * the shared element order — and misaligned phases fail the conjunct, so
+ * the main loop leaves the whole trip to the tail. Constant bases fold
+ * statically: a provably misaligned pair refuses (`offset alignment`), a
+ * provably aligned pair needs no guard. One receiver's sites must share
+ * ONE base (`offset mismatch`) — its load and store windows are the
+ * in-place read-modify-write shape, exact like today's same-index law,
+ * only when the phases coincide. A base the law cannot prove invariant
+ * refuses (`offset base is not invariant`); a negative constant base
+ * refuses (`negative constant offset` — the scalar would trap from the
+ * first iteration, and a guard that can never pass widens nothing).
+ *
+ * THE STRETCH GUARDS, WIDENED. A guard-shaped `if` whose condition the
+ * discharge law cannot read now still admits the scanned stretch when its
+ * condition provably cannot touch a fact the loop's proof carries — the
+ * condition's computation makes no call but a length read, no operand
+ * names the bound of a length-bound loop, and no length read names that
+ * bound's own receiver: the wrapper's dimension checks (`m < 0`, `k == 0`)
+ * and product-form length checks (`a.len() < m * k`) skip their exit arms
+ * and prove nothing — the exit arm never reaches the loop, so the scan's
+ * stability argument is unaffected. A condition that names the bound of a
+ * length-bound loop must remain a discharge the trip count can use, or
+ * refuse (`guard is not a length proof`), and a condition computed from
+ * element data (any non-length call — the data-dependent divisor scan)
+ * stays refused.
  *
  * THE OPS. Exactly the std/simd vocabulary, mapped 1:1: f32 add/sub/mul/div
  * and the min/max/abs/neg/sqrt method spellings over f32 windows; wrapping
@@ -191,9 +258,10 @@
  * unsupported call, alias, integer division, trap parity, unsupported op,
  * narrow mask, mixed families, reassociation, heap element, size budget,
  * operand shape, shift count, byte-uniform constant, family budget, guard
- * is not a length proof). The report is a diagnostic surface only — never a
- * gate; a compile that asked for no report behaves byte-identically to one
- * that did.
+ * is not a length proof, offset base is not invariant, offset mismatch,
+ * offset alignment, negative constant offset). The report is a diagnostic
+ * surface only — never a gate; a compile that asked for no report behaves
+ * byte-identically to one that did.
  *
  * Deterministic like every pass: same IR in, same IR out.
  */
@@ -598,8 +666,25 @@ type CountPlan =
   // lane shift takes the count modulo 64, and 64 divides 2^32, so the
   // wrapped count's mod-64 answer is the scalar's.
   | { kind: "countLocal"; local: number; wrap?: boolean };
+
+/**
+ * The address base one site's window rides: the exact counter, or the
+ * counter plus one value the offset law proved loop-invariant (a
+ * non-negative i32 constant, or a non-heap i32 local the loop subtree
+ * never writes and neither the counter nor the bound).
+ */
+type SiteBase = { kind: "exact" } | { kind: "local"; slot: number } | { kind: "const"; value: number };
+
+/** Whether two site bases name the same window phase. */
+function sameBase(a: SiteBase, b: SiteBase): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "local" && b.kind === "local") return a.slot === b.slot;
+  if (a.kind === "const" && b.kind === "const") return a.value === b.value;
+  return true; // both exact
+}
+
 type VectorPlan =
-  | { kind: "load"; call: Extract<IrInstr, { k: "call" }>; recv: number; view?: number }
+  | { kind: "load"; call: Extract<IrInstr, { k: "call" }>; recv: number; view?: number; base?: SiteBase }
   | { kind: "splatConst"; wasm: "f32" | "f64" | "i32" | "i64"; value: number | bigint }
   | { kind: "splatLocal"; local: number }
   | { kind: "op"; instr: Extract<IrInstr, { k: "binop" | "unop" }>; count?: CountPlan };
@@ -634,14 +719,25 @@ interface Plan {
   /** Vector image per scalar slot, in body order of the producers. */
   vectors: Map<number, VectorPlan>;
   /** The window stores, in body order: plain receiver slot or slice-view
-   * base, value slot, span, and the site's own window carrier. */
+   * base, value slot, span, the site's own window carrier, and the site's
+   * address base (undefined = the exact counter). */
   stores: {
     recv: number;
     view: number | undefined;
     value: number;
     span: { start: number; end: number } | undefined;
     carrier: "array" | "bytes";
+    base?: SiteBase;
   }[];
+  /**
+   * The runtime window-alignment guards: one entry per (write, read) site
+   * pair whose bases are not provably the same value and did not fold
+   * statically. Each emits one prelude conjunct `(w - r) mod step == 0`
+   * ANDed into the main condition — aligned phases replay the scalar's
+   * element chain exactly; a misaligned pair leaves the whole trip to the
+   * tail.
+   */
+  align: { w: SiteBase; r: SiteBase }[];
   /**
    * The widened receivers (the min-bound law): each one hoists its
    * own length read before the main loop and adds one `i + step <= len(Y)`
@@ -649,9 +745,11 @@ interface Plan {
    * it without any build proof. A build-law receiver never lands here, so
    * every shape that fires before the widening keeps its exact rewrite.
    * A plain receiver's read is the carrier's own len call; a slice view's
-   * is a `groupGet` of its member-2 word.
+   * is a `groupGet` of its member-2 word. An entry with a `base` widens
+   * the conjunct by the offset: `i + step <= len(Y) - base`, gated by
+   * `base >= 0` for a runtime base — the offset windows' range law.
    */
-  minBound: { local: number; view: boolean; lenFunc: "rho_array_len" | "rho_bytes_len" }[];
+  minBound: { local: number; view: boolean; lenFunc: "rho_array_len" | "rho_bytes_len"; base?: Exclude<SiteBase, { kind: "exact" }> }[];
   /**
    * How many widened receivers a proven stretch guard discharged (the
    * guard's own length check proved `len(Y) >= end` at loop entry, so Y
@@ -947,8 +1045,19 @@ function recognize(
       lenCall = p;
     }
   }
-  let x: number;
+  let x: number | undefined;
   let overBytes = false;
+  /**
+   * The bound is a plain stable scalar local — a parameter, a hoisted
+   * constant or product — rather than a length read (THE PARAMETER BOUND).
+   * Tentative here: the body walk classifies the sites first, and the law
+   * confirms only when every plain site carries an offset base (no window
+   * leans on `end == len(X)` then — each receiver's own widened conjunct
+   * carries its range). An exact-index site or a slice view keeps the old
+   * refusal, and a loop whose body refuses for its own reasons keeps
+   * naming that reason.
+   */
+  let paramBound = false;
   if (lenCall !== undefined) {
     if (lenCall.args.length !== 1) return fail("bound is not a length");
     const lenMatch = /^rho_(array|bytes)_len(_unchecked)?(_b)?$/.exec(lenCall.func);
@@ -964,8 +1073,20 @@ function recognize(
   } else if (sliceView !== undefined) {
     x = sliceView;
   } else {
-    return fail("bound is not a length");
+    // A parameter or a write-once local of any other origin: only the
+    // all-offset law can take it. A multi-write bound (reassigned anywhere)
+    // has no single producer and stays refused.
+    if (!endLocal.isParam && producerOfSlot(end) === undefined) return fail("bound is not a length");
+    paramBound = true;
   }
+
+  // The loop subtree's own writes, once: the offset base law's invariance
+  // checks read them, and the bound may not be one of them — a loop that
+  // rebinds its own bound would make the windowed trip and the tail's
+  // replay disagree.
+  const loopWrites = new Set<number>();
+  collectWrites([loop], loopWrites);
+  if (loopWrites.has(end)) return fail("body shape");
 
   // -- the counter: a non-negative constant start written before the loop,
   //    nothing between that can touch it (the unroll passes' hazard law).
@@ -1072,11 +1193,94 @@ function recognize(
   // The marking pre-pass: run the pattern over the body's calls in order so
   // the plumbing instructions are known before the walk (the producers all
   // precede their calls in the flat body). No reasons recorded here — the
-  // walk's own recognition names them.
+  // walk's own recognition names them. A plain site's index binop joins the
+  // plumbing whatever its op: for an admitted offset the rewrite re-emits
+  // the same add, and the walk must not read it as a lane op (its operands
+  // are plain locals, and the store consumes the binop directly); for a
+  // refused index shape the mark keeps the walk off the binop so the site's
+  // own law names the refusal (`access index is not the counter`), the way
+  // the old exact-index check did.
   for (const ins of body) {
     if (ins.k !== "call") continue;
-    sliceSiteOf(ins, false);
+    if (sliceSiteOf(ins, false) !== undefined) continue;
+    if (flavorOfGet(ins) === undefined && flavorOfSet(ins) === undefined) continue;
+    if (ins.args.length < 2) continue;
+    const idxProd = producerOfSlot(resolveSlot(ins.args[1]!));
+    if (idxProd !== undefined && idxProd.k === "binop") {
+      plumbing.add(idxProd);
+    }
   }
+
+  /**
+   * The addressing law for one plain site's index (THE OFFSET WINDOWS):
+   * exactly the counter, or the counter plus ONE base — a non-negative i32
+   * constant, or a non-heap i32 local the loop subtree never writes and
+   * neither the counter nor the bound is. A counter multiple (`j * 2`), a
+   * second induction or a subtraction is not an offset (`access index is
+   * not the counter`); an add whose other side fails the invariance law
+   * names it (`offset base is not invariant`).
+   */
+  const siteBaseOf = (slot: number): { base: SiteBase; reason?: undefined } | { base?: undefined; reason: string } => {
+    const r = resolveSlot(slot);
+    if (r === k) return { base: { kind: "exact" } };
+    const p = producerOfSlot(r);
+    if (p === undefined || p.k !== "binop" || p.op !== "add" || p.wasm !== "i32") {
+      return { reason: "access index is not the counter" };
+    }
+    const lhs = resolveSlot(p.lhs);
+    const rhs = resolveSlot(p.rhs);
+    let baseSide: number;
+    if (lhs === k && rhs !== k) baseSide = rhs;
+    else if (rhs === k && lhs !== k) baseSide = lhs;
+    else return { reason: "access index is not the counter" };
+    // The base side: chase write-once copies to the value's root — a
+    // constant rides the const law, anything else rides the local law on
+    // the identity local the copies carry.
+    let constBase: number | undefined;
+    {
+      let node = baseSide;
+      for (let d = 0; d < 64; d++) {
+        const q = producerOfSlot(node);
+        if (q === undefined) break; // a param or multi-write local: the value IS the local
+        if (q.k === "const" && q.wasm === "i32") {
+          const v = Number(q.value);
+          if (!Number.isInteger(v) || v < 0) return { reason: "negative constant offset" };
+          constBase = v;
+          break;
+        }
+        if (q.k === "loadLocal") {
+          node = q.src;
+          continue;
+        }
+        if (q.k === "declareLocal" || q.k === "storeLocal") {
+          const v = q.k === "declareLocal" ? q.init : q.src;
+          if (v === undefined) break;
+          node = v;
+          continue;
+        }
+        break; // a computed value (a binop, a call): the local's value at loop entry
+      }
+    }
+    if (constBase !== undefined) return { base: { kind: "const", value: constBase } };
+    const bl = fn.locals[baseSide];
+    if (bl === undefined || bl.heap || bl.wasm !== "i32") return { reason: "offset base is not invariant" };
+    if (baseSide === k || baseSide === end) return { reason: "offset base is not invariant" };
+    if (loopWrites.has(baseSide)) return { reason: "offset base is not invariant" };
+    return { base: { kind: "local", slot: baseSide } };
+  };
+
+  /** One base per receiver: a receiver's load and store windows are the
+   * in-place read-modify-write shape — exact like the same-index law —
+   * only when their phases coincide, so its sites must share one base. */
+  const recvBase = new Map<number, SiteBase>();
+  const noteSiteBase = (recv: number, base: SiteBase): boolean => {
+    const prev = recvBase.get(recv);
+    if (prev === undefined) {
+      recvBase.set(recv, base);
+      return true;
+    }
+    return sameBase(prev, base);
+  };
 
   // -- the body: flat, gets before sets, every site's index exactly the
   //    counter, no local written but the step (or, in the reduction shape,
@@ -1200,8 +1404,15 @@ function recognize(
           if (!heapElementFree(ins, producerOfSlot)) return fail("heap element");
           const recv = resolveSlot(ins.args[0]!);
           if (!isHeapRecv(fn, recv)) return fail("body shape");
-          if (resolveSlot(ins.args[1]!) !== k) return fail("access index is not the counter"); // index == counter
-          vectors.set(ins.dst, { kind: "load", call: ins, recv });
+          const site = siteBaseOf(ins.args[1]!);
+          if (site.reason !== undefined) return fail(site.reason);
+          if (!noteSiteBase(recv, site.base)) return fail("offset mismatch");
+          vectors.set(ins.dst, {
+            kind: "load",
+            call: ins,
+            recv,
+            ...(site.base.kind === "exact" ? {} : { base: site.base }),
+          });
           continue;
         }
         if (setFlavor !== undefined) {
@@ -1209,10 +1420,19 @@ function recognize(
           if (!heapElementFree(ins, producerOfSlot)) return fail("heap element");
           const recv = resolveSlot(ins.args[0]!);
           if (!isHeapRecv(fn, recv)) return fail("body shape");
-          if (resolveSlot(ins.args[1]!) !== k) return fail("access index is not the counter");
+          const site = siteBaseOf(ins.args[1]!);
+          if (site.reason !== undefined) return fail(site.reason);
+          if (!noteSiteBase(recv, site.base)) return fail("offset mismatch");
           const value = vectorOperandOf(ins.args[2]!, fn, vectors, setFlavor, famSeen ?? defaultFamOf(setFlavor), loop, producerOfSlot);
           if (value === undefined) return fail("operand shape");
-          stores.push({ recv, view: undefined, value: ins.args[2]!, span: ins.span, carrier: carrierOf(ins) });
+          stores.push({
+            recv,
+            view: undefined,
+            value: ins.args[2]!,
+            span: ins.span,
+            carrier: carrierOf(ins),
+            ...(site.base.kind === "exact" ? {} : { base: site.base }),
+          });
           continue;
         }
         return fail("unsupported call"); // any other call refuses (debug step calls included)
@@ -1377,6 +1597,57 @@ function recognize(
   // plain receiver cannot alias — while a view lives the checker freezes
   // its owner, so no other spelling of the body can reach the owner.
   if (sliceViews.size > 1) return fail("alias");
+  // Did any plain site ride the exact counter? (The parameter-bound law
+  // reads this: its bound is only a trip count, so every window must carry
+  // its own range proof — the offset conjunct — and an exact-index site's
+  // range proof is `end == len(X)`, which a non-length bound cannot give.)
+  let sawExactSite = false;
+  for (const load of vectors.values()) {
+    if (load.kind === "load" && load.view === undefined && load.base === undefined) sawExactSite = true;
+  }
+  for (const store of stores) {
+    if (store.view === undefined && store.base === undefined) sawExactSite = true;
+  }
+  if (paramBound && (sawExactSite || sliceViews.size > 0)) return fail("bound is not a length");
+
+  // -- the window-alignment pairs (THE ALIGNMENT LAW): every (write, read)
+  //    site pair whose bases are not provably the same value. Constant
+  //    pairs fold: a provably misaligned pair refuses, a provably aligned
+  //    pair needs no guard. Runtime pairs take one conjunct
+  //    `(w - r) mod step == 0` in the main condition.
+  const stepNow = flavor === "bytes" ? 16 : flavor === "f64" || flavor === "i64" ? 2 : 4;
+  const align: { w: SiteBase; r: SiteBase }[] = [];
+  {
+    const writeBases: SiteBase[] = [];
+    for (const store of stores) {
+      if (store.view === undefined) writeBases.push(recvBase.get(store.recv)!);
+    }
+    const readBases: SiteBase[] = [];
+    for (const load of vectors.values()) {
+      if (load.kind === "load" && load.view === undefined) readBases.push(recvBase.get(load.recv)!);
+    }
+    const seen = new Set<string>();
+    // The numeric value of a non-runtime base: an exact site rides 0, a
+    // constant rides itself; a local base has none.
+    const constValueOf = (b: SiteBase): number | undefined =>
+      b.kind === "const" ? b.value : b.kind === "exact" ? 0 : undefined;
+    for (const wb of writeBases) {
+      for (const rb of readBases) {
+        if (sameBase(wb, rb)) continue;
+        const wv = constValueOf(wb);
+        const rv = constValueOf(rb);
+        if (wv !== undefined && rv !== undefined) {
+          const d = (((wv - rv) % stepNow) + stepNow) % stepNow;
+          if (d !== 0) return fail("offset alignment");
+          continue;
+        }
+        const key = `${JSON.stringify(wb)}>${JSON.stringify(rb)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        align.push({ w: wb, r: rb });
+      }
+    }
+  }
 
   // -- the plan's lane family: the ops' own family, or the flavor's default
   //    for an op-less (pure window copy) candidate.
@@ -1395,8 +1666,11 @@ function recognize(
   //    own bound gives (aliased or not: same-index windows with loads
   //    before stores keep the values equal even when the receivers are one
   //    object; the conjunct is what carries the bounds). A build-proven
-  //    receiver keeps the exact pre-widening shape.
-  const receivers = new Set<number>([x]);
+  //    receiver keeps the exact pre-widening shape. An offset receiver
+  //    always takes the widened conjunct — no build proof or guard
+  //    discharge covers `base + i + step`.
+  const receivers = new Set<number>();
+  if (x !== undefined) receivers.add(x);
   /** The facts proven guards established during the stretch scan below:
    * `recv -> true` names `len(recv) >= end` at loop entry (the guard's
    * fall-through path is the only one the loop executes on). */
@@ -1430,12 +1704,28 @@ function recognize(
   const minBound: Plan["minBound"] = [];
   let discharged = 0;
   for (const recv of receivers) {
-    if (recv === x) continue;
+    // X's own proof — `end == len(X)` at loop entry — covers only its
+    // exact-index windows; an offset site on the bound's own receiver takes
+    // the widened conjunct like any other offset receiver.
+    if (recv === x && recvBase.get(recv)?.kind !== "local" && recvBase.get(recv)?.kind !== "const") continue;
     // A slice view (a non-heap group local with recognized sites) hoists its
     // own len word; a plain receiver hoists its carrier's len call.
     const isView = sliceViews.has(recv) && (fn.locals[recv]?.heap) !== true;
     if (isView) {
       minBound.push({ local: recv, view: true, lenFunc: "rho_array_len" });
+      continue;
+    }
+    const base = recvBase.get(recv);
+    if (base !== undefined && base.kind !== "exact") {
+      // The offset windows' range law: `i + step <= len(Y) - base`, gated
+      // by `base >= 0` for a runtime base — no build proof or guard
+      // discharge covers `base + i + step`.
+      minBound.push({
+        local: recv,
+        view: false,
+        lenFunc: recvCarrier.get(recv) === "bytes" ? "rho_bytes_len" : "rho_array_len",
+        base,
+      });
       continue;
     }
     // The guard discharge: a scanned-stretch guard proved `len(recv) >= end`
@@ -1447,7 +1737,7 @@ function recognize(
       discharged++;
       continue;
     }
-    if (proveReceiver(fn, recv, x, producerOfSlot)) continue;
+    if (x !== undefined && proveReceiver(fn, recv, x, producerOfSlot)) continue;
     minBound.push({ local: recv, view: false, lenFunc: recvCarrier.get(recv) === "bytes" ? "rho_bytes_len" : "rho_array_len" });
   }
 
@@ -1456,7 +1746,7 @@ function recognize(
     list,
     k,
     end,
-    step: flavor === "bytes" ? 16 : flavor === "f64" || flavor === "i64" ? 2 : 4,
+    step: stepNow,
     flavor,
     fam,
     ops: [...opsSeen],
@@ -1464,6 +1754,7 @@ function recognize(
     sliceView,
     vectors,
     stores,
+    align,
     minBound,
     discharged,
     reduce:
@@ -1713,11 +2004,13 @@ function valueSource(slot: number, fn: IrFunc, producerOfSlot: (slot: number) =>
  */
 interface GuardContext {
   end: number;
-  /** The bound's own receiver: a guard may compare against a second len
+  /** The bound's own receiver — undefined when the bound is a plain
+   * stable local (THE PARAMETER BOUND: no length is the bound, so no
+   * guard can name one either). A guard may compare against a second len
    * read of it (the checked wrapper spells `let n = x.len()` where the
    * inlined core's loop bound is another such read) — the bound law names
    * both equal at loop entry, and the stretch scan holds X's length stable. */
-  x: number;
+  x: number | undefined;
   fn: IrFunc;
   producerOfSlot: (slot: number) => IrInstr | undefined;
   resolveSlot: (slot: number) => number;
@@ -1784,6 +2077,62 @@ function guardDischargeOf(ins: Extract<IrInstr, { k: "if" }>, ctx: GuardContext)
   if (local === undefined || !local.heap) return undefined;
   if (!ctx.candidates.has(recv)) return undefined;
   return recv;
+}
+
+/**
+ * Whether a guard the discharge law cannot read is still admissible for
+ * the scan (THE STRETCH GUARDS, WIDENED): its condition's computation
+ * makes no call but a length read, no operand names the bound of a
+ * length-bound loop, and no length read names that bound's own receiver —
+ * so the guard proves nothing about any fact the loop's proof carries, and
+ * skipping its exit arm (which never reaches the loop) leaves the scan's
+ * stability argument untouched. The wrapper's dimension checks (`m < 0`,
+ * `k == 0`) and product-form length checks (`a.len() < m * k`) ride this;
+ * a condition that names the bound of a length-bound loop must stay a
+ * discharge the trip count can use, and a condition computed from element
+ * data (any non-length call — the data-dependent divisor scan) stays
+ * refused. On a parameter-bound loop the bound is a plain scalar, so even
+ * a comparison against it proves nothing the loop leans on.
+ */
+function guardProvesNothingOf(ins: Extract<IrInstr, { k: "if" }>, ctx: GuardContext): boolean {
+  const seen = new Set<number>();
+  const stack: number[] = [ins.cond];
+  while (stack.length > 0) {
+    const slot = stack.pop()!;
+    const node = ctx.resolveSlot(slot);
+    if (seen.has(node)) continue;
+    seen.add(node);
+    if (ctx.x !== undefined && node === ctx.end) return false;
+    const p = ctx.producerOfSlot(node);
+    if (p === undefined) continue; // a param or multi-write local: the value rides in
+    if (p.k === "loadLocal") {
+      stack.push(p.src);
+      continue;
+    }
+    if (p.k === "declareLocal" || p.k === "storeLocal") {
+      const v = p.k === "declareLocal" ? p.init : p.src;
+      if (v !== undefined) stack.push(v);
+      continue;
+    }
+    if (p.k === "binop") {
+      stack.push(p.lhs, p.rhs);
+      continue;
+    }
+    if (p.k === "const" || p.k === "constAddr" || p.k === "loadStaticString") continue;
+    if (p.k === "unop" || p.k === "convert" || p.k === "convertInt" || p.k === "reinterpret") {
+      stack.push(p.src);
+      continue;
+    }
+    if (p.k === "call") {
+      if (/^rho_(array|bytes)_len(_unchecked)?(_b)?$/.test(p.func) && p.args.length === 1) {
+        if (ctx.x !== undefined && ctx.resolveSlot(p.args[0]!) === ctx.x) return false;
+        continue;
+      }
+      return false; // element data or a user call: the data-dependent guard
+    }
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -1890,15 +2239,28 @@ function gapClean(
             const arms = guardExitArmOf(ins);
             if (arms !== undefined && guard !== undefined) {
               // The early-return guard: the loop executes only its
-              // fall-through. Admitted only when the discharge law reads
-              // the condition — and the fact lands in the sink only where
-              // the guard dominates the loop (a guard under a non-guard
-              // `if` still scans, it just proves nothing).
+              // fall-through. First the discharge law — a condition it can
+              // read proves `len(Y) >= end` at loop entry, and the fact
+              // lands in the sink only where the guard dominates the loop
+              // (a guard under a non-guard `if` still scans, it just
+              // proves nothing). Then the widened bucket: a condition that
+              // touches no fact the loop's proof carries (no call but a
+              // length read; no operand naming the bound of a length-bound
+              // loop; no length read naming that bound's own receiver)
+              // skips its exit arm and proves nothing — the arm never
+              // reaches the loop, so the scan's stability argument is
+              // unaffected. Everything else refuses.
               const recv = guardDischargeOf(ins, guard);
-              if (recv === undefined) return "guard is not a length proof";
-              if (frame.dominated) guard.facts.set(recv, true);
-              stack.push({ instrs: arms.fall, dominated: frame.dominated });
-              break;
+              if (recv !== undefined) {
+                if (frame.dominated) guard.facts.set(recv, true);
+                stack.push({ instrs: arms.fall, dominated: frame.dominated });
+                break;
+              }
+              if (guardProvesNothingOf(ins, guard)) {
+                stack.push({ instrs: arms.fall, dominated: frame.dominated });
+                break;
+              }
+              return "guard is not a length proof";
             }
             stack.push({ instrs: ins.else, dominated: false });
             stack.push({ instrs: ins.then, dominated: false });
@@ -1978,7 +2340,7 @@ function gapClean(
  * reference; the view local holds it to the frame's end).
  */
 function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
-  const { k, end, step, flavor, fam, vectors, stores, minBound, reduce } = plan;
+  const { k, end, step, flavor, fam, vectors, stores, align, minBound, reduce } = plan;
   const lanes: SimdLanes = fam;
   const loadName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}load_${lanes}_unchecked`;
   const storeName = `rho_simd_${flavor === "bytes" ? "bytes_" : ""}store_${lanes}_unchecked`;
@@ -2003,6 +2365,68 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
     return { ...instr, span } as IrInstr;
   };
 
+  const prelude: IrInstr[] = [];
+
+  // -- the window-alignment prelude: one conjunct per (write, read) pair,
+  //    `(w - r) mod step == 0`, computed once here and ANDed into the main
+  //    condition below. The zero test is symmetric modulo the power-of-two
+  //    step, so a constant side may ride either operand of the subtraction.
+  //    Aligned phases replay the scalar's element chain exactly (aliased
+  //    receivers included); a misaligned pair fails the conjunct at the
+  //    first iteration and the main loop leaves the whole trip to the tail.
+  let alignCond: number | undefined;
+  if (align.length > 0) {
+    const maskT = newLocal("$vec.al", "i32");
+    prelude.push({ k: "const", dst: maskT, wasm: "i32", value: step - 1 });
+    const zeroT = newLocal("$vec.al", "i32");
+    prelude.push({ k: "const", dst: zeroT, wasm: "i32", value: 0 });
+    for (const pair of align) {
+      const loadOf = (slot: number): number => {
+        const t = newLocal("$vec.b", "i32");
+        prelude.push({ k: "loadLocal", dst: t, src: slot, wasm: "i32" });
+        return t;
+      };
+      const constOf = (v: number): number => {
+        const t = newLocal("$vec.b", "i32");
+        prelude.push({ k: "const", dst: t, wasm: "i32", value: v });
+        return t;
+      };
+      // The numeric value of the non-runtime side: an exact site rides 0.
+      let dT: number;
+      if (pair.w.kind === "local" && pair.r.kind === "local") {
+        const wT = loadOf(pair.w.slot);
+        const rT = loadOf(pair.r.slot);
+        dT = newLocal("$vec.al2", "i32");
+        prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: rT });
+      } else if (pair.w.kind === "local") {
+        const wT = loadOf(pair.w.slot);
+        const cT = constOf(pair.r.kind === "const" ? pair.r.value : 0);
+        dT = newLocal("$vec.al2", "i32");
+        prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: cT });
+      } else if (pair.r.kind === "local") {
+        const rT = loadOf(pair.r.slot);
+        const cT = constOf(pair.w.kind === "const" ? pair.w.value : 0);
+        dT = newLocal("$vec.al2", "i32");
+        prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: rT, rhs: cT });
+      } else {
+        // Both sides fold to constants: statically checked at plan time;
+        // unreachable here.
+        continue;
+      }
+      const mT = newLocal("$vec.al3", "i32");
+      prelude.push({ k: "binop", dst: mT, op: "and", wasm: "i32", lhs: dT, rhs: maskT });
+      const eT = newLocal("$vec.al4", "i32");
+      prelude.push({ k: "binop", dst: eT, op: "eq", wasm: "i32", lhs: mT, rhs: zeroT });
+      if (alignCond === undefined) {
+        alignCond = eT;
+      } else {
+        const aT = newLocal("$vec.al4", "i32");
+        prelude.push({ k: "binop", dst: aT, op: "and", wasm: "i32", lhs: alignCond, rhs: eT });
+        alignCond = aT;
+      }
+    }
+  }
+
   // -- the min-bound prelude: one length read per widened receiver, spliced
   //    before the main loop (immediately after the scanned stretch — nothing
   //    sits between the read and the loop). A plain receiver's read is its
@@ -2011,9 +2435,13 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
   //    same rename every `a.len()` read gets; a pre-named `_b` call here
   //    would take the owning dup path and strand the dup) — and a slice
   //    view's read is a `groupGet` of its member-2 word (the view's own
-  //    length, the value's word, no call at all).
-  const prelude: IrInstr[] = [];
-  const boundSlots: number[] = [];
+  //    length, the value's word, no call at all). An offset receiver
+  //    widens its conjunct: the prelude also computes `d = len - base` and,
+  //    for a runtime base, `ok = base >= 0` — the offset windows' range
+  //    law, exact i32 arithmetic (both operands non-negative when the
+  //    conjunct passes, so neither the subtraction nor the comparison can
+  //    wrap past the truth).
+  const boundSlots: { n: number; d?: number; ok?: number }[] = [];
   for (const recv of minBound) {
     const nT = newLocal("$vec.n", "i32");
     if (recv.view) {
@@ -2028,7 +2456,24 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
         args: [rT],
       });
     }
-    boundSlots.push(nT);
+    const slot: { n: number; d?: number; ok?: number } = { n: nT };
+    if (recv.base !== undefined) {
+      const bT = newLocal("$vec.b", "i32");
+      if (recv.base.kind === "local") {
+        prelude.push({ k: "loadLocal", dst: bT, src: recv.base.slot, wasm: "i32" });
+        const zT = newLocal("$vec.z", "i32");
+        const okT = newLocal("$vec.ok", "i32");
+        prelude.push({ k: "const", dst: zT, wasm: "i32", value: 0 });
+        prelude.push({ k: "binop", dst: okT, op: "ge", wasm: "i32", lhs: bT, rhs: zT });
+        slot.ok = okT;
+      } else {
+        prelude.push({ k: "const", dst: bT, wasm: "i32", value: recv.base.value });
+      }
+      const dT = newLocal("$vec.d", "i32");
+      prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: nT, rhs: bT });
+      slot.d = dT;
+    }
+    boundSlots.push(slot);
   }
 
   const body: IrInstr[] = [];
@@ -2037,13 +2482,24 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
   const images = new Map<number, number>();
 
   /** The receiver/index arg temps a window call takes (the hand shape's
-   * loadLocal plumbing). */
-  const recvIdxArgs = (recv: number): [number, number] => {
+   * loadLocal plumbing). An offset site's index is `base + counter` — the
+   * same binop the scalar body computed, re-emitted over the base the
+   * offset law proved invariant. */
+  const recvIdxArgs = (recv: number, base?: SiteBase): [number, number] => {
     const rT = newLocal("$vec.r", "i32");
-    const iT = newLocal("$vec.i", "i32");
     body.push({ k: "loadLocal", dst: rT, src: recv, wasm: "i32" });
+    if (base === undefined || base.kind === "exact") {
+      const iT = newLocal("$vec.i", "i32");
+      body.push({ k: "loadLocal", dst: iT, src: k, wasm: "i32" });
+      return [rT, iT];
+    }
+    const bT = newLocal("$vec.b", "i32");
+    body.push(base.kind === "local" ? { k: "loadLocal", dst: bT, src: base.slot, wasm: "i32" } : { k: "const", dst: bT, wasm: "i32", value: base.value });
+    const iT = newLocal("$vec.i", "i32");
     body.push({ k: "loadLocal", dst: iT, src: k, wasm: "i32" });
-    return [rT, iT];
+    const aT = newLocal("$vec.a", "i32");
+    body.push({ k: "binop", dst: aT, op: "add", wasm: "i32", lhs: bT, rhs: iT });
+    return [rT, aT];
   };
 
   /** The slice-view address temps a view window call takes: the view's own
@@ -2074,8 +2530,8 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
           const [rT, aT] = viewIdxArgs(p.view);
           body.push(withSpan({ k: "call", dst: v, func: loadName, args: [rT, aT], borrowRecv: true }, p.call.span));
         } else {
-          const [rT, iT] = recvIdxArgs(p.recv);
-          body.push(withSpan({ k: "call", dst: v, func: loadName, args: [rT, iT] }, p.call.span));
+          const [rT, aT] = recvIdxArgs(p.recv, p.base);
+          body.push(withSpan({ k: "call", dst: v, func: loadName, args: [rT, aT] }, p.call.span));
         }
         break;
       }
@@ -2173,8 +2629,8 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
         const [rT, aT] = viewIdxArgs(store.view);
         body.push(withSpan({ k: "call", func: storeName, args: [rT, aT, v], borrowRecv: true }, store.span));
       } else {
-        const [rT, iT] = recvIdxArgs(store.recv);
-        body.push(withSpan({ k: "call", func: storeName, args: [rT, iT, v] }, store.span));
+        const [rT, aT] = recvIdxArgs(store.recv, store.base);
+        body.push(withSpan({ k: "call", func: storeName, args: [rT, aT, v] }, store.span));
       }
     }
   }
@@ -2191,9 +2647,12 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
   }
 
   // -- the main loop: while k + step <= end (&& k + step <= ny for every
-  //    min-bound receiver — the widened law's conjuncts). The conjuncts
-  //    chain onto the bound comparison with `and`, and the while's condition
-  //    names the chain's final local.
+  //    min-bound receiver — the widened law's conjuncts; an offset
+  //    receiver's conjunct is `k + step <= len(Y) - base`, gated by
+  //    `base >= 0` for a runtime base; and, when any (write, read) window
+  //    pair took the alignment law, the pairs' `mod step == 0` conjunct).
+  //    The conjuncts chain onto the bound comparison with `and`, and the
+  //    while's condition names the chain's final local.
   const kT = newLocal("$vec.k", "i32");
   const stepT = newLocal("$vec.s", "i32");
   const sumT = newLocal("$vec.k3", "i32");
@@ -2206,14 +2665,34 @@ function buildRewrite(fn: IrFunc, plan: Plan): IrInstr[] {
     { k: "loadLocal", dst: endT, src: end, wasm: "i32" },
     { k: "binop", dst: cond, op: "le", wasm: "i32", lhs: sumT, rhs: endT },
   ];
-  for (const nT of boundSlots) {
-    const bT = newLocal("$vec.n", "i32");
+  for (const bs of boundSlots) {
+    const cmpT = newLocal("$vec.n", "i32");
     const cT = newLocal("$vec.c2", "i32");
-    condInstrs.push({ k: "loadLocal", dst: bT, src: nT, wasm: "i32" });
-    condInstrs.push({ k: "binop", dst: cT, op: "le", wasm: "i32", lhs: sumT, rhs: bT });
+    condInstrs.push({
+      k: "loadLocal",
+      dst: cmpT,
+      src: bs.d !== undefined ? bs.d : bs.n,
+      wasm: "i32",
+    });
+    condInstrs.push({ k: "binop", dst: cT, op: "le", wasm: "i32", lhs: sumT, rhs: cmpT });
+    let tail: number = cT;
+    if (bs.ok !== undefined) {
+      const oT = newLocal("$vec.n", "i32");
+      const okC = newLocal("$vec.c2", "i32");
+      condInstrs.push({ k: "loadLocal", dst: oT, src: bs.ok, wasm: "i32" });
+      condInstrs.push({ k: "binop", dst: okC, op: "and", wasm: "i32", lhs: cT, rhs: oT });
+      tail = okC;
+    }
     const andT = newLocal("$vec.c", "i32");
-    condInstrs.push({ k: "binop", dst: andT, op: "and", wasm: "i32", lhs: cond, rhs: cT });
+    condInstrs.push({ k: "binop", dst: andT, op: "and", wasm: "i32", lhs: cond, rhs: tail });
     cond = andT;
+  }
+  if (alignCond !== undefined) {
+    const aT = newLocal("$vec.n", "i32");
+    const aC = newLocal("$vec.c2", "i32");
+    condInstrs.push({ k: "loadLocal", dst: aT, src: alignCond, wasm: "i32" });
+    condInstrs.push({ k: "binop", dst: aC, op: "and", wasm: "i32", lhs: cond, rhs: aT });
+    cond = aC;
   }
   const main: Extract<IrInstr, { k: "while" }> = {
     k: "while",
