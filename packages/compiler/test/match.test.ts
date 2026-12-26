@@ -1117,6 +1117,163 @@ describe("match: or-patterns", () => {
   });
 });
 
+describe("match: or-patterns in loops", () => {
+  // The or-pattern's matched flag is cleared at each entry; a stale flag
+  // from a previous iteration skips every alternative's test and the body
+  // then reads the previous iteration's bindings. Every test here walks a
+  // loop whose iterations take DIFFERENT alternatives, so a stale flag or a
+  // stale shared binding changes the result.
+  it("rebinds from the current scrutinee each time the alternatives differ", async () => {
+    const { value, liveObjects } = await runMain(`
+      enum K { S(i32), P(i32, i32) }
+
+      fn pick(s: i32) -> K {
+        if s == 0 { K.S(4) } else { K.P(3, 0) }
+      }
+
+      fn main() -> i32 {
+        let mut acc = 0;
+        for i in 0..2 {
+          let k = pick(i);
+          let mut got = 0;
+          match k {
+            K.S(w) | K.P(w, _) => { got = w; }
+          }
+          acc = acc * 10 + got;
+        }
+        acc
+      }
+    `);
+    // Iteration 0 matches K.S and binds 4, iteration 1 matches K.P and binds
+    // 3: 43. The stale-flag bug read 4 again (44).
+    assert.equal(value, 43);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("reads differently-typed payload tuples through one shared binding in a loop", async () => {
+    const { value, liveObjects } = await runMain(`
+      enum V { A(f64, i32), B(i32, string) }
+
+      fn main() -> i32 {
+        let vs: Array[V] = [V.A(1.5, 7), V.B(9, "hi"), V.A(2.5, 11), V.B(13, "yo")];
+        let mut acc = 0;
+        for v in vs {
+          let mut got = 0;
+          match v {
+            V.A(_, w) | V.B(w, _) => { got = w; }
+          }
+          acc = acc * 100 + got;
+        }
+        acc
+      }
+    `);
+    // 7, 9, 11, 13 from differently shaped payload tuples; the string
+    // payloads churn the heap across iterations (07091113 = 7091113).
+    assert.equal(value, 7091113);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("re-enters the or-pattern from nested loops", async () => {
+    const { value, liveObjects } = await runMain(`
+      enum K { S(i32), P(i32, i32) }
+
+      fn pick(s: i32) -> K {
+        if s == 0 { K.S(4) } else { K.P(3, 0) }
+      }
+
+      fn main() -> i32 {
+        let mut acc = 0;
+        for i in 0..2 {
+          for j in 0..3 {
+            let k = pick(if j == 0 { 0 } else { 1 });
+            match k {
+              K.S(w) | K.P(w, _) => { acc = acc * 10 + w; }
+            }
+          }
+        }
+        acc
+      }
+    `);
+    // Each inner pass takes S then P then P: 433 per outer iteration.
+    assert.equal(value, 433433);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("binds several names per alternative in a loop", async () => {
+    const { value, liveObjects } = await runMain(`
+      enum M { Two(i32, i32), Trio(i32, i32, i32) }
+
+      fn make(i: i32) -> M {
+        if i == 0 { M.Two(4, 1) } else { M.Trio(3, 0, 9) }
+      }
+
+      fn main() -> i32 {
+        let mut acc = 0;
+        for i in 0..4 {
+          let m = make(i % 2);
+          match m {
+            M.Two(a, b) | M.Trio(a, b, _) => { acc = acc * 100 + a * 10 + b; }
+          }
+        }
+        acc
+      }
+    `);
+    // Both names rebind per iteration: 41, 30, 41, 30 => 41304130 (the
+    // stale flag read 4 again each time: 41414141).
+    assert.equal(value, 41304130);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("keeps at-bindings current across loop iterations", async () => {
+    const { value, liveObjects } = await runMain(`
+      enum M { Two(i32, i32), Trio(i32, i32, i32) }
+
+      fn main() -> i32 {
+        let mut acc = 0;
+        for i in 0..2 {
+          let k = if i == 0 { M.Two(4, 1) } else { M.Trio(3, 0, 9) };
+          match k {
+            t @ M.Two(a, _) | t @ M.Trio(a, _, _) => { acc = acc * 100 + a; }
+          }
+          let k2 = if i == 0 { M.Two(4, 1) } else { M.Trio(3, 0, 9) };
+          match k2 {
+            M.Two(a, _) | M.Trio(a, _, _) => { acc = acc * 10 + 1; }
+          }
+        }
+        acc
+      }
+    `);
+    // The payload binding feeds the accumulator (41 then 31), the plain
+    // match appends a 1 per pass: 41031 (stale read 41041).
+    assert.equal(value, 41031);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("re-evaluates a match-as-expression with or-alternatives each iteration", async () => {
+    const { value, liveObjects } = await runMain(`
+      enum K { S(i32), P(i32, i32) }
+
+      fn pick(s: i32) -> K {
+        if s == 0 { K.S(4) } else { K.P(3, 0) }
+      }
+
+      fn main() -> i32 {
+        let mut acc = 0;
+        for i in 0..2 {
+          let k = pick(i);
+          let got = match k {
+            K.S(w) | K.P(w, _) => w,
+          };
+          acc = acc * 10 + got;
+        }
+        acc
+      }
+    `);
+    assert.equal(value, 43);
+    assert.equal(liveObjects, 0);
+  });
+});
+
 describe("match: guards", () => {
   it("falls through to later arms when the guard is false", async () => {
     const { value, liveObjects } = await runMain(`

@@ -1258,13 +1258,17 @@ export class Checker {
    * arithmetic methods, the splats, and the window loads/stores over
    * Array/Bytes): when the build disabled the surface, the call is rejected
    * here with the pointed E0213 diagnostic and the receiver's arguments are
-   * still checked so the report keeps flowing. Returns true when the gate
-   * fired; the caller then stops resolving the method.
+   * still checked so the report keeps flowing. `note` names the site's own
+   * shape where the bare method name alone under-describes it — the bitcast
+   * bridges pass the direction (which family, which way), so the refusal
+   * names the op and the family together. Returns true when the gate fired;
+   * the caller then stops resolving the method.
    */
-  simdGateFired(methodName: string, expr: CallExpr): boolean {
+  simdGateFired(methodName: string, expr: CallExpr, note?: string): boolean {
     if (!this.simdDisabled) return false;
+    const shape = note !== undefined ? ` (the ${note}; the 'simd' feature is off)` : " (the 'simd' feature is off)";
     this.error(
-      `SIMD method '${methodName}' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
+      `SIMD method '${methodName}' is disabled by this build${shape} — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
       expr.span,
       "E0213",
       {

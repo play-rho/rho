@@ -887,8 +887,17 @@ return class extends Base {
       this.declareInScope(bind.name, local);
     }
 
+    // The flag must be CLEARED every time the or-pattern is entered: a bare
+    // `declareLocal` zero-stores only heap locals (the emitter relies on
+    // wasm's function-entry zero init for scalars), so inside a loop the
+    // declaration emits no code and iteration N reads iteration N-1's flag.
+    // A stale 1 skips every alternative's test and the shared body then runs
+    // against the previous iteration's bindings. The arm chain's `armOk`
+    // carries the same explicit-init shape for the same reason.
     const flag = this.newTemp(BOOL_TYPE, "orMatched");
-    this.emit({ k: "declareLocal", local: flag.index });
+    const flagNo = this.newTemp(BOOL_TYPE, "orMatchedNo");
+    this.emit({ k: "const", dst: flagNo.index, wasm: "i32", value: 0 });
+    this.emit({ k: "declareLocal", local: flag.index, init: flagNo.index });
 
     for (const alt of info.alts) {
       const altList: IrInstr[] = [];

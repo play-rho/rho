@@ -16,7 +16,9 @@ import { compile, compileProject, type EmitOptions } from "../src/index.js";
  * bitcast bridges and the family-typed windows — each refusing BY NAME
  * through the same E0213 (a raw `V128` receiver's own annotation is a raw
  * use the off build refuses at the type spelling before any method is
- * named). The default (the SIMD tier available) compiles
+ * named; the bridges' own E0213, reachable on the family receivers'
+ * `bits()` side, names the op and the direction — `F32x4→V128 bitcast
+ * bridge`). The default (the SIMD tier available) compiles
  * every one of them, and the gate must not disturb any other build option's
  * behavior.
  */
@@ -176,7 +178,43 @@ describe("build gates: the SIMD tier off", () => {
     {
       name: "the bitcast bridge back",
       source: `fn probe(v: F32x4) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
-      message: /SIMD method 'bits' is disabled by this build/,
+      message: /SIMD method 'bits' is disabled by this build \(the F32x4→V128 bitcast bridge/,
+    },
+    // The bridge back refuses BY FAMILY: the receiver's own type names the
+    // direction the gate records, one pin per family so a new family's bits()
+    // cannot land ungated.
+    {
+      name: "the bitcast bridge back on I32x4",
+      source: `fn probe(v: I32x4) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'bits' is disabled by this build \(the I32x4→V128 bitcast bridge/,
+    },
+    {
+      name: "the bitcast bridge back on F64x2",
+      source: `fn probe(v: F64x2) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'bits' is disabled by this build \(the F64x2→V128 bitcast bridge/,
+    },
+    {
+      name: "the bitcast bridge back on I64x2",
+      source: `fn probe(v: I64x2) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'bits' is disabled by this build \(the I64x2→V128 bitcast bridge/,
+    },
+    {
+      name: "the bitcast bridge back on I16x8",
+      source: `fn probe(v: I16x8) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'bits' is disabled by this build \(the I16x8→V128 bitcast bridge/,
+    },
+    {
+      name: "the bitcast bridge back on I8x16",
+      source: `fn probe(v: I8x16) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'bits' is disabled by this build \(the I8x16→V128 bitcast bridge/,
+    },
+    {
+      // The compound-assign path rides the same gates as its parts: the
+      // operator gate answers for `+=`, and the bridge inside the right-hand
+      // side refuses under its own name (the F32x4→V128 direction recorded).
+      name: "a compound assign whose right-hand side crosses a bridge",
+      source: `fn probe(mut v: F32x4, w: F32x4) -> i32 { v += v.bits().asF32x4(); return 0; }\nfn main() -> i32 { 0 }`,
+      message: /SIMD method 'bits' is disabled by this build \(the F32x4→V128 bitcast bridge/,
     },
     {
       name: "a typed Array window load",
@@ -233,6 +271,58 @@ describe("build gates: the SIMD tier off", () => {
         }
       });
     }
+
+    // The as* direction, every family: a raw receiver can never EXIST on an
+    // off build (the annotation is the raw use the type gate refuses before
+    // any method is named), so each spelling's refusal carries the type
+    // voice — the proof that no raw receiver slips past it. The bridge
+    // branch behind them stays the defense in depth, its own E0213 naming
+    // the op and the family (V128→Fam bitcast bridge) should a producer
+    // ever escape its gate.
+    const AS_BRIDGES = ["asF32x4", "asI32x4", "asF64x2", "asI64x2", "asI16x8", "asI8x16"] as const;
+    const asBridgeSource = AS_BRIDGES.map(
+      (bridge, i) => `fn probe${i}(raw: V128) -> i32 { let r = raw.${bridge}(); return 0; }`,
+    ).join("\n") + "\nfn main() -> i32 { 0 }";
+    it("refuses a bitcast bridge to every family by name through E0213 (features without simd)", () => {
+      const off = compile(asBridgeSource, { build: { features: [] } });
+      assert.equal(off.ok, false, "the gated build must fail");
+      const diag = off.diagnostics.find((d) => d.code === "E0213");
+      assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+      assert.match(diag.message, /the SIMD vector type 'V128' is disabled by this build/);
+    });
+
+    it("compiles a bitcast bridge to every family with the default and with simd spelled explicitly", () => {
+      const sources = AS_BRIDGES.map(
+        (bridge) => `fn probe(raw: V128) -> i32 { let r = raw.${bridge}(); return 0; }\nfn main() -> i32 { 0 }`,
+      );
+      for (const options of [undefined, { build: { features: ["simd"] } }] as const) {
+        for (const source of sources) {
+          const on = compile(source, options);
+          assert.equal(
+            on.ok,
+            true,
+            `compile failed under ${options === undefined ? "the default" : "features: [\"simd\"]"}: ${on.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`,
+          );
+        }
+      }
+    });
+
+    it("compiles every bits bridge with the default and with simd spelled explicitly", () => {
+      const FAMILIES = ["F32x4", "I32x4", "F64x2", "I64x2", "I16x8", "I8x16"] as const;
+      const sources = FAMILIES.map(
+        (family) => `fn probe(v: ${family}) -> i32 { let r = v.bits(); return 0; }\nfn main() -> i32 { 0 }`,
+      );
+      for (const options of [undefined, { build: { features: ["simd"] } }] as const) {
+        for (const source of sources) {
+          const on = compile(source, options);
+          assert.equal(
+            on.ok,
+            true,
+            `compile failed under ${options === undefined ? "the default" : "features: [\"simd\"]"}: ${on.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`,
+          );
+        }
+      }
+    });
   });
 
   it("an unknown feature name is refused with the known set named", () => {
