@@ -79,6 +79,74 @@ return class extends Base {
       const sig = this.check.functions.get(methodMangled);
       if (sig !== undefined) {
         const recvExpr = (expr.callee as FieldExpr).object;
+        // An unboxed-struct ELEMENT receiver (`items[0].mut()`): the element
+        // boxes into a fresh twin (the bounds-checked `s` get), the call
+        // borrows the twin (the mutation lands in the twin's own words), and
+        // the `s` set decomposes the twin back into the element after the
+        // call — the round-trip the field-write place keeps. Neither
+        // receiver law can stand in here: the inline element has no pointer
+        // to borrow, and the owned fallback would mutate a twin whose death
+        // loses the write.
+        if (this.check.mutMethodCalls.has(expr)) {
+          const ubRecv = this.resolveUnboxedElemMutReceiver(recvExpr);
+          if (ubRecv !== undefined) {
+            const ub = unboxedArrayElem(ubRecv.elem)!;
+            const twin = this.newTemp(ubRecv.elem, "mutRecvTwin");
+            const tagT = this.emitConstI32(ub.structTypeId, "mutRecvTag");
+            this.emit({
+              k: "call",
+              dst: twin.index,
+              func: unboxedHelperName("get", ub.layout, false),
+              args: [ubRecv.recv, ubRecv.idx.index, tagT.index],
+              borrowRecv: true,
+              span: expr.span,
+            });
+            const args: number[] = [twin.index];
+            const fills = this.check.defaultArgs.get(expr) ?? [];
+            const argCount = expr.args.length + fills.length;
+            const count = Math.min(argCount, sig.params.length - 1);
+            for (let i = 0; i < count; i++) {
+              const paramType = sig.params[i + 1]!.type;
+              const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+              const argTemp = this.newTemp(paramType, `arg${i}`);
+              this.evalExpr(arg, argTemp);
+              args.push(argTemp.index);
+            }
+            for (let i = count; i < argCount; i++) {
+              const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+              this.evalExpr(arg, undefined);
+            }
+            const borrowedArgs = this.sliceReturnBorrowedArgs(sig, true);
+            if (dst !== undefined && dst.wasm !== "none") {
+              this.emit({
+                k: "call",
+                dst: dst.index,
+                func: sig.name,
+                args,
+                borrowRecv: true,
+                ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+                span: expr.span,
+              });
+            } else {
+              this.emit({
+                k: "call",
+                func: sig.name,
+                args,
+                borrowRecv: true,
+                ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
+                span: expr.span,
+              });
+            }
+            this.emit({
+              k: "call",
+              func: unboxedHelperName("set", ub.layout, false),
+              args: [ubRecv.recv, ubRecv.idx.index, twin.index],
+              borrowRecv: true,
+              span: expr.span,
+            });
+            return;
+          }
+        }
         // A mut call on a VALUE-STRUCT receiver rides the group ABI
         // field-wise: the members copy in as the flattened first parameter,
         // the call's extra results (`dst2`) carry the method's final `self`
@@ -593,6 +661,38 @@ return class extends Base {
    * static carries no receiver. The checker resolved the member; the
    * synthesized import's name is the call's target.
    */
+  /**
+   * The unboxed-struct element mut receiver (`items[0].mut()`'s receiver):
+   * the chain must be exactly one index step over an unboxed-element array
+   * rooted at a borrowed place — spelled as `items[0]` or as the array's
+   * own `items.get(0)` (the same step the borrowed walk would take, which
+   * cannot hold for an inline element). Answers the receiver index, the
+   * evaluated index temp and the element type — the facts the get/set
+   * round-trip spells. Undefined for every other shape (the caller keeps
+   * its own receiver laws).
+   */
+  resolveUnboxedElemMutReceiver(expr: Expr): { recv: number; idx: IrLocal; elem: RhoType } | undefined {
+    let arrayExpr: Expr;
+    let indexExpr: Expr;
+    if (expr.kind === "IndexExpr") {
+      arrayExpr = expr.object;
+      indexExpr = expr.index;
+    } else if (expr.kind === "CallExpr" && this.getStepIndexOf(expr) === 0) {
+      arrayExpr = (expr.callee as FieldExpr).object;
+      indexExpr = (expr as CallExpr).args[0]!;
+    } else {
+      return undefined;
+    }
+    const objType = this.typeOf(arrayExpr);
+    if (objType.kind !== "array") return undefined;
+    if (unboxedArrayElem(objType.elem) === undefined) return undefined;
+    const recv = this.evalBorrowedReceiver(arrayExpr);
+    if (recv === undefined) return undefined;
+    const idx = this.evalToTemp(indexExpr, "mutRecvIdx");
+    if (idx === undefined) return undefined;
+    return { recv, idx, elem: objType.elem };
+  }
+
   lowerHandleMemberCall(expr: CallExpr, sig: FnSignature, dst: IrLocal | undefined): void {
     const isMethod = sig.params[0]?.name === "self";
     const argOffset = isMethod ? 1 : 0;
@@ -1003,14 +1103,32 @@ return class extends Base {
           const recv = this.newTemp(this.typeOf((tail[spreadPos] as SpreadExpr).expr), "restCopyRecv");
           this.emit({ k: "loadLocal", dst: recv.index, src: src.index, wasm: "i32" });
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "restCopyHeap");
-          this.emit({
-            k: "call",
-            dst: elemT.index,
-            func: `rho_array_get${arrayElemSuffix(elem)}`,
-            args: [recv.index, idxArg.index, heapFlag.index],
-            resultConv: this.f32ResultConv(elem),
-            span: spreadSpan,
-          });
+          // An unboxed element boxes per read (the `s` get): the copy's
+          // element local owns a fresh struct; the receiver word rides
+          // borrowed (the body never drops it — the dup releases at the
+          // temp's end).
+          const ubRest2 = unboxedArrayElem(elem);
+          if (ubRest2 !== undefined) {
+            const tagR = this.emitConstI32(ubRest2.structTypeId, "restCopyTag");
+            this.emit({
+              k: "call",
+              dst: elemT.index,
+              func: unboxedHelperName("get", ubRest2.layout, false),
+              args: [recv.index, idxArg.index, tagR.index],
+              borrowRecv: true,
+              resultConv: this.f32ResultConv(elem),
+              span: spreadSpan,
+            });
+          } else {
+            this.emit({
+              k: "call",
+              dst: elemT.index,
+              func: `rho_array_get${arrayElemSuffix(elem)}`,
+              args: [recv.index, idxArg.index, heapFlag.index],
+              resultConv: this.f32ResultConv(elem),
+              span: spreadSpan,
+            });
+          }
         } else {
           const { owner, addr } = this.emitSliceAccessParts(src, idxArg, spreadSpan, true);
           if (isByteType(elem)) {

@@ -578,14 +578,14 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
   const members: UnboxedMember[] = [];
   let elementCursor = 0;
   let boxedCursor = TYPE_TAG_OFFSET + 4;
-  const pushMember = (wasm: WasmVal, boxedOverride?: { bytes: number; align: number }): void => {
+  const pushMember = (wasm: WasmVal, boxedOverride?: { bytes: number; align: number }, handle = false): void => {
     const slot = unboxedSlotBytes(wasm);
     const offset = alignTo(elementCursor, slot);
     elementCursor = offset + slot;
     const law = boxedOverride ?? boxedFieldLaw(wasm);
     const boxedOffset = alignTo(boxedCursor, law.align);
     boxedCursor = boxedOffset + law.bytes;
-    members.push({ wasm, offset, slotBytes: slot, handle: false, boxedOffset, boxedBytes: law.bytes });
+    members.push({ wasm, offset, slotBytes: slot, handle, boxedOffset, boxedBytes: law.bytes });
   };
   for (const f of def.fields) {
     if (f.weak === true) return undefined;
@@ -611,7 +611,7 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
     const wasm = wasmOf(f.type);
     if (wasm === "none") continue; // a zero-width field contributes nothing
     if (f.heap) {
-      pushMember("i32"); // the handle word: boxed 4 at the field's own offset law
+      pushMember("i32", undefined, true); // the handle word (letter `o`): boxed 4 at the field's own offset law
       continue;
     }
     // A half-float storage field keeps its 2-byte boxed span (the storage

@@ -1351,7 +1351,22 @@ return class extends Base {
             const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
             this.emit({ k: "loadLocal", dst: idxArg.index, src: ordinal.index, wasm: "i32" });
             const elemTmp = this.newTemp(elem, "forElem");
-            if (getNeedsHeapFlag) {
+            // An unboxed element boxes per iteration (the `s` get): the loop
+            // variable owns a fresh struct each round, dropped at its end —
+            // the copy law the plain for-in's element read keeps.
+            const ubZip = unboxedArrayElem(elem);
+            if (ubZip !== undefined) {
+              const tagZ = this.emitConstI32(ubZip.structTypeId, "forElemTag");
+              this.emit({
+                k: "call",
+                dst: elemTmp.index,
+                func: unboxedHelperName("get", ubZip.layout, false),
+                args: [recv.index, idxArg.index, tagZ.index],
+                borrowRecv: true,
+                resultConv: this.f32ResultConv(elem),
+                span: elemAccessSpan,
+              });
+            } else if (getNeedsHeapFlag) {
               const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "forElemHeap");
               this.emit({
                 k: "call",

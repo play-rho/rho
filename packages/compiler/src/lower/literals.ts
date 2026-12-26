@@ -297,6 +297,12 @@ return class extends Base {
    * source position like every element read does.
    */
   emitBorrowedElementRead(base: number, indexExpr: Expr, elem: RhoType, span: Span): IrLocal | undefined {
+    // An unboxed element has no pointer to borrow: the `s` get allocates a
+    // fresh boxed twin, so the borrowed-result law (the slot's own word,
+    // never dup'd) cannot hold. The mut-call site's round-trip arm
+    // intercepts these receivers before the walk; every other caller's
+    // undefined fallback is the ordinary owned evaluation, sound for reads.
+    if (unboxedArrayElem(elem) !== undefined) return undefined;
     const idx = this.evalToTemp(indexExpr, "elemPlaceIdx");
     if (idx === undefined) return undefined;
     const temp = this.newTemp(elem, "mutRecvElem");
@@ -357,6 +363,12 @@ return class extends Base {
     if (expr.kind === "IndexExpr") {
       const objType = this.typeOf(expr.object);
       if (objType.kind !== "array" || !isHeap(objType.elem)) return undefined;
+      // An unboxed element has no pointer to borrow (the `s` get boxes a
+      // fresh twin): the field-write place resolves through its own
+      // round-trip arm, and the chains that reach the fallback here descend
+      // through a handle field — the owned evaluation writes the shared
+      // pointee soundly.
+      if (unboxedArrayElem(objType.elem) !== undefined) return undefined;
       const elem = objType.elem;
       let base: number | undefined;
       if (this.chainHasHeapIndexStep(expr.object)) {

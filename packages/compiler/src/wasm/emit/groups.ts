@@ -1,6 +1,6 @@
 // The inline value-struct array family (the group bodies) and the collection length body.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, V128_SLOT, WIDE_SLOT, WORD_SLOT, emitGrowBufferCapToClass, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
@@ -698,7 +698,7 @@ function emitUnboxedElementLoad(w: ByteWriter, baseL: number, m: UnboxedMember):
 export function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
   const n = layout.members.length;
   // params: 0 = a, 1 = ptr; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap,
-  // 6 = newData, 7 = i, 8 = base
+  // 6 = newData, 7 = i, 8 = base, 9 = dup scratch
   const LEN = 2;
   const CAP = 3;
   const DATA = 4;
@@ -706,8 +706,9 @@ export function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Arra
   const NEWDATA = 6;
   const I = 7;
   const BASE = 8;
+  const SCRATCH = 9;
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(LEN);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(CAP);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(DATA);
@@ -762,13 +763,20 @@ export function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Arra
   // The decomposition: base = data + len * stride; each member loads at its
   // BOXED offset, a handle member dups (the element keeps a copy — the
   // struct's own death, below, releases the originals), and stores at its
-  // element slot.
+  // element slot. rho_dup is VOID and must read the FIELD WORD itself (the
+  // count that matters is the pointee's, not the dying struct's): the loaded
+  // word tees into the scratch local, the dup reads it there, and the
+  // stack's own copy feeds the store.
   w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   for (const m of layout.members) {
     // address first, value on top (the store's operand order)
     w.byte(OP_LOCAL_GET).u32(BASE);
     emitUnboxedBoxedLoad(w, 1, m);
-    if (m.handle) w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    if (m.handle) {
+      w.byte(OP_LOCAL_TEE).u32(SCRATCH);
+      w.byte(OP_LOCAL_GET).u32(SCRATCH);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    }
     emitSlotStore(w, unboxedElementSlot(m), m.offset);
   }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
@@ -780,9 +788,9 @@ export function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Arra
 
 /** Emit `rho_array_gets<sig>(a: i32, idx: i32, tag: i32) -> i32`: box one element — a fresh struct, the members copied in, handle members DUP'd (the element keeps its own; the fresh copy owns its dups). The receiver rides borrowed (no release). */
 export function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize: number, checked: boolean): Uint8Array {
-  // params: 0 = a, 1 = idx, 2 = tag; locals: 3 = base, 4 = ptr
+  // params: 0 = a, 1 = idx, 2 = tag; locals: 3 = base, 4 = ptr, 5 = dup scratch
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }
@@ -793,10 +801,17 @@ export function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize:
   emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
   for (const m of layout.members) {
-    // address first, value on top (the store's operand order)
+    // address first, value on top (the store's operand order). rho_dup is
+    // VOID (the count increment): the loaded word tees into the scratch
+    // local, the dup reads it there, and the stack's own copy feeds the
+    // store.
     w.byte(OP_LOCAL_GET).u32(4);
     emitUnboxedElementLoad(w, 3, m);
-    if (m.handle) w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    if (m.handle) {
+      w.byte(OP_LOCAL_TEE).u32(5);
+      w.byte(OP_LOCAL_GET).u32(5);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    }
     emitSlotStore(w, unboxedBoxedSlot(m), m.boxedOffset);
   }
   w.byte(OP_LOCAL_GET).u32(4);
@@ -806,9 +821,9 @@ export function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize:
 
 /** Emit `rho_array_sets<sig>(a: i32, idx: i32, ptr: i32)`: release the old element's handle words, decompose the new struct member-wise (handles dup), release the struct. The receiver rides borrowed. */
 export function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: boolean): Uint8Array {
-  // params: 0 = a, 1 = idx, 2 = ptr; local: 3 = base
+  // params: 0 = a, 1 = idx, 2 = ptr; locals: 3 = base, 4 = dup scratch
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }
@@ -823,10 +838,17 @@ export function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: bo
     w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
   }
   for (const m of layout.members) {
-    // address first, value on top (the store's operand order)
+    // address first, value on top (the store's operand order). rho_dup is
+    // VOID and must read the FIELD WORD itself (the pointee's count is the
+    // one that grows): the loaded word tees into the scratch local, the dup
+    // reads it there, and the stack's own copy feeds the store.
     w.byte(OP_LOCAL_GET).u32(3);
     emitUnboxedBoxedLoad(w, 2, m);
-    if (m.handle) w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    if (m.handle) {
+      w.byte(OP_LOCAL_TEE).u32(4);
+      w.byte(OP_LOCAL_GET).u32(4);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    }
     emitSlotStore(w, unboxedElementSlot(m), m.offset);
   }
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_DROP)); // the decomposed struct
