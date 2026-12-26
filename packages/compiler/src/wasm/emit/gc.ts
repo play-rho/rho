@@ -8,6 +8,7 @@ import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_GC_CHILD, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_POP, FN_RHO_GC_PUSH, FN_RHO_GC_TRAILER, FN_RHO_GC_WALK } from "./ordinals.js";
 import { allocLogEmit, gcCollectEmit, gcEmit, gcRawHeads, gcShapesBase, globalGcHead, globalGcWorkBase, globalGcWorkCap, globalGcWorkTop, heapBase, rt, traceEmit } from "./state.js";
 import { emitAllocLogRemoveCall, emitBumpPath, emitDropBufferPush, emitFreeListPush, emitStatsFreeCall } from "./alloc.js";
+import type { IrModule } from "../../ir.js";
 
 
 // ---------------------------------------------------------------------------
