@@ -65,7 +65,19 @@ CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
 build, typecheck, the fast suite (`pnpm test`), the claim probes and
 `lab/bench-run.mjs` — and installs the pinned wasm toolchain first:
 wasmtime, wasm-tools and binaryen's wasm-opt, each a pinned release
-download verified against its sha256 before the suite runs. The engine
+download verified against its sha256 before the suite runs. The wasm-opt
+pin rides a version-aware flag law in `packages/cli/src/wasmopt.ts`: on
+binaryen >= 131 the CLI pins the compact-import-section emission off
+(`--disable-compact-imports` right after `--all-features`) — `--all-features`
+turns that proposal on, the binary writer re-encodes the import section
+into the proposal's compact format from v132 on
+(WebAssembly/binaryen#8926), and neither engine on the matrix (Node/V8,
+wasmtime) implements the proposal yet, so the module fails
+`WebAssembly.validate` and the CLI's validate-after-opt guard refuses it —
+exactly what the guard caught when CI first ran binaryen 134. Before v131
+the flag does not exist and the command line is untouched; the CLI suite
+pins the law with argv-recording fakes against both version shapes. The
+engine
 legs that skip-if-absent on a developer machine (the wasmtime parity and
 reliability legs, the component embed, the `--wasm-opt` builds) therefore
 execute in CI; a broken download fails the toolchain step, never a silent
