@@ -1,4 +1,4 @@
-// title: Geometry project
+// title: Geometry — a path dependency and a shape library
 
 // A whole rho project: this entry file is the root, src/path.rho is a
 // local module, and vendor/geom is a dependency package with a

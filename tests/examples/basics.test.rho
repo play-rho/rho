@@ -16,7 +16,8 @@ fn fibEx01(n: i32) -> i32 {
   }
 }
 
-// --- loops.rho: while, continue, break, the loop expression, the zip ---
+// --- loops.rho: while, continue, break, the loop expression, the zip,
+// and the for-with-index form ---
 
 fn loopsEx06() -> i32 {
   let mut sum = 0;
@@ -44,6 +45,22 @@ fn loopsEx06() -> i32 {
     dots += a * b;
   }
   doubled * 1000 + dots * 10 + n
+}
+
+// The example's for-with-index section, pinned the same way: the index
+// binds beside the element, and beside a destructured pair.
+fn forWithIndexEx29() -> i32 {
+  let words: Array[string] = ["rho", "to", "wasm"];
+  let mut chars = 0;
+  for i, w in words {
+    chars += i + w.len();
+  }
+  let prices: Map[string, i32] = { "a": 1, "b": 2 };
+  let mut pairs = 0;
+  for i, (k, v) in prices {
+    pairs += i * k.len() + v;
+  }
+  chars + pairs
 }
 
 // --- numbers.rho: f64, char, i64, string len ---
@@ -156,22 +173,6 @@ fn loopLabelsEx28() -> i32 {
     picked += i * 10 + i;
   }
   hit + picked
-}
-
-// --- for-with-index.rho: the index binds beside the element ---
-
-fn forWithIndexEx29() -> i32 {
-  let words: Array[string] = ["rho", "to", "wasm"];
-  let mut chars = 0;
-  for i, w in words {
-    chars += i + w.len();
-  }
-  let prices: Map[string, i32] = { "a": 1, "b": 2 };
-  let mut pairs = 0;
-  for i, (k, v) in prices {
-    pairs += i * k.len() + v;
-  }
-  chars + pairs
 }
 
 // --- deferred-init.rho: `let x: T;` then one plain assignment ---
@@ -305,7 +306,7 @@ fn main() -> i32 {
 
   s.eqI32("loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
 
-  s.eqI32("for-with-index: main() (chars 12 + pairs 4)", 16, forWithIndexEx29());
+  s.eqI32("loops: for-with-index section (chars 12 + pairs 4)", 16, forWithIndexEx29());
 
   s.eqI32("deferred-init: greeting lens 9, answer +2, +branch", 11, deferredInitEx31());
 

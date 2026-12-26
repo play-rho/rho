@@ -13,7 +13,8 @@ import "std/sort";
 import "std/test";
 import "std/text";
 
-// --- collections.rho: map lookups through unwrapOr ---
+// --- collections.rho: map lookups through unwrapOr, and the a[i]
+// read/write sugar (the example's indexing section) ---
 
 fn collectionsEx04() -> i32 {
   let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };
@@ -24,6 +25,25 @@ fn collectionsEx04() -> i32 {
     total += score;
   }
   total
+}
+
+// The example's indexing section, pinned the same way: the sugar reads
+// and writes through the same bounds check, Bytes index to an i32.
+fn indexingEx27() -> i32 {
+  let mut xs: Array[i32] = Array.new();
+  for n in 0..5 {
+    xs.push(n * n);
+  }
+  xs[0] = 10;
+  xs[4] += 5;
+  let mut total = 0;
+  for n in 0..xs.len() {
+    total += xs[n];
+  }
+  let mut header: Bytes = Bytes.new();
+  header.push(7);
+  header.push(30);
+  total + header[0] + header[1]
 }
 
 // --- sets-bytes-maps.rho: set dedupe, byte walk, remove/keys ---
@@ -105,25 +125,6 @@ fn boundsAndUncheckedEx26() -> i32 {
     d -= 1;
   }
   s
-}
-
-// --- indexing.rho: a[i] reads and writes ---
-
-fn indexingEx27() -> i32 {
-  let mut xs: Array[i32] = Array.new();
-  for n in 0..5 {
-    xs.push(n * n);
-  }
-  xs[0] = 10;
-  xs[4] += 5;
-  let mut total = 0;
-  for n in 0..xs.len() {
-    total += xs[n];
-  }
-  let mut header: Bytes = Bytes.new();
-  header.push(7);
-  header.push(30);
-  total + header[0] + header[1]
 }
 
 // --- print-queue.rho: deque arrivals, heap drain, seq tie-break ---
@@ -404,7 +405,7 @@ fn main() -> i32 {
 
   s.eqI32("bounds-and-unchecked: three walks 84 + mirrored 56", 140, boundsAndUncheckedEx26());
 
-  s.eqI32("indexing: squares 45 + bytes 37", 82, indexingEx27());
+  s.eqI32("collections: indexing section (squares 45 + bytes 37)", 82, indexingEx27());
 
   let (prioSum, qlog) = printQueueRunsEx35();
   s.eqI32("print-queue: priority sum of all 7 jobs", 37, prioSum);

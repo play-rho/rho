@@ -2,7 +2,7 @@
 
 // The input half of the playground's media loop: the page hands your file
 // to this program as stdin — base64 text, 76 columns per line. The base64
-// indirection is the honest bridge over rho 0.1's stdin being a TEXT law:
+// indirection is the honest bridge over stdin being a TEXT stream:
 // readLine() strips a \r before its \n and answers None at end of input,
 // so raw image bytes could not ride the text stdin unchanged; base64 is
 // plain ASCII and survives every stage byte for byte. This program decodes
