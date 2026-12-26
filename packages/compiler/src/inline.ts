@@ -150,7 +150,7 @@ const GLOBAL_INSTR_BUDGET = 25_000;
  * large`, so this gate keeps every emitted function inside the one ceiling
  * every engine accepts.
  */
-export const ENGINE_MAX_FUNCTION_LOCALS = 50_000;
+const ENGINE_MAX_FUNCTION_LOCALS = 50_000;
 
 /**
  * The declared-local slots the passes after the inliner may still add to one

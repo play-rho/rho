@@ -62,7 +62,7 @@ export function notATypeName(
  * declares types capitalized, so a variable named like that is rare enough
  * that the hint beats the confusion it prevents).
  */
-export const PRIMITIVE_TYPE_SPELLINGS: ReadonlySet<string> = new Set([
+const PRIMITIVE_TYPE_SPELLINGS: ReadonlySet<string> = new Set([
   "i32",
   "i64",
   "f32",

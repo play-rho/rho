@@ -1060,7 +1060,10 @@ describe("rho CLI", () => {
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
       assert.equal(result.stdout, "✘ suite.test.rho — main() returned 1\n0 passed, 1 failed\n");
-      assert.equal(result.stderr, '  greet: want "world", got "whirled"\n');
+      // std/test's eq renders both sides in their Show spellings, and a
+      // string's Show is its own text (unquoted — std/src/test.rho's module
+      // docs spell the law), so the report line carries the bare words.
+      assert.equal(result.stderr, "  greet: want world, got whirled\n");
     }));
 
   it("test: a file that does not compile is a failed test with its first diagnostic", () =>

@@ -246,7 +246,7 @@ export function memLayout(
 }
 
 /** One variant case's laid-out payload members (their canonical offsets). */
-export interface CaseLayout {
+interface CaseLayout {
   members: { offset: number; value: RhoAbiValueType }[];
 }
 

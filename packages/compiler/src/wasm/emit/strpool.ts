@@ -7,13 +7,13 @@ import { IrFunc, IrInstr, IrModule, StringPoolEntry } from "../../ir.js";
 import { STR_CAP, STR_DATA, STR_IDX } from "./layout.js";
 
 /** One data segment as the plan carries it (the same shape datasection.ts builds). */
-export interface StringPoolSegment {
+interface StringPoolSegment {
   addr: number;
   bytes: number[];
 }
 
 /** The pruned pool's emit plan: the data segments, their byte weight, and the live spans. */
-export interface StringPoolPlan {
+interface StringPoolPlan {
   /** One segment per maximal run of live entries, at the lowering's original offsets. */
   segments: StringPoolSegment[];
   /** The live entries' total byte weight (what the section actually carries). */

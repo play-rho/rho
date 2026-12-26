@@ -43,14 +43,14 @@ export function emitNarrowReduction(w: ByteWriter, law: NarrowLaw): void {
 }
 
 /** The 0..255 row of the general i32 clamp (the byte cast's saturation). */
-export function clamp0To255(w: ByteWriter, dst: number): void {
+function clamp0To255(w: ByteWriter, dst: number): void {
   clampI32To(w, dst, 0, 255);
 }
 
 /** Clamp the i32 local `dst` into [lo, hi] with two select pairs (the shape
  * the float->integer saturations share — see the convert switch's narrow
  * rows). The value rides in and out of the local. */
-export function clampI32To(w: ByteWriter, dst: number, lo: number, hi: number): void {
+function clampI32To(w: ByteWriter, dst: number, lo: number, hi: number): void {
   w.byte(OP_LOCAL_SET).u32(dst);
   // Low clamp: dst = dst < lo ? lo : dst  (select: cond != 0 picks the first value)
   w.byte(OP_I32_CONST).s32(lo);
@@ -72,20 +72,20 @@ export function clampI32To(w: ByteWriter, dst: number, lo: number, hi: number): 
 
 /** The narrow reduction helpers the convert switch shares with the binop law:
  * the signed pair is one `i32.extend8_s`/`i32.extend16_s` instruction. */
-export function reduce8Signed(w: ByteWriter): void {
+function reduce8Signed(w: ByteWriter): void {
   w.byte(OP_I32_EXTEND8_S);
 }
 
-export function reduce16Signed(w: ByteWriter): void {
+function reduce16Signed(w: ByteWriter): void {
   w.byte(OP_I32_EXTEND16_S);
 }
 
-export function mask8(w: ByteWriter): void {
+function mask8(w: ByteWriter): void {
   w.byte(OP_I32_CONST).s32(255);
   w.byte(OP_I32_AND);
 }
 
-export function mask16(w: ByteWriter): void {
+function mask16(w: ByteWriter): void {
   w.byte(OP_I32_CONST).s32(65535);
   w.byte(OP_I32_AND);
 }

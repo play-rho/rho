@@ -1554,16 +1554,11 @@ export function invokeSetValue(type: RhoType): RhoAbiValueType | undefined {
 
 /**
  * The invoke area's absolute address, stamped by the section writer once
- * the emitter has reserved the boundary region (`setBoundaryAreaAddress`).
- * The checker's boundary walk writes 0 — the checker has no memory layout
- * — and every fn-kind record the SECTION writes carries the real number.
+ * the emitter has reserved the boundary region. The checker's boundary
+ * walk writes 0 — the checker has no memory layout — and every fn-kind
+ * record the SECTION writes carries the real number.
  */
 let boundaryAreaAddress = (): number => 0;
-
-/** The section writer's hook: one call at emit time, before the records write. */
-export function setBoundaryAreaAddress(read: () => number): void {
-  boundaryAreaAddress = read;
-}
 
 /**
  * The path set extended by one composite def. Copying (not mutating) keeps
@@ -1612,7 +1607,7 @@ for (const [kind, code] of Object.entries(ABI_VALUE_KIND_CODES) as [RhoAbiValueK
 }
 
 /** Options of `readRhoAbi`. */
-export interface ReadRhoAbiOptions {
+interface ReadRhoAbiOptions {
   /**
    * Called at each refusal with the reason the spec's reading law names —
    * the record number, the abiMajor pair, the truncated record. The loader

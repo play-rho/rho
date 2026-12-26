@@ -146,8 +146,8 @@ export const WC_EBUSY = -8;
 /** The BigInt-returning readbacks' dead-handle and index refusals: the
  * same conditions the i32 answers spell, in the return type that cannot
  * be confused with a count. */
-export const WC_EBADF_BIG = -(1n);
-export const WC_EINVAL_BIG = -(3n);
+const WC_EBADF_BIG = -(1n);
+const WC_EINVAL_BIG = -(3n);
 
 /** One recorded chunk: the encoder output's exact bytes and its key flag. */
 export interface RecordedChunk {

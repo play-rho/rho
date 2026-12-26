@@ -34,7 +34,7 @@ import { walkInstrs, writerOf } from "./irwalk.js";
  * write-once local. A local written more than once has an ambiguous
  * producer and is never chased through.
  */
-export interface WriteFacts {
+interface WriteFacts {
   /** Write counts per local slot (index = slot; holes = never written). */
   counts: number[];
   /** The producer instruction of every write-once local. */
@@ -69,7 +69,7 @@ export function writeFactsOf(fn: IrFunc, analyses: AnalysisCache | undefined): W
  * must make the scans treat a same-named call as mutating, so the set is
  * the guard both passes hand their inner scans.
  */
-export function computeUserFnNames(module: IrModule): Set<string> {
+function computeUserFnNames(module: IrModule): Set<string> {
   return new Set(module.funcs.map((fn) => fn.name));
 }
 

@@ -19,7 +19,7 @@ export interface DataSegment {
 }
 
 /** Input of `buildDataSegments` — the build facts the segments follow. */
-export interface DataSectionInput {
+interface DataSectionInput {
   /** The string pool's pruned runs (strpool.ts's plan, marked and cut once);
    * absent writes nothing (an empty pool, or every entry pruned). */
   stringPoolSegments?: DataSegment[];

@@ -84,7 +84,7 @@ export interface IrLocal {
  * i32 lanes. Like the scalar ops, they are never produced by rho's
  * `+ - * /` operator lowering — only by the std/simd method surface.
  */
-export type SimdBinOp =
+type SimdBinOp =
   | "f32x4_add"
   | "f32x4_sub"
   | "f32x4_mul"
@@ -309,7 +309,7 @@ export type IrUnOp =
    */
   | SimdUnOp;
 
-export type SimdUnOp =
+type SimdUnOp =
   | "f32x4_abs"
   | "f32x4_neg"
   | "f32x4_sqrt"
@@ -1313,7 +1313,7 @@ export interface DebugStepLocal {
 /** One statement boundary of an instrumented build: the statement's id (the
  * `debugStep` stamp on its `rho_debug.step` call), its source span, and the
  * locals visible at the boundary — the list the emitter spills. */
-export interface DebugStepSite {
+interface DebugStepSite {
   stmt: number;
   start: number;
   end: number;
@@ -1345,7 +1345,7 @@ export interface DebugFrameInfo {
  * no statement boundaries at all, which is why such a build stays
  * byte-identical to the plain debug build.
  */
-export interface DebugModuleInfo {
+interface DebugModuleInfo {
   shadowBytes: number;
   frames: DebugFrameInfo[];
 }
