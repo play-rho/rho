@@ -625,7 +625,7 @@ describe("rho projects", () => {
       const project = join(dir, "multi");
       writeFileSync(
         join(project, "src", "vector.rho"),
-        "struct Point {\n  x: i32,\n  y: i32,\n}\n\nfn sum(p: Point) -> i32 {\n  return p.x + p.y;\n}\n",
+        "pub struct Point {\n  x: i32,\n  y: i32,\n}\n\npub fn sum(p: Point) -> i32 {\n  return p.x + p.y;\n}\n",
       );
       writeFileSync(
         join(project, "src", "main.rho"),

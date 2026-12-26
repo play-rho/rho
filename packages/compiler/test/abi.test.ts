@@ -706,7 +706,7 @@ describe("abi: absent and synthetic sections", () => {
       {
         resolve: (path) =>
           path === "m.rho"
-            ? 'extern "env" fn drop_one(a: Array[byte]);\nfn noop() { drop_one(Array.new()); }\n'
+            ? 'extern "env" fn drop_one(a: Array[byte]);\npub fn noop() { drop_one(Array.new()); }\n'
             : null,
       },
     );

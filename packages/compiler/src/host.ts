@@ -1154,6 +1154,25 @@ export function locateDiagnostic(
   const local =
     module.base === 0
       ? diag
-      : { ...diag, start: diag.start - module.base, end: diag.end - module.base };
+      : {
+          ...diag,
+          start: diag.start - module.base,
+          end: diag.end - module.base,
+          // The mechanical fix's edits ride the same composite coordinates
+          // the span did: the mapped diagnostic carries them in the file's
+          // own coordinates, exactly what the quick-fix layer and the CLI's
+          // per-file --fix arithmetic read.
+          ...(diag.fix !== undefined
+            ? {
+                fix: {
+                  edits: diag.fix.edits.map((edit) => ({
+                    ...edit,
+                    start: edit.start - module.base,
+                    end: edit.end - module.base,
+                  })),
+                },
+              }
+            : {}),
+        };
   return { module, local };
 }

@@ -82,6 +82,18 @@ can hold, pass and move:
   completes the enclosing fn with its own Err (the async spelling of
   the early exit; the enclosing fn's return is the Result).
 
+**The future's type.** A future carries no source spelling — it is
+obtained only from an async fn's call — and every user-facing surface
+prints it under one designed name: `Future[T]`, where `T` is the fn's
+declared return type, the value `await` delivers. Hovering the binding,
+its type inlay, and every diagnostic that names the type spell
+`Future[i32]` for a `-> i32` async fn, never the frame's internal
+mangled form. The frame's fields (the state word, the delivery closure,
+the buffered answer) are the machine's own representation, not surface:
+a field access on a future refuses (`E0205`, the same voice a slice's
+words refuse with), and the member completion lists nothing — the
+async vocabulary is the await and `cancelled(f)`.
+
 The lowering: an async fn compiles to a **state machine** — the entry
 allocates one heap frame (the future), moves the arguments into it and
 runs one step; each `await` suspends (the state word advances, the

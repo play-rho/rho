@@ -932,6 +932,100 @@ describe("async: the operand and entry laws, exact pins", () => {
   });
 });
 
+describe("async: the future's designed type surface", () => {
+  const FIXTURE = [
+    'extern "host" async fn work(n: i32) -> i32;',
+    "",
+    "async fn compute(n: i32) -> i32 {",
+    "  let r = await work(n);",
+    "  return match r { Ok(x) => x, Err(_) => 0 };",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let f = compute(3);",
+    "  let x: i32 = f;",
+    "  return 0;",
+    "}",
+  ].join("\n");
+
+  it("the mismatch diagnostic spells the designed name, never the internal frame form", () => {
+    const result = check(FIXTURE);
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.code === "E0205");
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.equal(hit.message, "initializing 'x': expected 'i32', found 'Future[i32]'", hit.message);
+    // No user-facing message ever spells the mangled frame name.
+    assert.equal(
+      result.diagnostics.some((d) => d.message.includes("Future$")),
+      false,
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a Result-answer future spells the delivered answer under the same name", () => {
+    const result = check([
+      "enum Fail { Bad }",
+      "",
+      "async fn make() -> Result[i32, Fail] {",
+      "  Ok(7)",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let f = make();",
+      "  let x: i32 = f;",
+      "  return 0;",
+      "}",
+    ].join("\n"));
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.code === "E0205");
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.equal(hit.message, "initializing 'x': expected 'i32', found 'Future[Result[i32, Fail]]'", hit.message);
+  });
+
+  it("a field read on a future refuses: the frame's words are the machine's own", () => {
+    const result = check(FIXTURE.replace("let x: i32 = f;", "let s = f.__state;"));
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.code === "E0205" && d.message.includes("a future exposes no fields"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+    assert.match(hit.message, /cancelled\(f\)/);
+  });
+
+  it("a field write on a future refuses with the same voice", () => {
+    const result = check(FIXTURE.replace("let x: i32 = f;", "f.__state = 3;").replace("let f = compute(3);", "let mut f = compute(3);"));
+    assert.equal(result.ok, false);
+    const hit = result.diagnostics.find((d) => d.code === "E0205" && d.message.includes("a future exposes no fields"));
+    assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
+  });
+
+  it("the await and cancelled surface is untouched by the frame's enclosure", () => {
+    // The value still moves, awaits and reads through the designed
+    // vocabulary: a hand-off to another async body, the await, and the
+    // cancelled read all compile.
+    const result = check([
+      'extern "host" async fn work(n: i32) -> i32;',
+      "",
+      "async fn compute(n: i32) -> i32 {",
+      "  let r = await work(n);",
+      "  return match r { Ok(x) => x, Err(_) => 0 };",
+      "}",
+      "",
+      "async fn drive() -> i32 {",
+      "  let f = compute(3);",
+      "  if cancelled(f) { return 1; }",
+      "  let v = await f;",
+      "  return v;",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let g = compute(4);",
+      "  return 0;",
+      "}",
+    ].join("\n"));
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
+  });
+});
+
 describe("async: the registry's defensive laws", () => {
   it("a stale or doubled resolve no-ops: the ticket claims once", async () => {
     const source = [

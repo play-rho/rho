@@ -2241,15 +2241,17 @@ return class extends Base {
         // The future's VALUE type: minted at registration (before any body
         // checks — an async body may call another async fn whose body has
         // not run yet). The frame plan at body end grows the def's field
-        // list; the type object and its typeId never change.
-        this.futureStructs.set(
-          decl.name,
-          this.ctx.defineStruct(`Future$${decl.name}`, decl.nameSpan, [
-            { name: "__state", type: this.ctx.i32, nameSpan: decl.nameSpan },
-            { name: "__parent", type: this.ctx.internFn([returnType], this.ctx.unit), nameSpan: decl.nameSpan },
-            { name: "__result", type: returnType, nameSpan: decl.nameSpan },
-          ]),
-        );
+        // list; the type object and its typeId never change. The def
+        // carries the future marker: the display name every user-facing
+        // surface prints is `Future[result]`, and the frame's fields are
+        // the machine's own (the checker refuses field access).
+        const futureType = this.ctx.defineStruct(`Future$${decl.name}`, decl.nameSpan, [
+          { name: "__state", type: this.ctx.i32, nameSpan: decl.nameSpan },
+          { name: "__parent", type: this.ctx.internFn([returnType], this.ctx.unit), nameSpan: decl.nameSpan },
+          { name: "__result", type: returnType, nameSpan: decl.nameSpan },
+        ]);
+        futureType.def.future = { result: returnType };
+        this.futureStructs.set(decl.name, futureType);
       }
       const variadicMarker = this.variadicMarkerOf(decl.params, params);
       const sig: FnSignature = {
@@ -2261,6 +2263,9 @@ return class extends Base {
         ...(decl.doc !== undefined ? { doc: decl.doc } : {}),
         ...(variadicMarker !== undefined ? { variadic: variadicMarker } : {}),
         ...(decl.async === true ? { async: true } : {}),
+        // The boundary fact the method sugar reads (E0251's eligibility):
+        // the declaration's own pub mark, whatever module the fn sits in.
+        pub: decl.isPub === true,
       };
       // A variadic function never returns a view: the rest array is built at
       // the call site, so no parameter's scope protects a view rooted at it.
@@ -2272,9 +2277,11 @@ return class extends Base {
       // mode only the `#[export]`-annotated ones do, under the JS-facing name
       // the attribute spells (a rename, or the rho name). An imported
       // module's items carry the `module.` prefix from the flattener; its
-      // `pub` and its `#[export]` stay inert (the importing program decides
-      // what is reachable), which is what lets library sources like std mark
-      // their public surface freely.
+      // `#[export]` stays inert there (a module never exports — the compiled
+      // module is the program's), while its `pub` is the import surface the
+      // boundary law serves: a qualified head or the method sugar reaches a
+      // module fn only when its declaration carries the mark (E0251), which
+      // is what lets library sources like std mark their public surface.
       if (this.fnWantsExport(decl)) {
         exportSignatureDiagnostics(this, decl.name, decl.nameSpan, params, returnType);
         const rename = exportAttrOf(decl)?.rename;

@@ -37,7 +37,6 @@ export type TokenKind =
   // refused in every position an identifier is expected (the parser names
   // each word's pin).
   | "Derive"
-  | "Ext"
   | "Async"
   | "Await"
   // Identifiers & literals
@@ -158,11 +157,12 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
     // the parser refuses every other position with the reserved-word message
     // naming the pin. `derive` is the `#[derive]` attribute's word (the
     // spelling that pins a synthesized impl — `Eq`, `Cmp`, `Show`, the
-    // json pair — to its type); `ext` the extension impl
-    // (methods added to a type another module owns); `async` and `await`
-    // the asynchronous-call forms.
+    // json pair — to its type); `async` and `await` the asynchronous-call
+    // forms. `ext` is not here: the extension block's word is wired, and it
+    // spells as a CONTEXTUAL keyword — the parser reads it at item position
+    // only (`ext[T] List[T] { ... }`, exactly how `value struct` reads), and
+    // the word stays an ordinary identifier everywhere else.
     derive: "Derive",
-    ext: "Ext",
     async: "Async",
     await: "Await",
   },

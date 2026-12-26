@@ -122,9 +122,9 @@ export type Item =
  * value. The constant is INLINED at every use site, exactly like the literal
  * it replaces — no wasm export, no data section beyond the static string
  * pool a string literal already rides, nothing for `rho build --dts` to
- * declare. `pub` is accepted everywhere and inert everywhere: a constant has
- * no export slot, so it marks the module's public surface the same inert way
- * `pub` on types does.
+ * declare. A constant has no export slot, so the mark is never an ABI row —
+ * it marks the module's import surface the same way `pub` on types does
+ * (a qualified read across an import answers `pub` constants alone, E0251).
  */
 export interface ConstDecl {
   kind: "ConstDecl";

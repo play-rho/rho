@@ -138,9 +138,10 @@ describe("diagnostics numbering law", () => {
     // E0248 the worker export's module law (a worker-marked export beside
     // a required extern), E0249
     // the extern class member law (one host door per declared shape),
-    // and E0250 the async marks' laws (the await and registration laws
-    // the async surface spells) — so the next checker family takes
-    // E0251. The capability block took E0300-E0305 — the build feature
+    // E0250 the async marks' laws (the await and registration laws
+    // the async surface spells), and E0251 the import visibility law
+    // (a cross-module use of a non-pub declaration) — so the next
+    // checker family takes E0252. The capability block took E0300-E0305 — the build feature
     // gates family (E0300), the panic hook's registration family (E0301),
     // the host surface's wasi-tier gate (E0302), the target-arm coverage
     // family (E0303 — a name whose every declaration is target-selected
@@ -175,7 +176,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0218");
-    assert.equal(documented.get("E02"), "E0251");
+    assert.equal(documented.get("E02"), "E0252");
     assert.equal(documented.get("E03"), "E0306");
   });
 

@@ -1792,8 +1792,13 @@ describe("the export closure's diagnostics and their quick fixes", () => {
         range: { start: { line, character: 0 }, end: { line, character: 200 } },
         context: { diagnostics: hits },
       }) as CodeAction[];
+      // The E0233 fix edits the open document alone — the declaration is
+      // not here, so its insertion has no anchor. (The visibility law's own
+      // E0251 refusal rides the same use site; its fix edits the declaring
+      // lib.rho, a different action from a different diagnostic — see the
+      // pub-boundary suite.)
       assert.deepEqual(
-        actions.filter((a) => a.title.includes("'Lib'")),
+        actions.filter((a) => a.title.includes("'Lib'") && a.edit.changes[uri] !== undefined),
         [],
         "the declaration is not in this document — no edit here",
       );

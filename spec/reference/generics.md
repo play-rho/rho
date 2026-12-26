@@ -61,11 +61,13 @@ impl Add for Vec2 {
   walk tomorrow), never an expansion system — the synthesis lives in the
   compiler, and source-level expansion would put a macro pass between the
   parser, the checker and the language server for one use case.
-- `async` and `await` are the asynchronous forms' words, wired the same way
-  `defer` and `ext` are (the async fn declaration; the await expression
-  inside an async body): the lexer carries each as a keyword, the item
-  position spells the construct, and every longer identifier (`deferred`,
-  `uses`, `asyncTask`, `awaited`) remains an ordinary name.
+- `async` and `await` are the asynchronous forms' words (the async fn
+  declaration; the await expression inside an async body): the lexer carries
+  each as a keyword, the item position spells the construct, and every longer
+  identifier (`deferred`, `uses`, `asyncTask`, `awaited`) remains an ordinary
+  name. `ext` — the extension block's word — is wired the same way but
+  carries no lexer keyword at all: it reads as a contextual keyword at item
+  position (the law below) and is an ordinary identifier everywhere else.
 - The traits cannot be re-declared (`trait Add` is a duplicate-definition error), an
   impl must supply the trait's method with the trait's shape (the ordinary trait
   completeness checks), and an inherent method of the same name does not satisfy the
@@ -240,6 +242,13 @@ modules section).
 
 ### Impl ownership and extension methods
 
+- *The word.* The block's `ext` is a contextual keyword: a top-level item can
+  never begin with an identifier, so `ext` at item position is unambiguously
+  the block (`ext[T] Seq[T] { ... }`, `ext Pt { ... }`, `pub` refused before
+  it — the per-method `pub fn` is the form's only visibility), and in every
+  other position — a binding, a parameter, a field, a function or type name,
+  an expression — `ext` is an ordinary identifier. The same law spells
+  `value struct` in the types section.
 - *The module law.* An inherent impl — an `impl` with no trait name, generic or
   concrete — is written only in the type's own module: the reader of one module
   resolves every inherent call from the type's own source, so a block in a third

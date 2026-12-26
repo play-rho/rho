@@ -249,7 +249,7 @@ describe("rho build --report: the report's bytes sum to the module the command w
         `import "extra" as e;\n${fatFn("usedFn")}\nfn main() -> i32 {\n  e.entry(4)\n}\n`,
         // entry is called; unusedThing is pub but nothing calls it, and its
         // own helper goes with it: the whole chain disappears.
-        `${fatFn("entry")}\npub fn unusedThing(n: i32) -> i32 {\n  unusedHelper(n) + 1\n}\nfn unusedHelper(n: i32) -> i32 {\n  n * 5\n}\n`,
+        `pub ${fatFn("entry")}\npub fn unusedThing(n: i32) -> i32 {\n  unusedHelper(n) + 1\n}\nfn unusedHelper(n: i32) -> i32 {\n  n * 5\n}\n`,
       );
       const run = rho("build", dir, "--report");
       assert.equal(run.status, 0, run.stderr);

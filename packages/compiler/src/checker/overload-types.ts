@@ -38,6 +38,50 @@ export interface SugarCandidate {
   set?: OverloadSet;
 }
 
+/**
+ * The sugar candidates on the importing module's surface (the import
+ * visibility law, E0251): a plain unit fn is on it when its declaration is
+ * pub, a generic when its declaration is, and an overload set publishes its
+ * name whole — the set is one name the module offers, and the export law
+ * (E0206) keeps a `pub fn` name unique (an export is one ABI row), so a set
+ * can carry no `pub` mark of its own; the repeated name is the
+ * registration. `callingPrefix` is the declaring module of the code the
+ * sugar is checked in (`modulePrefixOf` of the enclosing signature's key) —
+ * a module's own code reads every name it declares, the same clause the
+ * qualified head's refusal carries, so a candidate of that module always
+ * passes (a library's internal sugar must survive the consumer compile that
+ * re-checks it). A name no candidate answers under the law returns
+ * undefined: no sugar resolves, and the caller's plain no-method error
+ * stands (no hint names a fn the boundary refuses).
+ */
+export function sugarCandidatesOnSurface(
+  candidates: SugarCandidate[],
+  callingPrefix: string,
+): SugarCandidate[] | undefined {
+  const surface = candidates.filter((c) => {
+    if (modulePrefixOf(c.spelling) === callingPrefix) return true;
+    return c.plain !== undefined
+      ? c.plain.pub === true
+      : c.set !== undefined
+        ? true
+        : c.generic!.isPub === true;
+  });
+  return surface.length === 0 ? undefined : surface;
+}
+
+/**
+ * The declaring module of a mangled top-level key: the head before the
+ * first dot (`nn` of `nn.addImpl`, `nn` of `nn.Matrix__add`), `""` when the
+ * key spells no dot — the root file's own names, which sit in no imported
+ * module. A module name never contains a dot, so the first dot is always
+ * the unit/item seam, and a type spelling inside a mangled suffix
+ * (`render$nn.Matrix$i32`) never precedes it.
+ */
+export function modulePrefixOf(key: string): string {
+  const dot = key.indexOf(".");
+  return dot <= 0 ? "" : key.slice(0, dot);
+}
+
 /** The spelling one sugar candidate takes in an ambiguity diagnostic. */
 export function sugarCandidateSpelling(c: SugarCandidate): string {
   if (c.plain !== undefined) return overloadSigSpelling(c.spelling, c.plain);

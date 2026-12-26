@@ -28,7 +28,6 @@ const DECLARATION_KEYWORDS: ReadonlySet<string> = new Set([
   "Enum",
   "Trait",
   "Impl",
-  "Ext",
   "Pub",
   "Import",
   "Const",
@@ -48,10 +47,12 @@ const CONTROL_KEYWORDS: ReadonlySet<string> = new Set([
 
 // The reserved words: lexer keywords whose constructs are not wired yet —
 // the editor colors them like keywords, so the page shows the word as taken.
+// `ext` is not among them: the extension block's word is wired, and it reads
+// as a contextual keyword at item position (`ext Pt { ... }`), an ordinary
+// identifier everywhere else — the same law `value struct` spells.
 const RESERVED_KEYWORDS: ReadonlySet<string> = new Set([
   "Derive",
   "Defer",
-  "Ext",
   "Async",
   "Await",
 ]);
