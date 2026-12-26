@@ -48,6 +48,10 @@ import { libshared } from "./claims/libshared.mjs";
 import { comptime } from "./claims/comptime.mjs";
 import { tailrec } from "./claims/tailrec.mjs";
 import { formatspec } from "./claims/formatspec.mjs";
+import { simdtyped } from "./claims/simdtyped.mjs";
+import { simdoff } from "./claims/simdoff.mjs";
+import { submodmerge } from "./claims/submodmerge.mjs";
+import { ndarrayProbes } from "./claims/ndarray.mjs";
 
 // The first-class std import claim: the program says `import "std/json";`
 // and the host — this probe, exactly like the CLI — registers the builtin
@@ -121,5 +125,9 @@ export const P = [
   ...comptime,
   ...tailrec,
   ...formatspec,
+  ...simdtyped,
+  ...simdoff,
+  ...submodmerge,
+  ...ndarrayProbes,
 ];
 

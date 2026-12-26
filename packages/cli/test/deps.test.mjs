@@ -1110,6 +1110,42 @@ describe("the dependency walk's cycle guard", () => {
       assert.match(run.stderr.split("\n")[0], /rho\.toml: circular dependency: \. -> vendor[/\\]loop$/);
     }));
 
+  it("two projects depending on each other through symlinked roots are a circular dependency naming the whole chain", () =>
+    inScratch((dir) => {
+      // Each edge is lexically clean on its own: a relative path with no
+      // `..`, pointing strictly inside its declaring project. Only the
+      // canonical identity of the targets makes the graph a cycle — A's
+      // link resolves to the sibling B, B's link resolves back to A — so
+      // this is the walk's identity law at work, not a spelling refusal.
+      put(
+        dir,
+        join("app", "rho.toml"),
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/link-b"', "", ""].join("\n"),
+      );
+      put(dir, join("app", "src", "main.rho"), 'import "b/lib";\n\nfn main() -> i32 {\n  println(b.five());\n  0\n}\n');
+      put(
+        dir,
+        join("b", "rho.toml"),
+        ['[package]', 'name = "b"', 'version = "0.1.0"', 'source = "."', "", "[dependencies]", 'a = "vendor/link-a"', "", ""].join("\n"),
+      );
+      put(dir, join("b", "lib.rho"), "pub fn five() -> i32 { return 5; }\n");
+      mkdirSync(join(dir, "app", "vendor"), { recursive: true });
+      mkdirSync(join(dir, "b", "vendor"), { recursive: true });
+      symlinkSync(join("..", "..", "b"), join(dir, "app", "vendor", "link-b"), "dir");
+      symlinkSync(join("..", "..", "app"), join(dir, "b", "vendor", "link-a"), "dir");
+      const run = rhoIn(join(dir, "app"), "run");
+      assert.equal(run.status, 1);
+      // The refusal names the manifest whose edge closed the cycle (B's,
+      // spelled through the link the walk descended) and the chain the walk
+      // took: the root (".", the canonical identity the visiting set holds),
+      // the sibling it reached, and the route B's own table spelled back —
+      // the same physical root the head names, under its second spelling.
+      assert.match(
+        run.stderr.split("\n")[0],
+        /vendor[/\\]link-b[/\\]rho\.toml: circular dependency: \. -> \.\.[/\\]b -> vendor[/\\]link-b[/\\]vendor[/\\]link-a$/,
+      );
+    }));
+
   it("two routes through two spellings of one directory answer one scope", () =>
     inScratch((dir) => {
       put(

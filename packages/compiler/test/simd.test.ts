@@ -89,24 +89,29 @@ describe("V128 type", () => {
     assert.equal(result.ok, false);
   });
 
-  it("refuses heap containers loudly: Array, Map, Set, struct field, enum payload, tuple", () => {
-    // Every placement refusal carries the same family code (E0214, the
-    // type-placement family the raise site passes explicitly) — the exact
-    // code/text pairs are load-bearing for tooling that matches on either.
+  it("carries the field placements; the reference-sized slots keep their refusals", () => {
+    // The layout widening: a struct field, an Array element (the stride-16
+    // group family), an enum payload, a tuple element and an array literal
+    // all embed a V128 now — the run pins live in simd-typed.test.ts (the
+    // typed surface's own table) and value-structs.test.ts. The refusals
+    // that remain keep the same family code (E0214, the type-placement
+    // family the raise site passes explicitly) — the exact code/text pairs
+    // are load-bearing for tooling that matches on either.
+    const compiles: string[] = [
+      "fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }",
+      "struct S { v: V128 }\nfn main() -> i32 { return 0; }",
+      "enum E { V(V128) }\nfn main() -> i32 { return 0; }",
+      "fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }",
+      "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let a = [v, v]; return 0; }",
+    ];
+    for (const src of compiles) {
+      const result = check(src);
+      assert.equal(result.ok, true, `expected compile: ${src} — got ${result.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+    }
     const cases: [string, RegExp, string][] = [
-      ["fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }", /Array\[V128\] elements/, "E0214"],
       ["fn main() -> i32 { let m: Map[V128, i32] = Map.new(); return 0; }", /keys cannot hold V128/, "E0214"],
       ["fn main() -> i32 { let m: Map[i32, V128] = Map.new(); return 0; }", /values cannot hold V128/, "E0214"],
       ["fn main() -> i32 { let s: Set[V128] = Set.new(); return 0; }", /Set\[V128\] elements/, "E0214"],
-      ["struct S { v: V128 }\nfn main() -> i32 { return 0; }", /field 'v' of struct 'S'/, "E0214"],
-      ["enum E { V(V128) }\nfn main() -> i32 { return 0; }", /payload 0 of variant 'V'/, "E0214"],
-      ["fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }", /tuple element 0/, "E0214"],
-      // Array and Map literals build the same containers from values.
-      [
-        "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let a = [v, v]; return 0; }",
-        /array literal of 'V128' elements/,
-        "E0214",
-      ],
       [
         "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let m = {0: v}; return 0; }",
         /map literal 'V128' value/,
@@ -121,15 +126,21 @@ describe("V128 type", () => {
     }
   });
 
-  it("refuses closure captures (a capture env is a heap object), boxed or not", () => {
-    const value = check(
-      "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let f = fn() -> f32 { return v.f32x4ExtractLane(0); }; return 0; }",
+  it("a capture rides the env object (value and boxed cell alike)", async () => {
+    // The layout widening: the capture span packs the 16-byte word, value
+    // captures and `let mut` cell captures alike.
+    const value = await runMain(
+      'fn main() -> i32 { let v = (2.0f32).f32x4Splat(); let f = fn() -> f32 { return v.f32x4ExtractLane(0); }; print(f()); return 0; }',
     );
-    assert.equal(value.ok, false);
-    assert.match(value.diagnostics[0]!.message, /cannot capture 'v' in a closure/);
-    // The V128-capture refusal takes the placement family (E0214), not the
-    // closure family (E0208): the raise site names the code explicitly.
-    assert.equal(value.diagnostics[0]!.code, "E0214");
+    assert.equal(value.ok, true, value.diags.join("; "));
+    assert.equal(value.stdout, "2.0");
+    assert.equal(value.live, 0, "the capture allocates only the closure object");
+    const cell = await runMain(
+      'fn main() -> i32 { let mut v = (3.0f32).f32x4Splat(); let w = (1.0f32).f32x4Splat(); let f = fn() -> f32 { v = v.f32x4Add(w); return v.f32x4ExtractLane(0); }; print(f()); print(f()); return 0; }',
+    );
+    assert.equal(cell.ok, true, cell.diags.join("; "));
+    assert.equal(cell.stdout, "4.05.0");
+    assert.equal(cell.live, 0);
   });
 
   it("refuses the host boundary: extern parameters, extern results, pub exports", () => {

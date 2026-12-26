@@ -187,6 +187,50 @@ describe("rho run --extern", () => {
       assert.match(result.stderr, /needs host imports \(env\.widen\)/);
     }));
 
+  it("a shim whose i64 answer is a Number fails the run as one clean line, not an engine stack", () =>
+    inScratch((dir) => {
+      // `widen` declares `-> i64`; a Number is not a BigInt, and the wasm
+      // boundary refuses it as the call crosses back. The refusal is the
+      // run's own failure shape — one `error:` line naming the host
+      // function — never the raw TypeError with its wasm frames.
+      const program = [
+        'extern "env" fn widen(n: i32) -> i64;',
+        "fn main() -> i32 {",
+        "  println(widen(7));",
+        "  0",
+        "}",
+      ].join("\n");
+      writeFileSync(join(dir, "prog.rho"), program);
+      writeFileSync(join(dir, "shim.mjs"), "export const widen = (n) => n + 1;\n");
+      const result = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "shim.mjs")}`);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.equal(
+        result.stderr,
+        `error: module '${join(dir, "prog.rho")}' a host function failed: Cannot convert 8 to a BigInt\n`,
+      );
+    }));
+
+  it("a shim that throws fails the run as one clean line carrying the shim's own error", () =>
+    inScratch((dir) => {
+      const program = [
+        'extern "env" fn widen(n: i32) -> i64;',
+        "fn main() -> i32 {",
+        "  println(widen(7));",
+        "  0",
+        "}",
+      ].join("\n");
+      writeFileSync(join(dir, "prog.rho"), program);
+      writeFileSync(join(dir, "shim.mjs"), "export const widen = () => { throw new Error('shim exploded'); };\n");
+      const result = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "shim.mjs")}`);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.equal(
+        result.stderr,
+        `error: module '${join(dir, "prog.rho")}' a host function failed: shim exploded\n`,
+      );
+    }));
+
   it("without the flag the message names the built-in host surfaces", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);

@@ -273,4 +273,51 @@ describe("LSP manifest-change refresh", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("a manifest edit that removes the dependency republishes the unresolved import", () => {
+    // The remove direction of the refresh: an open document whose import
+    // resolved through the manifest must not keep serving yesterday's
+    // scopes once the [dependencies] table is gone — the analysis memo
+    // keys on the manifest state, so the same watched-files event that
+    // clears an added route must re-break a removed one. The republished
+    // diagnostic is the routed cure, the same text the build prints.
+    const project = manifestProject();
+    try {
+      const h = createHarness();
+      writeFileSync(project.manifestPath, MANIFEST_WITH_DEP);
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: project.mainUri, languageId: "rho", version: 1, text: MAIN_SOURCE },
+      });
+      assert.deepEqual(
+        h.lastDiagnostics(project.mainUri)?.diagnostics,
+        [],
+        "the declared import starts clean",
+      );
+
+      // The dependency leaves the table; the document never changes.
+      writeFileSync(project.manifestPath, ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"));
+      h.notify("workspace/didChangeWatchedFiles", {
+        changes: [{ uri: project.manifestUri, type: 2 }],
+      });
+
+      const after = h.lastDiagnostics(project.mainUri);
+      assert.ok(after !== undefined, "the removal republished");
+      const unresolved = after.diagnostics.find((d) => d.message.startsWith("cannot resolve import 'geom/vec'"));
+      assert.ok(unresolved !== undefined, `the import is unresolved again: ${JSON.stringify(after.diagnostics)}`);
+      assert.match(
+        unresolved.message,
+        /'geom\/\.\.\.' routes only through \[dependencies\] — add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]/,
+        "the republished diagnostic carries the routed cure",
+      );
+      // The resolved graph answers the removal too: the route no longer
+      // resolves anywhere.
+      const definition = h.request("textDocument/definition", {
+        textDocument: { uri: project.mainUri },
+        position: { line: 0, character: 10 },
+      });
+      assert.equal(definition ?? null, null, "definition answers null for the removed route");
+    } finally {
+      project.close();
+    }
+  });
 });

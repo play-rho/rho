@@ -428,15 +428,27 @@ describe("inline value-struct arrays: the refusals keep their named reasons", ()
     assert.ok(hit !== undefined, `expected the slice-element refusal, got: ${JSON.stringify(errs)}`);
   });
 
-  it("V128 still refuses every collection slot", () => {
+  it("a vector element rides the group array; the Map value side keeps its refusal", () => {
+    // The layout widening: Array[V128] compiles (the vector rides the
+    // one-member group slot at stride 16), the reference-sized Map slot
+    // keeps its E0214 refusal.
+    const ok = compile(`
+      fn main() -> i32 {
+        let mut vs: Array[V128] = [];
+        vs.push((1.0f32).f32x4Splat());
+        let w = vs.get(0);
+        return if w.f32x4ExtractLane(0) == 1.0 { 1 } else { 0 };
+      }
+    `);
+    assert.equal(ok.ok, true, ok.diagnostics.map((d) => d.message).join("; "));
     const errs = errorsOf(`
       fn main() -> i32 {
-        let vs: Array[V128] = [];
+        let m: Map[i32, V128] = Map.new();
         return 0;
       }
     `);
-    const hit = errs.find((e) => e.code === "E0214" && e.message.includes("Array[V128] elements"));
-    assert.ok(hit !== undefined, `expected the V128 refusal, got: ${JSON.stringify(errs)}`);
+    const hit = errs.find((e) => e.code === "E0214" && e.message.includes("values cannot hold V128"));
+    assert.ok(hit !== undefined, `expected the Map-values refusal, got: ${JSON.stringify(errs)}`);
   });
 });
 

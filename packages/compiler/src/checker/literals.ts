@@ -234,10 +234,10 @@ return class extends Base {
       for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
       return { kind: "error" };
     }
-    this.refuseHeapValue(firstType, expr.elems[0]!.span, `array literal of '${typeName(firstType)}' elements`);
     // The literal's law mirrors the Array[T] type law: a value struct (or
-    // fixed array) element rides the array INLINE; slices and inline enums
-    // keep the collection-element refusal.
+    // fixed array) element rides the array INLINE, and a SIMD vector element
+    // rides the one-member group slot (the 16-byte stride-16 element);
+    // slices and inline enums keep the collection-element refusal.
     this.refuseGroupArrayElem(firstType, expr.elems[0]!.span, "array literal of inline-group elements");
     if (expectedElem !== undefined) {
       const joined = this.unify(firstType, expectedElem, expr.elems[0]!.span, "array literal element", expr.elems[0]!);

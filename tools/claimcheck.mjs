@@ -5,6 +5,7 @@ import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_MAJOR, RhoExit, TRAP
 import { spawnSync } from "node:child_process";
 import { repoDependencyTable, STD_ROOT } from "./package-catalog.mjs";
 import { serialProbeTranscripts } from "./claims/std-serial.mjs";
+import { submodResolve } from "./claims/submodmerge.mjs";
 import { webcodecsProbeTranscripts } from "./claims/std-webcodecs.mjs";
 import { webglProbeTranscripts } from "./claims/std-webgl.mjs";
 import { webgpuProbeTranscripts } from "./claims/std-webgpu.mjs";
@@ -881,6 +882,126 @@ for (const [name, src, wantOut, wantRet] of P) {
       } else if (plive !== 0) {
         red++; reds.push(name);
         console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // SIMDOFF probes: the SIMD-off build's claims through the real pipeline.
+  // "SIMDOFF <source>" compiles with build.features = [] — the exact empty
+  // list — and pins the two laws the off build owns:
+  //  - wantOut === "DIAG": the source must REFUSE to compile with a
+  //    diagnostic naming wantRet.message — the E0213 gate's voice at the
+  //    use site, the typed and raw SIMD spellings alike;
+  //  - otherwise: the scalar program compiles clean, its rho_abi section
+  //    records NO feature (the recording is per byte, so an empty record is
+  //    the claim that no v128 byte slipped into the module), and main()
+  //    answers wantRet with the wantOut stdout and the heap at zero live
+  //    objects — the same checks the TAILCALL pass keeps.
+  if (src.startsWith("SIMDOFF ")) {
+    const pc = compile(src.slice("SIMDOFF ".length), {
+      path: join(claimDir, "simdoff-probe.rho"),
+      build: { features: [] },
+    });
+    if (wantOut === "DIAG") {
+      if (!pc.ok && pc.diagnostics.some((d) => d.message.includes(wantRet.message))) {
+        green++;
+        console.log("OK  " + name + " (rejected: " + (pc.diagnostics[0] ? pc.diagnostics[0].message.slice(0, 90) : "?") + ")");
+      } else if (!pc.ok) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — rejected, but no diagnostic names " + JSON.stringify(wantRet.message) + ": " + JSON.stringify(pc.diagnostics.map((d) => d.message)).slice(0, 200));
+      } else {
+        red++; reds.push(name);
+        console.log("RED " + name + " — expected the E0213 refusal, compiled fine");
+      }
+      continue;
+    }
+    if (!pc.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.diagnostics[0] ? pc.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const offAbi = readRhoAbi(pc.wasm.slice());
+    if (offAbi === undefined || offAbi.features.length !== 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — the rho_abi section records " + (offAbi === undefined ? "no section" : JSON.stringify(offAbi.features)) + ", want no feature at all");
+      continue;
+    }
+    try {
+      let pout = "";
+      const inst = await instantiateRho(pc.wasm.slice(), (chunk, fd) => {
+        if (fd === 1) pout += chunk;
+      });
+      const pret = inst.exports.main();
+      const plive = inst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret + " (abi records no feature)");
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // SUBMOD probes: the directory-module merge's claims through the real
+  // multi-file pipeline. "SUBMOD <main-source>" compiles the source against
+  // the inline fixture the claims file exports (submodResolve): the unit
+  // `geom` — entry mod.rho plus its sibling shape.rho — answered as a
+  // ResolvedModule, the sub-module `geom/lattice` as its own directory
+  // entry, and the duplicate fixture `bags` the refusal probe imports.
+  // wantOut "DIAG" pins a compile refusal naming wantRet.message; anything
+  // else runs the usual result/stdout/leak checks.
+  if (src.startsWith("SUBMOD ")) {
+    const pc = compileProject(src.slice("SUBMOD ".length), {
+      path: join(claimDir, "submod-main.rho"),
+      resolve: submodResolve,
+    });
+    if (wantOut === "DIAG") {
+      if (!pc.result.ok && pc.result.diagnostics.some((d) => d.message.includes(wantRet.message))) {
+        green++;
+        console.log("OK  " + name + " (rejected: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?") + ")");
+      } else if (!pc.result.ok) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — rejected, but no diagnostic names " + JSON.stringify(wantRet.message) + ": " + JSON.stringify(pc.result.diagnostics.map((d) => d.message)).slice(0, 200));
+      } else {
+        red++; reds.push(name);
+        console.log("RED " + name + " — expected the duplicate refusal, compiled fine");
+      }
+      continue;
+    }
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      let pout = "";
+      const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; });
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet) || pout !== wantOut || plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + " want " + wantRet + ", stdout=" + JSON.stringify(pout) + ", live=" + plive);
       } else {
         green++;
         console.log("OK  " + name + " -> " + pret);

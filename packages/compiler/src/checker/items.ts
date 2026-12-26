@@ -1104,12 +1104,10 @@ return class extends Base {
         return { kind: "error" };
       }
       // A tuple is a heap struct in every pass that follows, so its element
-      // law is the struct-field law: V128 (never on the heap) is refused,
-      // and a slice view cannot ride a field that outlives one scope (E0216).
+      // law is the struct-field law: the field layout carries a SIMD vector
+      // element (the 16-byte slot), and a slice view cannot ride a field
+      // that outlives one scope (E0216).
       for (let i = 0; i < elems.length; i++) {
-        if (!this.refuseHeapValue(elems[i]!, typeExpr.span, `tuple element ${i} (${typeName(elems[i]!)})`)) {
-          return { kind: "error" };
-        }
         if (!this.refuseSlicePlacement(elems[i]!, typeExpr.span, "struct field")) {
           return { kind: "error" };
         }
@@ -1193,14 +1191,10 @@ return class extends Base {
       if (elem.kind === "error") return { kind: "error" };
       if (isHeap(elem)) {
         this.error(
-          `'[${typeName(elem)}; ${typeExpr.length}]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array[${typeName(elem)}]' for heap-typed elements`,
+          `'[${typeName(elem)}; ${typeExpr.length}]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a SIMD vector, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array[${typeName(elem)}]' for heap-typed elements`,
           typeExpr.span,
           "E0214",
         );
-        return { kind: "error" };
-      }
-      if (isVecValue(elem)) {
-        this.refuseHeapValue(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`);
         return { kind: "error" };
       }
       // A view never rides the fixed-array element position (E0216): the
@@ -1209,6 +1203,8 @@ return class extends Base {
       // scope. (The audit found the hole: `[Slice[i32]; 1]` compiled, and a
       // fn returning the array read freed memory after the owner died.)
       if (!this.refuseSlicePlacement(elem, typeExpr.span, "fixed array element")) return { kind: "error" };
+      // A SIMD vector element rides the inline layout as a 16-byte member
+      // (the field layout's slot); the rest of the group law answers below.
       if (!this.refuseGroupArrayElem(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`)) return { kind: "error" };
       return this.ctx.fixArrayType(elem, typeExpr.length);
     }
@@ -1338,11 +1334,12 @@ return class extends Base {
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (elem.kind === "error") return elem;
-        if (!this.refuseHeapValue(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
         // A value struct (or fixed array — the anonymous value struct) element
         // RIDES an Array slot since the arrays went group-aware: the elements
         // store inline in the array's own buffer, one packed group per
-        // element, no heap object and no RC word per element. The other
+        // element, no heap object and no RC word per element. A SIMD vector
+        // element rides the same family as a one-member group (the whole
+        // element is one 16-byte slot at stride 16). The other
         // group kinds keep their refusals: a slice cannot ride a slot it
         // would outlive, an inline enum keeps its collection-element refusal.
         if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
@@ -1403,13 +1400,13 @@ return class extends Base {
         // every element an Array[T] cannot hold is refused here too, with
         // the array's own wording. One extra row: a slice of slices has no
         // creator (an Array[Slice[T]] is refused above), so E0216 names it.
-        if (!this.refuseHeapValue(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
         // The slice-element row fires first: Slice[Slice[...]] names its own
         // law (no creator) before the shared collection-element dispatch.
         if (!this.refuseSlicePlacement(elem, typeExpr.span, "slice element")) return { kind: "error" };
         // The view's element law mirrors Array[T]'s: value structs ride the
         // view too (the reads copy member-wise out of the owner's buffer),
-        // slices and inline enums keep their refusals.
+        // a SIMD vector element rides the one-member group slot, and slices
+        // and inline enums keep their refusals.
         if (!this.refuseGroupArrayElem(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
         return this.ctx.sliceType(elem);
       }
@@ -1708,14 +1705,18 @@ return class extends Base {
    * that would box, embed, or point at one is a loud type error rather than
    * a miscompile. `what` names the refused placement for the message; the
    * diagnostic names the type it refused (the family's own name on the typed
-   * surface). The allowed carriers are exactly: locals, rho function
-   * parameters and returns (including closure bodies' parameters), and the
-   * wasm operand stack between them.
+   * surface). Field layout admits the 16-byte slot, so the carried
+   * placements are: locals, rho function parameters and returns (including
+   * closure bodies' parameters), struct fields, tuples, fixed arrays,
+   * `Array` elements at stride 16, enum payload slots, and closure captures;
+   * the refusals that reach this walk are the reference-sized slots and the
+   * packed spans — a `Map`/`Set` slot, a packed struct field — plus the
+   * carriers with their own walks (the dyn box, `Weak`, the host boundary).
    */
   refuseHeapValue(t: RhoType, span: Span, what: string): boolean {
     if (isVecValue(t)) {
       this.error(
-        `${what} cannot hold ${typeName(t)}: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, or a return`,
+        `${what} cannot hold ${typeName(t)}: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, a return, a struct field, or an Array element`,
         span,
         "E0214",
       );
@@ -1803,7 +1804,9 @@ return class extends Base {
 
   /**
    * The collection element law for the GROUP-AWARE arrays: an inline group
-   * element — a value struct, a fixed array, or an inline enum — rides an
+   * element — a value struct, a fixed array, an inline enum, or a SIMD
+   * vector value (the one-member group whose whole element is one 16-byte
+   * slot) — rides an
    * `Array[T]` (and the `Slice[T]` view over it) INLINE — one packed group
    * per element in the array's own buffer, no heap object and no RC word
    * per element; the enum's tag word is member 0 of the same flat list the
@@ -1817,9 +1820,9 @@ return class extends Base {
    */
   refuseGroupArrayElem(t: RhoType, span: Span, what: string): boolean {
     if (isSlice(t)) return this.refuseSlicePlacement(t, span, "collection element");
-    if (isVecValue(t)) {
-      return this.refuseHeapValue(t, span, what);
-    }
+    // A SIMD vector element rides the inline layout (a one-member group,
+    // the whole element one 16-byte slot at stride 16) — no refusal here
+    // since the field layout admits the 16-byte slot.
     // A packed-struct view is a borrowed (region, offset) pair — an array
     // slot outlives one scope, so the copy would read and write a dropped
     // region once the Bytes binding dies (E0216, the capture law's voice).
@@ -2257,10 +2260,10 @@ return class extends Base {
    * - a self-referential field (directly, or through other value structs) —
    *   an inline group needs a finite layout, checked BEFORE layout runs;
    * - a heap-typed field (string, arrays, plain structs, ...) — the whole
-   *   struct is stored inline, so there is no place for an RC-managed value;
-   * - a V128 field, through the V128 refusal's own code (the design keeps
-   *   V128 out of struct fields until field layout admits 16-byte fields).
-   * The law runs at the declaration and again at every generic
+   *   struct is stored inline, so there is no place for an RC-managed value.
+   * A SIMD vector field rides the group layout (one 16-byte member at the
+   * slot the field layout lays out). The law runs at the declaration and
+   * again at every generic
    * instantiation (a `value struct Wrap[T]` at a heap `T` is refused at that
    * instantiation, naming the field).
    */
@@ -2279,7 +2282,7 @@ return class extends Base {
     }
     if (isHeap(ft)) {
       this.error(
-        `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': every field of a value struct must be non-heap — i32, i64, f32, f64, bool, byte, char, or another value struct — because the whole struct is stored inline without a heap object; use a plain struct for heap-typed fields`,
+        `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': every field of a value struct must be non-heap — i32, i64, f32, f64, bool, byte, char, a SIMD vector, or another value struct — because the whole struct is stored inline without a heap object; use a plain struct for heap-typed fields`,
         field.type.span,
         "E0214",
       );
@@ -2289,10 +2292,6 @@ return class extends Base {
     // words (E0216): the view holds no reference of its own, and a field
     // lives as long as its containing object — no one scope protects it.
     if (!this.refuseSlicePlacement(ft, field.type.span, "struct field")) {
-      return false;
-    }
-    if (isVecValue(ft)) {
-      this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of value struct '${ownerName}'`);
       return false;
     }
     return true;
@@ -2420,16 +2419,16 @@ return class extends Base {
           seen.add(field.name);
           const ft = this.resolveTypeExpr(field.type);
           // A value struct runs the eligibility law on every field: non-heap
-          // only, no self-containment, V128 keeps its refusal. A PACKED
-          // struct runs the tightened law (every field packed-legal). A
-          // plain struct keeps its V128-only field check. All three refuse
+          // only, no self-containment. A SIMD vector field rides the field
+          // layout (the 16-byte slot) in all three shapes. A PACKED
+          // struct runs the tightened law (every field packed-legal; a
+          // vector keeps its refusal — the packed law has no 16-byte width).
+          // All three refuse
           // a slice field (E0216): a field lives as long as its object.
           if (isPacked) {
             this.checkPackedStructFieldType(field, ft, item.name);
           } else if (isValue) {
             this.checkValueStructFieldType(field, ft, item.name);
-          } else {
-            this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of struct '${item.name}'`);
           }
           this.refuseSlicePlacement(ft, field.type.span, "struct field");
           fieldTypes.push({
@@ -2469,10 +2468,13 @@ return class extends Base {
           } else {
             const pts = variant.payload.map((t) => this.resolveTypeExpr(t));
             pts.forEach((pt, i) => {
-              this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in enum '${item.name}'`);
               // A slice payload refuses (E0216): the view cannot ride a
               // slot that outlives one scope. Non-heap groups are welcome
-              // (the slot model is group-aware); heap types stay legal.
+              // (the slot model is group-aware); heap types stay legal, and
+              // a SIMD vector payload rides the slot (the 16-byte member the
+              // field layout lays out — an inline-qualifying enum keeps the
+              // variant-independent slot words width-homogeneous, a mixed
+              // spelling boxes).
               this.refuseSlicePlacement(pt, variant.payload![i]!.span, "enum payload");
             });
             variantTypes.push({
