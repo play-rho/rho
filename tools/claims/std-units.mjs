@@ -840,7 +840,7 @@ fn main() -> i32 {
   if !eqArr(d.toFrontArray(), [0, 3, 4, 5, 6]) { return 7; }
   // Growth across the doublings keeps the front-to-back order; ten
   // pushes from capacity 4 land on 16 (amortized O(1), never shrinks).
-  let mut d2 = deque.new(0);
+  let mut d2 = deque.new[i32]();
   let mut i = 1;
   while i <= 10 {
     d2.pushBack(i);
@@ -849,7 +849,7 @@ fn main() -> i32 {
   if !eqArr(d2.toFrontArray(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) { return 8; }
   if d2.capacity() != 16 { return 9; }
   // The empty ends answer None and leave the deque unchanged.
-  let mut e = deque.new(0);
+  let mut e = deque.new[i32]();
   match e.popFront() {
     Some(_) => { return 10; },
     None => {},
@@ -874,7 +874,7 @@ fn main() -> i32 {
   // Churn: 300 rounds pushing and popping across the wrap, leak-free.
   let mut r = 0;
   while r < 300 {
-    let mut q = deque.new(0);
+    let mut q = deque.new[i32]();
     let mut k = 0;
     while k < 6 {
       q.pushBack(k);
@@ -903,7 +903,7 @@ fn lessInt(a: i32, b: i32) -> bool {
 }
 
 fn main() -> i32 {
-  let mut m1 = omap.new(0, lessInt);
+  let mut m1 = omap.new[i32, i32](lessInt);
   if m1.len() != 0 { return 1; }
   // Insertion order 5, 1, 4 — the keys iterate in KEY order.
   m1 = m1.insert(5, 50);

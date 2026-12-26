@@ -246,7 +246,7 @@ describe("the acceptance projects", () => {
           "  }",
           "  // The ordered map: the report's totals in key order without a",
           "  // second dependency — the std-only project's whole point.",
-          "  let mut totals = omap.new(0i64, fn(a: i64, b: i64) -> bool {",
+          "  let mut totals = omap.new[i64, i64](fn(a: i64, b: i64) -> bool {",
           "    a < b",
           "  });",
           "  totals = totals.insert(7i64, 30i64);",

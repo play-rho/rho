@@ -31,33 +31,33 @@ fn optStr(v: Option[string]) -> string {
 
 fn main() -> i32 {
   // Empty laws: len 0, capacity 4, pops and peeks yield None and no change.
-  let e = deque.new("x");
+  let e = deque.new[string]();
   println("empty len=${e.len()} cap=${e.capacity()} isEmpty=${e.isEmpty()}");
-  let mut pe = deque.new("x");
+  let mut pe = deque.new[string]();
   let poppedFront = pe.popFront();
   println("popEmpty front=${optStr(poppedFront)} len=${pe.len()}");
-  let mut pb = deque.new("x");
+  let mut pb = deque.new[string]();
   let poppedBack = pb.popBack();
   println("popEmptyBack=${optStr(poppedBack)}");
   println("frontEmpty=${optStr(e.front())} backEmpty=${optStr(e.back())}");
 
   // Single element at both ends.
-  let mut o1 = deque.new(0);
+  let mut o1 = deque.new[i32]();
   o1.pushBack(1);
   println("single len=${o1.len()} isEmpty=${o1.isEmpty()} front=${optI(o1.front())} back=${optI(o1.back())}");
-  let mut o2 = deque.new(0);
+  let mut o2 = deque.new[i32]();
   o2.pushFront(2);
   println("singleF front=${optI(o2.front())} back=${optI(o2.back())}");
   let _ = o1.popFront();
   println("popSingle=${o1.len()} isEmpty=${o1.isEmpty()}");
-  let mut pob = deque.new(0);
+  let mut pob = deque.new[i32]();
   pob.pushBack(1);
   let _ = pob.popBack();
   println("popBackSingle isEmpty=${pob.isEmpty()}");
 
   // Wraparound at the first capacity boundary (cap 4): fill, pop from one
   // end, push at the other, and cross the array edge in both directions.
-  let mut d1 = deque.new(0);
+  let mut d1 = deque.new[i32]();
   d1.pushBack(1);
   d1.pushBack(2);
   d1.pushBack(3);
@@ -84,7 +84,7 @@ fn main() -> i32 {
   println("seq2=${sq[0]}${sq[1]}${sq[2]}${sq[3]}");
 
   // Growth doubling: the 5th push grows cap 4 -> 8 and re-lays-out.
-  let mut g5 = deque.new(0);
+  let mut g5 = deque.new[i32]();
   g5.pushBack(10);
   g5.pushBack(20);
   g5.pushBack(30);
@@ -111,7 +111,7 @@ fn main() -> i32 {
   // Aliasing law: the deque value is one object — a push through any
   // binding is visible through every alias of it (the mut-method law);
   // there is no snapshot spelling to mistype.
-  let mut d = deque.new(0);
+  let mut d = deque.new[i32]();
   let view = d;
   d.pushBack(1);
   d.pushBack(2);

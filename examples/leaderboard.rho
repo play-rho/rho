@@ -38,7 +38,7 @@ fn main() {
     Row { id: 3, name: "Petr", pts: 0 },
     Row { id: 9, name: "Lena", pts: 0 },
   ];
-  let mut totals = omap.new[i32, i32](0, fn(a, b) => a < b);
+  let mut totals = omap.new[i32, i32](fn(a, b) => a < b);
   for r in roster {
     totals = totals.insert(r.id, 0);
   }

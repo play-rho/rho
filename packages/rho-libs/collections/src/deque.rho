@@ -49,9 +49,9 @@
 /// import "collections/deque";
 ///
 /// fn main() -> i32 {
-///   // The sample value only names the element type; the deque starts
-///   // empty with room for four pushes before the first doubling.
-///   let d = deque.new(0);
+///   // The type argument names the element type; the deque starts empty
+///   // with room for four pushes before the first doubling.
+///   let d = deque.new[i32]();
 ///   println("${d.len()} ${d.capacity()}");
 ///   0
 /// }
@@ -74,19 +74,10 @@ struct Slot[T] {
   v: Option[T],
 }
 
-// An empty deque with room for four elements before the first doubling.
-// `sample` is the element-type witness and is never stored: the element
-// type rides in on a value — `deque.new(0)` is a `Deque[i32]`,
-// `deque.new("")` a `Deque[string]` — or the call site pins it with an
-// explicit type-argument list: `deque.new[i32](0)`.
-
 /// An empty deque with room for four elements before the first doubling.
-/// `sample` is only the element-type witness and is never stored: the type
-/// parameter rides in on a value (`deque.new(0)` is a `Deque[i32]`).
-///
-/// # Params
-///
-/// - sample: the element-type witness; never stored, only read for `T`
+/// The call site names the element type explicitly — `T` appears in no
+/// parameter type, so the list is what pins it (`deque.new[i32]()` is a
+/// `Deque[i32]`).
 ///
 /// # Returns
 ///
@@ -99,7 +90,7 @@ struct Slot[T] {
 /// # Example
 ///
 /// Prints `0 4` — empty, with room for four pushes before the first doubling.
-pub fn new[T](sample: T) -> Deque[T] {
+pub fn new[T]() -> Deque[T] {
   let mut buf: Array[Slot[T]] = Array.new();
   let hole: Slot[T] = Slot { v: None };
   let mut i = 0;
@@ -315,7 +306,7 @@ impl Deque[T] {
   ///   // Both ends push and pop in O(1) over the ring; a pop advances the
   ///   // deque in place and answers the element, so no reassignment
   ///   // travels with the state.
-  ///   let mut d = deque.new(0);
+  ///   let mut d = deque.new[i32]();
   ///   d.pushBack(1);
   ///   d.pushFront(2);
   ///   d.pushBack(3);

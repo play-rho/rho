@@ -23,7 +23,7 @@ fn exLruHeader() -> string {
   let mut out = "";
   let ka = "a";
   let kb = "b";
-  let mut c = lru.newLru(2, "");
+  let mut c = lru.newLru[string](2);
   c.put(ka, "alpha");
   c.put(kb, "beta");
   out += c.get(ka).unwrapOr("gone") + "\n";
@@ -36,7 +36,7 @@ fn exLruHeader() -> string {
 
 fn exLruNew() -> string {
   let mut out = "";
-  let mut c = lru.newLru(3, "");
+  let mut c = lru.newLru[string](3);
   c.put("k", "v");
   out += "${c.capacity()}\n";
   out += "${c.len()}\n";
@@ -48,7 +48,7 @@ fn exLruGet() -> string {
   let mut out = "";
   let kold = "old";
   let knew = "new";
-  let mut c = lru.newLru(2, 0);
+  let mut c = lru.newLru[i32](2);
   c.put(kold, 1);
   c.put(knew, 2);
   out += "${c.get(kold).unwrapOr(0 - 1)}\n";
@@ -61,7 +61,7 @@ fn exLruGet() -> string {
 
 fn exLruPut() -> string {
   let mut out = "";
-  let mut c = lru.newLru(2, 0);
+  let mut c = lru.newLru[i32](2);
   c.put("a", 1);
   c.put("b", 2);
   c.put("c", 3);
@@ -73,7 +73,7 @@ fn exLruPut() -> string {
 
 fn exLruPairs() -> string {
   let mut out = "";
-  let mut c = lru.newLru(4, 0);
+  let mut c = lru.newLru[i32](4);
   c.put("a", 1);
   c.put("b", 2);
   out += "${c.get("b").unwrapOr(0 - 1)}\n";

@@ -43,7 +43,7 @@ fn fileAll(line: deque.Deque[Job], q: pqueue.Heap[Job]) {
 
 fn main() {
   // Five requests arrive, in arrival order.
-  let mut line = deque.new(Job { seq: 0, prio: 0, name: "" });
+  let mut line = deque.new[Job]();
   let arrivals: Array[Job] = [
     Job { seq: 0, prio: 3, name: "backup" },
     Job { seq: 1, prio: 7, name: "render" },

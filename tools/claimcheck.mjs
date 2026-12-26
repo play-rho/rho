@@ -4297,7 +4297,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     "  if !h.isEmpty() || pops != 200 {",
     "    return -1;",
     "  }",
-    "  let mut d = deque.new(0);",
+    "  let mut d = deque.new[i32]();",
     "  let mut j = 0;",
     "  while j < 100 {",
     "    d.pushBack(j);",

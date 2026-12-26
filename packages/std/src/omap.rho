@@ -41,7 +41,7 @@
 ///   old content — the honest snapshot cost of a sorted flat array.
 /// Either way the returned map is the value to keep using — insert rides
 /// `mut self` and answers the map, so the caller rebinds:
-///     let mut m = omap.new("", less);
+///     let mut m = omap.new[i32, string](less);
 ///     m = m.insert(k, v);
 /// Duplicate-key insert REPLACES the value and keeps the entry's POSITION
 /// (and its stored key — equivalent keys are indistinguishable by `less`).
@@ -65,12 +65,11 @@
 /// search is the honest choice for n up to a few thousand; beyond that the
 /// per-insert copy dominates.
 ///
-/// THE WITNESS. `new` takes a `sample` value: rho 0.1 rejects a type
-/// parameter that appears in no parameter type, and `V` appears only in the
-/// map's value type, so without explicit type arguments the value type
-/// rides in on a value — `omap.new("", less)` is an `Omap[i32, string]`,
-/// exactly the deque's `new` law. A call site can also pin the instantiation
-/// with the explicit list (`omap.new[i32, string]("", less)`).
+/// THE TYPE ARGUMENTS. `new` takes no sample value: the call site spells
+/// the type arguments explicitly — `omap.new[i32, string](less)` is an
+/// `Omap[i32, string]`, exactly the deque's `new` law. `V` appears in no
+/// parameter type, so no argument could infer it; the explicit list is
+/// what names the instantiation.
 ///
 /// Deterministic behavior: every operation is exact and deterministic;
 /// iteration order is always key order (sorted by `less`); empty in, empty
@@ -89,7 +88,7 @@
 ///   // The sample rides in on the value type (string here), the ordering
 ///   // on the key type (i32); the map starts empty and every later
 ///   // operation keeps the `less` it was built with.
-///   let mut m = omap.new("", lessInt);
+///   let mut m = omap.new[i32, string](lessInt);
 ///   m = m.insert(1, "one");
 ///   println(m.len());
 ///   0
@@ -107,12 +106,13 @@ pub struct Omap[K, V] {
   less: (K, K) -> bool,
 }
 
-/// An empty map ordered by `less`. `sample` is the value-type witness and is
-/// never stored (module header has the law).
+/// An empty map ordered by `less`. The call site names the type arguments
+/// explicitly — `V` appears in no parameter type, so the list is what pins
+/// the instantiation (`omap.new[i32, string](lessInt)`; the module header
+/// has the law).
 ///
 /// # Params
 ///
-/// - sample: the value-type witness; never stored, only read for `V`
 /// - less: the strict weak ordering the map stores and every later
 ///   operation reuses
 ///
@@ -127,7 +127,7 @@ pub struct Omap[K, V] {
 /// # Panics
 ///
 /// - never
-pub fn new[K, V](sample: V, less: (K, K) -> bool) -> Omap[K, V] {
+pub fn new[K, V](less: (K, K) -> bool) -> Omap[K, V] {
   let ks: Array[K] = Array.new();
   let mut vs: Array[V] = Array.new();
   Omap { ks: ks, vs: vs, less: less }
@@ -186,7 +186,7 @@ impl Omap[K, V] {
   /// fn main() -> i32 {
   ///   // The snapshot pairs iterate in KEY order, whatever the insert
   ///   // order was; min answers the first pair under the same ordering.
-  ///   let mut m = omap.new("", lessInt);
+  ///   let mut m = omap.new[i32, string](lessInt);
   ///   m = m.insert(5, "apple");
   ///   m = m.insert(2, "pear");
   ///   for (k, v) in m.pairs() {
@@ -243,7 +243,7 @@ impl Omap[K, V] {
   /// fn main() -> i32 {
   ///   // Present and absent keys answer Some and None; absence is a value,
   ///   // never a trap.
-  ///   let mut m = omap.new("", lessInt);
+  ///   let mut m = omap.new[i32, string](lessInt);
   ///   m = m.insert(7, "apple");
   ///   m = m.insert(2, "pear");
   ///   match m.get(7) {
@@ -324,7 +324,7 @@ impl Omap[K, V] {
   /// fn main() -> i32 {
   ///   // Removing an absent key is the documented no-op; removing a
   ///   // present one keeps the rest in key order.
-  ///   let mut m = omap.new("", lessInt);
+  ///   let mut m = omap.new[i32, string](lessInt);
   ///   m = m.insert(3, "c");
   ///   m = m.insert(7, "g");
   ///   let gone = m.remove(3).remove(99);
@@ -426,7 +426,7 @@ impl Omap[K, V] {
   ///   // The range scan the bounds bracket: keys 3..8 — lowerBound lands
   ///   // on 5, upperBound just past 7 — read slot by slot, no whole-map
   ///   // copy. Slot 9 is past the end and answers None.
-  ///   let mut m = omap.new("", lessInt);
+  ///   let mut m = omap.new[i32, string](lessInt);
   ///   m = m.insert(2, "b");
   ///   m = m.insert(5, "e");
   ///   m = m.insert(7, "g");
