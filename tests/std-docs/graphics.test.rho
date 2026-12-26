@@ -2,7 +2,7 @@
 //
 // The std doc-comment examples' real checks for the graphics units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
-// pins it with eqStr, and the line prints after the check — the expectation
+// pins it with eq, and the line prints after the check — the expectation
 // lives in code, never in a comment header. The font and tex examples run
 // the std suite's built fixture font (graphics/font/tools/mkfont.mjs's exact
 // output, carried inline so the examples run): unitsPerEm 1000, ascender
@@ -21,7 +21,7 @@ import "web/webgpu";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(mut s: test.Suite, label: string, want: string, got: string) {
-  s.eqStr(label, want, got);
+  s.eq(label, want, got);
   print(got);
 }
 
@@ -580,7 +580,7 @@ fn main() -> i32 {
     "badness(65536, 65536) = 100\nlines=3 overfull=0\n",
     exTexBadness(),
   );
-  s.eqF64("tex grid round-trip", 0.25, tex.ptOf(tex.spOf(0.25)));
+  s.eq("tex grid round-trip", 0.25, tex.ptOf(tex.spOf(0.25)));
   check(s, "tex.unit conversions", "quantum=65536\nspOf=0 65536 -65536\ntie=1 2 -1\nunder=1\nptOf=0.0 1.0 1.0000152587890625 -1.0\nspOfUnits=0 655 3277 -1966\nroundtrip=true\ngrid=true\n", exTexUnits());
   // The report prints whenever it carries a line — a failure or a named
   // skip (a bare `rho test` without the transcript flags keeps this suite

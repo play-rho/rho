@@ -6,22 +6,22 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let small: i32 = -5;
-  s.eqI64("i32 to i64 sign-extends", -5, small as i64);
+  s.eq("i32 to i64 sign-extends", -5, small as i64);
   let wide: i64 = 4294967297i64;
-  s.eqI32("i64 to i32 keeps the low 32 bits", 1, wide as i32);
+  s.eq("i64 to i32 keeps the low 32 bits", 1, wide as i32);
 
-  s.eqI32("float to int truncates toward zero", 3, 3.9 as i32);
-  s.eqI32("float to int saturates instead of wrapping", 2147483647, 1.5e20 as i32);
-  s.eqI32("NaN converts to 0", 0, (0.0 / 0.0) as i32);
-  s.eqI32("a negative float truncates toward zero", -3, -3.9 as i32);
+  s.eq("float to int truncates toward zero", 3, 3.9 as i32);
+  s.eq("float to int saturates instead of wrapping", 2147483647, 1.5e20 as i32);
+  s.eq("NaN converts to 0", 0, (0.0 / 0.0) as i32);
+  s.eq("a negative float truncates toward zero", -3, -3.9 as i32);
 
-  s.eqI32("float to byte clamps at 255", 255, 300.9 as byte as i32);
-  s.eqI32("int to byte masks the low 8 bits", 44, 300 as byte as i32);
-  s.eqF64("byte to float zero-extends", 255.0, 255byte as f64);
-  s.eqF64("f64 to f32 demotes", 0.5, 0.5 as f32 as f64);
+  s.eq("float to byte clamps at 255", 255, 300.9 as byte as i32);
+  s.eq("int to byte masks the low 8 bits", 44, 300 as byte as i32);
+  s.eq("byte to float zero-extends", 255.0, 255byte as f64);
+  s.eq("f64 to f32 demotes", 0.5, 0.5 as f32 as f64);
 
-  s.eqI32("char to i32 is the scalar value", 65, 'A' as i32);
-  s.eqBool("byte to char is the Latin-1 code point", true, 'A' == 65byte as char);
+  s.eq("char to i32 is the scalar value", 65, 'A' as i32);
+  s.eq("byte to char is the Latin-1 code point", true, 'A' == 65byte as char);
 
   println(s.report());
   s.exitCode()

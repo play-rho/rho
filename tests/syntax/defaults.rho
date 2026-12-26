@@ -55,26 +55,26 @@ fn main() -> i32 {
 
   // Omission fills from the default at the call site; explicit passing is
   // the ordinary call.
-  s.eqStr("the omitted width fills from the const default", "ab....", pad("ab"));
-  s.eqStr("an explicit argument replaces the default", "ab", pad("ab", 2));
-  s.eqStr("a string literal default fills on omission", "hi rho!", greet("rho"));
-  s.eqStr("the explicit punct overrides it", "hi rho?", greet("rho", "?"));
+  s.eq("the omitted width fills from the const default", "ab....", pad("ab"));
+  s.eq("an explicit argument replaces the default", "ab", pad("ab", 2));
+  s.eq("a string literal default fills on omission", "hi rho!", greet("rho"));
+  s.eq("the explicit punct overrides it", "hi rho?", greet("rho", "?"));
 
   // An enum constructor is a constant default; its payload copies per call.
-  s.eqI32("an enum-constructor default fills on omission", 5, shadeScore());
-  s.eqI32("an explicit enum argument skips the default", 1, shadeScore(Shade.Pale));
-  s.eqI32("each omitting call evaluates the constructor afresh", 9, shadeScore(Shade.Deep(9)));
+  s.eq("an enum-constructor default fills on omission", 5, shadeScore());
+  s.eq("an explicit enum argument skips the default", 1, shadeScore(Shade.Pale));
+  s.eq("each omitting call evaluates the constructor afresh", 9, shadeScore(Shade.Deep(9)));
 
   // Generics: the default type-checks against the instantiated signature.
-  s.eqI32("a generic call omits the defaulted parameter", 41, id(41));
-  s.eqStr("the instantiated default still adapts its type", "z", id("z"));
+  s.eq("a generic call omits the defaulted parameter", 41, id(41));
+  s.eq("the instantiated default still adapts its type", "z", id("z"));
 
   // Methods: the receiver is written, the trailing step may be omitted.
-  s.eqI32("a method call omits the defaulted step", 7, Counter { n: 5 }.bump().n);
-  s.eqI32("a method call passes the step explicitly", 9, Counter { n: 5 }.bump(4).n);
+  s.eq("a method call omits the defaulted step", 7, Counter { n: 5 }.bump().n);
+  s.eq("a method call passes the step explicitly", 9, Counter { n: 5 }.bump(4).n);
 
   // Through a light closure's body the default fills at each inner call.
-  s.eqI32("a call inside a light closure fills per evaluation", 22, twice(fn(x) => inc(x), 10));
+  s.eq("a call inside a light closure fills per evaluation", 22, twice(fn(x) => inc(x), 10));
 
   println(s.report());
   s.exitCode()

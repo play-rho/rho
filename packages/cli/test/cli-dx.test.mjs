@@ -46,13 +46,13 @@ function writeFilterCorpus(dir) {
   declareStdDependency(dir);
   writeFileSync(
     join(dir, "alpha.test.rho"),
-    '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32( "alpha", 4, 2 + 2);\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
+    '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eq( "alpha", 4, 2 + 2);\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
   );
   // The failing one: the check records into the suite, main returns the
   // suite's exit code, and the run exits nonzero.
   writeFileSync(
     join(dir, "beta.test.rho"),
-    '// title: Beta fails\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eqI32( "beta", 5, 2 + 2);\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
+    '// title: Beta fails\nimport "std/test";\n\nfn main() -> i32 {\n  let mut s = test.suite();\n  s.eq( "beta", 5, 2 + 2);\n  if s.failed() {\n    println(s.report());\n  }\n  s.exitCode()\n}\n',
   );
   writeFileSync(join(dir, "plain.test.rho"), "fn main() -> i32 {\n  0\n}\n");
 }

@@ -188,11 +188,13 @@
 /// ```
 
 // THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
-// buffer: the PNG defilter's row fetch (copyRow16 — one of the unit's two
-// baseline-plus-accelerated pairs, the accelerated arm under #[cfg(simd)]
-// through 16-byte lane-typed I32x4 windows into `cur`, the baseline under
-// #[cfg(not(simd))] byte for byte identical; the other pair is the Up-row
-// add addPrevRow16 beside it). The push-built copies — the PPM raster,
+// buffer: the PNG defilter's row fetch (copyRow16) and the Up-row add
+// (addPrevRow16) are one-call wrappers over @rho-libs/kernels' byte-window
+// primitives — the accelerated arm lives in the kernel (bytes.copyInto /
+// bytes.addInto), the units carry no cfg pair of their own, and the
+// capability record rides lab/results/kernelsbytes155.json. The unit's own
+// remaining pair is the YUV chain core (yuvChainInto / rgbChainInto). The
+// push-built copies — the PPM raster,
 // `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window
 // stores (filling the output so the window stores have their length costs
 // about as much as the copy itself, ~0.7x end to end), so they keep the

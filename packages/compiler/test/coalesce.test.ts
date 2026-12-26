@@ -416,3 +416,142 @@ fn main() -> i32 {
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "leaked objects");
   });
 });
+
+describe("coalesce: the depth-3 cascade and the loop-carried veto", () => {
+  // The pass consumes IR directly, and the lowerer never spells a
+  // copy-of-copy-of-producer chain beside a loop-carried write (its temps
+  // sit adjacent to their readers), so the cascade's law is pinned at the
+  // IR level, the way the v128 veto twin above is. The shape: producer `s`,
+  // copy `t1 = s`, copy `t2 = t1` (the depth-3 chain), and a reader that
+  // consumes `t2` TWICE on one instruction (`t2 + t2` — the occurrence
+  // law the reads ledger lives by; a boolean rename would half-count the
+  // pair and keep a dead copy). The veto query is the snapshot's binary
+  // search ("is the source written anywhere inside this subtree?"), and the
+  // write it must find sits inside a `while` body — the loop-carried chain —
+  // invisible to the scan's flat writer check.
+
+  const i32Local = (index: number, isTemp: boolean): IrLocal => ({
+    index,
+    type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
+    wasm: "i32",
+    heap: false,
+    isParam: false,
+    isTemp,
+  });
+  // 0: s the producer (a temp only the copies read), 1: t1, 2: t2, 3: c the
+  // loop counter, 4: d the reader's slot, 5.. the condition/step temps.
+  const locals = (): IrLocal[] => Array.from({ length: 11 }, (_, i) => i32Local(i, i === 1 || i === 2));
+  const body = (withLoopCarriedWrite: boolean): IrInstr[] => [
+    ...(withLoopCarriedWrite ? [{ k: "const", dst: 3, wasm: "i32", value: 0 }] : []),
+    { k: "const", dst: 0, wasm: "i32", value: 7 }, // s = 7 (the producer's seed)
+    { k: "loadLocal", dst: 1, src: 0, wasm: "i32" }, // t1 = s (the first copy)
+    { k: "loadLocal", dst: 2, src: 1, wasm: "i32" }, // t2 = t1 (fed by the copy)
+    ...(withLoopCarriedWrite
+      ? [
+          {
+            k: "while",
+            condInstrs: [
+              { k: "const", dst: 6, wasm: "i32", value: 3 },
+              { k: "binop", dst: 5, op: "lt", wasm: "i32", lhs: 3, rhs: 6 },
+            ],
+            cond: 5,
+            body: [
+              { k: "const", dst: 8, wasm: "i32", value: 1 },
+              { k: "binop", dst: 7, op: "add", wasm: "i32", lhs: 0, rhs: 8 }, // s + 1
+              { k: "storeLocal", dst: 0, src: 7, wasm: "i32" }, // s = s + 1 (the subtree write)
+              { k: "const", dst: 10, wasm: "i32", value: 1 },
+              { k: "binop", dst: 9, op: "add", wasm: "i32", lhs: 3, rhs: 10 }, // c + 1
+              { k: "storeLocal", dst: 3, src: 9, wasm: "i32" }, // c = c + 1
+            ],
+          },
+        ]
+      : []),
+    { k: "binop", dst: 4, op: "add", wasm: "i32", lhs: 2, rhs: 2 }, // d = t2 + t2 (two occurrences)
+    { k: "return", src: 4 },
+  ] as IrInstr[];
+  const moduleOf = (withLoopCarriedWrite: boolean): IrModule => ({
+    structs: [],
+    enums: [],
+    funcs: [
+      {
+        name: "cascade",
+        params: [],
+        locals: locals(),
+        retType: { kind: "prim", name: "i32", wasm: "i32", heap: false },
+        wasmRet: "i32",
+        body: body(withLoopCarriedWrite),
+      },
+    ],
+    stringPool: { bytes: [], entries: new Map() },
+    heapStart: 0,
+  });
+
+  it("a copy fed by a copy fed by a rewritten producer cascades fully: every read lands on the producer, occurrences included", () => {
+    const clean = moduleOf(false);
+    coalesceTempLocals(clean);
+    noDanglingReads(clean);
+    const out = clean.funcs[0]!.body;
+    assert.equal(out.some((i) => i.k === "loadLocal"), false, "both copies of the chain folded");
+    assert.deepEqual(
+      out.map((i) => i.k),
+      ["const", "binop", "return"],
+      "the chain collapses to its producer, the reader and the return",
+    );
+    const add = out.find((i) => i.k === "binop") as { lhs: number; rhs: number };
+    assert.equal(add.lhs, 0, "the first occurrence renamed onto the producer");
+    assert.equal(add.rhs, 0, "the second occurrence renamed too: the ledger counted both");
+  });
+
+  it("a loop-carried write inside the while's subtree vetoes exactly where the source turns loop-carried: the chain folds above it, the shadowed link keeps its copy", () => {
+    // The producer turns loop-carried: its write sits inside the while's
+    // body, invisible to the scan's flat writer check — only the subtree
+    // query (the snapshot's binary search) can answer "written inside". The
+    // cascade folds every link whose own source stays flat: t2's source is
+    // t1, written nowhere, so t2's post-loop readers rename onto t1 ACROSS
+    // the loop and t2 splices. t1's source is s — and THAT query's binary
+    // search finds the body's storeLocal, so the scan vetoes at the loop
+    // and t1 keeps its slot, spelled from the producer's seed as it was,
+    // with the post-loop reader naming it. A pass that renamed past the
+    // veto strands the reader on the loop's FINAL s (three iterations lift
+    // 7 to 10, so 20) where the copy law says the seed's copy (14).
+    const vetoed = moduleOf(true);
+    coalesceTempLocals(vetoed);
+    noDanglingReads(vetoed);
+    const out = vetoed.funcs[0]!.body;
+    const copies = out.filter((i) => i.k === "loadLocal");
+    assert.equal(copies.length, 1, `exactly the vetoed link survives: ${JSON.stringify(out.map((i) => i.k))}`);
+    const kept = copies[0] as { dst: number; src: number };
+    assert.equal(kept.dst, 1, "the surviving copy is t1 — the link whose source goes loop-carried");
+    assert.equal(kept.src, 0, "the surviving link keeps its spelled feed from the producer; t2's readers folded onto it across the loop");
+    const add = out.find((i) => i.k === "binop" && (i as { dst: number }).dst === 4) as { lhs: number; rhs: number };
+    assert.equal(add.lhs, 1, "the post-loop reader renamed onto the flat link (t1), never past the veto onto s");
+    assert.equal(add.rhs, 1, "both occurrences renamed together");
+    // The loop-carried chain itself is untouched: the while still writes s
+    // once per iteration.
+    const loop = out.find((i) => i.k === "while") as { body: IrInstr[] };
+    assert.equal(
+      loop.body.some((i) => i.k === "storeLocal" && (i as { dst: number }).dst === 0),
+      true,
+      "the producer's loop-carried write survives",
+    );
+  });
+
+  it("a loop-carried chain through the real pipeline answers exactly", async () => {
+    // The source-level twin: a loop-carried producer feeding the repeated
+    // operand shapes the lowerer spills into copies, run through the whole
+    // pipeline — the renames must move no value.
+    const value = await runMain(`fn main() -> i32 {
+  let mut s = 7;
+  let mut i = 0;
+  while i < 4 {
+    s = s * 2 + i;
+    i += 1;
+  }
+  let a = s * 2;
+  let b = a + s * 2;
+  a + b + s
+}`);
+    // s = ((((7*2+0)*2+1)*2+2)*2+3) = 123; a = 246; b = 492; 246+492+123 = 861.
+    assert.equal(value, 861);
+  });
+});

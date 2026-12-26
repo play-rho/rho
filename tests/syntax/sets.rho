@@ -6,15 +6,15 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let mut tags: Set[string] = { "wasm", "rho", "wasm" };
-  s.eqI32("duplicates dedup the way repeated adds would", 2, tags.len());
-  s.eqBool("has answers membership", true, tags.has("rho"));
-  s.eqBool("an absent element is not had", false, tags.has("js"));
+  s.eq("duplicates dedup the way repeated adds would", 2, tags.len());
+  s.eq("has answers membership", true, tags.has("rho"));
+  s.eq("an absent element is not had", false, tags.has("js"));
 
   tags.add("js");
-  s.eqI32("add inserts", 3, tags.len());
+  s.eq("add inserts", 3, tags.len());
   let gone = tags.remove("wasm");
-  s.eqBool("remove answers whether the element was present", true, gone);
-  s.eqI32("the table shrinks", 2, tags.len());
+  s.eq("remove answers whether the element was present", true, gone);
+  s.eq("the table shrinks", 2, tags.len());
 
   let mut visits = 0;
   for t in tags {
@@ -24,12 +24,8 @@ fn main() -> i32 {
       break;
     }
   }
-  s.eqI32(
-    "a change after the last read (mutation before break) does not disturb the run",
-    1,
-    visits,
-  );
-  s.eqI32("the set the loop left behind holds the added element too", 3, tags.len());
+  s.eq("a change after the last read (mutation before break) does not disturb the run", 1, visits);
+  s.eq("the set the loop left behind holds the added element too", 3, tags.len());
 
   println(s.report());
   s.exitCode()

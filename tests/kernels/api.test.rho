@@ -126,7 +126,7 @@ fn sameBits(a: f64, b: f64) -> bool {
 // suite label (not every cell — one bad cell is one finding).
 fn checkCells(mut s: test.Suite, label: string, want: Array[f64], got: Array[f64]) {
   if want.len() != got.len() {
-    s.eqI32("${label}: len", want.len(), got.len());
+    s.eq("${label}: len", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -235,8 +235,8 @@ fn main() -> i32 {
   match vector.copyInto(small, src3) {
     Ok(_) => s.isTrue("copyInto short dst answered Ok", false),
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("copyInto short dst need", 3, need);
-      s.eqI32("copyInto short dst have", 2, have);
+      s.eq("copyInto short dst need", 3, need);
+      s.eq("copyInto short dst have", 2, have);
     },
     Err(_) => s.isTrue("copyInto short dst: wrong variant", false),
   }
@@ -325,7 +325,7 @@ fn main() -> i32 {
       },
       None => s.isTrue("min ${n} naive None", false),
     }
-    s.eqI32("countEq ${n}", naiveCountEq(a, a[0]), vector.countEq(a, a[0]));
+    s.eq("countEq ${n}", naiveCountEq(a, a[0]), vector.countEq(a, a[0]));
   }
 
   // The empty-input answers, each its documented value.
@@ -343,12 +343,12 @@ fn main() -> i32 {
     Some(_) => s.isTrue("max empty answered Some", false),
     None => s.isTrue("max empty is None", true),
   }
-  s.eqI32("countEq empty", 0, vector.countEq(empty, 1.0));
+  s.eq("countEq empty", 0, vector.countEq(empty, 1.0));
   checkCells(s, "copy empty", empty, vector.copy(empty));
 
   // fill's non-positive count answers empty (a count never traps).
-  s.eqI32("fill -1 is empty", 0, vector.fill(-1, 1.0).len());
-  s.eqI32("fill 0 is empty", 0, vector.fill(0, 1.0).len());
+  s.eq("fill -1 is empty", 0, vector.fill(-1, 1.0).len());
+  s.eq("fill 0 is empty", 0, vector.fill(0, 1.0).len());
 
   // NaN poisons min/max through the builtin fold, and never counts.
   let nan: Array[f64] = [1.0, 0.0 / 0.0, 2.0];
@@ -360,7 +360,7 @@ fn main() -> i32 {
     Some(m) => s.isTrue("max NaN poisons", m != m),
     None => s.isTrue("max NaN answered None", false),
   }
-  s.eqI32("countEq NaN never counts", 0, vector.countEq(nan, 0.0 / 0.0));
+  s.eq("countEq NaN never counts", 0, vector.countEq(nan, 0.0 / 0.0));
 
   // The aliasing law: out may be any input — each cell is computed from
   // same-index reads before its own write, so the in-place spellings are
@@ -410,8 +410,8 @@ fn main() -> i32 {
   match vector.add(a3, b4) {
     Ok(_) => s.isTrue("add mismatch answered Ok", false),
     Err(vector.KerErr.LengthMismatch(want, got)) => {
-      s.eqI32("add mismatch want", 3, want);
-      s.eqI32("add mismatch got", 4, got);
+      s.eq("add mismatch want", 3, want);
+      s.eq("add mismatch got", 4, got);
     },
     Err(_) => s.isTrue("add mismatch: wrong variant", false),
   }
@@ -419,8 +419,8 @@ fn main() -> i32 {
   match vector.addInto(tight, a3, a3) {
     Ok(_) => s.isTrue("addInto small out answered Ok", false),
     Err(vector.KerErr.BufferTooSmall(need, have)) => {
-      s.eqI32("addInto small out need", 3, need);
-      s.eqI32("addInto small out have", 2, have);
+      s.eq("addInto small out need", 3, need);
+      s.eq("addInto small out have", 2, have);
     },
     Err(_) => s.isTrue("addInto small out: wrong variant", false),
   }
@@ -433,8 +433,8 @@ fn main() -> i32 {
   match vector.zipMap(a3, b4, pairSum) {
     Ok(_) => s.isTrue("zipMap mismatch answered Ok", false),
     Err(vector.KerErr.LengthMismatch(want, got)) => {
-      s.eqI32("zipMap mismatch want", 3, want);
-      s.eqI32("zipMap mismatch got", 4, got);
+      s.eq("zipMap mismatch want", 3, want);
+      s.eq("zipMap mismatch got", 4, got);
     },
     Err(_) => s.isTrue("zipMap mismatch: wrong variant", false),
   }
@@ -495,7 +495,7 @@ fn main() -> i32 {
   let mx = vector.max(pa2);
   let ce = vector.countEq(pa2, 0.5);
   let after = memory.allocations();
-  s.eqI64("the answer-free walks allocate nothing", before, after);
+  s.eq("the answer-free walks allocate nothing", before, after);
   if s2 == 0.0 || mn.isNone() || mx.isNone() || ce < 0 {
     s.isTrue("the reduction answers stay live", false);
   }

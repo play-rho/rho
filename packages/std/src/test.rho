@@ -5,7 +5,7 @@
 /// records into the receiver and moves on.
 ///
 ///   let mut s = test.suite();
-///   s.eqI32("add small", 4, add(2, 2));
+///   s.eq("add small", 4, add(2, 2));
 ///   s.approx("norm", 1.0, x, 4, 1e-12);
 ///   if s.failed() {
 ///     println(s.report());
@@ -18,12 +18,14 @@
 /// the one shared storage, and every check records in place — a value
 /// taken earlier sees the count advance through the same storage.
 ///
-/// THE SURFACE. The checks are the Suite methods (`s.eqI32(...)`,
-/// `s.approx(...)`), every one of them: the two generic checks ride the
-/// receiver too (`s.eq("label", want, got)`, `s.eqShow("label", want,
-/// got)`). The other free functions are the shapes no receiver carries:
-/// `suite` is the constructor, and `approxF64`/`ulpDiff64` answer the f64
-/// laws for a caller that holds no suite.
+/// THE SURFACE. One equality check: `eq[T]` — generic over every type
+/// whose `==` the language defines, primitives and composites alike.
+/// Beside it, exactly the checks no generic `==` can express: `isTrue`
+/// (the condition check) and `approx` (the f64 tolerance law). The other
+/// free functions are the shapes no receiver carries: `suite` is the
+/// constructor, and `approxF64`/`ulpDiff64` answer the f64 laws for a
+/// caller that holds no suite. There are no per-type spellings — a
+/// bool, an i64, a string and a struct all ride `eq`.
 ///
 /// THE SKIP LAW. A check the host cannot run — a recorded device it does
 /// not carry, a fixture set it did not bind — is skipped, never failed:
@@ -40,8 +42,10 @@
 /// or an enum pins its checks without needing `Show`. The failure line
 /// renders both sides through Show. A type with no `==` at all is
 /// refused at the call site by the compiler's operator rule, naming the
-/// impl to write. `f64` keeps IEEE `==` here (no NaN clause): double
-/// comparisons that can meet a NaN stay on eqF64 or approx.
+/// impl to write. `f64` keeps IEEE `==` here (no NaN clause): NaN never
+/// equals anything, so a pin that must ANSWER on a NaN — "this call
+/// returns NaN" — spells `s.isTrue(label, got != got)`, and double
+/// comparisons that need a tolerance stay on approx.
 ///
 /// SUITE VERSUS ASSERT. The language builtin `assert(cond, msg)` stops
 /// the program at the first false condition with a located trap (its
@@ -57,10 +61,8 @@
 /// opens every failure line the check may record.
 ///
 /// THE F64 LAWS.
-/// - `eqF64` is IEEE equality plus the NaN clause: the two doubles are equal
-///   when `==` holds (so +0.0 and -0.0 are equal, as IEEE says) OR when both
-///   are NaN (any payloads). Infinity equals itself, not the other
-///   infinity.
+/// - `eq` over f64 is plain IEEE `==`: +0.0 and -0.0 are equal, NaN
+///   equals nothing, each infinity equals only itself.
 /// - `ulpDiff64` is the sign-magnitude ulp distance: NaN in, `None` out;
 ///   +0/-0 are 0 apart, and a cross-sign distance at or past 2^63 - 1
 ///   saturates to the i64 maximum — the derivation is
@@ -69,22 +71,20 @@
 ///   (never), when `a == b`, when |a - b| <= absTol (the near-zero escape
 ///   a pure ulp law cannot give; a NaN absTol just disables the escape),
 ///   or when the ulp distance is within maxUlps. Opposite infinities are
-///   never close.
+///   never close. The Suite method `approx` records the same law.
 ///
 /// MESSAGE LAW (pinned character-for-character by the suite's driver): every
 /// failure is one line, `label` first, then what was wanted and what arrived.
-///   isTrue/eqBool:  "label: want true, got false"
-///   eqI32/eqI64:    "label: want 3, got 4"
-///   eqF64:          "label: want 2.5, got 2.75"
-///   eqStr:          "label: want \"ab\", got \"cd\""   (the strings quoted)
-///   eqBytes:        "label: want 2 bytes, got 3 bytes" (lengths, not bytes)
-///   eq/eqShow:      "label: want P { x: 1, y: 2 }, got P { x: 3, y: 4 }"
-///                   (composite sides in their Show renderings)
-///   approxF64:      "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp
-///                   count always appears when both values are non-NaN (it is
-///                   computable then), never otherwise.
-///   skip:           "label: skipped (reason)" — the named line the skip law
-///                   records (never a failure; see THE SKIP LAW above).
+///   isTrue:  "label: want true, got false"
+///   eq:      "label: want 3, got 4" — both sides in their Show renderings,
+///            so strings ride unquoted ("want ab, got cd"), Bytes as their
+///            hex ("want 0x0102, got 0x010203"), and composites in their
+///            source shapes ("want P { x: 1, y: 2 }, got P { x: 3, y: 4 }")
+///   approx:  "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp
+///            count always appears when both values are non-NaN (it is
+///            computable then), never otherwise.
+///   skip:    "label: skipped (reason)" — the named line the skip law
+///            records (never a failure; see THE SKIP LAW above).
 /// Values print in rho's ordinary shortest forms ("nan", "inf", "-0" and all),
 /// so every message is a deterministic function of its arguments.
 ///
@@ -102,8 +102,8 @@
 ///   // failure, not just the first — and main returns the suite's exit
 ///   // status as its own.
 ///   let mut s = test.suite();
-///   s.eqI32("add", 3, 4);
-///   s.eqI32("add ok", 2, 2);
+///   s.eq("add", 3, 4);
+///   s.eq("add ok", 2, 2);
 ///   println(s.report());
 ///   println(s.checked());
 ///   println(s.failed());
@@ -234,50 +234,10 @@ impl Suite {
     self.decide(cond, "${label}: want true, got false");
   }
 
-  /// `got` equals `want` exactly. Failure line: "label: want true, got false".
-  pub fn eqBool(mut self, label: string, want: bool, got: bool) {
-    self.decide(want == got, "${label}: want ${want}, got ${got}");
-  }
-
-  /// `got` equals `want` exactly. Failure line: "label: want 3, got 4".
-  ///
-  /// # Example
-  ///
-  /// Prints the failure line `add: want 3, got 4`, then `2` checks, `true`, and the exit status `1`.
-  pub fn eqI32(mut self, label: string, want: i32, got: i32) {
-    self.decide(want == got, "${label}: want ${want}, got ${got}");
-  }
-
-  /// The i64 twin of eqI32 (the same message law).
-  pub fn eqI64(mut self, label: string, want: i64, got: i64) {
-    self.decide(want == got, "${label}: want ${want}, got ${got}");
-  }
-
-  /// `got` spells exactly `want`. Failure line with both strings quoted:
-  /// "label: want \"ab\", got \"cd\"".
-  pub fn eqStr(mut self, label: string, want: string, got: string) {
-    self.decide(want == got, "${label}: want \"${want}\", got \"${got}\"");
-  }
-
-  /// `got` holds exactly the bytes of `want`. The failure line carries the two
-  /// LENGTHS ("label: want 2 bytes, got 3 bytes") — lengths are the useful
-  /// first word about a byte mismatch, and byte-exact goldens belong in a
-  /// driver that prints the payload itself.
-  pub fn eqBytes(mut self, label: string, want: Bytes, got: Bytes) {
-    self.decide(want == got, "${label}: want ${want.len()} bytes, got ${got.len()} bytes");
-  }
-
-  /// `got` equals `want` under the f64 law of the module header. Failure
-  /// line: "label: want 2.5, got 2.75" (rho's ordinary shortest float
-  /// spellings, "nan" and "inf" included — every message deterministic).
-  pub fn eqF64(mut self, label: string, want: f64, got: f64) {
-    self.decide(f64Eq(want, got), "${label}: want ${want}, got ${got}");
-  }
-
   /// The suite check over approxF64's law. Failure line:
   /// "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp count appears
   /// exactly when both values are non-NaN (the only case it is computable);
-  /// the NaN case records eqF64's plain message instead.
+  /// the NaN case records the plain message instead.
   ///
   /// # Example
   ///
@@ -314,28 +274,16 @@ impl Suite {
     }
   }
 
-  /// Equality through the Show trait: the two values compare by their
-  /// rendered text, so a failure message shows both sides the way they
-  /// print. The equality is of the renders themselves (two distinct values
-  /// that print identically count as equal here), which is the honest
-  /// generic law over every Show-carrying type; the generic `eq[T]` beside
-  /// it compares the values themselves under the language's `==`. Records
-  /// through `mut self` like every check — the failure line interpolates
-  /// the values themselves, and the interpolated composite text rides the
-  /// receiver's argument slot exactly as the primitive checks' lines ride
-  /// theirs.
-  pub fn eqShow[T: Show](mut self, label: string, want: T, got: T) {
-    self.decide(want.show() == got.show(), "${label}: want ${want}, got ${got}");
-  }
-
   /// `got` equals `want` under the language's `==` for `T`: the builtin
   /// structural equality compares by value (the primitives, string, Bytes,
   /// tuples and arrays), and a type with a user `impl Eq` uses the impl's
   /// own law — structs, tuples and enums check without needing `Show`. The
   /// failure line renders both sides through Show. `f64` keeps IEEE `==`
-  /// here (no NaN clause): double comparisons that can meet a NaN stay on
-  /// eqF64 or approx. A type with no `==` at all is refused at the call
-  /// site by the compiler's operator rule, naming the impl to write.
+  /// here (no NaN clause): NaN never equals anything, so a pin that must
+  /// answer on a NaN spells `s.isTrue(label, got != got)`, and double
+  /// comparisons that need a tolerance stay on approx. A type with no
+  /// `==` at all is refused at the call site by the compiler's operator
+  /// rule, naming the impl to write.
   ///
   /// # Example
   ///
@@ -375,13 +323,6 @@ pub fn suite() -> Suite {
   let fails: Array[string] = Array.new();
   let skips: Array[string] = Array.new();
   Suite { fails: fails, checks: 0, skips: skips }
-}
-
-// The IEEE equality law of the module header: `==` (which already unites
-// the zeros and separates the infinities), plus "both NaN" as equal — the
-// one way a computed NaN can meet an expected NaN and pass.
-fn f64Eq(a: f64, b: f64) -> bool {
-  a == b || a != a && b != b
 }
 
 /// The sign-magnitude ulp distance of the module header, or None when either

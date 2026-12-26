@@ -5,8 +5,8 @@
 // the shared row-major dense multiply over flat arrays) — no lane-typed
 // vector surface and no `#[cfg]` pair lives in this unit any more. The
 // capability pair moved into the substrate: kernels/gemm's matmul core is
-// a register-tiled vector walk under `#[cfg(simd)]` beside a plain scalar
-// i-k-j twin under `#[cfg(not(simd))]`, so the same call answers the
+// a register-tiled vector walk beside a plain scalar i-k-j twin, the
+// build's features list picking the arm, so the same call answers the
 // vector walk under the default build and the scalar walk under a build
 // whose features list omits `simd` — identical bits either way, every
 // output cell one k-ascending multiply-add chain from a register
@@ -36,7 +36,7 @@ impl Matrix {
   /// cell's terms in k ascending order, one f32 multiply and one f32 add
   /// each, so the answer is one fixed bit pattern for one input pair
   /// under every build, engine and vectorizer. The measured consumer
-  /// record against the hand F32x4 walk this call replaced (wrapper,
+  /// record against the hand vector walk this call replaced (wrapper,
   /// shape checks and all) is lab/results/nnmig159.json; the kernel-side
   /// three-way record is lab/results/kernelsgemm155.json.
   ///

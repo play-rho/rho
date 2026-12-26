@@ -36,7 +36,7 @@ fn main() -> i32 {
       break i;
     }
   };
-  s.eqI32("a loop in an initializer hands its break value out", 12, found);
+  s.eq("a loop in an initializer hands its break value out", 12, found);
 
   // A loop beside other statements is the discarded form; the value the
   // breaks hand out goes nowhere.
@@ -47,7 +47,7 @@ fn main() -> i32 {
       break spins;
     }
   }
-  s.eqI32("a statement-position loop still runs to its break", 3, spins);
+  s.eq("a statement-position loop still runs to its break", 3, spins);
 
   // A loop whose only exit is a bare break hands out unit: the join is
   // unit, and the value fits a unit position.
@@ -59,9 +59,9 @@ fn main() -> i32 {
     }
   };
   let _ = unit;
-  s.eqI32("a bare break contributes unit to the loop's value", 2, passes);
+  s.eq("a bare break contributes unit to the loop's value", 2, passes);
 
-  s.eqI32("a diverging loop replaces the function's tail", 102, countUp(95));
+  s.eq("a diverging loop replaces the function's tail", 102, countUp(95));
 
   // The proven-diverging twin compiles and answers the function's type
   // (running it would never return, so it is compiled, not called).

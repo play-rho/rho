@@ -145,9 +145,9 @@ fn main() -> i32 {
       sevens += 1;
     }
   }
-  s.eqI32("the fill constructor's length is the count", 10, a.len());
-  s.eqI32("a zero fill paints every slot", 0, sum);
-  s.eqI32("every slot of a 7-filled array holds 7", 3, sevens);
+  s.eq("the fill constructor's length is the count", 10, a.len());
+  s.eq("a zero fill paints every slot", 0, sum);
+  s.eq("every slot of a 7-filled array holds 7", 3, sevens);
 
   let wide: Array[i64] = Array.new(3, 7);
   let fs: Array[f64] = Array.new(3, 2.5);
@@ -168,7 +168,7 @@ fn main() -> i32 {
       ok += 1;
     }
   }
-  s.eqI32("i64, f64 and byte slots take the fill at their own width", 9, ok);
+  s.eq("i64, f64 and byte slots take the fill at their own width", 9, ok);
 
   let mixed: Array[i32] = Array.new(4, 16909060);
   let mut exact = 0;
@@ -177,27 +177,23 @@ fn main() -> i32 {
       exact += 1;
     }
   }
-  s.eqI32("a non-uniform value lands intact in every slot", 4, exact);
+  s.eq("a non-uniform value lands intact in every slot", 4, exact);
 
-  s.eqI32("the tabulate overload calls the closure per index", 4124, tabulated());
-  s.eqI32("each tabulate slot is a distinct object", 10002, distinctObjects());
-  s.eqI32("the fill value evaluates exactly once", 1, fillOnce());
-  s.eqI32(
-    "immutable fills share one value; the enum rides its cell per slot",
-    403,
-    sharedImmutable(),
-  );
+  s.eq("the tabulate overload calls the closure per index", 4124, tabulated());
+  s.eq("each tabulate slot is a distinct object", 10002, distinctObjects());
+  s.eq("the fill value evaluates exactly once", 1, fillOnce());
+  s.eq("immutable fills share one value; the enum rides its cell per slot", 403, sharedImmutable());
 
   let fns: Array[i32] = Array.new(4, fn(i) => i * 3);
   let mut triple = 0;
   for v in fns {
     triple += v;
   }
-  s.eqI32("the light closure infers i: i32 and the element type", 18, triple);
+  s.eq("the light closure infers i: i32 and the element type", 18, triple);
 
-  s.eqI32("Bytes.new(4, 255) paints every byte", 5020, bytesFill());
-  s.eqI32("[0.0; 16] is a [f64; 16] of zero copies' worth", 2071, repeatLaws());
-  s.eqI32("a zero count is empty; the capacity hint clamps", 2, zeroAndClamp());
+  s.eq("Bytes.new(4, 255) paints every byte", 5020, bytesFill());
+  s.eq("[0.0; 16] is a [f64; 16] of zero copies' worth", 2071, repeatLaws());
+  s.eq("a zero count is empty; the capacity hint clamps", 2, zeroAndClamp());
 
   println(s.report());
   s.exitCode()

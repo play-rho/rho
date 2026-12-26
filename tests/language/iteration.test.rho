@@ -47,13 +47,13 @@ fn main() -> i32 {
 
   // The string loop decodes in place: the character count is the chars()
   // count, not the byte count, and the loop variable is a char.
-  s.eqI32("a string loop counts characters, decoding in place", 11, countChars("héllo wörld"));
-  s.eqI32("the empty string loops zero times", 0, countChars(""));
+  s.eq("a string loop counts characters, decoding in place", 11, countChars("héllo wörld"));
+  s.eq("the empty string loops zero times", 0, countChars(""));
   let mut first = "";
   for c in "éa" {
     first = first + "${c}";
   }
-  s.eqStr("the loop variable is the decoded char in walk order", "éa", first);
+  s.eq("the loop variable is the decoded char in walk order", "éa", first);
 
   // Set and Map loops walk the live table, seeing each live element once.
   let mut st: Set[i32] = Set.new();
@@ -61,19 +61,19 @@ fn main() -> i32 {
   st.add(1);
   st.add(4);
   st.add(1);
-  s.eqI32("a Set loop visits each element once", 8, setSum(st));
-  s.eqI32("an empty Set loop visits nothing", 0, setSum(Set.new()));
+  s.eq("a Set loop visits each element once", 8, setSum(st));
+  s.eq("an empty Set loop visits nothing", 0, setSum(Set.new()));
 
   let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   m.set("bb", 2);
   m.set("c", 3);
-  s.eqI32("a flat Map loop sums the live values", 6, mapValueSum(m));
+  s.eq("a flat Map loop sums the live values", 6, mapValueSum(m));
   let mut kvSum = 0;
   for kv in m {
     kvSum += kv.1 * kv.0.len();
   }
-  s.eqI32("the whole-pair form reads the same entries", 8, kvSum);
+  s.eq("the whole-pair form reads the same entries", 8, kvSum);
 
   // The index binding counts YIELDED elements — the ordinal, equal to the
   // old snapshot positions and to the element count, not a slot index.
@@ -83,18 +83,18 @@ fn main() -> i32 {
     ordSum += i;
     ordCount += 1;
   }
-  s.eqI32("a Map's index binding runs over the yielded ordinals", 3, ordSum);
-  s.eqI32("the ordinal binding visits every entry once", 3, ordCount);
+  s.eq("a Map's index binding runs over the yielded ordinals", 3, ordSum);
+  s.eq("the ordinal binding visits every entry once", 3, ordCount);
   let mut setOrd = 0;
   for i, x in st {
     setOrd += i;
   }
-  s.eqI32("a Set's index binding runs over the yielded ordinals", 3, setOrd);
+  s.eq("a Set's index binding runs over the yielded ordinals", 3, setOrd);
   let mut strOrd = 0;
   for i, c in "héllo" {
     strOrd += i;
   }
-  s.eqI32("a string's index binding runs over the character ordinals", 10, strOrd);
+  s.eq("a string's index binding runs over the character ordinals", 10, strOrd);
 
   // The modification rule trips on nothing but a real change: a no-op add,
   // an absent remove and another table's writes all complete the walk.
@@ -106,7 +106,7 @@ fn main() -> i32 {
     noop.add(x);
     noopVisits += 1;
   }
-  s.eqI32("re-adding a held element inside the loop does not trip the walk", 2, noopVisits);
+  s.eq("re-adding a held element inside the loop does not trip the walk", 2, noopVisits);
   let mut noopM: Map[i32, i32] = Map.new();
   noopM.set(1, 10);
   noopM.set(2, 20);
@@ -115,14 +115,14 @@ fn main() -> i32 {
     noopMVisits += 1;
     noopM.remove(99);
   }
-  s.eqI32("removing an absent key inside the loop does not trip the walk", 2, noopMVisits);
+  s.eq("removing an absent key inside the loop does not trip the walk", 2, noopMVisits);
   let mut otherM: Map[i32, i32] = Map.new();
   let mut otherVisits = 0;
   for (k, v) in noopM {
     otherM.set(k * 100, v);
     otherVisits += 1;
   }
-  s.eqI32("another table's writes do not trip the walk", 2, otherVisits);
+  s.eq("another table's writes do not trip the walk", 2, otherVisits);
 
   // A change after the last read (mutation before break) leaves no check to
   // fail — the fail-fast rule, not prevention.
@@ -134,8 +134,8 @@ fn main() -> i32 {
     postBreak.add(9);
     break;
   }
-  s.eqI32("a mutation before break completes the one visit", 1, postVisits);
-  s.eqI32("the mutation itself still landed in the table", 2, postBreak.len());
+  s.eq("a mutation before break completes the one visit", 1, postVisits);
+  s.eq("the mutation itself still landed in the table", 2, postBreak.len());
 
   // Draining through keys() stays legal: that loop iterates an array.
   let mut drainM: Map[i32, i32] = Map.new();
@@ -147,14 +147,14 @@ fn main() -> i32 {
   for k in drainM.keys() {
     drainM.remove(k);
   }
-  s.eqI32("draining via keys() empties the table", 0, drainM.len());
+  s.eq("draining via keys() empties the table", 0, drainM.len());
 
   // Slot order is deterministic within a toolchain version: two walks over
   // one untouched table spell the same sequence.
   let seqA = walkSeq(st);
   let seqB = walkSeq(st);
-  s.eqStr("two walks over an untouched table spell the same order", seqA, seqB);
-  s.eqI32("a table is re-iterable after an earlier loop is done", 8, setSum(st));
+  s.eq("two walks over an untouched table spell the same order", seqA, seqB);
+  s.eq("a table is re-iterable after an earlier loop is done", 8, setSum(st));
 
   // The jump machinery rides the new loop shapes: a plain continue steps the
   // loop's own cursor (byte step for strings, slot skip for tables), and a
@@ -167,7 +167,7 @@ fn main() -> i32 {
     }
     skipSum += v;
   }
-  s.eqI32("a continue in a flat Map loop still walks every slot", 2, skipSum);
+  s.eq("a continue in a flat Map loop still walks every slot", 2, skipSum);
 
   // An overwrite of an existing key changes no slot the walk visits: the
   // loop completes, visits each entry exactly once, and the untouched entry
@@ -187,10 +187,10 @@ fn main() -> i32 {
     }
     ow.set(1, 100);
   }
-  s.eqI32("an overwrite during the loop completes it with one visit per entry", 2, visits);
-  s.eqI32("the untouched entry keeps its value through the overwrite's loop", 20, seenTwo);
-  s.eqI32("the overwrite stored under its existing key reads back", 100, ow.get(1).unwrapOr(0));
-  s.eqI32("the overwrite changed no key count", 2, ow.len());
+  s.eq("an overwrite during the loop completes it with one visit per entry", 2, visits);
+  s.eq("the untouched entry keeps its value through the overwrite's loop", 20, seenTwo);
+  s.eq("the overwrite stored under its existing key reads back", 100, ow.get(1).unwrapOr(0));
+  s.eq("the overwrite changed no key count", 2, ow.len());
   let mut keepCount = 0;
   for c in "héllo" {
     if c == 'é' {
@@ -198,7 +198,7 @@ fn main() -> i32 {
     }
     keepCount += 1;
   }
-  s.eqI32("a continue in a string loop keeps the byte cursor exact", 4, keepCount);
+  s.eq("a continue in a string loop keeps the byte cursor exact", 4, keepCount);
   let mut lbl: Set[i32] = Set.new();
   lbl.add(1);
   lbl.add(2);
@@ -213,7 +213,7 @@ fn main() -> i32 {
       break outer;
     }
   }
-  s.eqI32("a labeled jump crosses a nested loop through the Set walk", 1, lblSteps);
+  s.eq("a labeled jump crosses a nested loop through the Set walk", 1, lblSteps);
   let mut strJumps = 0;
   str: for c in "xyz" {
     for i in 0..3 {
@@ -223,7 +223,7 @@ fn main() -> i32 {
       strJumps += 1;
     }
   }
-  s.eqI32("a labeled continue re-enters the string loop per character", 6, strJumps);
+  s.eq("a labeled continue re-enters the string loop per character", 6, strJumps);
 
   println(s.report());
   s.exitCode()

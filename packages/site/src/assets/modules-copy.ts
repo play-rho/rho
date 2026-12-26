@@ -26,7 +26,7 @@ export const MODULES_COPY: Copy = {
 
     "modules.deps.title": "Dependencies",
     "modules.deps.body":
-      "A dependency maps a name to a source. A path inside the project (<code>geom = \"vendor/geom\"</code>) vendors a package's directory — paths stay inside the project. The <code>{ npm = \"…\" }</code> spelling names an installed npm package: <code>npm install</code> fetches it, the compiler never does. The standard library is no exception — importing <code>std/…</code> requires declaring <code>@play-rho/std</code> and installing it, and an undeclared import is refused with the exact lines to add. Extension libraries (<code>@rho-libs/csv</code>, <code>@rho-libs/graphics</code>, …) resolve the same way: the npm scope is the package identity, the unscoped name is the import path.",
+      "A dependency maps a name to a source. A path inside the project (<code>geom = \"vendor/geom\"</code>) vendors a package's directory — paths stay inside the project. A published library is consumed the same way: copy its directory under <code>vendor/</code> and name it in <code>[dependencies]</code> (<code>sample = \"vendor/sample\"</code>); an import then spells the dependency's name with the module's path under it (<code>import \"sample/sample\";</code>). The <code>{ npm = \"…\" }</code> spelling names an installed npm package: <code>npm install</code> fetches it, the compiler never does. The standard library is no exception — importing <code>std/…</code> requires declaring <code>@play-rho/std</code> and installing it, and an undeclared import is refused with the exact lines to add. Extension libraries (<code>@rho-libs/csv</code>, <code>@rho-libs/graphics</code>, …) resolve the same way: the npm scope is the package identity, the unscoped name is the import path.",
 
     "modules.projection.title": "The npm projection",
     "modules.projection.body":
@@ -56,7 +56,7 @@ export const MODULES_COPY: Copy = {
 
     "modules.deps.title": "依赖",
     "modules.deps.body":
-      "一个依赖把名字映射到来源。项目内的路径（<code>geom = \"vendor/geom\"</code>)把包目录收进 vendored——路径必须留在项目内。<code>{ npm = \"…\" }</code> 写法指向一个已安装的 npm 包：<code>npm install</code> 负责取回，编译器从不联网。标准库也不例外——导入 <code>std/…</code> 要求先声明 <code>@play-rho/std</code> 并安装它，未声明的导入会被拒绝，并给出要添加的确切两行。扩展库（<code>@rho-libs/csv</code>、<code>@rho-libs/graphics</code> 等）以同样方式解析：npm 作用域是包身份，不带作用域的名字是导入路径。",
+      "一个依赖把名字映射到来源。项目内的路径（<code>geom = \"vendor/geom\"</code>)把包目录收进 vendored——路径必须留在项目内。发布的库也这样消费：把它的目录复制到 <code>vendor/</code> 下，在 <code>[dependencies]</code> 里写上它（<code>sample = \"vendor/sample\"</code>）；导入时写依赖名加上模块在它下面的路径（<code>import \"sample/sample\";</code>）。<code>{ npm = \"…\" }</code> 写法指向一个已安装的 npm 包：<code>npm install</code> 负责取回，编译器从不联网。标准库也不例外——导入 <code>std/…</code> 要求先声明 <code>@play-rho/std</code> 并安装它，未声明的导入会被拒绝，并给出要添加的确切两行。扩展库（<code>@rho-libs/csv</code>、<code>@rho-libs/graphics</code> 等）以同样方式解析：npm 作用域是包身份，不带作用域的名字是导入路径。",
 
     "modules.projection.title": "npm 投影",
     "modules.projection.body":

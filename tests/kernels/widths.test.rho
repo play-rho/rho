@@ -103,7 +103,7 @@ fn sameBitsF32(a: f32, b: f32) -> bool {
 
 fn checkCellsF32(mut s: test.Suite, label: string, want: Array[f32], got: Array[f32]) {
   if want.len() != got.len() {
-    s.eqI32("${label}: len", want.len(), got.len());
+    s.eq("${label}: len", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -117,7 +117,7 @@ fn checkCellsF32(mut s: test.Suite, label: string, want: Array[f32], got: Array[
 
 fn checkCellsI32(mut s: test.Suite, label: string, want: Array[i32], got: Array[i32]) {
   if want.len() != got.len() {
-    s.eqI32("${label}: len", want.len(), got.len());
+    s.eq("${label}: len", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -309,9 +309,9 @@ fn main() -> i32 {
       },
       Err(_) => s.isTrue("i32 mulScalarInto ${n} refused", false),
     }
-    s.eqI64("i32 sum ${n}", naiveSumI32(a), intvector.sum(a));
+    s.eq("i32 sum ${n}", naiveSumI32(a), intvector.sum(a));
     match intvector.dot(a, b) {
-      Ok(got) => s.eqI64("i32 dot ${n}", naiveDotI32(a, b), got),
+      Ok(got) => s.eq("i32 dot ${n}", naiveDotI32(a, b), got),
       Err(_) => s.isTrue("i32 dot ${n} refused", false),
     }
     let mut cur = a[0];
@@ -321,7 +321,7 @@ fn main() -> i32 {
       }
     }
     match intvector.min(a) {
-      Some(got) => s.eqI32("i32 min ${n}", cur, got),
+      Some(got) => s.eq("i32 min ${n}", cur, got),
       None => s.isTrue("i32 min ${n} answered None", false),
     }
     let mut curMax = a[0];
@@ -331,7 +331,7 @@ fn main() -> i32 {
       }
     }
     match intvector.max(a) {
-      Some(got) => s.eqI32("i32 max ${n}", curMax, got),
+      Some(got) => s.eq("i32 max ${n}", curMax, got),
       None => s.isTrue("i32 max ${n} answered None", false),
     }
   }
@@ -344,9 +344,9 @@ fn main() -> i32 {
     None => s.isTrue("f32 min empty is None", true),
   }
   let ei: Array[i32] = Array.new();
-  s.eqI64("i32 sum empty", 0, intvector.sum(ei));
+  s.eq("i32 sum empty", 0, intvector.sum(ei));
   match intvector.dot(ei, ei) {
-    Ok(d) => s.eqI64("i32 dot empty", 0, d),
+    Ok(d) => s.eq("i32 dot empty", 0, d),
     Err(_) => s.isTrue("i32 dot empty refused", false),
   }
   match intvector.min(ei) {
@@ -390,13 +390,13 @@ fn main() -> i32 {
   let nums: Array[i32] = [8, 4, 9, 6];
   match intvector.divInto(out4, nums, zeroAt2) {
     Ok(_) => s.isTrue("divInto zero divisor answered Ok", false),
-    Err(vector.KerErr.DivZero(idx)) => s.eqI32("divInto names the zero cell", 2, idx),
+    Err(vector.KerErr.DivZero(idx)) => s.eq("divInto names the zero cell", 2, idx),
     Err(_) => s.isTrue("divInto zero divisor: wrong variant", false),
   }
   checkCellsI32(s, "divInto wrote nothing", sentinel, out4);
   match intvector.divScalarInto(out4, nums, 0) {
     Ok(_) => s.isTrue("divScalarInto zero answered Ok", false),
-    Err(vector.KerErr.DivZero(idx)) => s.eqI32("divScalarInto scalar payload", -1, idx),
+    Err(vector.KerErr.DivZero(idx)) => s.eq("divScalarInto scalar payload", -1, idx),
     Err(_) => s.isTrue("divScalarInto zero: wrong variant", false),
   }
   checkCellsI32(s, "divScalarInto wrote nothing", sentinel, out4);
@@ -409,8 +409,8 @@ fn main() -> i32 {
   match intvector.add(nums, three) {
     Ok(_) => s.isTrue("i32 add mismatch answered Ok", false),
     Err(vector.KerErr.LengthMismatch(want, got)) => {
-      s.eqI32("i32 add mismatch want", 4, want);
-      s.eqI32("i32 add mismatch got", 3, got);
+      s.eq("i32 add mismatch want", 4, want);
+      s.eq("i32 add mismatch got", 3, got);
     },
     Err(_) => s.isTrue("i32 add mismatch: wrong variant", false),
   }
@@ -433,7 +433,7 @@ fn main() -> i32 {
   let isv = intvector.sum(ia2);
   let im = intvector.min(ia2);
   let after = memory.allocations();
-  s.eqI64("the answer-free walks allocate nothing (widths)", before, after);
+  s.eq("the answer-free walks allocate nothing (widths)", before, after);
   if fs == 0.0 || fm.isNone() || isv == 0 || im.isNone() {
     s.isTrue("the width reductions answer", false);
   }

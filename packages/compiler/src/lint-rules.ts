@@ -76,7 +76,6 @@ export const LINT_RULES: readonly LintRule[] = [
     code: "W0210",
     name: "manual-index-loop",
     voice: "compiler",
-    fix: { family: "", title: "Rewrite the loop as a for-in" },
   },
   {
     code: "W0211",

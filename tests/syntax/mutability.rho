@@ -21,7 +21,7 @@ fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   xs.push(2);
   xs[0] = 7;
-  s.eqI32("let mut collections take mutators and index writes", 7, xs.get(0));
+  s.eq("let mut collections take mutators and index writes", 7, xs.get(0));
 
   let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
@@ -29,18 +29,18 @@ fn main() -> i32 {
   for (k, v) in m {
     read += v + k.len();
   }
-  s.eqI32("iteration over a let map is a read: k and v stay free", 2, read);
-  s.eqI32(
+  s.eq("iteration over a let map is a read: k and v stay free", 2, read);
+  s.eq(
     "a let map answers get, len, keys and values",
     4,
     m.get("a").unwrapOr(0) + m.len() + m.keys().len() + m.values().len(),
   );
 
   let rows: Array[Array[i32]] = [[0], [0]];
-  s.eqI32("a let binding fills through a mut parameter", 2, fill(rows, 9));
-  s.eqI32("the callee's write is visible through the caller's let binding", 9, rows.get(0).get(0));
+  s.eq("a let binding fills through a mut parameter", 2, fill(rows, 9));
+  s.eq("the callee's write is visible through the caller's let binding", 9, rows.get(0).get(0));
 
-  s.eqI32("readers stay free on let collections", 3, rows.len() + rows.get(1).len());
+  s.eq("readers stay free on let collections", 3, rows.len() + rows.get(1).len());
 
   println(s.report());
   s.exitCode()

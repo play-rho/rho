@@ -1,13 +1,19 @@
 // The backward passes: the dense and convolution gradients and the
 // maxpool's routing.
 
-// The accelerated arms ride the lane-typed SIMD primitives (`F32x4`, the
-// builtin methods, operators and collection windows) — no import: the
-// family values are builtin surface. Under a build whose features list
-// omits `simd` the gated arms drop out (the unit compiles pure — every
-// accelerated kernel below carries its baseline arm) and a family value
-// refuses by name through the feature gate. Identical results under both
-// arms are pinned in tools/capabilities.test.mjs.
+// denseBackward carries no lane-typed vector surface and no `#[cfg]` pair
+// any more: its three legs all ride the migrated product path (the shared
+// kernels gemm core behind `matmul`), db included — the column sums are
+// the product ones(1 x rows) x gradOut, every db cell one ascending-row
+// multiply-add chain from a register accumulator that started at +0.0 (the
+// multiply by 1.0 exact for every value, the ones row reading gradOut in
+// its own row-major order — no transpose allocation), the pre-migration
+// walks' exact bits under every build (the bit-law probe in
+// tests/nnmig159/probes holds the shape — and the transpose(dY) x ones
+// twin — to the direct column sums and the four-lane window walk bitwise,
+// on signed zeros, infinities, subnormals and NaNs). The conv2d pair and
+// the maxpool routing below stay scalar: the strided-window shapes and the
+// strict-`>` tie law have no kernels primitive.
 
 // ----------------------------------------------------------- backward --
 
@@ -16,24 +22,16 @@ impl Matrix {
   /// The dense layer's backward pass: from the upstream gradient dL/dY
   /// (shape n x out, what dense's output feeds) answer the parameter
   /// gradients (dW: in x out, db: out) and the self gradient (dX: n x in)
-  /// of Y = X x W + b. The three products carry matmul's own accumulation
-  /// law (each output cell sums k ascending): dW = transpose(X) x dY, dX =
-  /// dY x transpose(W), and db is each column of dY summed left to right
-  /// over the rows — the sum law. The shapes must bridge exactly (X's
-  /// against W's, dY's against the documented output shape), anything else
-  /// is a `ShapeMismatch`. All three answers are fresh allocations; the
-  /// arguments are never touched.
-  ///
-  /// The db loop walks FOUR columns at a time through the F32x4 window
-  /// lanes: each lane
-  /// accumulates its own column over the same ascending rows, so every lane
-  /// lands the scalar left-to-right order bit for bit. The last cols % 4
-  /// columns stay scalar; the Unchecked window spelling is dead-checked by
-  /// j + 4 <= cols (every row window sits inside gradOut.data). The
-  /// accelerated arm of the capability pair: the body is one call into the
-  /// private `denseBackwardImpl` pair — the baseline the same walk with the
-  /// db loop scalar only (the dW and dX legs call the paired `matmul`
-  /// either way).
+  /// of Y = X x W + b. The three answers all carry matmul's own
+  /// accumulation law (each output cell sums k ascending, one IEEE
+  /// multiply and one IEEE add per term from a +0.0 register accumulator):
+  /// dW = transpose(X) x dY, dX = dY x transpose(W), and db is the product
+  /// ones(1 x rows) x dY — each db cell the column of dY summed over the
+  /// rows ascending, the multiply by 1.0 exact for every value, the
+  /// pre-migration column walk's exact bits. The shapes must bridge
+  /// exactly (X's against W's, dY's against the documented output shape),
+  /// anything else is a `ShapeMismatch`. All three answers are fresh
+  /// allocations; the arguments are never touched.
   pub fn denseBackward(
     self,
     weights: Matrix,
@@ -185,69 +183,31 @@ impl Matrix {
   }
 }
 
-// The accelerated/baseline pair behind `denseBackward` (the capability pair law):
-// one name per private kernel, the build's features list picks the arm,
-// and the results are identical — tools/capabilities.test.mjs runs the
-// unit's drivers under both builds.
-#[cfg(simd)]
-fn denseBackwardImpl(
-  input: Matrix,
-  weights: Matrix,
-  gradOut: Matrix,
-) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
-  if weights.rows != input.cols {
-    return shapeDW("inner dimensions do not match");
+// A rows x cols matrix of ones — the left operand of the db leg's product
+// (a row of ones turns the product's k walk into the column sums).
+fn onesM(rows: i32, cols: i32) -> Matrix {
+  let mut data: Array[f32] = Array.new();
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    data.push(1.0);
+    i += 1;
   }
-  if gradOut.rows != input.rows || gradOut.cols != weights.cols {
-    return shapeDW("upstream gradient does not match the output shape");
-  }
-  let dW = input.transpose().matmul(gradOut)?;
-  let mut db: Array[f32] = Array.new();
-  // The db walk: FOUR columns at a time, each lane accumulating its OWN
-  // column over the same ascending rows as the scalar loop — the sum law
-  // per lane, bit-exact. The Unchecked window spelling carries it:
-  // j + 4 <= cols puts every row window inside gradOut.data, so the width
-  // check the row loop keeps is dead. (The win is small — the accumulator
-  // chain, not the loads, sets the pace — and never negative: short
-  // column counts run the scalar tail only.)
-  let cols = gradOut.cols;
-  let rows = gradOut.rows;
-  let mut j = 0;
-  while j + 4 <= cols {
-    let mut acc = F32x4.splat(0.0);
-    let mut idx = j;
-    let mut r = 0;
-    while r < rows {
-      acc = acc + gradOut.data.loadF32x4Unchecked(idx);
-      idx += cols;
-      r += 1;
-    }
-    db.push(acc.lane(0));
-    db.push(acc.lane(1));
-    db.push(acc.lane(2));
-    db.push(acc.lane(3));
-    j += 4;
-  }
-  while j < cols {
-    let mut acc: f32 = 0.0;
-    let mut r = 0;
-    while r < rows {
-      acc += gradOut.data[r * cols + j];
-      r += 1;
-    }
-    db.push(acc);
-    j += 1;
-  }
-  let dX = gradOut.matmul(weights.transpose())?;
-  Ok((dW, db, dX))
+  Matrix { rows: rows, cols: cols, data: data }
 }
 
-// The baseline arm of the `denseBackward` pair: under a build whose
-// features list omits `simd` this is the `denseBackward` the unit offers —
-// the same shapes-and-errors law, the dW and dX legs through the paired
-// `matmul`, and the db walk scalar per column over the same ascending
-// rows.
-#[cfg(not(simd))]
+// The kernel behind `denseBackward`: the three legs through the migrated
+// product path, db included — the column sums as the product
+// ones(1 x rows) x gradOut (a ones row times the upstream, so the gemm
+// walk reads gradOut in its own row-major order and no transpose is
+// allocated). The accumulation law is the same on every leg: each output
+// cell one k-ascending multiply-add chain from a register accumulator that
+// started at +0.0, the multiply by 1.0 exact for every value, so db keeps
+// the pre-migration column walk's exact bits (the dW and dX legs rode the
+// same matmul before and after). The bit-law probe in
+// tests/nnmig159/probes holds the shape — and the transpose(dY) x ones
+// twin — against the direct column sums and the four-lane window walk
+// bitwise, on signed zeros, infinities, subnormals and NaNs.
 fn denseBackwardImpl(
   input: Matrix,
   weights: Matrix,
@@ -260,20 +220,7 @@ fn denseBackwardImpl(
     return shapeDW("upstream gradient does not match the output shape");
   }
   let dW = input.transpose().matmul(gradOut)?;
-  let mut db: Array[f32] = Array.new();
-  let cols = gradOut.cols;
-  let rows = gradOut.rows;
-  let mut j = 0;
-  while j < cols {
-    let mut acc: f32 = 0.0;
-    let mut r = 0;
-    while r < rows {
-      acc += gradOut.data[r * cols + j];
-      r += 1;
-    }
-    db.push(acc);
-    j += 1;
-  }
+  let dbM = onesM(1, gradOut.rows).matmul(gradOut)?;
   let dX = gradOut.matmul(weights.transpose())?;
-  Ok((dW, db, dX))
+  Ok((dW, dbM.data, dX))
 }

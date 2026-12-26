@@ -236,7 +236,7 @@ fn main() -> i32 {
       assert.match(missing.stderr, /'NoSuch' names no exported/);
     }));
 
-  it("outside a project the file lands beside the cwd; --out moves it; a bad package refuses with exit 1", () =>
+  it("outside a project the file lands beside the cwd; --out moves it; a from-argument naming nothing is a usage refusal", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "demo.d.ts"), DEMO_DTS);
       const gen = rhoIn(dir, "externs", "from", "demo.d.ts", "--ns", "demo");
@@ -247,7 +247,7 @@ fn main() -> i32 {
       assert.equal(moved.status, 0, moved.stderr);
       assert.match(moved.stdout, /wrote .*sub\/out\.rho/);
       const bad = rhoIn(dir, "externs", "from", "./nothing-here.d.ts");
-      assert.equal(bad.status, 1, bad.stderr);
+      assert.equal(bad.status, 2, bad.stderr);
       assert.match(bad.stderr, /no such file/);
       const form = rhoIn(dir, "externs", "demo.d.ts");
       assert.equal(form.status, 2, form.stderr);

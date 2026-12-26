@@ -540,38 +540,34 @@ fn sliceWalksEx99() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("structs-and-traits: static 2100 + dyn 2100", 4200, structsAndTraitsEx02());
+  s.eq("structs-and-traits: static 2100 + dyn 2100", 4200, structsAndTraitsEx02());
 
-  s.eqI32("struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
+  s.eq("struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
 
-  s.eqI32("collection-literals: main() (literal census)", 86, collectionLiteralsEx30());
+  s.eq("collection-literals: main() (literal census)", 86, collectionLiteralsEx30());
 
-  s.eqI32(
-    "collection-literals: .new() spellings (1000 + 100 + 10 + 4)",
-    1114,
-    constructorSugarEx32(),
-  );
+  s.eq("collection-literals: .new() spellings (1000 + 100 + 10 + 4)", 1114, constructorSugarEx32());
 
-  s.eqI32("value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
+  s.eq("value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
 
-  s.eqI32("fixed-arrays: main()", 295, fixedArraysEx74());
+  s.eq("fixed-arrays: main()", 295, fixedArraysEx74());
 
-  s.eqI32("slices: main()", 474, slicesEx75());
+  s.eq("slices: main()", 474, slicesEx75());
 
-  s.eqStr(
+  s.eq(
     "struct-punning: printed lines",
     "Vec3(3, 6, 9) span=18 cells=3\nCell(v=7, span=6, tag=seed)",
     structPunningLinesEx79(),
   );
-  s.eqI32("struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
+  s.eq("struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
 
   let (packedValue, packedLines) = packedFramesEx97();
-  s.eqI32("packed-frames: the gains read before and after the write", 232, packedValue);
-  s.eqStr("packed-frames: printed lines", "Frame is 7 bytes, align 1, stamp at 3\nframe 1: gain 32, stamp 123456\nframe 2: gain 100, stamp 7712\nwrite answered 200, buffer now 01200040e2010002c800201e0000\nframe 2: gain 200, stamp 7712\nthe caller's byte 8 is the new gain's low byte: 200\n1.5 stores as pattern 15872, widens back: true\n0.5 stores as pattern 14336\nframe gain packed 32, after the write 200", packedLines);
+  s.eq("packed-frames: the gains read before and after the write", 232, packedValue);
+  s.eq("packed-frames: printed lines", "Frame is 7 bytes, align 1, stamp at 3\nframe 1: gain 32, stamp 123456\nframe 2: gain 100, stamp 7712\nwrite answered 200, buffer now 01200040e2010002c800201e0000\nframe 2: gain 200, stamp 7712\nthe caller's byte 8 is the new gain's low byte: 200\n1.5 stores as pattern 15872, widens back: true\n0.5 stores as pattern 14336\nframe gain packed 32, after the write 200", packedLines);
 
   let (sliceValue, sliceLines) = sliceWalksEx99();
-  s.eqI32("slice-walks: main()", 0, sliceValue);
-  s.eqStr(
+  s.eq("slice-walks: main()", 0, sliceValue);
+  s.eq(
     "slice-walks: printed lines",
     "sectors: 6 repainted: 3 check: 0\nhots: 249 238 254 253 232 231\ntail: 508 len: 97",
     sliceLines,

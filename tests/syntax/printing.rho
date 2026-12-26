@@ -12,7 +12,7 @@ fn main() -> i32 {
   print(true);
   print(" ");
   print('x');
-  s.eqI32("print writes one value with no newline", 6, 1 + 2 + 3);
+  s.eq("print writes one value with no newline", 6, 1 + 2 + 3);
 
   println("");
   println("line one");
@@ -20,7 +20,7 @@ fn main() -> i32 {
   eprint("to stderr");
   eprintln(" with newline");
 
-  s.eqStr("println's newline is its own", "b", "a\nb".charAt(2).unwrapOr(' ') as string);
+  s.eq("println's newline is its own", "b", "a\nb".charAt(2).unwrapOr(' ') as string);
 
   println(s.report());
   s.exitCode()

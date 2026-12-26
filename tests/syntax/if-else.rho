@@ -18,23 +18,23 @@ fn grade(n: i32) -> string {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqStr("else if chains test in order", "mid", grade(73));
-  s.eqStr("the else arm answers when nothing above matched", "low", grade(4));
+  s.eq("else if chains test in order", "mid", grade(73));
+  s.eq("the else arm answers when nothing above matched", "low", grade(4));
 
   let classified = if 7 % 2 == 1 { "odd" } else { "even" };
-  s.eqStr("an if expression is a value", "odd", classified);
+  s.eq("an if expression is a value", "odd", classified);
 
   let blockValue = {
     let doubled = 21 * 2;
     doubled + 1
   };
-  s.eqI32("a block expression answers its tail", 43, blockValue);
+  s.eq("a block expression answers its tail", 43, blockValue);
 
   let mut sideEffect = 0;
   if sideEffect == 0 {
     sideEffect = 9;
   }
-  s.eqI32("an if without else runs its branch for the effects", 9, sideEffect);
+  s.eq("an if without else runs its branch for the effects", 9, sideEffect);
 
   println(s.report());
   s.exitCode()

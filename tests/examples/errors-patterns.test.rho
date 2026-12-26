@@ -122,13 +122,13 @@ fn patternsStringsEx23() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("result: quarter(80, 2) -> Ok(20)", 20, quarterEx03(80, 2).unwrapOr(-1));
+  s.eq("result: quarter(80, 2) -> Ok(20)", 20, quarterEx03(80, 2).unwrapOr(-1));
 
-  s.eqI32("match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());
+  s.eq("match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2", 172, matchGuardsEx14());
 
-  s.eqI32("tuples-and-operators: 300 + 4 + 48 + 11 + 22", 385, tuplesAndOperatorsEx22());
+  s.eq("tuples-and-operators: 300 + 4 + 48 + 11 + 22", 385, tuplesAndOperatorsEx22());
 
-  s.eqI32("patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
+  s.eq("patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
 
   println(s.report());
   s.exitCode()

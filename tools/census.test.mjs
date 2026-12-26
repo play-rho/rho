@@ -11,7 +11,7 @@
  *    compounds (`lane-blind`, `lane-mappable`, `lane-width`,
  *    `lane-immediate`, `lane-index`, `lane-wide`, `lane-literal`,
  *    `lane-type`, `lane-family`, `lane-combining`, `lane-op`, `lane-run`,
- *    `lane-wise`, `lane-typed`) and any `Xlane-` word the lookbehind already excludes
+ *    `lane-wise`, `lane-typed`, `lane-face`) and any `Xlane-` word the lookbehind already excludes
  *    (`plane-index`) name vectors, not work — a new lawful compound goes
  *    on this list in the same change that spells it.
  *  - The law's own words (`legacy`, `backward`, `deprecat`, `fallback`)
@@ -88,14 +88,19 @@ const SKIP_FILES = new Set([
   // record: it names the branch and master commit it audited and cites
   // working-list items as evidence for its proposals.
   join(REPO, "lab", "notes", "examples-audit-2026-12.md"),
+  // The source-comment dispositions record is the comment-register lane's
+  // own audit trail: its rows name the item and the blocks they judged.
+  join(REPO, "lab", "notes", "comments153-dispositions.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
 // SIMD lane compound.
 const LAWFUL_LANE_WORDS = new Set([
   "lane-blind",
+  "lane-face",
   "lane-exact",
   "lane-exactly",
+  "lane-face",
   "lane-mappable",
   "lane-width",
   "lane-immediate",

@@ -13,7 +13,7 @@ fn main() -> i32 {
   for a, b in xs, ys {
     acc += a * b;
   }
-  s.eqI32("the zip walks both sequences to the shorter side", 50, acc);
+  s.eq("the zip walks both sequences to the shorter side", 50, acc);
 
   // Each side keeps its single-sequence law: the string side decodes in
   // place, the array side reads its entry length.
@@ -23,8 +23,8 @@ fn main() -> i32 {
     scalars += 1;
     total += n;
   }
-  s.eqI32("the string side decodes in place beside the array", 10, total);
-  s.eqI32("two scalars, the string side's own count", 2, scalars);
+  s.eq("the string side decodes in place beside the array", 10, total);
+  s.eq("two scalars, the string side's own count", 2, scalars);
 
   // Both sides evaluate once, in order, at loop entry: the log records the
   // two constructions before the one iteration's mark.
@@ -36,7 +36,7 @@ fn main() -> i32 {
   for a, b in mk("1"), mk("2") {
     log += ".";
   }
-  s.eqStr("both sequences evaluate once, in order", "12.", log);
+  s.eq("both sequences evaluate once, in order", "12.", log);
 
   // Labels, continue and _ compose as on the single-sequence forms.
   let mut picked = 0;
@@ -48,13 +48,13 @@ fn main() -> i32 {
     }
     picked += b;
   }
-  s.eqI32("labels and continue compose with the zip", 43, picked + passes);
+  s.eq("labels and continue compose with the zip", 43, picked + passes);
 
   let mut wild = 0;
   for a, _ in [4, 5], [0, 0] {
     wild += a;
   }
-  s.eqI32("either binding may be _", 9, wild);
+  s.eq("either binding may be _", 9, wild);
 
   println(s.report());
   s.exitCode()

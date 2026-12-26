@@ -15,26 +15,26 @@ fn main() -> i32 {
       "pattern": "^[a-z]+\.[a-z]+$"
     }
     """;
-  s.eqStr("the JSON document reads back byte-exact", "{\n  \"name\": \"rho\",\n  \"quoted\": \"he said \\\"hi\\\"\",\n  \"pattern\": \"^[a-z]+\\.[a-z]+$\"\n}", json);
+  s.eq("the JSON document reads back byte-exact", "{\n  \"name\": \"rho\",\n  \"quoted\": \"he said \\\"hi\\\"\",\n  \"pattern\": \"^[a-z]+\\.[a-z]+$\"\n}", json);
 
   // A regex keeps its backslashes: no escape is decoded in a raw string.
   let re = """^\d{3}-\d{4}$""";
-  s.eqStr("the regex reads back byte-exact", "^\\d{3}-\\d{4}$", re);
-  s.eqI32("the regex is one string of 13 bytes", 13, re.len());
+  s.eq("the regex reads back byte-exact", "^\\d{3}-\\d{4}$", re);
+  s.eq("the regex is one string of 13 bytes", 13, re.len());
 
   // `${` carries no interpolation: the template text is literal.
   let templ = """sum: ${x}""";
-  s.eqStr("dollar-brace is not an interpolation here", "sum: \${x}", templ);
+  s.eq("dollar-brace is not an interpolation here", "sum: \${x}", templ);
 
   // A `"""` inside is written `\"""` — the one exception to verbatim.
   let quotes = """a\"""b""";
-  s.eqStr("three quotes inside are spelled with the guard", "a\"\"\"b", quotes);
-  s.eqI32("the guarded quotes are three bytes", 5, quotes.len());
+  s.eq("three quotes inside are spelled with the guard", "a\"\"\"b", quotes);
+  s.eq("the guarded quotes are three bytes", 5, quotes.len());
 
   // The same guard lets the value end next to a quote.
   let tail = """abc\"""";
-  s.eqStr("the value can end next to a quote", "abc\"", tail);
-  s.eqI32("the trailing quote is one byte", 4, tail.len());
+  s.eq("the value can end next to a quote", "abc\"", tail);
+  s.eq("the trailing quote is one byte", 4, tail.len());
 
   // Blank lines are empty in the value and keep any whitespace beyond the
   // indentation; the first line after the opening quotes is not content.
@@ -43,14 +43,14 @@ fn main() -> i32 {
 
     last
     """;
-  s.eqStr("a blank line is empty in the value", "first\n\nlast", blanks);
+  s.eq("a blank line is empty in the value", "first\n\nlast", blanks);
 
   let excess = """
     first
       
     last
     """;
-  s.eqStr("a blank line keeps the whitespace past the indentation", "first\n  \nlast", excess);
+  s.eq("a blank line keeps the whitespace past the indentation", "first\n  \nlast", excess);
 
   println(s.report());
   s.exitCode()

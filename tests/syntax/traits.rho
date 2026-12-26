@@ -35,10 +35,10 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let r = Rect { w: 6, h: 7 };
-  s.eqI32("an impl's method answers a call", 42, r.area());
+  s.eq("an impl's method answers a call", 42, r.area());
 
   let tagged = Tag[Rect] { inner: r };
-  s.eqStr("a trait impl over a generic type instantiates per use", "tag", tagged.draw());
+  s.eq("a trait impl over a generic type instantiates per use", "tag", tagged.draw());
 
   println(s.report());
   s.exitCode()

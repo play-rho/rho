@@ -57,13 +57,13 @@ fn main() -> i32 {
   for v in TABLE {
     sum += v;
   }
-  s.eqI32("an array const iterates without rebuilding", 60, sum);
-  s.eqI32("the same object crosses a call boundary", 60, take(TABLE));
-  s.eqStr("string elements ride the string pool", "beta", WORDS[1]);
-  s.eqI32("a struct const's fields read back", 3, SPAN.lo + SPAN.hi);
-  s.eqI32("a tuple const is a real tuple value", 7, PAIR.0);
-  s.eqStr("the tuple's string member rides too", "tup", PAIR.1);
-  s.eqI32("an enum const matches with its payload", 42, match MARK {
+  s.eq("an array const iterates without rebuilding", 60, sum);
+  s.eq("the same object crosses a call boundary", 60, take(TABLE));
+  s.eq("string elements ride the string pool", "beta", WORDS[1]);
+  s.eq("a struct const's fields read back", 3, SPAN.lo + SPAN.hi);
+  s.eq("a tuple const is a real tuple value", 7, PAIR.0);
+  s.eq("the tuple's string member rides too", "tup", PAIR.1);
+  s.eq("an enum const matches with its payload", 42, match MARK {
     Mark.Word(n) => n,
     Mark.Sep => 0,
   });
@@ -73,29 +73,29 @@ fn main() -> i32 {
       flat += v;
     }
   }
-  s.eqI32("nested literals iterate depth-first", 15, flat);
-  s.eqI32("a fixed-array const rides its group", 9, ROW[0] + ROW[1]);
+  s.eq("nested literals iterate depth-first", 15, flat);
+  s.eq("a fixed-array const rides its group", 9, ROW[0] + ROW[1]);
 
-  s.eqI32("a constant expression evaluates once", 11, M);
-  s.eqI32("negation folds", -5, NEG);
-  s.eqI32("bitwise operators fold", 7, MASK);
-  s.eqI32("a cast folds like the runtime's wrap", 44, WRAP as i32);
+  s.eq("a constant expression evaluates once", 11, M);
+  s.eq("negation folds", -5, NEG);
+  s.eq("bitwise operators fold", 7, MASK);
+  s.eq("a cast folds like the runtime's wrap", 44, WRAP as i32);
 
   // Another module's aggregate constant reads through the qualified name,
   // and its constant expression folds the same way the local ones do.
-  s.eqI32(
+  s.eq(
     "an imported aggregate const reads qualified",
     12,
     syntaxlib.LIB_TABLE[0] + syntaxlib.LIB_TABLE[2],
   );
-  s.eqI32("an imported constant expression folds", 20, syntaxlib.LIB_SPAN);
+  s.eq("an imported constant expression folds", 20, syntaxlib.LIB_SPAN);
 
   // A closure body mentions the constants: the hoisted body reads the same
   // static object, no per-closure copy exists.
   let f = fn(x: i32) -> i32 {
     x + TABLE[2] + M
   };
-  s.eqI32("a closure body reads the constant's static object", 51, f(10));
+  s.eq("a closure body reads the constant's static object", 51, f(10));
 
   println(s.report());
   s.exitCode()

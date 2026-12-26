@@ -30,7 +30,7 @@ import "std/test";
 fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -45,7 +45,7 @@ fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[
 fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -60,7 +60,7 @@ fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Arr
 fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -75,7 +75,7 @@ fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Ar
 fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
   let t = a.toArray();
   if t.len() != want.len() {
-    s.eqI32("${label}: len", want.len(), t.len());
+    s.eq("${label}: len", want.len(), t.len());
     return;
   }
   let mut ok = true;
@@ -90,7 +90,7 @@ fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Ar
 // The shape read back dimension by dimension.
 fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
   if got.len() != want.len() {
-    s.eqI32("${label}: rank", want.len(), got.len());
+    s.eq("${label}: rank", want.len(), got.len());
     return;
   }
   let mut ok = true;
@@ -118,11 +118,11 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match dense.dot(x, y) {
-    Ok(v) => s.eqF64("f64 dot", 32.0, v),
+    Ok(v) => s.eq("f64 dot", 32.0, v),
     Err(_) => s.isTrue("f64 dot answered Ok", false),
   }
   match dense.dot(x, x) {
-    Ok(v) => s.eqF64("f64 dot with itself", 14.0, v),
+    Ok(v) => s.eq("f64 dot with itself", 14.0, v),
     Err(_) => s.isTrue("f64 dot self answered Ok", false),
   }
 
@@ -137,7 +137,7 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match dense.dot(m22a, m22b) {
-    Ok(v) => s.eqF64("f64 dot pairs flats", 70.0, v),
+    Ok(v) => s.eq("f64 dot pairs flats", 70.0, v),
     Err(_) => s.isTrue("f64 dot flats answered Ok", false),
   }
   // The any-rank face: equal cell counts are the whole gate.
@@ -150,7 +150,7 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match dense.dot(a23, ones6) {
-    Ok(v) => s.eqF64("f64 dot across ranks", 21.0, v),
+    Ok(v) => s.eq("f64 dot across ranks", 21.0, v),
     Err(_) => s.isTrue("f64 dot across ranks answered Ok", false),
   }
   // The refusal and the NaN law.
@@ -160,8 +160,8 @@ fn main() -> i32 {
   }) {
     Ok(_) => s.isTrue("f64 dot mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("f64 dot mismatch want", 3, want);
-      s.eqI32("f64 dot mismatch got", 2, got);
+      s.eq("f64 dot mismatch want", 3, want);
+      s.eq("f64 dot mismatch got", 2, got);
     },
     Err(_) => s.isTrue("f64 dot mismatch: wrong variant", false),
   }
@@ -174,7 +174,7 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match dense.dot(nanv, one2) {
-    Ok(v) => s.eqF64("f64 dot NaN poisons", 0.0 / 0.0, v),
+    Ok(v) => s.isTrue("f64 dot NaN poisons", v != v),
     Err(_) => s.isTrue("f64 dot NaN answered Ok", false),
   }
 
@@ -252,8 +252,8 @@ fn main() -> i32 {
   match dense.matmul(x, y) {
     Ok(_) => s.isTrue("f64 matmul rank-1 a answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 matmul rank want", 2, want);
-      s.eqI32("f64 matmul rank got", 1, got);
+      s.eq("f64 matmul rank want", 2, want);
+      s.eq("f64 matmul rank got", 1, got);
     },
     Err(_) => s.isTrue("f64 matmul rank-1 a: wrong variant", false),
   }
@@ -264,8 +264,8 @@ fn main() -> i32 {
   match dense.matmul(m22a, r3) {
     Ok(_) => s.isTrue("f64 matmul rank-3 b answered Err", false),
     Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f64 matmul rank-3 want", 2, want);
-      s.eqI32("f64 matmul rank-3 got", 3, got);
+      s.eq("f64 matmul rank-3 want", 2, want);
+      s.eq("f64 matmul rank-3 got", 3, got);
     },
     Err(_) => s.isTrue("f64 matmul rank-3 b: wrong variant", false),
   }
@@ -276,8 +276,8 @@ fn main() -> i32 {
   match dense.matmul(a23, wrongInner) {
     Ok(_) => s.isTrue("f64 matmul inner mismatch answered Err", false),
     Err(dense.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("f64 matmul inner want", 3, want);
-      s.eqI32("f64 matmul inner got", 2, got);
+      s.eq("f64 matmul inner want", 3, want);
+      s.eq("f64 matmul inner got", 2, got);
     },
     Err(_) => s.isTrue("f64 matmul inner mismatch: wrong variant", false),
   }
@@ -336,7 +336,7 @@ fn main() -> i32 {
   let t312 = dense.transpose(c312);
   shapeIs(s, "f64 transpose [3,1,2] shape", t312.shape(), [2, 1, 3]);
   match t312.get([1, 0, 2]) {
-    Ok(v) => s.eqF64("f64 transpose [3,1,2] cell", 6.0, v),
+    Ok(v) => s.eq("f64 transpose [3,1,2] cell", 6.0, v),
     Err(_) => s.isTrue("f64 transpose [3,1,2] get answered Ok", false),
   }
   s.isTrue("f64 transpose [3,1,2] round trip", dense.transpose(t312) == c312);
@@ -373,8 +373,8 @@ fn main() -> i32 {
   match densef32.matmul(x32, y32) {
     Ok(_) => s.isTrue("f32 matmul rank-1 answered Err", false),
     Err(densef32.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("f32 matmul rank want", 2, want);
-      s.eqI32("f32 matmul rank got", 1, got);
+      s.eq("f32 matmul rank want", 2, want);
+      s.eq("f32 matmul rank got", 1, got);
     },
     Err(_) => s.isTrue("f32 matmul rank-1: wrong variant", false),
   }
@@ -384,8 +384,8 @@ fn main() -> i32 {
   }) {
     Ok(_) => s.isTrue("f32 dot mismatch answered Err", false),
     Err(densef32.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("f32 dot mismatch want", 3, want);
-      s.eqI32("f32 dot mismatch got", 1, got);
+      s.eq("f32 dot mismatch want", 3, want);
+      s.eq("f32 dot mismatch got", 1, got);
     },
     Err(_) => s.isTrue("f32 dot mismatch: wrong variant", false),
   }
@@ -425,13 +425,13 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match densei32.dot(xi, yi) {
-    Ok(v) => s.eqI64("i32 dot exact", 50616, v),
+    Ok(v) => s.eq("i32 dot exact", 50616, v),
     Err(_) => s.isTrue("i32 dot answered Ok", false),
   }
   // The product corner, stated by the language's own arithmetic: the
   // pair products form at i32, 65536 * 65536 leaves i32's range and
   // wraps to 0, and the chain adds what survived.
-  s.eqI32("the i32 product wrap premise", 0, 65536 * 65536);
+  s.eq("the i32 product wrap premise", 0, 65536 * 65536);
   let wi = match densei32.from([65536, 1], [2]) {
     Ok(v) => v,
     Err(_) => return 1,
@@ -441,7 +441,7 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match densei32.dot(wi, wi2) {
-    Ok(v) => s.eqI64("i32 dot wrap corner", 2, v),
+    Ok(v) => s.eq("i32 dot wrap corner", 2, v),
     Err(_) => s.isTrue("i32 dot wrap answered Ok", false),
   }
   match densei32.dot(xi, match densei32.from([1], [1]) {
@@ -450,8 +450,8 @@ fn main() -> i32 {
   }) {
     Ok(_) => s.isTrue("i32 dot mismatch answered Err", false),
     Err(densei32.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i32 dot mismatch want", 2, want);
-      s.eqI32("i32 dot mismatch got", 1, got);
+      s.eq("i32 dot mismatch want", 2, want);
+      s.eq("i32 dot mismatch got", 1, got);
     },
     Err(_) => s.isTrue("i32 dot mismatch: wrong variant", false),
   }
@@ -499,16 +499,16 @@ fn main() -> i32 {
   }) {
     Ok(_) => s.isTrue("i32 matmul rank-1 answered Err", false),
     Err(densei32.NdErr.RankMismatch(want, got)) => {
-      s.eqI32("i32 matmul rank want", 2, want);
-      s.eqI32("i32 matmul rank got", 1, got);
+      s.eq("i32 matmul rank want", 2, want);
+      s.eq("i32 matmul rank got", 1, got);
     },
     Err(_) => s.isTrue("i32 matmul rank-1: wrong variant", false),
   }
   match densei32.matmul(m22i, negRow) {
     Ok(_) => s.isTrue("i32 matmul inner mismatch answered Err", false),
     Err(densei32.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i32 matmul inner want", 2, want);
-      s.eqI32("i32 matmul inner got", 1, got);
+      s.eq("i32 matmul inner want", 2, want);
+      s.eq("i32 matmul inner got", 1, got);
     },
     Err(_) => s.isTrue("i32 matmul inner mismatch: wrong variant", false),
   }
@@ -528,18 +528,18 @@ fn main() -> i32 {
     Err(_) => return 1,
   };
   match densei64.dot(xw, yw) {
-    Ok(v) => s.eqI64("i64 dot wide", 8589934571, v),
+    Ok(v) => s.eq("i64 dot wide", 8589934571i64, v),
     Err(_) => s.isTrue("i64 dot answered Ok", false),
   }
   // The i64 wrap corner, pinned through the language's own product.
   let wide: i64 = 4294967296;
-  s.eqI64("the i64 product wrap premise", 0, wide * wide);
+  s.eq("the i64 product wrap premise", 0, wide * wide);
   let xw2 = match densei64.from([4294967296], [1]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
   match densei64.dot(xw2, xw2) {
-    Ok(v) => s.eqI64("i64 dot wrap corner", 0, v),
+    Ok(v) => s.eq("i64 dot wrap corner", 0, v),
     Err(_) => s.isTrue("i64 dot wrap answered Ok", false),
   }
   match densei64.dot(xw, match densei64.from([1], [1]) {
@@ -548,8 +548,8 @@ fn main() -> i32 {
   }) {
     Ok(_) => s.isTrue("i64 dot mismatch answered Err", false),
     Err(densei64.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i64 dot mismatch want", 2, want);
-      s.eqI32("i64 dot mismatch got", 1, got);
+      s.eq("i64 dot mismatch want", 2, want);
+      s.eq("i64 dot mismatch got", 1, got);
     },
     Err(_) => s.isTrue("i64 dot mismatch: wrong variant", false),
   }
@@ -580,8 +580,8 @@ fn main() -> i32 {
   match densei64.matmul(m22w, wideRow) {
     Ok(_) => s.isTrue("i64 matmul inner mismatch answered Err", false),
     Err(densei64.NdErr.SizeMismatch(want, got)) => {
-      s.eqI32("i64 matmul inner want", 2, want);
-      s.eqI32("i64 matmul inner got", 1, got);
+      s.eq("i64 matmul inner want", 2, want);
+      s.eq("i64 matmul inner got", 1, got);
     },
     Err(_) => s.isTrue("i64 matmul inner mismatch: wrong variant", false),
   }
@@ -630,15 +630,15 @@ fn main() -> i32 {
     }
   }
   let after = memory.allocations();
-  s.eqI64("the reduction battery allocates nothing", before, after);
+  s.eq("the reduction battery allocates nothing", before, after);
   // The battery did its work: the folds answer their hand-computed
   // values over the pin array.
-  s.eqI64("the pin battery sums", 21, densei64.sum(p));
-  s.eqI64("the pin battery products", 720, densei64.product(p));
-  s.eqI64("the pin battery mins", 1, densei64.min(p));
-  s.eqI64("the pin battery maxes", 6, densei64.max(p));
-  s.eqI32("the pin battery counts", 6, densei64.countTrue(p));
-  s.eqF64("the pin battery norms", 9.539392014169456, densei64.norm(p));
+  s.eq("the pin battery sums", 21, densei64.sum(p));
+  s.eq("the pin battery products", 720, densei64.product(p));
+  s.eq("the pin battery mins", 1, densei64.min(p));
+  s.eq("the pin battery maxes", 6, densei64.max(p));
+  s.eq("the pin battery counts", 6, densei64.countTrue(p));
+  s.eq("the pin battery norms", 9.539392014169456, densei64.norm(p));
 
   // -------------------------------------- the matmul steady-state pin --
 

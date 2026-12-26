@@ -44,15 +44,15 @@ fn main() -> i32 {
   let p = Item { id: 1, name: "gear", vals: [10, 20, 30] };
   let mut c = p.clone();
   c.vals.set(0, 99);
-  s.eqI32("the original's element survives the copy's write", 10, p.vals.get(0));
-  s.eqI32("the copy carries the write", 99, c.vals.get(0));
+  s.eq("the original's element survives the copy's write", 10, p.vals.get(0));
+  s.eq("the copy carries the write", 99, c.vals.get(0));
 
   // An Array of composites clones its elements.
   let xs = [Pt { x: 1 }, Pt { x: 2 }];
   let mut cs = xs.clone();
   cs.set(0, Pt { x: 99 });
-  s.eqI32("an Array clone rebuilds its elements", 1, xs.get(0).x);
-  s.eqI32("the Array copy holds the new element", 99, cs.get(0).x);
+  s.eq("an Array clone rebuilds its elements", 1, xs.get(0).x);
+  s.eq("the Array copy holds the new element", 99, cs.get(0).x);
 
   // A Map clone re-inserts cloned keys and values.
   let mut m: Map[string, Array[i32]] = Map.new();
@@ -60,12 +60,12 @@ fn main() -> i32 {
   let cm = m.clone();
   let mut ca = cm.get("a").unwrapOr([0]);
   ca.set(0, 99);
-  s.eqI32("a Map clone's element write misses the original", 1, m.get("a").unwrapOr([0]).get(0));
+  s.eq("a Map clone's element write misses the original", 1, m.get("a").unwrapOr([0]).get(0));
 
   // An enum variant rebuilds through its constructor, payload cloned.
   let sh = Shape.Circle(7);
   let shc = sh.clone();
-  s.eqBool("the enum copy equals the original", true, shc == sh);
+  s.eq("the enum copy equals the original", true, shc == sh);
 
   // A copy made inside a scope outlives it with its own heap objects.
   let d: Item;
@@ -73,12 +73,12 @@ fn main() -> i32 {
     let inner = Item { id: 2, name: "cog", vals: [4, 5] };
     d = inner.clone();
   }
-  s.eqI32("the copy outlives the original's scope", 205, d.id * 100 + d.vals.get(1));
+  s.eq("the copy outlives the original's scope", 205, d.id * 100 + d.vals.get(1));
 
   // A user impl Clone wins over the synthesized walk.
   let o = Owned { tag: "a", n: 1 };
   let oc = o.clone();
-  s.eqI32("a user impl Clone overrides the walk", 1001, oc.n);
+  s.eq("a user impl Clone overrides the walk", 1001, oc.n);
 
   println(s.report());
   s.exitCode()

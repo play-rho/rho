@@ -47,7 +47,7 @@ export const DOCS_COPY: Copy = {
     "docs.card.cheatsheet":
       "Every construct's spelling on one page — the syntax table generated from the syntax index.",
     "docs.card.spec":
-      "The complete overview of what rho implements today, ported rule by rule from the spec.",
+      "The language tour and the spec's map, rendered at build time from spec/overview.md, with the compiler's whole diagnostic registry.",
     "docs.card.style":
       "The project's one-voice conventions — naming, files, errors, docs, tests, formatting.",
     "docs.card.abi":
@@ -93,7 +93,7 @@ export const DOCS_COPY: Copy = {
     "docs.card.cheatsheet":
       "每个构造的写法在一页上——语法表由语法索引生成。",
     "docs.card.spec":
-      "rho 今天实现了什么的完整总览，从语言规范逐条规则移植而来。",
+      "语言之旅与规范地图，由 spec/overview.md 在构建时渲染，附编译器的完整诊断注册表。",
     "docs.card.style":
       "项目的同一种声音——命名、文件、错误、文档、测试、格式化。",
     "docs.card.abi":

@@ -122,9 +122,13 @@ entry = "src/sample.rho"</code></pre>
           <p data-i18n-html="modules.deps.body">
             A dependency maps a name to a source. A path inside the project
             (<code>geom = "vendor/geom"</code>) vendors a package's directory — paths
-            stay inside the project. The <code>{ npm = "…" }</code> spelling names an
-            installed npm package: <code>npm install</code> fetches it, the compiler
-            never does. The standard library is no exception — importing
+            stay inside the project. A published library is consumed the same way:
+            copy its directory under <code>vendor/</code> and name it in
+            <code>[dependencies]</code> (<code>sample = "vendor/sample"</code>); an
+            import then spells the dependency's name with the module's path under it
+            (<code>import "sample/sample";</code>). The <code>{ npm = "…" }</code>
+            spelling names an installed npm package: <code>npm install</code> fetches
+            it, the compiler never does. The standard library is no exception — importing
             <code>std/…</code> requires declaring <code>@play-rho/std</code> and
             installing it, and an undeclared import is refused with the exact lines to
             add. Extension libraries (<code>@rho-libs/csv</code>,

@@ -53,7 +53,7 @@ fn allZero(a: Array[f64]) -> bool {
   true
 }
 
-fn eqF64(a: Array[f64], b: Array[f64]) -> bool {
+fn f64SlicesEq(a: Array[f64], b: Array[f64]) -> bool {
   if a.len() != b.len() {
     return false;
   }
@@ -205,7 +205,7 @@ fn errorsLine() -> string {
   let notPow2 = match dsp.fft(badRe, badIm) {
     Ok(_) => "ok (unexpected)",
     Err(e) => {
-      let untouched = eqF64(badRe, badOrig) && allZero(badIm);
+      let untouched = f64SlicesEq(badRe, badOrig) && allZero(badIm);
       let a = "err: ${e.msg} untouched=${untouched}";
       a
     },
@@ -217,7 +217,7 @@ fn errorsLine() -> string {
   let mismatch = match dsp.fft(bigRe, badIm) {
     Ok(_) => "ok (unexpected)",
     Err(e) => {
-      let untouched = eqF64(bigRe, bigOrig) && allZero(badIm);
+      let untouched = f64SlicesEq(bigRe, bigOrig) && allZero(badIm);
       let a = "err: ${e.msg} untouched=${untouched}";
       a
     },

@@ -25,21 +25,21 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let pair: (i32, string) = (7, "seven");
-  s.eqI32("elements are positional", 7, pair.0);
-  s.eqStr("each type is its own", "seven", pair.1);
+  s.eq("elements are positional", 7, pair.0);
+  s.eq("each type is its own", "seven", pair.1);
 
   let nested = (1, (2, 3));
-  s.eqI32("access chains nest", 3, nested.1.1);
+  s.eq("access chains nest", 3, nested.1.1);
 
-  s.eqBool("tuples compare element-wise", true, (1, 2) == (1, 2));
-  s.eqBool("a differing element decides", true, (1, 2) != (1, 3));
+  s.eq("tuples compare element-wise", true, (1, 2) == (1, 2));
+  s.eq("a differing element decides", true, (1, 2) != (1, 3));
 
   let rec = Record { point: (5, 6), tags: [("a", 1)] };
-  s.eqI32("tuples sit in struct fields", 6, rec.point.1);
-  s.eqI32("and in collection element types", 1, rec.tags.get(0).1);
+  s.eq("tuples sit in struct fields", 6, rec.point.1);
+  s.eq("and in collection element types", 1, rec.tags.get(0).1);
 
   let bounds = minmax([4, -2, 9, 3]);
-  s.eqI32("a tuple is a function's two answers in one", 9, bounds.1);
+  s.eq("a tuple is a function's two answers in one", 9, bounds.1);
 
   println(s.report());
   s.exitCode()

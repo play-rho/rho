@@ -999,10 +999,10 @@ fn main() -> i32 {
   // Range errors name the digit that crossed the limit.
   println(at(parse.parseI32("2147483648")));
   println(at(parse.parseI32("-2147483649")));
-  println(at(parse.parseI32In("-80000001", 16)));
+  println(at(parse.parseI32("-80000001", 16)));
   println(at64(parse.parseI64("9223372036854775808")));
   println(at64(parse.parseI64("-9223372036854775809")));
-  println(at64(parse.parseI64In("ffffffffffffffff", 16)));
+  println(at64(parse.parseI64("ffffffffffffffff", 16)));
   // Mid-run overflow: the scan stops at the crossing digit; the digits
   // after it, and any junk following them, are never examined.
   println(at64(parse.parseI64("99999999999999999999")));
@@ -1010,7 +1010,7 @@ fn main() -> i32 {
   // Shape errors keep their positions.
   println(at(parse.parseI32("")));
   println(at(parse.parseI32("+")));
-  println(at(parse.parseI32In("ffg", 16)));
+  println(at(parse.parseI32("ffg", 16)));
   // Float overflow is a value, not an error: no pos exists.
   match parse.parseF64("1e999") {
     Ok(v) => println("ok \${v}"),

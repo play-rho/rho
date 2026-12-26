@@ -6,7 +6,7 @@
  * Scope — the user documentation surface, and nothing else:
  * - the repository README;
  * - the user docs under `docs/` that are hand-written prose
- *   (libraries, hosts, ecosystem, capabilities; the generated status and
+ *   (hosts, ecosystem, capabilities; the generated status and
  *   error indexes stay out — they are generated reference);
  * - every public package's README (`tools/public-packages.mjs`'s list,
  *   the `@rho-libs/*` source libraries included);
@@ -103,7 +103,6 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
  *  glossary, and it rides the site scope below (glossary-copy.ts plus the
  *  glossary fragment). */
 const DOCS_FILES = [
-  "docs/libraries.md",
   "docs/hosts.md",
   "docs/ecosystem.md",
   "docs/capabilities.md",

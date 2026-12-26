@@ -88,12 +88,12 @@ fn cleanupLinesEx88() -> string {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI64(
+  s.eq(
     "defer-cleanup: main() (answers 120, -1, -1; both reservations rolled back)",
     11989,
     cleanupEx88(),
   );
-  s.eqStr("defer-cleanup: printed lines (trail newest first, checkpoints at the entry balances)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out\nmoved 120, declined -1, handed out -1 — every reservation restored", cleanupLinesEx88());
+  s.eq("defer-cleanup: printed lines (trail newest first, checkpoints at the entry balances)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out\nmoved 120, declined -1, handed out -1 — every reservation restored", cleanupLinesEx88());
 
   println(s.report());
   s.exitCode()

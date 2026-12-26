@@ -7,32 +7,32 @@ fn main() -> i32 {
 
   let point = (3, "wasm");
   let (units, label) = point;
-  s.eqI32("a pair destructures positionally", 3, units);
-  s.eqStr("every element binds its own immutable name", "wasm", label);
+  s.eq("a pair destructures positionally", 3, units);
+  s.eq("every element binds its own immutable name", "wasm", label);
 
   let nested = (1, (2, 3));
   let (a, (b, c)) = nested;
-  s.eqI32("patterns nest like the tuples they take apart", 6, a + b + c);
+  s.eq("patterns nest like the tuples they take apart", 6, a + b + c);
 
   let wild = (7, 8);
   let (_, second) = wild;
-  s.eqI32("_ takes an element without binding it", 8, second);
+  s.eq("_ takes an element without binding it", 8, second);
 
   let (x, y): (i64, f64) = (1, 2);
-  s.eqI64("an annotation types the whole tuple", 1, x);
-  s.eqF64("the annotation's element types guide the literal", 2.0, y);
+  s.eq("an annotation types the whole tuple", 1, x);
+  s.eq("the annotation's element types guide the literal", 2.0, y);
 
   let replaced = (1, 2);
   let replaced = (replaced.0 + 10, replaced.1);
-  s.eqI32("tuples are immutable; a new one replaces the old whole", 11, replaced.0);
+  s.eq("tuples are immutable; a new one replaces the old whole", 11, replaced.0);
 
   let mut (w1, w2) = (1, 2);
   w1 = w1 + 10;
   w2 += 20;
-  s.eqI32("let mut declares writable names; the tuple stays a value", 1122, w1 * 100 + w2);
+  s.eq("let mut declares writable names; the tuple stays a value", 1122, w1 * 100 + w2);
   let mut (nested1, (nested2, _)) = (1, (2, 3));
   nested2 = nested2 * 5;
-  s.eqI32("mut patterns nest like plain ones", 11, nested1 + nested2);
+  s.eq("mut patterns nest like plain ones", 11, nested1 + nested2);
 
   println(s.report());
   s.exitCode()

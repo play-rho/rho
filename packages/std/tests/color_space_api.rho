@@ -24,7 +24,7 @@ fn main() -> i32 {
   // the JS oracle re-derives: ((128/255 + 0.055) / 1.055) ^ 2.4).
   let mid = color.gray().toLinearSrgb();
   s.approx("linear mid gray", 0.21586050011389926, mid.r, 64, 0.0);
-  s.eqI64("gray channels equal", if mid.r == mid.g && mid.g == mid.b { 1i64 } else { 0i64 }, 1i64);
+  s.eq("gray channels equal", if mid.r == mid.g && mid.g == mid.b { 1i64 } else { 0i64 }, 1i64);
 
   // --- the byte round trip: every sampled color answers itself ---
   let mut c = color.rgb(1, 2, 3);
@@ -34,9 +34,9 @@ fn main() -> i32 {
     },
     Ok(col) => {
       let back = col.toLinearSrgb().toColor();
-      s.eqI32("round trip keeps red", 1, back.r);
-      s.eqI32("round trip keeps green", 2, back.g);
-      s.eqI32("round trip keeps blue", 3, back.b);
+      s.eq("round trip keeps red", 1, back.r);
+      s.eq("round trip keeps green", 2, back.g);
+      s.eq("round trip keeps blue", 3, back.b);
       let corners: Array[i32] = [255, 254, 192, 128, 64, 1, 0];
       let mut all = true;
       let mut i = 0;
@@ -99,9 +99,9 @@ fn main() -> i32 {
       // The whole-bridge round trip at byte scale: okLabToColor after
       // colorToOkLab answers the color back (the gamut's interior).
       let b3 = col.toOkLab().toColor();
-      s.eqI32("bridge round trip r", 200, b3.r);
-      s.eqI32("bridge round trip g", 30, b3.g);
-      s.eqI32("bridge round trip b", 90, b3.b);
+      s.eq("bridge round trip r", 200, b3.r);
+      s.eq("bridge round trip g", 30, b3.g);
+      s.eq("bridge round trip b", 90, b3.b);
     },
   }
 

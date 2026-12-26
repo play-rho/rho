@@ -731,7 +731,7 @@ gatedDescribe("std/test", () => {
     assert.deepEqual(out.split("\n"), [
       "fresh failed=false checked=0 exit=0 report=[]",
       "ok-so-far failed=false checked=6",
-      // eqShow: composite operands render through Show on both sides.
+      // The struct check: composite operands in their Show renderings.
       "show ok-so-far failed=false checked=7",
       // The failure messages, character for character.
       "show bad: want Point { x: 1, y: 2 }, got Point { x: 3, y: 4 }",
@@ -739,8 +739,8 @@ gatedDescribe("std/test", () => {
       "i64 bad: want -9223372036854775808, got 1",
       "cond bad: want true, got false",
       "bool bad: want true, got false",
-      'str bad: want "ab", got "cd"',
-      "bytes bad: want 2 bytes, got 3 bytes",
+      "str bad: want ab, got cd",
+      "bytes bad: want 0x0102, got 0x010203",
       "f64 bad: want 2.5, got 2.75",
       "inf split: want inf, got -inf",
       "bad exit=1 checked=9",
@@ -777,7 +777,7 @@ gatedDescribe("std/test", () => {
       // in-place record (the method-form mutation law over the one suite
       // object); the failure lines carry both sides in their Show
       // renderings, and the f64 pair pins the plain IEEE == (the NaN pair
-      // fails here, where eqF64 passes it).
+      // fails here — NaN equals nothing, so a NaN pin spells isTrue instead).
       "generic ok failed=false checked=11",
       "gen i32 bad: want 3, got 4",
       'gen tuple bad: want (1, "x"), got (1, "y")',
@@ -854,6 +854,35 @@ gatedDescribe("std/test", () => {
       }
     }
     assert.equal(bad, 0, `${bad} of ${lines.length} grid lines disagree with the JS mirrors`);
+  });
+});
+
+// -------------------------------------------------------------- bench --
+//
+// std/bench: the unit's own API law. The spans are the host clock's (the
+// leg binds the rho_clock group, the way the clock driver's leg does); the
+// pinned line is the meter's verdict — the counts, the clamp, the
+// min-of-N ordering, the ns-per-op arithmetic and the summary shape — and
+// a failing check prints its report line ahead of the verdict.
+
+gatedDescribe("std/bench", () => {
+  it("driver: the meter's counts, the clamp, min-of-N ordering, the ns-per-op forms and the summary shape", async () => {
+    const out = await driverLines("bench_api.rho", true); // the host clock binds (rho_clock)
+    assert.deepEqual(out.split("\n"), ["failed=false checked=17 exit=0", ""]);
+  });
+});
+
+// -------------------------------------------------------------- error --
+//
+// std/error: the unit's own API law — context on Err vs Ok, the chained
+// wraps printing newest-message-first, the wrapped answer staying a
+// Result, a second T/E pair instantiating the same wrap, the hand-built
+// layer reading and rendering by the same "msg: inner" law.
+
+gatedDescribe("std/error", () => {
+  it("driver: context on Err vs Ok, the nested chains, the generic instantiations, the hand-built layer", async () => {
+    const out = await driverLines("error_api.rho");
+    assert.deepEqual(out.split("\n"), ["failed=false checked=9 exit=0", ""]);
   });
 });
 

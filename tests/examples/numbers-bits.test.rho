@@ -285,7 +285,7 @@ fn factorialEx68(n: i32) -> Array[i64] {
   let mut acc = bigint.fromI64(1);
   let mut k = 2;
   while k <= n {
-    acc = acc.mul(bigint.fromI64(k));
+    acc = bigint.mul(acc, bigint.fromI64(k));
     k += 1;
   }
   acc
@@ -426,41 +426,37 @@ fn primitiveMethodLinesEx98() -> string {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eqI32("weak: 21 while alive, -1 after the rebinding", 2099, weakEx05());
+  s.eq("weak: 21 while alive, -1 after the rebinding", 2099, weakEx05());
 
-  s.eqI32("casts-and-bytes: byte law 4 x10 + cast law 310", 350, castsEx12());
+  s.eq("casts-and-bytes: byte law 4 x10 + cast law 310", 350, castsEx12());
 
-  s.eqI32("simd-lanes: 2+4+...+16 = 72, lanes 16 + 2", 90, simdEx53());
+  s.eq("simd-lanes: 2+4+...+16 = 72, lanes 16 + 2", 90, simdEx53());
 
-  s.eqI32("bit-writers: 5 + 300 + 1 + 2 bytes x10", 326, bitsEx54());
-  s.eqStr("bit-writers: printed lines", "msb wire: 162 89 (2 bytes)\nmsb reads at 0, 3, 15: 5 300 1\nread past the end: -1, 8 bits left at position 8\nlsb wire: 101 137 (2 bytes)\nlsb reads at 0, 3, 15: 5 300 1\nthe laws hold: true, wire bytes 326", bitsLinesEx54());
+  s.eq("bit-writers: 5 + 300 + 1 + 2 bytes x10", 326, bitsEx54());
+  s.eq("bit-writers: printed lines", "msb wire: 162 89 (2 bytes)\nmsb reads at 0, 3, 15: 5 300 1\nread past the end: -1, 8 bits left at position 8\nlsb wire: 101 137 (2 bytes)\nlsb reads at 0, 3, 15: 5 300 1\nthe laws hold: true, wire bytes 326", bitsLinesEx54());
 
-  s.eqI32("bitset: 15 primes x10 + second smallest 3", 153, bitsetEx55());
-  s.eqStr("bitset: printed lines", "composites below 50: 35\ncomplement over the allocated span: 29 bits\nprimes below 50: 15\nprimes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47\nunion covers 0..49 and == is structural: true true\nthe second smallest prime listed: 3", bitsetLinesEx55());
+  s.eq("bitset: 15 primes x10 + second smallest 3", 153, bitsetEx55());
+  s.eq("bitset: printed lines", "composites below 50: 35\ncomplement over the allocated span: 29 bits\nprimes below 50: 15\nprimes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47\nunion covers 0..49 and == is structural: true true\nthe second smallest prime listed: 3", bitsetLinesEx55());
 
-  s.eqI32("checked-arith: eight multiplies survive, the ninth is None", 8, checkedEx56());
-  s.eqStr("checked-arith: printed lines", "2147483647 + 1 = None (the raw + wraps to -2147483648)\n13^8 = 815730721 fits; one more multiply is None\nsame product, wrapping: 2014564781, saturating: 2147483647\nMIN / -1 answered None: true (the raw / would trap)\nMIN % -1 answered 0: true, the wasm rem_s answer\ni64 MAX + 1 = None\nlaws hold: true", checkedLinesEx56());
+  s.eq("checked-arith: eight multiplies survive, the ninth is None", 8, checkedEx56());
+  s.eq("checked-arith: printed lines", "2147483647 + 1 = None (the raw + wraps to -2147483648)\n13^8 = 815730721 fits; one more multiply is None\nsame product, wrapping: 2014564781, saturating: 2147483647\nMIN / -1 answered None: true (the raw / would trap)\nMIN % -1 answered 0: true, the wasm rem_s answer\ni64 MAX + 1 = None\nlaws hold: true", checkedLinesEx56());
 
-  s.eqI32("bigint: 34! stands above 2^100", 1, bigintEx68());
-  s.eqStr("bigint: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true\n34! above 2^100: true", bigintLinesEx68());
+  s.eq("bigint: 34! stands above 2^100", 1, bigintEx68());
+  s.eq("bigint: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true\n34! above 2^100: true", bigintLinesEx68());
 
   let (decValue, decLines) = decimalMoneyEx94();
-  s.eqI32("decimal-money: the receipt answers 1746 cents", 1746, decValue);
-  s.eqStr("decimal-money: printed lines", "0.1 + 0.2 == 0.3 — f64: false, Dec: true\nsubtotal 20.54\n15% off: 3.08, total 17.46\n2.725 to cents — HalfAway 2.73, Banker 2.72\n\"5.50\" prints 5.50 and reparses equal: true\nbudget EUR 1,234,567.50\n\"12.3.4\" refused: unexpected character at 4\nfinal charge: 1746", decLines);
+  s.eq("decimal-money: the receipt answers 1746 cents", 1746, decValue);
+  s.eq("decimal-money: printed lines", "0.1 + 0.2 == 0.3 — f64: false, Dec: true\nsubtotal 20.54\n15% off: 3.08, total 17.46\n2.725 to cents — HalfAway 2.73, Banker 2.72\n\"5.50\" prints 5.50 and reparses equal: true\nbudget EUR 1,234,567.50\n\"12.3.4\" refused: unexpected character at 4\nfinal charge: 1746", decLines);
 
-  s.eqI64(
+  s.eq(
     "primitive-methods: the audit folds to 2768728011218",
     2768728011218i64,
     bitAuditEx98(12345),
   );
-  s.eqI32("primitive-methods: the fitting deposit lands", 1500, depositEx98(1200, 300));
-  s.eqI32(
-    "primitive-methods: the overflowing deposit clamps",
-    2147483647,
-    depositEx98(2147483647, 1),
-  );
-  s.eqF64("primitive-methods: the diagonal answers 5.0", 5.0, diagonalEx98(3.0, 4.0));
-  s.eqStr("primitive-methods: printed lines", "audit: 2768728011218\ndeposit: 1500\ndeposit: 2147483647\ncuts: 19.5\nslope: 2.0\nslope: inf\nslope: 0.0", primitiveMethodLinesEx98());
+  s.eq("primitive-methods: the fitting deposit lands", 1500, depositEx98(1200, 300));
+  s.eq("primitive-methods: the overflowing deposit clamps", 2147483647, depositEx98(2147483647, 1));
+  s.eq("primitive-methods: the diagonal answers 5.0", 5.0, diagonalEx98(3.0, 4.0));
+  s.eq("primitive-methods: printed lines", "audit: 2768728011218\ndeposit: 1500\ndeposit: 2147483647\ncuts: 19.5\nslope: 2.0\nslope: inf\nslope: 0.0", primitiveMethodLinesEx98());
   println(s.report());
   s.exitCode()
 }

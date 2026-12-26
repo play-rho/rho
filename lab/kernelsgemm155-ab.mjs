@@ -58,6 +58,10 @@ const args = parseArgs({
     rounds: { type: "string", default: "3" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
     "skip-wasmtime": { type: "boolean", default: false },
+    // The chunk filter for a loaded-machine foreground run: comma-separated
+    // config-name substrings; a filtered run's record names the filter so a
+    // merge keeps the provenance honest.
+    only: { type: "string" },
   },
 });
 
@@ -293,6 +297,54 @@ const CONFIGS = [
     repsWt: { gemm: 30, nn: 15, plain: 6 },
   },
   {
+    name: "gemm155-f32-512",
+    reason: "bulk-plus: 512x512x512 f32 — B is 1 MiB and every fetch streams; the blocked walk's cache law is the whole game at this size",
+    elem: "f32",
+    suffix: "F32",
+    m: 512,
+    kk: 512,
+    n: 512,
+    nn: true,
+    reps: 1,
+    repsWt: { gemm: 6, nn: 3, plain: 3 },
+  },
+  {
+    name: "gemm155-f32-tiny-1x1x1",
+    reason: "tiny: 1x1x1 f32 — the wrapper and the guard are the whole cost; the vector arm must not tax the singleton",
+    elem: "f32",
+    suffix: "F32",
+    m: 1,
+    kk: 1,
+    n: 1,
+    nn: true,
+    reps: 4000,
+    repsWt: { gemm: 40000, nn: 40000, plain: 40000 },
+  },
+  {
+    name: "gemm155-f32-tiny-2x3x2",
+    reason: "tiny: 2x3x2 f32 — the correctness-pin shape the suites hold; wrapper-bound like the singleton",
+    elem: "f32",
+    suffix: "F32",
+    m: 2,
+    kk: 3,
+    n: 2,
+    nn: true,
+    reps: 4000,
+    repsWt: { gemm: 40000, nn: 40000, plain: 40000 },
+  },
+  {
+    name: "gemm155-f32-tiny-k1",
+    reason: "tiny: 5x1x4 f32 — k == 1, the empty-group walk: every column rides the k tail's scalar terms",
+    elem: "f32",
+    suffix: "F32",
+    m: 5,
+    kk: 1,
+    n: 4,
+    nn: true,
+    reps: 4000,
+    repsWt: { gemm: 40000, nn: 40000, plain: 40000 },
+  },
+  {
     name: "gemm155-f32-nonsquare",
     reason: "non-square: 41x50x23 f32 — row panels split at m % 4 = 1, columns end at n % 4 = 3",
     elem: "f32",
@@ -339,6 +391,18 @@ const CONFIGS = [
     nn: false,
     reps: 15,
     repsWt: { gemm: 150, plain: 10 },
+  },
+  {
+    name: "gemm155-f64-256",
+    reason: "the f64 twin at bulk: 256x256x256 — the f64 tile is half the lanes wide, so the blocks carry twice the traffic",
+    elem: "f64",
+    suffix: "",
+    m: 256,
+    kk: 256,
+    n: 256,
+    nn: false,
+    reps: 2,
+    repsWt: { gemm: 16, plain: 4 },
   },
 ];
 
@@ -673,12 +737,13 @@ const record = {
     source: "packages/rho-libs/kernels/src/gemm.rho (the matmulCore / matmulF32Core capability pair's comment carries the tile arithmetic)",
   },
   gates: {
-    beatsNnHandArm: "the f32 configs' gemm/on over nn/on ratios (V8 min walls, wasmtime per-pass work) — every row must answer under 1.0 to beat the hand arm",
+    beatsNnHandArm:
+      "the f32 configs' gemm/on over nn/on ratios at every shape of 16 cubed and larger (V8 min walls, wasmtime per-pass work) — every such row must answer under 1.0 to beat the hand arm; the tiny rows (1x1x1, 2x3x2, k == 1) name their wrapper-bound readings beside them (the singleton's gemm wrapper pays the whole-matrix overwrite fill the nn path skips, so its row may read above 1.0 — that is the no-regression question's honest answer, not the beats-it gate)",
     parityOrBetterVsPlain:
-      "the gemm/on over plain ratios — parity read as 1.05 (five percent of run-to-run noise) at the small shapes, under 1.0 expected at bulk",
+      "the gemm/on over plain ratios at the same 16-cubed-and-larger shapes — parity read as 1.05 (five percent of run-to-run noise) at the small shapes, under 1.0 expected at bulk",
     declaredMinimumOverSimdOff: {
       statement:
-        "the vector walk answers at least 2.5x over kernels' own SIMD-off baseline (the same call under features: []) at every shape of 64^3 and larger, on both engines",
+        "the vector walk answers at least 2.5x over kernels' own SIMD-off baseline (the same call under features: []) at every shape of 64^3 and larger, on both engines; the tiny rows read ~1.0x there (wrapper-bound, the arm is the same walk)",
       gate: "tools/kernelsgemm155.test.mjs holds the 64^3 f32 V8 leg of this line on the fast suite",
     },
   },
@@ -686,13 +751,23 @@ const record = {
   wasmtime: { configs: {} },
 };
 
+const CHUNK = args.values.only
+  ? args.values.only.split(",").map((x) => x.trim()).filter(Boolean)
+  : null;
+const configs = CHUNK
+  ? CONFIGS.filter((c) => CHUNK.some((frag) => c.name.includes(frag)))
+  : CONFIGS;
+if (CHUNK) {
+  record.chunk = `a foreground chunk of the full run: only ${CHUNK.join(", ")} timed here (${configs.length} of ${CONFIGS.length} configs)`;
+}
+
 const wasmtimeBin = args.values["skip-wasmtime"] ? null : detectWasmtime();
 if (!wasmtimeBin) {
   console.warn("wasmtime is not on PATH — the wasmtime leg is skipped and the record says so");
   record.wasmtime.skipped = "no wasmtime binary on PATH";
 }
 
-for (const config of CONFIGS) {
+for (const config of configs) {
   const v8 = await runV8Leg(config);
   record.v8.configs[config.name] = {
     reason: config.reason,
@@ -728,7 +803,7 @@ for (const config of CONFIGS) {
 
 // The three-way ratios, computed from the work-only walls on wasmtime and
 // the raw min walls on V8 (allocation is common-mode scaffolding there).
-for (const config of CONFIGS) {
+for (const config of configs) {
   const v8c = record.v8.configs[config.name];
   const ratios = {};
   if (config.nn) {

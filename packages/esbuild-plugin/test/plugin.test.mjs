@@ -210,7 +210,7 @@ describe("@play-rho/esbuild-plugin", () => {
       installPackage(out, "@play-rho/std", STD_PKG_ROOT);
       writeFileSync(
         join(dir, "hexy.rho"),
-        'import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeI32(v, 8, false) }\n\nfn main() -> i32 { 0 }\n',
+        'import "std/hex" as hex;\n\npub fn byteHex(v: i32) -> string { hex.encodeInt(v as i64, 8, false) }\n\nfn main() -> i32 { 0 }\n',
       );
       writeFileSync(join(dir, "app.mjs"), 'import { byteHex } from "./hexy.rho";\nconsole.log(byteHex(255));\n');
       const outfile = join(out, "app.js");

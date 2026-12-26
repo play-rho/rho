@@ -6,24 +6,24 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let xs = [1, 2, 3];
-  s.eqI32("an array literal builds an Array[T] in written order", 3, xs.len());
-  s.eqI32("the elements land in written order", 2, xs.get(1));
+  s.eq("an array literal builds an Array[T] in written order", 3, xs.len());
+  s.eq("the elements land in written order", 2, xs.get(1));
 
   let typed: Array[f64] = [1.5, 2.5];
-  s.eqF64("an annotation's element type types the literal", 2.5, typed.get(1));
+  s.eq("an annotation's element type types the literal", 2.5, typed.get(1));
 
   let m: Map[string, i32] = { "a": 1, "b": 2 };
-  s.eqI32("a map literal inserts through the same set the method performs", 2, m.len());
-  s.eqI32("the entries insert in written order", 1, m.get("a").unwrapOr(0));
+  s.eq("a map literal inserts through the same set the method performs", 2, m.len());
+  s.eq("the entries insert in written order", 1, m.get("a").unwrapOr(0));
 
   let overwritten: Map[string, i32] = { "k": 1, "k": 9 };
-  s.eqI32("a repeated key leaves the last write in the map", 9, overwritten.get("k").unwrapOr(0));
+  s.eq("a repeated key leaves the last write in the map", 9, overwritten.get("k").unwrapOr(0));
 
   let one: Set[i32] = { 5, };
-  s.eqI32("a one-element set keeps its trailing comma", 1, one.len());
+  s.eq("a one-element set keeps its trailing comma", 1, one.len());
 
   let empty: Map[string, i32] = {};
-  s.eqI32("the empty braces are the empty map", 0, empty.len());
+  s.eq("the empty braces are the empty map", 0, empty.len());
 
   println(s.report());
   s.exitCode()

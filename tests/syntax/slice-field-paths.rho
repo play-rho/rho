@@ -14,23 +14,23 @@ fn main() -> i32 {
   let mut walked = 0;
   {
     let row0 = img.data[0..3];
-    s.eqI32("the field path roots the view at the owner object", 3, row0.len());
-    s.eqI32("the window reads the field's memory in place", 1, row0[0]);
+    s.eq("the field path roots the view at the owner object", 3, row0.len());
+    s.eq("the window reads the field's memory in place", 1, row0[0]);
     let mid = row0[1..3];
-    s.eqI32("a re-slice of a field-path view stays legal", 2, mid.len());
-    s.eqBool("two windows of one path compare structurally", true, mid != row0);
+    s.eq("a re-slice of a field-path view stays legal", 2, mid.len());
+    s.eq("two windows of one path compare structurally", true, mid != row0);
     for v in row0 {
       walked = walked * 10 + v;
     }
   }
-  s.eqI32("for walked the field's window in order", 123, walked);
+  s.eq("for walked the field's window in order", 123, walked);
 
   let row1 = img.data[3..6];
-  s.eqI32("the freeze is scoped: it ends with the view's scope", 3, row1.len());
-  s.eqI32("the second row reads its own window", 4, row1[0]);
+  s.eq("the freeze is scoped: it ends with the view's scope", 3, row1.len());
+  s.eq("the second row reads its own window", 4, row1[0]);
 
   let reads = img.data.len() * 100 + img.data[2];
-  s.eqI32("the owner's reads observe in place while views live", 603, reads);
+  s.eq("the owner's reads observe in place while views live", 603, reads);
 
   println(s.report());
   s.exitCode()

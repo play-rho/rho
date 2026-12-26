@@ -21,44 +21,44 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let lit = b"\xFF";
-  s.eqI32("b\"\\xFF\".get(0) is 255", 255, lit.get(0));
-  s.eqI32("the literal's length is its content byte count", 1, lit.len());
+  s.eq("b\"\\xFF\".get(0) is 255", 255, lit.get(0));
+  s.eq("the literal's length is its content byte count", 1, lit.len());
 
   let mixed = b"\x00\x7f\x80\xffab\n\t\r\\\"\0";
-  s.eqI32("the byte-flavored escape set decodes to its content", 12, mixed.len());
-  s.eqI32("\\x00 rides the buffer", 0, mixed.get(0));
-  s.eqI32("0x7f is the ASCII boundary", 127, mixed.get(1));
-  s.eqI32("0x80 is a raw byte here", 128, mixed.get(2));
-  s.eqI32("0xff is a raw byte here", 255, mixed.get(3));
-  s.eqI32("the escaped quote decodes", 34, mixed.get(10));
+  s.eq("the byte-flavored escape set decodes to its content", 12, mixed.len());
+  s.eq("\\x00 rides the buffer", 0, mixed.get(0));
+  s.eq("0x7f is the ASCII boundary", 127, mixed.get(1));
+  s.eq("0x80 is a raw byte here", 128, mixed.get(2));
+  s.eq("0xff is a raw byte here", 255, mixed.get(3));
+  s.eq("the escaped quote decodes", 34, mixed.get(10));
 
   let twin = b"\x00\x7f\x80\xffab\n\t\r\\\"\0";
   let other = b"\x01\x7f\x80\xffab\n\t\r\\\"\0";
-  s.eqBool("content-equal literals compare equal", true, mixed == twin);
-  s.eqBool("differing content compares unequal", true, mixed != other);
+  s.eq("content-equal literals compare equal", true, mixed == twin);
+  s.eq("differing content compares unequal", true, mixed != other);
 
-  s.eqI32("the literal iterates like any Bytes", 232, sumBytes(b"\x01\x1e\xc9"));
+  s.eq("the literal iterates like any Bytes", 232, sumBytes(b"\x01\x1e\xc9"));
 
   let empty = b"";
-  s.eqI32("the empty literal is empty", 0, empty.len());
+  s.eq("the empty literal is empty", 0, empty.len());
 
   let mut grown = b"\xAA";
   grown.push(0x55);
   grown.set(0, 0x11);
-  s.eqI32("the literal mutates as its own fresh object: len grows", 2, grown.len());
-  s.eqI32("the first byte was rewritten", 0x11, grown.get(0));
-  s.eqI32("the pushed byte landed", 0x55, grown.get(1));
-  s.eqI32("the original spelling keeps its bytes", 255, lit.get(0));
+  s.eq("the literal mutates as its own fresh object: len grows", 2, grown.len());
+  s.eq("the first byte was rewritten", 0x11, grown.get(0));
+  s.eq("the pushed byte landed", 0x55, grown.get(1));
+  s.eq("the original spelling keeps its bytes", 255, lit.get(0));
 
   let mut table: Map[Bytes, i32] = Map.new();
   table.set(b"\xde\xad\xbe\xef", 7);
-  s.eqI32("a literal content-keys a Map", 7, table.getOr(b"\xde\xad\xbe\xef", -1));
+  s.eq("a literal content-keys a Map", 7, table.getOr(b"\xde\xad\xbe\xef", -1));
 
   let x = 10;
   let n = 5;
   let holds = x < 100;
   assert(holds, "${x} out of range (limit ${n})");
-  s.eqBool("a passing assert with a template message runs on", true, holds);
+  s.eq("a passing assert with a template message runs on", true, holds);
 
   println(s.report());
   s.exitCode()

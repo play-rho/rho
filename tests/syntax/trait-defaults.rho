@@ -77,15 +77,15 @@ fn main() -> i32 {
   let mut s = test.suite();
 
   let bead = Bead { n: 4 };
-  s.eqI32("an impl that omits the method inherits the default", 8, bead.doubled());
-  s.eqI32("a default calling another default composes both", 12, bead.total());
+  s.eq("an impl that omits the method inherits the default", 8, bead.doubled());
+  s.eq("a default calling another default composes both", 12, bead.total());
 
   let strip = Strip { n: 3 };
-  s.eqI32("the override wins over the default", 35, strip.doubled());
-  s.eqI32("the other defaults dispatch to the override", 65, strip.total());
+  s.eq("the override wins over the default", 35, strip.doubled());
+  s.eq("the other defaults dispatch to the override", 65, strip.total());
 
   let w: dyn Wrapped = bead.wrap();
-  s.eqI32("a Self result boxes into the trait's own object form", 5, w.inner());
+  s.eq("a Self result boxes into the trait's own object form", 5, w.inner());
   let mut unboxed = 0;
   match w {
     b: Bead => {
@@ -95,10 +95,10 @@ fn main() -> i32 {
       unboxed = -1;
     },
   }
-  s.eqI32("the boxed Self answer keeps the concrete type", 5, unboxed);
+  s.eq("the boxed Self answer keeps the concrete type", 5, unboxed);
 
   let specd: dyn Specified = Bead { n: 7 };
-  s.eqStr("the fmt default toStr renders through the impl's spec", "-0007", specd.toStr(-7));
+  s.eq("the fmt default toStr renders through the impl's spec", "-0007", specd.toStr(-7));
 
   println(s.report());
   s.exitCode()

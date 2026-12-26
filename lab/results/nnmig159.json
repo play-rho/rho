@@ -531,6 +531,468 @@
           "migrated matmulBlocked over hand (default build, v8)": 0.0192,
           "migrated matmulBlocked over hand (features=[], v8)": 0.1441
         }
+      },
+      "nnmig159-ew-add-4096": {
+        "reason": "elementwise add at the kernelcons nn-add-4096 shape (64x64): the migrated public call (shape guard + vectorf32.add + fresh Matrix) against the pre-migration addImpl pair around the same call shape",
+        "checksum": "1.75",
+        "reps": 1500,
+        "minMs": {
+          "migrated/on": 2.6976,
+          "migrated/off": 6.8678,
+          "hand/on": 11.6712,
+          "hand/off": 33.7231
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 7.3265829999998004,
+              "hand/on": 11.67120900000009,
+              "hand/off": 33.72312499999998,
+              "migrated/on": 2.905999999999949
+            },
+            "cal": 0.977,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 11.883125000000064,
+              "hand/off": 33.974500000000035,
+              "migrated/on": 2.6976250000000164,
+              "migrated/off": 6.867750000000115
+            },
+            "cal": 0.985,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 33.98808299999996,
+              "migrated/on": 2.9065830000001824,
+              "migrated/off": 7.004666999999927,
+              "hand/on": 11.880374999999958
+            },
+            "cal": 0.993,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.977,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.985,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.993,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated add over hand (default build, v8)": 0.2311,
+          "migrated add over hand (features=[], v8)": 0.2037
+        }
+      },
+      "nnmig159-ew-add-2050": {
+        "reason": "the tail shape the kernelcons nn-add-2050 row holds (41x50 = 2050 = 4*512 + 2): the pre-migration stride-4 walk paid its scalar tail, the kernels call walks one loop",
+        "checksum": "1.75",
+        "reps": 2000,
+        "minMs": {
+          "migrated/on": 2.0112,
+          "migrated/off": 4.9637,
+          "hand/on": 8.759,
+          "hand/off": 26.4912
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 5.15937500000291,
+              "hand/on": 9.008541999995941,
+              "hand/off": 26.695084000006318,
+              "migrated/on": 2.215666999996756
+            },
+            "cal": 1.061,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 8.75899999999092,
+              "hand/off": 26.491207999992184,
+              "migrated/on": 2.099625000002561,
+              "migrated/off": 5.069499999997788
+            },
+            "cal": 1.087,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 26.688249999991967,
+              "migrated/on": 2.0111659999965923,
+              "migrated/off": 4.963708000010229,
+              "hand/on": 9.334625000003143
+            },
+            "cal": 1.038,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.061,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.087,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.038,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated add over hand (default build, v8)": 0.2296,
+          "migrated add over hand (features=[], v8)": 0.1874
+        }
+      },
+      "nnmig159-ew-scale-4096": {
+        "reason": "the scale at the kernelcons nn-scale-4096 shape (64x64): the migrated public call (vectorf32.scale) against the pre-migration scaleImpl pair",
+        "checksum": "0.9375",
+        "reps": 1500,
+        "minMs": {
+          "migrated/on": 2.868,
+          "migrated/off": 4.8105,
+          "hand/on": 10.7213,
+          "hand/off": 33.5707
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 8.126958000000059,
+              "hand/on": 10.721292000000176,
+              "hand/off": 33.570667000000185,
+              "migrated/on": 4.312709000000041
+            },
+            "cal": 1.112,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 21.32445800000005,
+              "hand/off": 36.06841600000007,
+              "migrated/on": 3.756667000000107,
+              "migrated/off": 5.035667000000103
+            },
+            "cal": 1.124,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 35.33804199999986,
+              "migrated/on": 2.8679580000002716,
+              "migrated/off": 4.81045899999981,
+              "hand/on": 14.097250000000258
+            },
+            "cal": 1.27,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.112,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.124,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.27,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated scale over hand (default build, v8)": 0.2675,
+          "migrated scale over hand (features=[], v8)": 0.1433
+        }
+      },
+      "nnmig159-ew-hadamard-4096": {
+        "reason": "the Hadamard product (64x64) — sub and hadamard are add's own shape and ride it: the migrated public call (vectorf32.mul) against the pre-migration hadamardImpl pair",
+        "checksum": "0.625",
+        "reps": 1500,
+        "minMs": {
+          "migrated/on": 3.1892,
+          "migrated/off": 7.7788,
+          "hand/on": 13.0736,
+          "hand/off": 41.946
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 14.421582999988459,
+              "hand/on": 23.705584000010276,
+              "hand/off": 42.31670799999847,
+              "migrated/on": 3.9497919999994338
+            },
+            "cal": 1.05,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 18.197166999976616,
+              "hand/off": 48.30695800000103,
+              "migrated/on": 5.02324999999837,
+              "migrated/off": 7.778791999997338
+            },
+            "cal": 1.186,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 41.94604099998833,
+              "migrated/on": 3.1892079999961425,
+              "migrated/off": 7.8183330000028946,
+              "hand/on": 13.073583000019426
+            },
+            "cal": 1.11,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.05,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.186,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.11,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated hadamard over hand (default build, v8)": 0.2439,
+          "migrated hadamard over hand (features=[], v8)": 0.1854
+        }
+      },
+      "nnmig159-opt-sgd-4096": {
+        "reason": "the plain SGD step (64x64, lr 0.01): the migrated public call (axpy with alpha = -lr) against the pre-migration sgdStepImpl pair",
+        "checksum": "0.49875",
+        "reps": 1500,
+        "minMs": {
+          "migrated/on": 3.1288,
+          "migrated/off": 7.6497,
+          "hand/on": 18.7935,
+          "hand/off": 73.1471
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 74.11891699999978,
+              "hand/on": 44.828457999999955,
+              "hand/off": 73.14712499999996,
+              "migrated/on": 3.218083000000206
+            },
+            "cal": 1.592,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 34.26166600000033,
+              "hand/off": 107.1412919999998,
+              "migrated/on": 3.1288329999997586,
+              "migrated/off": 7.649708000000828
+            },
+            "cal": 1.341,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 109.30437500000062,
+              "migrated/on": 17.882166000000325,
+              "migrated/off": 29.926124999999956,
+              "hand/on": 18.793542000000343
+            },
+            "cal": 1.227,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.592,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.341,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.227,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated sgdStep over hand (default build, v8)": 0.1665,
+          "migrated sgdStep over hand (features=[], v8)": 0.1046
+        }
+      },
+      "nnmig159-opt-momentum-4096": {
+        "reason": "the momentum step at the kernelcons nn-sgd-momentum-4096 shape (64x64, mu 0.9 lr 0.01): the migrated public call (two chained axpy passes) against the pre-migration fused walk",
+        "checksum": "0.4965",
+        "reps": 1000,
+        "minMs": {
+          "migrated/on": 4.0519,
+          "migrated/off": 16.4882,
+          "hand/on": 24.2996,
+          "hand/off": 98.7094
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 16.990999999999985,
+              "hand/on": 115.77224999999999,
+              "hand/off": 108.1137920000001,
+              "migrated/on": 4.051916999999776
+            },
+            "cal": 1.063,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 24.299582999999984,
+              "hand/off": 108.81462499999998,
+              "migrated/on": 4.238667000000532,
+              "migrated/off": 25.798375000000306
+            },
+            "cal": 1.423,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 98.70937500000036,
+              "migrated/on": 9.058915999999954,
+              "migrated/off": 16.488209000000097,
+              "hand/on": 26.21479199999976
+            },
+            "cal": 1.252,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.063,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.423,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.252,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated sgdMomentumStep over hand (default build, v8)": 0.1667,
+          "migrated sgdMomentumStep over hand (features=[], v8)": 0.167
+        }
+      },
+      "nnmig159-bwd-dense-16": {
+        "reason": "denseBackward at a training batch shape (input 64x32, weights 32x16, upstream 64x16): the migrated three-leg call (db as transpose(dY) x ones) against the pre-migration pair whose dW/dX legs already rode the migrated matmul — the comparison isolates the db leg",
+        "checksum": "4.0",
+        "reps": 400,
+        "minMs": {
+          "migrated/on": 7.5033,
+          "migrated/off": 35.1374,
+          "hand/on": 7.3217,
+          "hand/off": 36.8537
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 36.04483400000004,
+              "hand/on": 7.5404580000001715,
+              "hand/off": 46.107749999999896,
+              "migrated/on": 11.14258400000017
+            },
+            "cal": 0.983,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 7.5526669999999285,
+              "hand/off": 36.85370799999987,
+              "migrated/on": 7.610707999999931,
+              "migrated/off": 35.13737500000002
+            },
+            "cal": 0.982,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 37.03662499999996,
+              "migrated/on": 7.503250000000207,
+              "migrated/off": 35.43291699999986,
+              "hand/on": 7.321709000000055
+            },
+            "cal": 1.007,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 0.983,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 0.982,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.007,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated denseBackward over hand (default build, v8)": 1.0248,
+          "migrated denseBackward over hand (features=[], v8)": 0.9534
+        }
       }
     }
   },
@@ -1234,7 +1696,646 @@
           "migrated matmulBlocked over hand (default build, wasmtime)": 0.0072,
           "migrated matmulBlocked over hand (features=[], wasmtime)": 0.0812
         }
+      },
+      "nnmig159-ew-add-4096": {
+        "reason": "elementwise add at the kernelcons nn-add-4096 shape (64x64): the migrated public call (shape guard + vectorf32.add + fresh Matrix) against the pre-migration addImpl pair around the same call shape",
+        "checksum": "1.75",
+        "repsWt": {
+          "migrated": 150000,
+          "hand": 100000
+        },
+        "overheadPerArmMs": {
+          "migrated/on": 6.49,
+          "migrated/off": 5.85,
+          "hand/on": 6.44,
+          "hand/off": 5.99
+        },
+        "minMs": {
+          "migrated/on": 308.85,
+          "migrated/off": 733.4,
+          "hand/on": 2458.76,
+          "hand/off": 9554.44
+        },
+        "workMs": {
+          "migrated/on": 302.357,
+          "migrated/off": 727.548,
+          "hand/on": 2452.325,
+          "hand/off": 9548.445
+        },
+        "perPassUs": {
+          "migrated/on": 2.016,
+          "migrated/off": 4.85,
+          "hand/on": 24.523,
+          "hand/off": 95.484
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 1638.0831660000022,
+              "hand/on": 2509.685042000001,
+              "hand/off": 10163.82775,
+              "migrated/on": 308.8482090000034
+            },
+            "cal": 3.449,
+            "counted": false
+          },
+          {
+            "ms": {
+              "hand/on": 2458.762791000001,
+              "hand/off": 10424.967125000003,
+              "migrated/on": 314.71729100000084,
+              "migrated/off": 733.3974170000001
+            },
+            "cal": 1.022,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 9554.436083,
+              "migrated/on": 329.4872910000049,
+              "migrated/off": 769.5165829999969,
+              "hand/on": 2952.6555420000004
+            },
+            "cal": 1.034,
+            "counted": true
+          },
+          {
+            "ms": {
+              "migrated/on": 443.8824999999997,
+              "migrated/off": 1173.5606660000049,
+              "hand/on": 3424.6147920000003,
+              "hand/off": 11079.299707999999
+            },
+            "cal": 1.292,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 4,
+        "calibrationRatios": [
+          {
+            "ratio": 3.449,
+            "verdict": "poisoned",
+            "counted": false
+          },
+          {
+            "ratio": 1.022,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.034,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.292,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated add over hand (default build, wasmtime)": 0.0822,
+          "migrated add over hand (features=[], wasmtime)": 0.0508
+        }
+      },
+      "nnmig159-ew-add-2050": {
+        "reason": "the tail shape the kernelcons nn-add-2050 row holds (41x50 = 2050 = 4*512 + 2): the pre-migration stride-4 walk paid its scalar tail, the kernels call walks one loop",
+        "checksum": "1.75",
+        "repsWt": {
+          "migrated": 150000,
+          "hand": 100000
+        },
+        "overheadPerArmMs": {
+          "migrated/on": 5.11,
+          "migrated/off": 5.12,
+          "hand/on": 5.48,
+          "hand/off": 5.78
+        },
+        "minMs": {
+          "migrated/on": 185.81,
+          "migrated/off": 420.54,
+          "hand/on": 1270.09,
+          "hand/off": 5137.75
+        },
+        "workMs": {
+          "migrated/on": 180.7,
+          "migrated/off": 415.413,
+          "hand/on": 1264.611,
+          "hand/off": 5131.973
+        },
+        "perPassUs": {
+          "migrated/on": 1.205,
+          "migrated/off": 2.769,
+          "hand/on": 12.646,
+          "hand/off": 51.32
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 838.8887079999986,
+              "hand/on": 1942.0996670000022,
+              "hand/off": 5902.049999999988,
+              "migrated/on": 300.70579200000793
+            },
+            "cal": 1.101,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 1593.8234999999986,
+              "hand/off": 5137.750834000006,
+              "migrated/on": 223.25170799999614,
+              "migrated/off": 426.6937500000058
+            },
+            "cal": 1.241,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 5168.338166999994,
+              "migrated/on": 185.8072919999977,
+              "migrated/off": 420.5350829999952,
+              "hand/on": 1270.0869579999999
+            },
+            "cal": 1.047,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.101,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.241,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.047,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated add over hand (default build, wasmtime)": 0.0953,
+          "migrated add over hand (features=[], wasmtime)": 0.054
+        }
+      },
+      "nnmig159-ew-scale-4096": {
+        "reason": "the scale at the kernelcons nn-scale-4096 shape (64x64): the migrated public call (vectorf32.scale) against the pre-migration scaleImpl pair",
+        "checksum": "0.9375",
+        "repsWt": {
+          "migrated": 150000,
+          "hand": 100000
+        },
+        "overheadPerArmMs": {
+          "migrated/on": 5.75,
+          "migrated/off": 5.55,
+          "hand/on": 5.98,
+          "hand/off": 5.5
+        },
+        "minMs": {
+          "migrated/on": 308.09,
+          "migrated/off": 843.22,
+          "hand/on": 1892.65,
+          "hand/off": 6087.16
+        },
+        "workMs": {
+          "migrated/on": 302.34,
+          "migrated/off": 837.665,
+          "hand/on": 1886.673,
+          "hand/off": 6081.66
+        },
+        "perPassUs": {
+          "migrated/on": 2.016,
+          "migrated/off": 5.584,
+          "hand/on": 18.867,
+          "hand/off": 60.817
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 843.2174590000013,
+              "hand/on": 1892.6480409999986,
+              "hand/off": 6087.161959000001,
+              "migrated/on": 308.0855420000007
+            },
+            "cal": 1.035,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 1996.2955419999998,
+              "hand/off": 6847.503042,
+              "migrated/on": 474.24029199999495,
+              "migrated/off": 1224.028124999997
+            },
+            "cal": 1.055,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 7859.481124999998,
+              "migrated/on": 849.5071250000037,
+              "migrated/off": 1848.060458,
+              "hand/on": 4601.318165999997
+            },
+            "cal": 1.382,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.035,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.055,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.382,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated scale over hand (default build, wasmtime)": 0.1069,
+          "migrated scale over hand (features=[], wasmtime)": 0.0918
+        }
+      },
+      "nnmig159-ew-hadamard-4096": {
+        "reason": "the Hadamard product (64x64) — sub and hadamard are add's own shape and ride it: the migrated public call (vectorf32.mul) against the pre-migration hadamardImpl pair",
+        "checksum": "0.625",
+        "repsWt": {
+          "migrated": 150000,
+          "hand": 100000
+        },
+        "overheadPerArmMs": {
+          "migrated/on": 6.03,
+          "migrated/off": 5.9,
+          "hand/on": 6.36,
+          "hand/off": 5.93
+        },
+        "minMs": {
+          "migrated/on": 346.45,
+          "migrated/off": 784.78,
+          "hand/on": 2574.85,
+          "hand/off": 10180.55
+        },
+        "workMs": {
+          "migrated/on": 340.427,
+          "migrated/off": 778.883,
+          "hand/on": 2568.481,
+          "hand/off": 10174.617
+        },
+        "perPassUs": {
+          "migrated/on": 2.27,
+          "migrated/off": 5.193,
+          "hand/on": 25.685,
+          "hand/off": 101.746
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 860.1799159999937,
+              "hand/on": 2832.1122499999765,
+              "hand/off": 22670.964042000007,
+              "migrated/on": 742.0924579999992
+            },
+            "cal": 1.149,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 5426.459333000006,
+              "hand/off": 12429.484667000012,
+              "migrated/on": 362.3322089999856,
+              "migrated/off": 842.2754590000259
+            },
+            "cal": 1.634,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 10180.546374999976,
+              "migrated/on": 346.45320899999933,
+              "migrated/off": 784.7824580000015,
+              "hand/on": 2574.8455829999875
+            },
+            "cal": 1.098,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.149,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.634,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.098,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated hadamard over hand (default build, wasmtime)": 0.0884,
+          "migrated hadamard over hand (features=[], wasmtime)": 0.051
+        }
+      },
+      "nnmig159-opt-sgd-4096": {
+        "reason": "the plain SGD step (64x64, lr 0.01): the migrated public call (axpy with alpha = -lr) against the pre-migration sgdStepImpl pair",
+        "checksum": "0.49875",
+        "repsWt": {
+          "migrated": 150000,
+          "hand": 100000
+        },
+        "overheadPerArmMs": {
+          "migrated/on": 11.31,
+          "migrated/off": 9.6,
+          "hand/on": 31.72,
+          "hand/off": 19.9
+        },
+        "minMs": {
+          "migrated/on": 705.87,
+          "migrated/off": 1655.18,
+          "hand/on": 4294.57,
+          "hand/off": 13597.15
+        },
+        "workMs": {
+          "migrated/on": 694.554,
+          "migrated/off": 1645.58,
+          "hand/on": 4262.846,
+          "hand/off": 13577.25
+        },
+        "perPassUs": {
+          "migrated/on": 4.63,
+          "migrated/off": 10.971,
+          "hand/on": 42.628,
+          "hand/off": 135.773
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 1655.1779999999999,
+              "hand/on": 4680.063584000003,
+              "hand/off": 13597.148041999993,
+              "migrated/on": 705.8654590000006
+            },
+            "cal": 1.138,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 4294.570542000001,
+              "hand/off": 15226.138917000004,
+              "migrated/on": 910.2589580000058,
+              "migrated/off": 2214.6361659999966
+            },
+            "cal": 1.658,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 17057.235749999993,
+              "migrated/on": 1006.1965409999975,
+              "migrated/off": 2760.7213749999937,
+              "hand/on": 6831.780790999997
+            },
+            "cal": 1.106,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.138,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.658,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.106,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated sgdStep over hand (default build, wasmtime)": 0.1086,
+          "migrated sgdStep over hand (features=[], wasmtime)": 0.0808
+        }
+      },
+      "nnmig159-opt-momentum-4096": {
+        "reason": "the momentum step at the kernelcons nn-sgd-momentum-4096 shape (64x64, mu 0.9 lr 0.01): the migrated public call (two chained axpy passes) against the pre-migration fused walk",
+        "checksum": "0.4965",
+        "repsWt": {
+          "migrated": 100000,
+          "hand": 60000
+        },
+        "overheadPerArmMs": {
+          "migrated/on": 5.34,
+          "migrated/off": 5.82,
+          "hand/on": 5.9,
+          "hand/off": 5.76
+        },
+        "minMs": {
+          "migrated/on": 411.32,
+          "migrated/off": 996.42,
+          "hand/on": 2334.57,
+          "hand/off": 7813.59
+        },
+        "workMs": {
+          "migrated/on": 405.983,
+          "migrated/off": 990.599,
+          "hand/on": 2328.667,
+          "hand/off": 7807.824
+        },
+        "perPassUs": {
+          "migrated/on": 4.06,
+          "migrated/off": 9.906,
+          "hand/on": 38.811,
+          "hand/off": 130.13
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 1332.659040999999,
+              "hand/on": 2502.047375000002,
+              "hand/off": 8459.369041999998,
+              "migrated/on": 1261.132666999998
+            },
+            "cal": 1.122,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 4639.634917000003,
+              "hand/off": 8660.188999999998,
+              "migrated/on": 471.65287499999977,
+              "migrated/off": 1111.3905830000003
+            },
+            "cal": 1.007,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 7813.587292000004,
+              "migrated/on": 411.3202089999977,
+              "migrated/off": 996.4168330000102,
+              "hand/on": 2334.5716660000035
+            },
+            "cal": 1.098,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.122,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.007,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.098,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated sgdMomentumStep over hand (default build, wasmtime)": 0.1046,
+          "migrated sgdMomentumStep over hand (features=[], wasmtime)": 0.0761
+        }
+      },
+      "nnmig159-bwd-dense-16": {
+        "reason": "denseBackward at a training batch shape (input 64x32, weights 32x16, upstream 64x16): the migrated three-leg call (db as transpose(dY) x ones) against the pre-migration pair whose dW/dX legs already rode the migrated matmul — the comparison isolates the db leg",
+        "checksum": "4.0",
+        "repsWt": {
+          "migrated": 8000,
+          "hand": 4000
+        },
+        "overheadPerArmMs": {
+          "migrated/on": 5.72,
+          "migrated/off": 5.88,
+          "hand/on": 5.64,
+          "hand/off": 8.18
+        },
+        "minMs": {
+          "migrated/on": 293.18,
+          "migrated/off": 904.91,
+          "hand/on": 151,
+          "hand/off": 460
+        },
+        "workMs": {
+          "migrated/on": 287.468,
+          "migrated/off": 899.033,
+          "hand/on": 145.362,
+          "hand/off": 451.815
+        },
+        "perPassUs": {
+          "migrated/on": 35.934,
+          "migrated/off": 112.379,
+          "hand/on": 36.34,
+          "hand/off": 112.954
+        },
+        "rounds": [
+          {
+            "ms": {
+              "migrated/off": 904.9136670000007,
+              "hand/on": 160.40862500000003,
+              "hand/off": 459.99662499999977,
+              "migrated/on": 304.37391599999955
+            },
+            "cal": 1.046,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/on": 150.99816699999974,
+              "hand/off": 470.79220799999985,
+              "migrated/on": 293.1832919999997,
+              "migrated/off": 906.2996669999993
+            },
+            "cal": 1.035,
+            "counted": true
+          },
+          {
+            "ms": {
+              "hand/off": 463.5113340000007,
+              "migrated/on": 343.2218329999996,
+              "migrated/off": 2392.074375,
+              "hand/on": 309.5288330000003
+            },
+            "cal": 1.04,
+            "counted": true
+          }
+        ],
+        "healthyRounds": 3,
+        "attempts": 3,
+        "calibrationRatios": [
+          {
+            "ratio": 1.046,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.035,
+            "verdict": "healthy",
+            "counted": true
+          },
+          {
+            "ratio": 1.04,
+            "verdict": "healthy",
+            "counted": true
+          }
+        ],
+        "ratios": {
+          "migrated denseBackward over hand (default build, wasmtime)": 0.9888,
+          "migrated denseBackward over hand (features=[], wasmtime)": 0.9949
+        }
       }
     }
+  },
+  "retaken": {
+    "date": "2026-12-26",
+    "rows": [
+      "nnmig159-ew-add-4096",
+      "nnmig159-ew-add-2050",
+      "nnmig159-ew-scale-4096",
+      "nnmig159-ew-hadamard-4096",
+      "nnmig159-opt-sgd-4096",
+      "nnmig159-opt-momentum-4096",
+      "nnmig159-bwd-dense-16"
+    ],
+    "note": "these rows were re-taken by --only passes of lab/nnmig159-ab.mjs against the current package sources and spliced back — every number in this file remains that harness's own output under its per-config calibration guard; the op rows are the post-migration shape (migrated = the public API riding kernels, hand = the pre-migration pairs verbatim)",
+    "loadAverageAtRetakeStart": "19.23 36.30 32.73",
+    "loadAverageAtRetakeEnd": "19.33 35.47 32.50"
   }
 }

@@ -31,11 +31,11 @@ fn main() -> i32 {
 
   // The layout is the compiler's promise: the fields in declaration order,
   // byte-packed, no padding, align 1.
-  s.eqI32("sizeOf answers the packed byte total", 12, sizeOf(Vertex));
-  s.eqI32("alignOf answers 1", 1, alignOf(Vertex));
-  s.eqI32("offsetOf answers the packed offsets", 8, offsetOf(Vertex, "u"));
-  s.eqI32("offsetOf reads the last field", 10, offsetOf(Vertex, "v"));
-  s.eqI32("the constants fold inside a const initializer", 12, VERTEX_SIZE);
+  s.eq("sizeOf answers the packed byte total", 12, sizeOf(Vertex));
+  s.eq("alignOf answers 1", 1, alignOf(Vertex));
+  s.eq("offsetOf answers the packed offsets", 8, offsetOf(Vertex, "u"));
+  s.eq("offsetOf reads the last field", 10, offsetOf(Vertex, "v"));
+  s.eq("the constants fold inside a const initializer", 12, VERTEX_SIZE);
 
   // A packed value stores, copies and writes like the value struct chapter
   // spells — only the memory placement packs.
@@ -43,13 +43,13 @@ fn main() -> i32 {
   let mut b = a;
   b.u = 3;
   b.x = 0.25;
-  s.eqBool("a copy is field-wise and independent", true, a.u == 40000 && a.x == 1.5);
-  s.eqBool("the copy carries its own fields", true, b.u == 3 && b.x == 0.25 && b.v == 7);
+  s.eq("a copy is field-wise and independent", true, a.u == 40000 && a.x == 1.5);
+  s.eq("the copy carries its own fields", true, b.u == 3 && b.x == 0.25 && b.v == 7);
 
   // A fixed array over a packed element stores at the packed stride.
   let mut pair: [Vertex; 2] = [a, a];
   pair[1].v = 9;
-  s.eqBool(
+  s.eq(
     "a fixed array's elements sit at the packed stride",
     true,
     pair[0].v == 7 && pair[1].v == 9 && pair[1].u == 40000,
@@ -60,38 +60,38 @@ fn main() -> i32 {
   // observing reads stay legal.
   let mut hdr = b"\x02\x01\x02\x64\x00\x00\x00\xFF\xAB\xCD";
   let v = Hdr.view(hdr, 0);
-  s.eqI32("a view reads its fields at the packed offsets", 2, v.a);
-  s.eqI32("an unaligned u16 loads byte-exact", 513, v.b as i32);
-  s.eqI32("an unaligned u32 loads byte-exact", 100, v.c as i32);
+  s.eq("a view reads its fields at the packed offsets", 2, v.a);
+  s.eq("an unaligned u16 loads byte-exact", 513, v.b as i32);
+  s.eq("an unaligned u32 loads byte-exact", 100, v.c as i32);
   let mut v = v;
   v.b = 513;
   v.c = 100000;
-  s.eqI32("a view's write reads back through the view", 100000, v.c as i32);
-  s.eqI32("the write lands in the bytes little-endian", 160, hdr.get(3));
-  s.eqI32("the written word's high byte rides too", 134, hdr.get(4));
-  s.eqI32("the untouched neighbor keeps its byte", 171, hdr.get(8));
+  s.eq("a view's write reads back through the view", 100000, v.c as i32);
+  s.eq("the write lands in the bytes little-endian", 160, hdr.get(3));
+  s.eq("the written word's high byte rides too", 134, hdr.get(4));
+  s.eq("the untouched neighbor keeps its byte", 171, hdr.get(8));
 
   // f16 and bf16: storage-only scalars riding the two-byte slots.
-  s.eqI32("fromF32 rounds to the 16-bit pattern", 0x3800, f16.fromF32(0.5).toBits());
-  s.eqBool("toF32 widens exactly", true, f16.fromBits(0x3C00).toF32() == 1.0);
-  s.eqI32("bf16 carries the f32 word's high half", 0x3F00, bf16.fromF32(0.5).toBits());
+  s.eq("fromF32 rounds to the 16-bit pattern", 0x3800, f16.fromF32(0.5).toBits());
+  s.eq("toF32 widens exactly", true, f16.fromBits(0x3C00).toF32() == 1.0);
+  s.eq("bf16 carries the f32 word's high half", 0x3F00, bf16.fromF32(0.5).toBits());
   let mut xs: Array[f16] = [];
   xs.push(f16.fromBits(0x0400));
   xs.push(f16.fromF32(-0.5));
-  s.eqI32("the half slots hold their patterns", 0xB800, xs[1].toBits());
-  s.eqI32("the array answers its length", 2, xs.len());
+  s.eq("the half slots hold their patterns", 0xB800, xs[1].toBits());
+  s.eq("the array answers its length", 2, xs.len());
 
   // A packed struct's f16/bf16 fields are two-byte members at their packed
   // offsets — size 5, align 1, no padding.
-  s.eqI32("the half members pack tight", 5, sizeOf(Rec));
-  s.eqI32("the half member sits one byte in", 1, offsetOf(Rec, "half"));
+  s.eq("the half members pack tight", 5, sizeOf(Rec));
+  s.eq("the half member sits one byte in", 1, offsetOf(Rec, "half"));
   let mut r = Rec { tag: 7, half: f16.fromF32(1.5), other: bf16.fromBits(0xC000) };
-  s.eqBool("a half field reads back through toF32", true, r.half.toF32() == 1.5);
-  s.eqI32("a bf16 field keeps its pattern", 0xC000, r.other.toBits());
+  s.eq("a half field reads back through toF32", true, r.half.toF32() == 1.5);
+  s.eq("a bf16 field keeps its pattern", 0xC000, r.other.toBits());
   r.half = f16.fromF32(-0.5);
   r.other = bf16.fromF32(2.0);
-  s.eqI32("the half fields write through", 0x4000, r.other.toBits());
-  s.eqI32("the byte neighbor keeps its value", 7, r.tag);
+  s.eq("the half fields write through", 0x4000, r.other.toBits());
+  s.eq("the byte neighbor keeps its value", 7, r.tag);
 
   println(s.report());
   s.exitCode()

@@ -466,8 +466,8 @@ describe("audit: the lint voice over the new spellings", () => {
   });
 
   it("the lint voice's own shapes still fire beside the new spellings", () => {
-    // The manual-index-loop lint declines a generic fn body (the fix must
-    // hold per instantiation), so the firing shape rides a plain fn.
+    // The manual-index-loop lint is report-only everywhere; its firing
+    // shape rides a plain fn.
     const src = `
       fn rowSum(xs: Array[i32]) -> i32 {
         let mut total = 0;
