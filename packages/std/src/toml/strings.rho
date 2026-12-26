@@ -6,6 +6,8 @@
 // longer than five has no valid parse: the closing delimiter takes at
 // most two quotes of content before it).
 
+import "hex";
+
 // One scanned string: the position past the closing delimiter (the
 // cursor's three words), the decoded bytes, or the error code at that
 // position.
@@ -80,7 +82,7 @@ fn hexCodepoint(b: Bytes, mut c: Cur, n: i32, kind: i32) -> (Cur, i32) {
     if c.i >= n {
       return (c, 0 - 1);
     }
-    let d = hexVal(b.getUnchecked(c.i));
+    let d = hex.digitVal(b.getUnchecked(c.i));
     if d < 0 {
       return (c, 0 - 1);
     }
@@ -97,25 +99,11 @@ fn hexCodepoint(b: Bytes, mut c: Cur, n: i32, kind: i32) -> (Cur, i32) {
   (c, cp)
 }
 
-fn hexVal(c: i32) -> i32 {
-  if c >= 0x30 && c <= 0x39 {
-    c - 0x30
-  } else {
-    if c >= 0x61 && c <= 0x66 {
-      c - 0x61 + 10
-    } else {
-      if c >= 0x41 && c <= 0x46 {
-        c - 0x41 + 10
-      } else {
-        0 - 1
-      }
-    }
-  }
-}
-
 // One escape body after the backslash: the cursor past it, the bytes it
 // contributes, or err -1. The one-byte escapes decode per the
-// specification's table; \u and \U decode a scalar to its UTF-8 bytes.
+// specification's table; \u and \U decode a scalar to its UTF-8 bytes
+// through std/hex.digitVal — the one hex VALUE table (a non-digit
+// answers -1, the strict law this scanner's own refusal rides).
 fn escapeBody(b: Bytes, mut c: Cur, n: i32, mut out: Bytes) -> (Cur, i32) {
   if c.i >= n {
     return (c, 0 - 1);
