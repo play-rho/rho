@@ -2393,6 +2393,28 @@
     ]
    },
    "note": "the vectorizer coverage slice's A/B (the SIMD item's first slice): the same scalar kernel compiled twice by the current compiler — the len-bound spelling the pass fires on (slice-window, byte-packed and exact-order reduction shapes among them) against the computed-count spelling it refuses — era-free, so the quiet re-take re-runs both arms; the landing run's per-round calibrations read healthy-to-mild (cal_max 1.02-1.07) while the after-run calibration caught a sibling lane (~22x), so the absolute walls are floors and a quiet re-take is owed before any wall is quoted, the within-record min-of-rounds ratios standing (the record's verdict names the two takes' agreement)"
+  },
+  {
+   "record": "matmul-churn.json",
+   "kind": "absolute",
+   "harness": "lab/matmulchurn-ab.mjs",
+   "engines": "rho on V8 (the two arms are two checkouts compiled side by side in one Node process — the --baseline checkout's compiler, resolver and rho-libs sources against the current tree's; interleaved min-of-5 rounds with per-round calibration, byte-identical checksum lines across arms asserted before any timing counts, live objects 0 after every run; the i64 width rides the same driver as the no-change control)",
+   "retake": {
+    "command": [
+     "sh",
+     "-c",
+     "rm -rf /tmp/matmulchurn-baseline && mkdir -p /tmp/matmulchurn-baseline && git archive master | tar -x -C /tmp/matmulchurn-baseline && cd /tmp/matmulchurn-baseline && pnpm install --silent >/dev/null && pnpm build >/dev/null && cd - >/dev/null && node lab/matmulchurn-ab.mjs --baseline /tmp/matmulchurn-baseline --outDir {out}"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/",
+    "headlines": [
+     "allocationLeg.dense.countedAllocationsPerCall",
+     "configs.churn-f64-24x24.ratio",
+     "configs.churn-f32-24x24.ratio",
+     "configs.churn-i64-24x24.ratio"
+    ]
+   },
+   "note": "the perfopt rank-7 lever's landing record: dense/densef32 matmul's two toArray input copies elided (the arrays' own flats feed the kernels' gemm; answers byte-identical, allocation-only). The allocation leg holds the counted allocations per call at 10 pre -> 6 post at both float widths (the pre-side's compiled callee set spells `copied` beside gemm, the post side does not) and 4 -> 4 at the integer widths; the walls ride the 24x24 nn-churn shape at ~1.05x with the i64 control holding 1.00x, taken on a quiet clock (calibration ~1.0)."
   }
  ]
 }

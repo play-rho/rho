@@ -48,7 +48,12 @@ const TESTS_DIR = fileURLToPath(new URL("../tests/ndarray/", import.meta.url));
  * into `copied`/`copyInto`/a kernels routine and the sets refuse it.
  * `transpose` and `matmul` answer new arrays: their law is the answer's
  * own struct as the one real allocation, their callees the documented
- * helpers. The slice-d surface rides the same pins: the broadcast Into
+ * helpers — and matmul's input side rides its own sharpened law: the
+ * arrays' own flats feed the kernels' gemm (the struct's row-major
+ * store is the layout the kernel spells), the call-target set admits no
+ * `copied`/`toArray`, and the suite-side steady-state pin
+ * (tests/ndarray/linalg.test.rho) holds the runtime counter to that
+ * same per-call cost. The slice-d surface rides the same pins: the broadcast Into
  * family joins the no-temporary list, the broadcast walks
  * (`windowCore`, `broadcastCopyCore`, `broadcastZipCore`) join the plain
  * cores (their working set is the O(rank) stride arrays the array-fill
@@ -777,15 +782,16 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         subBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
         mulBroadcastInto: new Set([`${unit}.broadcastZipCore`, `${unit}.intoJoinErr`]),
       };
-      // matmul's documented helpers: the two toArray reads (which the
-      // inliner may fold into `copied` calls) and the kernels' gemm —
-      // or, at the widths the kernels' gemm does not spell, the
+      // matmul's documented helpers: the kernels' gemm entered with the
+      // arrays' own flats (the struct's row-major store is the layout the
+      // kernel spells — no input copy, so no `copied`/`toArray` call may
+      // appear), or, at the widths the kernels' gemm does not spell, the
       // module's own plain core.
       allowed.matmul =
         unit === "dense"
-          ? new Set([`${unit}.copied`, `${unit}.NdArray__toArray`, "gemm.matmul"])
+          ? new Set(["gemm.matmul"])
           : unit === "densef32"
-            ? new Set([`${unit}.copied`, `${unit}.NdArray__toArray`, "gemm.matmulF32"])
+            ? new Set(["gemm.matmulF32"])
             : new Set([`${unit}.matmulCore`]);
       // The integer widths' divides carry the divisor pre-pass beside
       // their family's helpers.
@@ -832,10 +838,13 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     // NEW array, so their law is not zero-allocation — it is the answer
     // alone. The one real allocation each body carries is the answer's
     // own struct (the arrays ride the array-fill intrinsics), and the
-    // call-target pin above holds every other call out. matmul's
-    // enumerations are its three gates' boxes plus the folded kernels
-    // Result (measured 9 at the delegated widths, 7 at the plain); the
-    // bounds leave headroom while a stray extra still trips.
+    // call-target pin above holds every other call out — matmul's input
+    // side especially: the arrays' own flats feed the kernels' gemm and
+    // no `copied`/`toArray` call may ride the path (the sets refuse it).
+    // matmul's enumerations are its three gates' boxes plus the folded
+    // kernels Result (measured post-change: 9 at the delegated widths,
+    // 7 at the plain); the bounds leave headroom while a stray extra
+    // still trips.
     for (const unit of ["dense", "densef32", "densei32", "densei64"]) {
       const t = allocsIn(ir, (name) => name === `${unit}.transpose`);
       assert.ok(
