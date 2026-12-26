@@ -677,37 +677,6 @@ function shiftSpans<T>(value: T, base: number): T {
   return value;
 }
 
-/**
- * The clone-free twin of `shiftSpans`: shift every `{ start, end }` span of
- * `value` by `base` in place and return `value` itself. The spans land on
- * the exact numbers the clone would carry, and every object keeps its
- * identity — the caller takes this path only for a parse result this run
- * freshly owns (no host-held supply recorded it, nobody else references it),
- * so the objects the clone handed out and the objects walked here are
- * equally private to the run.
- */
-function shiftSpansInPlace<T>(value: T, base: number): T {
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) shiftSpansInPlace(value[i], base);
-    return value;
-  }
-  if (value !== null && typeof value === "object") {
-    const source = value as Record<string, unknown>;
-    const keys = Object.keys(source);
-    for (let i = 0; i < keys.length; i++) {
-      shiftSpansInPlace(source[keys[i]!], base);
-    }
-    const start = source.start;
-    const end = source.end;
-    if (typeof start === "number" && typeof end === "number") {
-      source.start = start + base;
-      source.end = end + base;
-    }
-    return value;
-  }
-  return value;
-}
-
 function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
   return { ...diag, start: diag.start + base, end: diag.end + base };
 }
