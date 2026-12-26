@@ -37,6 +37,13 @@
  *
  * Usage: pnpm build && node lab/vec-ab.mjs [--out-dir lab/results]
  *        (--smoke compiles and checks every config without timing or writing)
+ *
+ * The later modes ride the same harness: --mode=autovec (the landed pass
+ * itself, len-bound vs const-bound, lab/results/vec-autovec.json),
+ * --mode=offset (the offset windows' recognizer legs + A/B,
+ * lab/results/vec-offset.json) and --mode=reduce (the two-lane reduction
+ * families' recognizer legs + A/B — sum/dot over Array[f64]/Array[i64],
+ * the exact-order chain's f64x2/i64x2 extract, lab/results/vec-reduce.json).
  */
 
 import { spawnSync } from "node:child_process";
@@ -60,7 +67,7 @@ const args = parseArgs({
   },
 });
 
-const MODE = args.values.mode === "autovec" ? "autovec" : args.values.mode === "offset" ? "offset" : "hand";
+const MODE = args.values.mode === "autovec" ? "autovec" : args.values.mode === "offset" ? "offset" : args.values.mode === "reduce" ? "reduce" : "hand";
 
 const ROUNDS = Number(args.values.rounds);
 const GUARD_ROUNDS = 8;
@@ -262,7 +269,69 @@ ${sums}
 }`;
 };
 
-const kernelSource = MODE === "autovec" ? autovecKernelSource : handKernelSource;
+// The reduce spelling (the two-lane reduction families' recognizer legs +
+// A/B): ONE scalar source per config — the exact-order reduction the pass
+// widens through the two-lane extract chain (f64x2 / i64x2: the image's two
+// lanes chain onto the accumulator in the scalar order, so the reduced VALUE
+// is bit-identical under both builds) — compiled twice by this compiler: the
+// len-bound spelling (the counting shape the pass fires on) is the "simd"
+// arm, the const-bound spelling (refused, stays scalar) is the "scalar" arm.
+// Same recognizer differential as the autovec mode; stdout bit-equality is
+// the pass's own law (same source, same semantics — a divergence is the
+// extract chain breaking the exact-order law).
+const reduceKernelSource = (shape, variant, n, reps) => {
+  const bound = variant === "scalar" ? "n" : "m";
+  const sumOf = (ty, perElem, fillA, fillB, second) => `// vec reduce: ${shape} ${variant}, n=${n}, reps=${reps}
+fn main() -> i32 {
+  let n = ${n};
+  let mut a: Array[${ty}] = Array.new(n, ${ty === "f64" ? "0.0" : "0i64"});
+${second ?? ""}${fillA}
+${fillB}
+  let m = a.len();
+  let mut acc${ty === "f64" ? ": f64" : ""} = ${ty === "f64" ? "0.0" : "0i64"};
+  let mut rep = 0;
+  while rep < ${reps} {
+    let mut total${ty === "f64" ? ": f64" : ""} = ${ty === "f64" ? "0.0" : "0i64"};
+    let mut j = 0;
+    while j < ${bound} {
+      ${perElem}
+      j += 1;
+    }
+    acc += total;
+    rep += 1;
+  }
+  println("${ty === "f64" ? "\\${acc.toBits() as i64}" : "\\${acc}"}");
+  0
+}`;
+  const fillF64 = (name, seed) => `  let mut state: i32 = ${seed};
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    ${name}.set(i, (((state >> 8) & 65535) as f64) / 32768.0 - 1.0);
+    i += 1;
+  }`;
+  const fillI64 = (name, seed) => `  let mut state: i32 = ${seed};
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    ${name}.set(i, (state as i64) * 1000000007i64);
+    i += 1;
+  }`;
+  if (shape === "f64sum") {
+    return sumOf("f64", "total += a[j];", fillF64("a", 123456789), "", undefined);
+  }
+  if (shape === "i64sum") {
+    return sumOf("i64", "total += a[j];", fillI64("a", 123456789), "", undefined);
+  }
+  if (shape === "f64dot") {
+    return sumOf("f64", "total += a[j] * y[j];", fillF64("a", 123456789), fillF64("y", 987654321), '  let mut y: Array[f64] = Array.new(n, 0.0);\n');
+  }
+  // i64dot: the mul wraps per element exactly like the scalar i64 mul, and
+  // the negative elements ride the signed lanes — the wrapping law's own leg.
+  return sumOf("i64", "total += a[j] * y[j];", fillI64("a", 123456789), fillI64("y", 987654321), '  let mut y: Array[i64] = Array.new(n, 0i64);\n');
+};
+
+const kernelSource = MODE === "autovec" ? autovecKernelSource : MODE === "reduce" ? reduceKernelSource : handKernelSource;
 
 // The offset spelling (the perfwin lane's recognizer legs + A/B): ONE scalar
 // source per config — the windowed walk the offset admission widens
@@ -461,6 +530,16 @@ const OFFSET_CONFIGS = [
 ];
 
 const BIG_N = 4_194_304;
+const REDUCE_CONFIGS = [
+  { name: "f64sum-2m", shape: "f64sum", n: 2_097_152, reps: 24 },
+  { name: "f64dot-2m", shape: "f64dot", n: 2_097_152, reps: 24 },
+  { name: "i64sum-2m", shape: "i64sum", n: 2_097_152, reps: 24 },
+  { name: "i64dot-2m", shape: "i64dot", n: 2_097_152, reps: 24 },
+  { name: "f64sum-256", shape: "f64sum", n: 256, reps: 200_000 },
+  { name: "f64dot-256", shape: "f64dot", n: 256, reps: 200_000 },
+  { name: "i64sum-256", shape: "i64sum", n: 256, reps: 200_000 },
+  { name: "i64dot-256", shape: "i64dot", n: 256, reps: 200_000 },
+];
 const CONFIGS = MODE === "offset"
   ? OFFSET_CONFIGS
   : MODE === "autovec"
@@ -476,6 +555,8 @@ const CONFIGS = MODE === "offset"
       { name: "i32add-256", shape: "i32add", n: 256, reps: 200_000 },
       { name: "f32scale-256", shape: "f32scale", n: 256, reps: 200_000 },
     ]
+  : MODE === "reduce"
+  ? REDUCE_CONFIGS
   : [
       { name: "f32add-4m", shape: "f32add", n: BIG_N, reps: 48 },
       { name: "f32add-1m", shape: "f32add", n: 1_048_576, reps: 48 },
@@ -503,6 +584,8 @@ const BASE_PAIRS = (MODE === "offset"
   ? [["f32add", BIG_N], ["f32add", 256], ["f32add", 16], ["f32add", 257],
     ["f32wide", BIG_N], ["f32wide", 256], ["i32add", BIG_N], ["i32add", 256],
     ["f32scale", BIG_N], ["f32scale", 256]]
+  : MODE === "reduce"
+  ? REDUCE_CONFIGS.map((c) => [c.shape, c.n])
   : [["f32add", BIG_N], ["f32add", 1_048_576], ["f32add", 256], ["f32add", 16], ["f32add", 257],
     ["f32wide", BIG_N], ["f32wide", 256], ["i32add", BIG_N], ["i32add", 256],
     ["bytesxor", BIG_N], ["bytesxor", 256]]
@@ -531,7 +614,7 @@ function compileAll() {
     for (const f of ir.funcs) walk(f.body);
     return n;
   };
-  const vecVariant = MODE === "autovec" ? "vec" : "simd";
+  const vecVariant = MODE === "autovec" || MODE === "reduce" ? "vec" : "simd";
   if (MODE === "offset") {
     // The offset differential: the SAME source under both builds — the
     // default build's arm must carry window calls, the off build's none,
@@ -816,6 +899,8 @@ const record = {
   wasmtime_startup_ms: record_startup,
   method: MODE === "offset"
     ? `lab/vec-ab.mjs --mode=offset — the offset windows' recognizer legs + A/B (the perfwin lane): ONE scalar source per config — the windowed walk over a loop-invariant base (axpy/add/dot offsets at n+8 in 2M-cell arrays; the gemm i-k-j inner walk c[oBase+j] += v * b[bBase+j] over a parameter bound at n=512) — compiled twice by this compiler, the default build (the offset admission fires) against the features:[] build (the tier off, the plain scalar loop); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the off build, and the misaligned-const-pair and rebound-base refusals carry none and name their reason); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the pass breaking exactness); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (off-build fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
+    : MODE === "reduce"
+    ? `lab/vec-ab.mjs --mode=reduce — the two-lane reduction families' recognizer legs + A/B (the exact-order chain over the f64x2/i64x2 windows): ONE scalar source per config — the sum/dot fold over Array[f64]/Array[i64] at n=2M and n=256 — compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on; the reduction rides the two-lane extract chain, the image's lanes chained onto the accumulator in the scalar order) against the const-bound spelling (refused, stays scalar); the compile-side recognizer legs assert the differential (window calls on the fired arm, none under the refused spelling); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run, stdout bit-equality enforced (same source both arms — a divergence is the extract chain breaking the exact-order law, the reduced VALUE must be bit-identical); wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base (fill + checksum only) timed as a third interleaved side gives the kernel-only ratio`
     : MODE === "autovec"
     ? `lab/vec-ab.mjs --mode=autovec — the landed pass itself: the same scalar element-wise kernel compiled twice by this compiler, the len-bound spelling (the counting shape the pass fires on) against the const-bound spelling (refused, stays scalar); V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`
     : `lab/vec-ab.mjs — scalar spelling vs hand-SIMD (typed window) spelling of the same element-wise kernel, same compiler; V8: 3 warm-ups, min-of-${ROUNDS} interleaved rounds + ${GUARD_ROUNDS}-round churn re-check, live-objects==0 per run; wasmtime: min-of-${WASMTIME_ROUNDS} interleaved spawns; a zero-rep base module (fill + checksum only) timed as a third interleaved side gives each config's kernel-only ratio (pass wall over pass wall); stdout bit-equality enforced per config on both engines`,
@@ -837,7 +922,7 @@ for (const cfg of CONFIGS) {
   if (typeof wt === "object" && wt[cfg.name]) row.wasmtime = wt[cfg.name];
   record.configs[cfg.name] = row;
   const tag = cfg.name.split("-")[1];
-  const isBig = tag === "4m" || tag === "1m";
+  const isBig = tag === "4m" || tag === "1m" || tag === "2m";
   // "Worst" = the highest simd/scalar ratio in the band = the smallest win.
   const krV = row.v8.kernel_ratio;
   const krW = row.wasmtime?.kernel_ratio;
@@ -870,7 +955,7 @@ record.summary = {
   big_wasmtime_verdict: bigWorstWtK <= 0.667 ? "meets bar" : "below bar",
 };
 
-const outPath = join(args.values.outDir, MODE === "offset" ? "vec-offset.json" : MODE === "autovec" ? "vec-autovec.json" : "vec-prize.json");
+const outPath = join(args.values.outDir, MODE === "offset" ? "vec-offset.json" : MODE === "autovec" ? "vec-autovec.json" : MODE === "reduce" ? "vec-reduce.json" : "vec-prize.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 1)}\n`);
 
 console.log("\nconfig             n         V8 whole/kernel     wt whole/kernel      churn");
