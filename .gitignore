@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .rho-cache/
+.rho-build-identity.json
 build/
 coverage/
 *.tsbuildinfo

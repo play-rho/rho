@@ -488,8 +488,11 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
 let heldBuildIdentity: string | undefined | null = null;
 
 /**
- * The identity fast path's on-disk attestation, beside the hashed tree
- * itself (`dist/src/.rho-build-identity.json`): the identity the last full
+ * The identity fast path's on-disk attestation, at the compiler package's
+ * own root (`.rho-build-identity.json` beside its package.json — the
+ * package's `files` ships `dist/src` only, so the record never rides the
+ * published tarball, and one record per package checkout means per-dist
+ * attestation with no cross-tree state): the identity the last full
  * content hash answered, recorded with the (mtimeMs, size, ctimeMs) triple
  * every hashed file carried AT WRITE TIME — stat taken first, bytes read
  * and hashed second, the stat recorded beside the hash of the very bytes
@@ -517,9 +520,10 @@ interface IdentityAttestation {
   files: Record<string, [number, number, number]>;
 }
 
-/** The attestation file's name, inside the hashed `dist/src` tree itself
- * (the walk collects `.js` files only, so the record never feeds the
- * identity it attests). */
+/** The attestation file's name, at the compiler package's root (outside
+ * the shipped `dist/src`, so the publish gate's file-kind law never sees
+ * it; the walk collects `.js` files under `dist/src` only, so the record
+ * never feeds the identity it attests). */
 const IDENTITY_ATTESTATION_NAME = ".rho-build-identity.json";
 
 /**
@@ -528,8 +532,8 @@ const IDENTITY_ATTESTATION_NAME = ".rho-build-identity.json";
  * the file SETS must match exactly (an added or removed file is a new
  * build). Undefined on any mismatch — the caller runs the full hash.
  */
-function attestedIdentity(distSrc: string, files: string[]): string | undefined {
-  const raw = readOrNull(path.join(distSrc, IDENTITY_ATTESTATION_NAME));
+function attestedIdentity(packageRoot: string, distSrc: string, files: string[]): string | undefined {
+  const raw = readOrNull(path.join(packageRoot, IDENTITY_ATTESTATION_NAME));
   if (raw === null) return undefined;
   let record: IdentityAttestation;
   try {
@@ -578,7 +582,7 @@ function attestedIdentity(distSrc: string, files: string[]): string | undefined 
  * file set. The write lands through a temp file renamed into place, so a
  * concurrent lookup never parses a torn record.
  */
-function recordIdentityAttestation(distSrc: string, files: string[], identity: string): void {
+function recordIdentityAttestation(packageRoot: string, distSrc: string, files: string[], identity: string): void {
   try {
     const record: IdentityAttestation = { v: 1, identity, files: {} };
     for (const file of files) {
@@ -586,8 +590,8 @@ function recordIdentityAttestation(distSrc: string, files: string[], identity: s
       if (st === null) return; // a file gone between hash and stat: no record at all
       record.files[path.relative(distSrc, file).split(path.sep).join("/")] = [st.mtimeMs, st.size, st.ctimeMs];
     }
-    const target = path.join(distSrc, IDENTITY_ATTESTATION_NAME);
-    const tmp = path.join(distSrc, `${IDENTITY_ATTESTATION_NAME}.${process.pid}.tmp`);
+    const target = path.join(packageRoot, IDENTITY_ATTESTATION_NAME);
+    const tmp = path.join(packageRoot, `${IDENTITY_ATTESTATION_NAME}.${process.pid}.tmp`);
     writeFileSync(tmp, JSON.stringify(record));
     renameSync(tmp, target);
   } catch {
@@ -666,7 +670,7 @@ export function compilerBuildIdentity(): string | undefined {
   // all triples equal means the last full hash's inputs stand unchanged
   // and its identity answers again, without the read-and-hash pass the
   // unattested shape pays per process.
-  const attested = attestedIdentity(distSrc, files);
+  const attested = root !== undefined ? attestedIdentity(root, distSrc, files) : undefined;
   if (attested !== undefined) {
     heldBuildIdentity = attested;
     return heldBuildIdentity;
@@ -685,7 +689,7 @@ export function compilerBuildIdentity(): string | undefined {
     hash.update(bytes);
   }
   heldBuildIdentity = hash.digest("hex");
-  recordIdentityAttestation(distSrc, files, heldBuildIdentity);
+  if (root !== undefined) recordIdentityAttestation(root, distSrc, files, heldBuildIdentity);
   return heldBuildIdentity;
 }
 
