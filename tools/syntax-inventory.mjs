@@ -31,6 +31,7 @@ export const SYNTAX_INVENTORY = [
     group: "bindings",
     spellings: ["let x = v", "let mut x = v"],
     spec: ["let mut", "shadows the earlier binding"],
+    readme: ["let mut total"],
     sections: [],
   },
   {
@@ -150,7 +151,7 @@ export const SYNTAX_INVENTORY = [
     group: "flow",
     spellings: ["for x in a..b", "for x in a..=b"],
     spec: ["a..b", "for x in a..b", "exact at the top of `i64`"],
-    readme: ["for n in 1..5"],
+    readme: [],
     sections: [],
   },
   {
@@ -158,7 +159,7 @@ export const SYNTAX_INVENTORY = [
     group: "flow",
     spellings: ["for x in xs", "for (k, v) in map"],
     spec: ["map pairs", "for (k, v) in map", "walks the table's own slots", "decoded IN PLACE"],
-    readme: ["(key, value)"],
+    readme: ["for c in readings"],
     sections: [],
   },
   {
@@ -202,6 +203,7 @@ export const SYNTAX_INVENTORY = [
     group: "flow",
     spellings: ["match v { pat => body }", "pat if cond => body"],
     spec: ["pattern", "pat if cond => body", "exhaustiveness"],
+    readme: ["match average(feed)"],
     sections: ["`match`"],
   },
   {
@@ -318,6 +320,7 @@ export const SYNTAX_INVENTORY = [
     group: "types",
     spellings: ["expr as Type"],
     spec: ["expr as Type", "truncate, saturate"],
+    readme: ["as f64"],
     sections: ["Casts: `expr as Type`"],
   },
   {
@@ -359,7 +362,7 @@ export const SYNTAX_INVENTORY = [
     group: "types",
     spellings: ["xs[start..end]", "Slice[T]"],
     spec: ["slice", "Slice[T]", "xs[start..end]"],
-    readme: ["Slice[T]"],
+    readme: [],
     sections: ["Slices"],
   },
   {
@@ -531,7 +534,7 @@ export const SYNTAX_INVENTORY = [
     group: "collections",
     spellings: ["Array.new()", "xs.push(v)", "xs.insert(at, v)", "xs.removeAt(at)"],
     spec: ["array", "insert(at, v)", "removeAt(at)", "first()/last()"],
-    readme: [],
+    readme: ["Array[i32]"],
     sections: ["Built-in generic and collection types"],
   },
   {
@@ -593,7 +596,7 @@ export const SYNTAX_INVENTORY = [
     group: "errors",
     spellings: ["Some(v)", "None", "Ok(v)", "Err(e)"],
     spec: ["option", "Some(T) or None", "Ok(T) or Err(E)"],
-    readme: ["Err(\"division by zero\")"],
+    readme: ["Result[f64, string]", "Err(\"division by zero\")"],
     sections: ["Built-in generic and collection types"],
   },
   {
@@ -679,7 +682,7 @@ export const SYNTAX_INVENTORY = [
     group: "memory",
     spellings: ["fn bump(mut self)"],
     spec: ["mut self", "fn bump(mut self)"],
-    readme: ["mut self"],
+    readme: [],
     sections: ["Mutating methods: `mut self`"],
   },
   {
@@ -728,7 +731,7 @@ export const SYNTAX_INVENTORY = [
     group: "modules",
     spellings: ["import \"std/json\";"],
     spec: ["std", "import \"std/json\";"],
-    readme: ["import \"std/json\";"],
+    readme: [],
     sections: ["Imports and multi-file programs"],
   },
   {
@@ -753,7 +756,7 @@ export const SYNTAX_INVENTORY = [
     group: "printing",
     spellings: ["print(x)", "println(x)", "eprintln(x)"],
     spec: ["eprintln"],
-    readme: ["fd_write"],
+    readme: [],
     sections: ["Printing"],
   },
   {
