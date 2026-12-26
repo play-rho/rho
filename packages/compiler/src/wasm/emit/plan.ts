@@ -870,6 +870,14 @@ export function planFunc(fn: IrFunc): FnPlan {
     }
   }
 
+  // A local "holds" when its producer was never claimed by an earlier fold
+  // (the store-through-byte-cast scan's law). Function scope, not a per-list
+  // closure: the scan revisits every list, and a closure birth per list is
+  // pure allocator churn (measured 160k per lowered wide-match compile).
+  const holdsThroughStore = (local: number): boolean => {
+    const prod = producerOf.get(local);
+    return prod === undefined || (!plan.deferSet.has(prod) && !plan.skipInstr.has(prod));
+  };
   // Store-through-byte-cast: a `set1` value argument that is a single-use
   // integer->byte cast temp loses the cast (the argument reads the cast's
   // source directly), and if that source's own producer is the `& 255` mask
@@ -908,11 +916,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       // producer the fold pass deferred has no `local.set` (the value rides
       // the operand stack for that pair's consumer only), and neither side
       // of a claimed producer is readable.
-      const holds = (local: number): boolean => {
-        const prod = producerOf.get(local);
-        return prod === undefined || (!plan.deferSet.has(prod) && !plan.skipInstr.has(prod));
-      };
-      if (!holds(vProd.src)) continue;
+      if (!holdsThroughStore(vProd.src)) continue;
       const srcLocal = fn.locals[vProd.src]!;
       if (srcLocal.heap || fn.locals[vProd.src]!.wasm === "none") continue;
       call.args[2] = vProd.src;
@@ -934,7 +938,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         ) {
           const other = constValues.get(srcProd.lhs) === 255 ? srcProd.rhs : srcProd.lhs;
           const otherLocal = fn.locals[other]!;
-          if (!otherLocal.heap && otherLocal.wasm === "i32" && wasmOf.has(other) !== undefined && holds(other)) {
+          if (!otherLocal.heap && otherLocal.wasm === "i32" && wasmOf.has(other) !== undefined && holdsThroughStore(other)) {
             call.args[2] = other;
             plan.skipInstr.add(srcProd);
           }
@@ -1241,6 +1245,81 @@ export function planFunc(fn: IrFunc): FnPlan {
   // head's own operands must hold their slots — the pair walk below is
   // barred from folding into any never-emitting consumer, so nothing it
   // defers can cross the re-emitted chain.
+  // The ride scan's per-candidate predicates, at function scope: the scan
+  // runs per instruction of every list, and the closures it consults read
+  // only planFunc-level state — a birth per candidate is pure allocator
+  // churn (measured ~160k closures per lowered wide-match compile).
+  // `memberPushes` — a member's case must run and push exactly its value.
+  // Chain links read the previous member through pushOperand (the ride);
+  // heads may also open with a field/tag read of a held slot.
+  const memberPushes = (instr: IrInstr): boolean => {
+    switch (instr.k) {
+      case "binop":
+        return wasmOf.has(instr.lhs) && wasmOf.has(instr.rhs);
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        return wasmOf.has(instr.src);
+      case "enumTag":
+      case "loadField":
+      case "loadPayload":
+        return wasmOf.has(instr.local);
+      default:
+        return false;
+    }
+  };
+  // An operand holds when nobody claimed its producer — except an
+  // operand the const-at-use scan serves at this member's own operand
+  // position (its bytes re-emit there, the slot never matters).
+  const holdsRide = (member: IrInstr, local: number): boolean => {
+    const prod = producerOf.get(local);
+    if (prod === undefined || (!plan.skipInstr.has(prod) && !plan.deferSet.has(prod))) return true;
+    const served = plan.constUse.get(member);
+    return served !== undefined && served.some((e) => e.local === local);
+  };
+  const headReads = (instr: IrInstr): number[] => {
+    switch (instr.k) {
+      case "binop":
+        return [instr.lhs, instr.rhs];
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        return [instr.src];
+      case "enumTag":
+      case "loadField":
+      case "loadPayload":
+        return [instr.local];
+      default:
+        return [];
+    }
+  };
+  // `headReads(x).every(...)` and `headReads(x).filter((l) => l !== tip)
+  // .every(...)` without the arrays: the same predicate, walked in the same
+  // operand order, with `skip` standing for the filtered-out ride tip (-1 =
+  // no skip; local indices are never negative). A head reads at most two
+  // locals, so the old form's array-per-call was one or two slots of
+  // allocator churn per candidate per window step.
+  const headReadsHold = (instr: IrInstr, skip: number): boolean => {
+    switch (instr.k) {
+      case "binop":
+        if (instr.lhs !== skip && !holdsRide(instr, instr.lhs)) return false;
+        if (instr.rhs !== skip && !holdsRide(instr, instr.rhs)) return false;
+        return true;
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        return instr.src === skip || holdsRide(instr, instr.src);
+      case "enumTag":
+      case "loadField":
+      case "loadPayload":
+        return instr.local === skip || holdsRide(instr, instr.local);
+      default:
+        return true;
+    }
+  };
   for (const instrs of lists) {
     for (let i = 0; i < instrs.length; i++) {
       const head = instrs[i]!;
@@ -1253,62 +1332,20 @@ export function planFunc(fn: IrFunc): FnPlan {
       if ((reads.get(headDst) ?? 0) !== 1 || (writes.get(headDst) ?? 0) !== 1) continue;
       if (isSaturatedByteCast(head)) continue;
       if (isPlainIntegerDivision(head)) continue;
-      // A member's case must run and push exactly its value. Chain links
-      // read the previous member through pushOperand (the ride); heads may
-      // also open with a field/tag read of a held slot.
-      const memberPushes = (instr: IrInstr): boolean => {
-        switch (instr.k) {
-          case "binop":
-            return wasmOf.has(instr.lhs) && wasmOf.has(instr.rhs);
-          case "unop":
-          case "convert":
-          case "reinterpret":
-          case "convertInt":
-            return wasmOf.has(instr.src);
-          case "enumTag":
-          case "loadField":
-          case "loadPayload":
-            return wasmOf.has(instr.local);
-          default:
-            return false;
-        }
-      };
       if (!memberPushes(head)) continue;
-      // An operand holds when nobody claimed its producer — except an
-      // operand the const-at-use scan serves at this member's own operand
-      // position (its bytes re-emit there, the slot never matters).
-      const holds = (member: IrInstr, local: number): boolean => {
-        const prod = producerOf.get(local);
-        if (prod === undefined || (!plan.skipInstr.has(prod) && !plan.deferSet.has(prod))) return true;
-        const served = plan.constUse.get(member);
-        return served !== undefined && served.some((e) => e.local === local);
-      };
-      const headReads = (instr: IrInstr): number[] => {
-        switch (instr.k) {
-          case "binop":
-            return [instr.lhs, instr.rhs];
-          case "unop":
-          case "convert":
-          case "reinterpret":
-          case "convertInt":
-            return [instr.src];
-          case "enumTag":
-          case "loadField":
-          case "loadPayload":
-            return [instr.local];
-          default:
-            return [];
-        }
-      };
-      if (!headReads(head).every((l) => holds(head, l))) continue;
+      if (!headReadsHold(head, -1)) continue;
       // Walk the chain forward to the consuming store. `tip` is the local
       // the next member (or the store) reads; every member writes it once
       // and is read once.
-      const chain: IrInstr[] = [head];
+      // The claimed chain is born only when the first link attaches — most
+      // candidates walk to no store, and the `[head]` birth per candidate
+      // was pure allocator churn. A store claimed with zero links uses the
+      // head-only form.
+      let chain: IrInstr[] | null = null;
       let tip = headDst;
       let last = i;
       let store: Extract<IrInstr, { k: "call" }> | undefined;
-      for (let j = last + 1; j < instrs.length && chain.length < 6; ) {
+      for (let j = last + 1; j < instrs.length && (chain === null || chain.length < 6); ) {
         // Stack-neutral mids (and never-emitting instructions) are
         // transparent within the walk's window; so are whole pure one-push
         // sibling segments and unchecked element stores (see the scan
@@ -1349,7 +1386,7 @@ export function planFunc(fn: IrFunc): FnPlan {
             !isSaturatedByteCast(mid) &&
             !isPlainIntegerDivision(mid) &&
             memberPushes(mid) &&
-            headReads(mid).every((l) => holds(mid, l))
+            headReadsHold(mid, -1)
           ) {
             continue;
           }
@@ -1387,9 +1424,9 @@ export function planFunc(fn: IrFunc): FnPlan {
           if (plan.skipInstr.has(member) || plan.deferSet.has(member)) break;
           if (!memberPushes(member)) break;
           if (consumerFirstRead(member, plan.elementInline) !== tip) break;
-          const rideReads = headReads(member).filter((l) => l !== tip);
-          if (!rideReads.every((l) => holds(member, l))) break;
-          chain.push(member);
+          if (!headReadsHold(member, tip)) break;
+          if (chain === null) chain = [head, member];
+          else chain.push(member);
           tip = linkDst;
           last = next;
           j = next + 1;
@@ -1411,12 +1448,13 @@ export function planFunc(fn: IrFunc): FnPlan {
         break;
       }
       if (store === undefined) continue;
-      for (let m = 0; m < chain.length; m++) {
-        const member = chain[m]!;
+      const claimed = chain ?? [head];
+      for (let m = 0; m < claimed.length; m++) {
+        const member = claimed[m]!;
         plan.skipInstr.add(member);
         plan.deferSet.add(member);
         if (m > 0) {
-          const prevDst = producerDst(chain[m - 1]!)!;
+          const prevDst = producerDst(claimed[m - 1]!)!;
           let pairs = plan.skipGet.get(member);
           if (pairs === undefined) {
             pairs = [];
@@ -1425,7 +1463,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           pairs.push({ producer: member, local: prevDst, second: false });
         }
       }
-      plan.rideValue.set(store, chain);
+      plan.rideValue.set(store, claimed);
     }
   }
 
@@ -1442,6 +1480,57 @@ export function planFunc(fn: IrFunc): FnPlan {
   // frame in production order and map onto the consumer's skipped gets by pop
   // order, which is exactly the operand order for a commutative op.
   const deferredLocals = new Set<number>();
+  // The pair scan's per-candidate predicates, at function scope (the same
+  // law as the ride scan's hoist above: the closures read only
+  // planFunc-level state, so a birth per candidate is pure allocator churn).
+  // The producer's case must run, or nothing lands on the stack for the
+  // consumer to read.
+  const producerEmits = (producer: IrInstr): boolean => {
+    switch (producer.k) {
+      case "loadLocal":
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        return wasmOf.has(producer.src);
+      case "binop":
+        return wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+      case "enumTag":
+      case "loadField":
+      case "loadPayload":
+        return wasmOf.has(producer.local);
+      case "concatN":
+        return producer.pieces.every((p) => wasmOf.has(p));
+      default:
+        return true;
+    }
+  };
+  // A CHAIN LINK: a producing instruction between the primary producer and
+  // the consumer that folds into the SAME consumer. Its value pushes onto
+  // the frame after the primary's (production order), so the consumer's
+  // operand pops see [primary, link1, ...] deepest-first. Only simple
+  // single-push producers qualify — no pending folds of their own (their
+  // frame position is already accounted here), no shapes whose expansion
+  // pushes more than the result.
+  const isLink = (mid: IrInstr): boolean => {
+    const ldst = producerDst(mid);
+    if (ldst === undefined) return false;
+    if (plan.deferSet.has(mid) || plan.skipInstr.has(mid)) return false;
+    const llocal = fn.locals[ldst];
+    if (llocal === undefined || llocal.heap || !llocal.isTemp || llocal.wasm === "none") return false;
+    if (isGroup(ldst)) return false;
+    if ((reads.get(ldst) ?? 0) !== 1 || (writes.get(ldst) ?? 0) !== 1) return false;
+    if (isSaturatedByteCast(mid)) return false;
+    if (mid.k === "binop" || mid.k === "unop" || mid.k === "convert" || mid.k === "reinterpret" || mid.k === "convertInt" || mid.k === "enumTag" || mid.k === "loadField" || mid.k === "loadPayload") {
+      return true;
+    }
+    if (mid.k === "call") {
+      const linl = plan.elementInline.get(mid);
+      if (linl === undefined || linl.shape.kind !== "get" || linl.checked || linl.dup) return false;
+      return !plan.skipGet.has(mid);
+    }
+    return false;
+  };
   for (const instrs of lists) {
     for (let i = 0; i < instrs.length; i++) {
       const producer = instrs[i]!;
@@ -1456,61 +1545,15 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (isGroup(dst)) continue; // a group value never rides the operand stack as one unit
       if ((reads.get(dst) ?? 0) !== 1 || (writes.get(dst) ?? 0) !== 1) continue;
       if (isSaturatedByteCast(producer)) continue;
-      // The producer's case must run, or nothing lands on the stack for the
-      // consumer to read.
-      const producerEmits = (): boolean => {
-        switch (producer.k) {
-          case "loadLocal":
-          case "unop":
-          case "convert":
-          case "reinterpret":
-          case "convertInt":
-            return wasmOf.has(producer.src);
-          case "binop":
-            return wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
-          case "enumTag":
-          case "loadField":
-          case "loadPayload":
-            return wasmOf.has(producer.local);
-          case "concatN":
-            return producer.pieces.every((p) => wasmOf.has(p));
-          default:
-            return true;
-        }
-      };
-      if (!producerEmits()) continue;
+      if (!producerEmits(producer)) continue;
       // A word-slot get whose dup branch re-reads dst keeps its set.
       const inline = plan.elementInline.get(producer);
       if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;
-      // A CHAIN LINK: a producing instruction between the primary producer and
-      // the consumer that folds into the SAME consumer. Its value pushes onto
-      // the frame after the primary's (production order), so the consumer's
-      // operand pops see [primary, link1, ...] deepest-first. Only simple
-      // single-push producers qualify — no pending folds of their own (their
-      // frame position is already accounted here), no shapes whose expansion
-      // pushes more than the result.
-      const isLink = (mid: IrInstr): boolean => {
-        const ldst = producerDst(mid);
-        if (ldst === undefined) return false;
-        if (plan.deferSet.has(mid) || plan.skipInstr.has(mid)) return false;
-        const llocal = fn.locals[ldst];
-        if (llocal === undefined || llocal.heap || !llocal.isTemp || llocal.wasm === "none") return false;
-        if (isGroup(ldst)) return false;
-        if ((reads.get(ldst) ?? 0) !== 1 || (writes.get(ldst) ?? 0) !== 1) return false;
-        if (isSaturatedByteCast(mid)) return false;
-        if (mid.k === "binop" || mid.k === "unop" || mid.k === "convert" || mid.k === "reinterpret" || mid.k === "convertInt" || mid.k === "enumTag" || mid.k === "loadField" || mid.k === "loadPayload") {
-          return true;
-        }
-        if (mid.k === "call") {
-          const linl = plan.elementInline.get(mid);
-          if (linl === undefined || linl.shape.kind !== "get" || linl.checked || linl.dup) return false;
-          return !plan.skipGet.has(mid);
-        }
-        return false;
-      };
       // Walk forward over pure stack-neutral instructions (and chain links)
       // to the reader.
-      const links: IrInstr[] = [];
+      // The walk admits at most one link, so a scalar stands where the
+      // per-candidate array was (same answers, no birth).
+      let link: IrInstr | undefined = undefined;
       let j = i + 1;
       for (; j < instrs.length && j <= i + 3; j++) {
         const mid = instrs[j]!;
@@ -1522,8 +1565,8 @@ export function planFunc(fn: IrFunc): FnPlan {
         // An instruction that READS dst is the natural consumer: stop here
         // (a link must not consume the value it was supposed to carry past).
         if (instrReadsLocal(mid, dst)) break;
-        if (links.length === 0 && isLink(mid)) {
-          links.push(mid);
+        if (link === undefined && isLink(mid)) {
+          link = mid;
           continue;
         }
         break;
@@ -1570,29 +1613,30 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (isPlainIntegerDivision(consumer)) continue;
       if (isOverflowCheckedBinop(consumer)) continue;
       // The consumer's case must run and touch only locals with wasm slots,
-      // or the skipped push would leave the value unconsumed.
-      const consumerEmits = (foldArg: number): boolean => {
+      // or the skipped push would leave the value unconsumed. (Function
+      // scope: the closure reads only planFunc-level state plus its two
+      // arguments, so a birth per candidate is pure allocator churn.)
+      const consumerEmits = (consumer: IrInstr, foldArg: number): boolean => {
         // A group-typed operand never folds: the consumer's emission for
         // groups is its own N-pair expansion, which consults no skipGet
         // bookkeeping.
-        const grp = (i: number): boolean => isGroup(i);
         switch (consumer.k) {
           case "binop":
-            return !grp(consumer.dst) && !grp(consumer.lhs) && !grp(consumer.rhs) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.lhs) && wasmOf.has(consumer.rhs);
+            return !isGroup(consumer.dst) && !isGroup(consumer.lhs) && !isGroup(consumer.rhs) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.lhs) && wasmOf.has(consumer.rhs);
           case "unop":
           case "storeLocal":
           case "loadLocal":
           case "convert":
           case "reinterpret":
           case "convertInt":
-            return !grp(consumer.dst) && !grp(consumer.src) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.src);
+            return !isGroup(consumer.dst) && !isGroup(consumer.src) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.src);
           case "declareLocal":
-            return !grp(consumer.local) && !grp(consumer.init ?? -1) && wasmOf.has(consumer.local) && wasmOf.has(consumer.init ?? -1);
+            return !isGroup(consumer.local) && !isGroup(consumer.init ?? -1) && wasmOf.has(consumer.local) && wasmOf.has(consumer.init ?? -1);
           case "return":
-            return !grp(consumer.src ?? -1) && wasmOf.has(consumer.src ?? -1);
+            return !isGroup(consumer.src ?? -1) && wasmOf.has(consumer.src ?? -1);
           case "call": {
             if (wasmOf.get(foldArg) === undefined) return false;
-            if (grp(foldArg)) return false;
+            if (isGroup(foldArg)) return false;
             const inline = plan.elementInline.get(consumer);
             if (inline !== undefined && inline.shape.kind === "set" && inline.flag === 1) {
               // The expansion computes the address twice; the second read
@@ -1605,7 +1649,7 @@ export function planFunc(fn: IrFunc): FnPlan {
             return false;
         }
       };
-      const addPair = (second: boolean): void => {
+      const addPair = (producer: IrInstr, dst: number, consumer: IrInstr, second: boolean): void => {
         plan.deferSet.add(producer);
         deferredLocals.add(dst);
         let pairs = plan.skipGet.get(consumer);
@@ -1623,12 +1667,11 @@ export function planFunc(fn: IrFunc): FnPlan {
       // the single-pair second fold uses). Anything else keeps the plain
       // spelling: the link's own `local.set` empties the frame before the
       // consumer runs, so the primary cannot fold past it alone.
-      if (links.length === 1) {
-        const link = links[0]!;
+      if (link !== undefined) {
         if (
           consumer.k === "binop" &&
-          consumerEmits(consumer.lhs) &&
-          consumerEmits(consumer.rhs)
+          consumerEmits(consumer, consumer.lhs) &&
+          consumerEmits(consumer, consumer.rhs)
         ) {
           const a = dst;
           const b = producerDst(link)!;
@@ -1657,8 +1700,8 @@ export function planFunc(fn: IrFunc): FnPlan {
         continue;
       }
       const first = consumerFirstRead(consumer, plan.elementInline);
-      if (first === dst && consumerEmits(consumer.k === "call" ? consumer.args[0]! : dst)) {
-        addPair(false);
+      if (first === dst && consumerEmits(consumer, consumer.k === "call" ? consumer.args[0]! : dst)) {
+        addPair(producer, dst, consumer, false);
         continue;
       }
       // Second operand of a commutative binop: the swap is bit-identical.
@@ -1666,9 +1709,9 @@ export function planFunc(fn: IrFunc): FnPlan {
         consumer.k === "binop" &&
         isCommutativeBinop(consumer.op) &&
         consumer.rhs === dst &&
-        consumerEmits(consumer.rhs)
+        consumerEmits(consumer, consumer.rhs)
       ) {
-        addPair(true);
+        addPair(producer, dst, consumer, true);
       }
     }
   }

@@ -1691,6 +1691,13 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
             for (const [local, vnum] of arm.binding) {
               if (decided.has(local)) continue;
               decided.add(local);
+              // An arm-fresh local sits on no layer of the parent's chain —
+              // the fresh-set proof (the chain lacked it when the arm bound
+              // it, and law 1 freezes the chain while the arms live), so
+              // the parent get below provably answers undefined and the
+              // walk to that answer is pure cost on a lowered match's
+              // per-arm locals.
+              if (arm.fresh !== null && arm.fresh.has(local)) continue;
               const pv = pt.get(local);
               if (pv === undefined) continue; // an arm-only binding: never visited by the flat walk
               let survives = pv === vnum;
@@ -1744,10 +1751,24 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
       const { parent, thenTable, elseTable } = job;
       const pt = parent.tables;
       // Phase 1: the then-arm's own writes, decided against the else-arm.
+      // A then-fresh local sits on no layer of the shared base chain (the
+      // fresh-set proof: the chain lacked it when the arm bound it, and law
+      // 1 freezes the chain while the arms live), so for those keys the
+      // else-arm answers from its own binding alone, and the parent's own
+      // state needs no probe — the full walks these two short-circuits
+      // replace were the match-chain sweep's dominant resolve cost
+      // (measured ~320k full-chain walks, ~50 layers each, per lowered
+      // 20000-arm compile; every one a fresh key).
       if (thenTable.binding !== null) {
         for (const [local, vnum] of thenTable.binding) {
-          if (elseTable.get(local) !== vnum) {
-            if (thenTable.fresh !== null && thenTable.fresh.has(local)) {
+          const thenFresh = thenTable.fresh !== null && thenTable.fresh.has(local);
+          const elseHolds = thenFresh
+            ? elseTable.binding !== null
+              ? elseTable.binding.get(local)
+              : undefined
+            : elseTable.get(local);
+          if (elseHolds !== vnum) {
+            if (thenFresh) {
               // The then-arm minted/rebound a local the parent never held:
               // the delete is a no-op on the parent table.
               // Pin that proof so later arms' bind classifications stay
@@ -1761,7 +1782,9 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
             // inherited unchanged; only an agreed rebind (or an agreed
             // brand-new binding) writes, and the constOf refresh only
             // lands when the parent does not already carry the value.
-            if (pt.get(local) !== vnum) pt.set(local, vnum, undefined, everBound);
+            // For a fresh key the parent provably holds nothing, so the
+            // probe is skipped rather than walked.
+            if (thenFresh || pt.get(local) !== vnum) pt.set(local, vnum, undefined, everBound);
             const c = thenTable.constGet(vnum);
             if (c !== undefined && pt.constGet(vnum) !== c) pt.constSet(vnum, c);
           }
@@ -1790,7 +1813,11 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
         for (const [local, vnum] of elseTable.binding) {
           if (thenTable.binding !== null && thenTable.binding.has(local)) continue;
           if (thenTable.killed !== null && thenTable.killed.has(local)) continue;
-          const tv = thenTable.get(local);
+          // An else-fresh local sits on no layer of the shared base chain,
+          // and the then-arm's own maps were refused above, so the
+          // then-arm's answer is undefined without the walk — the same
+          // fresh-set proof phase 1 uses.
+          const tv = elseTable.fresh !== null && elseTable.fresh.has(local) ? undefined : thenTable.get(local);
           if (tv !== vnum) {
             if (elseTable.fresh !== null && elseTable.fresh.has(local)) {
               pt.pinUnbound(local); // the parent never held it (see phase 1)
