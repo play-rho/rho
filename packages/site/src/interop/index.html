@@ -40,10 +40,7 @@
           <p class="eyebrow" data-i18n="boundary.eyebrow">The boundary</p>
           <h2 data-i18n="boundary.title">What crosses, and as what</h2>
           <p data-i18n-html="boundary.lede">
-            The boundary is typed on both sides. Each row is pinned by round-trip tests, and the
-            generated glue validates every argument against it before the call. Anything beyond the
-            table — a collection of heap elements (<code>Array[string]</code>, <code>Map</code>,
-            <code>Set</code>), a fn type — is rejected at the build, naming the offending parameter.
+            The boundary is typed on both sides. Each row is checked by round-trip tests, and the generated glue validates every argument against it before the call. Anything beyond the table — a collection of heap elements (<code>Array[string]</code>, <code>Map</code>, <code>Set</code>), a fn type — is rejected at the build, naming the offending parameter.
           </p>
         </div>
         <div class="table-scroll">
@@ -64,7 +61,9 @@
               <tr>
                 <th scope="row"><code>i64</code></th>
                 <td><code>bigint | number</code> in, <code>bigint</code> out</td>
-                <td data-i18n-html="boundary.note.i64">Exact in both directions: no <code>Number</code> rounding. A parameter takes a <code>bigint</code> or a safe integer <code>number</code> (|v| ≤ 2<sup>53</sup> − 1 — the glue converts with <code>BigInt(v)</code>); anything else is refused by name (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). A result stays <code>bigint</code>: <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same law holds element-wise for <code>Array[i64]</code>.</td>
+                <td data-i18n-html="boundary.note.i64">
+            Exact in both directions: no <code>Number</code> rounding. A parameter takes a <code>bigint</code> or a safe integer <code>number</code> (|v| ≤ 2<sup>53</sup> − 1 — the glue converts with <code>BigInt(v)</code>); anything else is refused by name (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). A result stays <code>bigint</code>: <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same rule holds element-wise for <code>Array[i64]</code>.
+          </td>
               </tr>
               <tr>
                 <th scope="row"><code>bool</code></th>
@@ -529,14 +528,7 @@ await esbuild.build({
           <p class="eyebrow" data-i18n="twolibs.eyebrow">Many libraries</p>
           <h2 data-i18n="twolibs.title">Two libraries, one app</h2>
           <p data-i18n-html="twolibs.lede">
-            Every generated TypeScript name carries the module's name as a prefix —
-            <code>geom</code> declares <code>GeomRhoModule</code> and <code>GeomPoint</code>,
-            <code>gfx</code> declares <code>GfxRhoModule</code> and <code>GfxPoint</code> — and the
-            prefix's source is a derivation law: the manifest's <code>module-name</code> when set,
-            else the artifact's basename without its extension (<code>-o out.wasm</code> names
-            <code>OutRhoImports</code>). So two libraries with the same function names and the same
-            struct names import into one <code>strict</code> source and collide on nothing — and
-            each library's own <code>Point</code> stays its own type.
+            Every generated TypeScript name carries the module's name as a prefix — <code>geom</code> declares <code>GeomRhoModule</code> and <code>GeomPoint</code>, <code>gfx</code> declares <code>GfxRhoModule</code> and <code>GfxPoint</code> — and the prefix's source is a fixed rule: the manifest's <code>module-name</code> when set, else the artifact's basename without its extension (<code>-o out.wasm</code> names <code>OutRhoImports</code>). So two libraries with the same function names and the same struct names import into one <code>strict</code> source and collide on nothing — and each library's own <code>Point</code> stays its own type.
           </p>
         </div>
         <figure class="code-card" data-static="the host TypeScript program, not rho">
@@ -553,24 +545,7 @@ const d: number = geom.dot(a, a);        // 25
 const s: number = gfx.shade(b);          // 7
 // const oops: GfxPoint = a; — tsc refuses: GeomPoint is not GfxPoint</code></pre>
           <figcaption class="usage-caption" data-i18n-html="twolibs.app.caption">
-            The artifact sets <code>rho build --lib</code> writes (<code>geom.wasm</code>,
-            <code>geom.js</code>, <code>geom.d.ts</code>, <code>geom.abi.json</code>, a
-            <code>package.json</code>) install side by side like any npm packages — the
-            generated package.json declares <code>"type": "module"</code>, so the installed
-            glue imports as ESM from any consumer, a CommonJS app included. The default
-            package is the standalone shape: the import initializes the module once, the
-            module object rides the default export, and one direct named export per exported
-            member sits beside the named <code>load&lt;Name&gt;</code> — no options, no core
-            anywhere; each standalone library carries its own runtime copy. When several rho
-            libraries ship into one app, <code>rho build --lib --shared</code> keeps the
-            callable loader instead — its <code>core</code> option optional, a load without
-            one acquiring the default core through the <code>@play-rho/runtime</code> package
-            the skeleton declares, an explicit core staying the override, one runtime serving
-            every library built this way — and <code>--both</code> adds the explicit-core
-            loader beside it at <code>./core</code>. The same law covers the plugin path: the
-            <code>.d.ts</code> beside each <code>.rho</code> file prefixes with the file's own
-            name — <code>app.rho</code> declares <code>AppRhoImports</code> — so two sources'
-            imports interfaces never meet.
+            The artifact sets <code>rho build --lib</code> writes (<code>geom.wasm</code>, <code>geom.js</code>, <code>geom.d.ts</code>, <code>geom.abi.json</code>, a <code>package.json</code>) install side by side like any npm packages — the generated package.json declares <code>"type": "module"</code>, so the installed glue imports as ESM from any consumer, a CommonJS app included. The default package is the standalone shape: the import initializes the module once, the module object rides the default export, and one direct named export per exported member sits beside the named <code>load&lt;Name&gt;</code> — no options, no core anywhere; each standalone library carries its own runtime copy. When several rho libraries ship into one app, <code>rho build --lib --shared</code> keeps the callable loader instead — its <code>core</code> option optional, a load without one acquiring the default core through the <code>@play-rho/runtime</code> package the skeleton declares, an explicit core staying the override, one runtime serving every library built this way — and <code>--both</code> adds the explicit-core loader beside it at <code>./core</code>. The same rule covers the plugin path: the <code>.d.ts</code> beside each <code>.rho</code> file prefixes with the file's own name — <code>app.rho</code> declares <code>AppRhoImports</code> — so two sources' imports interfaces never meet.
           </figcaption>
         </figure>
       </div>
@@ -582,8 +557,7 @@ const s: number = gfx.shade(b);          // 7
           <p class="eyebrow" data-i18n="contract.eyebrow">The contract</p>
           <h2 data-i18n="contract.title">What a host can rely on</h2>
           <p data-i18n-html="contract.lede">
-            Each claim is pinned by tests that fail if it stops holding. The full statements, with
-            their honest edges, live in the spec's safety section.
+            Each claim is checked by tests that fail if it stops holding. The full statements, with their honest edges, live in the spec's safety section.
           </p>
         </div>
         <div class="features">
@@ -598,10 +572,8 @@ const s: number = gfx.shade(b);          // 7
           <article class="feature">
             <h3 data-i18n="contract.traps.title">Traps carry locations</h3>
             <p data-i18n-html="contract.traps.body">
-              A call that traps escapes as a <code>WebAssembly.RuntimeError</code> with the trap
-              record filled — kind, operands, and the failing site's <code>line:col</code>. All four
-              trap classes are pinned in the reliability tests.
-            </p>
+            A call that traps escapes as a <code>WebAssembly.RuntimeError</code> with the trap record filled — kind, operands, and the failing site's <code>line:col</code>. All four trap classes are covered by the reliability tests.
+          </p>
           </article>
           <article class="feature">
             <h3 data-i18n="contract.instance.title">Fresh instances for a clean slate</h3>

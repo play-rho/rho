@@ -1,5 +1,5 @@
 /// densef32 — the dense row-major ndarray over `Array[f32]`, written in
-/// rho on the kernels package's copies — `kernels/vectorf32's shape
+/// rho on the kernels package's copies — `kernels/vectorf32`'s shape
 /// twin.
 ///
 /// AN ARRAY IS ITS SHAPE PLUS ITS CELLS. An `NdArray` owns one flat

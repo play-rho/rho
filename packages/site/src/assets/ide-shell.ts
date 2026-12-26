@@ -249,6 +249,22 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
     return Math.round(Math.min(Math.max(height, PANEL_MIN), panelMax()));
   }
 
+  /**
+   * The ceiling on the PAGE's own panel decisions (the run's auto-open fit
+   * and a run's grow-to-content): the height that still leaves the editor
+   * the viewport's majority — the IDE law the site tests pin at desktop and
+   * laptop windows. A visitor's own drag keeps the frame cap instead:
+   * trading the majority away by hand is the visitor's call, the page
+   * never takes it by itself.
+   */
+  function pageFitMax(): number {
+    const box = frame();
+    if (box === null) return PANEL_MIN;
+    const fixed = 36 + panelSplit.offsetHeight; // the tab strip + the separator
+    const byMajority = Math.floor(box.clientHeight - fixed - window.innerHeight * 0.55);
+    return Math.max(PANEL_MIN, byMajority);
+  }
+
   function clampSideWidth(width: number): number {
     const box = frame();
     const ceiling = box === null ? SIDE_MAX : Math.min(SIDE_MAX, box.clientWidth - 320);
@@ -580,7 +596,11 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
       apply();
       const measured = measurePanelContent();
       if (measured !== undefined) {
-        state.panelHeight = clampPanelHeight(measured);
+        // The fit is the page's own decision, so it keeps the editor's
+        // viewport majority even when the content wants more (a chatty
+        // default program at a laptop's height): the view scrolls, the
+        // editor keeps its law.
+        state.panelHeight = clampPanelHeight(Math.min(measured, pageFitMax()));
         panel.style.height = `${state.panelHeight}px`;
         if (onLayout !== undefined) onLayout();
       }
@@ -606,7 +626,10 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
       if (state.panelCollapsed || isNarrow()) return;
       // The cap the clamp applies on resize also bounds growth; a panel
       // whose content is smaller stays where the visitor put it (never
-      // shrinks — fitting is the auto-open's one-time decision).
+      // shrinks — fitting is the auto-open's one-time decision). The run's
+      // growth spends the cap before hiding output behind a scroll: the
+      // panel is already in view here, and the editor keeps its floor
+      // (panelMax's byFloor) however chatty the run is.
       const needed = measurePanelContent();
       if (needed === undefined) return;
       const current = panel.offsetHeight;

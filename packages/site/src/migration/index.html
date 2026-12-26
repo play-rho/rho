@@ -209,7 +209,9 @@ fn main() -> i32 {
                 <tr><td class="cheat-code"><code>String</code> <code>&amp;str</code></td><td class="cheat-code"><code>string</code></td><td data-i18n="migration.rust.row.string">one owned UTF-8 type; a view is a Slice</td></tr>
                 <tr><td class="cheat-code"><code>HashMap</code> <code>HashSet</code></td><td class="cheat-code"><code>Map</code> <code>Set</code></td><td data-i18n="migration.rust.row.hashmap">structural keys; a composite key is deep-copied in</td></tr>
                 <tr><td class="cheat-code"><code>Rc</code> <code>Arc</code> <code>RefCell</code> <code>Box</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.smartptr">every reference owns; the count frees; a back edge is weak[T]</td></tr>
-                <tr><td class="cheat-code"><code>&lt;'a&gt;</code> lifetimes</td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.lifetimes">no borrow checker, no annotations; slices have scope laws instead</td></tr>
+                <tr><td class="cheat-code"><code>&lt;'a&gt;</code> lifetimes</td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.lifetimes">
+            no borrow checker, no annotations; slices are views bounded by scope instead
+          </td></tr>
                 <tr><td class="cheat-code"><code>&amp;self</code> <code>&amp;mut self</code></td><td class="cheat-code"><code>self</code> <code>mut self</code></td><td data-i18n="migration.rust.row.self">the receiver names its own mutability, checked at the binding</td></tr>
                 <tr><td class="cheat-code"><code>#[derive(...)]</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.derive">Show, Eq, Hash, ToJson, FromJson are synthesized when first used</td></tr>
                 <tr><td class="cheat-code"><code>panic!</code></td><td class="cheat-code"><code>—</code></td><td data-i18n="migration.rust.row.panic">a located trap — file, line, column — no unwinding</td></tr>
@@ -222,9 +224,13 @@ fn main() -> i32 {
             <li data-i18n-html="migration.rust.trap1">There are no moves: passing a struct to a function leaves your binding alive and usable — aliasing is ordinary, and shared mutation is the owner's <code>let mut</code>, not a cell type.</li>
             <li data-i18n-html="migration.rust.trap2">A graph with back edges takes one <code>weak[T]</code> on the reverse direction, not a smart-pointer kit — and a cycle both ends strong is a leak the tooling names (the FAQ has the card).</li>
             <li data-i18n-html="migration.rust.trap3">for-in walks a snapshot (an <code>Array</code>) or the table's own slots (a <code>Map</code>); a map that changes under a live loop is a located trap — the runtime's rule, not a borrow error.</li>
-            <li data-i18n-html="migration.rust.trap4"><code>as</code> follows the wasm law: float→int saturates, int→float rounds, int→int truncates — worth reading before porting bit tricks or narrowing casts.</li>
+            <li data-i18n-html="migration.rust.trap4">
+            <code>as</code> follows the wasm conversion rules: float→int saturates, int→float rounds, int→int truncates — worth reading before porting bit tricks or narrowing casts.
+          </li>
             <li data-i18n-html="migration.rust.trap5">No <code>Iterator</code> trait to implement: <code>for</code> walks collections natively, and <code>std/iter</code> carries <code>map</code>/<code>filter</code>/<code>take</code> for when a pipeline reads better.</li>
-            <li data-i18n-html="migration.rust.trap6"><code>.</code> replaces <code>::</code> everywhere — modules, enum variants, type statics (<code>Ok(v)</code>, <code>f64.fromBits(b)</code>); the double colon is refused at the lexer, E0010.</li>
+            <li data-i18n-html="migration.rust.trap6">
+            <code>.</code> replaces <code>::</code> everywhere — modules, enum variants, type statics (<code>vector.Color.Red(v)</code>, <code>f64.fromBits(b)</code>); the double colon is refused at the lexer, E0010. The built-in <code>Option</code>/<code>Result</code> constructors even spell bare — <code>Some(x)</code>, <code>Ok(v)</code> — resolving by the expected type.
+          </li>
           </ul>
         </div>
         <div class="guide-cards">
