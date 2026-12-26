@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import {
   probeableFeatures,
   nodeProbeGrid,
-  wasmtimeOnPath,
+  wasmtimeProbeSkipReason,
   wasmtimeProbeGrid,
 } from "./enginematrix.mjs";
 import { WASM_FEATURES, wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
@@ -58,7 +58,7 @@ describe("engine matrix: the feature probe grid", () => {
     });
   });
 
-  it("the wasmtime engine answers the same grid when one is on PATH", { skip: !wasmtimeOnPath() ? "no wasmtime on PATH" : false }, () => {
+  it("the wasmtime engine answers the same grid when one is on PATH", { skip: wasmtimeProbeSkipReason() }, () => {
     const row = wasmtimeProbeGrid();
     // wasmtime is the reference runtime the parity sweep names; the same
     // engines that run the corpus carry every probeable tier the toolchain

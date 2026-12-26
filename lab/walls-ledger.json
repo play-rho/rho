@@ -2603,6 +2603,31 @@
         ]
       },
       "note": "the kernelsbytes155 lane's two-way gate for the byte-string window kernels (kernels/bytes - fill/copy, the SWAR mod-256 row add, the RGB plane pair, the saturating pack): the interleave-carried ratios are the claims - the window walk over the SIMD-off scalar arm (the declared minimum, gated on the fast suite by tools/kernelsbytes155.test.mjs) and over the plain naive byte loop (parity-or-better) - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers"
+    },
+    {
+      "record": "kernels155a.json",
+      "kind": "absolute",
+      "harness": "lab/kernels155-ab.mjs",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 16 warm-ups, min-of-3 interleaved healthy rounds with a calibration reading between rounds, a round past the burst bar poisoned and never counted, live-objects==0 per run) and wasmtime (one spawnSync process per measurement, min-of-2 rounds under the same calibration guard, the driver's clocked spelling reading the WASI preview1 monotonic clock around its rep loop so the measurement is the run, not the spawn); three readings per operation - the kernels call under the default build (the explicit #[cfg(simd)] window arm) over features:[] (the scalar arm, the declared minimum), over the unguarded in-driver naive loop (the declared parity reading), and over the hand-written expert arm (the nn/dsp spelling, no off side by construction)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/kernels155-ab.mjs",
+          "--outDir",
+          "{out}",
+          "--out",
+          "kernels155a.json"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "configs.add-f32-4096.v8.ratios.kernels on/off",
+          "configs.add-f32-4096.wasmtime.ratios.kernels on/off",
+          "configs.add-f32-4096.v8.ratios.kernels vs naive",
+          "configs.dot-f32-4096.v8.ratios.kernels on/off",
+          "configs.countEq-f32-4096.v8.ratios.kernels vs hand"
+        ]
+      },
+      "note": "the kernels155a lane's elementwise/copy/fill/reduction window-arm record (every op the lane touched at the 4096 bulk plus the 16/37/100/1000/4095 sweep sizes, both engines): the interleave-carried ratios are the claims - the window arm over the features:[] scalar arm is the declared minimum (gated on the fast suite by tools/kernels-perf.test.mjs), the naive-loop and hand-arm readings the parity context - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers. The record was assembled chunk-wise (--only passes spliced back with --merge-into, a foreground-pass affair on quiet windows: a several-minutes background run reads the machine's background-QoS throttle as ~20x calibration and every round poisons), so a quiet re-take rides the same chunked spelling rather than one foreground monolith"
     }
   ]
 }

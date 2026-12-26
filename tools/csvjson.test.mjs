@@ -272,7 +272,9 @@ describe("csvjson programs", () => {
       assert.match(run.stdout, /✘ csvjson fixtures .* — main\(\) returned 1/);
       assert.match(
         run.stderr,
-        /ragged: want "ragged: err 2:1: row 2 has 9 fields, header has 2", got "ragged: err 2:1: row 2 has 1 fields, header has 2"/,
+        // std/test's failure line renders strings unquoted (the one-equality
+        // law's Show spellings: "want ab, got cd").
+        /ragged: want ragged: err 2:1: row 2 has 9 fields, header has 2, got ragged: err 2:1: row 2 has 1 fields, header has 2/,
       );
     } finally {
       rmSync(scratchDir, { recursive: true, force: true });
