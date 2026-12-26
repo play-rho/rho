@@ -148,10 +148,10 @@ const lintDoc = assertJson(readFileSync(lintJsonFile, "utf8"), lintJsonFile);
 eq(lintDoc.tool, "rho", `${lintJsonFile}: tool`);
 eq(lintDoc.command, "lint", `${lintJsonFile}: command`);
 const summary = lintDoc.summary;
-for (const field of ["files", "findings", "errors", "failedFiles", "keptFindings"]) {
+for (const field of ["files", "findings", "hints", "errors", "failedFiles"]) {
   if (typeof summary?.[field] !== "number") fail(`${lintJsonFile}: summary.${field} is not a number`);
 }
-if (!Array.isArray(lintDoc.findings) || !Array.isArray(lintDoc.errors)) {
+if (!Array.isArray(lintDoc.findings) || !Array.isArray(lintDoc.hints) || !Array.isArray(lintDoc.errors)) {
   fail(`${lintJsonFile}: findings/errors are not arrays`);
 }
 eq(lintDoc.findings.length, summary.findings, `${lintJsonFile}: the findings count against the array`);

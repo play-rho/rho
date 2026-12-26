@@ -6,8 +6,10 @@
 // the poll/notify pairs answered on the caller's own
 // thread (poll's not-equal fast path in both widths, notify's zero
 // waiters). The pattern library rides the same driver: the handoff's
-// woken count, the generation wait's fast path in both widths, and the
-// barrier's single-party rounds flipping the sense each time.
+// woken count, the generation wait's fast path in both widths, the
+// barrier's single-party rounds flipping the sense each time, and the
+// watchdog's bounded spin answering both ways (the flag-already-rose
+// fast path and the spent budget) in both widths.
 //
 // The dual-arm shape: the real driver is the #[cfg(threads)] arm (run by
 // tools/threads.test.mjs under the tier's declaration); a default build
@@ -105,5 +107,18 @@ fn main() -> i32 {
   let s2 = atomic.barrierWait(base + 80, s1);
   let s3 = atomic.barrierWait(base + 80, s2);
   println("barrier=${s1},${s2},${s3} parties=${atomic.loadI32(base + 88)}");
+  // The watchdog's bounded spin in both widths: a cell that already left
+  // the expected value answers 1 on the first load (the flag-already-rose
+  // fast path — the cell at +64 holds 41, the wide cell at +72 holds
+  // 4242), and a cell that keeps holding the expected value through the
+  // whole budget answers 0 (tiny budgets at +48/+56, cells no other law
+  // touches).
+  atomic.storeI32(base + 48, 0);
+  atomic.storeI64(base + 56, 0i64);
+  let saw = atomic.spinPastI32(base + 64, 0, 1000);
+  let spent = atomic.spinPastI32(base + 48, 0, 8);
+  let sawW = atomic.spinPastI64(base + 72, 0i64, 1000);
+  let spentW = atomic.spinPastI64(base + 56, 0i64, 8);
+  println("spin=${saw},${spent} spinW=${sawW},${spentW}");
   0
 }

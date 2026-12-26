@@ -689,6 +689,9 @@ export interface Lowerer {
   scanBlockInto(block: BlockExpr, visitStmt: (s: Stmt) => void, visitExpr: (e: Expr) => void): void;
   registerLabelFlags(stmt: WhileStmt | LoopExpr | ForStmt, sites: LabeledJumpSite[]): void;
   unregisterLabelFlags(stmt: WhileStmt | LoopExpr | ForStmt): void;
+  labeledJumpTargetOf(stmt: BreakStmt | ContinueStmt): { ctx: LoopCtx | undefined; targetCtx: LoopCtx | undefined; target: WhileStmt | LoopExpr | ForStmt | undefined };
+  labelFlagOf(label: string, isContinue: boolean): IrLocal | undefined;
+  labeledJumpCrosses(stmt: BreakStmt | ContinueStmt, ctx: LoopCtx | undefined, target: WhileStmt | LoopExpr | ForStmt | undefined): boolean;
   emitFlagSet(flag: IrLocal): void;
   emitFlagClear(flag: IrLocal): void;
   emitIfFlagSet(flag: IrLocal, body: () => void): void;

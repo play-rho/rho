@@ -40,7 +40,7 @@ export const COMPONENT_RUNTIME_SEEDS: readonly string[] = [
   "__rho_f64_array_from_raw",
 ];
 
-import { ByteWriter, ValType } from "../encoder.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import {
   BLOCK_VOID,
   OP_BLOCK,
@@ -73,7 +73,6 @@ import {
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
 import { rt } from "./state.js";
 import { FN_RHO_ALLOC, FN_RHO_RAW_ALLOC } from "./ordinals.js";
-import { encodeLocals } from "./typetable.js";
 import { ARRAY_BYTE_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG } from "../../types.js";
 
 const I = ValType.I32;

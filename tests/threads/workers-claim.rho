@@ -9,11 +9,18 @@
 // Shared layout (16-byte stride per worker, so no cell ever overlaps a
 // neighbor): the claim cursor at +0, worker id's i64 sum at +8 + id*16,
 // worker id's done flag at +16 + id*16.
+//
+// Main's done-flag spins ride std/atomic's WATCHDOG pattern
+// (spinPastI32): a budget orders of magnitude past any healthy run, and
+// a spent budget names the stuck flag on stderr and traps instead of
+// hanging the suite silently.
 import "std/atomic";
 
 const RANGE: i32 = 100;
 
 const RANGES: i32 = 10;
+
+const SPINS: i32 = 500000000;
 
 #[cfg(threads)]
 pub fn workerMain(workerId: i32) -> i32 {
@@ -46,8 +53,14 @@ pub fn workerMain(workerId: i32) -> i32 {
 
 fn main() -> i32 {
   let base = atomic.regionBase();
-  while atomic.loadI32(base + 16) == 0 {}
-  while atomic.loadI32(base + 32) == 0 {}
+  if atomic.spinPastI32(base + 16, 0, SPINS) == 0 {
+    eprintln("watchdog done0 cursor=${atomic.loadI32(base + 0)} flags=${atomic.loadI32(base + 16)},${atomic.loadI32(base + 32)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 32, 0, SPINS) == 0 {
+    eprintln("watchdog done1 cursor=${atomic.loadI32(base + 0)} flags=${atomic.loadI32(base + 16)},${atomic.loadI32(base + 32)}");
+    unreachable("watchdog");
+  }
   let total = atomic.loadI64(base + 8) + atomic.loadI64(base + 24);
   // 10 ranges covering 0..999: the closed range's sum, 999*1000/2.
   print("total=${total}");

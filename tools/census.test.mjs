@@ -91,6 +91,16 @@ const SKIP_FILES = new Set([
   // The source-comment dispositions record is the comment-register lane's
   // own audit trail: its rows name the item and the blocks they judged.
   join(REPO, "lab", "notes", "comments153-dispositions.md"),
+  // The scaling-cadence CI-red record is the scaling lane's investigation
+  // note: the branch spellings it sweeps from the CI logs are the data the
+  // verdict rides, not the vocabulary the census polices.
+  join(REPO, "lab", "notes", "scaling-cadence-ci-red.md"),
+  // The test-gap audit is the coverage lane's read-only decision record:
+  // its header names the branch it audited as the corpus the gaps ride.
+  join(REPO, "lab", "notes", "test-gap-2026-12.md"),
+  // The dead-file sweep is the cleanup audit's decision record: its table
+  // names the branches and records it judged as the findings' evidence.
+  join(REPO, "lab", "notes", "dead-file-sweep-2026-12.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a

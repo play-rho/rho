@@ -11,7 +11,6 @@ import {
   ExtDecl,
   FieldExpr,
   FnDecl,
-  ImplDecl,
 } from "../ast.js";
 import { Span } from "../span.js";
 import {
@@ -29,6 +28,8 @@ import {
 } from "../types.js";
 import { Checker, FnContext } from "./core.js";
 import type { CheckerCtor } from "./core.js";
+import { implMethodShellOf } from "./impl-sig.js";
+import { traitMethodSlotOf, traitMethodTemplateOf } from "./trait-template.js";
 import { formatConstDefault } from "../format.js";
 import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
 import { isTypelessCollectionCtor } from "./mono.js";
@@ -606,25 +607,10 @@ return class extends Base {
     let clone: FnDecl;
     let sig: FnSignature;
     try {
-      const params: FnSignature["params"] = method.params.map((param) => ({
-        name: param.name,
-        type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
-        nameSpan: param.nameSpan,
-        ...(param.mutBinding === true ? { mutBinding: true } : {}),
-      }));
-      const returnType = method.returnType
-        ? this.resolveTypeExpr(method.returnType)
-        : this.ctx.unit;
-      sig = {
-        name: mangled,
-        nameSpan: method.nameSpan,
-        params,
-        returnType,
-        declSpan: method.span,
-        isImplMethod: true,
-      };
+      const shell = implMethodShellOf(this, instance, method, mangled);
+      sig = shell.sig;
       if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
-      clone = deepCloneAst(method);
+      clone = shell.clone;
       this.prependConstParamLets(clone, extConstBindings, ext.constParams);
     } finally {
       this.currentSelfType = prevSelf;
@@ -661,68 +647,15 @@ return class extends Base {
     span: Span,
     wantTrait?: string,
   ): FnSignature | undefined {
-    const base = instance.def.genericBase;
-    if (base === undefined) return undefined;
-    const byTrait = this.genericTraitImpls.get(base);
-    if (byTrait === undefined) return undefined;
-    let impl: ImplDecl | undefined;
-    let traitName: string | undefined;
-    let method: FnDecl | undefined;
-    for (const [trait, candidate] of byTrait) {
-      if (wantTrait !== undefined && trait !== wantTrait) continue;
-      const found = candidate.methods.find((m) => m.name === methodName);
-      if (found !== undefined) {
-        impl = candidate;
-        traitName = trait;
-        method = found;
-        break;
-      }
-    }
-    if (impl === undefined || traitName === undefined || method === undefined) return undefined;
-
-    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
-    // A template is recorded only over a collected generic base, so the miss
-    // is unreachable in a healthy compile — guarded anyway: the checker
-    // never throws on user code.
-    if (genericDecl === undefined || genericDecl.typeParams === undefined) return undefined;
-    if (instance.def.typeArgs === undefined) return undefined;
-    const bindings = new Map<string, RhoType>();
+    const template = traitMethodTemplateOf(this, instance, methodName, wantTrait);
+    if (template === undefined) return undefined;
+    const { base, traitName, method, genericDecl, bindings } = template;
     genericDecl.typeParams!.forEach((param, i) => bindings.set(param, instance.def.typeArgs![i]!));
 
-    // The methods table keys on the display spelling (its readers answer
-    // through typeName, which spells module-qualified names with dots); the
-    // mangled method name stays on the raw internal name.
-    const key = displayTypeName(instance.def.name);
-    const mangled = `${instance.def.name}__${methodName}`;
-    if (this.functions.has(mangled)) {
-      const existing = this.functions.get(mangled)!;
-      if (existing.traitName !== traitName) {
-        // Taken by an inherent method or by a concrete trait impl of this
-        // instantiation; either way the name maps to a different body.
-        this.error(
-        `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
-        method.nameSpan,
-        "E0225",
-      );
-      }
-      return existing; // already materialized for this instance
-    }
-
-    const traitDecl = this.traits.get(traitName);
-    // A template is stored only after its trait resolved, so the miss is
-    // unreachable in a healthy compile — but the checker never throws on
-    // user code: without the declaration there is no requirement set to
-    // conform to, so nothing materializes.
-    if (traitDecl === undefined) return undefined;
-    // The materializer answers requirement names only. A name the trait
-    // does not declare is an extra impl method — refused at the declaration
-    // (E0228) — and materializing it would dereference a requirement
-    // signature that does not exist; fall through instead, and the call
-    // site reads the ordinary no-method diagnostic.
-    const req = traitDecl.methods.find((m) => m.name === methodName);
-    if (req === undefined) return undefined;
-    const typeMethods = this.methods.get(key) ?? new Map<string, FnSignature>();
-    this.methods.set(key, typeMethods);
+    const slot = traitMethodSlotOf(this, instance, traitName, methodName, method);
+    if (slot === undefined) return undefined;
+    if (slot.taken) return slot.existing; // already materialized for this instance
+    const { mangled, req, typeMethods } = slot;
 
     const prevSelf = this.currentSelfType;
     const prevBindings = this.typeBindings;
@@ -732,31 +665,16 @@ return class extends Base {
     let sig: FnSignature;
     let reqRet: RhoType;
     try {
-      const params: FnSignature["params"] = method.params.map((param) => ({
-        name: param.name,
-        type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
-        nameSpan: param.nameSpan,
-        ...(param.mutBinding === true ? { mutBinding: true } : {}),
-      }));
-      const returnType = method.returnType
-        ? this.resolveTypeExpr(method.returnType)
-        : this.ctx.unit;
-      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan, traitName);
-      sig = {
-        name: mangled,
-        nameSpan: method.nameSpan,
-        params,
-        returnType,
-        declSpan: method.span,
-        isImplMethod: true,
-      };
+      const shell = implMethodShellOf(this, instance, method, mangled);
+      this.refuseSliceReturnType(shell.returnType, method.returnType?.span ?? method.nameSpan, traitName);
+      sig = shell.sig;
       sig.traitName = traitName;
       // The trait's requirement signatures are concrete (traits have no type
       // parameters of their own), so they resolve against this instance and
       // must agree with the impl's concrete signature.
       reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
-      clone = deepCloneAst(method);
+      clone = shell.clone;
     } finally {
       this.currentSelfType = prevSelf;
       this.typeBindings = prevBindings;

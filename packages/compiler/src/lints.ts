@@ -15,15 +15,18 @@
  * a program that merely compiles.
  *
  * Fix edits are source spans plus replacement text, attached to the
- * diagnostic's `fix` field (see `DiagnosticFix` in span.ts). Every edit is
- * checked against the module's comments first: a fix whose deleted or
- * replaced region would take a comment with it is refused (the diagnostic
- * still reports, without a fix) — the formatter's never-lose-a-comment law,
- * applied to mechanical edits. A fix that cannot be proven
- * semantics-preserving is refused the same way: a lint without a safe
- * mechanical fix reports but does not fix. W0210 is always in that class:
- * the shape alone cannot prove that a range loop evaluates the bound and
- * indexes the sequence with the same effects (see `matchIndexLoop`).
+ * diagnostic's `fix` field (see `DiagnosticFix` in span.ts) — only for the
+ * fixes the rule table declares `carried` (the cast deletion, the doc
+ * skeleton, the unwrapOr rewrite); `rho lint --fix` and the language
+ * server apply the same edits. Every edit is checked against the module's
+ * comments first: a fix whose deleted or replaced region would take a
+ * comment with it is refused (the diagnostic still reports, without a
+ * fix) — the formatter's never-lose-a-comment law, applied to mechanical
+ * edits. A fix that cannot be proven semantics-preserving is refused the
+ * same way: a lint without a safe mechanical fix reports but does not fix.
+ * W0210 never carries one (see `matchIndexLoop`); its range-loop
+ * conversion is the rule table's editor-only fix, offered under the
+ * stricter `rangeLoopConversionEdits` proof and never applied in batch.
  *
  * The module is pure TypeScript with zero Node-only dependencies,
  * browser-safe like the rest of the compiler.
@@ -31,10 +34,11 @@
 
 import type { BlockExpr, CastExpr, DestructurePattern, Expr, Item, Module, Pattern, Stmt } from "./ast.js";
 import type { RedundantCast, UnwrapOrMatch } from "./checker.js";
+import type { RhoType } from "./types.js";
 import { scanComments, type CommentToken } from "./lexer.js";
 import { docExampleBlocks, isRhoDocBlock, parseDocSections } from "./doc-text.js";
-import { makeWarning, type Diagnostic } from "./span.js";
-import { lintCode, lintFixFamily, missingDocSkeleton } from "./lint-rules.js";
+import { makeError, makeHint, makeWarning, type Diagnostic, type Span } from "./span.js";
+import { lintCode, lintFixFamily, lintSeverity, missingDocSkeleton } from "./lint-rules.js";
 
 // The lint rule ids derive from the rule table (the one source of truth the
 // CLI and the language server read beside this pass): the code, the quick
@@ -138,6 +142,12 @@ export interface LintModuleInput {
   isTopLevelProfiledUnit: boolean;
   /** The voices the caller resolved for this module (see `lintVoiceFor`). */
   voice: LintVoice;
+  /**
+   * The checker's resolved expression types. W0210 reads the sequence's type
+   * to report only built-in indexable sequences; a user-defined `len` or
+   * `Index` implementation is code, not a walk the lint may prescribe over.
+   */
+  types?: ReadonlyMap<Expr, RhoType>;
 }
 
 /** Run the voices over one module; each returns the diagnostics it finds. */
@@ -195,7 +205,7 @@ export function redundantCastLints(
     // the mechanical edit cannot prove.
     if (localStart === undefined) {
       out.push(
-        withData(makeWarning(message, { start: operandEnd, end }, REDUNDANT_CAST_LINT_CODE), {
+        withData(lintDiagnostic(REDUNDANT_CAST_LINT_CODE, message, { start: operandEnd, end }), {
           fix: "remove-cast",
         }),
       );
@@ -203,7 +213,7 @@ export function redundantCastLints(
     }
     const start = localStart + info.base;
     const diagnostic = withData(
-      makeWarning(message, { start, end }, REDUNDANT_CAST_LINT_CODE),
+      lintDiagnostic(REDUNDANT_CAST_LINT_CODE, message, { start, end }),
       { fix: "remove-cast" },
     );
     // The fix deletes the region only when no comment sits inside it —
@@ -330,7 +340,7 @@ export function unwrapOrLints(
       (lostComment
         ? "; this match's text keeps the mechanical rewrite off, so the change is by hand)"
         : "; 'rho lint --fix' rewrites it)");
-    const diagnostic = makeWarning(message, match.span, UNWRAP_OR_LINT_CODE);
+    const diagnostic = lintDiagnostic(UNWRAP_OR_LINT_CODE, message, match.span);
     if (!lostComment) {
       diagnostic.fix = { edits: [{ start: match.span.start, end: match.span.end, text: replacement }] };
     }
@@ -500,6 +510,24 @@ const DOC_ITEM_KINDS: Partial<Record<Item["kind"], string>> = {
  */
 export { missingDocSkeleton } from "./lint-rules.js";
 
+/**
+ * One lint finding at the rule table's declared severity: every emission
+ * in this pass reads its severity from the rule's own row (the
+ * disposition law — no emission may pick a severity of its own), so the
+ * CLI's counting and the language server's publish derive from the table
+ * by construction.
+ */
+function lintDiagnostic(
+  code: string,
+  message: string,
+  span: { start: number; end: number },
+): Diagnostic {
+  const severity = lintSeverity(code);
+  if (severity === "hint") return makeHint(message, span as Span, code);
+  if (severity === "error") return makeError(message, span as Span, code);
+  return makeWarning(message, span as Span, code);
+}
+
 /** A warning carrying mechanical edits, the shape `--fix` and the LSP read. */
 function warningWithFix(
   message: string,
@@ -507,7 +535,7 @@ function warningWithFix(
   code: string,
   edits: Array<{ start: number; end: number; text: string }>,
 ): Diagnostic {
-  return { ...makeWarning(message, span, code), fix: { edits } };
+  return { ...lintDiagnostic(code, message, span), fix: { edits } };
 }
 
 /** Attach the structured quick-fix payload (`data`) to a built diagnostic. */
@@ -568,10 +596,10 @@ function missingDocLints(input: LintModuleInput): Diagnostic[] {
       // `mod.rho`, and the unit's name is the segment above it.
       const unitStem = stemOf(input.path) === "mod" ? input.path.split(/[\\/]/).slice(-2, -1)[0] ?? "mod" : stemOf(input.path);
       out.push(
-        makeWarning(
+        lintDiagnostic(
+          MISSING_MODULE_EXAMPLE_LINT_CODE,
           `std-profile unit '${unitStem}' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a \`\`\`rho block; the tested-examples law compiles and runs it)`,
           { start: base, end: base },
-          MISSING_MODULE_EXAMPLE_LINT_CODE,
         ),
       );
     }
@@ -610,6 +638,12 @@ interface BodyFacts {
   sequenceMemberTouched: boolean;
   /** The body assigns the sequence binding itself. */
   sequenceWritten: boolean;
+  /**
+   * The body calls code, builds a closure, defers work, or writes through
+   * an index. Any of these may mutate the sequence through an alias, run a
+   * user-defined `Index.set`, or capture the counter; none is a plain walk.
+   */
+  opaqueEffect: boolean;
 }
 
 function freshFacts(): BodyFacts {
@@ -620,19 +654,46 @@ function freshFacts(): BodyFacts {
     continueTargetsLoop: false,
     sequenceMemberTouched: false,
     sequenceWritten: false,
+    opaqueEffect: false,
   };
+}
+
+/**
+ * The built-in sequences whose `.len()` and `seq[i]` are compiler
+ * operations. A `string` is not one: the language refuses `s[i]` (walk
+ * characters with `for..in`, read one with `charAt`), so no manual loop
+ * shape can stand over a string.
+ */
+function isBuiltinIndexSequence(type: RhoType | undefined): boolean {
+  if (type === undefined) return false;
+  return type.kind === "array" || type.kind === "bytes";
 }
 
 /**
  * The manual-index-loop lint over one module: every
  * `let mut i = 0; while i < E.len() { ... E[i] ...; i += 1 }` shape in every
- * statement block, as a report-only W0210 warning. The lint never attaches
- * a fix: the syntactic shape does not prove that `for i in 0..E.len()` has
- * the same meaning. A range evaluates both bounds once before the loop,
- * while the `while` re-evaluates `E.len()` every iteration; arrays are
- * references, so a callee or an alias can change that length, and a
- * user-defined `len` or `Index.get`/`set` can have arbitrary effects.
- * Rewriting safely needs semantic evidence the pass does not have.
+ * statement block, as a report-only W0210 hint at the rule table's declared
+ * severity. The checker's types must say the sequence is a compiler-owned
+ * `Array`, `Bytes` or `string`: a user-defined `len` or `Index.get`/`set`
+ * is code with effects this pass cannot bound, so it stays silent.
+ *
+ * The diagnostic never attaches a fix — `rho lint --fix` has nothing to
+ * apply. Even on a built-in sequence, a range evaluates its bound once
+ * before the loop while the `while` re-evaluates `E.len()` every iteration,
+ * and arrays are references; the facts below keep the walks that could
+ * change the length out of the lint entirely, and the editor's opt-in
+ * conversion (see `rangeLoopConversionEdits`) re-derives the same proof
+ * over the current buffer before it offers anything.
+ *
+ * It reports only the plain local walk. A loop whose counter is
+ * written elsewhere, continued, read after the loop, rebound or captured,
+ * whose sequence is touched by name, or whose body calls code, writes an
+ * element or defers work is how the language spells a walk with extra
+ * behavior, not a mistake; the lint stays silent rather than demand a
+ * suppression file or steer the reader into a different program. There is
+ * no inline directive, no suppression file and no baseline: a hint never
+ * fails `rho lint`, so a deliberate plain walk needs no acknowledgement to
+ * keep the tree green.
  */
 function manualIndexLoopLints(input: LintModuleInput): Diagnostic[] {
   const { module } = input;
@@ -642,7 +703,7 @@ function manualIndexLoopLints(input: LintModuleInput): Diagnostic[] {
       const prev = block.stmts[k - 1]!;
       const loop = block.stmts[k]!;
       if (prev.kind !== "LetStmt" || loop.kind !== "WhileStmt") continue;
-      const hit = matchIndexLoop(prev, loop, block, k);
+      const hit = matchIndexLoop(prev, loop, block, k, input.types);
       if (hit !== undefined) out.push(hit);
     }
   };
@@ -890,11 +951,11 @@ function walkFactsStmt(
         if (rootsAt(target.object, counter)) facts.counterWritten = true;
         walkFactsExpr(target.object, counter, seq, facts, nested);
       } else {
-        // An index write through the sequence (`xs[k] = v`) keeps `.len()`
-        // where it was, so it is no refusal fact; a write through the
-        // counter can only be a shadowed binding's — the rebinding check
-        // refuses those, and this marks it for the fix's honesty too.
+        // A write through an index may dispatch to a user-defined
+        // `Index.set`, whose effects the syntax cannot bound. A write
+        // through the counter is also a second counter write.
         if (rootsAt(target.object, counter)) facts.counterWritten = true;
+        facts.opaqueEffect = true;
         walkFactsExpr(target.object, counter, seq, facts, nested);
         walkFactsExpr(target.index, counter, seq, facts, nested);
       }
@@ -931,6 +992,7 @@ function walkFactsStmt(
       if (stmt.value !== undefined) walkFactsExpr(stmt.value, counter, seq, facts, nested);
       return;
     case "DeferStmt":
+      facts.opaqueEffect = true;
       walkFactsStmt(stmt.stmt, counter, seq, facts, nested);
       return;
     case "ExprStmt":
@@ -988,6 +1050,7 @@ function walkFactsExpr(
       walkFactsExpr(expr.right, counter, seq, facts, nested);
       return;
     case "CallExpr":
+      facts.opaqueEffect = true;
       if (rootsAt(expr, seq)) facts.sequenceMemberTouched = true;
       if (rootsAt(expr, counter)) facts.counterWritten = true;
       walkFactsExpr(expr.callee, counter, seq, facts, nested);
@@ -1049,6 +1112,7 @@ function walkFactsExpr(
       return;
     }
     case "ClosureExpr": {
+      facts.opaqueEffect = true;
       if (expr.params.some((param) => param.name === counter)) facts.counterRebound = true;
       walkBlockFacts(expr.body, counter, seq, facts, nested);
       return;
@@ -1228,17 +1292,46 @@ function blockUsesCounter(block: BlockExpr, counter: string): boolean {
   return block.tail !== undefined && exprUsesCounter(block.tail, counter);
 }
 
+/** One matched manual-index-loop candidate that passed the strict plain-walk proof. */
+interface IndexLoopHit {
+  /** The counter's `let mut i = 0;` statement (the diagnostic's anchor). */
+  letStmt: Extract<Stmt, { kind: "LetStmt" }>;
+  /** The `while` statement following it. */
+  loop: Extract<Stmt, { kind: "WhileStmt" }>;
+  /** The condition's `<` right side — the `seq.len()` call whose end ends the header. */
+  cond: Extract<Expr, { kind: "BinaryExpr" }>;
+  /** The counter's name (`i`). */
+  counter: string;
+  /** The walked sequence's name (`xs`). */
+  seq: string;
+  /** The trailing `i += 1;` statement (the shape's step; always present on a hit). */
+  increment: Extract<Stmt, { kind: "AssignStmt" }>;
+}
+
 /**
- * Match one let+while pair as the manual index loop and build its
- * report-only diagnostic. The facts below name the hazards visible from the
- * syntax; their absence is not a proof that the rewrite preserves meaning.
+ * Match one let+while pair against the strict plain-walk proof: the shape
+ * (`let mut i = 0; while i < seq.len() { ... seq[i] ...; i += 1 }`), the
+ * checker-resolved built-in sequence (so `.len()` and `seq[i]` are
+ * compiler operations, not a user-defined `len` or `Index`), and a body
+ * whose only behavior is the indexed read — no call, closure, deferred
+ * statement, index write or other alias escape that could change the
+ * length; the counter not written elsewhere, rebound, captured or read
+ * after the loop; and no `continue` targeting the loop (the `while` form's
+ * `continue` skips the step, the `for` form's advances).
+ *
+ * Under this proof the loop IS a plain local walk: its length cannot move
+ * during the body, so a range that evaluates `seq.len()` once walks the
+ * same elements with the same counter values. Both the lint (the finding
+ * exists) and the opt-in conversion (the edit is honest) read this one
+ * predicate — the two can never disagree about what is provable.
  */
-function matchIndexLoop(
+function matchIndexLoopHit(
   letStmt: Extract<Stmt, { kind: "LetStmt" }>,
   loop: Extract<Stmt, { kind: "WhileStmt" }>,
   block: BlockExpr,
   loopAt: number,
-): Diagnostic | undefined {
+  types: ReadonlyMap<Expr, RhoType> | undefined,
+): IndexLoopHit | undefined {
   if (
     letStmt.isMut !== true ||
     letStmt.destructure !== undefined ||
@@ -1267,6 +1360,11 @@ function matchIndexLoop(
   }
   const seq = lenCall.callee.object.name;
   if (seq === counter || seq === "_") return undefined;
+  // Only a compiler-owned sequence qualifies. A user-defined `len` is a
+  // method call and a user-defined `Index` dispatches `seq[i]` to its
+  // `get`; either may do more than read. The syntax alone cannot tell, so
+  // the checker's answer is required and an unknown type stays silent.
+  if (!isBuiltinIndexSequence(types?.get(lenCall.callee.object))) return undefined;
 
   const facts = freshFacts();
   const body = loop.body;
@@ -1293,22 +1391,138 @@ function matchIndexLoop(
   if (body.tail !== undefined) walkFactsExpr(body.tail, counter, seq, facts, false);
   if (!facts.indexesSequence) return undefined; // no `seq[counter]` in the body: a bare counting loop is not the shape
 
-  const shape = `'let mut ${counter} = 0; while ${counter} < ${seq}.len() { ... ${seq}[${counter}] ...; ${counter} += 1 }'`;
-  // Known hazards, named: the reader (and a recorded keep) can quote them
-  // without re-deriving them. They only add detail to the warning; the lint
-  // never carries a fix, with or without any of them.
-  const reasons: string[] = [];
-  if (facts.counterRebound) reasons.push("the body binds the counter again");
-  if (facts.counterWritten) reasons.push("the body writes the counter elsewhere");
-  if (facts.continueTargetsLoop) reasons.push("a `continue` targets the loop");
-  if (facts.sequenceMemberTouched) reasons.push("the body touches the sequence by name");
-  if (facts.sequenceWritten) reasons.push("the body assigns the sequence");
-  if (increment === undefined) reasons.push("the trailing step is not `+= 1`");
-  if (counterUsedAfter(block, loopAt + 1, counter)) reasons.push("the counter is read after the loop");
-  const known = reasons.length > 0 ? `; this shape also shows: ${reasons.join("; ")}` : "";
+  // Only the plain local walk is a hit. Every fact below marks a loop that
+  // does more than pace the sequence read: silence is the verdict, not a
+  // warning to be kept in an allowlist or a rewrite to be forced.
+  const hasHazard =
+    increment === undefined ||
+    facts.counterRebound ||
+    facts.counterWritten ||
+    facts.continueTargetsLoop ||
+    facts.sequenceMemberTouched ||
+    facts.sequenceWritten ||
+    facts.opaqueEffect ||
+    counterUsedAfter(block, loopAt + 1, counter);
+  if (hasHazard) return undefined;
+  return { letStmt, loop, cond, counter, seq, increment };
+}
+
+/**
+ * Match one let+while pair as the manual index loop and build its
+ * report-only hint diagnostic. The strict proof (see `matchIndexLoopHit`)
+ * holds on a hit; the diagnostic carries no fix — the conversion is the
+ * editor's opt-in action (`rangeLoopConversionEdits`), never a batch
+ * rewrite.
+ */
+function matchIndexLoop(
+  letStmt: Extract<Stmt, { kind: "LetStmt" }>,
+  loop: Extract<Stmt, { kind: "WhileStmt" }>,
+  block: BlockExpr,
+  loopAt: number,
+  types: ReadonlyMap<Expr, RhoType> | undefined,
+): Diagnostic | undefined {
+  const hit = matchIndexLoopHit(letStmt, loop, block, loopAt, types);
+  if (hit === undefined) return undefined;
+  const shape = `'let mut ${hit.counter} = 0; while ${hit.counter} < ${hit.seq}.len() { ... ${hit.seq}[${hit.counter}] ...; ${hit.counter} += 1 }'`;
   const message =
-    `'${counter}' paces the loop by hand — ${shape} is the manual index loop` +
-    ` (consider 'for ${counter} in 0..${seq}.len()' only after checking that the sequence length, ` +
-    `the counter's lifetime and the indexed reads keep their meaning${known}; 'rho lint --fix' does not rewrite it)`;
-  return makeWarning(message, letStmt.span, MANUAL_INDEX_LOOP_LINT_CODE);
+    `'${hit.counter}' paces the loop by hand — ${shape} is the manual index loop` +
+    ` (consider 'for ${hit.counter} in 0..${hit.seq}.len()' only after checking that the sequence length, ` +
+    `the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)`;
+  return lintDiagnostic(MANUAL_INDEX_LOOP_LINT_CODE, message, letStmt.span);
+}
+
+/**
+ * The opt-in range-loop conversion's edits over one let+while pair whose
+ * diagnostic the lint raised: `anchor` (a composite offset naming the
+ * counter declaration's span start) locates the pair the diagnostic came
+ * from; the strict proof is re-derived over the current module — a stale
+ * diagnostic over an edited buffer finds no hit and converts nothing.
+ * Returns the three edits (delete the counter's line, rewrite the header,
+ * delete the step's line) with their text replaced, or undefined when the
+ * proof fails or a rewritten region would take a comment with it (the
+ * formatter's never-lose-a-comment law). The edits carry composite
+ * offsets; the lint command never applies them (the rule table declares
+ * the fix editor-only).
+ */
+export interface RangeLoopConversion {
+  /** The three edits, in composite offsets. */
+  edits: Array<{ start: number; end: number; text: string }>;
+  /** The rewritten loop's spelling (`for i in 0..xs.len()`), for the action's title. */
+  spelling: string;
+}
+
+export function rangeLoopConversionEdits(
+  source: string,
+  module: Module,
+  base: number,
+  types: ReadonlyMap<Expr, RhoType> | undefined,
+  anchor: number,
+): RangeLoopConversion | undefined {
+  let hit: IndexLoopHit | undefined;
+  const visit = (block: BlockExpr): void => {
+    if (hit !== undefined) return;
+    for (let k = 1; k < block.stmts.length; k++) {
+      const prev = block.stmts[k - 1]!;
+      const loop = block.stmts[k]!;
+      if (prev.kind !== "LetStmt" || loop.kind !== "WhileStmt") continue;
+      if (prev.span.start !== anchor) continue;
+      hit = matchIndexLoopHit(prev, loop, block, k, types);
+      if (hit !== undefined) return;
+    }
+  };
+  scanModuleBlocks(module.items, visit);
+  if (hit === undefined) return undefined;
+  const { letStmt, loop, cond, counter, seq, increment } = hit;
+
+  // The three regions, in file-local offsets: the counter's whole line, the
+  // header text, the step's whole line. A comment inside any of them would
+  // be deleted or overwritten text — the conversion refuses (the hint
+  // stays; the author re-spells the loop by hand around their words).
+  const lineStart = (offset: number): number => source.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
+  const lineEnd = (offset: number): number => {
+    const nl = source.indexOf("\n", offset);
+    return nl === -1 ? source.length : nl;
+  };
+  const letStart = letStmt.span.start - base;
+  const letLineStart = lineStart(letStart);
+  const letLineEnd = lineEnd(letStmt.span.end - base);
+  const headerStart = loop.span.start - base;
+  const headerEnd = cond.span.end - base;
+  const stepStart = increment.span.start - base;
+  const stepLineStart = lineStart(stepStart);
+  const stepLineEnd = lineEnd(increment.span.end - base);
+  // A whole-line deletion assumes the line carries only that statement: a
+  // one-line loop (`let mut i = 0; while ... { ... }` on one physical line)
+  // would lose its neighbors, so the conversion refuses unless the rest of
+  // each line is plain whitespace.
+  if (source.slice(letStmt.span.end - base, letLineEnd).trim() !== "") return undefined;
+  if (source.slice(increment.span.end - base, stepLineEnd).trim() !== "") return undefined;
+
+  const comments = scanComments(source);
+  const deleted = [
+    { start: letLineStart, end: letLineEnd },
+    { start: headerStart, end: headerEnd },
+    { start: stepLineStart, end: stepLineEnd },
+  ];
+  for (const comment of comments) {
+    for (const region of deleted) {
+      if (comment.start < region.end && comment.end > region.start) return undefined;
+    }
+  }
+  // The header text must really spell the shape's `while` — a synthetic or
+  // exotic span converts nothing.
+  if (!/^while\b/.test(source.slice(headerStart, headerStart + 5))) return undefined;
+
+  const spelling = `for ${counter} in 0..${seq}.len()`;
+  const newlineOrNothing = (end: number): number => (end < source.length && source[end] === "\n" ? 1 : 0);
+  return {
+    edits: [
+      // The counter's whole line (its indentation rode lineStart; the
+      // newline goes with it, so no blank line is left behind).
+      { start: letLineStart + base, end: letLineEnd + newlineOrNothing(letLineEnd) + base, text: "" },
+      { start: loop.span.start, end: cond.span.end, text: spelling },
+      { start: stepLineStart + base, end: stepLineEnd + newlineOrNothing(stepLineEnd) + base, text: "" },
+    ],
+    spelling,
+  };
 }

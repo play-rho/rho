@@ -2162,11 +2162,11 @@
     },
     {
       "record": "memaudit2-survey.json",
-      "kind": "census",
+      "kind": "absolute",
       "harness": "lab/lsp-steady.mjs + the audit's inline probes (compile-once/compile-loop drivers, /usr/bin/time -l peak reads, the snapshot retainer walk)",
       "engines": "V8 heap retention and /usr/bin/time max RSS over the real compiled compiler and the real LSP server; memory metrics are load-insensitive and stand as verdicts while the audit window's walls are named and claimed nowhere (load 17 -> 155.8 over the saturation bar 120, the calibration kernel quiet at 1.0x — the darwin corner the ledger names)",
       "note": "the second memory/complexity audit's survey record: compiler peak linear (131.8/183.6/207.1 MB peak RSS over 30/240/480 generated units, ~50-110 KB per added unit), cross-compile retention plateauing (46.4 -> 48.0 MB by round 25 then flat), sourcemap lifetime opt-in and sink-clean with no caller retaining one, the playground/site loop single-slot with the worker pool terminated per run (the browser heap leg skipped, named: saturated-load attribution), the project-graph walks Map-keyed and request-shaped with no new quadratic site, the pack path zipping in-memory entries and the pack path staging exactly one copy. Its one HIGH is the worker run table's leak, cured on the same lane with its own record.",
-      "reason": "the survey's numbers ride one-off probes against the lane's tree (the generated-project compile drivers, the /usr/bin/time peak reads, the heap-snapshot retainer walk) and its one rerunnable driver is the A/B, whose retake lives on the fix record's own row (lsp-workerjobs.json); the survey re-measures on the next audit lane, never by retake"
+      "reason": "memory metrics are load-insensitive and stand as the record's verdicts; the audit's compile-loop wall lines ride the same window's load (17 -> 155.8 over the saturation bar 120) and are context the record claims nowhere, so the survey stays out of the quiet re-take plan"
     },
     {
       "record": "comptime-hyphen-tables.json",
@@ -2702,6 +2702,96 @@
         ]
       },
       "note": "the conv lane's consumer record (the consumers migration's conv slice): the kernels conv2d walks beat nn's hand arms at every 16-column-block-interior shape on both engines, the FIR walk beats audio's hand arm where the walk dominates (the reversed taps row re-names the FIR shape-law no-go both arms share), the same padding's skip-tap zero-sign law holds by construction, and the resampleDecision block carries the KEPT EXCEPTION verdict for audio's Clip.resample with its measured gap; the interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
+    },
+    {
+      "record": "incremental-scaling.json",
+      "kind": "absolute",
+      "harness": "lab/incremental-scaling.mjs",
+      "engines": "rho on V8 (the compile runs in-process; the record's wallMs columns are the 2000-file project's cold, incremental and full-recompile walls)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/incremental-scaling.mjs",
+          "--out",
+          "results/walls-retake/incremental-scaling.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/incremental-scaling.json",
+        "headlines": [
+          "wallMs.cold",
+          "wallMs.incremental",
+          "wallMs.fullRecompile"
+        ]
+      },
+      "note": "the generated-2000-project incremental compile walls; the original run rode loadavg 154.1 (the record's own load note says the numbers want a quiet run to mean anything absolute), so the quiet re-take is the plan"
+    },
+    {
+      "record": "ssa-spike.json",
+      "kind": "absolute",
+      "harness": "lab/ssa-spike/run.mjs",
+      "engines": "rho on V8 (the spike compiles the optimization ADR's numeric loop in-process and times the structured-SSA rewrite's cost_samples_us on one quiet window, loadavg 8.19 -> 5.5)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/ssa-spike/run.mjs",
+          "--out",
+          "results/walls-retake/ssa-spike.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/ssa-spike.json"
+      },
+      "note": "the optimization-IR ADR step-1 shape evidence: the structured-SSA rewrite's cost on the numeric loop; the ADR's step-2 measurements ride the optimizer lane's own results records"
+    },
+    {
+      "record": "lexparse-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/lexparse-ab.mjs",
+      "engines": "rho on V8, three arms in one interleaved process (per-arm module graphs via import(url#tag); each --ref arm materializes a detached worktree at its commit with node_modules symlinked and the repo's tsc building the compiler package there)",
+      "reason": "the arms are commit eras of the compiler front-end (master 89c2c523e, the lane's span-shift commit 70f461a22, the lane dist) — the lane's merge changes what the current dist is, so the recorded pair's ratio lives in its era; the harness rebuilds any commit list it is handed, and a re-take re-runs lab/lexparse-ab.mjs --ref master --ref <commit> --dist <dir> with the wanted eras",
+      "note": "the lane-lexparse front-end A/B, definitive three-arm window (30 rounds x 4 reps = 120 readings per leg per arm, load 24-18, calibration 0.93-1.01, no leg poisoned): the in-place span shift for a fresh import parse plus the lexer's inlined hot-loop character classes; scale (150-file project check) reads 1.089 min / 1.136 p27 master over lane, wide neutral, midsize at the 3 ms noise floor"
+    },
+    {
+      "record": "lexparse-midsize-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/lexparse-ab.mjs",
+      "engines": "rho on V8, two arms (master ref worktree, lane dist) in one interleaved process, the same per-arm module-graph split as lexparse-ab.json",
+      "reason": "the same era law as the lexparse-ab.json row: master 89c2c523e against the lane dist; a re-take re-runs the harness with the wanted --ref list",
+      "note": "the type-check leg's high-power window (24 rounds x 10 reps = 240 readings per leg per arm, load 74-49, calibration 1.05/1.03): midsize (examples/parallel-filter.rho through buildProject — the type-check-on-keystroke and rho check path) reads 1.224 min / 1.064 p27, scale 1.222 min / 1.300 p27, wide 1.060 min / 1.019 p27; the legs name themselves poisoned by the churn bands (the min-of-5 probes inflated; the verdict columns ride the interleaved mins and p27s over the 240 timed readings)"
+    },
+    {
+      "record": "oirgvn-round1.json",
+      "kind": "ab-eras",
+      "harness": "lab/oirgvn-ab.mjs",
+      "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime 40.0.0 (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build, the compile wall sampled separately, the load averages recorded at every leg's boundary",
+      "reason": "the loaded-era counterfactual the surface law cites — its machine block names the saturation (loadavg 69-95 on 12 cores) and its own recipe defers the verdict to a second round; the round-2 record is the quiet-era run that supersedes it, so this row exists so the coverage law sees the file and no re-take of its own",
+      "note": "the step-2 A/B's first round: the fir 30x / luma 3.4x in-process regressions that pinned the mechanism (the oir-legalized loop spelling is a shape the downstream loop passes' matchers refuse) and forced the pass-level surface law — the record the ADR's step 2 names"
+    },
+    {
+      "record": "oirgvn-round2.json",
+      "kind": "ab-eras",
+      "harness": "lab/oirgvn-ab.mjs",
+      "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build, the compile wall sampled separately, the load averages recorded at every leg's boundary",
+      "retake": {
+        "command": [
+          "node",
+          "lab/oirgvn-ab.mjs",
+          "--out",
+          "results/walls-retake/oirgvn-round2.json",
+          "--compare",
+          "results/oirgvn-round2.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/oirgvn-round2.json"
+      },
+      "note": "the step-2 A/B's post-surface-law record: the pass declines while-bearing functions (the ADR's amended step 2), so the loop-heavy set compiles byte-identically on all 9 programs and every ratio is the same-bytes noise floor, not a rewrite verdict; the census split moves from round 1's 7316/4743 to 6132/6427 (51.2% bailed). The run rode loadavg 34->22 (1-min), above the quiet bar — the drift discipline names it and the stability leg carries the twin below"
+    },
+    {
+      "record": "oirgvn-round2b.json",
+      "kind": "ab-eras",
+      "harness": "lab/oirgvn-ab.mjs",
+      "engines": "rho on V8 (in-process, the rho run engine path: a fresh instantiate per leg, one warm-up call, then min/median of 21 timed main() calls) and wasmtime (min-of-7 spawns per side); per program the legacy pipeline against the same tree optPipeline:\"oir\" build",
+      "reason": "the same-era stability twin of oirgvn-round2.json (run minutes later at loadavg 20->28, the --compare leg naming the twin drift 178% worst — both rounds above the quiet bar, so the wall numbers are facts, not verdicts); the load-bearing claims are structural and identical across the twins: byte-identical on 9 of 9, the census split equal, the compile walls equal; no re-take of its own",
+      "note": "row exists so the coverage law sees the file; the structural claims read off the twin, never the absolute walls"
     }
   ]
 }

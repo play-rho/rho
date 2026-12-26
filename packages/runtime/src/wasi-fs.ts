@@ -25,13 +25,24 @@
  * and a file descriptor behaves beside them under the same laws.
  */
 
-import { RhoExit } from "./errors.js";
+import {
+  APPEND,
+  CREAT,
+  EEXIST,
+  EXCL,
+  TRUNC,
+  EBADF,
+  EINVAL,
+  ENOENT,
+  ENOTDIR,
+  createFsCore,
+  type FsWrite,
+} from "./fs-core.js";
+
+export type { FsWrite } from "./fs-core.js";
 
 /** The seeded root: one entry per file name (relative, no leading slash). */
 export type FsSeedFiles = Record<string, Uint8Array | string>;
-
-/** Receives the program's fd 1/fd 2 text, one call per write. */
-export type FsWrite = (text: string, fd: number) => void;
 
 /** One file of the root, held so a descriptor's growth stays visible. */
 interface RootFile {
@@ -48,24 +59,6 @@ interface OpenFile {
   /** An append-mode descriptor: every write lands at the end. */
   append: boolean;
 }
-
-/** WASI errno: bad file descriptor. */
-const EBADF = 8;
-/** WASI errno: no such file or directory. */
-const ENOENT = 44;
-/** WASI errno: not a directory. */
-const ENOTDIR = 54;
-/** WASI errno: invalid argument. */
-const EINVAL = 28;
-/** WASI errno: file exists. */
-const EEXIST = 20;
-
-/** `path_open`'s oflags bits (preview1's own). */
-const CREAT = 1;
-const EXCL = 4;
-const TRUNC = 8;
-/** `path_open`'s fdflags bit: writes land at the end. */
-const APPEND = 1;
 
 /**
  * The fs-tier preview1 imports over one seeded root, plus the hook that
@@ -91,61 +84,16 @@ export function wasiFileRootImports(
       typeof source === "string" ? new TextEncoder().encode(source) : new Uint8Array(source);
     files.set(clean.join("/"), { bytes });
   }
-  let memory: WebAssembly.Memory | undefined;
-  let cachedBuffer: ArrayBuffer | undefined;
-  let view: DataView | undefined;
-  let bytes: Uint8Array | undefined;
-  const refreshViews = (): { view: DataView; bytes: Uint8Array } => {
-    const buffer = memory!.buffer;
-    if (view === undefined || bytes === undefined || buffer !== cachedBuffer) {
-      cachedBuffer = buffer;
-      view = new DataView(buffer);
-      bytes = new Uint8Array(buffer);
-    }
-    return { view: view!, bytes: bytes! };
-  };
 
-  // The descriptor table: fd 3 is the root, 4+ are open files.
-  const open = new Map<number, OpenFile>();
-  let nextFd = 4;
-  const fileEntry = (fd: number): OpenFile | undefined => open.get(fd);
-
-  /** A caller-named path under the root: decoded, `..`-climbs refused. */
-  const pathUnder = (path: number, pathLen: number): string | undefined => {
-    if (memory === undefined) return undefined;
-    const { bytes: mem } = refreshViews();
-    if (path < 0 || pathLen < 0 || path + pathLen > mem.length) return undefined;
-    const name = new TextDecoder("utf-8", { fatal: false }).decode(mem.subarray(path, path + pathLen));
-    const parts = name.split("/").filter((p) => p !== "" && p !== ".");
-    const out: string[] = [];
-    for (const part of parts) {
-      if (part === "..") {
-        if (out.length === 0) return undefined;
-        out.pop();
-      } else {
-        out.push(part);
-      }
-    }
-    return out.join("/");
-  };
-
-  // stdin: one chunk then end of input — the page's serving law.
-  let stdinServed = false;
-  const pullStdin = (target: Uint8Array, start: number, want: number): number => {
-    if (stdinServed || input === undefined || input.length === 0) return 0;
-    const take = Math.min(want, input.length);
-    target.set(input.subarray(0, take), start);
-    stdinServed = true;
-    return take;
-  };
+  const core = createFsCore<OpenFile>(input);
 
   const wasi: NonNullable<WebAssembly.Imports["wasi_snapshot_preview1"]> = {
     proc_exit(code: number): never {
-      throw new RhoExit(code);
+      return core.procExit(code);
     },
     fd_write(fd: number, iovs: number, iovsLen: number, nwritten: number): number {
-      if (memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
+      if (core.memory === undefined) return EBADF;
+      const { view, bytes: mem } = core.refreshViews();
       const size = mem.length;
       // The iovec law every shim here keeps: the table, the result cell and
       // every span checked inside linear memory before anything moves.
@@ -166,7 +114,7 @@ export function wasiFileRootImports(
         write(text, fd);
         return 0;
       }
-      const e = fileEntry(fd);
+      const e = core.fileEntry(fd);
       if (e === undefined) return EBADF;
       let total = 0;
       for (let i = 0; i < iovsLen; i++) {
@@ -189,8 +137,8 @@ export function wasiFileRootImports(
       return 0;
     },
     fd_read(fd: number, iovs: number, iovsLen: number, nread: number): number {
-      if (memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
+      if (core.memory === undefined) return EBADF;
+      const { view, bytes: mem } = core.refreshViews();
       const size = mem.length;
       if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return EBADF;
       if (nread < 0 || nread + 4 > size) return EBADF;
@@ -208,9 +156,9 @@ export function wasiFileRootImports(
         const len = view.getUint32(iovs + i * 8 + 4, true);
         let filled: number;
         if (fd === 0) {
-          filled = pullStdin(mem, ptr, len);
+          filled = core.pullStdin(mem, ptr, len);
         } else {
-          const e = fileEntry(fd);
+          const e = core.fileEntry(fd);
           if (e === undefined) return EBADF;
           const take = Math.min(len, Math.max(0, e.file.bytes.length - e.pos));
           mem.set(e.file.bytes.subarray(e.pos, e.pos + take), ptr);
@@ -223,37 +171,19 @@ export function wasiFileRootImports(
       view.setUint32(nread, total, true);
       return 0;
     },
-    // fd 3 is the preopen root; the dance's first half answers its name's
-    // length, the second half writes the name (".", the shim's whole root).
-    // The struct cell is checked inside linear memory like every span — a
-    // lie answers EBADF, never a host-side fault escaping into the call.
     fd_prestat_get(fd: number, buf: number): number {
-      if (fd !== 3 || memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
-      if (buf < 0 || buf + 8 > mem.length) return EBADF;
-      view.setUint8(buf, 0);
-      view.setUint32(buf + 4, 1, true);
-      return 0;
+      return core.fdPrestatGet(fd, buf);
     },
     fd_prestat_dir_name(fd: number, path: number, pathLen: number): number {
-      if (fd !== 3 || memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
-      if (pathLen < 1 || path + 1 > mem.length) return EINVAL;
-      view.setUint8(path, 0x2e); // "."
-      return 0;
+      return core.fdPrestatDirName(fd, path, pathLen);
     },
     fd_close(fd: number): number {
-      // Closing a stdio descriptor or the root is a no-op (the run owns
-      // them); a descriptor that was never opened is EBADF.
-      if (fd === 3 || fd === 0 || fd === 1 || fd === 2) return 0;
-      if (!open.has(fd)) return EBADF;
-      open.delete(fd);
-      return 0;
+      return core.fdClose(fd);
     },
     fd_seek(fd: number, offset: bigint, whence: number, newoffset: number): number {
-      const e = fileEntry(fd);
-      if (e === undefined || memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
+      const e = core.fileEntry(fd);
+      if (e === undefined || core.memory === undefined) return EBADF;
+      const { view, bytes: mem } = core.refreshViews();
       const size = mem.length;
       let pos: number;
       if (whence === 0) pos = Number(offset);
@@ -268,16 +198,16 @@ export function wasiFileRootImports(
       return 0;
     },
     fd_filestat_get(fd: number, buf: number): number {
-      if (memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
+      if (core.memory === undefined) return EBADF;
+      const { view, bytes: mem } = core.refreshViews();
       if (buf < 0 || buf + 40 > mem.length) return EBADF;
-      if (fd !== 3 && fileEntry(fd) === undefined) return EBADF;
+      if (fd !== 3 && core.fileEntry(fd) === undefined) return EBADF;
       // The preview1 filestat record's fields the seeded root can answer:
       // the filetype u8@16 in preview1's own enum (3 directory, 4 regular
       // file — the same bytes wasmtime writes, so std/fs's kindOf answers
       // the same kind on every host) and size u64@32; the timestamps a map
       // of bytes carries none of and stay 0.
-      const size = fd === 3 ? 0 : fileEntry(fd)!.file.bytes.length;
+      const size = fd === 3 ? 0 : core.fileEntry(fd)!.file.bytes.length;
       view.setUint8(buf + 16, fd === 3 ? 3 : 4);
       view.setUint32(buf + 32, size >>> 0, true);
       view.setUint32(buf + 36, Math.floor(size / 4294967296) >>> 0, true);
@@ -294,10 +224,10 @@ export function wasiFileRootImports(
       fdflags: number,
       openedFd: number,
     ): number {
-      if (rootFd !== 3 || memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
+      if (rootFd !== 3 || core.memory === undefined) return EBADF;
+      const { view, bytes: mem } = core.refreshViews();
       if (openedFd < 0 || openedFd + 4 > mem.length) return EBADF;
-      const key = pathUnder(path, pathLen);
+      const key = core.pathUnder(path, pathLen);
       if (key === undefined) return ENOENT;
       if (key === "") return ENOTDIR;
       const existing = files.get(key);
@@ -312,13 +242,13 @@ export function wasiFileRootImports(
         if ((oflags & TRUNC) !== 0) file.bytes = new Uint8Array(0);
         files.set(key, file);
       }
-      open.set(nextFd, {
+      core.open.set(core.nextFd, {
         file: files.get(key)!,
         pos: 0,
         append: (fdflags & APPEND) !== 0,
       });
-      view.setUint32(openedFd, nextFd, true);
-      nextFd += 1;
+      view.setUint32(openedFd, core.nextFd, true);
+      core.nextFd += 1;
       return 0;
     },
     path_filestat_get(
@@ -328,10 +258,10 @@ export function wasiFileRootImports(
       pathLen: number,
       buf: number,
     ): number {
-      if (rootFd !== 3 || memory === undefined) return EBADF;
-      const { view, bytes: mem } = refreshViews();
+      if (rootFd !== 3 || core.memory === undefined) return EBADF;
+      const { view, bytes: mem } = core.refreshViews();
       if (buf < 0 || buf + 40 > mem.length) return EBADF;
-      const key = pathUnder(path, pathLen);
+      const key = core.pathUnder(path, pathLen);
       const seeded = key === undefined ? undefined : files.get(key);
       if (seeded === undefined) return ENOENT;
       // The seeded root carries only regular files: preview1's regular
@@ -345,8 +275,7 @@ export function wasiFileRootImports(
 
   return {
     attach(instance) {
-      const exported = instance.exports["memory"];
-      memory = exported instanceof WebAssembly.Memory ? exported : undefined;
+      core.attach(instance);
     },
     imports: { wasi_snapshot_preview1: wasi },
   };

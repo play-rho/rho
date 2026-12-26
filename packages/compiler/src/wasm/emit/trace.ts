@@ -1,10 +1,9 @@
 // The debug build's shadow-call-stack push body.
 
 import { BLOCK_VOID, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_CONST, OP_I32_LOAD, OP_I32_LT_U, OP_I32_SHL, OP_I32_STORE, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY } from "./ops.js";
-import { ByteWriter, ValType } from "../encoder.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { TRACE_STACK_BASE, TRACE_STACK_CAPACITY, TRACE_STACK_COUNT, TRACE_STACK_INIT_CAP } from "../../ir.js";
 import { emitBumpPath } from "./alloc.js";
-import { encodeLocals } from "./typetable.js";
 
 /**
  * Emit `__rho_trace_push(namePtr: i32, nameLen: i32, site: i32)`: append one

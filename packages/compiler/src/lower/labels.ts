@@ -56,8 +56,7 @@ return class extends Base {
       if (scan.loopsSeen.has(site.target)) continue;
       const label = site.target.label;
       if (label === undefined) continue;
-      const entry = this.labelFlags.get(label);
-      const flag = site.isContinue ? entry?.cont : entry?.brk;
+      const flag = this.labelFlagOf(label, site.isContinue);
       if (flag !== undefined) flags.add(flag);
     }
     return [...flags];
@@ -264,6 +263,58 @@ return class extends Base {
     if (stmt.label !== undefined) this.labelFlags.delete(stmt.label);
   }
 
+  /**
+   * The loop a labeled `break`/`continue` names, with the contexts the jump
+   * rides: the innermost loop's context, the named target (undefined for a
+   * plain jump or one the checker refused — lowering goes best-effort), and
+   * the target's own context (the innermost's when no frame answers — the
+   * defers walk and the valued break's result local read it).
+   */
+  labeledJumpTargetOf(stmt: BreakStmt | ContinueStmt): {
+    ctx: LoopCtx | undefined;
+    targetCtx: LoopCtx | undefined;
+    target: WhileStmt | LoopExpr | ForStmt | undefined;
+  } {
+    const ctx = this.loopStack[this.loopStack.length - 1];
+    let targetCtx = ctx;
+    let target: WhileStmt | LoopExpr | ForStmt | undefined;
+    if (stmt.label !== undefined) {
+      target = this.check.labelTargets.get(stmt);
+      if (target !== undefined) {
+        targetCtx = this.loopStack.find((c) => c.node === target) ?? ctx;
+      }
+    }
+    return { ctx, targetCtx, target };
+  }
+
+  /** The escape flag one labeled jump sets: the continue flag for a
+   * `continue`, the break flag otherwise; undefined when the target loop
+   * lowered without needing the flag. */
+  labelFlagOf(label: string, isContinue: boolean): IrLocal | undefined {
+    const entry = this.labelFlags.get(label);
+    return isContinue ? entry?.cont : entry?.brk;
+  }
+
+  /**
+   * A labeled jump that crosses at least one loop boundary: set the named
+   * loop's escape flag — the branch itself only exits the innermost loop,
+   * and the enclosing body-end checks and region guards carry the exit the
+   * rest of the way up. Answers whether the jump crossed: a plain jump
+   * answers false and sets nothing, and so does a label the checker refused.
+   */
+  labeledJumpCrosses(
+    stmt: BreakStmt | ContinueStmt,
+    ctx: LoopCtx | undefined,
+    target: WhileStmt | LoopExpr | ForStmt | undefined,
+  ): boolean {
+    if (stmt.label === undefined) return false;
+    if (target === undefined) return false;
+    if (ctx === undefined || ctx.node === target) return false;
+    const flag = this.labelFlagOf(stmt.label, stmt.kind === "ContinueStmt");
+    if (flag !== undefined) this.emitFlagSet(flag);
+    return true;
+  }
+
   /** Store 1 into an escape flag: a labeled jump is in flight. */
   emitFlagSet(flag: IrLocal): void {
     const one = this.newTemp(BOOL_TYPE, "flagSet");
@@ -344,8 +395,7 @@ return class extends Base {
       const key = `${label}\u0000${site.isContinue ? "c" : "b"}`;
       if (handled.has(key)) continue;
       handled.add(key);
-      const entry = this.labelFlags.get(label);
-      const flag = site.isContinue ? entry?.cont : entry?.brk;
+      const flag = this.labelFlagOf(label, site.isContinue);
       if (flag === undefined) continue;
       this.emitIfFlagSet(flag, () => {
         this.emit({ k: "brk" });

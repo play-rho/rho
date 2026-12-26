@@ -92,8 +92,12 @@ export interface TestRunSummary {
 
 /** One lint pass row, shared by the SARIF and the plain-JSON reporter. */
 export interface LintFindingRow {
-  /** warning (a lint finding) or error (a diagnostic that refused the file). */
-  severity: "warning" | "error";
+  /**
+   * The diagnostic's severity: warning (a gating lint finding), hint (a
+   * non-gating advisory, W0210) or error (a diagnostic that refused the
+   * file).
+   */
+  severity: "warning" | "hint" | "error";
   /** The diagnostic's registry code, null when the diagnostic carries none. */
   code: string | null;
   message: string;
@@ -109,12 +113,13 @@ export interface LintFindingRow {
 export interface LintRunSummary {
   /** Files the search swept. */
   files: number;
+  /** Gating findings (warnings) the sweep raised. */
   findings: number;
+  /** Non-gating hints (W0210) the sweep raised; they never fail the run. */
+  hints: number;
   errors: number;
-  /** Files the pass could not read, check or fix; stale keeps included. */
+  /** Files the pass could not read, check or fix. */
   failedFiles: number;
-  /** Findings a lint-keeps.toml suppressed, honored this run. */
-  keptFindings: number;
 }
 
 /** One format pass row, for the `rho fmt --format json` reporter. */
@@ -282,7 +287,8 @@ function sarifUri(file: string): string {
  * The lint pass as one SARIF 2.1.0 document: the tool is "rho", the driver's
  * rules are the diagnostics registry's rows (imported, never duplicated),
  * and each result is one finding or refusing diagnostic with its location
- * and level (warning -> warning, error -> error).
+ * and level (warning -> warning, hint -> note, error -> error; the hint is
+ * the one level that never fails the run).
  */
 export function renderLintSarif(findings: LintFindingRow[], version: string): string {
   const doc = {
@@ -300,7 +306,9 @@ export function renderLintSarif(findings: LintFindingRow[], version: string): st
         },
         results: findings.map((finding) => ({
           ruleId: finding.code,
-          level: finding.severity,
+          // SARIF's level vocabulary has no hint: an advisory reports at
+          // the `note` level, and it alone never fails the run.
+          level: finding.severity === "hint" ? "note" : finding.severity === "warning" ? "warning" : "error",
           message: { text: finding.message },
           locations: [
             {
@@ -329,6 +337,11 @@ export function renderLintJson(findings: LintFindingRow[], summary: LintRunSumma
     summary: summary,
     findings: findings
       .filter((row) => row.severity === "warning")
+      .map(({ severity, ...row }) => ({ ...row, fixable: row.fixable })),
+    // The hints ride their own list: a consumer gating on `findings` (or
+    // the exit status) never counts an advisory it did not ask about.
+    hints: findings
+      .filter((row) => row.severity === "hint")
       .map(({ severity, ...row }) => ({ ...row, fixable: row.fixable })),
     errors: findings.filter((row) => row.severity === "error"),
   };

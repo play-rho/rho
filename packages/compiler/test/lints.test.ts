@@ -11,6 +11,7 @@ import {
   REDUNDANT_CAST_LINT_CODE,
   UNWRAP_OR_LINT_CODE,
   missingDocSkeleton,
+  rangeLoopConversionEdits,
 } from "../src/index.js";
 import type { Diagnostic } from "../src/span.js";
 
@@ -26,10 +27,12 @@ import type { Diagnostic } from "../src/span.js";
  *   message shapes, once per finding;
  * - the doc lints follow a std unit wherever it is the linted file, and a
  *   documented surface stays silent (the false-positive fixture);
- * - W0210 fires on the manual-index-loop shape as a report-only warning: it
- *   never carries a fix, including for the plainest shape and for a body
- *   that mutates the sequence through an alias or a callee, because the
- *   syntactic shape alone cannot prove the range rewrite preserves meaning;
+ * - W0210 fires only on the plain local manual-index-loop shape, at the
+ *   rule table's declared hint severity (never a CLI failure) and never
+ *   carries a fix; a walk with extra behavior (counter writes or reads
+ *   after the loop, `continue`, sequence access by name, calls, closures,
+ *   deferred or indexed writes, or growth through an alias) stays silent
+ *   instead of becoming a finding that needs a suppression list;
  * - W0203's fix deletes exactly the ` as T` text: a parenthesized operand's
  *   fix keeps the paren, and a comment inside the kept grouping is kept
  *   text;
@@ -318,11 +321,12 @@ function manualLoopSource(): string {
 }
 
 describe("W0210 manual-index-loop", () => {
-  it("the exact shape warns once, carries no fix, and the original still runs", () => {
+  it("the exact shape hints once at the declared severity, carries no fix, and the original still runs", () => {
     const source = manualLoopSource();
     const result = check(source, { lints: LINTS });
     const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.equal(hits[0]!.severity, "hint", "the table declares W0210 a hint: advisory, never a CLI failure");
     assert.ok(hits[0]!.message.startsWith("'i' paces the loop by hand"), hits[0]!.message);
     assert.ok(hits[0]!.message.includes("'rho lint --fix' does not rewrite it"), hits[0]!.message);
     assert.equal(hits[0]!.fix, undefined, "the syntactic shape is not proof that a for-range rewrite is equivalent");
@@ -342,6 +346,67 @@ describe("W0210 manual-index-loop", () => {
     const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
     assert.ok(hits[0]!.message.startsWith("'k' paces the loop by hand"), hits[0]!.message);
+  });
+
+  it("a user-defined len and Index implementation is not the lint's shape", () => {
+    // The syntax looks identical to the builtin-array walk, but `.len()` and
+    // `w[i]` are user code. The checker's type for `w` is a struct, not a
+    // builtin indexable sequence, so W0210 stays silent instead of
+    // prescribing a range over methods whose effects it cannot bound.
+    const source = [
+      "struct Wrap { xs: Array[i32] }",
+      "impl Wrap {",
+      "  fn len(self) -> i32 { self.xs.len() }",
+      "}",
+      "impl Index for Wrap {",
+      "  type Item = i32;",
+      "  fn get(self, i: i32) -> i32 { self.xs[i] }",
+      "  fn set(mut self, i: i32, v: i32) { self.xs.set(i, v) }",
+      "}",
+      "fn main() -> i32 {",
+      "  let w = Wrap { xs: [1, 2] };",
+      "  let mut total = 0;",
+      "  let mut i = 0;",
+      "  while i < w.len() {",
+      "    total += w[i];",
+      "    i += 1;",
+      "  }",
+      "  total",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    assert.deepEqual(codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE), [], JSON.stringify(result.diagnostics));
+  });
+
+  it("no ignore directive exists: any comment spelling suppresses nothing", () => {
+    // The disposition law ships no acknowledgement mechanism: an inline
+    // directive is an ordinary comment, however it is spelled, wherever it
+    // sits, for any rule.
+    const shapes = [
+      manualLoopSource().replace(
+        "  let mut i = 0;",
+        "  // rho-lint-ignore W0210: the cursor layout mirrors the C kernel\n  let mut i = 0;",
+      ),
+      manualLoopSource().replace(
+        "  let mut i = 0;",
+        "  let mut i = 0; // rho-lint-ignore W0210: the cursor layout mirrors the C kernel",
+      ),
+      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0211: wrong rule\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0210\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0210:   \n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  /// rho-lint-ignore W0210: a doc comment is not a directive\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  /* rho-lint-ignore W0210: block comments do not govern lines */\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore-all: no wildcard form exists\n  let mut i = 0;"),
+      manualLoopSource().replace("    total += xs[i];", "    // rho-lint-ignore W0210: beside the read\n    total += xs[i];"),
+    ];
+    for (const source of shapes) {
+      const result = check(source, { lints: LINTS });
+      assert.equal(
+        codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE).length,
+        1,
+        `the comment must not suppress this site:\n${source}\n${JSON.stringify(result.diagnostics)}`,
+      );
+    }
   });
 
   it("a bare counting loop (no xs[i] in the body) is not the shape and stays silent", () => {
@@ -390,37 +455,150 @@ describe("W0210 manual-index-loop", () => {
       "}",
     ].join("\n");
 
-  it("a `continue` targeting the loop keeps the warning and drops the fix", () => {
-    const source = refusal("continue", "    if xs[i] == 1 { continue; }\n    total += xs[i];");
+  const silent = (label: string, source: string): void => {
     const result = check(source, { lints: LINTS });
-    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0]!.fix, undefined, "a continue changes the step semantics — no mechanical fix");
-    assert.ok(hits[0]!.message.includes("a `continue` targets the loop"), hits[0]!.message);
+    assert.deepEqual(
+      codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE),
+      [],
+      `${label}: a walk with extra behavior is deliberate, not a finding: ${JSON.stringify(result.diagnostics)}`,
+    );
+  };
+
+  it("a `continue` targeting the loop is a deliberate walk and stays silent", () => {
+    silent("continue", refusal("continue", "    if xs[i] == 1 { continue; }\n    total += xs[i];"));
   });
 
-  it("a second write to the counter keeps the warning and drops the fix", () => {
-    const source = refusal("double-write", "    if xs[i] == 1 { i = 5; }\n    total += xs[i];");
-    const result = check(source, { lints: LINTS });
-    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0]!.fix, undefined, JSON.stringify(hits[0]));
+  it("a second write to the counter is a deliberate walk and stays silent", () => {
+    silent("double-write", refusal("double-write", "    if xs[i] == 1 { i = 5; }\n    total += xs[i];"));
   });
 
-  it("a method call on the sequence keeps the warning and drops the fix", () => {
-    const source = refusal("push", "    xs.push(xs[i]);\n    total += xs[i];", "  total + xs.len() as i32");
-    const result = check(source, { lints: LINTS });
-    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0]!.fix, undefined, "push changes xs.len(), and the for caches the bound");
+  it("a method call on the sequence is a deliberate walk and stays silent", () => {
+    silent("push", refusal("push", "    xs.push(xs[i]);\n    total += xs[i];", "  total + xs.len() as i32"));
   });
 
-  it("a callee growing the sequence through an alias still gets no fix", () => {
+  it("a callee growing the sequence through an alias is silent, not a style finding", () => {
     // Regression: passing xs by value passes the same array reference.
     // grow mutates its length; the while re-reads xs.len() every iteration
     // (answers 21), while a range would cache the initial bound of 2
-    // (answers 3). The body calls grow(xs) without touching xs by member
-    // name, so the syntactic facts alone would have missed the mutation.
+    // (answers 3). Calling grow(xs) is a deliberate walk with a side effect,
+    // so the conservative lint reports nothing and no rewrite is suggested.
+    const source = [
+      "fn grow(mut xs: Array[i32]) {",
+      "  if xs.len() < 4 {",
+      "    xs.push(9);",
+      "  }",
+      "}",
+      "fn main() -> i32 {",
+      "  let xs: Array[i32] = [1, 2];",
+      "  let mut total = 0;",
+      "  let mut i = 0;",
+      "  while i < xs.len() {",
+      "    total += xs[i];",
+      "    grow(xs);",
+      "    i += 1;",
+      "  }",
+      "  total",
+      "}",
+    ].join("\n");
+    silent("aliased mutation", source);
+  });
+
+  it("a read of the counter after the loop is a deliberate walk and stays silent", () => {
+    silent("after", refusal("after", "    total += xs[i];", "  total + i"));
+  });
+
+  it("a shadowed counter inside the body is a deliberate walk and stays silent", () => {
+    silent("shadow", refusal("shadow", "    let mut i = 9;\n    total += xs[i];"));
+  });
+
+  it("a write through an index is a deliberate walk and stays silent", () => {
+    silent("indexed write", refusal("index-write", "    xs[i] = xs[i] + 1;\n    total += xs[i];"));
+  });
+
+  it("a closure in the body is a deliberate walk and stays silent", () => {
+    silent("closure", refusal("closure", "    let read = || xs[i];\n    total += read();"));
+  });
+
+  it("a comment in the plain walk still warns once and never becomes a fix", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let mut xs: Array[i32] = [3, 1, 4];",
+      "  let mut total = 0;",
+      "  let mut i = 0; // the walk's cursor",
+      "  while i < xs.len() {",
+      "    total += xs[i];",
+      "    i += 1;",
+      "  }",
+      "  total",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.equal(hits[0]!.fix, undefined, "W0210 is report-only whether or not comments sit nearby");
+  });
+});
+
+describe("W0210's opt-in range-loop conversion", () => {
+  /** The proven plain scalar sum, with comments an edit must keep. */
+  const sumWithComments = [
+    "fn main() -> i32 {",
+    "  let xs: Array[i32] = [3, 1, 4];",
+    "  let mut total = 0;",
+    "  // The walk's cursor: renamed below by the conversion, nowhere else.",
+    "  let mut i = 0;",
+    "  while i < xs.len() {",
+    "    // The read the walk exists for.",
+    "    total += xs[i];",
+    "    i += 1;",
+    "  }",
+    "  total",
+    "}",
+  ].join("\n");
+
+  it("the proven scalar sum converts, recompiles, runs to the same value with comments intact", async () => {
+    const result = check(sumWithComments, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    const conversion = rangeLoopConversionEdits(
+      sumWithComments,
+      result.module,
+      0,
+      result.typeOf,
+      hits[0]!.start,
+    );
+    assert.ok(conversion !== undefined, "the strict proof holds for the plain scalar sum");
+    assert.equal(conversion.spelling, "for i in 0..xs.len()");
+    assert.deepEqual(
+      conversion.edits.map((edit) => edit.text),
+      ["", "for i in 0..xs.len()", ""],
+      "the counter line and the step line delete; the header rewrites",
+    );
+    const edits = [...conversion.edits].sort((a, b) => b.start - a.start);
+    let converted = sumWithComments;
+    for (const edit of edits) converted = converted.slice(0, edit.start) + edit.text + converted.slice(edit.end);
+    // Every comment survives byte for byte.
+    assert.ok(converted.includes("The walk's cursor"), converted);
+    assert.ok(converted.includes("The read the walk exists for"), converted);
+    // The rewrite compiles, raises no W0210 of its own, and answers the
+    // same value the while answered.
+    const recheck = check(converted, { lints: LINTS });
+    assert.deepEqual(
+      codeHits(recheck.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE),
+      [],
+      `the converted loop is a for loop:\n${converted}\n${JSON.stringify(recheck.diagnostics)}`,
+    );
+    assert.equal(recheck.ok, true, JSON.stringify(recheck.diagnostics));
+    const compiled = compile(converted);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics.map((d) => d.message)));
+    const instance = await instantiateRho(compiled.wasm!.slice());
+    const main = instance.exports.main as () => number;
+    const live = instance.exports.__rho_live_objects as () => number;
+    assert.equal(main(), 8, "3 + 1 + 4, the same sum the while answered");
+    assert.equal(live(), 0);
+  });
+
+  it("the growing-array walk gets no conversion and still answers 21", async () => {
     const source = [
       "fn grow(mut xs: Array[i32]) {",
       "  if xs.len() < 4 {",
@@ -440,45 +618,123 @@ describe("W0210 manual-index-loop", () => {
       "}",
     ].join("\n");
     const result = check(source, { lints: LINTS });
-    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
-    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
-    assert.equal(hits[0]!.fix, undefined, "grow(xs) aliases the sequence, so a cached range bound changes the answer");
-    assert.ok(hits[0]!.message.includes("'rho lint --fix' does not rewrite it"), hits[0]!.message);
+    // The callee's alias escape fails the proof: the lint raises no finding
+    // at all, and the conversion over the counter's own anchor (a stale
+    // editor could still ask) is none.
+    const letOffset = source.indexOf("let mut i = 0;");
+    assert.equal(codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE).length, 0, JSON.stringify(result.diagnostics));
+    const strict = rangeLoopConversionEdits(source, result.module, 0, result.typeOf, letOffset);
+    assert.equal(strict, undefined, "a body with a call converts nothing");
+    const compiled = compile(source);
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics.map((d) => d.message)));
+    const instance = await instantiateRho(compiled.wasm!.slice());
+    const main = instance.exports.main as () => number;
+    assert.equal(main(), 21, "the while re-reads the grown length; the original answers 21");
   });
 
-  it("a read of the counter after the loop keeps the warning and drops the fix", () => {
-    const source = refusal("after", "    total += xs[i];", "  total + i");
-    const result = check(source, { lints: LINTS });
-    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0]!.fix, undefined, "the for binds its variable inside the loop");
+  it("a comment in a rewritten region refuses the conversion; the hint stands", () => {
+    const shapes = [
+      // A trailing comment rides the counter's line: the whole-line deletion
+      // would take it.
+      manualLoopSource().replace("  let mut i = 0;", "  let mut i = 0; // the cursor"),
+      // A trailing comment rides the step's line.
+      manualLoopSource().replace("    i += 1;", "    i += 1; // the step"),
+    ];
+    for (const source of shapes) {
+      const result = check(source, { lints: LINTS });
+      const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
+      assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+      const conversion = rangeLoopConversionEdits(source, result.module, 0, result.typeOf, hits[0]!.start);
+      assert.equal(conversion, undefined, `a comment sits in a rewritten region:\n${source}`);
+    }
   });
 
-  it("a comment inside the rewritten region keeps the warning and drops the fix", () => {
-    const source = [
+  it("a stale anchor, a finding-less shape and a non-loop offset convert nothing", () => {
+    // An anchor naming no let statement (a stale diagnostic over an edited
+    // buffer) converts nothing.
+    const fresh = check(manualLoopSource(), { lints: LINTS });
+    assert.equal(
+      rangeLoopConversionEdits(manualLoopSource(), fresh.module, 0, fresh.typeOf, 0),
+      undefined,
+      "an offset naming no counter declaration converts nothing",
+    );
+    // The user-defined Index walk is not the shape for either surface.
+    const wrap = [
+      "struct Wrap { xs: Array[i32] }",
+      "impl Wrap {",
+      "  fn len(self) -> i32 { self.xs.len() }",
+      "}",
+      "impl Index for Wrap {",
+      "  type Item = i32;",
+      "  fn get(self, i: i32) -> i32 { self.xs[i] }",
+      "  fn set(mut self, i: i32, v: i32) { self.xs.set(i, v) }",
+      "}",
       "fn main() -> i32 {",
-      "  let mut xs: Array[i32] = [3, 1, 4];",
+      "  let w = Wrap { xs: [1, 2] };",
       "  let mut total = 0;",
-      "  let mut i = 0; // the walk's cursor",
-      "  while i < xs.len() {",
-      "    total += xs[i];",
+      "  let mut i = 0;",
+      "  while i < w.len() {",
+      "    total += w[i];",
       "    i += 1;",
       "  }",
       "  total",
       "}",
     ].join("\n");
-    const result = check(source, { lints: LINTS });
-    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0]!.fix, undefined, "a comment is never deleted text");
+    const wrapChecked = check(wrap, { lints: LINTS });
+    assert.equal(codeHits(wrapChecked.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE).length, 0);
+    assert.equal(
+      rangeLoopConversionEdits(wrap, wrapChecked.module, 0, wrapChecked.typeOf, wrap.indexOf("let mut i = 0;")),
+      undefined,
+      "a user-defined len/Index dispatches to code; the proof refuses",
+    );
   });
 
-  it("a shadowed counter inside the body keeps the warning and drops the fix", () => {
-    const source = refusal("shadow", "    let mut i = 9;\n    total += xs[i];");
-    const result = check(source, { lints: LINTS });
-    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
-    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
-    assert.equal(hits[0]!.fix, undefined);
+  it("the conversion's offer matches the finding exactly: a Bytes walk converts too, a string walk cannot exist", () => {
+    // The proof's sequence law is the checker's own type answer, so the
+    // builtin Bytes walk carries the same offer the array walk does. A
+    // string has no manual-loop shape at all: the language refuses `s[i]`,
+    // so the compile errors and the lint voice never runs.
+    const shapes: ReadonlyArray<readonly [string, string]> = [
+      ['  let b: Bytes = b"rho";', "    total += b[i] as i32;"],
+    ];
+    for (const [decl, body] of shapes) {
+      const source = [
+        "fn main() -> i32 {",
+        decl,
+        "  let mut total = 0;",
+        "  let mut i = 0;",
+        decl.includes("string") ? "  while i < s.len() {" : "  while i < b.len() {",
+        body,
+        "    i += 1;",
+        "  }",
+        "  total",
+        "}",
+      ].join("\n");
+      const result = check(source, { lints: LINTS });
+      const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
+      assert.equal(hits.length, 1, `${decl}: ${JSON.stringify(result.diagnostics)}`);
+      const conversion = rangeLoopConversionEdits(source, result.module, 0, result.typeOf, hits[0]!.start);
+      assert.ok(conversion !== undefined, `the builtin sequence converts:\n${source}`);
+    }
+    // A string walk is a compile refusal, not a lint finding.
+    const stringSource = [
+      "fn main() -> i32 {",
+      '  let s: string = "rho";',
+      "  let mut total = 0;",
+      "  let mut i = 0;",
+      "  while i < s.len() {",
+      "    total += s[i] as i32;",
+      "    i += 1;",
+      "  }",
+      "  total",
+      "}",
+    ].join("\n");
+    const stringChecked = check(stringSource, { lints: LINTS });
+    assert.equal(
+      codeHits(stringChecked.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE).length,
+      0,
+      "the index refusal is the checker's voice; the lint never adds a finding",
+    );
   });
 });
 
@@ -834,6 +1090,23 @@ describe("W0211 manual-unwrap-or", () => {
       assert.equal(main(), 3, "the Some payload survives the rewrite");
       assert.equal(live(), 0);
     });
+  });
+
+  it("no ignore directive exists for W0211 either: the warning and its fix stand", () => {
+    const source = optionSource(
+      [
+        "  // rho-lint-ignore W0211: the match form is deliberate here",
+        "  let v = match take(3) {",
+        "    Some(x) => x,",
+        "    None => 0,",
+        "  };",
+        "  v",
+      ].join("\n"),
+    );
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, UNWRAP_OR_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.ok(hits[0]!.fix !== undefined, "the mechanical rewrite still stands");
   });
 
   it("the bare spelling and the Result twin both fire, either arm order", () => {

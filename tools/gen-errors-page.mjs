@@ -85,7 +85,9 @@ function compileRepro(repro) {
  * project-shaped (the loaded module list carries the composite offsets).
  */
 function formatReproDiagnostic(diag, modules, rootSource) {
-  const severity = diag.severity === "warning" ? "warning" : "error";
+  // The severity prints as the diagnostic carries it: the registry's
+  // vocabulary is error, warning and hint (the lint table's advisory voice).
+  const severity = diag.severity;
   if (modules === undefined) {
     const loc = offsetToLineCol(rootSource, diag.start);
     return `${ROOT_LABEL}:${loc.line}:${loc.col}: ${severity}[${diag.code}]: ${diag.message}`;

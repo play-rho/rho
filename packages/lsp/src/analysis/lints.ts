@@ -6,7 +6,7 @@
 
 import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, DestructurePattern, Diagnostic, Expr, ExprStmt, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, LetStmt, Param, Pattern, RhoType, Span, Stmt, StructDef, Token, TraitDecl, VariantPat } from "./compiler-types.js";
 import { formatRhoType, type AnalysisDoc } from "./doc.js";
-import { lintCode } from "@play-rho/compiler/lint-rules";
+import { lintCode, lintSeverity } from "@play-rho/compiler/lint-rules";
 import { validateRenameName } from "./rename.js";
 
 // ---------------------------------------------------------------------------
@@ -322,7 +322,7 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
     const renameable = validateRenameName(suggestion) === undefined;
     const write = renameable ? ` (write '${suggestion}')` : "";
     diagnostics.push({
-      severity: "warning",
+      severity: lintSeverity(CAMELCASE_LINT_CODE),
       message: `'${bare}' is not camelCase — ${what} are camelCase per spec/style.md's naming laws${write}`,
       start: binding.nameSpan.start,
       end: binding.nameSpan.end,
@@ -607,7 +607,7 @@ function lintDiscardedResult(stmt: ExprStmt, doc: AnalysisDoc, out: Diagnostic[]
   if (type === undefined || type.kind === "error" || isUnitType(type)) return;
   const span = stmt.expr.span;
   out.push({
-    severity: "warning",
+    severity: lintSeverity(DISCARDED_RESULT_LINT_CODE),
     message:
       `this statement's value of type '${formatRhoType(type)}' is discarded — ` +
       "no call produced it, so nothing else can read it (assign it, " +
@@ -635,7 +635,7 @@ function lintFloatEquality(expr: BinaryExpr, doc: AnalysisDoc, out: Diagnostic[]
   const opSpan = operatorSpan(doc.tokens, expr.left.span.end, expr.right.span.start, expr.op);
   const span = opSpan ?? expr.span;
   out.push({
-    severity: "warning",
+    severity: lintSeverity(FLOAT_EQUALITY_LINT_CODE),
     message:
       `'${expr.op}' on computed '${formatRhoType(operand)}' operands compares floats exactly — ` +
       "rounding makes it almost never hold; compare with an epsilon " +
@@ -793,7 +793,7 @@ function lintCycleAssignment(stmt: AssignStmt, doc: AnalysisDoc, out: Diagnostic
   if (!typeContainsStructDef(analysis.typeOf.get(stmt.value), rootType.def, new Set<RhoType>())) return;
   if (!carriesValue(stmt.value, root.name, analysis.typeOf)) return;
   out.push({
-    severity: "warning",
+    severity: lintSeverity(CYCLE_LINT_CODE),
     message: cycleMessage("assignment", root.name),
     start: stmt.span.start,
     end: stmt.span.end,
@@ -823,7 +823,7 @@ function lintCyclePush(expr: CallExpr, doc: AnalysisDoc, out: Diagnostic[]): voi
     if (!typeContainsStructDef(analysis.typeOf.get(arg), rootType.def, new Set<RhoType>())) continue;
     if (!carriesValue(arg, root.name, analysis.typeOf)) continue;
     out.push({
-      severity: "warning",
+      severity: lintSeverity(CYCLE_LINT_CODE),
       message: cycleMessage("push", root.name),
       start: expr.span.start,
       end: expr.span.end,

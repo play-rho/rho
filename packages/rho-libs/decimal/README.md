@@ -24,7 +24,8 @@ npm install @rho-libs/decimal
 
 `import "decimal/decimal";` then resolves under
 `node_modules/@rho-libs/decimal/` — npm installs, the compiler never
-fetches.
+fetches. The generated API reference is on the
+[package page](https://play-rho.github.io/rho/libs/decimal/).
 
 ## Use
 
@@ -56,6 +57,14 @@ The API lives in the `decimal` module your import names:
   fraction digits — the pieces a caller assembles into a currency line with
   `std/fmt`.
 - `d.toF64()` converts to a float, correctly rounded, when one is wanted.
+
+## Compatibility
+
+The package's version is the rho toolchain's version: a project pins the
+library and the toolchain
+([`@play-rho/cli`](https://www.npmjs.com/package/@play-rho/cli)) to the same
+release. The sources compile to standard WebAssembly and run on any engine —
+Node and the browsers included.
 
 ## License
 

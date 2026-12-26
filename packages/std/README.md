@@ -52,17 +52,12 @@ bundled fallback.
 ## Packaging
 
 The units are plain sources, and `rho.toml` is the authored authority — the
-manifest a publication carries beside them:
-
-```sh
-pnpm pack        # or: npm pack
-```
-
-produces a tarball whose payload is `rho.toml`, the source tree under
-`src/`, the README and the license — nothing else. `rho pack` stages the
-same publication from `rho.toml` alone: the manifest, a generated
-`package.json` (the publication projection — identity, actual npm
-dependencies, no `.rho` exports), the sources, the README and the license.
+manifest a publication carries beside them. A release tarball's payload is
+`rho.toml`, the source tree under `src/`, the README and the license —
+nothing else. For any rho library, `rho pack` stages the same publication
+from `rho.toml` alone: the manifest, a generated `package.json` (the
+publication projection — identity, actual npm dependencies, no `.rho`
+exports), the sources, the README and the license.
 
 ## Versioning
 

@@ -4,12 +4,11 @@ import { ALLOC_LOG_BASE, ALLOC_LOG_CAP, ALLOC_LOG_TOMB, ALLOC_LOG_USED, DROP_STA
 import { TRACE_STACK_BASE, TRACE_STACK_CAPACITY, TRACE_STACK_COUNT, TRAP_ENTRY_LIVE, TRAP_RECORD_ADDR } from "../../ir.js";
 import { ARRAY_HEAP_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET } from "../../types.js";
 import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_CALL_INDIRECT, OP_DROP, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_RETURN, SUB_MEMORY_COPY, SUB_MEMORY_FILL } from "./ops.js";
-import { ByteWriter, ValType } from "../encoder.js";
+import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_GC_CHILD, FN_RHO_GC_DISPOSE_ONE, FN_RHO_GC_POP, FN_RHO_GC_PUSH, FN_RHO_GC_TRAILER, FN_RHO_GC_WALK } from "./ordinals.js";
 import { allocLogEmit, gcCollectEmit, gcEmit, gcRawHeads, gcShapesBase, globalGcHead, globalGcWorkBase, globalGcWorkCap, globalGcWorkTop, heapBase, rt, traceEmit } from "./state.js";
 import { emitAllocLogRemoveCall, emitBumpPath, emitDropBufferPush, emitFreeListPush, emitStatsFreeCall } from "./alloc.js";
-import { encodeLocals } from "./typetable.js";
-import { IrModule } from "../../ir.js";
+
 
 // ---------------------------------------------------------------------------
 // The cycle collector's helpers (a `EmitOptions.cycleCollector` build; the

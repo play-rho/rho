@@ -112,7 +112,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/gemm":
       "dense matrix multiply over flat row-major arrays, written in rho.",
     "lib.tagline.kernels/bytes":
-      "the byte-string window kernels over `Bytes` and `Slice[byte]` — fill, copy, the mod-256 row add, the RGB plane pair and the saturating pack, written in rho.",
+      "the byte-string window kernels over `Bytes` and `Slice[byte]`, written in rho.",
     "lib.tagline.kernels/conv":
       "the convolution kernels: the 2-D valid and same convolutions over f32 matrices and the FIR full convolution over f64, written in rho.",
     "lib.tagline.ndarray/core":
@@ -133,7 +133,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness rule each twin's own doc states).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms compose kernels/bytes' byte-window stages around graphics' own fixed-point chain core — the bit-exactness rule each twin's own doc states).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
@@ -247,7 +247,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/gemm":
       "平坦行主数组上的稠密矩阵乘，用 rho 写成。",
     "lib.tagline.kernels/bytes":
-      "`Bytes` 与 `Slice[byte]` 上的字节串窗口内核——填充、拷贝、mod-256 行加、RGB 平面对与饱和打包，用 rho 写成。",
+      "`Bytes` 与 `Slice[byte]` 上的字节串窗口内核，用 rho 写成。",
     "lib.tagline.kernels/conv":
       "卷积内核：f32 矩阵上的二维 valid 与 same 卷积及 f64 的 FIR 全卷积，用 rho 写成。",
     "lib.tagline.ndarray/core":
@@ -268,7 +268,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.graphics/image/resample":
       "the geometry and filtering half of image: grayscale, bilinear, bicubic, Lanczos-3 and area resizing, cropping, the flips and the 3x3 convolution, with the box blur, the fixed-point Gaussian blur and the morphology beside it.",
     "lib.tagline.graphics/image/yuv":
-      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms ride the widened SIMD families — the bit-exactness rule each twin's own doc states).",
+      "the YUV color conversions: the studio-swing RGB round trip the video paths speak, per pixel (`yuvFromRgb` / `rgbFromYuv`) and over a whole image (`yuvFromRgbImage` / `rgbFromYuvImage`, whose accelerated arms compose kernels/bytes' byte-window stages around graphics' own fixed-point chain core — the bit-exactness rule each twin's own doc states).",
     "lib.tagline.graphics/linalg/vec":
       "the vectors: Vec2, Vec3 and Vec4 over one generic float, with their operators, methods and free functions.",
     "lib.tagline.graphics/linalg/mat":
