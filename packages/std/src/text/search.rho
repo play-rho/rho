@@ -7,12 +7,17 @@ pub fn startsWith(s: string, prefix: string) -> bool {
   let cs = s.chars();
   let cp = prefix.chars();
   let pn = cp.len();
-  let mut j = 0;
-  while j < pn {
-    if j >= cs.len() || cs[j] != cp[j] {
+  // A prefix longer than the string never matches — the one guard the
+  // head window's own bounds check would carry, hoisted here so the
+  // compare loop is the plain element walk.
+  if pn > cs.len() {
+    return false;
+  }
+  let head = cs[0..pn];
+  for j, pc in cp[0..pn] {
+    if head[j] != pc {
       return false;
     }
-    j += 1;
   }
   true
 }
@@ -26,12 +31,11 @@ pub fn endsWith(s: string, suffix: string) -> bool {
   if qn > sn {
     return false;
   }
-  let mut j = 0;
-  while j < qn {
-    if cs[sn - qn + j] != cf[j] {
+  let tail = cs[sn - qn..sn];
+  for j, sc in cf[0..qn] {
+    if tail[j] != sc {
       return false;
     }
-    j += 1;
   }
   true
 }
@@ -54,12 +58,12 @@ pub fn stripPrefix(s: string, prefix: string) -> Option[string] {
   if pn > cs.len() {
     return None;
   }
-  let mut j = 0;
-  while j < pn {
-    if cs[j] != cp[j] {
+  // The compare rides the prefix's own window; `cs` stays a read-only
+  // root here because the rest's build below moves it into charsSlice.
+  for j, pc in cp[0..pn] {
+    if cs[j] != pc {
       return None;
     }
-    j += 1;
   }
   Some(charsSlice(cs, pn, cs.len()))
 }
@@ -77,12 +81,12 @@ pub fn stripSuffix(s: string, suffix: string) -> Option[string] {
   if qn > sn {
     return None;
   }
-  let mut j = 0;
-  while j < qn {
-    if cs[sn - qn + j] != cf[j] {
+  // The suffix's own window drives the compare; `cs` stays a read-only
+  // root for the rest's build below (the same law stripPrefix spells).
+  for j, sc in cf[0..qn] {
+    if cs[sn - qn + j] != sc {
       return None;
     }
-    j += 1;
   }
   Some(charsSlice(cs, 0, sn - qn))
 }

@@ -192,10 +192,8 @@ pub fn isAsciiWhitespace(c: char) -> bool {
 // `cs` it cut the pieces with, so no clamping happens here.
 fn charsSlice(cs: Array[char], lo: i32, hi: i32) -> string {
   let mut out = "";
-  let mut i = lo;
-  while i < hi {
-    out += "${cs[i]}";
-    i += 1;
+  for c in cs[lo..hi] {
+    out += "${c}";
   }
   out
 }
@@ -208,12 +206,11 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
   if at + pn > hay.len() {
     return false;
   }
-  let mut j = 0;
-  while j < pn {
-    if hay[at + j] != pat[j] {
+  let window = hay[at..at + pn];
+  for j, pc in pat[0..pn] {
+    if window[j] != pc {
       return false;
     }
-    j += 1;
   }
   true
 }
@@ -239,14 +236,20 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
     end
   };
   let mut out = "";
-  let mut i = if lo > n {
+  // Both bounds fold into 0..n before the window borrows: an inverted or
+  // past-end pair answers the empty string, never a trap.
+  let from = if lo > n {
     n
   } else {
     lo
   };
-  while i < hi {
-    out += "${cs[i]}";
-    i += 1;
+  let to = if hi < from {
+    from
+  } else {
+    hi
+  };
+  for c in cs[from..to] {
+    out += "${c}";
   }
   out
 }

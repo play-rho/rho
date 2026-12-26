@@ -783,10 +783,8 @@ fn exactDecimalToDouble(dec: string, e10: i32, neg: bool) -> f64 {
   }
   // The digit VALUES 0..9 for the fast path.
   let mut dd: Array[byte] = Array.new();
-  let mut i = s;
-  while i < e {
-    dd.push((cs[i] as i32 - 48) as byte);
-    i += 1;
+  for c in cs[s..e] {
+    dd.push((c as i32 - 48) as byte);
   }
   // Fast path.
   if exp >= -22 && exp <= 22 {

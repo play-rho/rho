@@ -206,13 +206,12 @@ pub trait Seek {
 
 // The one internal slice: a fresh copy of `b[at, at+n)`. The bounds are the
 // caller's discipline here — every call site holds a count a read or write
-// just answered — so the checked reader stays out of the hot loops.
+// just answered — so the checked reader stays out of the hot loops. The
+// copy itself borrows the range as a view.
 fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
   let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
-    out.push(b[at + i]);
-    i += 1;
+  for v in b[at..at + n] {
+    out.push(v);
   }
   out
 }
