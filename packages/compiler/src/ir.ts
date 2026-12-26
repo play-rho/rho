@@ -690,14 +690,19 @@ export type IrInstr =
   | { k: "storeField"; local: number; offset: number; wasm: WasmVal; src: number }
   /**
    * Load one PACKED member through a dynamic address local (a packed-struct
-   * view's field read): the address is `addr + offset` — `addr` a runtime
-   * word (the view's region pointer plus the view's offset, computed once
-   * per access), `offset` the field's compile-time packed byte offset. The
-   * emitter picks the aligned direct load or the byte-assembly by the
-   * static offset's alignment (the same law the packed group families
-   * speak). Every packed member is a scalar, so no RC interaction.
+   * view's field read, or the struct-array lever's direct element field
+   * read): the address is `addr + offset` — `addr` a runtime word (the
+   * view's region pointer plus the view's offset, or the element's data
+   * pointer plus the strided index, computed once per access), `offset` the
+   * field's compile-time byte offset. The emitter picks the aligned direct
+   * load or the byte-assembly by the static offset's alignment (the same
+   * law the packed group families speak). Packed members are scalars — no
+   * RC interaction — EXCEPT the direct element read's handle word: `heap:
+   * true` marks the loaded word as an RC handle the destination owns a
+   * reference to, the loadField law's twin (rc-insert rewrites the flag to
+   * a dupReg; the verifier refuses a survivor).
    */
-  | { k: "loadPacked"; dst: number; addr: number; offset: number; bytes: 1 | 2 | 4 | 8; wasm: WasmVal; signed?: boolean }
+  | { k: "loadPacked"; dst: number; addr: number; offset: number; bytes: 1 | 2 | 4 | 8; wasm: WasmVal; signed?: boolean; heap?: boolean }
   /**
    * Store one PACKED member through a dynamic address local (a view's field
    * write): `addr + offset` per loadPacked, the value a scalar local the

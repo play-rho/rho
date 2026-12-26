@@ -45,8 +45,9 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
+import { TRAP_KIND_INDEX_OOB } from "../ir.js";
 import { ConstDef, ConstValue } from "../checker/records.js";
-import { CLOSURE_SLOT_OFFSET, I32_TYPE, narrowLawOf, simdLaneNegOp } from "./shared.js";
+import { CLOSURE_SLOT_OFFSET, I32_TYPE, narrowLawOf, simdLaneNegOp, unboxedArrayElem } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
 export function WithExpressions<TBase extends LowererCtor>(Base: TBase) {
@@ -346,6 +347,14 @@ return class extends Base {
           this.evalExpr(expr.object, undefined);
           return;
         }
+        // The direct unboxed-element field read (`a[i].f` over a struct-array
+        // lever element): the value answers from the buffer in place — the
+        // bounds check, the data word, one strided address, the field's
+        // scalar member words — with NO boxed twin allocated. See the
+        // method's law below for the shapes it claims; everything else
+        // falls through to the ordinary paths (the twin read among them,
+        // semantically identical at the boxing allocation's cost).
+        if (this.tryEmitUnboxedElemFieldRead(expr, dst)) return;
         const objType = this.typeOf(expr.object);
         if (objType.kind !== "struct") return;
         // A packed-struct VIEW field read (`v.x` over View[Vertex]): the
@@ -606,6 +615,132 @@ return class extends Base {
       site: expr.span.start,
     });
     this.closureProvenance.set(target.index, name);
+  }
+
+  /**
+   * The direct unboxed-element field read: `prog[pc].inst` over an array
+   * whose element rides the struct-array lever answers from the buffer in
+   * place — the array's own bounds check (the `a[i]` read's law: one
+   * `0 <= i < len` pair, the OOB trap carrying the indexing site's own
+   * span), the data-pointer word, one strided address, then the field's
+   * member words loaded straight out of the element's slot. No boxed twin
+   * is allocated, so a hot loop over struct-array elements costs no
+   * per-read allocation (the std regex program walk is the shape this
+   * keeps at the boxed law's flat profile).
+   *
+   * The read is a pure copy-out, so the members this path claims are the
+   * plain word-scalars and the handle words (the handle's `heap: true`
+   * loadPacked flag — the loadField law's twin — hands the copy its own
+   * reference without a twin); the narrow/half storage spans
+   * (i8/i16/u16/byte/f16/bf16) would re-lay what the twin's loadField
+   * expansion already keeps correct, and v128 has no packed span. A
+   * group-typed field (an inline enum, a nested value struct) fills the
+   * destination member-wise — the packed-view read's exact shape.
+   * Everything else — a get-spelled receiver, a deeper chain, any excluded
+   * member — answers undefined and the caller falls through to the
+   * ordinary evaluation, semantically identical at the twin allocation's
+   * cost.
+   */
+  tryEmitUnboxedElemFieldRead(expr: FieldExpr, dst: IrLocal): boolean {
+    if (expr.object.kind !== "IndexExpr") return false;
+    const indexExpr = expr.object as IndexExpr;
+    const arrType = this.typeOf(indexExpr.object);
+    if (arrType.kind !== "array" || arrType.elem.kind !== "struct") return false;
+    const info = unboxedArrayElem(arrType.elem);
+    if (info === undefined) return false;
+    const elem = arrType.elem;
+    const field = elem.def.fields.find((f) => f.name === expr.field);
+    if (field === undefined) return false;
+    const span = valueStructFieldSpan(elem.def, field.name);
+    if (span === undefined || span.count === 0) return false;
+    const typedMembers = valueStructMembers(elem.def);
+    const members = info.layout.members;
+    // The member law: every claimed member is a plain 4/8-byte scalar or a
+    // handle word (the heap flag's loadField-twin law above) — no narrow or
+    // half storage span (the twin's loadField expansion keeps those
+    // correct), no vector (no packed span).
+    for (let k = 0; k < span.count; k++) {
+      const typed = typedMembers[span.start + k]!;
+      if (typed.type.kind === "prim") {
+        const name = typed.type.name;
+        if (name === "i8" || name === "i16" || name === "u16" || name === "byte" || name === "f16" || name === "bf16") return false;
+      }
+      if (typed.wasm === "v128") return false;
+    }
+    const recv = this.evalBorrowedReceiver(indexExpr.object);
+    if (recv === undefined) return false;
+    const idx = this.evalToTemp(indexExpr.index, "unboxFieldIdx");
+    if (idx === undefined) return false;
+    const lenT = this.newTemp(I32_TYPE, "unboxFieldLen");
+    // Both header words are plain i32 scalars, so the loads ride heap:false
+    // — the flag is the RC pass's "this loads an RC pointer, dup it" mark,
+    // and the len/data words are raw counts and raw buffer pointers.
+    this.emit({ k: "loadField", dst: lenT.index, local: recv, offset: 12, wasm: "i32", heap: false });
+    const zero = this.emitConstI32(0, "unboxFieldZero");
+    const neg = this.newTemp(I32_TYPE, "unboxFieldNeg");
+    this.emit({ k: "binop", dst: neg.index, op: "lt", wasm: "i32", lhs: idx.index, rhs: zero.index });
+    const over = this.newTemp(I32_TYPE, "unboxFieldOver");
+    this.emit({ k: "binop", dst: over.index, op: "ge", wasm: "i32", lhs: idx.index, rhs: lenT.index });
+    const bad = this.newTemp(I32_TYPE, "unboxFieldBad");
+    this.emit({ k: "binop", dst: bad.index, op: "or", wasm: "i32", lhs: neg.index, rhs: over.index });
+    const trap = (): Extract<IrInstr, { k: "call" }> => {
+      const kind = this.emitConstI32(TRAP_KIND_INDEX_OOB, "unboxField.trapKind");
+      return {
+        k: "call",
+        func: "__rho_trap",
+        args: [
+          kind.index,
+          idx.index,
+          lenT.index,
+          this.emitConstI32(indexExpr.span.start, "unboxField.trapOffset").index,
+          this.emitConstI32(0, "unboxField.trapNoMsg").index,
+          this.emitConstI32(0, "unboxField.trapNoLen").index,
+        ],
+      };
+    };
+    this.emit({ k: "if", cond: bad.index, then: [trap()], else: [] });
+    const dataT = this.newTemp(I32_TYPE, "unboxFieldData");
+    this.emit({ k: "loadField", dst: dataT.index, local: recv, offset: 20, wasm: "i32", heap: false });
+    const strideT = this.emitConstI32(info.layout.stride, "unboxFieldStride");
+    const scaledT = this.newTemp(I32_TYPE, "unboxFieldScaled");
+    this.emit({ k: "binop", dst: scaledT.index, op: "mul", wasm: "i32", lhs: idx.index, rhs: strideT.index });
+    const addrT = this.newTemp(I32_TYPE, "unboxFieldAddr");
+    this.emit({ k: "binop", dst: addrT.index, op: "add", wasm: "i32", lhs: dataT.index, rhs: scaledT.index });
+    for (let k = 0; k < span.count; k++) {
+      const m = members[span.start + k]!;
+      const typed = typedMembers[span.start + k]!;
+      const isHandle = isHeap(typed.type);
+      // A lone handle member loads straight into the destination: the word
+      // is an RC reference the copy owns (`heap: true`, the loadField law's
+      // twin — rc-insert rewrites the flag to the dupReg), so an
+      // intermediate piece would claim the +1 twice. Every other shape
+      // loads a scalar piece first; a group destination fills member-wise,
+      // the packed-view read's exact shape.
+      if (span.count === 1) {
+        this.emit({
+          k: "loadPacked",
+          dst: dst.index,
+          addr: addrT.index,
+          offset: m.offset,
+          bytes: m.slotBytes as 1 | 2 | 4 | 8,
+          wasm: m.wasm as WasmVal,
+          ...(isHandle ? { heap: true } : {}),
+        });
+        continue;
+      }
+      const piece = this.newTemp(typed.type, "unboxFieldPiece");
+      this.emit({
+        k: "loadPacked",
+        dst: piece.index,
+        addr: addrT.index,
+        offset: m.offset,
+        bytes: m.slotBytes as 1 | 2 | 4 | 8,
+        wasm: m.wasm as WasmVal,
+        ...(isHandle ? { heap: true } : {}),
+      });
+      this.emit({ k: "groupSet", dst: dst.index, member: k, src: piece.index, wasm: m.wasm as WasmVal });
+    }
+    return true;
   }
 
   /**

@@ -103,14 +103,21 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
 }
 
 // Does `cp` match this class? The negation flag flips the verdict.
-fn classMatches(def: ClassDef, cp: i32) -> bool {
+fn classMatches(ranges: Array[CharRange], negated: bool, cp: i32) -> bool {
   let mut hit = false;
-  for r in def.ranges {
-    if cp >= r.lo && cp <= r.hi {
+  // The ranges walk indexes in place: each range's words load straight out
+  // of the element slot (the direct strided load), so a class check costs
+  // no boxed twin per range — the for-in spelling boxes every element it
+  // hands the loop body, a per-character cost no hot engine should pay.
+  let n = ranges.len();
+  let mut i = 0;
+  while i < n {
+    if cp >= ranges[i].lo && cp <= ranges[i].hi {
       hit = true;
     }
+    i += 1;
   }
-  if def.negated {
+  if negated {
     !hit
   } else {
     hit
