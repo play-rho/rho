@@ -17,7 +17,7 @@ import {
   sizeOfType,
   wasmOf,
 } from "../types.js";
-import {
+import { unboxedArrayElem, unboxedHelperName, 
   BOOL_TYPE,
   I32_TYPE,
   arrayElemSuffix,
@@ -964,11 +964,12 @@ return class extends Base {
       // literal's.
       const recv = this.newTemp(arrType, "restRecv");
       this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
+      const ubRest = unboxedArrayElem(elem);
       this.emitLiteralCall(
         undefined,
-        `rho_array_push${arrayElemSuffix(elem)}`,
+        ubRest !== undefined ? unboxedHelperName("push", ubRest.layout, false) : `rho_array_push${arrayElemSuffix(elem)}`,
         [recv.index, value.index],
-        [undefined, this.f32ArgConv(elem)],
+        ubRest !== undefined ? [undefined, undefined] : [undefined, this.f32ArgConv(elem)],
       );
       void at;
     };

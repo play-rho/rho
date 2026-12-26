@@ -94,7 +94,7 @@ describe("array-buffer grow-to-class: push growth fills the pow2 class above the
     assert.equal(compiled.rcVerify?.ok, true);
     let live = -1;
     let ret: unknown;
-    const inst = await instantiateRho(compiled.wasm.slice(), () => {});
+    const inst = await instantiateRho(compiled.wasm!.slice(), () => {});
     const mem = inst.exports.memory as WebAssembly.Memory;
     ret = (inst.exports.main as () => unknown)();
     live = (inst.exports.__rho_live_objects as () => number)();
@@ -166,9 +166,9 @@ describe("array-buffer grow-to-class: push growth fills the pow2 class above the
     `;
     const compiled = compile(src, { path: "arr-grow-to-class-word.rho" });
     assert.equal(compiled.ok, true);
-    const inst = await instantiateRho(compiled.wasm.slice(), () => {});
-    assert.equal(inst.exports.main(), 1999000);
-    assert.equal(inst.exports.__rho_live_objects(), 0);
+    const inst = await instantiateRho(compiled.wasm!.slice(), () => {});
+    assert.equal((inst.exports.main as () => number)(), 1999000);
+    assert.equal((inst.exports.__rho_live_objects as () => number)(), 0);
     const caps = growthChain(4, 2000);
     // Every cap above the fine band is a power of two: the fill and the
     // doubling agree at the word stride (stride * pow2-cap is always a

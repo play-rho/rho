@@ -9,6 +9,7 @@ import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_GC_CHILD, FN_RHO_GC_DISPO
 import { allocLogEmit, gcCollectEmit, gcEmit, gcRawHeads, gcShapesBase, globalGcHead, globalGcWorkBase, globalGcWorkCap, globalGcWorkTop, heapBase, rt, traceEmit } from "./state.js";
 import { emitAllocLogRemoveCall, emitBumpPath, emitDropBufferPush, emitFreeListPush, emitStatsFreeCall } from "./alloc.js";
 import { encodeLocals } from "./typetable.js";
+import { IrModule } from "../../ir.js";
 
 // ---------------------------------------------------------------------------
 // The cycle collector's helpers (a `EmitOptions.cycleCollector` build; the
@@ -395,7 +396,7 @@ export function emitGcHashSlots(
  * Weak slots are not edges (they observe without keeping alive) and never
  * appear in a record's lists.
  */
-export function emitGcWalkBody(): Uint8Array {
+export function emitGcWalkBody(module: IrModule): Uint8Array {
   // params: 0 = x, 1 = mode, 2 = color
   // locals: 3 = tag, 4 = rec, 5 = i, 6 = len, 7 = data, 8 = slot addr,
   //         9 = child, 10 = variant/kind, 11 = block, 12 = edges
@@ -493,6 +494,52 @@ export function emitGcWalkBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(12);
   w.byte(OP_RETURN);
   w.byte(OP_END);
+
+  // Unboxed-struct arrays (the struct-array lever): one branch per minted
+  // shape. Every element's heap-field words trace (modes 1/2) or dispose
+  // (mode 3, the buffer recycled at the true cap * stride).
+  for (const shape of module.unboxedArrays ?? []) {
+    w.byte(OP_LOCAL_GET).u32(3);
+    w.byte(OP_I32_CONST).s32(shape.tag);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(6); // len
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(7); // data
+    w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+    w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+    for (const off of shape.handleElementOffsets) {
+      w.byte(OP_LOCAL_GET).u32(7);
+      w.byte(OP_LOCAL_GET).u32(5);
+      w.byte(OP_I32_CONST).s32(shape.stride);
+      w.byte(OP_I32_MUL);
+      w.byte(OP_I32_ADD);
+      if (off > 0) {
+        w.byte(OP_I32_CONST).s32(off);
+        w.byte(OP_I32_ADD);
+      }
+      w.byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(9);
+      // if child >= heapBase: edges += child(child, mode, color)
+      w.byte(OP_LOCAL_GET).u32(9).byte(OP_I32_CONST).s32(heapBase).byte(OP_I32_GE_U);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(9).byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2);
+      w.byte(OP_CALL).u32(rt(FN_RHO_GC_CHILD));
+      w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(12);
+      w.byte(OP_END);
+    }
+    w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+    w.byte(OP_BR).u32(0);
+    w.byte(OP_END).byte(OP_END);
+    w.byte(OP_LOCAL_GET).u32(1);
+    w.byte(OP_I32_CONST).s32(3);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    emitDropBufferPush(w, 0, shape.stride, 4, 5, 6);
+    w.byte(OP_END);
+    w.byte(OP_LOCAL_GET).u32(12);
+    w.byte(OP_RETURN);
+    w.byte(OP_END);
+  }
 
   // A user tag: the shape record drives the walk (rec = base + DIR[tag];
   // local 9 holds the table-relative offset while the base joins it).

@@ -84,7 +84,7 @@ export function emitRhoWeakDupBody(): Uint8Array {
  * closure tags are handled by their own branches at the call sites. Unknown
  * tags leave 0 (abandon, never misclassify).
  */
-export function emitBuiltinObjSize(w: ByteWriter, ptrL: number, tagL: number, sizeL: number): void {
+export function emitBuiltinObjSize(w: ByteWriter, ptrL: number, tagL: number, sizeL: number, unboxedTags: number[] = []): void {
   w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(sizeL);
   // tag == 0: string — cap is fixed at allocation, so 20 + cap is exactly the
   // original request. The capacity word carries the ASCII flag in bit 31
@@ -124,6 +124,16 @@ export function emitBuiltinObjSize(w: ByteWriter, ptrL: number, tagL: number, si
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_SET).u32(sizeL);
   w.byte(OP_END);
+  // The unboxed-struct array tags (the struct-array lever): the same
+  // 24-byte object shape, one compare per minted shape.
+  for (const tag of unboxedTags) {
+    w.byte(OP_LOCAL_GET).u32(tagL);
+    w.byte(OP_I32_CONST).s32(tag);
+    w.byte(OP_I32_EQ);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(sizeL);
+    w.byte(OP_END);
+  }
 }
 
 /**
@@ -149,7 +159,7 @@ export function emitRhoWeakDropBody(module: IrModule): Uint8Array {
   // high half (see the drop walk's load), and the compares below match the
   // plain type tag.
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET).byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(2);
-  emitBuiltinObjSize(w, 0, 2, 3);
+  emitBuiltinObjSize(w, 0, 2, 3, (module.unboxedArrays ?? []).map((sh) => sh.tag));
   for (const s of [...module.structs, ...(module.cells ?? [])]) {
     w.byte(OP_LOCAL_GET).u32(2);
     w.byte(OP_I32_CONST).s32(s.typeId);

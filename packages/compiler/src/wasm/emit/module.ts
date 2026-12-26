@@ -27,7 +27,7 @@ import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
 import { allocLogEmit, dropHookIndices, ensureRtMap, exitTagEmit, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setBoundaryRegionEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setExitTagEmit, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnProcExitHost, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setHookEmit, setHookFireName, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, setTrapBlockTypeEmit, setTrapTagEmit, setUnwindBlockTypesEmit, setUnwindEmit, stackEmit, traceEmit, trapBlockTypeEmit, trapTagEmit, u32LebLength, unwindEmit } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
-import { buildFixArrayHelper, buildGroupArrayHelper } from "./groups.js";
+import { buildFixArrayHelper, buildGroupArrayHelper, buildUnboxedArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, exitHandoffIndex, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
 import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs } from "./reach.js";
 import { planStringPoolSegments } from "./strpool.js";
@@ -40,7 +40,7 @@ import { buildDataSegments, serializeDataSection } from "./datasection.js";
 import { emitStartBody } from "./io.js";
 import { wrapRuntimeBodyWithBoundary } from "./traps.js";
 import { isPlainIntegerDivision } from "./traps.js";
-import { parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
+import { parseFixArrayHelper, parseGroupArrayHelper, parseUnboxedArrayHelper } from "../../grouparray.js";
 import { recordedCapabilities } from "../../capabilities.js";
 import { assignClosurePool, reserveClosurePool } from "./closurepool.js";
 import { planConstPoolSegments } from "./constpool.js";
@@ -1167,6 +1167,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   for (const helper of fixDefs) {
     for (const dep of helper.calls) called.add(dep);
   }
+  // The unboxed heap-struct family (the struct-array lever): the same
+  // inclusion law read off `called` after the fix families'. Its
+  // dependencies are fixed runtime names only.
+  const unboxedDefs = [...called]
+    .filter((name) => parseUnboxedArrayHelper(name) !== undefined)
+    .sort()
+    .map((name) => buildUnboxedArrayHelper(name));
+  for (const helper of unboxedDefs) {
+    for (const dep of helper.calls) called.add(dep);
+  }
   // A group-family member the width suffix spells as v128 puts 0xFD-prefixed
   // ops in a runtime body — the feature mark the signatures-and-bodies walk
   // below cannot see (it reads user functions and type signatures only).
@@ -1595,13 +1605,22 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
   });
 
+  // Unboxed heap-struct variants, registered after the fixed-array bodies
+  // under the same single-result law (get/pop answer one i32 pointer).
+  const unboxedBase = fixBase + fixDefs.length;
+  unboxedDefs.forEach((helper, n) => {
+    funcTypeIndices.push(types.intern(helper.params, helper.results));
+    funcIndices.set(helper.name, fidx(unboxedBase + n));
+    runtimeBodyEmitters.push(() => helper.body((name) => funcIndices.get(name)!));
+  });
+
   // The optional-extern lookup (`__rho_extern_bound`): one per-module body
   // over the kept optional externs' interned literals and table slots.
   const optionalExternDefs = optionalExternHelperDef(called.has(OPTIONAL_EXTERN_HELPER));
   registerOptionalExternHelper(
     optionalExternDefs,
     optionalExterns,
-    fixBase + fixDefs.length,
+    unboxedBase + unboxedDefs.length,
     types,
     funcTypeIndices,
     funcIndices,

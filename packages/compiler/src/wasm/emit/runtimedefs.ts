@@ -923,7 +923,7 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     emitGcPushBody,
     emitGcPopBody,
     emitGcTrailerBody,
-    emitGcWalkBody,
+    () => emitGcWalkBody(module),
     emitGcDisposeOneBody,
     // The collect carries the hook type now: pass 5a runs every gray
     // member's Drop hook straight off the registry walk, before disposal

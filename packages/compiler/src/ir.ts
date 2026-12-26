@@ -21,7 +21,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, UnboxedArrayShape, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -1368,6 +1368,16 @@ export interface CoverageInfo {
 export interface IrModule {
   structs: StructDef[];
   enums: EnumDef[];
+  /**
+   * The unboxed-array shapes this module minted (`UnboxedArrayShape`,
+   * types.ts): one row per concrete struct whose fields ride `Array[S]`
+   * elements INLINE. The disposal walk branches per row (release each
+   * element's heap-field handles, recycle the buffer at cap * stride), the
+   * gc build's shape table records each row's tag, and the `s` runtime
+   * family's bodies parse the suffix the rows carry. Absent when the
+   * module unboxes nothing.
+   */
+  unboxedArrays?: UnboxedArrayShape[];
   /**
    * The exported async fns' Promise-face rows, in declaration order: the
    * JS-facing export name, the ordinal keying its `rho_async_done$<ordinal>`

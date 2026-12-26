@@ -4,8 +4,8 @@ import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
 import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, V128_SLOT, WIDE_SLOT, WORD_SLOT, emitGrowBufferCapToClass, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
-import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
-import { GroupArrayLayout, GroupArrayMember, layoutFromWidths, parseFixArrayHelper, parseGroupArrayHelper } from "../../grouparray.js";
+import { FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_RAW_ALLOC } from "./ordinals.js";
+import { GroupArrayLayout, GroupArrayMember, UnboxedMember, UnboxedStructLayout, layoutFromWidths, parseFixArrayHelper, parseGroupArrayHelper, parseUnboxedArrayHelper } from "../../grouparray.js";
 import { emitAllocSiteArg, emitFreeListPush } from "./alloc.js";
 import { emitBoundsCheck } from "./traps.js";
 import { encodeLocals } from "./typetable.js";
@@ -631,4 +631,290 @@ export function emitRhoBytesSetBody(dropReceiver = true, checked = true): Uint8A
   }
   w.byte(OP_END);
   return w.bytes;
+}
+
+// ---------------------------------------------------------------------------
+// The unboxed heap-struct array family (`...s` + width letters) — the
+// struct-array lever's runtime bodies (see grouparray.ts's
+// unboxedStructLayout law).
+//
+// An `Array[S]` whose S is a qualifying heap struct stores elements INLINE
+// (one strided member group per element); the IR value of S stays a boxed
+// pointer, so this family converts at the edges: push/set DECOMPOSE the
+// boxed struct (its fields read at the boxed offsets, heap-field handles
+// DUP'd — the element holds copies, the struct's own death releases the
+// originals), get/pop BOX an element (a fresh struct allocation, the
+// members copied out — get dups the handles it copies, pop MOVES them: the
+// element is being retired, its words transfer). The receiver laws are the
+// runtime's ordinary ones — push/pop consume the array reference their
+// bodies release; get/set borrow it (every site passes `borrowRecv`, so
+// there are no `_b` twins) — and the RC story stays entirely inside these
+// bodies: the IR call shapes are the ordinary consumption/ownership laws
+// the balance verifier already speaks. The disposal walk (drop.ts) and the
+// gc walk branch per shape tag to release each element's handle words and
+// recycle the buffer at `cap * stride`.
+//
+// The element buffer carries no per-element RC words, so the growth law is
+// the group family's own (the grow-to-class cap fill included) — a handle
+// word moves with its bytes, the pointees never move, no RC traffic on
+// copy.
+// ---------------------------------------------------------------------------
+
+/** The element-side slot width one member lane speaks (word slots; handles ride words). */
+function unboxedElementSlot(m: UnboxedMember): SlotWidth {
+  switch (m.wasm) {
+    case "i64":
+      return WIDE_SLOT;
+    case "f32":
+      return F32_SLOT;
+    case "f64":
+      return F64_SLOT;
+    case "v128":
+      return V128_SLOT;
+    default:
+      return WORD_SLOT;
+  }
+}
+
+/** The boxed-side slot width one member's boxed field speaks (a half-float keeps its 2-byte span). */
+function unboxedBoxedSlot(m: UnboxedMember): SlotWidth {
+  if (m.boxedBytes === 2) return HALF_SLOT;
+  return unboxedElementSlot(m);
+}
+
+/** One member's load out of the BOXED struct (param local `ptrL`) onto the stack. */
+function emitUnboxedBoxedLoad(w: ByteWriter, ptrL: number, m: UnboxedMember): void {
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  emitSlotLoad(w, unboxedBoxedSlot(m), m.boxedOffset);
+}
+
+/** One member's load out of the element at base local `baseL` onto the stack. */
+function emitUnboxedElementLoad(w: ByteWriter, baseL: number, m: UnboxedMember): void {
+  w.byte(OP_LOCAL_GET).u32(baseL);
+  emitSlotLoad(w, unboxedElementSlot(m), m.offset);
+}
+
+/** Emit `rho_array_pushs<sig>(a: i32, ptr: i32)`: the group growth law, then the boxed struct's fields decompose member-wise (handles dup). */
+export function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
+  const n = layout.members.length;
+  // params: 0 = a, 1 = ptr; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap,
+  // 6 = newData, 7 = i, 8 = base
+  const LEN = 2;
+  const CAP = 3;
+  const DATA = 4;
+  const NEWCAP = 5;
+  const NEWDATA = 6;
+  const I = 7;
+  const BASE = 8;
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(LEN);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(16).byte(OP_LOCAL_SET).u32(CAP);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(DATA);
+
+  // if len >= cap: grow — the group family's growth law verbatim (the
+  // grow-to-class cap fill included; a handle word moves with its bytes).
+  w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  emitGrowBufferCapToClass(w, LEN, CAP, NEWCAP, layout.stride, I);
+  w.byte(OP_LOCAL_GET).u32(NEWCAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(NEWDATA);
+  w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(RT_BULK_COPY_MIN / layout.stride).byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(NEWDATA);
+  w.byte(OP_LOCAL_GET).u32(DATA);
+  w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(I);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(I).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  for (const m of layout.members) {
+    const slot = unboxedElementSlot(m);
+    // Element addresses are stride-gridded: the member's offset alignment
+    // holds for every element (packedMemberAligned's law at stride grid).
+    const aligned = packedMemberAligned(m.offset, layout.stride, slot.size);
+    if (aligned) {
+      w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+      w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+      emitSlotLoad(w, slot, m.offset);
+      emitSlotStore(w, slot, m.offset);
+    } else {
+      // Byte moves in lockstep (the member spans match byte for byte).
+      for (let b = 0; b < m.slotBytes; b++) {
+        w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+        w.byte(OP_I32_LOAD8_U).u32(0).u32((m.offset + b) >>> 0);
+        w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD);
+        w.byte(OP_I32_STORE8).u32(0).u32((m.offset + b) >>> 0);
+      }
+    }
+  }
+  w.byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(I);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_END);
+  // The old buffer (cap * stride bytes, always >= the 16-byte minimum class)
+  // goes back to its free list.
+  w.byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(BASE);
+  emitFreeListPush(w, DATA, BASE, CAP, BASE, true);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(NEWCAP).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(NEWDATA).byte(OP_LOCAL_SET).u32(DATA);
+  w.byte(OP_END);
+
+  // The decomposition: base = data + len * stride; each member loads at its
+  // BOXED offset, a handle member dups (the element keeps a copy — the
+  // struct's own death, below, releases the originals), and stores at its
+  // element slot.
+  w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
+  for (const m of layout.members) {
+    // address first, value on top (the store's operand order)
+    w.byte(OP_LOCAL_GET).u32(BASE);
+    emitUnboxedBoxedLoad(w, 1, m);
+    if (m.handle) w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    emitSlotStore(w, unboxedElementSlot(m), m.offset);
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP)); // the decomposed struct
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP)); // the receiver
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_gets<sig>(a: i32, idx: i32, tag: i32) -> i32`: box one element — a fresh struct, the members copied in, handle members DUP'd (the element keeps its own; the fresh copy owns its dups). The receiver rides borrowed (no release). */
+export function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize: number, checked: boolean): Uint8Array {
+  // params: 0 = a, 1 = idx, 2 = tag; locals: 3 = base, 4 = ptr
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  // ptr = rho_alloc(structSize, tag)
+  w.byte(OP_I32_CONST).s32(structSize).byte(OP_LOCAL_GET).u32(2);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
+  for (const m of layout.members) {
+    // address first, value on top (the store's operand order)
+    w.byte(OP_LOCAL_GET).u32(4);
+    emitUnboxedElementLoad(w, 3, m);
+    if (m.handle) w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    emitSlotStore(w, unboxedBoxedSlot(m), m.boxedOffset);
+  }
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_sets<sig>(a: i32, idx: i32, ptr: i32)`: release the old element's handle words, decompose the new struct member-wise (handles dup), release the struct. The receiver rides borrowed. */
+export function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: boolean): Uint8Array {
+  // params: 0 = a, 1 = idx, 2 = ptr; local: 3 = base
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32]));
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  // The overwritten element's handle words release first (the field-level
+  // overwrite law — the same story a boxed struct-field overwrite keeps).
+  for (const h of layout.handleMembers) {
+    const m = layout.members[h]!;
+    w.byte(OP_LOCAL_GET).u32(3);
+    emitSlotLoad(w, unboxedElementSlot(m), m.offset);
+    w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  for (const m of layout.members) {
+    // address first, value on top (the store's operand order)
+    w.byte(OP_LOCAL_GET).u32(3);
+    emitUnboxedBoxedLoad(w, 2, m);
+    if (m.handle) w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+    emitSlotStore(w, unboxedElementSlot(m), m.offset);
+  }
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_DROP)); // the decomposed struct
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `rho_array_pops<sig>(a: i32, tag: i32) -> i32`: the staged empty-pop law, then one element boxes member-wise with its handle words MOVED (the element is being retired; its words transfer). The receiver's release closes the body. */
+export function emitUnboxedArrayPopBody(layout: UnboxedStructLayout, structSize: number, checked = true): Uint8Array {
+  // params: 0 = a, 1 = tag; locals: 2 = newLen, 3 = base, 4 = ptr
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(2);
+  if (checked) {
+    // The old length is still in memory (the store below has not run), so
+    // the trap's length operand reads the pre-pop count — the scalar pop's law.
+    emitBoundsCheck(w, 2, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(structSize).byte(OP_LOCAL_GET).u32(1);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
+  for (const m of layout.members) {
+    // address first, value on top (the store's operand order); the element
+    // word MOVES (no dup — the vacated slot is beyond len, unreachable).
+    w.byte(OP_LOCAL_GET).u32(4);
+    emitUnboxedElementLoad(w, 3, m);
+    emitSlotStore(w, unboxedBoxedSlot(m), m.boxedOffset);
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * One unboxed-family helper descriptor, built from its name — the parsed
+ * suffix IS both layouts (the element slots and the boxed widths/offsets
+ * the boxed-field law re-derives), so the name the lowering emitted fully
+ * determines the signature and the body. The struct's own type id rides
+ * the get/pop call sites as an argument (the allocation's tag), never the
+ * name.
+ */
+export function buildUnboxedArrayHelper(name: string): {
+  name: string;
+  params: number[];
+  results: number[];
+  calls: string[];
+  body: (indexOf: (name: string) => number) => Uint8Array;
+} {
+  const parsed = parseUnboxedArrayHelper(name)!;
+  const layout = parsed.layout;
+  const boxedSize = parsed.boxedSize;
+  const hasHandles = layout.handleMembers.length > 0;
+  switch (parsed.kind) {
+    case "push":
+      return {
+        name,
+        params: [GROUP_I32, GROUP_I32],
+        results: [],
+        calls: hasHandles ? ["rho_drop", "rho_dup", "rho_raw_alloc", "__rho_class_size", "__rho_class_index"] : ["rho_drop", "rho_raw_alloc", "__rho_class_size", "__rho_class_index"],
+        body: () => emitUnboxedArrayPushBody(layout),
+      };
+    case "pop":
+      return {
+        name,
+        params: [GROUP_I32, GROUP_I32],
+        results: [GROUP_I32],
+        calls: hasHandles ? ["rho_drop", "rho_alloc"] : ["rho_drop", "rho_alloc"],
+        body: () => emitUnboxedArrayPopBody(layout, boxedSize),
+      };
+    case "get":
+      return {
+        name,
+        params: [GROUP_I32, GROUP_I32, GROUP_I32],
+        results: [GROUP_I32],
+        calls: hasHandles ? ["rho_alloc", "rho_dup"] : ["rho_alloc"],
+        body: () => emitUnboxedArrayGetBody(layout, boxedSize, !parsed.unchecked),
+      };
+    case "set":
+      return {
+        name,
+        params: [GROUP_I32, GROUP_I32, GROUP_I32],
+        results: [],
+        calls: hasHandles ? ["rho_drop", "rho_dup"] : ["rho_drop"],
+        body: () => emitUnboxedArraySetBody(layout, !parsed.unchecked),
+      };
+  }
 }

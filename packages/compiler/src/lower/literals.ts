@@ -42,7 +42,7 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import {
+import { unboxedArrayElem, unboxedHelperName, 
   I32_TYPE,
   arrayElemSuffix,
   arrayElemTag,
@@ -865,11 +865,12 @@ return class extends Base {
         this.emit({ k: "drop", local: recv.index });
         continue;
       }
+      const ubLit = unboxedArrayElem(elem);
       this.emitLiteralCall(
         undefined,
-        `rho_array_push${arrayElemSuffix(elem)}`,
+        ubLit !== undefined ? unboxedHelperName("push", ubLit.layout, false) : `rho_array_push${arrayElemSuffix(elem)}`,
         [recv.index, value.index],
-        [undefined, this.f32ArgConv(elem)],
+        ubLit !== undefined ? [undefined, undefined] : [undefined, this.f32ArgConv(elem)],
       );
     }
   }
