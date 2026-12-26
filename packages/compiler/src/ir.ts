@@ -39,12 +39,18 @@ export interface IrLocal {
   isParam: boolean;
   isTemp: boolean;
   /**
-   * True on the receiver parameter of a `fn m(mut self)` method: the callee
-   * receives a BORROWED view of the caller's object — the RC pass initializes
-   * the slot to its borrowed state instead of "owned" (no frame-end drop,
-   * balanced alive at exit per the verifier's borrowed rule), and the
-   * tail-recursion pass bails on the function (its re-binding would overwrite
-   * the caller's slot).
+   * True on a parameter the callee receives as a BORROWED view of the
+   * caller's object — the RC pass initializes the slot to its borrowed
+   * state instead of "owned" (no frame-end drop, balanced alive at exit per
+   * the verifier's borrowed rule), and the tail-recursion pass bails on the
+   * function (its re-binding would overwrite the caller's slot). Three
+   * producers mark it: the lowering of a `fn m(mut self)` method's receiver
+   * (unconditional by the method's declaration — the dyn dispatch box and
+   * the fn-value `$env`/args words the same way), the read-only receiver
+   * rewrite (`readOnlyCallOpt` — a first parameter the escape analysis
+   * proves never stored), and the read-only heap-parameter rewrite
+   * (`readOnlyParamsOpt` — every candidate parameter of a callee the same
+   * analysis proves read-only above position 0).
    */
   borrowedRecv?: boolean;
 }
@@ -708,16 +714,22 @@ export type IrInstr =
    * Direct call. Every argument transfers to the callee — except when
    * `borrowRecv` is set, which marks a borrowed-receiver call: args[0] is
    * only read, the callee neither takes nor drops the reference, and the
-   * caller keeps the receiver local's ownership unchanged. Set by two
+   * caller keeps the receiver local's ownership unchanged. Set by three
    * producers: rc-insert's scan-proven rewrite to the `_b` collection
-   * variants, and the lowering of a mut call (`c.bump()` — the user method's
-   * `mut self` receiver, unconditional by the method's declaration).
+   * variants, the lowering of a mut call (`c.bump()` — the user method's
+   * `mut self` receiver, unconditional by the method's declaration), and
+   * the read-only receiver rewrite (`readOnlyCallOpt`).
    * `borrowArgs` extends the same law
-   * to every heap-typed argument at once (rc-insert's two-operand rewrite for
-   * `rho_str_eq` -> `rho_str_eq_borrow`): the callee only reads those
+   * to every heap-typed argument at once (rc-insert's two-operand rewrite
+   * for `rho_str_eq` -> `rho_str_eq_borrow`, the extern boundary's
+   * host-borrows ABI, and the read-only heap-parameter rewrite's sites —
+   * `readOnlyParamsOpt`, whose callee borrows every heap parameter): the
+   * callee only reads those
    * arguments, so the caller's operand locals keep their own references and
    * no slot is zeroed after the call. Scalar arguments need no marking (their
-   * slots are untracked). The two flags never combine.
+   * slots are untracked). The two flags never combine — the parameter
+   * rewrite clears a site's `borrowRecv` when it sets `borrowArgs`, which
+   * subsumes the receiver skip.
    */
   | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean; borrowArgs?: boolean;
   /**

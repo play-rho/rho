@@ -28,7 +28,12 @@ import { vectorizeElementwiseLoops, VectorizeReport } from "./vec.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
-import { elideBorrowSandwiches, elideIndexedElementRetains, elideReadOnlyCallRetains } from "./rcborrow.js";
+import {
+  elideBorrowSandwiches,
+  elideIndexedElementRetains,
+  elideReadOnlyCallRetains,
+  elideReadOnlyParamRetains,
+} from "./rcborrow.js";
 import { promoteNonEscapingStructs } from "./escape.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { buildUnwindPads, UnwindPadResult } from "./unwind.js";
@@ -539,6 +544,16 @@ function compileChecked(
      */
     readOnlyCallOpt?: boolean;
     /**
+     * Internal switch for the read-only heap parameters' borrowed rewrite
+     * above position 0 (default on): the callee whose every heap parameter
+     * the escape analysis proves never stored enters `borrowedRecv` on all
+     * of them and every dup-shaped call site names the source locals under
+     * `borrowArgs` (rcborrow.ts) — a read-only cross-call parameter costs no
+     * retain/release pair. Test code and the lab A/B harness pass false to
+     * keep the owned pairs, so both sides of the record ride one compiler.
+     */
+    readOnlyParamsOpt?: boolean;
+    /**
      * Internal switch for the interprocedural devirtualization pass (default
      * on): the callee whose provable arguments the caller-side facts carry is
      * specialized per argument set and the clone's dispatches rewrite direct
@@ -813,6 +828,19 @@ function compileChecked(
   // off-build pin (rcborrow.test.ts), not as a user feature.
   if (!skipOpts && opts?.readOnlyCallOpt !== false) {
     elideReadOnlyCallRetains(ir);
+  }
+  // The read-only heap parameters above position 0 ride the same position
+  // and the same verdict law, generalized to every parameter: the callee's
+  // candidate heap params enter `borrowedRecv` and each direct site marks
+  // the fully-borrowed call (`borrowArgs` — the ABI is all-or-nothing per
+  // callee, so the verdict and every site's window law judge the whole
+  // module at once). The balance verifier re-checks the module after it —
+  // a `borrowArgs` call's "every heap argument holds a live reference"
+  // law is its existing borrowed-arguments rule. Default on; the off
+  // switch exists for the lab A/B harness and the off-build pins
+  // (borrow-params.test.ts), not as a user feature.
+  if (!skipOpts && opts?.readOnlyParamsOpt !== false) {
+    elideReadOnlyParamRetains(ir);
   }
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
@@ -1672,7 +1700,7 @@ export type { InlineResult } from "./inline.js";
 export { devirtualizeCalls } from "./devirt.js";
 export { devirtualizeAcrossCalls } from "./devirt-inter.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
-export { elideReadOnlyCallRetains } from "./rcborrow.js";
+export { elideReadOnlyCallRetains, elideReadOnlyParamRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";

@@ -16,7 +16,13 @@
  * is read-only over the tree (one compiler, default switches) — it sizes the
  * lever, it does not implement it. Run:
  *
- *   node lab/borrowparams-census.mjs [--out results/borrowparams-census.json]
+ *   node lab/borrowparams-census.mjs [--out results/borrowparams-census.json] [--pass-off]
+ *
+ * `--pass-off` compiles every unit with `readOnlyParamsOpt: false`, so the
+ * census measures the owned-ABI baseline on the same compiler the landed
+ * lever runs on; the default (both passes on) is the after side. The
+ * converted (param, site) pairs are the dup-opened sites the landed pass
+ * consumed: their count drops by exactly the conversion record.
  */
 
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -30,7 +36,7 @@ const LAB = fileURLToPath(new URL(".", import.meta.url));
 const REPO = resolve(LAB, "..");
 
 const args = parseArgs({
-  options: { out: { type: "string", default: "results/borrowparams-census.json" } },
+  options: { out: { type: "string", default: "results/borrowparams-census.json" }, "pass-off": { type: "boolean", default: false } },
 });
 
 // --- IR walk helpers (the pass's own laws, mirrored) --------------------------
@@ -165,7 +171,10 @@ function paramMentionsAreBorrow(instr, param) {
 // --- The census ---------------------------------------------------------------
 
 function censusUnit(name, source, options) {
-  const r = options ? compile(source, { path: name, ...options }) : compile(source);
+  const passOff = args.values["pass-off"] === true ? { readOnlyParamsOpt: false } : {};
+  const r = options
+    ? compile(source, { path: name, ...passOff, ...options })
+    : compile(source, { path: name, ...passOff });
   if (!r.ok) return { name, error: r.diagnostics.map((d) => d.message).join("; ").slice(0, 200) };
   if (!r.rcVerify?.ok) return { name, error: "rc balance red" };
   const ir = r.ir;
@@ -363,7 +372,8 @@ for (const u of units) {
 }
 
 const out = {
-  date: "2026-12-24",
+  date: new Date().toISOString().slice(0, 10),
+  pass: args.values["pass-off"] === true ? "readOnlyParamsOpt: false (the owned-ABI baseline)" : "default (the landed passes on)",
   channel: "final-IR census (deterministic, load-independent; one compiler, default switches)",
   lever: "the read-only heap-parameter rewrite generalized above position 0 (readOnlyCallOpt covers the receiver shape only)",
   units: results.length,

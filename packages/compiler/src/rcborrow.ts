@@ -668,6 +668,43 @@ function readOnlyParam0(fn: IrFunc): { ok: boolean; drops: { list: IrInstr[]; at
 }
 
 /**
+ * The padDefers replays' calls, bucketed by whether a HEAP-typed argument
+ * rides position 0 or a position above it. The replays are not in either
+ * rewrite's site index (the site walks cover `fn.body`; the pad is the
+ * lowering's guarded-defer capture, rc-inserted as a second body), so a
+ * borrowed parameter called from a replay would leak the replay's argument
+ * reference: the pad's read discipline duplicates the captured slot into the
+ * call, the consuming site hands the copy over, and a `borrowedRecv`
+ * parameter never releases it — a count leak on the trap path the
+ * per-function balance verifier cannot see (the pad is not the body). A
+ * candidate any replay calls with a heap argument at a position the rewrite
+ * would take keeps its owned ABI; conservatism costs traffic on the natural
+ * path, never soundness on the trap path.
+ */
+function padHeapArgCallees(module: IrModule): { pos0: Set<string>; above0: Set<string> } {
+  const pos0 = new Set<string>();
+  const above0 = new Set<string>();
+  for (const fn of module.funcs) {
+    if (fn.extern !== undefined || fn.padDefers === undefined) continue;
+    const frames: IrInstr[][] = [fn.padDefers];
+    while (frames.length > 0) {
+      const list = frames.pop()!;
+      for (const instr of list) {
+        if (instr.k === "call" && instr.args !== undefined) {
+          for (let a = 0; a < instr.args.length; a++) {
+            if (fn.locals[instr.args[a]!]?.heap !== true) continue;
+            if (a === 0) pos0.add(instr.func);
+            else above0.add(instr.func);
+          }
+        }
+        for (const sub of subListsOf(instr)) frames.push(sub);
+      }
+    }
+  }
+  return { pos0, above0 };
+}
+
+/**
  * Elide the read-only user calls across the module: for each callee whose
  * first parameter the escape analysis proves never stored, returned or
  * dropped inside the body (the frame-end drop excepted), check every call
@@ -702,8 +739,11 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
   // rewrites. A body reachable through the funcref table (a vtable thunk, a
   // hoisted closure) also takes ownership through `call_indirect` sites no
   // index can name — deleting its releases would strand the caller's dup —
-  // so table members keep their owned ABI.
+  // so table members keep their owned ABI. The same completeness law holds
+  // for the padDefers replays: a heap argument at the rewritten position
+  // there leaks the replay's dup into the never-releasing parameter.
   const indirectTargets = new Set(module.table ?? []);
+  const pads = padHeapArgCallees(module);
   // The rewrite plans accumulate under a scan that never mutates: every
   // candidate's verdict and site windows read the ORIGINAL lists, so no
   // index can go stale under another candidate's rewrite. The splices —
@@ -718,6 +758,7 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
   for (const fn of bodies) {
     if (fn.exported === true || fn.name === "main") continue; // the ABI is the module's contract
     if (indirectTargets.has(fn.name)) continue; // entries this pass cannot rewrite
+    if (pads.pos0.has(fn.name)) continue; // a replay calls it with a heap receiver
     const verdict = readOnlyParam0(fn);
     if (!verdict.ok) continue;
     // Every site — the whole module's, the callee's own recursion included —
@@ -830,4 +871,338 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
   for (const [list, idxs] of cuts) {
     idxs.sort((a, b) => b - a);
     for (const at of idxs) list.splice(at, 1);
-  }}
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The read-only heap parameters above position 0: the same escape analysis
+// generalized to every parameter, riding the fully-borrowed call ABI.
+//
+// A heap parameter the callee only READS — never stores, never captures,
+// never drops-to-zero-while-borrowed — can be borrowed at the call site
+// instead of retained+released, eliding the RC pair the owned ABI pays on
+// every read-heavy use: the caller's `dup t, x` into the call and the
+// callee's frame-end drop of the parameter. The design note
+// (lab/notes/escape-analysis.md, "What the prototype does NOT take", item 1)
+// spells the lever; the census (lab/results/borrowparams-census.json) sizes
+// it: 102 heap params across 115 units, 89 borrowable, 24 dup-opened call
+// sites, 18 convertible — an honest modest win, ~2 RC calls per read-heavy
+// use. The landed receiver rewrite above covers position 0 only (its sites
+// ride `borrowRecv`); positions >= 1 need the FULLY-borrowed call marking —
+// `borrowArgs` reads every heap argument, so no per-position mask exists and
+// the ABI is all-or-nothing per callee: EVERY heap param of the callee
+// converts, and EVERY direct call site marks `borrowArgs`.
+//
+// The classification law, per callee (the census's verdict, mirrored):
+//
+// - Position 0 must already ride the borrowed convention when it is
+//   heap-typed — a mut receiver's own lowering mark or the landed rewrite's.
+//   `borrowArgs` skips its consumption too, so an owned first parameter
+//   would release the caller's reference the site no longer duplicates for.
+// - Every mention of every candidate parameter rides a borrow position: a
+//   `dup` bump (an owned COPY leaving for a consumer — the slot keeps its
+//   reference), field/payload/tag reads, `storeField`/`dropField` bases,
+//   borrowing `loadLocal`s, `borrowRecv` receivers, `borrowArgs` arguments,
+//   `callIndirect` borrowed-env callees. Any other mention refuses: a plain
+//   call argument (which is also where the last-use move's slot transfer
+//   lands — a moved parameter refuses), a store to the slot, a return of the
+//   slot itself, a `dupReg` bump of the slot. The lowerer routes every use
+//   through a dup, so `return p` and `storeField ... = p` off a borrowed
+//   parameter are already sound as reads — the shapes that survive here are
+//   exactly the ones the borrowed slot can honor.
+// - Every release of every candidate parameter deletes: rho spells no local
+//   drop, so every `drop` of a parameter in the final IR is one the OWNED
+//   ABI added (the frame end, the break/continue walks, the return paths)
+//   — the same all-or-nothing deletion the receiver rewrite makes.
+// - The cross-function checks are direct flag reads, not a separate
+//   fixpoint iteration. A `borrowRecv` mention of the parameter at an inner
+//   call's position 0 requires the inner callee's own parameter to be
+//   `borrowedRecv` (a mut receiver's lowering mark, or the landed rewrite's
+//   — both completed before this sweep); a `borrowArgs` mention requires the
+//   inner callee's every heap parameter borrowed. A module body's flags are
+//   checkable; an extern's ABI is the host's (the boundary law and the
+//   runtime's `_b`/`_borrow` twins borrow by contract) and trusts the
+//   marking the lowering already gave it. The design note's fixpoint
+//   collapses to one sweep here because each conversion's soundness is
+//   self-contained over the post-RC body — a dup from a borrowed parameter
+//   is a real bump regardless of where the copy goes — and because the only
+//   cross-function facts the law reads are flags that are final by
+//   placement (the lowering's and the landed rewrite's). The sweep's own
+//   markings compose order-independently: a site rewritten for an
+//   earlier-processed callee presents its `borrowArgs` mention to a later
+//   candidate's verdict, which the mention law admits with the same flag
+//   check; a site rewritten for a later callee still reads as the
+//   dup-opened shape the original list carries (the splices defer to the
+//   sweep's end). A second sweep would find nothing new: position 0 is the
+//   landed rewrite's alone, so no flag this sweep could set unlocks a
+//   candidate it refused.
+// - Recursion needs no special refusal under this law: a recursive site is
+//   just another site, judged by the same window shape, and the converted
+//   recursive call (`call f(p) borrowArgs`) chains borrowed views down the
+//   frames while the caller's original reference pins the object for the
+//   whole recursion — the count never rises at the recursive call and never
+//   reaches zero under any frame's reads.
+// - `callIndirect` arguments always refuse (a vtable target's ABI is not
+//   statically known), and a candidate the funcref table names refuses
+//   outright (the same entry-completeness law the receiver rewrite keeps),
+//   as do exported functions and `main` (the module's ABI contract) and
+//   callees any padDefers replay calls with a heap argument (the replay's
+//   dup would leak into the never-releasing parameter).
+//
+// The site law is the receiver rewrite's, per heap position: the argument is
+// a dup temp over a live heap source local, the window between the dup and
+// the call is straight-line (no control, no call), every mention of the
+// temp inside rides a borrow position, and the source is never written or
+// consumed inside the window. One extra clause the single-position rewrite
+// never needed: the source must not be a compiler temp — two converted
+// positions peeling one dup chain would name a temp whose own dup another
+// position's rewrite deletes (`f(dup(dup(x)), dup(dup(x)))`), and the
+// lowerer's write-once temps make the shape the only way it can arise.
+// Non-heap arguments ride the `borrowArgs` marking unmarked (their slots
+// are untracked); position 0's argument stays exactly as the receiver
+// rewrite named it, and the site's `borrowRecv` clears when `borrowArgs`
+// sets — the two flags never combine, and the fully-borrowed marking
+// subsumes the receiver's skip.
+//
+// The balance verifier re-checks the module after the rewrite with no new
+// rule: a `borrowArgs` call requires every heap argument to hold a live
+// reference and consumes none, and a `borrowedRecv` parameter balances
+// alive at exit — the same two laws the borrowed builtins and the mut
+// receivers already ride. A wrong marking surfaces as a verifier red (the
+// unconsumed argument temp reads owned at the caller's exit), never as a
+// silent release; the silence-prone direction — a non-borrow mention the
+// law mis-admitted — is what the mention enumeration above refuses.
+//
+// Runs immediately after `elideReadOnlyCallRetains` under its own compile
+// switch (index.ts's `readOnlyParamsOpt`, the lab A/B harness's off switch);
+// default on. The census measures the same final-IR channel, so the A/B
+// reads the delta directly.
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether `instr`'s mention of `param` rides a borrow position whose INNER
+ * call the borrowed ABI can actually honor: the receiver rewrite's mention
+ * law, plus the flag checks — a `borrowRecv` mention needs the inner
+ * callee's own first parameter borrowed, a `borrowArgs` mention needs its
+ * every heap parameter borrowed. A module body's flags are read; an extern
+ * or a runtime helper is trusted (the host boundary and the `_b`/`_borrow`
+ * twins borrow by contract — the same trust the receiver rewrite's
+ * unconditional admission already carries, narrowed to checkable bodies).
+ */
+function paramMentionAbiChecked(instr: IrInstr, param: number, fnByName: Map<string, IrFunc>): boolean {
+  if (!paramMentionsAreBorrow(instr, param)) return false;
+  if (instr.k !== "call") return true;
+  if (instr.borrowRecv === true && instr.args[0] === param) {
+    const callee = fnByName.get(instr.func);
+    if (callee !== undefined && callee.extern === undefined) {
+      const p0 = callee.params[0];
+      if (p0 === undefined || p0.borrowedRecv !== true) return false;
+    }
+  }
+  if (instr.borrowArgs === true && instr.args.includes(param)) {
+    const callee = fnByName.get(instr.func);
+    if (callee !== undefined && callee.extern === undefined) {
+      for (const p of callee.params) {
+        if (p.heap && p.borrowedRecv !== true) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * The per-callee verdict for every heap parameter at position >= 1: whether
+ * each is provably read-only in this body. Every release of the parameter
+ * (`drop`, wherever the walk materialized it) is one the OWNED ABI added,
+ * never user code, so all of them delete together; any other non-borrow
+ * mention refuses. Position 0's own borrowed state is part of the verdict —
+ * the fully-borrowed call ABI skips its consumption too.
+ */
+function readOnlyParamsAbove0(
+  fn: IrFunc,
+  fnByName: Map<string, IrFunc>,
+): { ok: boolean; positions: number[]; drops: { list: IrInstr[]; at: number }[] } {
+  const empty = { ok: false as const, positions: [] as number[], drops: [] as { list: IrInstr[]; at: number }[] };
+  const positions: number[] = [];
+  for (let pi = 1; pi < fn.params.length; pi++) {
+    const p = fn.params[pi]!;
+    if (!p.heap || p.borrowedRecv === true) continue;
+    positions.push(pi);
+  }
+  if (positions.length === 0) return empty;
+  const p0 = fn.params[0];
+  if (p0 !== undefined && p0.heap && p0.borrowedRecv !== true) return empty;
+  const dropsByParam = new Map<number, { list: IrInstr[]; at: number }[]>();
+  for (const pi of positions) dropsByParam.set(fn.params[pi]!.index, []);
+  for (const list of allLists(fn)) {
+    for (let i = 0; i < list.length; i++) {
+      const instr = list[i]!;
+      if (instr.k === "drop") {
+        const rec = dropsByParam.get(instr.local);
+        if (rec !== undefined) rec.push({ list, at: i });
+        continue;
+      }
+      for (const pi of positions) {
+        const slot = fn.params[pi]!.index;
+        if (mentionsLocal(instr, slot) && !paramMentionAbiChecked(instr, slot, fnByName)) {
+          return empty;
+        }
+      }
+    }
+  }
+  const drops: { list: IrInstr[]; at: number }[] = [];
+  for (const pi of positions) {
+    const rec = dropsByParam.get(fn.params[pi]!.index)!;
+    if (rec.length === 0) return empty; // nothing the owned ABI added to delete
+    drops.push(...rec);
+  }
+  return { ok: true, positions, drops };
+}
+
+/**
+ * Elide the read-only heap parameters above position 0 across the module:
+ * for each callee whose every heap parameter (position 0 already borrowed)
+ * the escape analysis proves read-only, check every direct call site for
+ * the dup-opened window shape at every converted position; when all of
+ * them qualify, every candidate parameter enters `borrowedRecv`, every
+ * release the owned ABI added deletes, and each site names the source
+ * locals under `borrowArgs` (the site's `borrowRecv` clears — the two
+ * flags never combine). Mutates the module in place; runs right after
+ * `elideReadOnlyCallRetains`, whose flags this pass's verdicts read.
+ */
+export function elideReadOnlyParamRetains(module: IrModule): void {
+  const bodies = module.funcs.filter((f) => f.extern === undefined);
+  const listsByFn = new Map<IrFunc, IrInstr[][]>(bodies.map((f) => [f, allLists(f)]));
+  // The same module-wide site index the receiver rewrite keeps: a candidate
+  // judges only its OWN sites, and the sweep stays linear in the module's
+  // size.
+  const sitesByCallee = new Map<string, { caller: IrFunc; list: IrInstr[]; at: number }[]>();
+  for (const caller of bodies) {
+    for (const list of listsByFn.get(caller)!) {
+      for (let i = 0; i < list.length; i++) {
+        const instr = list[i]!;
+        if (instr.k !== "call") continue;
+        const arr = sitesByCallee.get(instr.func);
+        if (arr !== undefined) arr.push({ caller, list, at: i });
+        else sitesByCallee.set(instr.func, [{ caller, list, at: i }]);
+      }
+    }
+  }
+  const fnByName = new Map<string, IrFunc>(module.funcs.map((f) => [f.name, f]));
+  const indirectTargets = new Set(module.table ?? []);
+  const pads = padHeapArgCallees(module);
+  // The rewrite plans accumulate under a scan that never mutates the lists
+  // (the receiver rewrite's law): every candidate's verdict and site windows
+  // read the ORIGINAL instruction arrays — the call-argument and parameter
+  // mutations move no index, and the splices apply in one final sweep, per
+  // list, newest index first. A list can carry several candidates' cuts, and
+  // one site can offer the same dup to several converted positions' scans
+  // (defensively — the lowerer's write-once temps make one argument per
+  // temp), so each planned index dedupes against its list's plan.
+  const cuts = new Map<IrInstr[], number[]>();
+  const planCut = (list: IrInstr[], at: number): void => {
+    const idxs = cuts.get(list);
+    if (idxs === undefined) cuts.set(list, [at]);
+    else if (!idxs.includes(at)) idxs.push(at);
+  };
+  for (const fn of bodies) {
+    if (fn.exported === true || fn.name === "main") continue; // the ABI is the module's contract
+    if (indirectTargets.has(fn.name)) continue; // entries this pass cannot rewrite
+    if (pads.above0.has(fn.name) || pads.pos0.has(fn.name)) continue; // replays keep the owned ABI
+    const sites = sitesByCallee.get(fn.name) ?? [];
+    if (sites.length === 0) continue; // nothing to borrow through
+    const verdict = readOnlyParamsAbove0(fn, fnByName);
+    if (!verdict.ok) continue;
+    // Every site, every converted position: the dup-opened window law.
+    const plan: { site: { caller: IrFunc; list: IrInstr[]; at: number }; marks: { pi: number; src: number; dupAt: number }[] }[] = [];
+    let convertible = true;
+    for (const site of sites) {
+      const call = site.list[site.at] as Extract<IrInstr, { k: "call" }>;
+      if (call.args === undefined || call.args.length !== fn.params.length || call.fnSlots !== undefined) {
+        convertible = false;
+        break;
+      }
+      if (call.borrowArgs === true) {
+        // A fully-borrowed marking on a body call is this sweep's own
+        // product; meeting one already set means the site's windows were
+        // judged under a law this scan cannot re-derive. Refuse.
+        convertible = false;
+        break;
+      }
+      const marks: { pi: number; src: number; dupAt: number }[] = [];
+      for (const pi of verdict.positions) {
+        if (pi >= call.args.length || call.argConv?.[pi] !== undefined) {
+          convertible = false;
+          break;
+        }
+        const t = call.args[pi]!;
+        const tl = site.caller.locals[t];
+        if (tl === undefined || !tl.heap) {
+          convertible = false;
+          break;
+        }
+        let dupAt = -1;
+        let source = -1;
+        for (let k = site.at - 1; k >= 0; k--) {
+          const instr = site.list[k]!;
+          if (isControl(instr)) break;
+          if (instr.k === "dup" && instr.dst === t) {
+            dupAt = k;
+            source = instr.src;
+            break;
+          }
+          if (mentionsLocal(instr, t)) break;
+        }
+        if (dupAt === -1 || source === t) {
+          convertible = false;
+          break;
+        }
+        const xl = site.caller.locals[source];
+        if (xl === undefined || !xl.heap || xl.isTemp === true) {
+          convertible = false;
+          break;
+        }
+        for (let k = dupAt + 1; k < site.at; k++) {
+          const instr = site.list[k]!;
+          if (isControl(instr) || instr.k === "call" || instr.k === "callIndirect") {
+            // A call between the ends could reach the source through an
+            // alias the static walk cannot name (the element window's law).
+            convertible = false;
+            break;
+          }
+          if (mentionsLocal(instr, t) && !allMentionsAreBorrow(instr, t)) {
+            convertible = false;
+            break;
+          }
+          if (writesLocal(instr, source) || consumesLocal(instr, source)) {
+            convertible = false;
+            break;
+          }
+        }
+        if (!convertible) break;
+        marks.push({ pi, src: source, dupAt });
+      }
+      if (!convertible) break;
+      plan.push({ site, marks });
+    }
+    if (!convertible || plan.length === 0) continue;
+    // The rewrite plan: every candidate parameter enters the borrowed
+    // state, every converted position's argument names its source, every
+    // site marks the fully-borrowed call, every release the owned ABI
+    // added deletes. The calls mutate in place (no index moves); the dups
+    // and drops ride the deferred sweep.
+    for (const pi of verdict.positions) fn.params[pi]!.borrowedRecv = true;
+    for (const { site, marks } of plan) {
+      const call = site.list[site.at] as Extract<IrInstr, { k: "call" }>;
+      for (const m of marks) call.args[m.pi] = m.src;
+      delete call.borrowRecv; // the two flags never combine; borrowArgs subsumes the receiver skip
+      call.borrowArgs = true;
+      for (const m of marks) planCut(site.list, m.dupAt);
+    }
+    for (const drop of verdict.drops) planCut(drop.list, drop.at);
+  }
+  for (const [list, idxs] of cuts) {
+    idxs.sort((a, b) => b - a);
+    for (const at of idxs) list.splice(at, 1);
+  }
+}

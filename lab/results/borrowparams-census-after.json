@@ -1,0 +1,709 @@
+{
+ "date": "2026-12-26",
+ "pass": "default (the landed passes on)",
+ "channel": "final-IR census (deterministic, load-independent; one compiler, default switches)",
+ "lever": "the read-only heap-parameter rewrite generalized above position 0 (readOnlyCallOpt covers the receiver shape only)",
+ "units": 118,
+ "compileErrors": [
+  {
+   "name": "examples/arc-dial.rho",
+   "error": "module 'geom' has no type 'FillRule'; module 'geom' has no type 'LineCap'; module 'geom' has no type 'LineJoin'; unknown type 'Rgba'; undefined function 'geom.fillPolygon'; module 'geom' has no enum '"
+  },
+  {
+   "name": "examples/bitset.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'"
+  },
+  {
+   "name": "examples/case-map.rho",
+   "error": "type 'string' has no method 'toUpper'"
+  },
+  {
+   "name": "examples/compress.rho",
+   "error": "undefined function 'inflate.deflateStoreRaw'; undefined function 'inflate.deflateFixedRaw'; undefined function 'inflate.deflateDynamicRaw'; undefined function 'inflate.deflateRaw'; undefined function "
+  },
+  {
+   "name": "examples/csv-to-json.rho",
+   "error": "type 'json.Json' has no method 'serializeText'; 'json.parseAs' is not generic and takes no explicit type arguments; write the call as 'json.parseAs(...)'; type 'json.Json' has no method 'serializeText"
+  },
+  {
+   "name": "examples/device-session.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'iter.lazy'"
+  },
+  {
+   "name": "examples/grep.rho",
+   "error": "undefined function 'text.indexOfFrom'; undefined variable 'p'; the match scrutinee failed to check, so this arm's pattern did not bind 'p' — fix that error first; type 'string' has no method 'stripSuf"
+  },
+  {
+   "name": "examples/heart-svg.rho",
+   "error": "module 'geom' has no type 'FillRule'; module 'geom' has no type 'LineCap'; module 'geom' has no type 'LineJoin'; unknown type 'Rgba'; undefined function 'geom.fillPolygon'; module 'geom' has no enum '"
+  },
+  {
+   "name": "examples/image-from-stdin.rho",
+   "error": "unknown type 'Rgba'; undefined function 'image.toGray'; undefined function 'image.writePpm'; undefined function 'image.decodePng'; undefined variable 'img'; the match scrutinee failed to check, so thi"
+  },
+  {
+   "name": "examples/image-pipeline.rho",
+   "error": "unknown type 'Rgba'; undefined function 'image.encodePng'; undefined function 'image.decodePng'; undefined variable 'back'; the match scrutinee failed to check, so this arm's pattern did not bind 'bac"
+  },
+  {
+   "name": "examples/ini.rho",
+   "error": "type 'string' has no method 'replaceAll'"
+  },
+  {
+   "name": "examples/json-walk.rho",
+   "error": "type 'json.Json' has no method 'asInt'; undefined function 'json.parse'; type 'json.Json' has no method 'memberCount'; type 'json.Json' has no method 'memberAt'; unknown enum 'm'; type 'json.Json' has"
+  },
+  {
+   "name": "examples/midi-scale.rho",
+   "error": "undefined function 'midi.track'; undefined function 'midi.metaTrackName'; undefined function 'midi.metaTempo'; module 'midi' has no enum 'Kind'; module 'midi' has no enum 'Kind'; undefined function 'm"
+  },
+  {
+   "name": "examples/mlp-xor.rho",
+   "error": "type 'nn.Matrix' has no method 'dense'"
+  },
+  {
+   "name": "examples/nn-train.rho",
+   "error": "type 'nn.Matrix' has no method 'adamStep'; type 'nn.Matrix' has no method 'dense'; type 'nn.Matrix' has no method 'sub' — 'bigint.sub' is a free function of an imported unit; call it qualified with th"
+  },
+  {
+   "name": "examples/picture-ppm.rho",
+   "error": "unknown type 'Rgba'; undefined function 'image.writePpm'; undefined function 'decodeRgba'; undefined function 'rgbaFromImage'; undefined function 'readPpm'; undefined function 'encodePngRgba'; unknown"
+  },
+  {
+   "name": "examples/print-queue.rho",
+   "error": "type 'string' has no method 'padEnd'"
+  },
+  {
+   "name": "examples/random-shapes.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'"
+  },
+  {
+   "name": "examples/regex-log.rho",
+   "error": "unknown type 'Scratch'; undefined function 'scanOnce'; undefined function 'scanOnce'; undefined function 'toMatch'; undefined function 'scanOnce'; undefined function 'toMatch'; undefined function 'sca"
+  },
+  {
+   "name": "examples/route-ledger.rho",
+   "error": "undefined function 'text.compare'"
+  },
+  {
+   "name": "examples/sort-once.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'"
+  },
+  {
+   "name": "examples/text-encodings.rho",
+   "error": "type 'string' has no method 'utf16Units'; undefined function 'text.utf8FeedNew'; undefined function 'text.utf8FeedNew'; unknown enum 'e'; unknown enum 'e'; undefined function 'text.utf16ToCodePoints';"
+  },
+  {
+   "name": "examples/toml-config.rho",
+   "error": "type 'toml.TomlValue' has no method 'formatDoc'; type 'toml.TomlValue' has no method 'formatDoc'; undefined function 'parseDoc'"
+  },
+  {
+   "name": "examples/word-census.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'iter.lazy'; undefined function 'iter.lazy'; un"
+  },
+  {
+   "name": "examples/word-frequency.rho",
+   "error": "unknown type 'Lazy' in parameter 'v' of function 'iter.lazyZip'; unknown type 'Lazy' in parameter 'v' of function 'iter.lazyFlatten'; undefined function 'iter.take'"
+  },
+  {
+   "name": "lab/kernels/json.rho",
+   "error": "'bytes_target' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'bytesTarget'); 'json_checksum' carries an underscore — functions and methods are came"
+  }
+ ],
+ "totals": {
+  "heapParamCount": 182,
+  "borrowable": 122,
+  "dupOpenedSites": 84,
+  "convertibleSites": 80,
+  "refused": {
+   "param already borrowed": 32,
+   "site not dup-opened": 165,
+   "site already borrowed-marked": 50,
+   "callee mention refuses": 28,
+   "site window refuses": 4
+  }
+ },
+ "topCallees": [
+  {
+   "unit": "examples/decimal-money.rho",
+   "callee": "fmt.pad",
+   "param": 1,
+   "sites": 11,
+   "convertible": 6
+  },
+  {
+   "unit": "examples/leaderboard.rho",
+   "callee": "fmt.pad",
+   "param": 1,
+   "sites": 12,
+   "convertible": 6
+  },
+  {
+   "unit": "examples/load-report.rho",
+   "callee": "fmt.pad",
+   "param": 1,
+   "sites": 11,
+   "convertible": 6
+  },
+  {
+   "unit": "examples/pendulum-table.rho",
+   "callee": "fmt.pad",
+   "param": 1,
+   "sites": 13,
+   "convertible": 6
+  },
+  {
+   "unit": "examples/seeded-darts.rho",
+   "callee": "fmt.pad",
+   "param": 1,
+   "sites": 11,
+   "convertible": 6
+  },
+  {
+   "unit": "examples/decimal-money.rho",
+   "callee": "bigint.compare",
+   "param": 1,
+   "sites": 10,
+   "convertible": 4
+  },
+  {
+   "unit": "examples/leaderboard.rho",
+   "callee": "bigint.compare",
+   "param": 1,
+   "sites": 10,
+   "convertible": 4
+  },
+  {
+   "unit": "examples/load-report.rho",
+   "callee": "bigint.compare",
+   "param": 1,
+   "sites": 10,
+   "convertible": 4
+  },
+  {
+   "unit": "examples/pendulum-table.rho",
+   "callee": "bigint.compare",
+   "param": 1,
+   "sites": 10,
+   "convertible": 4
+  },
+  {
+   "unit": "examples/seeded-darts.rho",
+   "callee": "bigint.compare",
+   "param": 1,
+   "sites": 10,
+   "convertible": 4
+  },
+  {
+   "unit": "examples/decimal-money.rho",
+   "callee": "decimal.cmpDigits",
+   "param": 1,
+   "sites": 6,
+   "convertible": 3
+  },
+  {
+   "unit": "examples/index-and-conversions.rho",
+   "callee": "parse.divmodRound",
+   "param": 1,
+   "sites": 4,
+   "convertible": 3
+  },
+  {
+   "unit": "examples/big-integer.rho",
+   "callee": "bigint.sub",
+   "param": 1,
+   "sites": 2,
+   "convertible": 2
+  },
+  {
+   "unit": "examples/big-integer.rho",
+   "callee": "bigint.compare",
+   "param": 1,
+   "sites": 3,
+   "convertible": 2
+  },
+  {
+   "unit": "examples/defer-cleanup.rho",
+   "callee": "transfer",
+   "param": 2,
+   "sites": 4,
+   "convertible": 2
+  },
+  {
+   "unit": "examples/audio-chain.rho",
+   "callee": "dsp.runFft",
+   "param": 1,
+   "sites": 6,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/audio-from-stdin.rho",
+   "callee": "dsp.runFft",
+   "param": 1,
+   "sites": 6,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/audio-spectrum.rho",
+   "callee": "dsp.runFft",
+   "param": 1,
+   "sites": 6,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/cat.rho",
+   "callee": "fs.openRaw",
+   "param": 2,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/cat.rho",
+   "callee": "fs.openDirRaw",
+   "param": 1,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/cat.rho",
+   "callee": "io.copy__dyn io.Writer__fs.File$d0",
+   "param": 1,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/civil-time.rho",
+   "callee": "time.Duration__addChecked",
+   "param": 1,
+   "sites": 2,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/clock-bench.rho",
+   "callee": "time.Duration__addChecked",
+   "param": 1,
+   "sites": 1,
+   "convertible": 1
+  },
+  {
+   "unit": "examples/decimal-money.rho",
+   "callee": "decimal.subDigits",
+   "param": 1,
+   "sites": 3,
+   "convertible": 1
+  }
+ ],
+ "perUnit": [
+  {
+   "name": "examples/audio-chain.rho",
+   "heapParamCount": 10,
+   "borrowable": 7,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "param already borrowed": 2,
+    "site not dup-opened": 10,
+    "site already borrowed-marked": 2,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "dsp.runFft",
+     "param": 1,
+     "sites": 6,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/audio-from-stdin.rho",
+   "heapParamCount": 10,
+   "borrowable": 7,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "param already borrowed": 2,
+    "site not dup-opened": 10,
+    "site already borrowed-marked": 2,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "dsp.runFft",
+     "param": 1,
+     "sites": 6,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/audio-spectrum.rho",
+   "heapParamCount": 7,
+   "borrowable": 5,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site not dup-opened": 8,
+    "param already borrowed": 1,
+    "site already borrowed-marked": 2,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "dsp.runFft",
+     "param": 1,
+     "sites": 6,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/big-integer.rho",
+   "heapParamCount": 3,
+   "borrowable": 3,
+   "dupOpenedSites": 4,
+   "convertibleSites": 4,
+   "refused": {
+    "site not dup-opened": 5
+   },
+   "topCallees": [
+    {
+     "callee": "bigint.sub",
+     "param": 1,
+     "sites": 2,
+     "convertible": 2
+    },
+    {
+     "callee": "bigint.compare",
+     "param": 1,
+     "sites": 3,
+     "convertible": 2
+    }
+   ]
+  },
+  {
+   "name": "examples/cat.rho",
+   "heapParamCount": 20,
+   "borrowable": 17,
+   "dupOpenedSites": 5,
+   "convertibleSites": 3,
+   "refused": {
+    "site not dup-opened": 12,
+    "callee mention refuses": 1,
+    "site window refuses": 2,
+    "param already borrowed": 2,
+    "site already borrowed-marked": 7
+   },
+   "topCallees": [
+    {
+     "callee": "fs.openRaw",
+     "param": 2,
+     "sites": 1,
+     "convertible": 1
+    },
+    {
+     "callee": "fs.openDirRaw",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    },
+    {
+     "callee": "io.copy__dyn io.Writer__fs.File$d0",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/civil-time.rho",
+   "heapParamCount": 1,
+   "borrowable": 1,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site not dup-opened": 1
+   },
+   "topCallees": [
+    {
+     "callee": "time.Duration__addChecked",
+     "param": 1,
+     "sites": 2,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/clock-bench.rho",
+   "heapParamCount": 7,
+   "borrowable": 7,
+   "dupOpenedSites": 1,
+   "convertibleSites": 1,
+   "refused": {
+    "site not dup-opened": 4,
+    "site already borrowed-marked": 3
+   },
+   "topCallees": [
+    {
+     "callee": "time.Duration__addChecked",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/decimal-money.rho",
+   "heapParamCount": 14,
+   "borrowable": 10,
+   "dupOpenedSites": 16,
+   "convertibleSites": 16,
+   "refused": {
+    "site not dup-opened": 21,
+    "site already borrowed-marked": 2,
+    "callee mention refuses": 2,
+    "param already borrowed": 2
+   },
+   "topCallees": [
+    {
+     "callee": "fmt.pad",
+     "param": 1,
+     "sites": 11,
+     "convertible": 6
+    },
+    {
+     "callee": "bigint.compare",
+     "param": 1,
+     "sites": 10,
+     "convertible": 4
+    },
+    {
+     "callee": "decimal.cmpDigits",
+     "param": 1,
+     "sites": 6,
+     "convertible": 3
+    },
+    {
+     "callee": "decimal.subDigits",
+     "param": 1,
+     "sites": 3,
+     "convertible": 1
+    },
+    {
+     "callee": "decimal.longDivide",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    },
+    {
+     "callee": "bigint.divmodBig",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/defer-cleanup.rho",
+   "heapParamCount": 2,
+   "borrowable": 1,
+   "dupOpenedSites": 2,
+   "convertibleSites": 2,
+   "refused": {
+    "site not dup-opened": 2,
+    "callee mention refuses": 1
+   },
+   "topCallees": [
+    {
+     "callee": "transfer",
+     "param": 2,
+     "sites": 4,
+     "convertible": 2
+    }
+   ]
+  },
+  {
+   "name": "examples/index-and-conversions.rho",
+   "heapParamCount": 14,
+   "borrowable": 8,
+   "dupOpenedSites": 4,
+   "convertibleSites": 4,
+   "refused": {
+    "site not dup-opened": 3,
+    "param already borrowed": 3,
+    "callee mention refuses": 3,
+    "site already borrowed-marked": 11
+   },
+   "topCallees": [
+    {
+     "callee": "parse.divmodRound",
+     "param": 1,
+     "sites": 4,
+     "convertible": 3
+    },
+    {
+     "callee": "bigint.divmodBig",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/leaderboard.rho",
+   "heapParamCount": 11,
+   "borrowable": 7,
+   "dupOpenedSites": 11,
+   "convertibleSites": 11,
+   "refused": {
+    "callee mention refuses": 2,
+    "site not dup-opened": 19,
+    "param already borrowed": 2
+   },
+   "topCallees": [
+    {
+     "callee": "fmt.pad",
+     "param": 1,
+     "sites": 12,
+     "convertible": 6
+    },
+    {
+     "callee": "bigint.compare",
+     "param": 1,
+     "sites": 10,
+     "convertible": 4
+    },
+    {
+     "callee": "bigint.divmodBig",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/load-report.rho",
+   "heapParamCount": 9,
+   "borrowable": 5,
+   "dupOpenedSites": 11,
+   "convertibleSites": 11,
+   "refused": {
+    "callee mention refuses": 2,
+    "site not dup-opened": 13,
+    "param already borrowed": 2
+   },
+   "topCallees": [
+    {
+     "callee": "fmt.pad",
+     "param": 1,
+     "sites": 11,
+     "convertible": 6
+    },
+    {
+     "callee": "bigint.compare",
+     "param": 1,
+     "sites": 10,
+     "convertible": 4
+    },
+    {
+     "callee": "bigint.divmodBig",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/pendulum-table.rho",
+   "heapParamCount": 10,
+   "borrowable": 5,
+   "dupOpenedSites": 11,
+   "convertibleSites": 11,
+   "refused": {
+    "callee mention refuses": 3,
+    "site not dup-opened": 15,
+    "param already borrowed": 2
+   },
+   "topCallees": [
+    {
+     "callee": "fmt.pad",
+     "param": 1,
+     "sites": 13,
+     "convertible": 6
+    },
+    {
+     "callee": "bigint.compare",
+     "param": 1,
+     "sites": 10,
+     "convertible": 4
+    },
+    {
+     "callee": "bigint.divmodBig",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/seeded-darts.rho",
+   "heapParamCount": 10,
+   "borrowable": 5,
+   "dupOpenedSites": 11,
+   "convertibleSites": 11,
+   "refused": {
+    "callee mention refuses": 3,
+    "site not dup-opened": 13,
+    "param already borrowed": 2
+   },
+   "topCallees": [
+    {
+     "callee": "fmt.pad",
+     "param": 1,
+     "sites": 11,
+     "convertible": 6
+    },
+    {
+     "callee": "bigint.compare",
+     "param": 1,
+     "sites": 10,
+     "convertible": 4
+    },
+    {
+     "callee": "bigint.divmodBig",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  },
+  {
+   "name": "examples/wc.rho",
+   "heapParamCount": 20,
+   "borrowable": 17,
+   "dupOpenedSites": 4,
+   "convertibleSites": 2,
+   "refused": {
+    "site not dup-opened": 12,
+    "callee mention refuses": 1,
+    "site window refuses": 2,
+    "site already borrowed-marked": 8,
+    "param already borrowed": 2
+   },
+   "topCallees": [
+    {
+     "callee": "fs.openRaw",
+     "param": 2,
+     "sites": 1,
+     "convertible": 1
+    },
+    {
+     "callee": "fs.openDirRaw",
+     "param": 1,
+     "sites": 1,
+     "convertible": 1
+    }
+   ]
+  }
+ ]
+}
