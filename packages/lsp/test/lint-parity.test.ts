@@ -138,9 +138,10 @@ describe("the lint rule table: CLI/LSP parity", () => {
     assert.equal(edit.newText, compilerEdit.text);
   });
 
-  it("the carried compiler edits reach the editor as the same fix (W0210)", () => {
-    // The manual index loop: `rho lint --fix` rewrites it into a for-in; the
-    // editor's code action carries the identical edits.
+  it("the manual index loop is report-only in the compiler and the editor (W0210)", () => {
+    // A range evaluates its bound once while the while re-reads xs.len()
+    // each iteration. The shape alone cannot prove the rewrite safe, so
+    // neither `rho lint --fix` nor an editor quick fix may offer it.
     const source = [
       "fn main() -> i32 {",
       "  let mut xs = Array.new[i32]();",
@@ -159,7 +160,7 @@ describe("the lint rule table: CLI/LSP parity", () => {
     const compiler = compilerLints(source);
     const compilerHit = compiler.find((d) => d.code === "W0210");
     assert.ok(compilerHit !== undefined, JSON.stringify(compiler));
-    assert.ok(compilerHit.fix !== undefined, "the rewrite rides the diagnostic");
+    assert.equal(compilerHit.fix, undefined, "W0210 never carries automatic edits");
 
     const uri = "file:///workspace/lint-parity-w0210/main.rho";
     const h = createHarness();
@@ -170,17 +171,9 @@ describe("the lint rule table: CLI/LSP parity", () => {
     assert.equal(lspHit.message, compilerHit.message, "the same message");
     const actions = h.codeActions(uri, lspHit);
     const rule = lintRuleFor("W0210")!;
-    const fix = actions.find((a) => a.title === rule.fix!.title);
-    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
-    const edits = fix.edit.changes[uri]!;
-    const compilerEdits = compilerHit.fix!.edits;
-    assert.equal(edits.length, compilerEdits.length, "the same edit count");
-    for (let i = 0; i < edits.length; i++) {
-      const edit = edits[i]!;
-      const compilerEdit = compilerEdits[i]!;
-      assert.equal(edit.range.start.line, lineOf(source, compilerEdit.start), `edit ${i} start`);
-      assert.equal(edit.newText, compilerEdit.text, `edit ${i} text`);
-    }
+    assert.equal(rule.fix, undefined, "the rule table declares no fix for W0210");
+    const rewrite = actions.find((a) => /rewrite|for-in|manual.index/i.test(a.title));
+    assert.equal(rewrite, undefined, `the editor offers no mechanical rewrite: ${JSON.stringify(actions.map((a) => a.title))}`);
   });
 
   it("the language-server-voice rules publish under their table id (W0212)", () => {

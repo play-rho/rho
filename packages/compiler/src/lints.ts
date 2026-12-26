@@ -20,10 +20,10 @@
  * replaced region would take a comment with it is refused (the diagnostic
  * still reports, without a fix) — the formatter's never-lose-a-comment law,
  * applied to mechanical edits. A fix that cannot be proven
- * semantics-preserving (a `continue` in the loop, a second write to the
- * counter, the sequence mutated in the body, the counter read after the
- * loop) is refused the same way: a lint without a safe mechanical fix
- * reports but does not fix.
+ * semantics-preserving is refused the same way: a lint without a safe
+ * mechanical fix reports but does not fix. W0210 is always in that class:
+ * the shape alone cannot prove that a range loop evaluates the bound and
+ * indexes the sequence with the same effects (see `matchIndexLoop`).
  *
  * The module is pure TypeScript with zero Node-only dependencies,
  * browser-safe like the rest of the compiler.
@@ -626,24 +626,23 @@ function freshFacts(): BodyFacts {
 /**
  * The manual-index-loop lint over one module: every
  * `let mut i = 0; while i < E.len() { ... E[i] ...; i += 1 }` shape in every
- * statement block, as a W0210 warning whose fix rewrites the header to
- * `for i in 0..E.len()` and drops the counter's declaration and the
- * trailing increment. Every refusal fact keeps the fix off while the lint
- * still reports.
+ * statement block, as a report-only W0210 warning. The lint never attaches
+ * a fix: the syntactic shape does not prove that `for i in 0..E.len()` has
+ * the same meaning. A range evaluates both bounds once before the loop,
+ * while the `while` re-evaluates `E.len()` every iteration; arrays are
+ * references, so a callee or an alias can change that length, and a
+ * user-defined `len` or `Index.get`/`set` can have arbitrary effects.
+ * Rewriting safely needs semantic evidence the pass does not have.
  */
 function manualIndexLoopLints(input: LintModuleInput): Diagnostic[] {
-  const { source, module, base } = input;
-  // File coordinates throughout: the AST spans de-shift at the use sites,
-  // the comments are the file's own, and only the carried diagnostic and
-  // its fix edits speak composite.
-  const comments = scanComments(source);
+  const { module } = input;
   const out: Diagnostic[] = [];
   const visit = (block: BlockExpr): void => {
     for (let k = 1; k < block.stmts.length; k++) {
       const prev = block.stmts[k - 1]!;
       const loop = block.stmts[k]!;
       if (prev.kind !== "LetStmt" || loop.kind !== "WhileStmt") continue;
-      const hit = matchIndexLoop(prev, loop, block, k, source, comments, base);
+      const hit = matchIndexLoop(prev, loop, block, k);
       if (hit !== undefined) out.push(hit);
     }
   };
@@ -1230,18 +1229,15 @@ function blockUsesCounter(block: BlockExpr, counter: string): boolean {
 }
 
 /**
- * Match one let+while pair as the manual index loop; build the diagnostic
- * (and its fix, when every refusal fact stays clear). File coordinates
- * throughout; the diagnostic and its edits carry composite offsets.
+ * Match one let+while pair as the manual index loop and build its
+ * report-only diagnostic. The facts below name the hazards visible from the
+ * syntax; their absence is not a proof that the rewrite preserves meaning.
  */
 function matchIndexLoop(
   letStmt: Extract<Stmt, { kind: "LetStmt" }>,
   loop: Extract<Stmt, { kind: "WhileStmt" }>,
   block: BlockExpr,
   loopAt: number,
-  source: string,
-  comments: readonly CommentToken[],
-  base: number,
 ): Diagnostic | undefined {
   if (
     letStmt.isMut !== true ||
@@ -1298,10 +1294,9 @@ function matchIndexLoop(
   if (!facts.indexesSequence) return undefined; // no `seq[counter]` in the body: a bare counting loop is not the shape
 
   const shape = `'let mut ${counter} = 0; while ${counter} < ${seq}.len() { ... ${seq}[${counter}] ...; ${counter} += 1 }'`;
-  // Every refusal, named: the message says WHY the mechanical rewrite is
-  // off, so the reader (and a recorded keep) can quote the reason without
-  // re-deriving it. The message is built once, after the text-level checks
-  // below, so it never promises a rewrite the fix does not carry.
+  // Known hazards, named: the reader (and a recorded keep) can quote them
+  // without re-deriving them. They only add detail to the warning; the lint
+  // never carries a fix, with or without any of them.
   const reasons: string[] = [];
   if (facts.counterRebound) reasons.push("the body binds the counter again");
   if (facts.counterWritten) reasons.push("the body writes the counter elsewhere");
@@ -1310,81 +1305,10 @@ function matchIndexLoop(
   if (facts.sequenceWritten) reasons.push("the body assigns the sequence");
   if (increment === undefined) reasons.push("the trailing step is not `+= 1`");
   if (counterUsedAfter(block, loopAt + 1, counter)) reasons.push("the counter is read after the loop");
-
-  // The fix's three edits, computed in file coordinates and carried in
-  // composite offsets. Every region a nonzero edit touches is checked
-  // against the comments first: a comment in any of them refuses the fix.
-  const letStart = letStmt.span.start - base;
-  const whileStart = loop.span.start - base;
-  const bodyStart = body.span.start - base;
-  const letLineStart = source.lastIndexOf("\n", Math.max(0, letStart - 1)) + 1;
-  // Nothing but whitespace may sit between the counter's statement and the
-  // `while` keyword — a stray statement there would be deleted text (the
-  // region the first edit removes runs from the counter's line start, so
-  // the let itself is expected inside; comments are refused separately).
-  if (!/^[ \t\r\n]*$/.test(source.slice(letStmt.span.end - base, whileStart))) {
-    reasons.push("text sits between the counter's declaration and the loop");
-  }
-  // The header slice must spell the keyword at its start and open the body
-  // with `{` at its end, exactly the shape the replacement spells over.
-  if (source.slice(whileStart, whileStart + 5) !== "while" || source.slice(bodyStart, bodyStart + 1) !== "{") {
-    reasons.push("the loop's header text does not spell the shape");
-  }
-  let incrRegionEnd: number | undefined;
-  if (increment !== undefined) {
-    const incrStart = increment.span.start - base;
-    const incrEnd = increment.span.end - base;
-    const incrLineStart = source.lastIndexOf("\n", Math.max(0, incrStart - 1)) + 1;
-    // The increment's line is deleted whole, so it must end right after its
-    // semicolon: a trailing comment there would be lost.
-    const newlineAfterIncrement = /^[ \t]*\n/.exec(source.slice(incrEnd, incrEnd + 16));
-    if (newlineAfterIncrement === null) {
-      reasons.push("the step's line carries trailing text a deletion would lose");
-    } else {
-      incrRegionEnd = incrEnd + newlineAfterIncrement[0].length;
-      for (const comment of comments) {
-        const overlaps = (start: number, end: number): boolean =>
-          comment.start < end && comment.end > start;
-        if (
-          overlaps(letLineStart, whileStart) ||
-          overlaps(whileStart, bodyStart) ||
-          overlaps(incrLineStart, incrRegionEnd)
-        ) {
-          reasons.push("a comment sits in the rewritten region");
-          break;
-        }
-      }
-    }
-  }
-
-  const fixBlocked = reasons.length > 0;
+  const known = reasons.length > 0 ? `; this shape also shows: ${reasons.join("; ")}` : "";
   const message =
     `'${counter}' paces the loop by hand — ${shape} is the manual index loop` +
-    (fixBlocked
-      ? ` (write 'for ${counter} in 0..${seq}.len()' instead; this loop's shape keeps the mechanical rewrite off: ${reasons.join("; ")}, so the change is by hand)`
-      : ` (write 'for ${counter} in 0..${seq}.len()' instead; 'rho lint --fix' rewrites it)`);
-  const diagnostic = makeWarning(message, letStmt.span, MANUAL_INDEX_LOOP_LINT_CODE);
-  if (fixBlocked || increment === undefined || incrRegionEnd === undefined) return diagnostic;
-
-  const headerText = source.slice(whileStart, bodyStart);
-  const trailingSpace = /[\t ]$/.test(headerText) ? " " : "";
-  // The first edit deletes the counter's whole line; it stops at the
-  // `while` line's own start so the loop's indentation survives (the
-  // replacement spells the header from there).
-  const whileLineStart = source.lastIndexOf("\n", Math.max(0, whileStart - 1)) + 1;
-  const incrLineStart = source.lastIndexOf("\n", Math.max(0, increment.span.start - base - 1)) + 1;
-  diagnostic.fix = {
-    edits: [
-      { start: letLineStart + base, end: whileLineStart + base, text: "" },
-      {
-        // From the `while` keyword, not the line start: the loop's own
-        // indentation stays in the file untouched.
-        start: whileStart + base,
-        end: bodyStart + base,
-        text: `for ${counter} in 0..${seq}.len()${trailingSpace}`,
-      },
-      { start: incrLineStart + base, end: incrRegionEnd + base, text: "" },
-    ],
-  };
-  return diagnostic;
+    ` (consider 'for ${counter} in 0..${seq}.len()' only after checking that the sequence length, ` +
+    `the counter's lifetime and the indexed reads keep their meaning${known}; 'rho lint --fix' does not rewrite it)`;
+  return makeWarning(message, letStmt.span, MANUAL_INDEX_LOOP_LINT_CODE);
 }

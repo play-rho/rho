@@ -26,10 +26,10 @@ import type { Diagnostic } from "../src/span.js";
  *   message shapes, once per finding;
  * - the doc lints follow a std unit wherever it is the linted file, and a
  *   documented surface stays silent (the false-positive fixture);
- * - W0210 fires on the exact manual-index-loop shape with a mechanical fix,
- *   the applied fix compiles and runs, and every refusal shape (a
- *   `continue`, a second write, a sequence member touched, a surviving read)
- *   keeps the warning but drops the fix — never a wrong rewrite;
+ * - W0210 fires on the manual-index-loop shape as a report-only warning: it
+ *   never carries a fix, including for the plainest shape and for a body
+ *   that mutates the sequence through an alias or a callee, because the
+ *   syntactic shape alone cannot prove the range rewrite preserves meaning;
  * - W0203's fix deletes exactly the ` as T` text: a parenthesized operand's
  *   fix keeps the paren, and a comment inside the kept grouping is kept
  *   text;
@@ -318,27 +318,20 @@ function manualLoopSource(): string {
 }
 
 describe("W0210 manual-index-loop", () => {
-  it("the exact shape warns once and carries the three-edit fix", () => {
+  it("the exact shape warns once, carries no fix, and the original still runs", () => {
     const source = manualLoopSource();
     const result = check(source, { lints: LINTS });
     const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
     assert.ok(hits[0]!.message.startsWith("'i' paces the loop by hand"), hits[0]!.message);
-    assert.ok(hits[0]!.message.includes("'rho lint --fix' rewrites it"), hits[0]!.message);
-    const edits = hits[0]!.fix!.edits;
-    assert.equal(edits.length, 3, JSON.stringify(edits));
-    const fixed = applyFix(source, hits[0]!);
-    assert.ok(fixed.includes("for i in 0..xs.len() {"), fixed);
-    assert.ok(!fixed.includes("let mut i = 0;"), fixed);
-    assert.ok(!fixed.includes("i += 1;"), fixed);
-    assert.ok(!fixed.includes("while"), fixed);
-    // The rewritten loop compiles, runs, and answers the same sum.
-    const rerun = compile(fixed);
-    assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
-    return instantiateRho(rerun.wasm!.slice()).then((instance) => {
+    assert.ok(hits[0]!.message.includes("'rho lint --fix' does not rewrite it"), hits[0]!.message);
+    assert.equal(hits[0]!.fix, undefined, "the syntactic shape is not proof that a for-range rewrite is equivalent");
+    const original = compile(source);
+    assert.equal(original.ok, true, JSON.stringify(original.diagnostics.map((d) => d.message)));
+    return instantiateRho(original.wasm!.slice()).then((instance) => {
       const main = instance.exports.main as () => number;
       const live = instance.exports.__rho_live_objects as () => number;
-      assert.equal(main(), 8, "3 + 1 + 4, summed by the rewritten for loop");
+      assert.equal(main(), 8, "3 + 1 + 4, summed by the original while loop");
       assert.equal(live(), 0);
     });
   });
@@ -403,7 +396,7 @@ describe("W0210 manual-index-loop", () => {
     const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
     assert.equal(hits.length, 1);
     assert.equal(hits[0]!.fix, undefined, "a continue changes the step semantics — no mechanical fix");
-    assert.ok(hits[0]!.message.includes("keeps the mechanical rewrite off"), hits[0]!.message);
+    assert.ok(hits[0]!.message.includes("a `continue` targets the loop"), hits[0]!.message);
   });
 
   it("a second write to the counter keeps the warning and drops the fix", () => {
@@ -420,6 +413,37 @@ describe("W0210 manual-index-loop", () => {
     const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
     assert.equal(hits.length, 1);
     assert.equal(hits[0]!.fix, undefined, "push changes xs.len(), and the for caches the bound");
+  });
+
+  it("a callee growing the sequence through an alias still gets no fix", () => {
+    // Regression: passing xs by value passes the same array reference.
+    // grow mutates its length; the while re-reads xs.len() every iteration
+    // (answers 21), while a range would cache the initial bound of 2
+    // (answers 3). The body calls grow(xs) without touching xs by member
+    // name, so the syntactic facts alone would have missed the mutation.
+    const source = [
+      "fn grow(mut xs: Array[i32]) {",
+      "  if xs.len() < 4 {",
+      "    xs.push(9);",
+      "  }",
+      "}",
+      "fn main() -> i32 {",
+      "  let xs: Array[i32] = [1, 2];",
+      "  let mut total = 0;",
+      "  let mut i = 0;",
+      "  while i < xs.len() {",
+      "    total += xs[i];",
+      "    grow(xs);",
+      "    i += 1;",
+      "  }",
+      "  total",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.equal(hits[0]!.fix, undefined, "grow(xs) aliases the sequence, so a cached range bound changes the answer");
+    assert.ok(hits[0]!.message.includes("'rho lint --fix' does not rewrite it"), hits[0]!.message);
   });
 
   it("a read of the counter after the loop keeps the warning and drops the fix", () => {

@@ -4,9 +4,9 @@
  * does, in a scratch directory. The laws under test
  * among them):
  *
- * - `rho lint --fix` on a manual index loop rewrites it to a `for` loop
- *   whose result passes — the fixed file compiles and `rho run` answers
- *   the same sum the while loop computed;
+ * - `rho lint --fix` never rewrites a manual index loop (W0210): the shape
+ *   alone cannot prove a `for` range keeps the same semantics, so the file
+ *   stays byte-identical, the run exits 1, and the original still runs;
  * - `rho lint` reports findings, exits 1, and names each code's anchor;
  * - a file carrying any finding without a mechanical fix (W0209 among
  *   them: an example must compile, so no skeleton inserts) is left
@@ -50,7 +50,7 @@ async function inScratch(body) {
   }
 }
 
-/** The manual-index-loop program the acceptance test rewrites. */
+/** The manual-index-loop program the report-only tests keep untouched. */
 const LOOP_SOURCE = [
   "fn main() -> i32 {",
   "  let xs: Array[i32] = [3, 1, 4, 1, 5];",
@@ -64,8 +64,8 @@ const LOOP_SOURCE = [
   "}",
 ].join("\n");
 
-describe("rho lint --fix rewrites the manual index loop", () => {
-  it("the rewritten loop compiles, runs, and answers the same sum", async () => {
+describe("rho lint --fix never rewrites the manual index loop", () => {
+  it("the plain shape stays byte-identical, exits 1, and the original still runs", async () => {
     await inScratch((dir) => {
       const file = join(dir, "loops.rho");
       writeFileSync(file, LOOP_SOURCE, "utf8");
@@ -74,48 +74,61 @@ describe("rho lint --fix rewrites the manual index loop", () => {
       assert.match(before.stderr, /W0210/);
 
       const fixed = rhoIn(dir, "lint", "--fix", "loops.rho");
-      assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
-      assert.match(fixed.stdout, /fixed loops\.rho/);
+      assert.equal(fixed.status, 1, `W0210 has no mechanical fix:\n${fixed.stdout}\n${fixed.stderr}`);
+      assert.match(fixed.stderr, /W0210/);
+      assert.match(fixed.stderr, /left unchanged, 1 finding with no mechanical fix/);
+      assert.equal(readFileSync(file, "utf8"), LOOP_SOURCE, "W0210 leaves every byte untouched");
 
-      const text = readFileSync(file, "utf8");
-      assert.ok(text.includes("for i in 0..xs.len() {"), text);
-      assert.ok(!text.includes("let mut i = 0;"), text);
-      assert.ok(!text.includes("i += 1;"), text);
-
-      // The acceptance's second half: the rewritten loop is a program that
-      // runs and answers what the while loop answered (3+1+4+1+5). The
-      // run's exit status is main()'s return — 14, the sum.
+      // The original while loop still compiles and answers 3+1+4+1+5.
       const run = rhoIn(dir, "run", "loops.rho");
-      assert.equal(run.status, 14, `the fixed program must run:\n${run.stderr}`);
+      assert.equal(run.status, 14, `the original program must run:\n${run.stderr}`);
       assert.equal(run.stdout, "14\n");
     });
   });
 
-  it("a relint of the fixed file is clean, and a re-fix writes nothing", async () => {
+  it("a loop whose body grows the sequence through a callee is also left untouched", async () => {
+    // Passing an array passes a reference to the same table. grow extends
+    // xs, so the while answers 21; a for range would cache the initial len
+    // of 2 and answer 3. This is the regression the automatic rewrite had.
+    const growing = [
+      "fn grow(mut xs: Array[i32]) {",
+      "  if xs.len() < 4 {",
+      "    xs.push(9);",
+      "  }",
+      "}",
+      "fn main() -> i32 {",
+      "  let xs: Array[i32] = [1, 2];",
+      "  let mut total = 0;",
+      "  let mut i = 0;",
+      "  while i < xs.len() {",
+      "    total += xs[i];",
+      "    grow(xs);",
+      "    i += 1;",
+      "  }",
+      "  total",
+      "}",
+    ].join("\n");
     await inScratch((dir) => {
-      const file = join(dir, "loops.rho");
-      writeFileSync(file, LOOP_SOURCE, "utf8");
-      assert.equal(rhoIn(dir, "lint", "--fix", "loops.rho").status, 0);
-      const after = readFileSync(file, "utf8");
-      const again = rhoIn(dir, "lint", "--fix", "loops.rho");
-      assert.equal(again.status, 0);
-      assert.equal(readFileSync(file, "utf8"), after, "a clean file is never rewritten");
-      assert.equal(again.stdout.trim(), "");
+      const file = join(dir, "grow.rho");
+      writeFileSync(file, growing, "utf8");
+      const fixed = rhoIn(dir, "lint", "--fix", "grow.rho");
+      assert.equal(fixed.status, 1, `W0210 has no mechanical fix:\n${fixed.stdout}\n${fixed.stderr}`);
+      assert.match(fixed.stderr, /W0210/);
+      assert.match(fixed.stderr, /left unchanged, 1 finding with no mechanical fix/);
+      assert.equal(readFileSync(file, "utf8"), growing, "the aliased-mutation loop is never rewritten");
+      const run = rhoIn(dir, "run", "grow.rho");
+      assert.equal(run.status, 21, `the original grow loop must still answer 21:\n${run.stderr}`);
     });
   });
 
-  it("the fix keeps the loop body's comment: nothing the rewrite touches is lost", async () => {
+  it("a comment in the loop body survives an --fix pass that changes nothing", async () => {
+    const commented = LOOP_SOURCE.replace("    total += xs[i];", "    // add the element\n    total += xs[i];");
     await inScratch((dir) => {
       const file = join(dir, "commented.rho");
-      writeFileSync(
-        file,
-        LOOP_SOURCE.replace("    total += xs[i];", "    // add the element\n    total += xs[i];"),
-        "utf8",
-      );
+      writeFileSync(file, commented, "utf8");
       const fixed = rhoIn(dir, "lint", "--fix", "commented.rho");
-      assert.equal(fixed.status, 0, fixed.stderr);
-      const text = readFileSync(file, "utf8");
-      assert.ok(text.includes("// add the element"), text);
+      assert.equal(fixed.status, 1, fixed.stderr);
+      assert.equal(readFileSync(file, "utf8"), commented, "the comment and every other byte survive");
     });
   });
 });
