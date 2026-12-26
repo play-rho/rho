@@ -2678,6 +2678,30 @@
         ]
       },
       "note": "the graphics leg's consumer record (item 159: the PNG row pair and the YUV converts moved onto kernels/bytes' byte-window primitives): the yuv shape's migratedOverMasterAccel is the stage composition's glue overhead against the pre-migration hand arm and migratedAccelOverMigratedBase the retained acceleration class (the hand arm's 12.8x over the per-pixel baseline reads 11.0x through the kernel stages); the decode shape's delta reads inside its own base-sanity noise floor on the loaded machine (the decode is inflate+expansion dominated - the row pair's own rows ride kernelsbytes155.json), and the graphics-owned chain core (the byte-to-i32 widen and the fixed-point lane chains) stays the recorded exception in tools/consumers-boundary.test.mjs"
+    },
+    {
+      "record": "kernelsconv159.json",
+      "kind": "absolute",
+      "harness": "lab/kernelsconv159-ab.mjs",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per conv2d config the kernels call (conv2dValidIntoF32 / conv2dSameIntoF32) against nn's hand F32x4 walks spelled verbatim from the pre-migration nn/conv.rho and the plain scalar loops, per FIR config the kernels convolveF64 against audio's hand F64x2 arm spelled verbatim from the pre-migration dsp.rho, and the resample row holds audio's own pair; both builds, byte-identical checksums asserted across every arm and build before any timing counts",
+      "retake": {
+        "command": [
+          "node",
+          "lab/kernelsconv159-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8.configs.conv159-valid-64.ratios.\"kern over nn (default build, v8)\"",
+          "v8.configs.conv159-valid-64.ratios.\"kern over simdOff (v8)\"",
+          "wasmtime.configs.conv159-valid-64.ratios.\"kern over nn (default build, wasmtime)\"",
+          "v8.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, v8)\"",
+          "wasmtime.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, wasmtime)\"",
+          "resampleDecision.verdict"
+        ]
+      },
+      "note": "the conv lane's consumer record (the consumers migration's conv slice): the kernels conv2d walks beat nn's hand arms at every 16-column-block-interior shape on both engines, the FIR walk beats audio's hand arm where the walk dominates (the reversed taps row re-names the FIR shape-law no-go both arms share), the same padding's skip-tap zero-sign law holds by construction, and the resampleDecision block carries the KEPT EXCEPTION verdict for audio's Clip.resample with its measured gap; the interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
     }
   ]
 }

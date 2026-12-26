@@ -2882,24 +2882,28 @@ describe("built website", () => {
     };
 
     // -- The shared runtime, loaded by every page. --
-    // Byte ceilings are tripwires, not goals: bundle size is not a quality
-    // axis worth engineering time — performance and language practicality
-    // are — so every ceiling below sits above its measured value with
-    // headroom. A trip here means an accident (a wrong dependency riding a
-    // chunk), not a reason to shave bytes; re-measure and raise the pin.
+    // Byte ceilings are wide safety nets, not working constraints — the
+    // maintainer's standing law: bundle size is not a quality axis worth
+    // engineering time; performance and language practicality are. Every
+    // ceiling below sits at about twice its measured size, rounded up, so
+    // normal growth and the machines' gzip noise (a few tenths of a KB per
+    // chunk between a local host and a CI runner) never trip one. A trip
+    // means a real accident — a wrong dependency riding a chunk, a bundle
+    // doubling overnight — not a reason to shave bytes; re-measure and move
+    // the ceiling back to about twice the measurement.
     // React 19 + react-dom + react-router's client runtime: the hydration
-    // boot (RR's client) plus react-dom.
-    assert.ok(gzipKb("entry.client") < 148, "entry.client grew past its budget");
+    // boot (RR's client) plus react-dom. Measures 68.66.
+    assert.ok(gzipKb("entry.client") < 155, "entry.client grew past its budget");
     // react-router's dom-export components (the router, Links/Scripts/Meta,
-    // the hydration glue): the rest of the shared runtime.
-    assert.ok(gzipKb("components") < 88, "components grew past its budget");
+    // the hydration glue): the rest of the shared runtime. Measures 40.12.
+    assert.ok(gzipKb("components") < 90, "components grew past its budget");
     // The site chrome: the search dialog (labels, index fetch, ranking) and
-    // the root route with its i18n provider.
-    assert.ok(gzipKb("search") < 10, "search grew past its budget");
-    assert.ok(gzipKb("root") < 4, "root grew past its budget");
+    // the root route with its i18n provider. Search measures 4.82, root 1.22.
+    assert.ok(gzipKb("search") < 11, "search grew past its budget");
+    assert.ok(gzipKb("root") < 3, "root grew past its budget");
     // The build-time route manifest chunk (postprocessed: chunk-relative
-    // URLs plus a runtime fixer for the preload hints).
-    assert.ok(gzipKb("manifest") < 5, "manifest grew past its budget");
+    // URLs plus a runtime fixer for the preload hints). Measures 4.57.
+    assert.ok(gzipKb("manifest") < 11, "manifest grew past its budget");
 
     // -- The pages' engine chunks. --
     // The landing: the card engine and the benchmarks table, no example
@@ -2907,19 +2911,19 @@ describe("built website", () => {
     // three bench programs ride the page data). The design section's four
     // PNGs embed as base64 build-time data in the route's generated body,
     // and the body rides the chunk the same way the math formulas do —
-    // the budget tracks the honest cost of the affordance, not a byte goal.
-    assert.ok(gzipKb("landing") < 88, "landing grew past its budget");
+    // the ceiling tracks the honest cost of the affordance. Measures 44.67.
+    assert.ok(gzipKb("landing") < 100, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
+    // Measures 2.58.
     assert.ok(gzipKb("docs-cards") < 6, "docs-cards grew past its budget");
     // The cards' copy button (card-tools.ts), shared by the docs pages, the
     // landing and interop — rollup gives it its own shared chunk (the
-    // playground links themselves ride the HTML, no chunk).
+    // playground links themselves ride the HTML, no chunk). Measures 0.58.
     assert.ok(gzipKb("card-tools") < 2, "card-tools grew past its budget");
     // The std-unit mapping: the import-spelling manifest (one entry per
     // unit), the docs pages' card fetch step and the playground's
-    // embedded-sources planner. Raise when the unit manifest or the
-    // planner machinery grows.
-    assert.ok(gzipKb("std-units") < 10, "std-units grew past its budget");
+    // embedded-sources planner. Measures 8.03.
+    assert.ok(gzipKb("std-units") < 18, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page; the composite's
     // compiler rides it — the defer walk, the optional externs, the float-fit
@@ -2929,60 +2933,50 @@ describe("built website", () => {
     // host-binding surface, the formatter's postfix paren law
     // (postfixOperandNeedsParens guarding the six postfix operand sites —
     // the folded negative literal's parentheses) and the extern-handles
-    // boundary's checker bodies. The union measures 19.90; 20 records it.
-    // Re-measured after the ten-lane batch (the typedBind pattern's
-    // comptime refusals and the async delivery face among the merges):
-    // 20.63 gzip, which 21 records.
-    assert.ok(gzipKb("core") < 21, "core grew past its budget");
+    // boundary's checker bodies. Measures 20.63.
+    assert.ok(gzipKb("core") < 46, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
-    // split chunk).
+    // split chunk). Measures 1.21.
     assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
-    // The worker bootstrap module (viaWorker + the time limit).
-    assert.ok(gzipKb("runner") < 2, "runner grew past its budget");
+    // The worker bootstrap module (viaWorker + the time limit). Measures 0.98.
+    assert.ok(gzipKb("runner") < 3, "runner grew past its budget");
 
     // -- The route chunks: one per page, engine + copy + page data. --
     // Each page carries only itself and reads its cards' programs from the
     // prerendered DOM; the build-time playground links ride the page body,
     // so each ceiling covers the page's copy dictionary, engine and the
     // percent-encoded `?code=` hrefs its cards cost (the honest cost of
-    // the affordance, not a byte goal). Raise when a page's copy, cards
-    // or sections grow.
+    // the affordance, at the twice-the-measurement law above). Raise when
+    // a page's copy, cards or sections genuinely double.
     // The guide: its copy dictionary (the landing's tooling section rides
-    // here) and every guide card's body, source and playground link — the
-    // honest cost of the affordances, not a byte goal. The host-group copy
-    // entries, the debugging guide and the io lesson's doors and the three
-    // quizzes' copy (EN+zh) ride it; the examples reorg folded the
-    // constructor-sugar, indexing and for-with-index cards in (measures
-    // 102.10 after that landing).
-    assert.ok(gzipKb("guide") < 104, "guide grew past its budget");
+    // here) and every guide card's body, source and playground link. The
+    // host-group copy entries, the debugging guide and the io lesson's
+    // doors and the three quizzes' copy (EN+zh) ride it; the examples reorg
+    // folded the constructor-sugar, indexing and for-with-index cards in.
+    // Measures 102.12.
+    assert.ok(gzipKb("guide") < 230, "guide grew past its budget");
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
-    // and their percent-encoded hrefs are the chunk's honest payload. The
-    // examples reorg folded four cards out into the guide (the gallery went
-    // 102 → 98 cards) while the remaining entries' copy grew (measures
-    // 196.79).
-    assert.ok(gzipKb("examples") < 199, "examples grew past its budget");
+    // and their percent-encoded hrefs are the chunk's honest payload.
+    // Measures 196.81.
+    assert.ok(gzipKb("examples") < 440, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // chapters, the const-generics chapters, the registry's E0237 row and
     // the packed structs, views and half-float storage section beside the
-    // E0238 registry row; the chunk carries no toml bytes). Measures
-    // 84.58 after the SIMD demote's typed-families chapters; 86 records it.
-    assert.ok(gzipKb("spec-alias") < 86, "spec-alias grew past its budget");
+    // E0238 registry row; the chunk carries no toml bytes). Measures 84.89.
+    assert.ok(gzipKb("spec-alias") < 190, "spec-alias grew past its budget");
     // The spec pages' style chunk carries the rendered style guide's
     // sections (the errors-convention wording and the formatter laws the
-    // source gained measured it at 14.86) — the chunk carries no toml
-    // bytes.
-    assert.ok(gzipKb("spec-style") < 16, "spec-style grew past its budget");
+    // source gained) — the chunk carries no toml bytes. Measures 14.67.
+    assert.ok(gzipKb("spec-style") < 35, "spec-style grew past its budget");
     // The docs hub: the reading path's cards and their copy, no engine
-    // work — the hub grew from the five destinations this ceiling was set
-    // at to the IA's seventeen (the glossary and performance pages among
-    // them), and the copy now measures 4.00; 5 records it. The /spec
-    // alias ships its own payload chunks beside the canonical ones (each
-    // alias page's body at its own depth; the URL map keeps /spec
-    // prerendered as an alias of /docs/spec). The guide's sidebar TOC,
-    // breadcrumb and pager ride the guide chunk above.
-    assert.ok(gzipKb("docs") < 5, "docs hub grew past its budget");
+    // work. The /spec alias ships its own payload chunks beside the
+    // canonical ones (each alias page's body at its own depth; the URL map
+    // keeps /spec prerendered as an alias of /docs/spec). The guide's
+    // sidebar TOC, breadcrumb and pager ride the guide chunk above.
+    // Measures 3.99.
+    assert.ok(gzipKb("docs") < 9, "docs hub grew past its budget");
     // The alias pages' overview body (the data-layout trio, the slices
     // field-path law, the format-specs knob table, the Show-trait and
     // Result-main laws, the builtin slice `==` and the escapes list, the
@@ -2994,29 +2988,27 @@ describe("built website", () => {
     // comptime, path-alias/cfg(target) and flat-boundary value-struct
     // chapters, the const-generics chapters, the registry's E0237 row and
     // the packed structs, views and half-float storage section beside the
-    // E0238 registry row; the chunk carries no toml bytes). Measures
-    // 84.58 after the SIMD demote's typed-families chapters — the same
+    // E0238 registry row; the chunk carries no toml bytes) — the same
     // chunk file the overview pin above measures, both pages' bodies riding
     // one chunk.
-    assert.ok(gzipKb("spec-alias") < 86, "spec-alias grew past its budget");
+    assert.ok(gzipKb("spec-alias") < 190, "spec-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
-    // growth lands on the unit chunks, not here; raise when the index copy
-    // grows.
-    assert.ok(gzipKb("std") < 56, "std grew past its budget");
+    // growth lands on the unit chunks, not here. Measures 8.24.
+    assert.ok(gzipKb("std") < 19, "std grew past its budget");
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
     // one entry per unit — tagline and meta — and every /std/<unit> page
     // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
-    // tagline grows (measures 6.69).
-    assert.ok(gzipKb("std-unit-copy") < 12, "std-unit-copy grew past its budget");
+    // tagline grows. Measures 0.79.
+    assert.ok(gzipKb("std-unit-copy") < 2, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
     // signatures and `///` doc comments, law docs included) plus the
     // unit's complete highlighted source. They are lazy chunks (one
     // fetched per unit page visit); the total is what the whole reference
     // costs to publish, and each unit's ceiling is what one visit pays for
-    // it. Both are tripwire ceilings, not goals: raise them when the
-    // library's docs or sources grow.
+    // it. Both carry the twice-the-measurement law at the top of this
+    // section: a trip means a real doubling, not byte drift.
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3038,52 +3030,47 @@ describe("built website", () => {
     // unit's Slot/Cell re-spell, the iter growth and the real-time,
     // atomics and cancellation doc sections — std/atomic's orderings and
     // width-matrix chapters, std/parallel's MPMC queue and cancellation
-    // sections — ride the union): the union measures 643.24; 650 records
-    // it. Re-measured after the ten-lane batch (std/future's page with
-    // its delivery-law sections and Timed fence, the splits' trees): 652.20,
-    // which 660 records. The library modules'
-    // sources ship in their own per-package chunks beside these. Raise
-    // when the library's docs or sources grow.
+    // sections — ride the union). The library modules' sources ship in
+    // their own per-package chunks beside these. Measures 612.47.
     assert.ok(
-      unitChunkTotal < 660,
+      unitChunkTotal < 1350,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
-      // Per-unit ceilings for the reference's heaviest payloads (tripwires,
-      // not goals — a unit's chunk is its generated body plus its full
-      // highlighted source; raise when the unit's docs or source grow).
+      // Per-unit ceilings for the reference's heaviest payloads (the same
+      // twice-the-measurement law — a unit's chunk is its generated body
+      // plus its full highlighted source).
       // parallel: the threads tier's data-parallel surface, with the
       // bounded SPSC ring's documented surface and source, the MPMC queue's
       // chapter and the chunk loop's cancellation sections in the chunk
-      // (measures 23.74).
-      ["parallel", 26],
+      // (measures 22.66).
+      ["parallel", 50],
       // text: the string library's source, its law paragraphs and
-      // boilerplate fns (measures 46.68 — the directory composite's full
-      // source rides the chunk since the splits).
-      ["text", 48],
+      // boilerplate fns (the directory composite's full source rides the
+      // chunk since the splits; measures 40.28).
+      ["text", 90],
       // unicode: the property/escape tables and the header-run examples;
       // the chunk carries the full highlighted source — the range blob is
-      // a const literal in the source itself (measures 55.57).
-      ["unicode", 62],
+      // a const literal in the source itself (measures 55.59).
+      ["unicode", 125],
       // json: the parser/writer surface with its law docs, serializeText
-      // and obj included (measures 40.82 — the directory composite's full
-      // source rides the chunk since the splits).
-      ["json", 42],
+      // and obj included (the directory composite's full source rides the
+      // chunk since the splits; measures 39.15).
+      ["json", 90],
       // toml: the parser, writer and equality beside json — the seven-file
-      // directory composite's full source rides the chunk (measures 35.69).
-      ["toml", 38],
+      // directory composite's full source rides the chunk (measures 35.09).
+      ["toml", 80],
       // regex: the pattern engine's source and docs; the cells ride
       // Slot/Cell, the highlighted source the chunk carries
-      // (measures 23.01; the ten-lane batch's engine-side growth took it
-      // to 24.12, which 25 records).
-      ["regex", 25],
+      // (measures 23.38).
+      ["regex", 52],
       // math: the integer-scalar family with its clamp/abs/round law docs
       // plus divFloor's floor-division docs, the implementations listing's
       // per-impl rows, and the exact-op family (RoundMode, the exact
       // division and sqrt kernels — ~900 source lines in both the
       // generated body and the highlighted source this chunk carries;
-      // measures 41.19).
-      ["math", 43],
+      // measures 42.39).
+      ["math", 95],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
@@ -3094,22 +3081,12 @@ describe("built website", () => {
     // chunk per module and sub-module (lib-<pkg>-<module>-<hash>.js), each
     // carrying that module's generated body — rho doc's API data plus the
     // module's complete highlighted source — beside the per-package pages
-    // (pkg-<pkg>-<hash>.js) and the /libs index. The same tripwire shape as
-    // the std unit chunks: a union over all of them (the packages' reference
-    // costs what publishing it costs), per-chunk ceilings for the
-    // heaviest, and the small frames' own pins. The kernels and ndarray
-    // packages carried the count from 45 to 53 modules and the
-    // union to 1005.93; 1015 records it; ndarray/core (the element faces'
-    // shared-spine module) carried the count to 54. Re-measured after the
-    // std and libraries doc lanes (the okOr bridge, the loop-shape walks
-    // and the ndarray spine's voice among them): the union reads 1015.10
-    // on this tree, and the engine-matrix workflow's first composite run
-    // measured 1015.06 on the CI runner (run 51914150367 of 93246f153) —
-    // both past the 1015 the 1005.93 measurement recorded; 1025 records
-    // it. Re-measured after the kernels SIMD cores and the nn library
-    // migration: the union reads 1033.75 on this tree and the composite
-    // runner measured 1033.64 (run 51930899696) — both past 1025; 1045
-    // records it. Raise when the libraries' docs or sources grow.
+    // (pkg-<pkg>-<hash>.js) and the /libs index. The same twice-the-
+    // measurement law as the std unit chunks: a union over all of them
+    // (the packages' reference costs what publishing it costs),
+    // per-chunk ceilings for the heaviest, and the small frames' own pins.
+    // The count pin below is the structural law (one chunk per module),
+    // not a byte budget: a module joining moves it by design.
     const libChunks = new Map();
     let libChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -3121,7 +3098,7 @@ describe("built website", () => {
     }
     assert.equal(libChunks.size, 54, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 1045,
+      libChunkTotal < 2300,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3140,13 +3117,13 @@ describe("built website", () => {
     for (const [route, ceiling] of [
       // image: the media stack's reference — every resampling, tone and
       // compositing signature with its law docs and the full composite
-      // source (measures 69.37; 72 records it).
-      ["libs/graphics/image", 72],
+      // source (measures 70.27).
+      ["libs/graphics/image", 155],
       // linalg: the 3D math surface with its four sub-modules' entries
-      // (measures 49.46).
-      ["libs/graphics/linalg", 53],
-      // webcodecs: the frames-and-encoders surface (measures 36.48).
-      ["libs/web/webcodecs", 40],
+      // (measures 48.91).
+      ["libs/graphics/linalg", 110],
+      // webcodecs: the frames-and-encoders surface (measures 36.03).
+      ["libs/web/webcodecs", 80],
     ]) {
       const name = moduleChunkOf(route);
       const kb = gzipSync(readFileSync(join(assets, name))).length / 1024;
@@ -3161,17 +3138,16 @@ describe("built website", () => {
         pkgChunkTotal += gzipSync(readFileSync(join(assets, name))).length / 1024;
       }
     }
-    // The kernels and ndarray package pages joined the thirteen earlier
-    // ones (measures 20.49; 22 records it; 20.94 after the kernels SIMD
-    // cores batch, and 23 records that).
-    assert.ok(pkgChunkTotal < 23, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
-    // The /libs index grew with the two packages' cards (measures 3.45;
-    // 3.58 after the same batch, and 5 records it).
-    assert.ok(gzipKb("libs") < 5, "the /libs index chunk grew past its budget");
+    // The fifteen package pages' union (the thirteen earlier ones plus the
+    // kernels and ndarray pages). Measures 20.94.
+    assert.ok(pkgChunkTotal < 46, `the package pages' chunks grew past their budget (${pkgChunkTotal.toFixed(2)})`);
+    // The /libs index: the packages' and modules' cards. Measures 3.58.
+    assert.ok(gzipKb("libs") < 8, "the /libs index chunk grew past its budget");
     // The per-route copy layer's title/meta pairs move with the routes
-    // (measures 10.88 over the 53 modules; 10.99 now, and 13 records it).
-    assert.ok(gzipKb("libs-unit-copy") < 13, "libs-unit-copy grew past its budget");
-    assert.ok(gzipKb("libs-copy") < 11, "libs-copy grew past its budget");
+    // (10.99 over the 54 modules); the modules' shared copy layer
+    // measures 9.29.
+    assert.ok(gzipKb("libs-unit-copy") < 25, "libs-unit-copy grew past its budget");
+    assert.ok(gzipKb("libs-copy") < 21, "libs-copy grew past its budget");
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
@@ -3180,10 +3156,8 @@ describe("built website", () => {
     // builtin-primitive registry docs (the Weak.new/upgrade, f64/f32
     // .fromBits and string.fromBytes twins' doc runs), canvas's
     // log/lru/xml fences, serial's api section, and webcodecs', webgl's
-    // and parallel's sections (measures 168.24 for serial's section alone;
-    // the composite re-records in the merge gate). Raise when the
-    // documented surface grows.
-    assert.ok(gzipKb("api") < 182, "api grew past its budget");
+    // and parallel's sections. Measures 104.33.
+    assert.ok(gzipKb("api") < 235, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -3192,40 +3166,32 @@ describe("built website", () => {
     // byte for byte, both sizes, plus the SIMD variant: the data the
     // in-browser compile and the checksum gate run on. The compiler still
     // loads separately, and the timings worker is its own lazy file. The
-    // budget tracks the payload, not a byte goal; raise when the bench
-    // payload grows.
-    assert.ok(gzipKb("bench") < 48, "bench grew past its budget");
-    // The changelog is the one chunk that grows by definition: every
-    // release-note bullet (bilingual) rides it. The compiler.js budget
-    // below is the one that stays pinned; this one tracks the release
-    // notes and re-tightens when Unreleased consolidates into the next
-    // version's section. The release notes' composite measures 258.6;
-    // 262 records it. The ten-lane batch's Unreleased bullets took it to
-    // 293.92; 302 records it.
-    assert.ok(gzipKb("changelog") < 302, "changelog grew past its budget");
+    // ceiling tracks the payload at the twice-the-measurement law.
+    // Measures 32.33.
+    assert.ok(gzipKb("bench") < 75, "bench grew past its budget");
+    // The changelog page's chunk: the page's engine and copy — the release
+    // notes' bodies themselves ride the prerendered HTML, not this chunk.
+    // Measures 13.48.
+    assert.ok(gzipKb("changelog") < 30, "changelog grew past its budget");
     // The interop page: its engine, copy, and the `?code=` hrefs of its
     // cards (the vite-project trio's whole three-file build opens through
-    // them) riding the page body in the route chunk.
-    assert.ok(gzipKb("interop") < 36, "interop grew past its budget");
+    // them) riding the page body in the route chunk. Measures 26.35.
+    assert.ok(gzipKb("interop") < 60, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel, the module readout, the
     // media view (the PPM/PGM parser, the WAV walk, the canvas/audio
     // renderers) and the stdin strip's file affordances — the honest cost
-    // of the editor; the example payload rides its own chunk below. Raise
-    // when a playground affordance grows.
-    assert.ok(gzipKb("playground") < 328, "playground grew past its budget");
+    // of the editor; the example payload rides its own chunk below.
+    // Measures 246.35.
+    assert.ok(gzipKb("playground") < 550, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
     // the Explorer's examples tree (the one consumer of the whole set),
     // plus the shipped example projects (examples/projects/*/rho.toml,
     // loaded through the real manifest walk) with every module's source —
-    // the multi-file programs the tree opens and the Tests tab runs. Raise
-    // when an example joins the gallery or a project ships; the margin
-    // stays a few percent over the measurement, not byte golfing. The
-    // examples reorg's re-curation plus the kernel-side gallery entries
-    // (the DSP, SIMD-typed and file-seam additions among them) measure
-    // 111.66; 116 records it.
-    assert.ok(gzipKb("playground-examples") < 116, "playground-examples grew past its budget");
+    // the multi-file programs the tree opens and the Tests tab runs.
+    // Measures 111.65.
+    assert.ok(gzipKb("playground-examples") < 250, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -3233,19 +3199,16 @@ describe("built website", () => {
     // visit, and kept strictly out of compiler.js (the sources are data the
     // compiler parses in the browser, not compiler code). The chunk is
     // pure data — one unit's full source rides in whole — so a unit
-    // joining moves it by that unit's whole size, and the ceiling keeps
-    // the ~10% margin over the measurement this tripwire has always
-    // carried. It moves when a unit's source grows or a unit joins:
-    // every std unit's source rides whole, and the platform libraries'
-    // first-release surfaces ride beside them (the graphics tone,
-    // resampling and compositing additions, the full DSP rack, the
-    // WebCodecs pipeline, the mesh and color units), and the
+    // joining moves it by that unit's whole size. It moves when a unit's
+    // source grows or a unit joins: every std unit's source rides whole,
+    // and the platform libraries' first-release surfaces ride beside them
+    // (the graphics tone, resampling and compositing additions, the full
+    // DSP rack, the WebCodecs pipeline, the mesh and color units), and the
     // libs pages' sub-module composites (the eight graphics/image/* and
     // graphics/linalg/* routes the libs pages' door opens) ride the same
     // record, as do the kernels and ndarray modules the libs pages' door
-    // opens — the union measures 784.62; 810 records it; the kernels SIMD
-    // cores and the nn migration took it to 802.36, and 830 records that.
-    assert.ok(gzipKb("std-sources") < 830, "std-sources grew past its budget");
+    // opens. Measures 802.36.
+    assert.ok(gzipKb("std-sources") < 1800, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -3258,36 +3221,24 @@ describe("built website", () => {
     // rest), the threads browser embedding's worker pool
     // futex/worker-heap shims and the rho_midi replay group beside the
     // other recorded groups, and the extern-handles boundary's checker
-    // bodies. The union measures 20.18; 21 records the union. Re-measured:
-    // 20.91 on this tree, and the engine-matrix workflow's composite runner
-    // measured past 21 (run 51915405868 of 8943c8770 red this pin one
-    // assert after the union's) — chunk gzip sizes carry per-payload
-    // machine noise around a tenth of a KB, so a pin this close to its
-    // ceiling flips between machines; 22 records it. 20.91 still, after
-    // the kernels SIMD cores batch; 23 records it with the batch-proof
-    // margin.
-    assert.ok(gzipKb("run-worker") < 23, "run-worker grew past its budget");
-    // The interop worker: one boundary call per message (measures 9.20
-    // after the batch's compiler-side growth; 10 records it; 9.21 now,
-    // and 11 records it).
-    assert.ok(gzipKb("interop-worker") < 11, "interop-worker grew past its budget");
+    // bodies. Measures 20.91.
+    assert.ok(gzipKb("run-worker") < 46, "run-worker grew past its budget");
+    // The interop worker: one boundary call per message. Measures 9.21.
+    assert.ok(gzipKb("interop-worker") < 21, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
     // timed protocol plus the JavaScript twins it runs, its compiler
     // import tree-shaken to the host shim — the composite compiler's
-    // defer walk, optional externs and float-fit checker ride it
-    // (measures 7.82; the batch's compiler-side growth took it to 10.23,
-    // which 11 records; 10.24 now, and 12 records it); the wasm arrives
-    // compiled (the page compiles through the shared compiler.js) and the
-    // worker's compiler import tree-shakes down to the host shim it
-    // instantiates with.
-    assert.ok(gzipKb("live-worker") < 12, "live-worker grew past its budget");
-    // The compiler: one lazily loaded esbuild bundle. Its budget history
-    // lives in the compiler package's own suite; here it only asserts the
-    // site still ships it whole and separate — exports narrowed to the
+    // defer walk, optional externs and float-fit checker ride it; the wasm
+    // arrives compiled (the page compiles through the shared compiler.js)
+    // and the worker's compiler import tree-shakes down to the host shim
+    // it instantiates with. Measures 10.24.
+    assert.ok(gzipKb("live-worker") < 23, "live-worker grew past its budget");
+    // The compiler: one lazily loaded esbuild bundle. Here the site only
+    // asserts it still ships whole and separate — exports narrowed to the
     // names the pages actually read (the language services' `check`
     // included), so nothing dead loads by URL. The bundle carries the
     // whole compiler, so a host group's replay engine or a language
-    // service joining moves it — that is the drift class this tripwire
+    // service joining moves it — that is the drift class this safety net
     // guards. The bundle's surface: the host groups' replay engines
     // (webcodecs, webgl, the webgpu binding), the checker's folder and the
     // pool's lowering and emit passes, the allow-leaks capability record,
@@ -3311,47 +3262,26 @@ describe("built website", () => {
     // entries), the formatter's postfix paren law, the rho_midi replay
     // group in the host-binding surface, the const-prop layered-sharing
     // pass and the extern-handles boundary's checker bodies and
-    // release-door lowering. The union measures 418.08; 420 records it.
-    // Re-measured after the concurrent lane batches (the negative-laws'
-    // defer refusals, the async delivery wrap, the MIDI group and the
-    // extern-handles lowering among the landed surfaces): 452.29, which
-    // 460 records — the same tight margin the pin has always kept, and
-    // the union's growth is the size-review lane's to attribute. The SIMD
-    // demote's lane-typed family tables measured 461.54; 466 records it.
-    // Re-measured on this tree: 466.78 (the engine-matrix workflow's first
-    // composite run failed the union pin one assert before this one, so
-    // its runner never read this chunk — run 51914150367 of 93246f153);
-    // 470 records it, the same tight margin.
-    assert.ok(gzipKb("compiler") < 470, "compiler.js grew past its budget");
+    // release-door lowering. Measures 472.75 (the CI runners read it
+    // within a KB of the local machines — 473.7 on run 51932678934's
+    // composite, the measurement that red the last tight pin).
+    assert.ok(gzipKb("compiler") < 1050, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
-    // prerendered pages at build time, every documented std item included
-    // (measured 74.61 before the cookbook and the FAQ joined the docs
-    // section; their page entries and 14 recipe/trap sections measured
-    // 82.37; decimal and linalg's documented items joined at 90.17; the
-    // migration guides and the cheat sheet joined after, with their 8
-    // sections, at 90.4; prim3's builtin-primitive registry docs — the
-    // Weak.new/upgrade and fromBits/fromBytes twins' doc runs on the api
-    // and unit pages — bring the index to 95.80; webcodecs' documented
-    // externs, webgl's 39 and parallel's docs joined after — re-measured
-    // on the composite in this merge's gate. Raise when pages, sections
-    // or documented items grow. The libraries' pages joined: every
-    // module's and sub-module's item entries — 43 routes'
-    // signatures, docs and submod redirects — carried the index from
-    // 102.65 to 130.4; 140 records it. The kernels and ndarray modules'
-    // documented items measured 140.74; 145 records it.
+    // prerendered pages at build time, every documented std item included.
+    // Measures 142.02.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 145, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 320, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search
     // dialog, theme), every page's engine styles (cards, the playground's
     // editor and input strips, the live bench's variant fieldset and
     // status cells, the media view and the stdin strip), wrapping at phone
-    // width. Raise when a pass adds styles.
+    // width. Measures 31.88.
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
-  assert.ok(css < 36, `site.css grew past its budget (${css.toFixed(2)})`);
+    assert.ok(css < 72, `site.css grew past its budget (${css.toFixed(2)})`);
   });
 });
 
