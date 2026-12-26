@@ -296,49 +296,6 @@ check restores performance; cached analyses are invalidated on mutation
 records still work through internal pipeline configuration; the full
 compiler and release gates stay green.
 
-### 158. Optimization IR and SSA migration: an explicit incremental architecture program
-
-**Why.** The mid-level IR's local slots mirror wasm locals and its
-control flow is structured; that is convenient for RC insertion and the
-wasm emitter (keep it as MIR/LIR), but global dataflow, value numbering,
-LICM, alias-aware bounds and loop vectorization are then forced into
-per-pass local pattern matching. SSA is the standard substrate for those
-analyses, yet a big-bang rewrite before 0.1.0 would risk the working
-compiler. Leaving this undecided is also not acceptable: 0.1.0 is the
-point where external contracts freeze, while the optimizer architecture
-needs a planned evolution rather than more ad-hoc passes.
-
-**Change.** Write and accept an architecture decision record before
-starting the migration: compare CFG+SSA with structured SSA/block
-arguments (and region/sea-of-nodes alternatives) for a structured wasm
-target; separate MIR (typed ownership/RC, memory effects, trap and
-region facts preserved) from an optimization IR and a lowering/legalize
-step back to structured LIR. Make ownership, alias, effects, bounds and
-float/order laws explicit enough that optimization passes do not depend
-on lowerer spelling or sit before RC insertion by accident. Introduce
-the chosen optimization IR incrementally: first a canonical,
-def-use/dominance-bearing form for analyzable regions or functions,
-then migrate passes in descending payoff — constant propagation/GVN,
-bounds/range, LICM/hoisting, strength reduction, unrolling, then the
-SIMD vectorization pass with a target cost model and legal scalar
-fallback. Keep the old pipeline and `--opt none` as semantic oracles;
-new and old run behind a flag with differential output, trap, NaN/-0 and
-leak comparisons until the new path is proven. The ADR names SSA/IR
-ownership, the migration order and what remains MIR; no hidden rewrite
-after release.
-
-**Acceptance.** The ADR is accepted and linked from `spec/internals/`;
-a spike demonstrates canonical SSA (or structured-SSA) construction,
-round-trip to wasm and dominance/use-def queries on a real numeric
-loop; at least one substantial pass (constant propagation/GVN or the
-vectorizer) runs on the new IR with output identical to the old
-pipeline on the corpus and equal-or-better measured performance;
-ownership/RC/trap/NaN differential tests run both pipelines; the
-vectorizer obtains its facts from declared analyses and target/cost
-model rather than matched lowerer shapes; `--opt none` remains the
-independent scalar oracle. This is scheduled architecture work, not a
-deferred debt entry.
-
 ### 159. Move nn, audio and graphics off direct SIMD: consumers use kernels/ndarray
 
 **Why.** Nine domain modules currently import `std/simd` and carry
