@@ -1,7 +1,7 @@
 /// ini — an INI parser and writers (JSON document, normalized INI),
 /// written in rho. The writers answer exactly what an INI-to-JSON or
 /// INI-to-normalized-INI command-line tool prints (see the examples tree's
-/// ini showcase, examples/58-ini.rho).
+/// ini showcase, examples/ini.rho).
 ///
 /// GRAMMAR. Line-based. A record is one line; callers that read text
 /// lines normalize CRLF, and the parser also accepts a `\r` before the

@@ -448,7 +448,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     group: "data",
     title: {
       en: "Compression — one corpus through binary/inflate's DEFLATE, both ways",
-      zh: "压缩：一段语料经 std/inflate 的 DEFLATE 双向检验",
+      zh: "压缩：一段语料经 binary/inflate 的 DEFLATE 双向检验",
     },
   },
   {
@@ -578,7 +578,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     group: "media",
     title: {
       en: "A heart from path data — graphics/svg renders a bezier heart onto a canvas",
-      zh: "路径数据画出的心形：std/svg 把一颗贝塞尔心形渲染到画布上",
+      zh: "路径数据画出的心形：graphics/svg 把一颗贝塞尔心形渲染到画布上",
     },
   },
   {
@@ -586,7 +586,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     group: "media",
     title: {
       en: "A dial from arcs — graphics/svg strokes the ring, the ticks and the sweep",
-      zh: "圆弧拼出的表盘：std/svg 描出圆环、刻度与扫弧",
+      zh: "圆弧拼出的表盘：graphics/svg 描出圆环、刻度与扫弧",
     },
   },
   {
@@ -610,7 +610,7 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     group: "media",
     title: {
       en: "An audio chain — from one sine to a level, in audio/audio calls",
-      zh: "音频链路：从一声正弦到一段电平的 std/audio 调用",
+      zh: "音频链路：从一声正弦到一段电平的 audio/audio 调用",
     },
   },
   {
