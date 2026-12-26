@@ -37,6 +37,20 @@ import { GenericImplEntry, MethodTemplate } from "./records.js";
 export function WithGenMethods<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
+   * The equally-specific inherent-impl ambiguities already reported, keyed
+   * by (base, method, call-span). One call site resolves through two
+   * independent probes — the method-template lookup first, then the eager
+   * per-site materialization — and both consult the same impl registry, so
+   * both would report the same refusal byte-for-byte at the same span. One
+   * diagnostic per root cause is the established law: the first probe
+   * reports, the second sees the site's key and stays silent. The key
+   * carries the span, so every OTHER call site (its own span) still
+   * re-runs, re-reports, and re-points its reader at the pair — the
+   * per-site law the template cache's withholding keeps.
+   */
+  reportedAmbiguousImplCalls = new Set<string>();
+
+  /**
    * The inherent impls of `base` whose pattern matches the instance's
    * arguments, most specific first. A match: every free position is free
    * (the pattern leaves that parameter open) and every fixed position
@@ -104,6 +118,11 @@ return class extends Base {
       (e: GenericImplEntry) => e !== first && !dominates(first, e) && !dominates(e, first),
     );
     if (rival !== undefined) {
+      // The same call site reaches here through both resolution probes; the
+      // first report is the site's one diagnostic, the repeat stays silent.
+      const siteKey = `${base}\u0000${methodName}\u0000${span.start}\u0000${span.end}`;
+      if (this.reportedAmbiguousImplCalls.has(siteKey)) return [];
+      this.reportedAmbiguousImplCalls.add(siteKey);
       const params = this.genericParamsOf(base);
       const spell = (e: GenericImplEntry) => this.implHeaderSpelling(base, e.free, e.fixed, params, e.fixedConst);
       const diag = this.error(
