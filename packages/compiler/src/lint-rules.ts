@@ -26,7 +26,7 @@
  * lives, not a capability gate: the ids, the severities, the messages'
  * law and the fixes are the table's, wherever the walker runs.
  *
- * The disposition law (todo item 160, now spec/internals/diagnostics.md's):
+ * The disposition law (spec/internals/diagnostics.md's):
  * every surface's behavior derives from the row — no per-surface ad-hoc
  * list may override a severity, re-gate a hint, or offer a fix the row
  * does not declare. A hint row never fails `rho lint` (the run exits 0

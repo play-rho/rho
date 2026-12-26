@@ -1,4 +1,4 @@
-# Test-gap audit — 2026-12 (lane-testgap)
+# Test-gap audit — 2026-12
 
 Scope: where positive/negative/edge coverage is thin or missing across the
 language surface (`packages/compiler`), the runtime/std surface
