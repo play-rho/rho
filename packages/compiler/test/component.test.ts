@@ -757,3 +757,148 @@ describe("component face: refusals and the run door", () => {
     assert.equal(d.live(), 0);
   });
 });
+
+describe("component face: the memory mode (the 16-word budget)", () => {
+  // The memory mode's core export takes one pointer; the caller packs every
+  // parameter at its canonical offset in signature order. The fresh-view
+  // helper reads the buffer the instance holds now (an allocation may have
+  // grown it).
+  const viewOf = (d: Driven): DataView => new DataView(d.memory.buffer);
+
+  it("a signature past the 16-word budget lowers into one packed pointer, leak-free", async () => {
+    const d = await drive(
+      compileComponent(
+        [
+          "pub fn pick(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32, j: i32,",
+          "        k: i32, l: i32, m: i32, n: i32, o: i32, p: i32, q: i32) -> i32 {",
+          "  a + q + p",
+          "}",
+        ].join("\n"),
+      ),
+    );
+    // 17 i32 words: one past the budget, so the whole list lowers into
+    // memory and the core signature is the single pointer.
+    const base = d.alloc(4, 68);
+    for (let i = 0; i < 17; i++) viewOf(d).setInt32(base + i * 4, i + 1, true);
+    assert.equal(d.call(core("pick"), base), 34, "the body read every packed parameter (1 + 17 + 16)");
+    d.free(base, 68);
+    assert.equal(d.live(), 0);
+  });
+
+  it("the packed layout spells each parameter at its canonical offset", async () => {
+    const d = await drive(
+      compileComponent(
+        [
+          "pub fn tag(a: i32, b: i32, c: i32, d2: i32, e: i32, f: i32, g: i32, h: i32, i: i32, j: i32,",
+          "        k: i32, l: i32, m: i32, n: i32, o: i32, s: string, w: u16) -> i32 {",
+          "  s.len() as i32 + w as i32 + a",
+          "}",
+        ].join("\n"),
+      ),
+    );
+    // The packed walk is memLayout's own law: fifteen i32 words at 0..56,
+    // the string pair at 60 (8 bytes), the u16 cell at 68 — 70 bytes whole.
+    const enc = new TextEncoder().encode("pack");
+    const sp = d.pack(enc);
+    const base = d.alloc(4, 72);
+    for (let i = 0; i < 15; i++) viewOf(d).setInt32(base + i * 4, i + 1, true);
+    viewOf(d).setInt32(base + 60, sp, true);
+    viewOf(d).setInt32(base + 64, enc.length, true);
+    viewOf(d).setUint16(base + 68, 1200, true);
+    assert.equal(
+      d.call(core("tag"), base),
+      1205,
+      "the string pair, the u16 cell and the first scalar read where the layout spells them",
+    );
+    // The span check rides the packed pair: a pointer past the memory end
+    // traps with the boundary record before the first byte moves.
+    viewOf(d).setInt32(base + 60, d.memory.buffer.byteLength + 8, true);
+    const bad = d.trapOf(() => d.call(core("tag"), base));
+    assert.equal(bad.trapped, true, "the packed string's span check refuses past the memory end");
+    assert.equal(bad.kind, TRAP_KIND_BOUNDARY_SPAN);
+    assert.equal(d.live(), 0);
+    d.free(sp, enc.length);
+    d.free(base, 72);
+  });
+
+  it("the packed layout's checks run in memory terms before the first construction", async () => {
+    const words = Array.from({ length: 16 }, (_, i) => `${String.fromCharCode(97 + i)}: i32`).join(", ");
+    const d = await drive(
+      compileComponent(
+        [
+          "pub enum Shape { Dot, Named(string) }",
+          `pub fn shapeTag(${words}, s: Shape) -> i32 {`,
+          "  match s { Shape.Dot => 0, Shape.Named(n) => n.len() as i32 }",
+          "}",
+          `pub fn flaggy(${words}, flag: bool) -> i32 { if flag { 1 } else { 0 } }`,
+          `pub fn chr(${words}, cc: char) -> i32 { cc as i32 }`,
+        ].join("\n"),
+      ),
+    );
+    // Each signature rides 17+ flat words: the enum (disc + pair), the bool
+    // word and the char word all cross through the packed layout.
+    const enc = new TextEncoder().encode("named");
+    const sp = d.pack(enc);
+    const shapeBase = d.alloc(4, 80);
+    viewOf(d).setUint8(shapeBase + 64, 1);
+    viewOf(d).setInt32(shapeBase + 68, sp, true);
+    viewOf(d).setInt32(shapeBase + 72, enc.length, true);
+    assert.equal(d.call(core("shape-tag"), shapeBase), 5, "the packed enum's payload crossed");
+    viewOf(d).setUint8(shapeBase + 64, 2);
+    const disc = d.trapOf(() => d.call(core("shape-tag"), shapeBase));
+    assert.equal(disc.trapped, true, "a discriminant past the arms traps in the memory mode too");
+    assert.equal(disc.kind, TRAP_KIND_BOUNDARY_SPAN);
+    assert.equal(d.live(), 0, "the trapping call constructed nothing: no half-built arguments leaked");
+
+    const flagBase = d.alloc(4, 68);
+    viewOf(d).setUint8(flagBase + 64, 2);
+    const flag = d.trapOf(() => d.call(core("flaggy"), flagBase));
+    assert.equal(flag.trapped, true, "a bool cell outside the 0/1 band traps");
+    assert.equal(flag.kind, TRAP_KIND_BOUNDARY_SPAN);
+
+    const charBase = d.alloc(4, 68);
+    viewOf(d).setUint32(charBase + 64, 0xd800, true);
+    const surrogate = d.trapOf(() => d.call(core("chr"), charBase));
+    assert.equal(surrogate.trapped, true, "the char cell refuses a surrogate half in the memory mode too");
+    assert.equal(surrogate.kind, TRAP_KIND_BOUNDARY_SPAN);
+
+    viewOf(d).setUint32(charBase + 64, 0x1f600, true);
+    assert.equal(d.call(core("chr"), charBase), 0x1f600, "a scalar value crosses the packed cell");
+    d.free(sp, enc.length);
+    d.free(shapeBase, 80);
+    d.free(flagBase, 68);
+    d.free(charBase, 68);
+    assert.equal(d.live(), 0);
+  });
+
+  it("the kind-13 record names the boundary declaration's offset, not the call site", async () => {
+    const source = [
+      "pub fn anchor() -> i32 { 0 }",
+      "",
+      "pub fn narrow(v: byte) -> byte { v }",
+      "",
+    ].join("\n");
+    const d = await drive(compileComponent(source));
+    const at = source.indexOf("pub fn narrow");
+    assert.ok(at > 0, "the fixture's declaration sits at a non-zero offset");
+    const bad = d.trapOf(() => d.call(core("narrow"), 256));
+    assert.equal(bad.trapped, true);
+    assert.equal(bad.kind, TRAP_KIND_BOUNDARY_SPAN);
+    const record = new DataView(d.memory.buffer);
+    assert.equal(
+      record.getInt32(TRAP_RECORD_ADDR + 12, true),
+      at,
+      "the record's offset word names the export fn's own declaration",
+    );
+    assert.equal(d.live(), 0);
+  });
+
+  it("a main without a component run name carries no run door", async () => {
+    const wasm = compileComponent("fn main() -> i32 { 0 }\n");
+    const names = WebAssembly.Module.exports(new WebAssembly.Module(wasm.slice())).map((e) => e.name);
+    assert.ok(!names.includes("wasi:cli/run@0.2.6#run"), "no componentMainName, no command door");
+    // The build still carries the component face's own shape.
+    assert.ok(names.includes("cabi_realloc"), "the canonical allocator still exports");
+    assert.equal((await drive(wasm)).live(), 0, "the door-less build instantiates clean");
+  });
+});
