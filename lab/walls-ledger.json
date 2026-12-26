@@ -2603,6 +2603,28 @@
         ]
       },
       "note": "the kernelsbytes155 lane's two-way gate for the byte-string window kernels (kernels/bytes - fill/copy, the SWAR mod-256 row add, the RGB plane pair, the saturating pack): the interleave-carried ratios are the claims - the window walk over the SIMD-off scalar arm (the declared minimum, gated on the fast suite by tools/kernelsbytes155.test.mjs) and over the plain naive byte loop (parity-or-better) - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers"
+    },
+    {
+      "record": "gfxmig159.json",
+      "kind": "absolute",
+      "harness": "lab/gfxmig159-ab.mjs",
+      "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 30 interleaved warm calls then min-of-9 interleaved rounds with the order rotated per round, live-objects==0 per run); per shape the migrated tree (branch lane-mig159gfx) against the same shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with git archive), both builds, byte-identical checksum lines asserted across every side before any timing counts",
+      "retake": {
+        "command": [
+          "node",
+          "lab/gfxmig159-ab.mjs",
+          "--outDir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "shapes.yuv-convert-256x256.ratios.migratedOverMasterAccel",
+          "shapes.yuv-convert-256x256.ratios.migratedAccelOverMigratedBase",
+          "shapes.png-decode-4097x96-up.ratios.migratedOverMasterAccel",
+          "shapes.png-decode-4097x96-up.ratios.migratedAccelOverMigratedBase"
+        ]
+      },
+      "note": "the graphics leg's consumer record (item 159: the PNG row pair and the YUV converts moved onto kernels/bytes' byte-window primitives): the yuv shape's migratedOverMasterAccel is the stage composition's glue overhead against the pre-migration hand arm and migratedAccelOverMigratedBase the retained acceleration class (the hand arm's 12.8x over the per-pixel baseline reads 11.0x through the kernel stages); the decode shape's delta reads inside its own base-sanity noise floor on the loaded machine (the decode is inflate+expansion dominated - the row pair's own rows ride kernelsbytes155.json), and the graphics-owned chain core (the byte-to-i32 widen and the fixed-point lane chains) stays the recorded exception in tools/consumers-boundary.test.mjs"
     }
   ]
 }

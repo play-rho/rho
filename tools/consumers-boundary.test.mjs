@@ -73,14 +73,10 @@ const PENDING_ARMS = {
     arms: "the FIR (convolveImpl)",
     owner: "lab/results/kernelcons.json's FIR no-go row",
   },
-  "packages/rho-libs/graphics/src/image/png/mod.rho": {
-    arms: "the PNG row pair (addPrevRow16, copyRow16)",
-    owner:
-      "lab/notes/simd-consumers-inventory.md's byte-window grouping — no byte-lane primitive exists in kernels/ndarray",
-  },
   "packages/rho-libs/graphics/src/image/yuv/mod.rho": {
-    arms: "the YUV converts (yuvFromRgbImpl, rgbFromYuvImpl) and their lane helpers (interleave16, widen32)",
-    owner: "lab/results/simd-library.json's yuv rows — the measured 12x-class prize",
+    arms: "the YUV converts' graphics-owned chain cores (yuvChainInto, rgbChainInto) and their lane helpers (widen4, interleave16)",
+    owner:
+      "lab/results/gfxmig159.json's chain-core row — no kernels primitive carries the byte→i32 widen or the fixed-point lane chains; the byte stages (deinterleave3Into/packInto/interleave3Into) migrated off this file in the same change",
   },
 };
 
@@ -90,6 +86,16 @@ const MIGRATED_SITE = {
   file: "packages/rho-libs/nn/src/nn/product.rho",
   kernelImport: "kernels/gemm",
   record: "lab/results/nnmig159.json",
+};
+
+/** The graphics PNG row pair's migrated site: copyRow16/addPrevRow16 ride
+ * kernels/bytes' copyInto/addInto — the pair lives in the kernel, the
+ * wrapper discards only what the shape law proves impossible, and the
+ * consumer record rides beside the pin (gfxmig159.json). */
+const GFX_MIGRATED_SITE = {
+  file: "packages/rho-libs/graphics/src/image/png/mod.rho",
+  kernelImport: "kernels/bytes",
+  record: "lab/results/gfxmig159.json",
 };
 
 /** The `.rho` files under one package's source root, recursively. */
@@ -190,6 +196,23 @@ describe("consumers-boundary: the import-boundary law (audio, graphics, nn)", ()
     assert.ok(
       imports.includes(MIGRATED_SITE.kernelImport),
       `${MIGRATED_SITE.file} must import ${MIGRATED_SITE.kernelImport} (its consumer record is ${MIGRATED_SITE.record})`,
+    );
+    assert.deepEqual(
+      surfaceTokens(mod),
+      [],
+      "the migrated site carries no lane-typed vector surface — the capability pair lives in the kernel it calls",
+    );
+  });
+
+  it("the graphics PNG row pair's migrated site rides the shared kernel, not the raw surface", () => {
+    const mod = files.get(GFX_MIGRATED_SITE.file);
+    assert.ok(mod, `the migrated site ${GFX_MIGRATED_SITE.file} must exist`);
+    const imports = mod.items
+      .filter((item) => item.kind === "ImportDecl")
+      .map((item) => item.path);
+    assert.ok(
+      imports.includes(GFX_MIGRATED_SITE.kernelImport),
+      `${GFX_MIGRATED_SITE.file} must import ${GFX_MIGRATED_SITE.kernelImport} (its consumer record is ${GFX_MIGRATED_SITE.record})`,
     );
     assert.deepEqual(
       surfaceTokens(mod),

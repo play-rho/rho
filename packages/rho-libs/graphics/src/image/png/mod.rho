@@ -3,16 +3,19 @@
 /// binary/inflate already decodes. The PPM (P6) pair rides beside it.
 
 import "binary/inflate";
+import "kernels/bytes";
 import "std/hash";
 
-// The unit's one capability, selected: the accelerated arm rides the
-// lane-typed SIMD primitives (`I32x4`, the builtin operators and
-// collection windows — no import, the family values are builtin surface).
-// Under a build whose features list omits `simd` the gated arm drops out
-// (the unit compiles pure — see copyRow16's baseline arm below) and a
-// family value refuses by name through the feature gate. Identical
-// results under both arms are pinned in tools/capabilities.test.mjs,
-// which decodes one PNG under both builds.
+// The unit's row-move work rides @rho-libs/kernels' byte-window kernels
+// (`kernels/bytes`): the scanline copy is `bytes.copyInto`, the Up-row add
+// `bytes.addInto` — the capability pair lives in the kernel (each carries
+// its accelerated window arm under `#[cfg(simd)]` beside its scalar arm),
+// the same shape nn/product's matmul rides kernels/gemm. This unit carries
+// no lane-typed vector surface of its own, so a build whose features list
+// omits `simd` compiles it pure — the kernel's scalar arms answer, and the
+// unit instantiates from the empty import object. Identical results under
+// both builds are pinned in tools/capabilities.test.mjs, which decodes one
+// PNG under both.
 
 // ------------------------------------------------------------ helpers --
 
@@ -360,98 +363,48 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   )
 }
 
-// The scanline copy, the unit's one accelerated kernel, in BOTH shapes —
-// the capability design: one name per function, the build's features list
-// picks the arm, and the results are
-// identical (a byte run moves; tools/capabilities.test.mjs decodes one
-// PNG under both builds and holds the output byte-for-byte).
+// The scanline copy, the unit's one row-move kernel. The capability pair
+// lives in the substrate now: the body is one call into kernels/bytes'
+// `copyInto` — the I8x16 window walk under the default build, the scalar
+// byte loop under `features = []`, byte-identical answers either way (the
+// kernel's own core-arm comments carry the law). The name stays: the
+// defilter's row fetch, the doc examples and the pins all cite it.
 //
 // The source row rides the slice view the style law names — `srcWin`
 // states the (owner, start, len) window ONCE where the index spelling
-// threaded (src, srcOff, len) through every access: the per-access offset
-// arithmetic and its bounds fold into the view's own three words.
+// threaded (src, srcOff, len) through every access.
 //
-// The accelerated arm moves 16 bytes per step through the lane-typed
-// I32x4 windows (builtin methods; x + 16 <= srcWin.len() keeps the source
-// window inside the inflated row and the destination window inside cur);
-// the baseline arm is the plain byte loop the accelerated tail already
-// spelled, so a no-simd build compiles the unit pure — no family value
-// anywhere — and instantiates from the empty import object.
-#[cfg(simd)]
+// The wrapper's Result cannot fire: `dst` is built exactly `rowBytesI`
+// long by the decode walks and the window is exactly `rowBytesI` wide (the
+// walk's inflated-size pin), so the kernel's BufferTooSmall check passes
+// by construction — the discard is the construction law's restatement,
+// not an error swallowed.
 fn copyRow16(mut dst: Bytes, srcWin: Slice[byte]) {
-  let len = srcWin.len();
-  let mut x = 0;
-  while x + 16 <= len {
-    dst.storeI32x4Unchecked(x, srcWin.loadI32x4Unchecked(x));
-    x += 16;
-  }
-  while x < len {
-    dst[x] = srcWin[x];
-    x += 1;
-  }
-}
-
-#[cfg(not(simd))]
-fn copyRow16(mut dst: Bytes, srcWin: Slice[byte]) {
-  let len = srcWin.len();
-  let mut x = 0;
-  while x < len {
-    dst[x] = srcWin[x];
-    x += 1;
-  }
+  let _ = bytes.copyInto(dst, srcWin);
 }
 
 // The defilter's Up-row add (filter type 2: every byte of `cur` gains the
-// byte above it, mod 256) — the unit's second accelerated kernel, in BOTH
-// shapes, the same pair law as copyRow16. The accelerated arm moves 16
-// bytes per step through the lane-typed I32x4 windows and adds per BYTE
-// inside each lane with the SWAR form
-//   z = ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080):
-// clearing each byte's high bit before the add keeps every 7-bit pair-sum
-// at or below 0xfe, so no carry ever crosses a byte boundary inside a lane,
-// and the xor restores the result byte's top bit — that bit of the true
-// mod-256 sum is bit7(a) ^ bit7(b) ^ carry(al + bl), and the masked sum's
-// own top bit IS that carry — so every byte lands exactly the sum the
-// scalar loop computes, byte for byte. The equality pin drives a 65 541-
-// wide Up-filtered PNG whose second row walks all 65 536 byte pairs
-// through the add, under both builds, against the fixture's own
-// recurrence. The Unchecked windows stay in bounds the copyRow16 way:
-// x + 16 <= len, and `cur` and `prev` are the same row length. The
-// baseline arm is the scalar loop itself, so a no-simd build compiles the
-// unit pure — no family value anywhere — and instantiates from the empty
-// import object.
-#[cfg(simd)]
+// byte above it, mod 256) — the unit's second row-move kernel, one call
+// into kernels/bytes' `addInto`: the SWAR I32x4 walk under the default
+// build (the carry identity lives on the kernel's addCore comment — the
+// per-byte mod-256 arithmetic is the scalar loop's own), the scalar loop
+// under `features = []`, byte-identical answers either way. The equality
+// pin drives a 65 541-wide Up-filtered PNG whose second row walks all
+// 65 536 byte pairs through the add, under both builds, against the
+// fixture's own recurrence — through the kernel now.
+//
+// `len` is the rows' common length: the kernel adds whole objects (its
+// LengthMismatch check is the check), and both rows are the decode walk's
+// rowBytesI build, so the call cannot refuse — the same construction-law
+// restatement copyRow16's discard spells.
 fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
-  let low = I32x4.splat(0x7f7f7f7f);
-  let high = I32x4.splat(0x80808080u32 as i32);
-  let mut x = 0;
-  while x + 16 <= len {
-    let a = cur.loadI32x4Unchecked(x);
-    let b = prev.loadI32x4Unchecked(x);
-    let z = (a & low) + (b & low) ^ (a ^ b) & high;
-    cur.storeI32x4Unchecked(x, z);
-    x += 16;
-  }
-  while x < len {
-    cur[x] = cur[x] + prev[x];
-    x += 1;
-  }
+  let _ = bytes.addInto(cur, prev);
 }
 
-#[cfg(not(simd))]
-fn addPrevRow16(mut cur: Bytes, prev: Bytes, len: i32) {
-  let mut x = 0;
-  while x < len {
-    cur[x] = cur[x] + prev[x];
-    x += 1;
-  }
-}
-
-// One scanline of the inflated stream copied into `cur` (copyRow16, the
-// pair above — the build's features list picks the arm) and de-filtered in
-// place against `prev` (the Up filter rides the addPrevRow16 pair). Answers
-// the filter type, or -1 for an illegal one (the caller reports it at the
-// row's own stream offset).
+// One scanline of the inflated stream copied into `cur` (copyRow16 — the
+// kernel ride above) and de-filtered in place against `prev` (the Up
+// filter rides addPrevRow16). Answers the filter type, or -1 for an
+// illegal one (the caller reports it at the row's own stream offset).
 fn defilterRow(
   mut cur: Bytes,
   prev: Bytes,
@@ -468,6 +421,14 @@ fn defilterRow(
   // the read before the move — the view law lets reads observe, and no
   // use of `inflated` follows the slice).
   copyRow16(cur, inflated[rowStart + 1..rowStart + 1 + rowBytesI]);
+  // THE KEPT-SCALAR EXCEPTION (the consumers migration's record): the
+  // Sub, Average and Paeth legs below stay scalar on purpose. Each is a
+  // sequential recurrence over the byte the loop itself just wrote — Sub
+  // adds cur[x - bpp] of the current row's own output, Average and Paeth
+  // read it beside the row above — and no byte-window primitive expresses
+  // a walk whose every step consumes its own predecessor (the exception
+  // class the consumers inventory names D3). Extract/replace emulation
+  // would be the scalar loop with overhead.
   let mut x = 0;
   if ft == 1 {
     x = bpp;
