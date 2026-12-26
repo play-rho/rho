@@ -1795,11 +1795,16 @@ describe("slices: returns through the phase-2 parameter law", () => {
     // operations at the site) and its `resultBorrowsArg` names ONLY the
     // array parameter the returned view roots at — parameter 0 is the
     // borrowed receiver and is never a move, so it carries no mark. The
-    // argument temps pin the carrier law: the receiver's temp is fed by a
-    // borrow-marked loadLocal (never a dup, never the move rewrite), the
-    // owner parameter's by a dup off the binding, and the receiver binding's
-    // own local never rides the call's argument list. The fat body escapes
-    // the inliner, so the direct call survives to rc-insert with its marks.
+    // read-only parameter rewrite then converts the array parameter (the
+    // callee never stores it — the returned view roots at it, and the
+    // region's life is the binding's own reference either way), so the site
+    // rides the fully-borrowed marking (`borrowArgs`, which subsumes the
+    // receiver skip) and names the binding's own local for the array: the
+    // dup the owned ABI banked at the site is gone. The receiver's temp is
+    // still fed by a borrow-marked loadLocal (never a dup, never the move
+    // rewrite), and the receiver binding's own local never rides the call's
+    // argument list. The fat body escapes the inliner, so the direct call
+    // survives to rc-insert with its marks.
     const src = `
       struct Row { w: i32 }
       impl Row {
@@ -1835,8 +1840,12 @@ describe("slices: returns through the phase-2 parameter law", () => {
     assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
     const { calls, defs } = callsWithDefs(compiled.ir!, "Row__win");
     assert.equal(calls.length, 1, `one surviving call to Row__win: ${calls.map(callShape).join("; ")}`);
-    assert.equal(calls[0]!.borrowRecv, true, "the mut-self call must carry the borrowed-receiver flag");
+    assert.equal(calls[0]!.borrowArgs, true, "the mut-self call must carry the fully-borrowed flag");
+    assert.equal(calls[0]!.borrowRecv, undefined, "the two borrow flags never combine");
     assert.deepEqual(calls[0]!.resultBorrowsArg, [1], "only the array parameter carries the borrow mark");
+    const winFn = compiled.ir!.funcs.find((f) => f.name === "Row__win")!;
+    assert.equal(winFn.params[0]!.borrowedRecv, true, "the mut receiver stays borrowedRecv");
+    assert.equal(winFn.params[1]!.borrowedRecv, true, "the array parameter enters borrowedRecv");
     const recvTemp = calls[0]!.args[0]!;
     const ownerTemp = calls[0]!.args[1]!;
     const recvDef = defs.find((d) => "dst" in d && d.dst === recvTemp);
@@ -1851,12 +1860,16 @@ describe("slices: returns through the phase-2 parameter law", () => {
       !defs.some((d) => d.k === "dup" && d.dst === recvTemp),
       `the receiver must never be dup'd (it is not an owner argument): ${defsShape(defs)}`,
     );
-    const ownerDef = defs.find((d) => "dst" in d && d.dst === ownerTemp);
-    assert.ok(ownerDef !== undefined, `the owner parameter's temp must be defined in main: ${defsShape(defs)}`);
-    assert.equal(
-      ownerDef.k,
-      "dup",
-      `the owner parameter's temp is a dup (the binding keeps its own reference): ${defsShape([ownerDef])}`,
+    // The converted array argument names the binding's own local (a
+    // write-once temp would chain into another position's rewrite): the dup
+    // the owned ABI banked is deleted, the binding keeps its one reference.
+    const ownerLocal = compiled.ir!.funcs.find((f) => f.name === "main")!.locals[ownerTemp]!;
+    assert.ok(ownerLocal !== undefined, `the owner argument's local must exist: ${calls[0]!.args}`);
+    assert.equal(ownerLocal.isTemp, false, `the owner argument is the binding, not a temp: ${ownerLocal.name}`);
+    assert.equal(ownerLocal.heap, true, `the owner argument is the heap binding: ${ownerLocal.name}`);
+    assert.ok(
+      !defs.some((d) => d.k === "dup" && d.dst === ownerTemp),
+      `the binding must never be dup'd for the call: ${defsShape(defs)}`,
     );
     assert.ok(
       !calls[0]!.args.some((a) => a === 0),

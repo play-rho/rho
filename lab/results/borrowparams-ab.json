@@ -1,0 +1,432 @@
+{
+  "record": "borrow-params A/B: the read-only heap parameters above position 0 (rcborrow.ts's elideReadOnlyParamRetains), measured through its own off switch \u2014 one compiler, both sides",
+  "date": "2026-12-26T01:28:54.682Z",
+  "lever": "the callee's provably read-only heap params enter borrowedRecv and every dup-shaped site marks borrowArgs, deleting the caller's argument dup and the callee's frame-end release; the receiver rewrite (readOnlyCallOpt) keeps position 0 and this pass composes with it",
+  "method": "Static leg: every corpus unit compiled off/on; converted params (positions >= 1 in borrowedRecv) and sites (borrowArgs calls to module bodies) counted from the final IR; a unit with no conversion must compile byte-identical (the refusal law). Wall leg: house timing per leg \u2014 3 warm-ups, min of 9 timed runs in one process, 5-run churn re-check within 1.5x per round; legs interleaved (off/on alternating) inside every phase and 3 rounds total, so both sides sample the same load. Every timed run asserts leak-freedom and identical stdout; the checksum line rides the record.",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "model": "Apple M4 Pro",
+    "load_1m_start": 126.78,
+    "load_1m_end": 127.5,
+    "load_note": "parallel agent lanes share this machine; absolute walls are provisional, the within-record ratios (same interleaved window) are the claims"
+  },
+  "switch": "compile(source, { readOnlyParamsOpt: false }) keeps rc-insert's full read discipline for positions >= 1 (the off-build pins ride packages/compiler/test/borrow-params.test.ts); the default build runs both passes",
+  "static_corpus": {
+    "note": "the census's units, compiled off -> on: the conversion record and the whole-module RC-traffic deltas; every unit passed the balance verifier on both sides",
+    "totals": {
+      "units": 92,
+      "convertedParams": 32,
+      "convertedSites": 66,
+      "dupOff": 3964,
+      "dupOn": 3894,
+      "dropOff": 9631,
+      "dropOn": 9552,
+      "byteIdentityRefusedUnits": 79
+    },
+    "per_unit": {
+      "examples/audio-chain.rho": {
+        "convertedParams": [
+          "audio.checkPair:1",
+          "dsp.checkPair:1"
+        ],
+        "convertedSiteCount": 8,
+        "dup": [
+          188,
+          180
+        ],
+        "drop": [
+          605,
+          597
+        ],
+        "off_module_bytes": 30219,
+        "on_module_bytes": 30219
+      },
+      "examples/audio-from-stdin.rho": {
+        "convertedParams": [
+          "audio.checkPair:1",
+          "dsp.checkPair:1"
+        ],
+        "convertedSiteCount": 8,
+        "dup": [
+          238,
+          230
+        ],
+        "drop": [
+          776,
+          768
+        ],
+        "off_module_bytes": 30845,
+        "on_module_bytes": 30845
+      },
+      "examples/audio-spectrum.rho": {
+        "convertedParams": [
+          "dsp.checkPair:1"
+        ],
+        "convertedSiteCount": 5,
+        "dup": [
+          107,
+          102
+        ],
+        "drop": [
+          369,
+          366
+        ],
+        "off_module_bytes": 33749,
+        "on_module_bytes": 33712
+      },
+      "examples/cat.rho": {
+        "convertedParams": [
+          "fs.File__read:1",
+          "io.writeAll__fs.File:1"
+        ],
+        "convertedSiteCount": 5,
+        "dup": [
+          186,
+          181
+        ],
+        "drop": [
+          521,
+          513
+        ],
+        "off_module_bytes": 14928,
+        "on_module_bytes": 14878
+      },
+      "examples/decimal-money.rho": {
+        "convertedParams": [
+          "bigint.sub:1",
+          "text.matchesAt:2"
+        ],
+        "convertedSiteCount": 4,
+        "dup": [
+          271,
+          267
+        ],
+        "drop": [
+          507,
+          502
+        ],
+        "off_module_bytes": 34945,
+        "on_module_bytes": 34945
+      },
+      "examples/index-and-conversions.rho": {
+        "convertedParams": [
+          "bigint.sub:1",
+          "bigint.compare:1",
+          "text.matchesAt:2"
+        ],
+        "convertedSiteCount": 6,
+        "dup": [
+          198,
+          192
+        ],
+        "drop": [
+          416,
+          406
+        ],
+        "off_module_bytes": 23300,
+        "on_module_bytes": 23266
+      },
+      "examples/leaderboard.rho": {
+        "convertedParams": [
+          "bigint.sub:1",
+          "text.matchesAt:2"
+        ],
+        "convertedSiteCount": 4,
+        "dup": [
+          242,
+          238
+        ],
+        "drop": [
+          452,
+          447
+        ],
+        "off_module_bytes": 25543,
+        "on_module_bytes": 25543
+      },
+      "examples/load-report.rho": {
+        "convertedParams": [
+          "bigint.sub:1",
+          "text.matchesAt:2"
+        ],
+        "convertedSiteCount": 4,
+        "dup": [
+          193,
+          189
+        ],
+        "drop": [
+          358,
+          353
+        ],
+        "off_module_bytes": 26859,
+        "on_module_bytes": 26859
+      },
+      "examples/pendulum-table.rho": {
+        "convertedParams": [
+          "bigint.sub:1",
+          "text.matchesAt:2"
+        ],
+        "convertedSiteCount": 4,
+        "dup": [
+          203,
+          199
+        ],
+        "drop": [
+          366,
+          361
+        ],
+        "off_module_bytes": 26301,
+        "on_module_bytes": 26301
+      },
+      "examples/property-testing.rho": {
+        "convertedParams": [
+          "text.matchesAt:2",
+          "props.shrinkTo__(i32, i32):1",
+          "props.shrinkTo__(i32, i32):2",
+          "props.shrinkTo__i32:1",
+          "props.shrinkTo__(i32, i32)$d3:1",
+          "props.shrinkTo__(i32, i32)$d3:2",
+          "props.shrinkTo__i32$d4:1",
+          "closure$13$d5:1"
+        ],
+        "convertedSiteCount": 8,
+        "dup": [
+          138,
+          128
+        ],
+        "drop": [
+          319,
+          309
+        ],
+        "off_module_bytes": 21135,
+        "on_module_bytes": 21063
+      },
+      "examples/seeded-darts.rho": {
+        "convertedParams": [
+          "bigint.sub:1",
+          "text.matchesAt:2"
+        ],
+        "convertedSiteCount": 4,
+        "dup": [
+          232,
+          228
+        ],
+        "drop": [
+          427,
+          422
+        ],
+        "off_module_bytes": 28018,
+        "on_module_bytes": 28018
+      },
+      "examples/wc.rho": {
+        "convertedParams": [
+          "io.CountingReader__read:1",
+          "io.writeAll__fs.File:1"
+        ],
+        "convertedSiteCount": 4,
+        "dup": [
+          184,
+          180
+        ],
+        "drop": [
+          496,
+          491
+        ],
+        "off_module_bytes": 17027,
+        "on_module_bytes": 16991
+      },
+      "lab/kernels/fft.rho": {
+        "convertedParams": [
+          "fillTwiddles:1",
+          "fillTwiddles:2"
+        ],
+        "convertedSiteCount": 2,
+        "dup": [
+          11,
+          7
+        ],
+        "drop": [
+          26,
+          24
+        ],
+        "off_module_bytes": 13172,
+        "on_module_bytes": 13116
+      }
+    }
+  },
+  "walls": {
+    "score@4M": {
+      "off": {
+        "round_min_ms": [
+          15.367,
+          15.389,
+          17.196
+        ],
+        "churn_min_ms": [
+          15.379,
+          16.597,
+          15.385
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 15.367,
+        "all_ms": [
+          39.924,
+          65.988,
+          33.714,
+          152.445,
+          15.369,
+          16.106,
+          143.786,
+          102.545,
+          15.367,
+          108.787,
+          46.571,
+          119.171,
+          15.379,
+          24.993,
+          72.516,
+          17.356,
+          54.803,
+          17.345,
+          58.65,
+          108.582,
+          17.355,
+          15.447,
+          91.038,
+          89.997,
+          24.705,
+          21.17,
+          68.758,
+          59.792,
+          15.389,
+          16.597,
+          220.648,
+          34.811,
+          49.014,
+          25.003,
+          38.494,
+          46.991,
+          17.145,
+          63.301,
+          82.211,
+          102.045,
+          20.682,
+          17.362,
+          17.349,
+          111.653,
+          26.4,
+          17.196,
+          15.385,
+          66.986,
+          28.038,
+          15.402,
+          83.228
+        ]
+      },
+      "on": {
+        "round_min_ms": [
+          11.999,
+          11.955,
+          11.918
+        ],
+        "churn_min_ms": [
+          11.94,
+          11.974,
+          11.933
+        ],
+        "churn_ok": true,
+        "min_of_mins_ms": 11.918,
+        "all_ms": [
+          114.684,
+          21.175,
+          35.561,
+          54.526,
+          11.999,
+          12.007,
+          19.875,
+          18.465,
+          73.161,
+          96.951,
+          23.435,
+          122.392,
+          11.983,
+          11.958,
+          68.855,
+          136.654,
+          11.94,
+          62.144,
+          11.925,
+          11.955,
+          123.218,
+          19.815,
+          85.847,
+          99.977,
+          76.468,
+          11.955,
+          74.928,
+          34.207,
+          11.986,
+          11.977,
+          59.674,
+          11.974,
+          117.306,
+          112.248,
+          52.525,
+          92.063,
+          11.928,
+          41.231,
+          55.591,
+          12.634,
+          93.988,
+          11.922,
+          11.918,
+          29.354,
+          13.398,
+          55.863,
+          11.935,
+          19.173,
+          11.933,
+          13.258,
+          50.086
+        ]
+      },
+      "off_bytes": 6192,
+      "on_bytes": 6168,
+      "checksum": "checksum 291862559700864\n",
+      "ratio": 0.776,
+      "round_verdicts": [
+        "on-faster",
+        "on-faster",
+        "on-faster"
+      ]
+    }
+  },
+  "wall_traffic_final_ir": {
+    "score@4M": {
+      "off": {
+        "counts": {
+          "dup": 1,
+          "drop": 2,
+          "dupReg": 1
+        },
+        "converted_params": [],
+        "converted_sites": 0
+      },
+      "on": {
+        "counts": {
+          "dup": 0,
+          "drop": 1,
+          "dupReg": 1
+        },
+        "converted_params": [
+          "score:1"
+        ],
+        "converted_sites": 1
+      },
+      "off_module_bytes": 6192,
+      "on_module_bytes": 6168
+    }
+  },
+  "reading": "ratio is on/off per wall kernel (min-of-mins across rounds); below 1.0 the pass won, above 1.0 it cost. The converted-pair record is the static corpus's totals (convertedParams/convertedSites); the census re-run (results/borrowparams-census-baseline.json vs results/borrowparams-census-after.json) carries the same delta in the census's own buckets \u2014 its dup-opened/convertible counts drop by the converted pairs, and its 'param already borrowed' refusals name the converted params the census can no longer re-judge",
+  "wall_status": "pending-quiet \u2014 the run rode a saturated shared machine (1m load 126.78 -> 127.50, near the saturation bar); the interleaved within-record ratio (off/on alternating inside every phase, min-of-mins across 3 rounds, all three rounds on-faster, churn re-checks clean) is the claim, the absolute walls provisional. Re-measure on a quiet machine before quoting wall seconds."
+}

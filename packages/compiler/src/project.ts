@@ -270,6 +270,16 @@ export interface ProjectOptions {
    */
   readOnlyCallOpt?: boolean;
   /**
+   * Internal switch for the read-only heap parameters' borrowed rewrite
+   * above position 0 (default on): the callee whose every heap parameter
+   * the escape analysis proves never stored enters `borrowedRecv` on all of
+   * them and every dup-shaped call site names the source locals under
+   * `borrowArgs` (rcborrow.ts) — a read-only cross-call parameter costs no
+   * retain/release pair. Test code and the lab A/B harness pass false to
+   * keep the owned pairs, so both sides of the record ride one compiler.
+   */
+  readOnlyParamsOpt?: boolean;
+  /**
    * Internal switch for the division-by-constant strength reduction (default
    * on): the multiply-high + shift rewrite of `x / const` and `x % const`
    * (lower/binary.ts). Test code and the lab A/B harness pass false to keep
