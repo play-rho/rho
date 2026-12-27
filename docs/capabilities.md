@@ -195,7 +195,7 @@ declaring the package.
 
 The section's capability list also carries the *build-policy names* —
 not needs but decisions stated about the build itself, appended after
-the host groups. Eight exist today:
+the host groups — nine exist today:
 
 - `allow-leaks` — the build opted out of the hosts' exit-time
   live-objects check (`[build] allow-leaks = true`); a conforming host
@@ -282,14 +282,19 @@ the host groups. Eight exist today:
   `[host].target` stays byte-identical to the shape before the
   vocabulary existed.
 
-The first two are the manifest's decisions; the third rides the
-source's own `optional` spelling on an extern declaration; the
-fourth is the manifest's `[abi]` table, the fifth the boundary's own
-shape (an `fn`-typed parameter is the source's word, like
-`optional-externs`); the target names are the
-manifest's `[host]` table. The section records all of them so every
-host that runs the module sees them — which checks it may skip, which
-wire it must speak, and which arm of every target group compiled.
+Which of them a build states is who decides it — every policy in the
+list above, none left out. The groups, derived from the same table
+that counted them:
+
+- the manifest's own decisions — `allow-leaks`, `overflow-trap`, `component`.
+- the manifest's `[abi]` table — `canonical-flat`.
+- the source's own shape — `optional-externs`, `fn-values`, `handles`,
+  `extern-handles`, `dynamic`.
+- the manifest's `[host]` table — `target-wasm`, `target-browser`,
+  `target-node`, the record of which cfg(target(…)) arm built (above).
+  The section records all of them so every host that runs the module sees
+  them — which checks it may skip, which wire it must speak, and which
+  arm of every target group compiled.
 
 ## The engines
 
