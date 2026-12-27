@@ -49,6 +49,35 @@ fn idOf[T](x: T) -> T {
   x
 }
 
+// A trait requirement method may declare its own type parameters, and the
+// impl serving it declares the same count of its own: one impl serves every
+// call site the signature admits, the call inferring the method's own
+// parameter from its arguments. A trait with a generic requirement method
+// has no trait-object form — it is reached through a bound.
+trait Mint {
+  fn mint[T: Add](self, start: T, step: T) -> T;
+}
+
+struct Minter {
+  times: i32,
+}
+
+impl Mint for Minter {
+  fn mint[U: Add](self, start: U, step: U) -> U {
+    let mut acc = start;
+    let mut n = self.times;
+    while n > 0 {
+      acc = acc + step;
+      n -= 1;
+    }
+    acc
+  }
+}
+
+fn mintThrough[X: Mint](m: X) -> i64 {
+  m.mint(0i64, 7i64)
+}
+
 fn applyTwice(f: (i32) -> i32, v: i32) -> i32 {
   f(f(v))
 }
@@ -86,6 +115,14 @@ fn main() -> i32 {
   // parameter.
   let g: (string) -> string = idOf;
   s.eq("the expected fn type infers the instantiation", g("ok"), "ok");
+
+  // The trait requirement method's own parameters: one impl serves every
+  // call site the signature admits (the call infers), the explicit list
+  // pins, and a call through a bound dispatches the same impl.
+  let minter = Minter { times: 3 };
+  s.eq("the generic requirement's i64 call site", 21, minter.mint(0i64, 7i64));
+  s.eq("the explicit list pins the requirement's parameter", 9, minter.mint[byte](0byte, 3byte));
+  s.eq("the call through the bound dispatches the impl", 21, mintThrough(minter));
 
   println(s.report());
   s.exitCode()

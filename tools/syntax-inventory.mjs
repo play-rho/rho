@@ -514,8 +514,8 @@ export const SYNTAX_INVENTORY = [
   {
     file: "generic-methods.rho",
     group: "composite",
-    spellings: ["fn project[V](self, g: (U) -> V) -> View[T, V]", "impl View[T, i32] { }", "xs.project[string](g)", "let f = id[i32]"],
-    spec: ["generic methods", "own type parameters", "most specific matching impl", "generic functions as values"],
+    spellings: ["fn project[V](self, g: (U) -> V) -> View[T, V]", "impl View[T, i32] { }", "xs.project[string](g)", "trait Make { fn make[T](self, seed: T) -> T; }", "impl Make for Widget { fn make[U](self, seed: U) -> U { } }", "let f = id[i32]"],
+    spec: ["generic methods", "own type parameters", "trait requirement method may declare its own type parameters", "one impl serves every call site the signature admits", "declares the same count of its own", "most specific matching impl", "generic functions as values"],
     readme: [],
     sections: ["Methods with their own type parameters", "Impl ownership and extension methods", "Generic functions as values"],
   },

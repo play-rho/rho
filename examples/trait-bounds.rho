@@ -59,9 +59,49 @@ impl Tagged[T] {
   }
 }
 
+// A requirement method may declare type parameters of its own: one impl
+// serves every call site the signature admits, the call inferring the
+// method's own parameter from its arguments. Each shape climbs its own
+// count of steps — the receiver decides how many, the call's numeric type
+// decides how.
+trait Ladder {
+  fn run[T: Add](self, start: T, step: T) -> T;
+}
+
+impl Ladder for Circle {
+  fn run[U: Add](self, start: U, step: U) -> U {
+    let mut acc = start;
+    let mut n = self.radius;
+    while n > 0 {
+      acc = acc + step;
+      n -= 1;
+    }
+    acc
+  }
+}
+
+impl Ladder for Square {
+  fn run[U: Add](self, start: U, step: U) -> U {
+    let mut acc = start;
+    let mut n = self.side * 2;
+    while n > 0 {
+      acc = acc + step;
+      n -= 1;
+    }
+    acc
+  }
+}
+
 fn main() {
   let c = score(Circle { radius: 2 });
   let s = score(Square { side: 5 });
   let tagged = Tagged[Circle] { shape: Circle { radius: 3 }, weight: 7 };
   println("circle ${c}, square ${s}, tagged ${tagged.total()}");
+  let circle = Circle { radius: 2 };
+  let square = Square { side: 5 };
+  // One `run` impl per type, three call sites: an i64 ladder, a float one,
+  // and an explicit pin on the byte width.
+  println(
+    "ladder ${circle.run(0i64, 5i64)}, ${square.run(0.0, 1.5)}, ${circle.run[byte](0byte, 3byte)}",
+  );
 }
