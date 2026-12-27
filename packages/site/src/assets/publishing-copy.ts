@@ -26,7 +26,7 @@ export const PUBLISHING_COPY: Copy = {
 
     "publishing.publish.title": "Version, pack, publish",
     "publishing.publish.body":
-      "The version is the manifest's: <code>[package] version</code> in <code>rho.toml</code> is the npm version the artifact set publishes. Move it by semver — patch for a fix with the same surface, minor for a new export, major for a boundary-breaking change — and bump before every publish; npm refuses a version that is already published. <code>npm run pack</code> (the scaffold's script: <code>rho build --lib</code>, then <code>npm pack</code> over <code>dist/</code>) writes the tarball; <code>npm publish dist/&lt;name&gt;-&lt;version&gt;.tgz</code> ships it.",
+      "The version is the manifest's: <code>[package] version</code> in <code>rho.toml</code> is the npm version the artifact set publishes. Move it by semver — patch for a fix with the same surface, minor for a new export, major for a boundary-breaking change — and bump before every publish; npm refuses a version that is already published. <code>npm run pack</code> (the scaffold's script: <code>rho build --lib</code>, then <code>npm pack</code> over <code>dist/</code>) writes the tarball; <code>npm publish ./dist/&lt;name&gt;-&lt;version&gt;.tgz</code> ships it — the <code>./</code> matters: bare, npm reads the slash shape as a GitHub <code>owner/repo</code> shorthand and never sees the tarball.",
 
     "publishing.sources.title": "Source packages: rho pack",
     "publishing.sources.body":
@@ -70,7 +70,7 @@ export const PUBLISHING_COPY: Copy = {
 
     "publishing.publish.title": "版本、打包、发布",
     "publishing.publish.body":
-      "版本是清单的：<code>rho.toml</code> 里的 <code>[package] version</code> 就是产物集发布的 npm 版本。按语义化版本推进——同表面的修复进 patch，新导出进 minor，破坏边界的改动进 major——并在每次发布前先升版本；npm 拒绝已经发布过的版本。<code>npm run pack</code>（脚手架的脚本：<code>rho build --lib</code>，再对 <code>dist/</code> 跑 <code>npm pack</code>）写出 tarball；<code>npm publish dist/&lt;name&gt;-&lt;version&gt;.tgz</code> 把它发出去。",
+      "版本是清单的：<code>rho.toml</code> 里的 <code>[package] version</code> 就是产物集发布的 npm 版本。按语义化版本推进——同表面的修复进 patch，新导出进 minor，破坏边界的改动进 major——并在每次发布前先升版本；npm 拒绝已经发布过的版本。<code>npm run pack</code>（脚手架的脚本：<code>rho build --lib</code>，再对 <code>dist/</code> 跑 <code>npm pack</code>）写出 tarball；<code>npm publish ./dist/&lt;name&gt;-&lt;version&gt;.tgz</code> 把它发出去——<code>./</code> 不能省：裸写时 npm 把斜杠形状读成 GitHub 的 <code>owner/repo</code> 简写，根本看不到 tarball。",
 
     "publishing.sources.title": "源码包：rho pack",
     "publishing.sources.body":
