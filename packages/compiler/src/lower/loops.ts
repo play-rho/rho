@@ -1,4 +1,4 @@
-// The lowering pass, the for-loop family: slice/string/table/fixed-array/zip.
+// The lowering pass, the for-loop family: slice/string/table/fixed-array/zip/iterator.
 
 import {
   DestructurePattern,
@@ -13,6 +13,7 @@ import {
   MAP_MUTATED_TRAP_MESSAGE,
   TRAP_KIND_MAP_MUTATED,
 } from "../ir.js";
+import type { Span } from "../span.js";
 import {
   FIX_INDEX_SWITCH_MAX,
   RhoType,
@@ -22,11 +23,14 @@ import {
   groupTypeMembers,
   isFixArray,
   isHeap,
+  isInlineEnum,
   isSlice,
+  isValueStruct,
   valueStructFieldSpan,
   valueStructMembers,
   wasmOf,
 } from "../types.js";
+import type { ForIteratorRecord } from "../checker.js";
 import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
 import { unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import {
@@ -203,6 +207,15 @@ return class extends Base {
     // check: N is part of the type.
     if (iterable.kind === "expr") {
       const srcType = this.typeOf(iterable.expr);
+      // `for v in it` over a user iterator (a type implementing the record's
+      // Iterator trait): the checker's row keys the seventh for shape. The
+      // builtin shapes never reach it (their element laws answer first and
+      // record no row), so the record is the dispatch's whole law.
+      const iterRec = this.check.forIterators.get(stmt);
+      if (iterRec !== undefined) {
+        this.lowerForOverIterator(stmt, iterRec);
+        return;
+      }
       if (isFixArray(srcType)) {
         this.lowerFixArrayFor(stmt, srcType);
         return;
@@ -675,6 +688,164 @@ return class extends Base {
 
     this.unregisterLabelFlags(stmt);
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * `for v in it` over a user iterator (a struct or enum whose type
+   * implements the record's Iterator trait — `spec/internals/numeric-surface.md`
+   * section 12): the seventh for shape, the `while let` form the trait's law
+   * names. The iterable evaluates exactly once (the header law) into the
+   * loop's own `mut` iterator binding — the value the loop owns and every
+   * pull advances. `next` is pulled ONCE BEFORE the loop so the condition
+   * reads the answer's tag (the shape forDynamic and the spelled `while let`
+   * share — the call never moves into the condition, which would pull twice
+   * per iteration), the condition compares the tag against the Option's own
+   * `None` index, the body binds the loop variable from the Some payload
+   * (fresh per iteration — a heap payload rides the read's dup, the
+   * per-iteration ownership the RC pass keeps), and every path back to the
+   * loop head — natural fall-through and `continue` alike — re-pulls through
+   * emitForStep, re-binding the answer in place (the RC reinit law drops the
+   * previous answer). The iterator local's RC home sits before the while
+   * (dropped once at the block's exit; a `break` lands inside the block, so
+   * the drop still runs), the exact home the dynamic walk's bridge rides.
+   * The pull's receiver follows the iterator's own kind — see
+   * emitIteratorNext. No new IR instruction kind: the loop is the while
+   * machinery, the tag compare and the payload read the match dispatch and
+   * the Option methods already emit.
+   */
+  lowerForOverIterator(stmt: ForStmt, rec: ForIteratorRecord): void {
+    const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
+    const iterType = this.typeOf(iterable.expr);
+    const optType = rec.optionType;
+    const itemType = rec.itemType;
+
+    // The loop's iterator binding: the iterable's value, owned by the loop's
+    // scope from here to the block's exit.
+    const itLocal = this.evalToTemp(iterable.expr, "forIter");
+    if (itLocal === undefined) return;
+
+    // The tag law derives from the Option's own variants, never a constant:
+    // the condition continues while the tag is not `None`'s index, and the
+    // body reads `Some`'s first payload slot. The checker's record verified
+    // the Option shape (the requirement-agreement law answers an
+    // `Option[Item]`), so the narrowing is the record's own guarantee.
+    if (optType.kind !== "enum") return;
+    const opt = optType;
+    const noneIndex = opt.def.variants.findIndex((v) => v.name === "None");
+    const someIndex = opt.def.variants.findIndex((v) => v.name === "Some");
+    if (noneIndex < 0 || someIndex < 0) return;
+    const someSlot = opt.def.variants[someIndex]!.slots[0]!;
+
+    // The first pull, BEFORE the loop (the condition reads a tag).
+    const stepOpt = this.newTemp(optType, "forStepOpt");
+    this.emitIteratorNext(itLocal, stepOpt, rec.nextMangled, iterType, iterable.expr.span);
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const tag = this.newTemp(I32_TYPE, "forTag");
+      this.emit({ k: "enumTag", dst: tag.index, local: stepOpt.index });
+      const noneConst = this.emitConstI32(noneIndex, "forNoneTag");
+      this.emit({
+        k: "binop",
+        dst: condTemp.index,
+        op: "ne",
+        wasm: "i32",
+        lhs: tag.index,
+        rhs: noneConst.index,
+      });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    // The body re-runs every iteration: assignments inside it are
+    // loop-carried, so devirtualization facts die before the body lowers.
+    this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = {
+      kind: "forIterator",
+      iterator: itLocal,
+      stepOpt,
+      nextMangled: rec.nextMangled,
+      node: stmt,
+    };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    this.intoList(bodyInstrs, () => {
+      // v = the Some payload: a fresh binding per iteration, exactly the
+      // match dispatch's payload read (a heap payload dups at the read, so
+      // the loop variable owns the round's value alone).
+      const loopVar = this.makeLocal(itemType, stmt.name, false, false);
+      if (loopVar.wasm !== "none") {
+        const payload = this.newTemp(itemType, "forElem");
+        this.emit({
+          k: "loadPayload",
+          dst: payload.index,
+          local: stepOpt.index,
+          slot: 0,
+          offset: someSlot.offset,
+          wasm: wasmOf(itemType) as WasmVal,
+          heap: isHeap(itemType),
+        });
+        this.emit({ k: "declareLocal", local: loopVar.index, init: payload.index });
+      } else {
+        this.emit({ k: "declareLocal", local: loopVar.index });
+      }
+
+      this.pushScope();
+      // A tuple Item destructures like every form's pair bind: the pattern's
+      // names declare over the whole-tuple binding (the array loop's shape),
+      // and the plain name binds alone.
+      if (stmt.destructure !== undefined) {
+        this.declareDestructuredLoopVars(stmt.destructure, loopVar);
+      } else {
+        this.declareInScope(stmt.name, loopVar);
+      }
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.popScope();
+
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * One `next` pull on the loop's iterator binding, dst collecting the
+   * `Option[Item]` answer. The receiver shape follows the iterator's own
+   * kind, the two shapes the mut-self law already keeps:
+   * - a heap struct/enum borrows: the receiver rides one borrowed read into
+   *   a temp and the call flags `borrowRecv` — zero RC operations at the
+   *   site, the callee never drops the receiver, the binding stays fully
+   *   usable (evalBorrowedReceiver's plain-binding shape);
+   * - a value struct (or inline enum) rides the group ABI field-wise, the
+   *   shape lowerValueStructMutCall keeps for a place-root receiver: the
+   *   members copy in as the flattened first parameter, the call's extra
+   *   results (`dst2`) carry the final `self` members back, and one
+   *   whole-group storeLocal lands the write through the iterator local —
+   *   the `mut self` write-back the record's law names. The mut-ness rides
+   *   the emitted call's own shape (the dst2 ABI and the writeback), no
+   *   checker record anywhere — the rc pass reads the IR, where the site is
+   *   an ordinary call plus a group store.
+   */
+  emitIteratorNext(
+    itLocal: IrLocal,
+    dst: IrLocal,
+    nextMangled: string,
+    iterType: RhoType,
+    span?: Span,
+  ): void {
+    if (isValueStruct(iterType) || isInlineEnum(iterType)) {
+      const writeback = this.newTemp(iterType, "forIterWriteback");
+      this.emit({ k: "call", dst: dst.index, dst2: writeback.index, func: nextMangled, args: [itLocal.index], ...(span !== undefined ? { span } : {}) });
+      this.emit({ k: "storeLocal", dst: itLocal.index, src: writeback.index, wasm: "i32" });
+      return;
+    }
+    const recv = this.newTemp(iterType, "forIterRecv");
+    this.emit({ k: "loadLocal", dst: recv.index, src: itLocal.index, wasm: "i32", borrow: true });
+    this.emit({ k: "call", dst: dst.index, func: nextMangled, args: [recv.index], borrowRecv: true, ...(span !== undefined ? { span } : {}) });
   }
 
   lowerForOverTable(stmt: ForStmt, keyType: RhoType, valType: RhoType | undefined): void {
@@ -1710,6 +1881,17 @@ return class extends Base {
       const it = ctx.iterator!;
       this.emit({ k: "call", dst: wrap.index, func: "dynamic__next", args: [it.index], borrowArgs: true });
       this.emit({ k: "call", dst: ctx.doneLocal!.index, func: "dynamic__doneOf", args: [wrap.index], borrowArgs: true });
+      return;
+    }
+    if (ctx.kind === "forIterator") {
+      // The iterator loop steps: one `next` pull re-binds the answer in
+      // place (the RC reinit law drops the previous answer) — the same pull
+      // the loop head ran, so a `continue` advances the iterator exactly
+      // like a natural fall-through. The condition re-reads the tag against
+      // the same `None` index.
+      const stepOpt = ctx.stepOpt!;
+      const it = ctx.iterator!;
+      this.emitIteratorNext(it, stepOpt, ctx.nextMangled!, it.type);
       return;
     }
     if (ctx.kind === "forZip") {

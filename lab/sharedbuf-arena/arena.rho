@@ -1,0 +1,217 @@
+// Lab leg (the published shared buffer's timing leg, lab/sharedbuf-arena):
+// the ZERO-COPY leg through the PUBLISHED surface — one SharedArena over
+// the shared region, two spans handed out of it, TWO workers running the
+// saxpy kernel (niter() steps per element, rounds() rounds) over their
+// disjoint halves of y with no copy anywhere, the workers reading and
+// writing the spans' bytes in place through kernels/shared's plain
+// loads/stores, and the host (main here) reading the result back through
+// its own span loads.
+//
+// This is lab/sharedbuf-probe/shared.rho's shape (the same kernel, the
+// same fill, the same `checksum <i64>` line, bit-exact across the three
+// legs — held by run.mjs against its JavaScript replica) with the probe's
+// hand-bridged layout replaced by the arena's published law: the buffers
+// are SPANS the arena handed out (16-aligned, generation-counted), the
+// workers learn their addresses from the region cells main published, and
+// every element access is the typed family's f32 form (one plain f32
+// load/store each) instead of a bits round-trip.
+//
+// The protocol: the fresh shared memory starts zeroed, so the fill flag at
+// +0 and the two done flags at +4/+8 need no initialization. Main fills x
+// and y through the spans' addresses (plain stores — no worker is reading
+// yet; the flag is the ordering), publishes the spans' words to +16/+20,
+// then publishes the fill with the HANDOFF (store the flag first, then
+// notify — a worker parked in pollI32 wakes on a notify, never on the
+// store alone; every plain store before the flag is visible to a worker
+// that observed it, the seq_cst ordering). Each worker parks past the
+// flag (waitPastI32: park, re-check, answer the fresh value), runs
+// rounds() rounds of the kernel over its own disjoint span (worker 0:
+// [0, HALF), worker 1: [HALF, N) — the fixed split, one output range to
+// exactly one worker), publishing nothing per round (the spans are
+// disjoint, plain access needs no atomic), then adds its done flag
+// atomically. Main spins on the two flags under the WATCHDOG budget
+// (a spinning waiter never parks, so the store alone is exact here),
+// then reads y through its span (plain loads) and prints the checksum:
+// the i64 wrap sum of every output's raw f32 bit pattern. serial.rho and
+// copying.rho (the probe's committed legs, the harness reads them beside
+// this file's siblings) print the SAME line for the same constants.
+//
+// The kernel is sampled-verified in main: 17 fixed indices have their
+// whole rounds()-round value recomputed from the fill formula and held
+// against the stored bits, so a CLI run answers with a real verdict at a
+// cost rounds()*niter()*17 — nothing — while the timed body stays the
+// shared path alone.
+//
+// The const functions are the leg's parameter law: run.mjs rewrites
+// exactly these two-line shapes per measured variant (the probe's
+// convention).
+
+import "kernels/shared";
+import "kernels/vector";
+import "std/atomic";
+
+fn niter() -> i32 {
+  1
+}
+
+fn rounds() -> i32 {
+  400
+}
+
+const N: i32 = 262144;
+
+const HALF: i32 = 131072;
+
+const REGION_BYTES: i32 = 2621440;
+
+const ARENA_BASE: i32 = 64;
+
+const SPINS: i32 = 2000000000;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  // Park past the fill: the generation-counter pattern re-checks after
+  // every park, so a spurious wake never releases a worker early.
+  atomic.waitPastI32(base + 0, 0);
+  // The spans' words: main published them before the flag, so a worker
+  // that observed the flag reads them settled.
+  let xbase = atomic.loadI32(base + 16);
+  let ybase = atomic.loadI32(base + 20);
+  let start = workerId * HALF;
+  let end = start + HALF;
+  let steps = niter();
+  let one: f32 = 1.0;
+  let alpha: f32 = one / 2.0;
+  let ka: f32 = one;
+  let mut r = 0;
+  while r < rounds() {
+    let mut i = start;
+    while i < end {
+      let t = alpha * shared.loadF32(xbase + i * 4);
+      let mut y = shared.loadF32(ybase + i * 4);
+      let mut k = 0;
+      while k < steps {
+        y = y * ka + t;
+        k += 1;
+      }
+      shared.storeF32(ybase + i * 4, y);
+      i += 1;
+    }
+    r += 1;
+  }
+  let _ = atomic.addI32(base + 4 + workerId * 4, 1);
+  0
+}
+
+// One element's fill value from the 32-bit LCG stream seeded `seed`
+// stepped `idx` times: u as f32 * scale - half, exactly the fill() order.
+fn fillAt(mut state: i32, idx: i32) -> f32 {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut s = 0;
+  while s < idx {
+    state = state * 1664525 + 1013904223;
+    s += 1;
+  }
+  state = state * 1664525 + 1013904223;
+  let u = state >> 8 & 16777215;
+  u as f32 * scale - half
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  // The arena over the region's tail: the head's 64 bytes stay the
+  // program's flag cells and the spans' published words.
+  let arena = shared.arenaInit(base + ARENA_BASE, REGION_BYTES - ARENA_BASE);
+  let mut xb = 0;
+  let mut yb = 0;
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      xb = s.base;
+    },
+    Err(e) => unreachable("the arena holds x: ${vector.errMsg(e)}"),
+  }
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      yb = s.base;
+    },
+    Err(e) => unreachable("the arena holds y: ${vector.errMsg(e)}"),
+  }
+  // The fill: x from the LCG seeded 123456789, y from the stream seeded
+  // 765432109, plain stores through the spans' addresses (no worker is
+  // reading yet — the flag is the ordering).
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut xs: i32 = 123456789;
+  let mut ys: i32 = 765432109;
+  let mut i = 0;
+  while i < N {
+    xs = xs * 1664525 + 1013904223;
+    let ux = xs >> 8 & 16777215;
+    shared.storeF32(xb + i * 4, ux as f32 * scale - half);
+    ys = ys * 1664525 + 1013904223;
+    let uy = ys >> 8 & 16777215;
+    shared.storeF32(yb + i * 4, uy as f32 * scale - half);
+    i += 1;
+  }
+  // The spans' words go out before the publish (the workers read them
+  // only after the flag answers, the seq_cst order), then the
+  // publish-then-flag handoff: store the fill flag FIRST, then wake the
+  // parked workers (up to 2).
+  atomic.storeI32(base + 16, xb);
+  atomic.storeI32(base + 20, yb);
+  atomic.handoffI32(base + 0, 1, 2);
+  // The watchdog waits: a spent budget names the stuck flag and traps
+  // instead of hanging the run (the workers-add proof's shape).
+  if atomic.spinPastI32(base + 4, 0, SPINS) == 0 {
+    eprintln("watchdog done0 flags=${atomic.loadI32(base + 4)},${atomic.loadI32(base + 8)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 8, 0, SPINS) == 0 {
+    eprintln("watchdog done1 flags=${atomic.loadI32(base + 4)},${atomic.loadI32(base + 8)}");
+    unreachable("watchdog");
+  }
+  // The checksum over the host's own view: plain loads of the stored bits.
+  let mut acc: i64 = 0;
+  let mut i2 = 0;
+  while i2 < N {
+    let bits = shared.loadI32(yb + i2 * 4);
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    acc += b64;
+    i2 += 1;
+  }
+  // The sampled verification: recompute 17 elements' whole history from
+  // the fill formula and hold the stored bits against them.
+  let steps = niter();
+  let reps = rounds();
+  let stride = N / 16;
+  let mut s = 0;
+  while s <= 16 {
+    let idx = if s == 16 { N - 1 } else { s * stride };
+    let t = one / 2.0 * fillAt(123456789, idx);
+    let mut y = fillAt(765432109, idx);
+    let mut r = 0;
+    while r < reps {
+      let mut k = 0;
+      while k < steps {
+        y = y * one + t;
+        k += 1;
+      }
+      r += 1;
+    }
+    let got = shared.loadF32(yb + idx * 4);
+    if got != y {
+      print("mismatch at ${idx}: stored ${got} expected ${y}");
+      return 1;
+    }
+    s += 1;
+  }
+  print("checksum ${acc}");
+  0
+}

@@ -1,0 +1,18 @@
+# The published shared buffer's timing leg's own build: the threads tier
+# AND a region large enough for the two resident spans (arena.rho's x and
+# y are 4*262144 bytes each over an arena laid at +64 — the data area
+# starts at most 32 bytes past that, ending near +2097248 — 2.5 MiB leaves
+# the tail slack). The serial and copying legs the harness reads live in
+# lab/sharedbuf-probe/ and compile under this leg's runs with their own
+# manifest-less builds.
+[package]
+name = "sharedbuf-arena"
+version = "0.1.0"
+
+[build]
+features = ["threads"]
+shared-region-bytes = 2621440
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }

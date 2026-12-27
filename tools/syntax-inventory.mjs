@@ -177,6 +177,13 @@ export const SYNTAX_INVENTORY = [
     sections: [],
   },
   {
+    file: "for-iterators.rho",
+    group: "flow",
+    spellings: ["for v in it"],
+    spec: ["for over an iterator", "iterator trait", "pulls one value at a time"],
+    sections: [],
+  },
+  {
     file: "loop.rho",
     group: "flow",
     spellings: ["loop { break v }"],
@@ -612,6 +619,14 @@ export const SYNTAX_INVENTORY = [
     spec: ["getUnchecked"],
     readme: [],
     sections: ["Indexing sugar"],
+  },
+  {
+    file: "scalar-byte-loads.rho",
+    group: "collections",
+    spellings: ["b.loadI32(off)", "b.storeI32(off, v)", "b.loadI32Unchecked(k)"],
+    spec: ["Typed scalar loads and stores over byte storage", "little-endian by the wasm memory law", "one wasm load or store"],
+    readme: [],
+    sections: ["Built-in generic and collection types"],
   },
 
   // --- errors ----------------------------------------------------------

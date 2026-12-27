@@ -241,7 +241,7 @@ describe("zip: refusals, exactly worded", () => {
   it("an uniterable side refuses with the iterate law", () => {
     expectDiag(
       "fn main() -> i32 {\n  for a, b in [1], 7 {\n    print(a);\n  }\n  0\n}\n",
-      "cannot iterate a value of type 'i32'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated",
+      "cannot iterate a value of type 'i32'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated — a value whose type implements the iterator trait ('Iterator': an associated 'type Item' plus 'fn next(mut self) -> Option[Item]') iterates through 'for' as well",
       "E0207",
     );
   });

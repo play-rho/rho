@@ -492,9 +492,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "types & bindings (fallback)",
     summary:
-      "general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched",
+      "general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions, the iterate law a for's iterable answers (the builtin sequences, or the iterator trait's `for`) — and the fallback for anything unmatched",
     cause:
-      "the program breaks a general type or binding rule no dedicated family owns — a value of one type flows into a slot of another, a name is not defined, a literal is out of range for its type, an assignment targets an immutable binding. Where the checker knows the root cause it attaches a NOTE (a second labeled span): the written annotation a mismatch came from, or the pattern whose dropped bindings a use reads through — a use of a name the pattern would have bound is marked downstream",
+      "the program breaks a general type or binding rule no dedicated family owns — a value of one type flows into a slot of another, a name is not defined, a literal is out of range for its type, an assignment targets an immutable binding, a for's iterable is neither a builtin sequence nor a type implementing the iterator trait (the refusal names the trait: an associated 'type Item' plus 'fn next(mut self) -> Option[Item]'), a zip side names a shape that form does not ride. Where the checker knows the root cause it attaches a NOTE (a second labeled span): the written annotation a mismatch came from, or the pattern whose dropped bindings a use reads through — a use of a name the pattern would have bound is marked downstream",
     fix: "read the message's found/expected pair and repair at the reported position — cast explicitly with `as`, define or import the missing name, or correct the value; a typo'd name carries a structured suggestion (the one close spelling) the tools rename to",
     example: "initializing 'x': expected 'i32', found 'string'",
     exampleNotes: [

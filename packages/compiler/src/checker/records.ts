@@ -53,6 +53,7 @@ import {
   FloatClassOp,
   FloatMathOp,
   IntBitOp,
+  ScalarMemForm,
   SimdOp,
 } from "./surfaces.js";
 
@@ -242,6 +243,12 @@ export interface BuiltinCallInfo {
   | "simd_bridge"
   | "simd_load"
   | "simd_store"
+  // The typed scalar loads/stores over byte storage (Bytes, Array[byte],
+  // Slice[byte]): the lowering turns each into the `rho_bytes_load_*` /
+  // `rho_bytes_store_*` call the emit plan expands into its ONE wasm memory
+  // instruction at the site — the same in-place law the window shapes keep.
+  | "scalar_load"
+  | "scalar_store"
   // The threads tier's atomic primitives (std/atomic's vocabulary; the
   // lowering turns each into the `rho_atomic_*` call the emit plan expands
   // into its one wasm atomic instruction).
@@ -284,10 +291,18 @@ export interface BuiltinCallInfo {
   | "mem_stats_hist"
   | "raw_load32"
   | "raw_load64"
+  | "raw_load16"
   | "raw_load8"
+  | "raw_loadf32"
+  | "raw_loadf64"
+  | "raw_loadv128"
   | "raw_store32"
   | "raw_store64"
+  | "raw_store16"
   | "raw_store8"
+  | "raw_storef32"
+  | "raw_storef64"
+  | "raw_storev128"
   | "raw_mem_size"
   | "raw_mem_grow"
   | "raw_bytes_ptr"
@@ -380,6 +395,8 @@ export interface BuiltinCallInfo {
   simdExt?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
   simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
+  /** For scalar_load / scalar_store: which typed scalar form the call names (i8, u8, i16, u16, i32, u32, i64, f32, f64). */
+  scalarForm?: ScalarMemForm;
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
   /** For int_bits: which bit intrinsic the call names. */
@@ -806,6 +823,12 @@ export interface CheckResult {
   localTypes: Map<LetStmt, RhoType>;
   /** Declared type of every for-loop variable. */
   forVarTypes: Map<ForStmt, RhoType>;
+  /**
+   * The iterator-loop lowering record (see the Checker's `forIterators`): a
+   * plain `for` whose iterable implements the iterator trait carries one row,
+   * keyed by the ForStmt. The zip form never takes one (its sides refuse).
+   */
+  forIterators: Map<ForStmt, ForIteratorRecord>;
   /** A zip form's two element types, keyed by the ForStmt (see forZipTypes). */
   forZipTypes: Map<ForStmt, [RhoType, RhoType]>;
   /**
@@ -1188,6 +1211,25 @@ export interface LoopBreakRecord {
   valued: boolean;
   /** The loop expression's own expected type, guiding break-value inference. */
   expected: RhoType | undefined;
+}
+
+/**
+ * One iterator `for`'s lowering record: the plain `for` whose iterable's type
+ * implements the iterator trait (`spec/internals/numeric-surface.md` section
+ * 12 fixes the trait's name and member set). The checker resolves the impl's
+ * `next` — mangled, per the ordinary impl-method law — and the Option the
+ * pulls answer; the lowerer reads the row and lowers the `while let` shape.
+ * `optionType` is the impl's `next` return type (`Option[Item]`), from which
+ * the tag compare and the payload read derive; `itemType` is the yielded
+ * value's type, the loop variable's.
+ */
+export interface ForIteratorRecord {
+  /** The impl's `next` under its mangled name (a plain 1-receiver fn). */
+  nextMangled: string;
+  /** The yielded value's type: the impl's `Item` binding. */
+  itemType: RhoType;
+  /** The `next` answer: `Option[Item]`, the tag/payload shape the loop reads. */
+  optionType: RhoType;
 }
 
 /**

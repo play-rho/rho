@@ -489,6 +489,7 @@ fn main() {
         blocks: [
           { kind: "p", key: "guide.collections.body" },
           { kind: "p", key: "guide.collections.body2" },
+          { kind: "p", key: "guide.collections.body2b" },
           { kind: "p", key: "guide.collections.body3" },
         ],
       },

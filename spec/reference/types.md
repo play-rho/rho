@@ -435,6 +435,32 @@ section) —
   value's low eight bits — the same store `push` writes with. Two buffers compare
   equal with `==` exactly when their lengths match and every byte pair matches —
   bytewise, the hash tables' own key comparator.
+- **Typed scalar loads and stores over byte storage.** `Bytes`, `Array[byte]`
+  and a `Slice[byte]` view answer `loadI8`/`loadU8`/`loadI16`/`loadU16`/
+  `loadI32`/`loadU32`/`loadI64`/`loadF32`/`loadF64` and the `store` twins at a
+  BYTE offset — the numeric stack's byte-stored dtypes (int8, uint8, int16,
+  uint16, the 8-bit floats, the 4-bit formats) read and write their cells
+  through these instead of byte-shift assembly. The offset is a byte offset on
+  every carrier (on a `Slice[byte]` it names the first byte INSIDE the view;
+  the view's own length is the bound), the bytes are little-endian by the wasm
+  memory law, and every access lowers to exactly ONE wasm load or store
+  instruction — a buffer's data starts 8-aligned, so a typed array over a
+  whole buffer is aligned, and any byte offset is legal: the wasm memarg
+  alignment is a hint, never a promise, so the same one instruction serves the
+  offsets 0, 1, 3 and 7 alike. The whole width must fit the byte length
+  (`off + width <= len`); a width ending exactly at the last byte succeeds and
+  one crossing it traps with the index-out-of-bounds record naming the offset
+  and the length. The narrow forms widen exactly as their names say
+  (`loadI8` sign-extends, `loadU8` zero-extends into `byte`); each has an
+  `*Unchecked` twin — the same one instruction with no check — and the stores
+  demand a mutable receiver. The carriers refuse everywhere else: a word-wide
+  array's element slots are its element's own (`Array[i32]` has no `loadI32`),
+  and an element view answers only its own element's windows. No packed
+  `Array[i8]`, `Array[i16]` or `Array[u16]` joins the language — the narrow
+  scalar arrays keep their word-wide layout (four bytes per element slot), and
+  the numeric stack does not use them for storage: it stores those dtypes as
+  bytes. No 8-bit float scalar type joins either (`f8e4m3` and friends are
+  library marker types, not types of the language).
 
 ### The deep copy: `x.clone()`
 

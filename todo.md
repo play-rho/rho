@@ -84,7 +84,7 @@ redesign.
   answers the type it declares and states its own failure law in its
   documentation, under one refusal that holds for every index form: no
   overload's answer is a `Result` or an `Option` (the impl is refused
-  naming the trait, the overload and the trap law of item 177), and a read
+  naming the trait, the overload and the trap law), and a read
   that may fail is an ordinary method.
 - The list form dispatches at compile time like the single one, and `dyn
   Index` stays out of the language.
@@ -202,121 +202,6 @@ generics reference, its site port and `docs/errors.md` carry the law; the
 formatter round-trips the `Rhs` spelling and the LSP's hover names the
 resolved impl; the suite is green.
 
-### 177. A trap entry for libraries
-
-**Release class.** Blocking.
-
-**Why.** A trap is the language's one unrecoverable failure, and every
-index form, division by zero and out-of-range window raises it with a
-located record. The only door that stages a record with a kind and operands
-is `core/raw`'s `trap`, which std units import and no library is meant to.
-A library that must trap — an operator on a shape mismatch broadcasting
-cannot resolve, an index list whose arity is not the array's rank, a buffer
-changed under a callback — has no sanctioned spelling, and an invariant
-checked through an out-of-range access on purpose reports the wrong record.
-
-**Change.**
-
-- One public entry in std raises a trap with a located record. It takes a
-  kind from a small closed set the std names (an invariant failed, an
-  unsupported shape, a buffer changed under a callback) and up to three
-  integer operand words the record carries; the call site is the trap site.
-  A message is not part of the record: the trap hook and the rendered
-  operands speak.
-- The kinds join the ABI's trap chapter with their numbers; the panic hook
-  sees them like every trap; under the `unwind` build the pads run as for
-  any trap.
-- `docs/errors.md` gains the page: what a library uses the entry for (a
-  caller's program bug of the class an index form already is) and what it
-  never uses it for (input a caller can validate — that is a typed error).
-
-**Acceptance.** A library raises the entry and the run ends with a record
-naming the kind, the operands and the call site; the panic hook receives it
-like every trap; under the `unwind` build the pads run; the
-`docs/errors.md` page exists and the diagnostics registry carries the
-entry's kinds; the ABI chapter, the internals memory reference and the
-site's port name them; a claimcheck probe passes.
-
-### 178. Typed scalar loads and stores over byte storage
-
-**Release class.** Blocking.
-
-**Why.** The narrow integer types are complete as scalars, but an array of
-them is word-wide (`Array[i8]` holds a four-byte word per element), and
-the 16-bit float storage types are the only non-byte cells the language
-packs. The numeric stack's stored dtypes — int8, uint8, int16, uint16, the
-8-bit floats, the 4-bit formats — are to live as bytes (item 168): a byte
-buffer is already compact, already carries the 16-byte lane windows,
-already crosses to the host as a `Uint8Array` the host reinterprets with
-any typed-array class, and nothing computes narrower than the machine word
-anyway, which is how the hardware computes too. What byte storage lacks is
-the scalar path: a typed read of an `i32` or an `f32` at a byte offset is
-assembled from byte reads and shifts by `std/bits`' bit-level readers —
-several instructions where one serves — so a scalar kernel over stored
-dtypes would lose to a JS TypedArray loop before it started. One zero-copy
-law is also unwritten: a host view's life against the memory's growth.
-
-**Change.**
-
-- `Bytes`, `Array[byte]` and `Slice[byte]` gain typed scalar loads and
-  stores at a byte offset — `loadI8`, `loadU8`, `loadI16`, `loadU16`,
-  `loadI32`, `loadU32`, `loadI64`, `loadF32`, `loadF64` and their `store`
-  twins — little-endian by the wasm memory law. Each is bounds-checked
-  against the byte length (the whole width must fit; the index-out-of-bounds
-  record names the offset and the length) and has an `*Unchecked` twin;
-  each lowers to one wasm load or store instruction, sign- or zero-extending
-  as its name says.
-- Alignment becomes a stated law of two parts. A buffer's data starts
-  8-aligned, so a typed array over a whole buffer and a lane load over a
-  window at a multiple of the lane width are aligned. Every scalar load and
-  store of this item accepts any byte offset — a `Slice[byte]` begins where
-  the slice begins — and lowers to the same one instruction; the offsets 1,
-  3 and 7 are pinned.
-- The lane windows over byte storage are unchanged (the `I8x16` and `I16x8`
-  windows, `loadBytesF32x4`/`loadBytesI32x4`, the wider families by
-  bitcast); their `*Unchecked` twins are verified to exist for every width
-  a stored dtype uses.
-- No packed `Array[i8]`, `Array[i16]` or `Array[u16]` and no 8-bit float
-  scalar type joins the language: the numeric stack stores those dtypes as
-  bytes. The word-wide arrays keep their layout, and their documentation
-  says the numeric stack does not use them for storage.
-- The host boundary gains no kind: byte storage crosses as it does today (a
-  `Uint8Array` by copy, a zero-copy view under `[web.views]`) and a host
-  reinterprets it with the class the dtype names. `Array[u32]` and
-  `Array[u64]` have no host kind today and gain none: their rows cross as
-  bytes, as every row can (item 167).
-- **The view's life is the boundary's standing law**, not a numeric one.
-  The reference and the hosts documentation restate what the ABI reference
-  already states for `[web.views]`: a zero-copy view is valid until a call
-  that may grow memory and is owned by the host until the glue's
-  `release(view)` — read by the host as "until the next call into the
-  module". The documentation names every event that ends an ordinary
-  view's validity, because linear memory growing is only one: a buffer's
-  block also moves when an alias grows it, and a freed block is reused by
-  the next allocation of its class (`spec/internals/memory.md`), so a
-  module built with `fixed-memory` has removed one class only and no view
-  is durable for its sake. A host that must hold a buffer across calls
-  takes the numeric handle's pin door (item 167).
-
-**Acceptance.** IR pins show one instruction per load and store and the
-checked form's check shape; the alignment pins hold (a typed array over a
-whole buffer is aligned; a load at each of the offsets 0, 1, 3 and 7
-answers the same value); a load whose width ends exactly at the buffer's
-last byte succeeds and one whose width crosses it traps with the record
-naming the offset and the length; the byte order is pinned (a stored `i32`
-reads back the same through `loadI32`, through a `Bytes` window beginning
-one byte before it, and after a round trip through the host); a sub-range
-of a buffer loads and stores independently of the bytes around it; a
-scalar kernel over byte-stored `i32` and `f32` data times with the same
-kernel over `Array[i32]`/`Array[f32]` within the calibrated noise, with
-the record under `lab/results/`; the view-life tests pass (an ordinary
-view is not used past a call into the module, as the boundary law states;
-a block freed and taken back by the next allocation is observed from the
-host; a view over a plain memory is detached by a growth and a view over a
-shared memory is not); the builtins reference, the hosts and ABI
-documentation, the syntax index and the site's port change in the same
-landing; the suite and the claimcheck probes are green.
-
 ### 181. Shared numeric buffers: bulk data resident in the shared memory
 
 **Release class.** Blocking — the shared buffer is a published surface (the
@@ -367,7 +252,7 @@ the record, the design section's mechanism, whole:
   the read side first by its stated contract). A range-parallel split gives
   one output range to exactly one worker, whatever its inputs.
 - **The host's view.** The host reaches the shared memory through the view
-  whose life item 178 names, and the law of concurrent access is stated, not
+  whose life the ABI's view-life law names, and the law of concurrent access is stated, not
   implied: the host writes a span only while no worker runs on it, and reads
   what a worker published only after the publish-then-flag hand-off; any
   other host access while workers run is a data race, and the documentation
@@ -807,7 +692,7 @@ model — no new heap type and no new ABI record.
   closure validates its windows before its loop and, after every return from
   the closure and before the next unchecked access, re-reads the buffer's
   data address and length anyway — the kernel's own defense, one comparison
-  — and a mismatch raises the invariant trap (item 177) naming the
+  — and a mismatch raises the invariant trap (std/trap's raise) naming the
   operation. A named kernel runs no caller code between validating its
   windows and walking them unchecked.
 - **Buffer law.** A handle's buffer is owned by the handles over it and by
@@ -833,7 +718,7 @@ model — no new heap type and no new ABI record.
   negative (reversal) strides; overflow-checked offset/stride arithmetic; an
   `isContiguous` predicate. View creation is O(1) in cells: no cell buffer
   is allocated or copied. Shape and strides are inline in the handle for
-  rank 4 and below — two `[i32; 4]` fields and the rank — so a view costs
+  rank 8 and below — two `[i32; 8]` fields and the rank — so a view costs
   one allocation, the handle, and nothing else; a buffer of a higher rank
   keeps its full shape and stride arrays in the storage slot every view of
   it shares, and a view of it allocates no metadata either.
@@ -890,7 +775,7 @@ model — no new heap type and no new ABI record.
 - **Host boundary.** A view never crosses as a detached handle: a buffer
   crosses as bytes or as the typed array its storage type already names,
   copied by default and zero-copy under `[web.views]` under the view-life
-  law of item 178 — an ordinary view ends at the next call into the module,
+  view-life law — an ordinary view ends at the next call into the module,
   and the pin door is the host's long-lived view; an imported array or
   buffer is copied by `from`/`fromBytes` or read through a view for the
   call's duration. A host view is a view: the host reads and writes the
@@ -902,7 +787,7 @@ model — no new heap type and no new ABI record.
 
 **Acceptance.** An IR/allocation pin proves slice, row, column, transpose,
 reverse and broadcast view creation copies zero cells and allocates no new
-cell buffer, exactly one object up to rank 4 (the handle) and no metadata at
+cell buffer, exactly one object up to rank 8 (the handle) and no metadata at
 any rank (a rank-5 view's shape and strides live in the storage slot);
 parent and view share one buffer; dropping the parent leaves the view
 readable and leak-free; dropping every view frees the buffer; handles
@@ -1025,7 +910,7 @@ primitive are the compiler's own.
     are lane operations and the rest are `Scalar` rows or an emulated lane
     sequence, by measurement (item 170's law).
   - `i8`, `byte` (the unsigned 8-bit dtype; the language has no `u8` type),
-    `i16`, `u16` — storage is bytes (`Array[byte]` or `Bytes`, item 178's
+    `i16`, `u16` — storage is bytes (`Array[byte]` or `Bytes`, the typed loads'
     typed loads and stores), compute `i32`, lanes `I8x16`/`I16x8` widened to
     `I32x4`; the dtype parameter is the scalar type and its `Store` is the
     byte.
@@ -1257,7 +1142,7 @@ operation:
   with a zero divisor is found by a pre-scan and answers
   `KerErr.DivZero(cell)` — the language's trapping operator is never
   reached. A float division by zero is IEEE. The one trap a kernel raises
-  is the invariant trap of item 177, for a buffer changed under a callback.
+  is the invariant trap of the library entry, for a buffer changed under a callback.
 - **Required operation families** — fill/copy (overlap-safe); scale, axpy,
   add/sub/mul/div/rem and scalar forms; unary abs/neg/sqrt/exp/log/pow/
   floor/ceil/round/min/max/clip and float relu/sigmoid/tanh; elementwise
@@ -1404,7 +1289,7 @@ faces — with the following complete 0.1 surface:
   conveniences under item 167's callback law, never the named accelerated
   path. Operators follow item 176: array–array and array–scalar `+ - * / %`,
   unary `-` and the compound forms are infallible after validation and trap
-  on a shape mismatch broadcasting cannot resolve (the trap record item 177
+  on a shape mismatch broadcasting cannot resolve (the trap record the entry
   names); the typed path is the function family answering `Result`;
   comparisons answering masks are functions. Complex rows carry the
   elementwise family of item 183.
@@ -1453,7 +1338,7 @@ faces — with the following complete 0.1 surface:
   remove the per-cell division walk and the current broadcast and
   small-array misses; small-array metadata and allocation overhead are
   bounded and measured (a result allocates its cells and its handle, and no
-  metadata object up to rank 4). A byte-stored row of n elements occupies n
+  metadata object at any rank). A byte-stored row of n elements occupies n
   times its width in bytes of cells within the allocator's rounding, and a
   mask of n cells n bytes — a pin per row. High-level calls are benchmarked,
   not just raw kernels, against naive rho loops and JS TypedArray
@@ -1540,7 +1425,7 @@ public surface, and a gate that did not run must not read as green.
     record says so per row — the Rust band is not claimed where no
     like-for-like reference exists;
   - the small-array overhead is exact in allocations (a result's cells and
-    its handle, and no metadata object up to rank 4) and bounded in time as
+    its handle, and no metadata object at any rank) and bounded in time as
     a ratio, like every
     other floor: the whole call at the smallest size is within a declared
     multiple of the same operation's plain in-driver loop at that size,

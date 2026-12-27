@@ -55,6 +55,28 @@ with `#[export]`, which replaces that rule for the whole module (below):
     `release(view)`. `Array[bool]` cannot cross as a view — JS has no boolean
     typed array, and a plain `boolean[]` cannot alias module memory — so it
     stays copy-only and the configuration refuses it by name;
+
+  **The view-life law is the boundary's standing law, and growth is only one
+  of the events that end an ordinary view.** A zero-copy view is valid until
+  a call that may grow memory and is owned by the host until the glue's
+  `release(view)` — read by the host as "until the next call into the
+  module". The events that end an ordinary view's validity, every one named:
+  linear memory growing (the `ArrayBuffer` detaches, `byteLength` reads 0);
+  a buffer's block MOVING when an alias grows it inside the module (a
+  `Bytes` the module keeps pushing to reallocates its payload, and the old
+  region's bytes belong to someone else); and a freed block being REUSED by
+  the next allocation of its class — `release(view)` frees the object, the
+  allocator takes the block back, and the released view's memory then reads
+  the new occupant, so a host that reads past `release` reads bytes it does
+  not own. A module built with `fixed-memory` has removed the first class
+  only; no view is durable for its sake. A host that must hold a buffer
+  across calls takes the numeric handle's pin door — `pin()` answers the
+  long-lived view over a buffer nothing can resize, move or free (the
+  buffer law), in a build whose linear memory cannot detach it (`#[cfg(fixed-memory)]`,
+  or the shared-memory build whose growth hands out a new buffer object and
+  leaves every existing view live); in a plain growing-memory build `pin()`
+  answers `NdError.NotPinnable`, naming the build flag (the design record's
+  section 8, `spec/internals/numeric-surface.md`).
   - rho_abi v1's composite kinds `struct`, `enum`, `Option[T]` and
     `Result[T, E]`, which cross as the heap objects they already are, shaped
     by the section's own records through `rho_abi_alloc_obj`/`rho_abi_free`

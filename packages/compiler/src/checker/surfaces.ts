@@ -788,6 +788,120 @@ export const SIMD_SURFACE_METHOD_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The typed scalar form a byte-storage load/store names. The narrow forms
+ * ride the scalar types the language already speaks (i8, byte, i16, u16);
+ * the wide forms ride i32/u32/i64/f32/f64. `u8` has no scalar spelling of
+ * its own — the unsigned 8-bit scalar IS `byte` — so `loadU8` answers byte
+ * like the dtype table's unsigned-8-bit row names it.
+ */
+export type ScalarMemForm = "i8" | "u8" | "i16" | "u16" | "i32" | "u32" | "i64" | "f32" | "f64";
+
+export interface ScalarMemShape {
+  form: ScalarMemForm;
+  store: boolean;
+  unchecked?: boolean;
+}
+
+/**
+ * The typed scalar loads/stores over BYTE STORAGE (`Bytes`, `Array[byte]`
+ * and the `Slice[byte]` view): `loadI32(off)` reads the little-endian i32 at
+ * the byte offset, `storeF32(off, v)` writes one. Every form is
+ * bounds-checked against the byte length with its whole width (`off + width
+ * <= len`), sign- or zero-extending as its name says (`loadI8` sign-extends,
+ * `loadU8` zero-extends, the 32/64-bit forms move the word), and each has an
+ * `*Unchecked` twin — the same one wasm instruction without the check. The
+ * offset is a BYTE offset on every carrier and any byte offset is legal:
+ * the access lowers to the same one load/store instruction wherever it
+ * lands (the wasm memarg alignment is a hint, never a promise).
+ */
+export const SCALAR_MEM_METHODS: ReadonlyMap<string, ScalarMemShape> = new Map([
+  ["loadI8", { form: "i8", store: false }],
+  ["loadU8", { form: "u8", store: false }],
+  ["loadI16", { form: "i16", store: false }],
+  ["loadU16", { form: "u16", store: false }],
+  ["loadI32", { form: "i32", store: false }],
+  ["loadU32", { form: "u32", store: false }],
+  ["loadI64", { form: "i64", store: false }],
+  ["loadF32", { form: "f32", store: false }],
+  ["loadF64", { form: "f64", store: false }],
+  ["storeI8", { form: "i8", store: true }],
+  ["storeU8", { form: "u8", store: true }],
+  ["storeI16", { form: "i16", store: true }],
+  ["storeU16", { form: "u16", store: true }],
+  ["storeI32", { form: "i32", store: true }],
+  ["storeU32", { form: "u32", store: true }],
+  ["storeI64", { form: "i64", store: true }],
+  ["storeF32", { form: "f32", store: true }],
+  ["storeF64", { form: "f64", store: true }],
+  ["loadI8Unchecked", { form: "i8", store: false, unchecked: true }],
+  ["loadU8Unchecked", { form: "u8", store: false, unchecked: true }],
+  ["loadI16Unchecked", { form: "i16", store: false, unchecked: true }],
+  ["loadU16Unchecked", { form: "u16", store: false, unchecked: true }],
+  ["loadI32Unchecked", { form: "i32", store: false, unchecked: true }],
+  ["loadU32Unchecked", { form: "u32", store: false, unchecked: true }],
+  ["loadI64Unchecked", { form: "i64", store: false, unchecked: true }],
+  ["loadF32Unchecked", { form: "f32", store: false, unchecked: true }],
+  ["loadF64Unchecked", { form: "f64", store: false, unchecked: true }],
+  ["storeI8Unchecked", { form: "i8", store: true, unchecked: true }],
+  ["storeU8Unchecked", { form: "u8", store: true, unchecked: true }],
+  ["storeI16Unchecked", { form: "i16", store: true, unchecked: true }],
+  ["storeU16Unchecked", { form: "u16", store: true, unchecked: true }],
+  ["storeI32Unchecked", { form: "i32", store: true, unchecked: true }],
+  ["storeU32Unchecked", { form: "u32", store: true, unchecked: true }],
+  ["storeI64Unchecked", { form: "i64", store: true, unchecked: true }],
+  ["storeF32Unchecked", { form: "f32", store: true, unchecked: true }],
+  ["storeF64Unchecked", { form: "f64", store: true, unchecked: true }],
+]);
+
+/** The byte-storage scalar stores' names — the mut-method law's write set. */
+const SCALAR_STORE_NAMES: ReadonlySet<string> = new Set(
+  [...SCALAR_MEM_METHODS.entries()].filter(([, shape]) => shape.store).map(([name]) => name),
+);
+
+/** The access WIDTH of one scalar form, in bytes — the bounds check's window. */
+export function scalarMemFormWidth(form: ScalarMemForm): number {
+  switch (form) {
+    case "i8":
+    case "u8":
+      return 1;
+    case "i16":
+    case "u16":
+      return 2;
+    case "i32":
+    case "u32":
+    case "f32":
+      return 4;
+    case "i64":
+    case "f64":
+      return 8;
+  }
+}
+
+/** The rho scalar type one scalar form answers or takes, by name. */
+export function scalarMemFormTypeName(form: ScalarMemForm): string {
+  switch (form) {
+    case "i8":
+      return "i8";
+    case "u8":
+      return "byte";
+    case "i16":
+      return "i16";
+    case "u16":
+      return "u16";
+    case "i32":
+      return "i32";
+    case "u32":
+      return "u32";
+    case "i64":
+      return "i64";
+    case "f32":
+      return "f32";
+    case "f64":
+      return "f64";
+  }
+}
+
+/**
  * The lane index of an extract/replace call must be a compile-time integer
  * literal within the family's lane count (0..3 on the four-lane families,
  * 0..1 on f64x2/i64x2): the wasm instruction carries it as an immediate
@@ -913,6 +1027,9 @@ export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> 
       "storeI64x2",
       "storeF64x2Unchecked",
       "storeI64x2Unchecked",
+      // The byte-storage scalar stores (Array[byte] carrier): writes, the
+      // same mut law as every store method.
+      ...SCALAR_STORE_NAMES,
     ]),
   ],
   [
@@ -933,6 +1050,8 @@ export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> 
       "storeI64x2Unchecked",
       "storeI16x8Unchecked",
       "storeI8x16Unchecked",
+      // The byte-storage scalar stores (Bytes carrier).
+      ...SCALAR_STORE_NAMES,
     ]),
   ],
   ["map", new Set(["set", "remove", "getOrInit"])],
@@ -953,6 +1072,8 @@ export const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> 
       "storeI8x16",
       "storeI16x8Unchecked",
       "storeI8x16Unchecked",
+      // The byte view's scalar stores (Slice[byte] carrier).
+      ...SCALAR_STORE_NAMES,
     ]),
   ],
 ]);

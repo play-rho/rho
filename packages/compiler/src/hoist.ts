@@ -148,6 +148,13 @@ const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
       `rho_simd_bytes_store_${l}`,
     ]),
     ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
+    // The typed scalar loads/stores over byte storage: the same
+    // no-header-write law (the +12/+20 reads are the whole receiver use), so
+    // their length/pointer operands hoist like the windows'.
+    ...["i8", "u8", "i16", "u16", "i32", "u32", "i64", "f32", "f64"].flatMap((f) => [
+      `rho_bytes_load_${f}`,
+      `rho_bytes_store_${f}`,
+    ]),
     // String length: the same count-at-+12 read as the collection lens, and
     // a string's header is immutable (concat allocates fresh), so the call
     // is header-neutral too. No `_unchecked` spelling exists; the phantom

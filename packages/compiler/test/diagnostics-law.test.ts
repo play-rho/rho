@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0218 for warnings, E0254 for the checker, E0306 for capabilities", () => {
+  it("each open block's documented next code is its first free slot: W0218 for warnings, E0255 for the checker, E0306 for capabilities", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -144,9 +144,10 @@ describe("diagnostics numbering law", () => {
     // unboxed twin write law (the lost field write through an
     // unboxed-element array's boxed twin), E0253 the trap entry's
     // surface (an entry taken as a first-class fn value — a dispatch
-    // carries no call site, and the call site is the record's site word)
-    // — so the next
-    // checker family takes E0254. The capability block took E0300-E0305 — the build feature
+    // carries no call site, and the call site is the record's site word),
+    // E0254 the impl block bounds (the bounded impl's candidate gate —
+    // the refusal names the missing bound and the block) — so the next
+    // checker family takes E0255. The capability block took E0300-E0305 — the build feature
     // gates family (E0300), the panic hook's registration family (E0301),
     // the host surface's wasi-tier gate (E0302), the target-arm coverage
     // family (E0303 — a name whose every declaration is target-selected
@@ -181,7 +182,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0218");
-    assert.equal(documented.get("E02"), "E0254");
+    assert.equal(documented.get("E02"), "E0255");
     assert.equal(documented.get("E03"), "E0306");
   });
 
@@ -195,11 +196,13 @@ describe("diagnostics numbering law", () => {
     // renumber that moves a family out of its declared range, a range that
     // grows a hole or an overlap, or a new family whose placement an
     // editor did not state here all fail. A new family appends at the
-    // block's tail (E0254 today) and joins a range only while the tail is
+    // block's tail (E0255 today) and joins a range only while the tail is
     // that range's — extend that range's window and family list in the
     // same commit, consciously. E0253 sits at the E0236 range's tail (the
     // trap entry's surface: the boundary-shaped refusal an entry-shaped
-    // function's value form earns), extending the boundary range by one.
+    // function's value form earns), extending the boundary range by one,
+    // and E0254 is the block's own single-family range at the tail (the
+    // impl block bounds).
     const checker = "type checker";
     const E02_RANGES: Array<{ first: string; voice: string; families: string[] }> = [
       {
@@ -294,6 +297,11 @@ describe("diagnostics numbering law", () => {
           "the trap entry's surface",
         ],
       },
+      {
+        first: "E0254",
+        voice: checker,
+        families: ["impl block bounds"],
+      },
     ];
     const byCode = new Map(DIAGNOSTIC_CODES.map((row) => [row.code, row]));
     let expected = 200; // the E02 block's first number
@@ -329,9 +337,9 @@ describe("diagnostics numbering law", () => {
       expected = first + range.families.length;
     }
     // The ranges partition the checker block exactly: the walk lands one
-    // past E0253, the block's highest allocation, so no declared range
+    // past E0254, the block's highest allocation, so no declared range
     // overlaps another and no allocated code sits outside every range.
-    assert.equal(expected, 254, "the declared ranges must partition E0200..E0253 exactly");
+    assert.equal(expected, 255, "the declared ranges must partition E0200..E0254 exactly");
     // The tail law: the block's documented next code is the first slot
     // past the last range — a new family appends there and joins the
     // boundary range only while that range still owns the tail.

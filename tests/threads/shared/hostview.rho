@@ -1,0 +1,121 @@
+// The host door's own program (tools/shared-arena.test.mjs plays the
+// embedder): one arena, two spans of f32 cells — x filled from the LCG,
+// y = x * 2 run over the spans' bytes — the spans' words printed for the
+// embedder's calls through the door, and the checksum the embedder's own
+// typed array holds to. The three exports are the door's face at the raw
+// boundary:
+//
+// - spanView(span): the published door — a live span answers its base
+//   address (the embedder cuts its typed array there), a stale span
+//   answers 0;
+// - hostCell(span): the embedder's write-back proof — answer cell 7 of
+//   the span, reading the bytes the HOST wrote through its typed array
+//   (the host-write rule at the boundary: the view's bytes ARE the wasm
+//   side's bytes);
+// - restage(span): the reuse law through the export — reset the arena,
+//   hand the first bytes out again, and answer the OLD span's spanView:
+//   0, the stale answer the raw word boundary can spell.
+//
+// The manifest spells `[abi] canonical = "flat"`, so the span crosses as
+// its flat member expansion (four scalar words) — the raw exports call
+// and the generated glue's plain-object argument spell the same door.
+import "kernels/shared";
+import "kernels/vector";
+import "std/atomic";
+
+const ARENA_BASE: i32 = 64;
+
+const REGION_BYTES: i32 = 16384;
+
+const N: i32 = 256;
+
+pub fn spanView(span: shared.NdSpan) -> i32 {
+  shared.spanView(span)
+}
+
+pub fn hostCell(span: shared.NdSpan) -> f32 {
+  shared.loadF32(span.base + 28)
+}
+
+pub fn restage(span: shared.NdSpan) -> i32 {
+  let arena = shared.arenaInit(span.arena, REGION_BYTES - ARENA_BASE);
+  arena.reset();
+  match arena.alloc(16) {
+    Ok(fresh) => {
+      // The old span's door: the stale answer the raw boundary spells,
+      // printed for the embedder's verdict.
+      print("stale ${shared.spanView(span)}");
+      // The fresh occupant's generation: the counter only climbed (the
+      // region's lifetime count, never reusing a value), and the fresh
+      // span is live under it.
+      return fresh.generation;
+    },
+    Err(e) => unreachable("the reset arena holds 16: ${vector.errMsg(e)}"),
+  }
+  0
+}
+
+fn main() -> i32 {
+  let arena = shared.arenaInit(atomic.regionBase() + ARENA_BASE, REGION_BYTES - ARENA_BASE);
+  let arenaAddr = arena.address();
+  let mut xb = 0;
+  let mut xl = 0;
+  let mut xg = 0;
+  let mut yb = 0;
+  let mut yl = 0;
+  let mut yg = 0;
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      xb = s.base;
+      xl = s.byteLen;
+      xg = s.generation;
+    },
+    Err(e) => unreachable("x: ${vector.errMsg(e)}"),
+  }
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      yb = s.base;
+      yl = s.byteLen;
+      yg = s.generation;
+    },
+    Err(e) => unreachable("y: ${vector.errMsg(e)}"),
+  }
+  // The fill: x[i] from the LCG seeded 123456789 — the same stream the
+  // probe's legs ran, so the embedder's replica spells one association.
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state = 123456789;
+  let mut i = 0;
+  while i < N {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    shared.storeF32(xb + i * 4, u as f32 * scale - half);
+    i += 1;
+  }
+  // The kernel: y = x * 2, in place over the spans' bytes.
+  i = 0;
+  while i < N {
+    shared.storeF32(yb + i * 4, shared.loadF32(xb + i * 4) * 2.0);
+    i += 1;
+  }
+  // The checksum: the i64 wrap sum of y's raw bit patterns — the line
+  // the embedder's own view holds to.
+  let mut acc: i64 = 0;
+  i = 0;
+  while i < N {
+    let bits = shared.loadI32(yb + i * 4);
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    acc += b64;
+    i += 1;
+  }
+  // The spans' words go out on stdout: the embedder's handles for its
+  // own calls through the door.
+  print("xspan ${xb} ${xl} ${xg} ${arenaAddr}");
+  print("yspan ${yb} ${yl} ${yg} ${arenaAddr}");
+  print("hostview ${acc}");
+  0
+}
