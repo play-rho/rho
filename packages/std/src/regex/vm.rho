@@ -56,15 +56,7 @@ fn newScratch(progLen: i32, nGroups: i32) -> Scratch {
     i += 1;
   }
   let cell: Array[i32] = [0, 0, -1, -1];
-  Scratch {
-    gen: gen,
-    caps: caps,
-    stack: stack,
-    listA: listA,
-    listB: listB,
-    mCaps: mCaps,
-    cell: cell,
-  }
+  Scratch { gen, caps, stack, listA, listB, mCaps, cell }
 }
 
 // cell layout: [0] the generation-stamp hold across calls, [1] the
@@ -368,5 +360,5 @@ fn toMatch(sc: Scratch, s: string) -> Match {
   for c in sc.mCaps {
     caps.push(c);
   }
-  Match { start: sc.cell[2], end: sc.cell[3], caps: caps, text: s }
+  Match { start: sc.cell[2], end: sc.cell[3], caps, text: s }
 }

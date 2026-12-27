@@ -102,7 +102,7 @@ pub fn now() -> Instant {
 
 /// A monotonic point from a reading in hand (the same origin `now` uses).
 pub fn atMs(ms: f64) -> Instant {
-  Instant { ms: ms }
+  Instant { ms }
 }
 
 /// The instant's span methods: the exact difference between two readings

@@ -377,5 +377,5 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
     hi -= 1;
   }
   bigTrim(q);
-  DivModSmall { q: q, r: rem }
+  DivModSmall { q, r: rem }
 }

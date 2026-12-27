@@ -17,7 +17,7 @@ struct VFrame {
 // stack of containers, so depth cannot overflow the call stack.
 fn writeValue(v: TomlValue, mut out: Bytes) {
   let mut stack: Array[VFrame] = Array.new();
-  stack.push(VFrame { v: v, idx: 0 });
+  stack.push(VFrame { v, idx: 0 });
   while stack.len() > 0 {
     let f = stack.pop();
     match f.v {
@@ -279,7 +279,7 @@ struct DTask {
 // key order, depth-first — the canonical style's layout.
 fn writeDocTable(entries: Array[Entry], path: Array[Bytes], mut out: Bytes) {
   let mut stack: Array[DTask] = Array.new();
-  stack.push(DTask { path: pathCopy(path), entries: entries, idx: 0, isElem: 0 });
+  stack.push(DTask { path: pathCopy(path), entries, idx: 0, isElem: 0 });
   while stack.len() > 0 {
     let mut t = stack[stack.len() - 1];
     // An array-of-tables element opens with its own [[header]].

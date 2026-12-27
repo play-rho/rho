@@ -23,7 +23,7 @@ fn numErr(c: Cur, code: i32) -> NumTok {
 }
 
 fn numOk(c: Cur, val: TomlValue) -> NumTok {
-  NumTok { i: c.i, line: c.line, col: c.col, err: 0, val: val }
+  NumTok { i: c.i, line: c.line, col: c.col, err: 0, val }
 }
 
 // The digit laws live one home each, beside the scanners that share them:
