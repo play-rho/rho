@@ -142,7 +142,7 @@
 /// fn main() -> i32 {
 ///   match wasm.readAbi(emptyAbiModule()) {
 ///     Some(abi) => {
-///       println("abi ${abi.version}.${wasm.RHO_ABI_MINOR}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
+///       println("abi ${abi.version}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
 ///     },
 ///     None => {
 ///       println("refused");
