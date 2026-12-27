@@ -491,6 +491,14 @@ export const SYNTAX_INVENTORY = [
     sections: ["Generics"],
   },
   {
+    file: "projection-params.rho",
+    group: "composite",
+    spellings: ["struct Row[T: Cell] { data: Array[T.Store] }", "struct Tagged[T, phantom M] { }"],
+    spec: ["projection parameters", "phantom parameter", "Array[T.Store]"],
+    readme: [],
+    sections: ["Generics", "Projection parameters and phantom parameters"],
+  },
+  {
     file: "const-generics.rho",
     group: "composite",
     spellings: [

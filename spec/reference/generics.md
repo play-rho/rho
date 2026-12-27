@@ -140,6 +140,25 @@ modules section).
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
 
+### Projection parameters and phantom parameters
+
+- A generic struct's or enum's parameter must be determinable at every
+  construction: a field or variant payload type names it — directly, or through an
+  associated-type projection, which names its head (`data: Array[T.Store]` names
+  `T`), and the field resolves per instantiation like any other. A parameter no
+  member type names is refused at the declaration (E0225) unless the declaration
+  marks it `phantom`.
+- A `phantom` parameter (`struct Tagged[T, phantom M] { v: T }`) names no field
+  type by law, so no value could ever infer it: every construction spells its type
+  argument through the explicit list (`Tagged[i32, byte] { ... }`) or the
+  annotation (`let t: Tagged[string, i64] = ...`), and a construction that leaves
+  it to inference is refused at that site (E0225), naming the valve. The marker is
+  a struct's or an enum's parameter-list word — a fn, trait or impl block never
+  carries it.
+- A static path through a projection (`T.C.fromBits(...)`) stays refused: the
+  conversion is a trait method, reached through the type parameter, never through
+  the projected type.
+
 ### Const generics
 
 - A type parameter may be a `const` of scalar type: the head writes `const N: i32`,

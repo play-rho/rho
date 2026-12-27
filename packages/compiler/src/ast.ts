@@ -323,6 +323,15 @@ export interface StructDecl {
   constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
+  /**
+   * The `phantom` parameters (`struct W[T, phantom M]`), in written order:
+   * parameters marked `phantom` in the declaration's parameter list. The
+   * appearance check skips them — no field type names one by law, so no
+   * value could ever infer it — and every construction spells its type
+   * argument explicitly (the literal's argument list, or the annotation).
+   * Absent when the declaration marks none.
+   */
+  phantomParams?: string[];
   fields: StructField[];
   span: Span;
 }
@@ -353,6 +362,13 @@ export interface EnumDecl {
   constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
+  /**
+   * The `phantom` parameters (`enum E[T, phantom M]`), in written order: the
+   * same law a struct's carries — no variant payload names one, and every
+   * construction spells its type argument explicitly. Absent when the
+   * declaration marks none.
+   */
+  phantomParams?: string[];
   variants: EnumVariant[];
   span: Span;
 }

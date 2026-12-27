@@ -4516,6 +4516,10 @@
     "named": false
   },
   {
+    "type": "phantom",
+    "named": false
+  },
+  {
     "type": "pub",
     "named": false
   },

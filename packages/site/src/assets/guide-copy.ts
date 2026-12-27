@@ -65,7 +65,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.generics.title": "Generics and bounds",
     "guide.generics.body":
-      "Functions and types take type parameters — <code>struct Pair[T]</code>, <code>fn swap[T](pair: Pair[T]) -> Pair[T]</code> — and bounds like <code>T: Shape</code> put contracts on them: a call whose type lacks the bound's impl does not compile. Type arguments infer from the arguments, or a call site pins them explicitly — <code>id[i32](5)</code>, <code>Map.new[K, V]()</code> — which is what makes zero-sample constructors (<code>fn newStack[T]() -> Stack[T]</code>) callable. A generic function is checked once and compiled per use; a self-recursive one still compiles, monomorphized.",
+      "Functions and types take type parameters — <code>struct Pair[T]</code>, <code>fn swap[T](pair: Pair[T]) -> Pair[T]</code> — and bounds like <code>T: Shape</code> put contracts on them: a call whose type lacks the bound's impl does not compile. Type arguments infer from the arguments, or a call site pins them explicitly — <code>id[i32](5)</code>, <code>Map.new[K, V]()</code> — which is what makes zero-sample constructors (<code>fn newStack[T]() -> Stack[T]</code>) callable. A generic function is checked once and compiled per use; a self-recursive one still compiles, monomorphized. A parameter named through an associated-type projection counts as named — <code>data: Array[T.Store]</code> names <code>T</code> — and a <code>phantom</code> parameter is named in no field type at all: every construction spells it, through the explicit list or the annotation.",
 
     "guide.closures.title": "Closures and function values",
     "guide.closures.body":
@@ -309,7 +309,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.generics.title": "泛型与约束",
     "guide.generics.body":
-      "函数和类型都能带类型参数——<code>struct Pair[T]</code>、<code>fn swap[T](pair: Pair[T]) -> Pair[T]</code>——而 <code>T: Shape</code> 这样的约束把契约写在参数上：调用方的类型缺少约束要求的 impl，就编译不过。类型实参从调用实参推断，调用点也可以显式钉住——<code>id[i32](5)</code>、<code>Map.new[K, V]()</code>——这正是零样本构造器（<code>fn newStack[T]() -> Stack[T]</code>）能调用的钥匙。泛型函数只检查一次、按用途分别编译；自递归的泛型函数也能编译，按单态化展开。",
+      "函数和类型都能带类型参数——<code>struct Pair[T]</code>、<code>fn swap[T](pair: Pair[T]) -> Pair[T]</code>——而 <code>T: Shape</code> 这样的约束把契约写在参数上：调用方的类型缺少约束要求的 impl，就编译不过。类型实参从调用实参推断，调用点也可以显式钉住——<code>id[i32](5)</code>、<code>Map.new[K, V]()</code>——这正是零样本构造器（<code>fn newStack[T]() -> Stack[T]</code>）能调用的钥匙。泛型函数只检查一次、按用途分别编译；自递归的泛型函数也能编译，按单态化展开。通过关联类型投影出现的参数也算出现了——<code>data: Array[T.Store]</code> 就点名了 <code>T</code>——而 <code>phantom</code> 参数不出现在任何字段类型里：每次构造都要显式写出它的实参，靠显式列表或类型标注。",
 
     "guide.closures.title": "闭包与函数值",
     "guide.closures.body":

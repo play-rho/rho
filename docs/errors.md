@@ -1262,11 +1262,11 @@ main.rho:3:20: error[E0224]: no overload of 'min' takes 3 argument(s); declared 
 
 `E0225` · type checker · type inference
 
-the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type, a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification
+the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type (a projection names its head — 'Array[T.Store]' names 'T' — and a 'phantom'-marked parameter is exempt by declaration), a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification
 
-**Cause.** inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads — a variadic call's rest element from every gathered argument); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree
+**Cause.** inference binds each type parameter from the call's arguments (or a struct literal's fields, or an enum variant's payloads — a variadic call's rest element from every gathered argument); when a parameter never touches one of those, or two of them pin it to different types, the checker has no honest answer — the parameter appears only in the result, or the written arguments disagree; a declaration's parameter the fields never name (directly or through a projection's head) and no `phantom` mark excuses leaves every construction without a sample to infer it from
 
-**Fix.** pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type
+**Fix.** pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; for a generic struct or enum give the annotation that mentions the type (`let p: Pair[i32] = ...`); make a declaration's parameter appear in at least one member type (a projection counts — 'data: Array[T.Store]' names 'T') or mark it 'phantom' in the parameter list and spell its type argument at every construction
 
 **Example message.**
 

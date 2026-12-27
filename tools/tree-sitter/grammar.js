@@ -592,6 +592,10 @@ module.exports = grammar({
     type_parameter: ($) =>
       choice(
         seq(
+          // The phantom marker (`struct W[T, phantom M]`): the contextual
+          // word before the parameter's name, legal in a struct's or an
+          // enum's list — the parser refuses it elsewhere.
+          optional("phantom"),
           field("name", $.identifier),
           optional(seq(":", field("bounds", $.trait_bounds))),
         ),

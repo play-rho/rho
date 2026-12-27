@@ -44,7 +44,7 @@ import { unboxedStructLayout } from "../grouparray.js";
 import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { deepCloneAst, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentionsParamDeep, walkBodyTypeExprs } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
@@ -303,8 +303,12 @@ return class extends Base {
         }
         // A const parameter is exempt from the mention law: it is never
         // inferred, so nothing could determine it is not the valve the law
-        // answers — every instantiation spells it explicitly.
-        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        // answers — every instantiation spells it explicitly. A `phantom`
+        // parameter is exempt the same way: no field type names it by
+        // declaration, and every construction spells its argument through
+        // the explicit list or the annotation.
+        const phantomNames = new Set(item.phantomParams ?? []);
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p) && !phantomNames.has(p));
         this.requireParamsUsed(item.name, item.nameSpan, inferable, item.fields.map((f) => f.type), "field");
       } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
         this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
@@ -321,7 +325,8 @@ return class extends Base {
             this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds, constList);
           }
         }
-        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        const phantomNames = new Set(item.phantomParams ?? []);
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p) && !phantomNames.has(p));
         this.requireParamsUsed(item.name, item.nameSpan, inferable, payloadTypes, "variant payload");
       }
     }
@@ -750,9 +755,15 @@ return class extends Base {
   }
 
   /**
-   * Every type parameter of a generic struct/enum must appear in at least one
-   * field or variant payload type: otherwise no use site could ever determine
-   * it (there is no way to write it explicitly in this release).
+   * Every type parameter of a generic struct/enum must be determinable at
+   * each construction: either it appears in at least one field or variant
+   * payload type — named directly or through an associated-type projection
+   * (`data: Array[T.Store]` names `T`, the head of the dotted spelling) — or
+   * the declaration marks it `phantom` and every construction spells its
+   * type argument explicitly (the annotation list or the literal's argument
+   * list). The deep walker counts the projection; the phantom marker
+   * subtracts the parameter from this check at the call sites, and a value
+   * never infers a phantom (no field type names it, so no sample exists).
    */
   requireParamsUsed(
     name: string,
@@ -762,9 +773,9 @@ return class extends Base {
     what: string,
   ): void {
     for (const param of params) {
-      if (!memberTypes.some((te) => typeExprMentionsAny(te, [param]))) {
+      if (!memberTypes.some((te) => typeExprMentionsParamDeep(te, [param]))) {
         this.error(
-          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
+          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; name it in at least one ${what} type — a projection counts ('data: Array[${param}.Store]' names '${param}') — or declare it 'phantom ${param}' and spell its type argument at every construction`,
           nameSpan,
           "E0225",
         );
