@@ -15,6 +15,7 @@
 //
 //   node lab/sharedbuf-probe/run.mjs                    # table to stdout, nothing written
 //   node lab/sharedbuf-probe/run.mjs --out <record>     # write the JSON record
+//   RHO_SHAREDBUF_LEG=hostview skips the timing loop (the debugging door)
 //
 // The timed unit is one `rho run` process on a prebuilt module (the
 // compile is out of it; the process spawn is measured separately as
@@ -184,9 +185,11 @@ const spawnBaseline = (() => {
 
 const legs = {};
 let exactnessFailures = 0;
-const LEGS_ONLY = process.env.RHO_SHAREDBUF_LEG === "timings";
+// RHO_SHAREDBUF_LEG=hostview skips the timing loop (the host-view and
+// engines legs still run) — the debugging door, not a record mode.
+const HOSTVIEW_ONLY = process.env.RHO_SHAREDBUF_LEG === "hostview";
 
-for (const variant of LEGS_ONLY ? [] : VARIANTS) {
+for (const variant of HOSTVIEW_ONLY ? [] : VARIANTS) {
   const name = `${variant.shape}:niter${variant.niter}`;
   const { wasmPath, dir } = compile(variant);
   const want = expected(variant.niter, variant.rounds).checksum;
@@ -235,10 +238,12 @@ const ratioOf = (key, baseKey) => {
   if (legs[baseKey] === undefined || legs[key] === undefined) return null;
   return Math.round((legs[key].best_ms / legs[baseKey].best_ms) * 1000) / 1000;
 };
-for (const niter of [1, 32]) {
-  legs[`copy:niter${niter}`].ratio_vs_serial = ratioOf(`copy:niter${niter}`, `serial:niter${niter}`);
-  legs[`shared:niter${niter}`].ratio_vs_serial = ratioOf(`shared:niter${niter}`, `serial:niter${niter}`);
-  legs[`shared:niter${niter}`].ratio_vs_copy = ratioOf(`shared:niter${niter}`, `copy:niter${niter}`);
+if (!HOSTVIEW_ONLY) {
+  for (const niter of [1, 32]) {
+    legs[`copy:niter${niter}`].ratio_vs_serial = ratioOf(`copy:niter${niter}`, `serial:niter${niter}`);
+    legs[`shared:niter${niter}`].ratio_vs_serial = ratioOf(`shared:niter${niter}`, `serial:niter${niter}`);
+    legs[`shared:niter${niter}`].ratio_vs_copy = ratioOf(`shared:niter${niter}`, `copy:niter${niter}`);
+  }
 }
 
 // -------------------------------------------------------- the engines --
@@ -437,19 +442,21 @@ const record = {
   legs,
 };
 
-const table = VARIANTS.map((v) => {
-  const leg = legs[`${v.shape}:niter${v.niter}`];
-  const bits = [
-    leg.shape.padEnd(7),
-    `niter=${String(leg.niter).padStart(2)}`,
-    `rounds=${String(leg.rounds).padStart(3)}`,
-    `best=${leg.best_ms.toFixed(1).padStart(7)}ms`,
-    leg.ratio_vs_serial !== undefined ? `vs serial=${leg.ratio_vs_serial}` : "",
-    leg.ratio_vs_copy !== undefined ? `vs copy=${leg.ratio_vs_copy}` : "",
-    leg.churn_guard,
-  ].filter((s) => s !== "");
-  return bits.join("  ");
-}).join("\n");
+const table = HOSTVIEW_ONLY
+  ? "(timings skipped — RHO_SHAREDBUF_LEG=hostview)"
+  : VARIANTS.map((v) => {
+      const leg = legs[`${v.shape}:niter${v.niter}`];
+      const bits = [
+        leg.shape.padEnd(7),
+        `niter=${String(leg.niter).padStart(2)}`,
+        `rounds=${String(leg.rounds).padStart(3)}`,
+        `best=${leg.best_ms.toFixed(1).padStart(7)}ms`,
+        leg.ratio_vs_serial !== undefined ? `vs serial=${leg.ratio_vs_serial}` : "",
+        leg.ratio_vs_copy !== undefined ? `vs copy=${leg.ratio_vs_copy}` : "",
+        leg.churn_guard,
+      ].filter((s) => s !== "");
+      return bits.join("  ");
+    }).join("\n");
 
 console.log(table);
 console.log(`engines: ${engines.serial_wasmtime_run} | shared under wasmtime: ${engines.shared_wasmtime_refusal.slice(0, 80)}`);
