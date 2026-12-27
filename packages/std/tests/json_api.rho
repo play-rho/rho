@@ -618,6 +618,16 @@ fn main() -> i32 {
   println("b4=${rawStr.serializeText()}");
   println("b5=${show(rawStr.serialize())}");
 
+  // The serialization law's non-finite arm holds for CONSTRUCTED floats
+  // too: parsing never makes one (the grammar refuses the words, and an
+  // overflowing exponent already lands on infinity — see n36), but Json
+  // is a public enum, so a computed float reaches the serializer. Every
+  // non-finite float serializes as 1e999 / -1e999; NaN is unordered, so
+  // it never sets the sign and rides the positive spelling.
+  println("b6=${json.Json.Float(0.0 / 0.0).serializeText()}");
+  println("b7=${json.Json.Float(1.0 / 0.0).serializeText()}");
+  println("b8=${json.Json.Float(-1.0 / 0.0).serializeText()}");
+
   // --- parseAs: parse and the synthesized decode in one call ---
   match json.parseAs[Pt]("{\"x\":3,\"y\":4}".intoBytes()) {
     Ok(p) => println("pa1=${p.x * 10 + p.y}"),

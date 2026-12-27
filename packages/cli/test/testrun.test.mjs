@@ -7,7 +7,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -430,6 +430,30 @@ describe("rho test — the parallel runner", { skip: loadSkip }, () => {
       assert.ok(!result.stdout.includes("returned"), "a trap verdict is not an exit-status verdict");
       // The trapped run's partial output, indented under the failure.
       assert.equal(result.stderr, "  before the boom\n");
+    }));
+
+  // The discovery walk's readdir law: a directory the search cannot read
+  // is never silently empty — it may hold test files the run was asked
+  // for — so the nothing-found refusal names the directory and readdir's
+  // error code (a skip is a named line, never a silent one). Skipped for
+  // root, which reads through 000 directories (the chmod convention
+  // cli-negative.test.mjs's unreadable-source case keeps).
+  it("an unreadable directory is named by the nothing-found refusal, never counted empty", () =>
+    inScratch((dir) => {
+      if (typeof process.getuid === "function" && process.getuid() === 0) return;
+      const locked = join(dir, "locked");
+      mkdirSync(locked);
+      writeFileSync(join(locked, "hidden.test.rho"), "// title: Hidden\nfn main() -> i32 {\n  0\n}\n");
+      chmodSync(locked, 0o000);
+      try {
+        const result = rhoIn(dir, "test");
+        assert.equal(result.status, 2);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, /no '\*\.test\.rho' test files found under the current directory/);
+        assert.match(result.stderr, /; unreadable directories skipped: locked \(EACCES\)\n$/);
+      } finally {
+        chmodSync(locked, 0o755);
+      }
     }));
 });
 

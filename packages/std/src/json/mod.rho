@@ -28,7 +28,8 @@
 /// to the identical double; the form is a fixed point:
 /// serialize(parse(text)) reparses to an equal value, and
 /// serialize(parse(serialize(v))) == serialize(v). Non-finite floats
-/// serialize as 1e999 / -1e999 so they too round-trip.
+/// serialize as 1e999 / -1e999 so they too round-trip; a constructed
+/// NaN (parsing never makes one) rides the positive spelling.
 ///
 /// EQUALITY. `equal` is structural. `Json.Int(n)` and `Json.Float(x)`
 /// compare numerically (x == n as f64), which is what the round-trip law

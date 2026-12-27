@@ -24,7 +24,7 @@ import {
   resolveBuildOptions,
   timeoutFlagValue,
 } from "./buildopts.js";
-import { discoverTests } from "./discover.js";
+import { blockedNote, discoverTests, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolverFor } from "./project.js";
 import { USAGE_EXIT, displayPath, loadCompiler, logStep, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
 import { isWasmPath, refuseWasmInput } from "./wasm.js";
@@ -208,6 +208,10 @@ export async function runTest({ args, cmd }: CommandContext): Promise<void> {
     }
   }
   const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string>; unitFeatures?: { declared: string[]; enabled: string[] } }[] = [];
+  // The directories the searches could not read: the nothing-found refusal
+  // below names every one of them — a skip is a named line, never a silent
+  // one.
+  const blocked: UnreadableDir[] = [];
   for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
     let stats;
     try {
@@ -266,7 +270,9 @@ export async function runTest({ args, cmd }: CommandContext): Promise<void> {
     if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
     const files = new Set<string>();
     if (stats.isDirectory()) {
-      for (const file of discoverTests(base)) files.add(resolve(file));
+      const walk = discoverTests(base);
+      for (const file of walk.files) files.add(resolve(file));
+      blocked.push(...walk.blocked);
     } else {
       files.add(resolve(base));
     }
@@ -284,11 +290,11 @@ export async function runTest({ args, cmd }: CommandContext): Promise<void> {
   }
   if (ordered.length === 0) {
     console.error(
-      inputs.length > 0
+      (inputs.length > 0
         ? `error: no '*.test.rho' test files found under ${inputs.join(", ")}`
         : defaultRoot !== process.cwd()
           ? `error: no '*.test.rho' test files found under the project at ${displayPath(defaultRoot)}`
-          : "error: no '*.test.rho' test files found under the current directory",
+          : "error: no '*.test.rho' test files found under the current directory") + blockedNote(blocked),
     );
     process.exit(USAGE_EXIT);
   }

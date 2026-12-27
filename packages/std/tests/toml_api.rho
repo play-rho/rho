@@ -271,6 +271,12 @@ fn main() -> i32 {
   println("w2=${f1 == f2}");
   println("w3=${fixed1.equal(reparsed)}");
   println("w4=${value("d = 1979-05-27T07:32:00Z\n")}");
+  // The re-escape law's exact bytes: a parsed \uXXXX escape rides the tree
+  // as its control byte, and the basic-quoted writer re-escapes every
+  // control the short forms do not name as \u00XX with lower-case hex —
+  // so the document round-trips byte-identically through the escape the
+  // raw-control gate (e30) refuses when it arrives unescaped.
+  println("w5=${doc("k = \"a\\u0001b\"\n")}");
 
   // --- the tree conversions and the synthesized encode/decode ---
   let pkg = root.getPath("package").unwrapOr(toml.TomlValue.Null);

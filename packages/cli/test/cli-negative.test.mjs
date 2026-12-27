@@ -221,6 +221,33 @@ describe("CLI refusal paths", () => {
       assert.equal(readdirSync(outDir).length, 0, "nothing was written into the directory");
     }));
 
+  it("build -o into an unwritable parent refuses with the write error, exit 1", () =>
+    inScratch((dir) => {
+      // The EISDIR case's other errno: an unwritable PARENT under '-o', so
+      // the compile succeeds and the WRITE fails — the EACCES verdict comes
+      // out in the same 'failed to write' voice, exit 1, and no module lands
+      // anywhere. Skipped for root, which writes through 000 directories
+      // (the chmod convention the unreadable-source case below keeps).
+      if (typeof process.getuid === "function" && process.getuid() === 0) return;
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      const outDir = join(dir, "locked");
+      mkdirSync(outDir);
+      const out = join(outDir, "out.wasm");
+      chmodSync(outDir, 0o000);
+      try {
+        const result = rho("build", file, "-o", out);
+        assert.equal(result.status, 1);
+        assert.equal(
+          result.stderr,
+          `error: failed to write '${out}': EACCES: permission denied, open '${out}'\n`,
+        );
+        assert.equal(existsSync(out), false, "nothing was written");
+      } finally {
+        chmodSync(outDir, 0o755);
+      }
+    }));
+
   it("'--' ends the flags, so a path starting with '-' can be named", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "ok.rho"), OK_MAIN);

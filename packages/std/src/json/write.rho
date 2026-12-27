@@ -150,8 +150,11 @@ fn writeFloat(x: f64, out: Bytes) {
   } else {
     x
   };
-  if ax != 0.0 && ax / 2.0 == ax {
-    // Infinity (NaN cannot reach the serializer: parsing never makes one).
+  // Non-finite floats take mod.rho's serialization law: 1e999 / -1e999,
+  // the spellings that parse back to the same infinities. `ax != ax` is
+  // NaN's only reliable test; a constructed NaN (parsing never makes one)
+  // is unordered, so it never sets neg and rides the positive spelling.
+  if ax != ax || (ax != 0.0 && ax / 2.0 == ax) {
     if neg {
       pushChar(out, '-');
     }
