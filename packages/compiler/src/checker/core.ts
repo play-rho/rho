@@ -414,6 +414,15 @@ export class Checker {
    */
   readonly viewCreations = new Map<CallExpr, RhoType>();
   /**
+   * The trap-entry raise sites: every call whose resolved callee is
+   * entry-shaped (a `TrapKind` first parameter, three `i32` operand words,
+   * a unit answer — the std trap unit's `raise` is the sanctioned entry).
+   * The lowerer lowers such a call as the trap itself — the record fill
+   * inline at the call, the call site as the record's site word — never as
+   * a call to the entry function, whose body exists for the checking alone.
+   */
+  readonly trapRaises = new Set<CallExpr>();
+  /**
    * Indexed reads `a[i]` resolved to their builtin element-read shape (the
    * same info a `a.get(i)` call would carry). Keyed by the IndexExpr node.
    */
@@ -2127,6 +2136,8 @@ export interface Checker {
   layoutConstAnswer(expr: CallExpr): number | undefined;
   typeArgsSpan(expr: CallExpr): Span;
   refuseTypedCallOnNonGeneric(expr: CallExpr, name: string): RhoType | undefined;
+  /** Whether the signature is a trap entry's shape (the std trap entry's law: a TrapKind, three operand words, unit). */
+  isTrapEntryShape(sig: FnSignature): boolean;
   checkTypedVariantCtor(expr: CallExpr, enumName: string, variantName: string): RhoType;
   checkEnumCtorCall(
     expr: CallExpr,

@@ -424,6 +424,20 @@ return class extends Base {
         );
         return { kind: "error" };
       }
+      // A trap entry has no first-class value either: a direct call lowers as
+      // the record fill itself, the call site the record's site word, while a
+      // value could dispatch from anywhere — a record with no site, exactly
+      // the wrong-record shape the entry exists to cure. The direct call stays
+      // legal (that is the entry's one spelling); only taking the value
+      // refuses (E0253).
+      if (this.isTrapEntryShape(fnSig)) {
+        this.error(
+          `'${expr.name}' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('${expr.name}(kind, a, b, c)') so the record locates at that call`,
+          expr.span,
+          "E0253",
+        );
+        return { kind: "error" };
+      }
       // An async fn has no first-class value either: its call allocates the
       // state machine's frame and answers the future, and the delivery law
       // is provable only where the call site's own `await` consumes that one
@@ -1290,6 +1304,20 @@ return class extends Base {
           return undefined;
         }
         return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
+      }
+      // The library trap entry's closed kind set: a bare variant spelling
+      // (`TrapKind.InvariantFailed` as a call's kind argument, no type
+      // annotation anywhere) materializes the compiler-provided enum on
+      // first naming — the TrapInfo law — so the closed set is complete at
+      // the argument, never a function of what the site annotated.
+      if (enumName === "TrapKind") {
+        const def = this.ctx.getOrCreateTrapKind().def;
+        const index = def.variants.findIndex((v) => v.name === variantName);
+        if (index === -1) {
+          this.error(this.noVariantMessage(enumName, variantName, def.variants), span);
+          return undefined;
+        }
+        return { def, variantIndex: index, payloadTypes: [] };
       }
       // The message names the enum (`unknown name 'sort'`, `'sort' is a
       // function, ...`), so the span underlines the enum's segments of the

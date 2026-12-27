@@ -366,6 +366,61 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
       assert.equal(result.stderr, `error: unwrap on None at ${file}:3:11\n`);
     }));
 
+  // The library trap entry's rendering (the std trap unit's kinds): the
+  // failure line names the kind and the rendered operands, and the site
+  // resolves to file:line:col — the LIBRARY kinds' site rides the record's
+  // message-pointer word, the same resolution every other kind's offset
+  // gets.
+  it("run: a library trap entry reports the rendered operands at the raising line", () =>
+    inScratch((dir) => {
+      declareStdDependency(dir);
+      const file = join(dir, "raise.rho");
+      writeFileSync(
+        file,
+        [
+          'import "std/trap" as trap;',
+          "",
+          "fn main() -> i32 {",
+          "  let packed = 1 | (3 << 16);",
+          "  trap.raise(TrapKind.DenseIndexOob, 12, 10, packed);",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      // The manifest's mode banner rides stderr above the failure line.
+      assert.match(
+        result.stderr,
+        new RegExp(`error: dense index 12 out of range \\(length 10, axis 1, rank 3\\) at ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:5:3`),
+      );
+    }));
+
+  it("run: a library trap entry's invariant kind names the pair at the raising line", () =>
+    inScratch((dir) => {
+      declareStdDependency(dir);
+      const file = join(dir, "invariant.rho");
+      writeFileSync(
+        file,
+        [
+          'import "std/trap" as trap;',
+          "",
+          "fn main() -> i32 {",
+          "  trap.raise(TrapKind.InvariantFailed, 7, 8, 0);",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        new RegExp(`error: library invariant failed \\(7, 8\\) at ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:4:3`),
+      );
+    }));
+
   it("run: a Result main's Err prints the module's own pointed line, exit 1", () =>
     inScratch((dir) => {
       const file = join(dir, "reserr.rho");

@@ -47,6 +47,11 @@ export {
   TRAP_KIND_MAP_MUTATED,
   TRAP_KIND_EXTERN_BOUND,
   TRAP_KIND_BOUNDARY_SPAN,
+  TRAP_KIND_INVARIANT,
+  TRAP_KIND_UNSUPPORTED_SHAPE,
+  TRAP_KIND_BUFFER_CHANGED,
+  TRAP_KIND_DENSE_INDEX_OOB,
+  TRAP_KIND_LIBRARY_BASE,
 } from "./ir.js";
 
 /** The allocation log's layout (the leak report's source data). */

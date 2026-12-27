@@ -176,6 +176,7 @@ const STD_UNITS = [
   "test",
   "text",
   "time",
+  "trap",
   "toml",
   "unicode",
   "wasm",

@@ -429,7 +429,43 @@ return class extends Base {
     // owner scope rides the owner arguments, and the owner bindings freeze
     // against mutation while the view lives.
     this.recordSliceCallResult(expr, sig, allArgs);
+    // A trap entry's call (the std trap entry's law): the ordinary call law
+    // has run in full — arity, types, the slice law — and the site now
+    // records as a raise. The lowerer lowers it as the record fill itself,
+    // the call site the record's site word; the callee's body exists for
+    // this check, never to run.
+    if (this.isTrapEntryShape(sig)) {
+      this.trapRaises.add(expr);
+    }
     return sig.returnType;
+  }
+
+  /**
+   * Whether the signature is a trap entry's: a `TrapKind` first parameter —
+   * the closed kind set the compiler materializes (the TrapKind law) — then
+   * exactly three `i32` operand words, answering unit. The shape IS the
+   * entry: any function of it raises through the same door with the same
+   * record law (the std trap unit's `raise` is the documented spelling a
+   * library imports), so the closed set cannot leak a fifth kind and the
+   * record cannot lose its site.
+   */
+  isTrapEntryShape(sig: FnSignature): boolean {
+    const kind = sig.params[0]?.type;
+    if (
+      sig.params.length !== 4 ||
+      kind === undefined ||
+      kind.kind !== "enum" ||
+      kind.def !== this.ctx.getOrCreateTrapKind().def
+    ) {
+      return false;
+    }
+    const word = this.ctx.i32;
+    return (
+      sig.params[1]!.type === word &&
+      sig.params[2]!.type === word &&
+      sig.params[3]!.type === word &&
+      sig.returnType === this.ctx.unit
+    );
   }
 
   /**

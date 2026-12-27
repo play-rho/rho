@@ -169,6 +169,8 @@ export const STD_COPY: Copy = {
       "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
     "std.unit.toml":
       "a TOML 1.0.0 parser, writer and structural equality, written in rho.",
+    "std.unit.trap":
+      "the library trap entry: the sanctioned door a library raises a trap through, with a located record — kind, operands, call site.",
     "std.unit.unicode": "Unicode text forms and measures, written in rho.",
     "std.unit.wasm":
       "what a rho program itself needs about the wasm world: the module's `rho_abi` section, read back in rho.",
@@ -321,6 +323,7 @@ export const STD_COPY: Copy = {
     "std.unit.time":
       "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",
     "std.unit.toml": "TOML 1.0.0 解析器、写出器与结构化相等判断，用 rho 写成。",
+    "std.unit.trap": "库的 trap 入口：库经它抛出 trap 的受认可之门，记录带位置——种类、操作数、调用点。",
     "std.unit.unicode": "Unicode 文本形式与度量，用 rho 写成。",
     "std.unit.wasm":
       "编译产物自身的记录，用 rho 读回来：`rho_abi` 节的语法——版本、特性、能力、导出、导入与导出类型——是对模块字节的纯读取器。",

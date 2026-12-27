@@ -1610,8 +1610,20 @@ return class extends Base {
       return this.ctx.markDynamicUsed();
     }
     const found = this.ctx.lookup(typeExpr.name);
-    if (found === undefined) {
-      const message = this.notATypeNameRow(typeExpr.name);
+    if (found !== undefined) return found;
+    // The library trap entry's closed kind set (bare — the inline enum takes
+    // no type arguments): the compiler-provided enum materializes on first
+    // naming, the TrapInfo law — but only when no user declaration holds
+    // the name (a program's own `enum TrapKind` shadows it as an ordinary
+    // enum; the entry law reads the compiler's def by identity, so a
+    // shadowed spelling never becomes a trap entry). A trap entry's kind
+    // parameter is the spelling a program writes; the variants construct
+    // where a `TrapKind` is expected, and a call to an entry-shaped
+    // function lowers as the record fill itself (the std trap entry's law).
+    if (typeExpr.name === "TrapKind") {
+      return this.ctx.getOrCreateTrapKind();
+    }
+    const message = this.notATypeNameRow(typeExpr.name);
     this.error(
       message,
       typeExpr.span,
@@ -1620,9 +1632,7 @@ return class extends Base {
         ? { data: { fix: "rename", name: typeExpr.name } }
         : undefined,
     );
-      return { kind: "error" };
-    }
-    return found;
+    return { kind: "error" };
   }
 
   /**
