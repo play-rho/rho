@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import { compile, instantiateRho, TRAP_RECORD_ADDR, TRAP_KIND_DIV_FAULT, trapState } from "../src/index.js";
 import type { IrInstr } from "../src/index.js";
 import { instrCount } from "../src/inline.js";
 import { SPECIALIZE_GLOBAL_INSTR_BUDGET } from "../src/devirt-inter.js";
@@ -21,7 +21,10 @@ async function runMain(source: string, opts?: { devirtInterOpt?: boolean; opt?: 
   return { value, live: live() };
 }
 
-function compiledIr(source: string, opts?: { devirtInterOpt?: boolean; opt?: "none" | "size" | "speed" }) {
+function compiledIr(
+  source: string,
+  opts?: { devirtInterOpt?: boolean; opt?: "none" | "size" | "speed"; build?: { panic?: "abort" | "unwind" } },
+) {
   const result = compile(source, opts);
   assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
   assert.ok(result.rcVerify?.ok, "RC balance must hold");
@@ -520,5 +523,72 @@ ${steps.join("\n")}
     // field the write replaced (thrice: 9 — through the kept indirect),
     // g rides its parameter fact (thrice: 9); pad 511 and mark each add 1.
     assert.equal(value, 26);
+  });
+});
+
+describe("devirt-inter: a trap inside the specialized dispatch under panic = unwind", () => {
+  // The specialization shapes above were judged on abort builds only. This
+  // leg compiles the big-callee shape with `panic: "unwind"`: the stable
+  // closure commits the specialized instance (the precondition below pins
+  // it) and the dispatched body's division fault fires inside the clone's
+  // hot loop. The landing pads must unwind the clone's frame and the
+  // caller's — releasing the closure object among the rest — and the
+  // record must read exactly as an abort build's does.
+  const source = `
+    ${BIG_APPLY}
+    fn main() -> i32 {
+      let zero = 0;
+      let g = fn(x: i32) -> i32 { return (x + 196606) / zero; };
+      let mut acc = 0;
+      let mut i = 0;
+      while i < 2 {
+        acc += apply(g, i);
+        i += 1;
+      }
+      acc
+    }
+  `;
+
+  it("the stable closure commits its instance in the unwinding build", () => {
+    const { ir } = compiledIr(source, { build: { panic: "unwind" } });
+    const clone = ir.funcs.find((f) => f.name.startsWith("apply$d"));
+    assert.ok(clone, "the proven site must specialize under unwind too");
+    assert.equal(indirectCount(clone), 0, "the clone's dispatch is direct");
+  });
+
+  async function trapRecordOf(opts?: { build: { panic: "abort" | "unwind" } }) {
+    const result = compile(
+      source,
+      opts as Parameters<typeof compile>[1],
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    return {
+      kind: view.getUint32(TRAP_RECORD_ADDR, true),
+      index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+      length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+      state: trapState(instance),
+      live: (instance.exports["__rho_live_objects"] as () => number)(),
+    };
+  }
+
+  it("the trap inside the clone unwinds leak-free, byte-equal to the abort twin's record", async () => {
+    const unwind = await trapRecordOf({ build: { panic: "unwind" } });
+    assert.equal(unwind.kind, TRAP_KIND_DIV_FAULT);
+    assert.equal(unwind.index, 0, "the divisor's bits");
+    // The first dispatched call rides apply's v = i = 0: sixteen
+    // `s += s + 1` steps land s at 65535, the halving step at 98302, and
+    // the closure divides 98302 + 196606 = 294908 by zero.
+    assert.equal(unwind.length, 294908, "the dividend's bits");
+    assert.equal(unwind.state.leaked, 0, "the pads released the closure and the clone's frame");
+    assert.equal(unwind.live, 0);
+    const abort = await trapRecordOf({ build: { panic: "abort" } });
+    assert.deepEqual(
+      [abort.kind, abort.index, abort.length],
+      [unwind.kind, unwind.index, unwind.length],
+      "the two panic modes leave the same record",
+    );
   });
 });
