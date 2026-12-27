@@ -43,8 +43,35 @@ export interface LinkDepSurface {
   genericItems: string[];
 }
 
-/** The rho type spelling of one boundary value (the flat set only). */
-function rhoSpelling(value: RhoAbiValueType): string | undefined {
+/**
+ * The named types one surface's spellings reached: the `pub` declarations
+ * the signatures need beside them (a struct, an enum, an extern type), in
+ * first-reach order. `declared` dedupes by name — one shape, one
+ * declaration, whichever door reached it first.
+ */
+interface SurfaceTypes {
+  decls: string[];
+  declared: Set<string>;
+}
+
+/**
+ * The rho type spelling of one boundary value — the whole boundary set the
+ * doors carry. The flat kinds spell their prim names; a composite spells
+ * rho's own type grammar, no new surface syntax: `Array[T]` over the
+ * element's spelling, `Option[T]`, `Result[T, E]`, the collections
+ * (`Map[K, V]`, `Set[T]`), a tuple its recorded canonical name (`(i32,
+ * string)`), `dynamic` the builtin — and the named shapes (a struct, an
+ * enum, an extern type) spell the `pub` declaration they need into `types`
+ * and answer the name. `flatWire` (the dep's `canonical-flat` policy row)
+ * narrows the heap shapes: that dep's composite GROUP crossings ride the
+ * flat member expansion — a wire the consumer's plain call convention does
+ * not speak — so the surface keeps them out rather than spelling a call
+ * that would mis-cross. A shape whose row cannot name the type it carried
+ * stays unspellable either way — the packed-element array records its
+ * element stride alone — so the door narrows out of the surface rather
+ * than the spelling guessing.
+ */
+function rhoSpelling(value: RhoAbiValueType, types: SurfaceTypes, flatWire: boolean): string | undefined {
   switch (value.kind) {
     case "scalar":
       return value.name;
@@ -66,12 +93,111 @@ function rhoSpelling(value: RhoAbiValueType): string | undefined {
       return "Array[bool]";
     case "array-char":
       return "Array[char]";
+    case "array-string": {
+      if (flatWire) return undefined;
+      return "Array[string]";
+    }
+    case "array-ref": {
+      if (flatWire) return undefined;
+      const elem = rhoSpelling(value.elem, types, flatWire);
+      return elem === undefined ? undefined : `Array[${elem}]`;
+    }
+    case "option": {
+      if (flatWire) return undefined;
+      const inner = rhoSpelling(value.inner, types, flatWire);
+      return inner === undefined ? undefined : `Option[${inner}]`;
+    }
+    case "result": {
+      if (flatWire) return undefined;
+      const ok = rhoSpelling(value.ok, types, flatWire);
+      const err = rhoSpelling(value.err, types, flatWire);
+      return ok === undefined || err === undefined ? undefined : `Result[${ok}, ${err}]`;
+    }
+    case "map": {
+      if (flatWire) return undefined;
+      const key = rhoSpelling(value.key, types, flatWire);
+      const val = rhoSpelling(value.value, types, flatWire);
+      return key === undefined || val === undefined ? undefined : `Map[${key}, ${val}]`;
+    }
+    case "set": {
+      if (flatWire) return undefined;
+      const elem = rhoSpelling(value.elem, types, flatWire);
+      return elem === undefined ? undefined : `Set[${elem}]`;
+    }
+    case "tuple":
+      // The section records the tuple's canonical spelling — the rho type
+      // grammar's own tuple form — so the row spells as recorded.
+      return flatWire ? undefined : value.name;
+    case "struct":
+      return flatWire ? undefined : declareStruct(value, types, flatWire) ? value.name : undefined;
+    case "enum":
+      return flatWire ? undefined : declareEnum(value, types, flatWire) ? value.name : undefined;
+    case "dynamic":
+      return "dynamic";
+    case "extern-handle":
+      return declareExternType(value, types) ? value.name : undefined;
     default:
-      // A composite crossing is outside the door boundary set (the producer
-      // refuses one at the seed; the checker refuses one at the export
-      // closure) — the surface names it unspellable rather than guessing.
+      // The kinds a door never carries (an fn value, an unresolved pool
+      // node) and the one row that cannot name its type: the surface names
+      // it unspellable rather than guessing.
       return undefined;
   }
+}
+
+/**
+ * Spell the `pub struct` declaration one signature reached: the fields in
+ * their recorded declaration order, each spelled recursively (a nested
+ * composite declares its own shape first). False when a field's row is
+ * unspellable — the declaration never lands, and the signature that
+ * reached it narrows with the door.
+ */
+function declareStruct(value: Extract<RhoAbiValueType, { kind: "struct" }>, types: SurfaceTypes, flatWire: boolean): boolean {
+  if (types.declared.has(value.name)) return true;
+  const fields: string[] = [];
+  for (const field of value.fields) {
+    const spelling = rhoSpelling(field.value, types, flatWire);
+    if (spelling === undefined) return false;
+    fields.push(`${field.name}: ${spelling}`);
+  }
+  types.declared.add(value.name);
+  types.decls.push(`pub struct ${value.name} { ${fields.join(", ")} }`);
+  return true;
+}
+
+/**
+ * Spell the `pub enum` declaration one signature reached: the variants in
+ * their recorded declaration order, a payload variant spelling its payload
+ * list (`Dot(i32, string)`), a payload-less variant its bare name. False
+ * when a payload's row is unspellable, like the struct's.
+ */
+function declareEnum(value: Extract<RhoAbiValueType, { kind: "enum" }>, types: SurfaceTypes, flatWire: boolean): boolean {
+  if (types.declared.has(value.name)) return true;
+  const variants: string[] = [];
+  for (const variant of value.variants) {
+    const payloads: string[] = [];
+    for (const payload of variant.payloads) {
+      const spelling = rhoSpelling(payload.value, types, flatWire);
+      if (spelling === undefined) return false;
+      payloads.push(spelling);
+    }
+    variants.push(payloads.length === 0 ? variant.name : `${variant.name}(${payloads.join(", ")})`);
+  }
+  types.declared.add(value.name);
+  types.decls.push(`pub enum ${value.name} { ${variants.join(", ")} }`);
+  return true;
+}
+
+/**
+ * Spell the `extern "ns" type` declaration one extern-handle position
+ * needs: the namespace and the declared name are what the row records.
+ * False never today — the row is self-contained — the shape mirrors the
+ * other declarations so a future kind rides the same refusal path.
+ */
+function declareExternType(value: Extract<RhoAbiValueType, { kind: "extern-handle" }>, types: SurfaceTypes): boolean {
+  if (types.declared.has(value.name)) return true;
+  types.declared.add(value.name);
+  types.decls.push(`extern "${value.ns}" type ${value.name};`);
+  return true;
 }
 
 /** The mangled spelling of a door key: the rho-side name the extern spells. */
@@ -115,13 +241,21 @@ export function generateLinkDepSurface(dep: LinkDependency): LinkDepSurface | un
   const genericSeen = new Set<string>();
   const exportByName = new Map<string, (typeof abi.exports)[number]>();
   for (const row of abi.exports) if (!exportByName.has(row.name)) exportByName.set(row.name, row);
-  const lines: string[] = [
+  // The canonical-flat wire: a dep whose capability list names the policy
+  // crosses its composite GROUP doors as the flat member expansion — a
+  // multi-value call convention the consumer's plain call does not speak —
+  // so the surface keeps every heap shape out and spells the flat kinds
+  // only (the one wire that is its own expansion either way).
+  const flatWire = abi.capabilities.includes("canonical-flat");
+  const types: SurfaceTypes = { decls: [], declared: new Set() };
+  const header: string[] = [
     `// The link surface of ${dep.name} — generated from the dependency's own`,
     `// rho_abi section (the truth), not from its sources. Do not edit: the`,
     `// signatures are what the dependency shipped; a stale copy refuses at`,
     `// the link verification instead of type-checking against one.`,
     "",
   ];
+  const externs: string[] = [];
   for (const door of abi.link.doors) {
     const key = door.name.slice(1); // the door's `$` prefix
     const exportRow = exportByName.get(door.name);
@@ -129,7 +263,7 @@ export function generateLinkDepSurface(dep: LinkDependency): LinkDepSurface | un
     const params: string[] = [];
     let spellable = true;
     exportRow.params.forEach((p, i) => {
-      const spelling = rhoSpelling(p);
+      const spelling = rhoSpelling(p, types, flatWire);
       if (spelling === undefined) {
         spellable = false;
         return;
@@ -139,14 +273,17 @@ export function generateLinkDepSurface(dep: LinkDependency): LinkDepSurface | un
     });
     let result = "";
     if (exportRow.result !== undefined) {
-      const spelling = rhoSpelling(exportRow.result);
+      const spelling = rhoSpelling(exportRow.result, types, flatWire);
       if (spelling === undefined) spellable = false;
       else result = ` -> ${spelling}`;
     }
     if (!spellable) {
-      // The door carries a shape outside the door boundary set: the surface
-      // leaves it out (the producer never writes one for a listed item — the
-      // seeding refuses it; a hand-built section just narrows).
+      // The door carries a shape the rows cannot spell (the packed-element
+      // array's stride-only row, the kinds a door never carries): the
+      // surface leaves it out rather than guessing — the producer never
+      // writes one for a listed item (the seeding refuses it), and a
+      // hand-built section just narrows. The declarations the failed walk
+      // reached stay: valid shapes, spelled for the doors that did spell.
       continue;
     }
     const rhoName = linkDoorRhoName(key);
@@ -157,8 +294,13 @@ export function generateLinkDepSurface(dep: LinkDependency): LinkDepSurface | un
         genericItems.push(item);
       }
     }
-    lines.push(`extern "${moduleKey}" fn ${rhoName}(${params.join(", ")})${result};`);
+    externs.push(`extern "${moduleKey}" fn ${rhoName}(${params.join(", ")})${result};`);
     externWasmFields.set(rhoName, door.name);
   }
+  // The declarations the signatures reached ride before the doors (types
+  // first, first-reach order, a blank line between the blocks); a surface
+  // whose doors carry no named shape stays byte-identical to the flat-only
+  // spelling.
+  const lines = types.decls.length > 0 ? [...header, ...types.decls, "", ...externs] : [...header, ...externs];
   return { source: lines.join("\n") + "\n", externWasmFields, genericItems };
 }
