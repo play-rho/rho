@@ -5994,6 +5994,11 @@ function guardedRun(wasm, contract, ctx) {
       "--process-mib", String(budgetMib),
       "--tree-mib", String(budgetMib),
       "--timeout", String(wallSeconds),
+      // These children are sub-second jobs (node start, compiler import,
+      // instantiate, run): the runner's default 0.1 s sweep can land twice
+      // inside one child's whole life, so the budget would ride on the
+      // child's shape. A 20 ms sweep always lands inside one.
+      "--interval", "0.02",
       "--quiet",
       "--log", wlog,
       "--",
