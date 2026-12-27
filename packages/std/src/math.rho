@@ -1526,13 +1526,12 @@ pub fn fmod(x: f64, y: f64) -> f64 {
     // exponent step with at most one subtraction each keeps it exact and
     // cheap for any width of y, subnormal included.
     r = mx % my;
-    let mut d = ex - ey;
-    while d > 0 {
+    let d = ex - ey;
+    for _ in 0..d {
       r = r + r;
       if r >= my {
         r = r - my;
       }
-      d -= 1;
     }
     scale = ey;
   } else {
@@ -2408,8 +2407,7 @@ pub fn fma(a: f64, b: f64, c: f64) -> f64 {
   // Q = the string's bits [top-52, top], guard bit top-53, sticky the
   // bits below — read straight off the string, no shift gymnastics.
   let mut q = 0i64;
-  let mut i = 0;
-  while i <= 52 {
+  for i in 0..=52 {
     let p = top - 52 + i;
     if p >= 0 {
       let b = strBit(hi, lo, thi, tlo, p);
@@ -2417,7 +2415,6 @@ pub fn fma(a: f64, b: f64, c: f64) -> f64 {
         q = q | 1i64 << i;
       }
     }
-    i += 1;
   }
   let mut guard = 0;
   if top >= 53 {
