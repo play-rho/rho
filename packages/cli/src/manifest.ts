@@ -723,8 +723,20 @@ export function loadManifest(filePath: string): Manifest {
         return normalized;
       });
     } else {
+      // The scaffold's dependency notes sit at the end of the [package]
+      // table, so a hand-written dependency appended at the file's end is
+      // the one unknown key a first-hour author meets: when the value reads
+      // like a dependency row (a path string, or the version/package/npm
+      // table), the refusal names the [dependencies] table it wants.
+      const looksLikeDependency =
+        (typeof value === "string" && /[\\/]/.test(value)) ||
+        (typeof value === "object" && value !== null && !Array.isArray(value) &&
+          Object.keys(value).some((k) => k === "version" || k === "package" || k === "npm"));
+      const dependencyCure = looksLikeDependency
+        ? `; this reads like a dependency entry, and a dependency rides the '[dependencies]' table — its header on its own line, the entry under it ('rho add <package>' writes both for a registry package)`
+        : "";
       throw new ManifestError(
-        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, source, entry, namespace, description, license`,
+        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, source, entry, namespace, description, license${dependencyCure}`,
       );
     }
   }
