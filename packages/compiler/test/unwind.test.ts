@@ -344,6 +344,39 @@ describe("unwind: abort stays byte-identical; the pad facts are unwind-only", ()
   });
 });
 
+describe("unwind: a v128 local under the pads", () => {
+  // The boundary landing's payload scratch is declared after the
+  // function's own wasm locals — an INDEX-space position. The frame's
+  // byte-unit count is not that position: a v128 slot weighs two units
+  // but takes one index, so a base read off the unit count points the
+  // scratch past the declared locals and hands the engine an invalid
+  // module. The pin: any function carrying a vector local instantiates
+  // and answers under the pads.
+  it("a function carrying a v128 local instantiates and answers under unwind", async () => {
+    const source = "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); return v.f32x4ExtractLane(0) as i32; }";
+    const wasm = compileOk(source, "unwind");
+    const instance = await instantiateRho(wasm.slice(), () => null);
+    assert.equal((instance.exports["main"] as () => number)(), 1);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("the boundary scratch lands where the declared locals end, v128 slots included", async () => {
+    // A v128 local riding a heap sibling: the entry's scratch must sit
+    // after the vector slot's one index, not after its two frame units.
+    const source = [
+      "fn main() -> i32 {",
+      "  let mut xs: Array[f32] = Array.new(4, fn(i: i32) -> f32 { (i + 2) as f32 });",
+      "  let v = xs.loadF32x4(0).bits();",
+      "  return v.f32x4ExtractLane(0) as i32;",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const instance = await instantiateRho(wasm.slice(), () => null);
+    assert.equal((instance.exports["main"] as () => number)(), 2);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The trap-in-cleanup edges: a trap inside a defer's own work (the natural
 // replay's and the pad's replay's own answers), the boundary landing under a

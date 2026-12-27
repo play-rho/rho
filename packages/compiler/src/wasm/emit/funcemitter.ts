@@ -124,6 +124,13 @@ export class FuncEmitter {
    */
   readonly frameSlotUnits: number;
   /**
+   * The count of assigned wasm local indices (params, then declared locals;
+   * a v128 local takes one index). The unwind boundary appends its payload
+   * scratch AFTER these — an index-space base, not the frame's byte-unit
+   * count (`frameSlotUnits`, which weighs a v128 slot as two units).
+   */
+  readonly wasmLocalCount: number;
+  /**
    * This body's source-map sites, in byte order: `at` is the site's offset
    * RELATIVE TO THE BODY'S FIRST BYTE (the locals declaration), `src` the
    * composite source offset the site maps to. Populated while emitting —
@@ -212,6 +219,11 @@ export class FuncEmitter {
       frameUnits += l.wasm === "v128" ? 2 : 1;
     }
     this.frameSlotUnits = frameUnits;
+    // The next unassigned wasm local index: every param and declared local
+    // took one index (a v128 slot weighs two frame units but ONE index).
+    // The unwind boundary's scratch locals start here — an index-space
+    // count, never the frame's byte-unit count (see fe-unwind.ts).
+    this.wasmLocalCount = nextIdx;
   }
 
   wIdx(irLocalIndex: number): number | undefined {
