@@ -629,6 +629,29 @@ string element, a Map lookup. Mut-*method* calls through an index step stay
 refused (E0212's receiver law: the borrowed-receiver surface does not
 traverse collections).
 
+The one element read this place law does not underwrite is the struct-array
+lever's own: over an `Array[S]` whose plain-struct elements ride the inline
+strided storage (no per-element heap object, the lever's twin-home law), the
+index read `a[i]` hands out a FRESH boxed twin — a new heap object holding
+the element's member words copied out, its heap-field handles dup'd — and a
+field or place write through a binding that holds the twin (`let mut p =
+a[0]; p.x = 5;`) mutates the copy alone. Elsewhere a plain struct is a
+reference type (`let y = p; y.f = v` mutates p's object), so the spelling
+reads as an element write; the checker refuses it at the write rather than
+let the mutation die unseen (E0252, the unboxed twin write family), naming
+the read the twin came from and the two ways out: the round-trip place
+(`a[0].x = 5` — the paragraph above's own shape, which lowers as one
+get-box, the field write, and the set-decompose), or the explicit copy when
+a scratch value is what you meant (`let mut p = a[0].clone();`). The
+compound forms and the `.get(i)` spelling are the same read and refuse the
+same way; a write past a re-binding is judged by the new value (another
+index read is another twin, anything else is no twin); a descent through the
+twin's heap-typed fields reaches shared pointees (`o.inner.v = 9` — the
+handle word the twin copied names the same object the element's slot does)
+and stays legal, as does every write through a boxed-array read (the slot's
+shared element object) and every member write on a value-struct array's
+group copy (the value law's own).
+
 A user type joins the surface with the `Index` trait, a compiler-provided
 declaration (a user `trait Index` is rejected as a duplicate) the impl needs no
 trait of its own:

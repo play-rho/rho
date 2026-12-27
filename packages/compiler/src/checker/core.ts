@@ -197,6 +197,25 @@ export interface LocalVar {
    */
   sliceFrozenPaths?: Map<string, number>;
   /**
+   * The spelled index read this binding's value came from, when that read is
+   * an unboxed-element array's (`Array[S]` over a plain struct whose elements
+   * ride the inline strided storage — the minted `def.unboxedArrayTag`): every
+   * index read over such an array boxes a FRESH twin (a new heap object whose
+   * member words are copied out of the element's slot, its heap-field handles
+   * dup'd), so the binding is a private copy the array's element never
+   * aliases — and a field or place write through the binding mutates the twin
+   * alone. That is the silent lost write the checker refuses (E0252, the
+   * unboxed-twin-write family); the string names the twin's origin in the
+   * refusal's message and its round-trip fix (`"a[0]"`, `"grid.rows[i]"`).
+   * A whole-binding plain assignment clears it (the new value may be anything,
+   * a place the write could reach included) or re-sets it (another index read
+   * over a qualifying array is another twin). The twin-from-any-other-source
+   * shapes never set it: a boxed-array read hands out the shared element
+   * object the slot points at, a value-struct array read hands out the group
+   * copy the value law keeps, and `x.clone()` is the explicit copy.
+   */
+  unboxedTwinFrom?: string;
+  /**
    * True once a closure captured this `let mut` variable MUTABLY: the variable
    * is boxed into a heap cell shared by the enclosing function and every
    * capturing closure (see `noteLocalUse`). Immutable bindings and parameters

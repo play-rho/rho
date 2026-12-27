@@ -965,11 +965,13 @@ describe("borrow-params: the run laws", () => {
   });
 
   it("an array element bound through the converted call stays alias-correct", async () => {
-    // The 18-particles idiom: the element is bound per iteration (a fresh
-    // owned copy from the borrowed get), the call borrows the binding, and
-    // the mutation between iterations lands through the set — the
-    // converted call must read the live binding, and the element's life
-    // stays the program's own on both switch states.
+    // The 18-particles idiom, on the spelling the unboxed twin write law
+    // (E0252) leaves: the element is bound per iteration (a fresh owned
+    // copy from the borrowed get), the call borrows the binding, and the
+    // mutation lands through the round-trip place (the get/set pair the
+    // bound-then-set spelling spelled by hand — a write through the get's
+    // twin refuses). The converted call must read the live binding, and
+    // the element's life stays the program's own on both switch states.
     const src = `
       ${SCORE}
       fn main() -> i32 {
@@ -979,8 +981,7 @@ describe("borrow-params: the run laws", () => {
         while i < 4 {
           let mut p = ts.get(i);
           total += score(i, p);
-          p.id = p.id + 1;
-          ts.set(i, p);
+          ts[i].id = ts[i].id + 1;
           i += 1;
         }
         println("\${total} \${ts[0].id}");

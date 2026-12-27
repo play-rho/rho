@@ -143,6 +143,8 @@ const TOML_OUT = [
   "w2=true",
   "w3=true",
   "w4={ d = 1979-05-27T07:32:00Z }",
+  'w5=k = "a\\u0001b"',
+  "",
   "t1=true",
   "t2=true",
   "t3=a datetime does not ride the tree",

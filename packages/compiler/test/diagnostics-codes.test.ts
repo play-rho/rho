@@ -344,8 +344,10 @@ describe("diagnostics code census", () => {
     // the extern class member law
     // (one host door per declared shape), E0250 the async marks' laws
     // (the async surface's await and registration laws), E0251 the import
-    // visibility law (a cross-module use of a non-pub declaration); the
-    // next new checker family takes E0252. The capability block is contiguous
+    // visibility law (a cross-module use of a non-pub declaration), E0252
+    // the unboxed twin write law (the lost field write through an
+    // unboxed-element array's boxed twin); the
+    // next new checker family takes E0253. The capability block is contiguous
     // E0300..E0305 — E0300 the build-feature-gates family (the simd-off
     // surface rejection), E0301 the panic hook's composite-only registration
     // family, E0302 the host surface's wasi-tier gate (the build's [host]
@@ -357,7 +359,7 @@ describe("diagnostics code census", () => {
     // region's build contract (a shared-region-bytes build without the
     // threads tier — the manifest loader's deliberate pass-through judged
     // at the compile boundary); the next capability family takes E0306.
-    for (let n = 200; n <= 251; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    for (let n = 200; n <= 252; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     for (let n = 300; n <= 305; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0217: W0200 is the fallback
