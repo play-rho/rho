@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * The todo-139 acceptance's teeth: "a clean build leaves `git status`
+ * The clean-build law's teeth: "a clean build leaves `git status`
  * clean". The root `build` script runs this check after every package's
  * build has finished, and refuses the build when the tree carries a
  * visible `.rho.d.ts` trace.
  *
  * Why `.rho.d.ts` is the checked pattern: the bundler plugins' declaration
- * passes drop sidecars beside every `.rho` source they walk (the 139f law:
- * source-side `.rho.d.ts` is an ephemeral, gitignored bundler-dev
+ * passes drop sidecars beside every `.rho` source they walk (the declaration
+ * law: source-side `.rho.d.ts` is an ephemeral, gitignored bundler-dev
  * convenience — packages/esbuild-plugin/src/index.ts walks
  * `absWorkingDir ?? process.cwd()`, the vite plugin walks the vite root),
  * and one esbuild build from an unpinned working directory once dirtied

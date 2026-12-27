@@ -43,8 +43,8 @@ export function libRoot(pkg) {
  * (the dependency key its consumers' imports spell — also the npm scope
  * suffix), the modules it ships, and the sibling packages it depends on.
  * Everything depends on std (the manifests declare it); graphics adds
- * binary and the kernels its byte-window stages share (the item-159
- * consumers' png row pair and YUV byte stages ride kernels/bytes); audio,
+ * binary and the kernels its byte-window stages share (graphics' png
+ * row pair and YUV byte stages ride kernels/bytes); audio,
  * nn and ndarray add the kernels their FIR, reductions and copies share.
  */
 export const LIBRARIES = [

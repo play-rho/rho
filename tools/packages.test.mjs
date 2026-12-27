@@ -14,9 +14,9 @@
  *    arrays, a map, clock and log — the declared dependency's units, and
  *    nothing a program did not declare;
  * 3. @rho-libs/graphics' dependency metadata names std, binary and
- *    kernels — the install footprint the acceptance pins (the item-159
- *    consumers' png row pair and YUV converts ride kernels/bytes, so the
- *    catalog's sibling row grew the kernels route beside binary).
+ *    kernels — the install footprint the acceptance pins (graphics'
+ *    png row pair and YUV converts ride kernels/bytes, so the catalog's
+ *    sibling row grew the kernels route beside binary).
  *
  * The compile legs run the real pipeline (multi-file projects through the
  * catalog's dependency table, wasm instantiate, the leak gate) exactly as
@@ -154,7 +154,8 @@ describe("the packages law: every unit in exactly one package", () => {
     // The acceptance's install-footprint law: `npm install
     // @rho-libs/graphics` resolves through package.json's dependencies —
     // exactly @play-rho/std, @rho-libs/binary and @rho-libs/kernels for
-    // graphics (the item-159 byte-window stages), exactly @play-rho/std
+    // graphics (the byte-window stages graphics' defilter and YUV
+    // converts ride), exactly @play-rho/std
     // and @rho-libs/kernels for ndarray, exactly @play-rho/std for every
     // other package.
     for (const lib of LIBRARIES) {
