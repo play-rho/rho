@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import {
+  compile,
+  instantiateRho,
+  TRAP_KIND_DIV_FAULT,
+  TRAP_RECORD_ADDR,
+  trapState,
+} from "../src/index.js";
 import type { IrInstr, IrModule } from "../src/index.js";
 
 /**
@@ -743,5 +749,71 @@ describe("borrow-sandwich elision: the off build", () => {
     );
     assert.equal(ret, 30000);
     assert.equal(liveObjects, 0);
+  });
+});
+
+describe("borrow-sandwich elision: a trap inside a retained window under panic = unwind", () => {
+  // The elided windows were judged on abort builds only. This leg traps
+  // INSIDE a promoted retained window: the element get arrives retained
+  // (its caller-side drop deleted) and the division's fault check fires
+  // while the read temp still holds the element's reference. The landing
+  // pad's drop walk — not the deleted body drop — must release the
+  // retained temp and the array: after the unwind the live-object count
+  // reads zero, and the record locates the fault exactly as an abort
+  // build's would.
+
+  const TRAP_SOURCE = `
+    struct P { x: i32, y: i32 }
+    impl Drop for P {
+      fn drop(mut self) {}
+    }
+    fn main() -> i32 {
+      let mut ps: Array[P] = [];
+      let mut i = 0;
+      while i < 4 { ps.push(P { x: i, y: i * 2 }); i += 1; }
+      let zero = 0;
+      let q = ps[2].x / zero;
+      q
+    }
+  `;
+
+  it("the window promotes (the retained get, its drop deleted)", () => {
+    const result = compile(TRAP_SOURCE, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    let promotedGets = 0;
+    const walk = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        if (instr.k === "call" && instr.borrowResult === true) promotedGets += 1;
+        if (instr.k === "if") {
+          walk(instr.then);
+          walk(instr.else);
+        } else if (instr.k === "while") {
+          walk(instr.condInstrs);
+          walk(instr.body);
+        } else if (instr.k === "blockScope") {
+          walk(instr.body);
+        }
+      }
+    };
+    const fn = result.ir!.funcs.find((f) => f.name === "main")!;
+    walk(fn.body);
+    assert.equal(promotedGets, 1, "the element read's window must promote in this exact build");
+  });
+
+  it("the mid-window trap unwinds leak-free with the division's own record", async () => {
+    const result = compile(TRAP_SOURCE, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_DIV_FAULT);
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 0, "the divisor's bits");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 2, "the dividend's bits (ps[2].x)");
+    assert.ok(view.getUint32(TRAP_RECORD_ADDR + 12, true) > 0, "the division site's offset");
+    const state = trapState(instance);
+    assert.equal(state.leaked, 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });
