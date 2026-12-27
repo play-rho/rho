@@ -81,10 +81,18 @@ export const RAW_PRIMITIVES: ReadonlyMap<string, string | undefined> = new Map([
   // documented offsets.
   ["raw_load32", undefined],
   ["raw_load64", undefined],
+  ["raw_load16", undefined],
   ["raw_load8", undefined],
+  ["raw_loadf32", undefined],
+  ["raw_loadf64", undefined],
+  ["raw_loadv128", undefined],
   ["raw_store32", undefined],
   ["raw_store64", undefined],
+  ["raw_store16", undefined],
   ["raw_store8", undefined],
+  ["raw_storef32", undefined],
+  ["raw_storef64", undefined],
+  ["raw_storev128", undefined],
   ["raw_mem_size", undefined],
   ["raw_mem_grow", undefined],
   // The WASI seam's address primitive: a heap byte buffer's payload

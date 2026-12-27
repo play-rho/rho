@@ -72,7 +72,7 @@ export const OP_TABLE_GET = 0x25;
 export const OP_I32_LOAD = 0x28;
 export const OP_I64_LOAD = 0x29;
 export const OP_F32_LOAD = 0x2a;
-const OP_F64_LOAD = 0x2b;
+export const OP_F64_LOAD = 0x2b;
 export const OP_I32_LOAD8_S = 0x2c;
 export const OP_I32_LOAD8_U = 0x2d;
 export const OP_I32_LOAD16_S = 0x2e;
@@ -81,7 +81,7 @@ export const OP_I32_LOAD16_U = 0x2f;
 export const OP_I32_STORE = 0x36;
 export const OP_I64_STORE = 0x37;
 export const OP_F32_STORE = 0x38;
-const OP_F64_STORE = 0x39;
+export const OP_F64_STORE = 0x39;
 export const OP_I32_STORE8 = 0x3a;
 export const OP_I32_STORE16 = 0x3b;
 
