@@ -170,12 +170,15 @@ if sys.platform == "darwin":
             return [int(arr[i]) for i in range(n) if arr[i] > 0]
 
         def footprint(self, pid: int) -> int | None:
+            # Zero is a real answer (a readable process with an empty
+            # footprint — a zombie between exit and reap), not a missing
+            # one; only None means the sampler could not see the pid.
             ru = _RusageV4()
             if self.lib.proc_pid_rusage(pid, 4, ctypes.byref(ru)) == 0:
-                return int(ru.ri_phys_footprint) or None
+                return int(ru.ri_phys_footprint)
             info = _TaskInfo()
             if self.lib.proc_pidinfo(pid, 4, 0, ctypes.byref(info), ctypes.sizeof(info)) > 0:
-                return int(info.pti_resident_size) or None
+                return int(info.pti_resident_size)
             return None
 
         def path(self, pid: int) -> str | None:
@@ -226,7 +229,11 @@ else:
             try:
                 for line in Path(f"/proc/{pid}/status").read_text().splitlines():
                     if line.startswith("VmRSS:"):
-                        return int(line.split()[1]) * 1024 or None
+                        # Zero is a real answer (a readable process with an
+                        # empty footprint — a zombie between exit and reap),
+                        # not a missing one; only None means the sampler
+                        # could not see the pid.
+                        return int(line.split()[1]) * 1024
             except FileNotFoundError:
                 return None  # the process is gone
             except (ValueError, IndexError):
@@ -414,11 +421,15 @@ def run_command(args) -> int:
             except SamplerError:
                 unobserved.add(pid)
                 continue
-            if used is None or used <= 0:
+            if used is None:
                 unobserved.add(pid)
             else:
+                # Zero included: a readable process with an empty footprint
+                # (a zombie between exit and reap) is fully observed, not
+                # hidden — calling it unmeasurable fail-closed the whole
+                # tree on the browser legs' short-lived helpers.
                 memory[pid] = used
-        # No footprint normally means the pid is gone; a liveness probe that
+        # None normally means the pid is gone; a liveness probe that
         # still finds it means observation broke for that pid.
         broken = {pid for pid in unobserved if _alive(pid)}
         tracked.difference_update(unobserved - broken)

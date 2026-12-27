@@ -123,6 +123,32 @@ describe("memwatch run: bounds one command tree", () => {
     assert.equal(quiet.stderr, "");
   });
 
+  test("an observed zero-footprint live process (a zombie child) is not treated as hidden", () => {
+    // A child that exits while its parent never reaps stays in the tree
+    // as a zombie: readable, alive by signal 0, resident zero. The
+    // sampler sees it whole — zero bytes is an answer, not a broken
+    // observation — so the watchdog must ride out the observe grace and
+    // let the command finish. The browser legs' short-lived helpers live
+    // exactly here (a leg that spawns and closes many headless browsers
+    // leaves one unreaped for a moment): treating the zombie class as
+    // unmeasurable fail-closed the whole tree with exit 125 on the
+    // runners (run 52073202576's chrome-contract).
+    const r = guarded([
+      "--quiet", "--process-mib", "128", "--tree-mib", "256", "--observe-grace", "1", "--timeout", "15", "--",
+      python, "-c", [
+        "import subprocess, sys, time",
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(0.05)'])",
+        "time.sleep(2.5)",
+        "child.poll()",
+        "print('zombie-ridden-parent-done')",
+      ].join("\n"),
+    ]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.signal, null);
+    assert.equal(r.stdout, "zombie-ridden-parent-done\n");
+    assert.doesNotMatch(r.stderr, /KILLED/);
+  });
+
   test("kills native memory growth that no JavaScript heap flag bounds", () => {
     // Buffer.alloc is native memory outside the V8 old space; the 32 MiB
     // max-old-space-size is deliberately irrelevant to the watchdog.
