@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, and the trap entry's surface, E0254 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block) — allocated through the current set; the next family takes `E0255` |
+| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, and the trap entry's surface, E0254 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block), E0255 the index overload surface — the further get/set overloads an `impl Index` declares beside the trait's required pair and the one refusal that holds for every index form (no overload's answer is a `Result` or an `Option`) — allocated through the current set; the next family takes `E0256` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (E0300 the build feature gates family — the disabled-feature refusal, E0301 the panic hook's intrinsic-module-only registration, E0302 the host surface's wasi-tier gate, E0303 the target-arm coverage family, E0304 the handle capability law, E0305 the shared region's build contract) and the next capability or feature family takes the table's next code — allocated through the current set; the next family takes `E0306` |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2232,6 +2232,41 @@ fn main() -> i32 {
 
 ```text
 main.rho:9:12: error[E0254]: the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds
+```
+
+<a id="E0255"></a>
+
+### E0255 — index-overload-trap-answer
+
+`E0255` · type checker · the index overload surface
+
+an `impl Index` member whose answer is a `Result` or an `Option` — the one refusal that holds for every index form (the bracket's required `get`, its `set`, and every further `get`/`set` overload the impl declares beside the required pair)
+
+**Cause.** `t[i]` is the trapping read: the trait's required `get` answers the associated `Item` and traps out of range, so the index surface exists to answer the element, never a maybe — an overload answering `Result` or `Option` would hand the bracket a failure shape the trap law refuses, and a read that may fail is an ordinary method the type's author writes under its own name (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an index form
+
+**Fix.** answer the overload with the element type it stores (or the value the impl computes) and spell the non-trapping read as an ordinary method under its own name — `tryGet(...) -> Option[...]` or `getOr(i, fallback)` — which the bracket never reaches
+
+**Example message.**
+
+```text
+an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Grid { cells: Array[i32] }
+impl Index for Grid {
+  type Item = i32;
+  fn get(self, i: i32) -> i32 { return self.cells[i]; }
+  fn set(mut self, i: i32, v: i32) { self.cells[i] = v; }
+  fn get(self, i: i32, j: i32) -> Option[i32] { return None; }
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:6:35: error[E0255]: an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')
 ```
 
 <a id="E0300"></a>

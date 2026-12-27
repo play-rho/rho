@@ -299,7 +299,7 @@ return class extends Base {
       case "IndexExpr": {
         const node = expr as IndexExpr;
         this.walkClosureParamUses(node.object, bare, shadowed);
-        this.walkClosureParamUses(node.index, bare, shadowed);
+        for (const idx of node.indices) this.walkClosureParamUses(idx, bare, shadowed);
         return;
       }
       case "SliceExpr": {
@@ -434,7 +434,7 @@ return class extends Base {
           this.walkClosureParamUses(node.target.object, bare, shadowed);
         } else if (node.target.kind === "IndexTarget") {
           this.walkClosureParamUses(node.target.object, bare, shadowed);
-          this.walkClosureParamUses(node.target.index, bare, shadowed);
+          for (const idx of node.target.indices) this.walkClosureParamUses(idx, bare, shadowed);
         }
         return;
       }
@@ -568,7 +568,7 @@ return class extends Base {
         const node = expr as IndexExpr;
         return (
           this.mentionsClosureParam(node.object, bare, shadowed) ||
-          this.mentionsClosureParam(node.index, bare, shadowed)
+          node.indices.some((idx) => this.mentionsClosureParam(idx, bare, shadowed))
         );
       }
       case "SliceExpr": {
@@ -708,7 +708,7 @@ return class extends Base {
         if (node.target.kind === "IndexTarget") {
           return (
             this.mentionsClosureParam(node.target.object, bare, shadowed) ||
-            this.mentionsClosureParam(node.target.index, bare, shadowed)
+            node.target.indices.some((idx) => this.mentionsClosureParam(idx, bare, shadowed))
           );
         }
         return false;
@@ -783,7 +783,7 @@ return class extends Base {
         return this.operandProbes((expr as FieldExpr).object);
       case "IndexExpr": {
         const node = expr as IndexExpr;
-        return this.operandProbes(node.object) && this.operandProbes(node.index);
+        return this.operandProbes(node.object) && node.indices.every((idx) => this.operandProbes(idx));
       }
       case "UnaryExpr":
         return this.operandProbes((expr as UnaryExpr).operand);

@@ -309,7 +309,7 @@ return class extends Base {
       // the step expression's own recorded type.
       const elem = this.typeOf(step);
       if (!isHeap(elem)) return undefined;
-      const indexExpr = step.kind === "IndexExpr" ? (step as IndexExpr).index : (step as CallExpr).args[0]!;
+      const indexExpr = step.kind === "IndexExpr" ? (step as IndexExpr).indices[0]! : (step as CallExpr).args[0]!;
       const next = this.emitBorrowedElementRead(current!, indexExpr, elem, step.span);
       if (next === undefined) return undefined;
       current = next.index;
@@ -424,7 +424,7 @@ return class extends Base {
         base = this.evalBorrowedReceiver(expr.object);
       }
       if (base === undefined) return undefined;
-      const idx = this.evalToTemp(expr.index, "elemPlaceIdx");
+      const idx = this.evalToTemp(expr.indices[0]!, "elemPlaceIdx");
       if (idx === undefined) return undefined;
       const temp = this.newTemp(elem, "elemPlace");
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemPlaceHeap");

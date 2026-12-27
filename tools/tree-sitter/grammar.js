@@ -125,6 +125,13 @@ module.exports = grammar({
     // forks and the enclosing shape decides.
     [$.fixed_array_type_expression, $._simple_expression],
     [$.array_literal, $._simple_expression],
+    // A comma list inside brackets is both the index list (`a[i, j]`) and
+    // the type-argument list (`f[T, U]`) — GLR holds both alive, and the
+    // call's `(` after the `]` decides (the typed call's dynamic
+    // precedence is the compiler's own typed-call gate's precedence: a
+    // list that spells entries and sits before `(` reads as type
+    // arguments; without the `(` the index list stands).
+    [$.type_arguments, $.index_expression],
   ],
 
   rules: {
@@ -1018,13 +1025,19 @@ module.exports = grammar({
       prec.left(PREC.CALL, seq(field("source", $._expression), "...")),
 
     // Explicit type arguments on a call head: `id[i32](5)`, `Map.new[K, V]()`.
+    // The dynamic precedence carries the typed-call gate's reading past the
+    // index list fork (see the conflicts entry) — when both interpretations
+    // complete, the call's `(` names the typed call.
     typed_call_expression: ($) =>
       prec(
         PREC.INDEX,
-        seq(
-          field("function", $._simple_expression),
-          field("type_arguments", $.type_arguments),
-          field("arguments", $.arguments),
+        prec.dynamic(
+          1,
+          seq(
+            field("function", $._simple_expression),
+            field("type_arguments", $.type_arguments),
+            field("arguments", $.arguments),
+          ),
         ),
       ),
 
@@ -1038,6 +1051,12 @@ module.exports = grammar({
         ),
       ),
 
+    // The bracket's index components: one is the common form, a
+    // comma-separated list (`a[i, j]`) rides the same node with the `index`
+    // field repeated — the components are the receiver's `get`/`set`
+    // overload call's arguments in written order. The slice's two-bounds
+    // shape keeps its own rule (a `..` after the first component is the
+    // slice's seam; a list and a slice never mix).
     index_expression: ($) =>
       prec.left(
         PREC.INDEX,
@@ -1045,6 +1064,7 @@ module.exports = grammar({
           field("object", $._simple_expression),
           "[",
           field("index", $._expression),
+          repeat(seq(",", field("index", $._expression))),
           "]",
         ),
       ),

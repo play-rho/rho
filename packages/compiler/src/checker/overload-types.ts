@@ -109,6 +109,15 @@ export function overloadSigSpelling(name: string, sig: FnSignature): string {
 }
 
 /**
+ * The method member's spelling in an overload-set diagnostic: the receiver
+ * reads as the method's own receiver (the `name` carries the type), so the
+ * parameter list prints the members' arguments without the leading `self`.
+ */
+export function overloadMethodSigSpelling(name: string, sig: FnSignature): string {
+  return `'${name}(${sig.params.slice(1).map((p) => typeName(p.type)).join(", ")}) -> ${typeName(sig.returnType)}'`;
+}
+
+/**
  * The inline-group noun a diagnostic uses for `t`: "a fixed array" for
  * `[T; N]`, "a value struct" otherwise. The E0219 family's carriers are
  * shared by both kinds (a fixed array is an anonymous value struct, so

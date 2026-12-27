@@ -352,7 +352,7 @@ export function collectCallsInExpr(expr: Expr, out: CallExpr[]): void {
       return;
     case "IndexExpr":
       collectCallsInExpr(expr.object, out);
-      collectCallsInExpr(expr.index, out);
+      for (const idx of expr.indices) collectCallsInExpr(idx, out);
       return;
     case "SliceExpr":
       collectCallsInExpr(expr.object, out);
@@ -423,7 +423,9 @@ export function collectCallsInStmt(stmt: Stmt, out: CallExpr[]): void {
       return;
     case "AssignStmt":
       if (stmt.target.kind !== "VarTarget") collectCallsInExpr(stmt.target.object, out);
-      if (stmt.target.kind === "IndexTarget") collectCallsInExpr(stmt.target.index, out);
+      if (stmt.target.kind === "IndexTarget") {
+        for (const idx of stmt.target.indices) collectCallsInExpr(idx, out);
+      }
       collectCallsInExpr(stmt.value, out);
       return;
     case "DeferStmt":

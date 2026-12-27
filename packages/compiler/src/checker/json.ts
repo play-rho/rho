@@ -862,7 +862,7 @@ return class extends Base {
                       ),
                     ),
                   ],
-                  { kind: "IndexExpr", object: jIdent("cs"), index: jInt(0), span: showZeroSpan() },
+                  { kind: "IndexExpr", object: jIdent("cs"), indices: [jInt(0)], span: showZeroSpan() },
                 ),
               ),
               jArm(jWildcardPat(), this.bailArm(pathParts, ["expected a character"], errName)),
@@ -942,7 +942,7 @@ return class extends Base {
     const elems: Expr[] = [];
     fields.forEach((f, i) => {
       const jsonBinding = `t${i}j`;
-      stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("items"), index: jInt(i), span: showZeroSpan() }));
+      stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("items"), indices: [jInt(i)], span: showZeroSpan() }));
       stmts.push(jLet(`t${i}`, this.decodeExpr(jIdent(jsonBinding), f.type, jsonName, errName, [...pathParts, "[", jInt(i), "]"])));
       elems.push(jIdent(`t${i}`));
     });
@@ -1034,7 +1034,7 @@ return class extends Base {
         const jsonBinding = `p${pi}j`;
         const valBinding = `p${pi}`;
         payloadIdents.push(valBinding);
-        stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("vals"), index: jInt(pi), span: showZeroSpan() }));
+        stmts.push(jLet(jsonBinding, { kind: "IndexExpr", object: jIdent("vals"), indices: [jInt(pi)], span: showZeroSpan() }));
         stmts.push(jLet(valBinding, this.decodeExpr(jIdent(jsonBinding), p, jsonName, errName, [...pathParts, "values[", jInt(pi), "]"])));
       });
       return jIf(
@@ -1102,7 +1102,7 @@ return class extends Base {
                 jWhile(
                   jBin("<", jIdent("i"), jMethod(jIdent("items"), "len", [])),
                   jBlock([
-                    jLet("ej", { kind: "IndexExpr", object: jIdent("items"), index: jIdent("i"), span: showZeroSpan() }),
+                    jLet("ej", { kind: "IndexExpr", object: jIdent("items"), indices: [jIdent("i")], span: showZeroSpan() }),
                     jLet("e", this.decodeExpr(jIdent("ej"), elem, jsonName, errName, this.elemPath([], "i"))),
                     jStmt(jMethod(jIdent("out"), "push", [jIdent("e")])),
                     {

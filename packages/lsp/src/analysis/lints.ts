@@ -167,7 +167,9 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
       return;
     case "AssignStmt":
       if (stmt.target.kind === "FieldTarget") lintBindingsInExpr(stmt.target.object, out);
-      else if (stmt.target.kind === "IndexTarget") lintBindingsInExpr(stmt.target.index, out);
+      else if (stmt.target.kind === "IndexTarget") {
+        for (const idx of stmt.target.indices) lintBindingsInExpr(idx, out);
+      }
       lintBindingsInExpr(stmt.value, out);
       return;
     case "WhileStmt":
@@ -233,7 +235,7 @@ function lintBindingsInExpr(expr: Expr, out: LintBinding[]): void {
       return;
     case "IndexExpr":
       lintBindingsInExpr(expr.object, out);
-      lintBindingsInExpr(expr.index, out);
+      for (const idx of expr.indices) lintBindingsInExpr(idx, out);
       return;
     case "TryExpr":
     case "CastExpr":
@@ -482,7 +484,7 @@ function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
       if (stmt.target.kind === "FieldTarget") lintExpr(stmt.target.object, doc, out);
       else if (stmt.target.kind === "IndexTarget") {
         lintExpr(stmt.target.object, doc, out);
-        lintExpr(stmt.target.index, doc, out);
+        for (const idx of stmt.target.indices) lintExpr(idx, doc, out);
       }
       lintExpr(stmt.value, doc, out);
       lintCycleAssignment(stmt, doc, out);
@@ -538,7 +540,7 @@ function lintExpr(expr: Expr, doc: AnalysisDoc, out: Diagnostic[]): void {
       return;
     case "IndexExpr":
       lintExpr(expr.object, doc, out);
-      lintExpr(expr.index, doc, out);
+      for (const idx of expr.indices) lintExpr(idx, doc, out);
       return;
     case "TryExpr":
     case "CastExpr":

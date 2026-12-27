@@ -747,7 +747,7 @@ return class extends Base {
     let terminalIndex: Expr;
     if (terminal.kind === "IndexExpr") {
       terminalArray = (terminal as IndexExpr).object;
-      terminalIndex = (terminal as IndexExpr).index;
+      terminalIndex = (terminal as IndexExpr).indices[0]!;
     } else {
       terminalArray = ((terminal as CallExpr).callee as FieldExpr).object;
       terminalIndex = (terminal as CallExpr).args[0]!;
@@ -787,7 +787,7 @@ return class extends Base {
       const stepArray = stepIsGet
         ? ((step as CallExpr).callee as FieldExpr).object
         : (step as IndexExpr).object;
-      const stepIndex = stepIsGet ? (step as CallExpr).args[0]! : (step as IndexExpr).index;
+      const stepIndex = stepIsGet ? (step as CallExpr).args[0]! : (step as IndexExpr).indices[0]!;
       const elemType = this.typeOf(stepArray).kind === "array" ? (this.typeOf(stepArray) as { elem: RhoType }).elem : undefined;
       if (elemType === undefined || !isHeap(elemType)) return undefined;
       const ubStep = unboxedArrayElem(elemType);

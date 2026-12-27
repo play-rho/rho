@@ -51,7 +51,7 @@ function childExprs(e: Expr): Expr[] {
     case "FieldExpr":
       return [e.object];
     case "IndexExpr":
-      return [e.object, e.index];
+      return [e.object, ...e.indices];
     case "SliceExpr":
       return [e.object, e.start, e.end];
     case "TryExpr":
@@ -205,7 +205,10 @@ return class extends Base {
         case "AssignStmt": {
           // The write-through forms: `rest[i] = v` and the compound assigns.
           if (!inClosure && stmt.target.kind === "IndexTarget" && isRest(stmt.target.object)) {
-            return walkExpr(stmt.target.index, inClosure) || walkExpr(stmt.value, inClosure);
+            return (
+              stmt.target.indices.some((idx) => walkExpr(idx, inClosure)) ||
+              walkExpr(stmt.value, inClosure)
+            );
           }
           return (
             walkExpr(stmt.target as unknown as Expr, inClosure) || walkExpr(stmt.value, inClosure)
@@ -270,8 +273,10 @@ return class extends Base {
         case "IndexExpr":
           // `rest[i]` — a read, or the base of a write; the element moves as
           // a copy, the view stays.
-          if (!inClosure && isRest(e.object)) return walkExpr(e.index, inClosure);
-          return walkExpr(e.object, inClosure) || walkExpr(e.index, inClosure);
+          if (!inClosure && isRest(e.object)) {
+            return e.indices.some((idx) => walkExpr(idx, inClosure));
+          }
+          return walkExpr(e.object, inClosure) || e.indices.some((idx) => walkExpr(idx, inClosure));
         case "SliceExpr":
           // `rest[a..b]` builds a second reference to the region the refined
           // form does not hand out.

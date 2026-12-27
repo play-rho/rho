@@ -240,7 +240,7 @@ return class extends Base {
         // the first check and would report the move on the replay.
         return !this.methodValues.has(recv) && this.replaySafeReceiver(recv.object);
       case "IndexExpr":
-        return this.replaySafeReceiver(recv.object) && this.replaySafeReceiver(recv.index);
+        return this.replaySafeReceiver(recv.object) && recv.indices.every((idx) => this.replaySafeReceiver(idx));
       case "UnaryExpr":
         return this.replaySafeReceiver(recv.operand);
       case "BinaryExpr":

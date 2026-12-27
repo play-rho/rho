@@ -507,7 +507,7 @@ return class extends Base {
             return;
           }
           walkExpr(expr.object);
-          walkExpr(expr.index);
+          for (const idx of expr.indices) walkExpr(idx);
           return;
         }
         case "SliceExpr": {
@@ -625,7 +625,7 @@ return class extends Base {
           if (stmt.target.kind === "FieldTarget") walkExpr(stmt.target.object);
           if (stmt.target.kind === "IndexTarget") {
             walkExpr(stmt.target.object);
-            walkExpr(stmt.target.index);
+            for (const idx of stmt.target.indices) walkExpr(idx);
           }
           walkExpr(stmt.value);
           const opTarget = this.compoundAssignCalls.get(stmt);
