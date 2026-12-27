@@ -9,7 +9,19 @@ import {
   skipOnSaturatedMachine,
   skipWallPin,
 } from "./wall-pins.js";
-import { compile, emitMinimalModule, rcBalanceDiagnostics, type RcVerifyResult } from "../src/index.js";
+import {
+  check,
+  compile,
+  compileWithForcedUnwindPads,
+  emitMinimalModule,
+  lowerModule,
+  rcBalanceDiagnostics,
+  type CheckResult,
+  type RcVerifyResult,
+  type UnwindPadResult,
+} from "../src/index.js";
+import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
+import { buildUnwindPads } from "../src/unwind.js";
 
 // A compiled module with a `main` imports `proc_exit` for its generated
 // `_start` wrapper; these tests call `main` directly, so the shim never runs.
@@ -116,5 +128,71 @@ describe("diagnostic census: E0900 and E0008 are pinned", () => {
     const result = compile(fns);
     assert.ok(result.diagnostics.length <= 202, `expected a bounded report, got ${result.diagnostics.length}`);
     assert.ok(result.diagnostics.some((d) => d.code === "E0008"));
+  });
+});
+
+describe("diagnostic census: E0901 is pinned through a compile", () => {
+  // No rho source can drive `compile` into the landing-pad refusal: the
+  // pads compose from rc-insert's own recorded facts, so the verification
+  // firing means a compiler bug. The failure shape is pinned through the
+  // test-only injection point, using a genuinely failing pad result — a
+  // real pipeline's main lowered and rc-inserted, then one frame's record
+  // mutated to name a local the function does not declare.
+  function failingPadResult(): { checked: CheckResult; failing: UnwindPadResult } {
+    const source = [
+      "struct Box { v: i32 }",
+      "fn main() -> i32 {",
+      "  let b = Box { v: 1 };",
+      "  let mut n = 0;",
+      "  n = n + 1;",
+      "  0",
+      "}",
+    ].join("\n");
+    const checked = check(source);
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const ir = lowerModule(checked, { panic: true });
+    runPassPipeline(
+      ir,
+      pipelineConfigOf({ opt: "speed", build: { panic: "unwind" } }),
+      undefined,
+      undefined,
+      { only: ["rc-insert"] },
+    );
+    const main = ir.funcs.find((f) => f.name === "main");
+    assert.ok(main !== undefined);
+    main.unwindFrames = [[99]];
+    const failing = buildUnwindPads(ir);
+    assert.equal(failing.ok, false, "a pad drop naming an undeclared local cannot compose");
+    return { checked, failing };
+  }
+
+  it("compile's landing-pad refusal branch returns ok:false with E0901 diagnostics merged in", () => {
+    const { checked, failing } = failingPadResult();
+    const result = compileWithForcedUnwindPads(
+      checked,
+      { build: { panic: "unwind" } },
+      failing,
+    );
+    assert.equal(result.ok, false, "the landing-pad refusal must fail the compile");
+    assert.equal(result.wasm, undefined, "no wasm is emitted past the refusal");
+    assert.ok(result.ir, "the IR is still returned for debugging");
+
+    for (const d of failing.diagnostics) {
+      const mapped = result.diagnostics.find((x) => x.code === "E0901");
+      assert.ok(mapped !== undefined, "each pad refusal maps to an E0901");
+      assert.equal(mapped.severity, "error");
+      assert.equal(
+        mapped.message,
+        `unwind landing pad in '${d.func}': ${d.message}`,
+        "the pad verification's text is quoted under the branch's own prefix",
+      );
+      assert.equal(mapped.start, 0);
+      assert.equal(mapped.end, 0);
+    }
+    assert.equal(
+      result.diagnostics.filter((d) => d.code === "E0901").length,
+      failing.diagnostics.length,
+      "one E0901 per pad-refusal diagnostic, no others",
+    );
   });
 });

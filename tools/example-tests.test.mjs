@@ -4,7 +4,17 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileProject, format, instantiateRho, rhoClockGroupFor } from "../packages/compiler/dist/src/index.js";
+import {
+  compile,
+  compileProject,
+  format,
+  instantiateRho,
+  offsetToLineCol,
+  rhoClockGroupFor,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_RECORD_ADDR,
+  trapState,
+} from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/examples/", import.meta.url));
@@ -79,4 +89,74 @@ describe("example test suites (tests/examples/*.test.rho)", () => {
       );
     });
   }
+});
+
+describe("the trap-record fixture (tests/examples/trap-record.rho)", () => {
+  // The catalog's showcased programs all end clean, and a trap ends the
+  // run — a deliberately trapping program cannot sit in examples/ under
+  // the recorded-run law, and no rho-side suite can hold the record
+  // either (the trap ends the suite's own run before any check reads).
+  // So the fixture lives beside the pins it serves and this leg holds
+  // its record: the failing read's own facts (kind, index, length, the
+  // source offset naming the failing site), the progress lines printed
+  // before the trap, and the leak law on both panic modes — the abort
+  // build leaves the trapping frame's array unreleased (no pads exist),
+  // the unwinding build's pads release it. A checked failure leaves the
+  // host a complete failure report; this pin is that law's witness.
+  const FIXTURE = join(TESTS_DIR, "trap-record.rho");
+
+  async function trapOf(panic) {
+    const source = readFileSync(FIXTURE, "utf8");
+    const compiled = compile(source, { path: FIXTURE, build: { panic } });
+    assert.equal(
+      compiled.ok,
+      true,
+      `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed");
+    const stdout = { text: "" };
+    const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    });
+    assert.throws(() => instance.exports.main(), WebAssembly.RuntimeError, "main must trap");
+    const memory = instance.exports.memory;
+    const view = new DataView(memory.buffer);
+    return {
+      source,
+      stdout: stdout.text,
+      kind: view.getUint32(TRAP_RECORD_ADDR, true),
+      index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+      length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+      offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+      live: instance.exports.__rho_live_objects(),
+    };
+  }
+
+  it("the failing read fills the located record and prints its progress first", async () => {
+    const rec = await trapOf("unwind");
+    assert.equal(rec.stdout, "count 4\n", "the progress line ran before the failing read");
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 7, "the offending index");
+    assert.equal(rec.length, 4, "the collection's length");
+    assert.ok(rec.offset > 0, "the record locates the failing site");
+    const loc = offsetToLineCol(rec.source, rec.offset);
+    assert.equal(loc.line, rec.source.split("\n").findIndex((l) => l.includes("xs.get(e)")) + 1);
+    assert.ok(rec.source.slice(rec.offset, rec.offset + 9).startsWith("xs.get(e)"), "the offset names the read");
+  });
+
+  it("the unwinding build releases the trapping frame; both modes leave the same record", async () => {
+    const unwind = await trapOf("unwind");
+    assert.equal(unwind.live, 0, "the pads released the array the trapping frame held");
+    const abort = await trapOf("abort");
+    assert.deepEqual(
+      [abort.kind, abort.index, abort.length, abort.offset],
+      [unwind.kind, unwind.index, unwind.length, unwind.offset],
+      "the two panic modes leave the same record",
+    );
+  });
+
+  it("the fixture is in canonical format", () => {
+    const source = readFileSync(FIXTURE, "utf8");
+    assert.equal(format(source), source, "the fixture must be formatter-clean like every showcased shape");
+  });
 });

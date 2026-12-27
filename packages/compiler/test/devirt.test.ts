@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho, lowerModule } from "../src/index.js";
+import { check, compile, instantiateRho, lowerModule, TRAP_KIND_DIV_FAULT, TRAP_RECORD_ADDR, trapState } from "../src/index.js";
 import type { IrInstr } from "../src/index.js";
 
 async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
@@ -466,5 +466,50 @@ describe("devirt: post-inline pass", () => {
     assert.equal(shape.directHoisted.length, 0);
     const { value } = await runMain(source);
     assert.equal(value, 202);
+  });
+});
+
+describe("devirt: a trap inside the devirtualized closure under panic = unwind", () => {
+  // The devirtualized shapes above were judged on abort builds only. This
+  // leg compiles the hot-loop shape with `panic: "unwind"`: the stable
+  // closure's dispatch goes direct (the precondition below pins it) and
+  // the closure body's division fault fires inside the loop. The landing
+  // pads must release what the loop held — the closure object among it —
+  // and the record locates the fault exactly as an abort build's would.
+  const source = `
+    fn main() -> i32 {
+      let zero = 0;
+      let f = fn(x: i32) -> i32 { return (x + 41) / zero; };
+      let mut acc = 0;
+      let mut i = 0;
+      while i < 5 {
+        acc = acc + f(i);
+        i += 1;
+      }
+      acc
+    }
+  `;
+
+  it("the hot-loop dispatch goes direct in the unwinding build", () => {
+    const result = compile(source, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    const main = result.ir!.funcs.find((f) => f.name === "main");
+    assert.ok(main, "expected a main function in the IR");
+    const shape = dispatchShape(main!.body);
+    assert.equal(shape.indirect, 0, "the stable closure's dispatch must go direct under unwind too");
+  });
+
+  it("the trap inside the closure unwinds leak-free with the division's own record", async () => {
+    const result = compile(source, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_DIV_FAULT);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 0, "the divisor's bits");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 41, "the dividend's bits (the first iteration's x + 41)");
+    assert.equal(state.leaked, 0, "the pads released the loop's closure object");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });

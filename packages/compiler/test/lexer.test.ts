@@ -676,6 +676,33 @@ describe("lexer: diagnostic messages are pinned", () => {
     const finalMs = Math.min(elapsed, again);
     assert.ok(finalMs < 5000, `tokenizing took ${finalMs.toFixed(0)}ms (min across rounds) — must terminate quickly`);
   });
+
+  it("the truncation note's boundary: 99 and 100 diagnostics report clean, 101 appends the note", () => {
+    // One unknown character per line, the count spelled exactly: the note
+    // is the CAP's voice — it fires when a diagnostic was dropped, never
+    // when the report fits. At the cap itself (100) nothing was dropped,
+    // so no note; one past it, the 101st is dropped and the note speaks.
+    const soup = (lines: number): string => "`\n".repeat(lines);
+    const at99 = tokenize(soup(99));
+    assert.equal(at99.diagnostics.length, 99);
+    assert.equal(
+      at99.diagnostics.some((d) => d.code === "E0008"),
+      false,
+      "a 99-diagnostic report is not truncated — no note",
+    );
+    const at100 = tokenize(soup(100));
+    assert.equal(at100.diagnostics.length, 100);
+    assert.equal(
+      at100.diagnostics.some((d) => d.code === "E0008"),
+      false,
+      "a report exactly at the cap dropped nothing — no note",
+    );
+    const at101 = tokenize(soup(101));
+    assert.equal(at101.diagnostics.length, 101, "100 reported diagnostics plus the note");
+    const note = at101.diagnostics.at(-1)!;
+    assert.equal(note.code, "E0008");
+    assert.equal(note.message, "too many diagnostics; stopped reporting after 100");
+  });
 });
 
 describe("lexer: string escape corners", () => {

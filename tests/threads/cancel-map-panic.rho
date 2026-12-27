@@ -1,0 +1,103 @@
+// The worker-panic proof: a kernel that traps mid-chunk surfaces as a
+// named failure, deterministically, with no worker left behind.
+//
+// THE SHAPE. One chunk of ten elements maps through the two-worker pool.
+// The kernel is out[e] = e * 2 + 1, except at element TRAP_AT: there the
+// kernel divides by a zero it loads from the staging area — a checked
+// division whose fault the lowering fills into the trap record just
+// before the wasm division traps. Worker 0's slice covers the low half
+// (elements 0..4 — the split is a pure function of (count, workers), so
+// which worker meets the trap is not the scheduler's business), and it
+// writes elements 0, 1, 2, then traps AT element 3 before writing it.
+// Worker 1's slice (elements 5..9) holds no trap point; it runs to its
+// arrive. The chunk's arrival barrier counts one arrival of two, so it
+// never rises.
+//
+// THE SURFACING. A worker that trapped mid-chunk never arrives, and a
+// bare park on the chunk barrier has no death detection — the wait would
+// hang forever on exactly the failure this proof exists to pin. Main
+// therefore waits the barrier through std/atomic's watchdog pattern
+// (spinPastI32): a budget orders of magnitude past any healthy chunk,
+// and a spent budget is the trapped worker's signature on main's side —
+// main names the state on stderr (the mid-chunk evidence: element 0
+// carries the kernel's answer, element 3 keeps its sentinel) and traps.
+// The run ends at exit 1 with the pool terminated: the panicked worker
+// is gone, the healthy one is reaped, nothing parks past the process.
+//
+// WHAT EVERY SCHEDULE ANSWERS. Worker 0's fate is fixed (it traps at 3),
+// so cells 0..4 are not racy: 0, 1 and 2 hold the kernel's exact
+// answers, 3 and 4 keep their sentinel -1. The eprintln before the trap
+// reads exactly those cells, so the surfaced line is the same in every
+// round; worker 1's cells are its own race and no assertion reads them.
+import "std/atomic";
+import "std/parallel";
+
+const CHUNK: i32 = 10;
+
+const TRAP_AT: i32 = 3;
+
+const SPINS: i32 = 500000000;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let data = parallel.dataBase();
+  let seq = parallel.waitGo(0);
+  if seq < 0 {
+    return 0;
+  }
+  let count = parallel.currentCount();
+  let start = parallel.sliceStart(count, 2, workerId);
+  let len = parallel.sliceLen(count, 2, workerId);
+  let out = data + 48;
+  let mut i = 0;
+  while i < len {
+    let e = start + i;
+    if e == TRAP_AT {
+      // The panic, mid-chunk: the staging area's cell 0 holds the input
+      // value 0, so this division faults (the kind-3 record's fill rides
+      // the check) and this worker dies before its arrival.
+      let zero = atomic.loadI32(data + 0);
+      let q = 10 / zero;
+      atomic.storeI32(out + e * 4, q);
+    }
+    atomic.storeI32(out + e * 4, e * 2 + 1);
+    i += 1;
+  }
+  parallel.arrive(2);
+  0
+}
+
+fn main() -> i32 {
+  let data = parallel.dataBase();
+  let staging = data;
+  let out = data + 48;
+  // The sentinels first: every output cell reads -1 until a kernel maps it.
+  let mut i = 0;
+  while i < CHUNK {
+    atomic.storeI32(out + i * 4, -1);
+    i += 1;
+  }
+  // The inputs are the element indices; cell 0's input 0 is what the
+  // trapping kernel divides by.
+  let mut i = 0;
+  while i < CHUNK {
+    atomic.storeI32(staging + i * 4, i);
+    i += 1;
+  }
+  parallel.publishChunk(1, CHUNK);
+  // The barrier wait with the watchdog: the panicked worker never
+  // arrives, so a bare park would hang the run on its own failure. A
+  // spent budget names the state and traps — the deterministic surface.
+  let done = atomic.regionBase() + 8;
+  if atomic.spinPastI32(done, 0, SPINS) == 0 {
+    let at0 = atomic.loadI32(out + 0 * 4);
+    let at3 = atomic.loadI32(out + 3 * 4);
+    eprintln("watchdog: barrier stuck — a worker trapped mid-chunk; at0=${at0} at3=${at3}");
+    unreachable("watchdog: the chunk's arrival barrier never rose");
+  }
+  // Unreachable in this proof: the barrier cannot rise with one worker
+  // dead. The healthy-path tail exists so the program stays an ordinary
+  // chunk consumer should the trap point ever move.
+  parallel.shutdown();
+  0
+}

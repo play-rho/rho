@@ -307,6 +307,35 @@ describe("std/parallel: the bounded SPSC ring's two-worker proof", () => {
       );
     }
   });
+
+  it("a worker panicking mid-chunk surfaces as a named failure and leaves no worker behind (rho run --workers 2)", () => {
+    // tests/threads/cancel-map-panic.rho: the kernel traps at the run's
+    // element 3 (a checked zero division), so worker 0 — whose slice the
+    // split gives the low half, whatever the scheduler did — writes
+    // elements 0..2 and dies before its arrival. The chunk's barrier
+    // never rises, and main's watchdog (a budget orders of magnitude past
+    // any healthy chunk) is the surfacing: stderr names the state (the
+    // mapped prefix and the untouched trap cell — worker 0's fate is
+    // fixed, so cells 0..4 are not racy) and traps, the run exits 1, and
+    // the exit arriving at all is the no-leak law (a parked worker left
+    // behind would hold the process open). Three rounds: every round must
+    // answer with the same lines — a wedged run would ride the runCli
+    // ceiling out as a killed leg, named.
+    for (let round = 0; round < 3; round++) {
+      const run = runCli(["run", "--workers", "2", join(proofsDir, "cancel-map-panic.rho")]);
+      assert.equal(run.status, 1, `round ${round} must fail, not hang: stdout ${run.stdout} stderr ${run.stderr}`);
+      assert.match(
+        run.stderr,
+        /watchdog: barrier stuck — a worker trapped mid-chunk; at0=1 at3=-1/,
+        `round ${round}: the surfaced state must name the mid-chunk evidence: ${run.stderr}`,
+      );
+      assert.match(
+        run.stderr,
+        /watchdog: the chunk's arrival barrier never rose/,
+        `round ${round}: the trap must name the stuck barrier: ${run.stderr}`,
+      );
+    }
+  });
 });
 
 describe("std/parallel: the MPMC queue's cross-thread occupancy law", () => {

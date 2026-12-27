@@ -401,6 +401,65 @@ describe("LSP lifecycle and stdio wiring", () => {
     assert.equal((responses[1] as JsonRpcResponse).id, 2);
     assert.equal((responses[1] as JsonRpcResponse).result, null);
   });
+
+  it("reassembles a Content-Length header delivered in fragmented writes and answers", async () => {
+    // The wire owes the session nothing about write boundaries: a client
+    // may split a frame anywhere — mid-header text included — and the
+    // stdio host must buffer until the frame completes. The initialize
+    // frame below goes out in pieces that cut inside the header's own
+    // spelling, and the server must still answer it.
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const outParser = new ContentLengthParser();
+    const received: JsonRpcMessage[] = [];
+    let exitCode: number | undefined;
+
+    output.on("data", (chunk: Buffer) => {
+      for (const ev of outParser.push(chunk)) {
+        if (ev.kind === "message") received.push(ev.message);
+      }
+    });
+
+    const running = startStdioServer(input, output, (code) => {
+      exitCode = code;
+    }, { workerAnalysis: false });
+
+    const frame = encodeMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { processId: null, rootUri: null, capabilities: {} },
+    });
+    // Fragment inside the header text itself: `Content-L` | `ength:` |
+    // ` N\r` | `\n\r` | `\n` | the body's halves.
+    const headerEnd = frame.indexOf("\r\n\r\n") + 4;
+    const body = frame.subarray(headerEnd);
+    const colon = frame.indexOf(":");
+    input.write(frame.subarray(0, colon - 5));
+    input.write(frame.subarray(colon - 5, colon + 1));
+    input.write(frame.subarray(colon + 1, headerEnd - 3));
+    input.write(frame.subarray(headerEnd - 3, headerEnd - 1));
+    input.write(frame.subarray(headerEnd - 1, headerEnd));
+    input.write(body.subarray(0, body.byteLength >> 1));
+    input.write(body.subarray(body.byteLength >> 1));
+
+    input.write(encodeMessage({ jsonrpc: "2.0", id: 2, method: "shutdown" }));
+    input.write(encodeMessage({ jsonrpc: "2.0", method: "exit" }));
+    input.end();
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    running.stop();
+
+    assert.equal(exitCode, 0);
+    assert.equal(received.length, 2, "the fragmented frame produced exactly its one response");
+    const initResp = received[0] as JsonRpcResponse;
+    assert.equal(initResp.id, 1);
+    assert.equal(initResp.error, undefined);
+    assert.equal((initResp.result as InitializeResult).capabilities.hoverProvider, true);
+    const shutdownResp = received[1] as JsonRpcResponse;
+    assert.equal(shutdownResp.id, 2);
+    assert.equal(shutdownResp.result, null);
+  });
 });
 
 describe("LSP diagnostics (didOpen / didChange / didClose)", () => {

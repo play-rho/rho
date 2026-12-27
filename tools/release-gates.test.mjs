@@ -210,3 +210,60 @@ describe("release gate: the fast subset runs green", () => {
     assert.deepEqual(slow, ["suite", "pack", "consumer", "site", "fuzz"]);
   });
 });
+
+// The runner's table and verdict, imported directly: the script runs its
+// main only when executed as the entry, so an import sees the exports.
+const { GATES, verifyNoSkippedLegs } = await import(RUNNER);
+
+describe("release gate: the named-guard law (zero silent skips)", () => {
+  // The corpus gates whose legs carry named guards (the browser and
+  // Electron gates, the spawn-heavy files' load gate) must not vanish
+  // from a release run: the runner reads the suites' own skip summaries,
+  // zero is the only clean answer, and any skip enumerates — every
+  // skipped leg's named line — in the failure text. A run that counted a
+  // pass over a corpus that shrank is not a release run.
+
+  it("every corpus gate answers to the no-silent-skip verdict", () => {
+    for (const id of ["suite", "isolated-consumer"]) {
+      const gate = GATES.find((g) => g.id === id);
+      assert.ok(gate, `gate '${id}' exists`);
+      assert.equal(gate.verify, verifyNoSkippedLegs, `gate '${id}' carries the named-guard verdict`);
+    }
+  });
+
+  it("a run with zero skips passes clean", () => {
+    const out = [
+      "ℹ tests 11700",
+      "ℹ pass 11700",
+      "ℹ fail 0",
+      "ℹ skipped 0",
+    ].join("\n");
+    assert.equal(verifyNoSkippedLegs(out), undefined, "zero skips is the clean answer");
+  });
+
+  it("any skip enumerates: the total and every named line ride the failure text", () => {
+    const out = [
+      "  ﹣ the Chrome contract corpus (0.412ms) # no Chrome or Chromium found (set RHO_BROWSER)",
+      "  ﹣ the spawn-heavy pre-flight (1.2ms) # machine saturated (load 12.4 over the bar)",
+      "ℹ tests 9",
+      "ℹ pass 7",
+      "ℹ fail 0",
+      "ℹ skipped 2",
+    ].join("\n");
+    const problem = verifyNoSkippedLegs(out);
+    assert.ok(problem !== undefined, "skips must not pass");
+    assert.match(problem, /2 leg\(s\) skipped/, "the failure names the total");
+    assert.match(problem, /tolerates zero named-guard skips/, "the failure states the law");
+    assert.match(problem, /no Chrome or Chromium found/, "the failure enumerates the browser skip's reason");
+    assert.match(problem, /machine saturated/, "the failure enumerates the load skip's reason");
+    assert.match(problem, /ℹ skipped 2/, "the failure carries the run's own summary line");
+  });
+
+  it("a summary-shaped number inside a test name never counts as a skip", () => {
+    // The verdict reads the test runner's summary line, not prose: an
+    // output that only mentions skipped-shaped text in a title reports
+    // zero.
+    const out = "ℹ tests 3\nℹ pass 3\nℹ fail 0\nℹ skipped 0\nsome log line mentioning skipped 17 legs\n";
+    assert.equal(verifyNoSkippedLegs(out), undefined);
+  });
+});

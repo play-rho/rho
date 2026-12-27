@@ -36,6 +36,7 @@ interface FuncEmitterUnwind {
   popTraceEntry(): void;
   readonly fn: IrFunc;
   readonly frameSlotUnits: number;
+  readonly wasmLocalCount: number;
   readonly localTypes: number[];
   emitUnwindWrapper(pad: IrInstr[] | undefined, boundary: boolean): void;
 }
@@ -55,7 +56,12 @@ export function WithUnwind<TBase extends FuncEmitterCtor>(Base: TBase) {
       // unwinding; every other function only carries the intermediate
       // wrapper when its pad exists, and needs no scratch.
       if (unwindEmit && (this.fn.name === "main" || this.fn.exported === true)) {
-        this.padScratchBase = this.frameSlotUnits;
+        // The scratch base is an INDEX count — every assigned wasm local
+        // took one index (a v128 slot weighs two frame units but one
+        // index) — never the frame's byte-unit count, whose v128 weighting
+        // would point the scratch past the declared locals and hand the
+        // engine an invalid module.
+        this.padScratchBase = this.wasmLocalCount;
         for (let i = 0; i < 6; i++) this.localTypes.push(valTypeByte("i32"));
       }
     }
