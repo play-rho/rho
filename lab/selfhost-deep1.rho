@@ -1,4 +1,4 @@
-// Lab kernel (lane-selfhost, the stack-depth leg): the minimal recursion
+// Lab kernel (self-hosting readiness, the stack-depth leg): the minimal recursion
 // frame — one i32 parameter, no locals, one call operand in flight. The
 // probe script rewrites the probeDepth body's integer per probe (the
 // applySmallSizes shape: `fn probeDepth() -> i32 { N }` over three lines)

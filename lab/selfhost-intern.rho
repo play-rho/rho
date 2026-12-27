@@ -1,4 +1,4 @@
-// Lab kernel (lane-selfhost, the dogfooding census leg): the interning
+// Lab kernel (self-hosting readiness, the dogfooding census leg): the interning
 // shape — the compiler's TypeContext interns every type under a string key
 // in a JS Map; the registry interns structural content hashes in a linear
 // scan (packages/compiler/src/wasm/emit/module.ts's fixed 2048-entry

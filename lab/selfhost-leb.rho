@@ -1,4 +1,4 @@
-// Lab kernel (lane-selfhost, the dogfooding census leg): the byte-assembly
+// Lab kernel (self-hosting readiness, the dogfooding census leg): the byte-assembly
 // and LEB128 encoding shape a self-hosted emitter needs, spelled in rho —
 // one growable Bytes (the runtime's amortized grow law) receiving 200,000
 // signed LEB128 i64 values and 200,000 unsigned LEB128 u32 lengths, framed

@@ -1,4 +1,4 @@
-// Lab kernel (lane-selfhost, the file-I/O leg): the self-hosting file
+// Lab kernel (self-hosting readiness, the file-I/O leg): the self-hosting file
 // workload a rho compiler needs, spelled through today's std/fs seam —
 // walk a source tree (listDir + stat, recursive), read every file's bytes
 // (readFile), digest them (FNV-1a-64 over the bytes, the compiler-cache's

@@ -1,4 +1,4 @@
-// The incremental-lowering scaling record (item 117): a synthetic project of
+// The incremental-lowering scaling record: a synthetic project of
 // 2,000 files (~10 functions each), compiled three ways through one
 // in-process cache —
 //
