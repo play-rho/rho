@@ -63,32 +63,6 @@ Working rules for every item:
 
 ## Toolchain, libraries and distribution
 
-### 118. The engine matrix's first green composite run
-
-**Why.** The repository's GitHub Actions has never run a workflow — no
-run is registered. The four legs in
-`.github/workflows/engine-matrix.yml` (the Chrome, Firefox and Safari
-contract jobs and the nightly JSC bench) exist, and their local
-equivalents answer where a machine can — the Chrome contract suite
-green, the bench measuring JSC with SpiderMonkey skipping by name, the
-Firefox leg skipping by name without a browser, the Safari leg failing
-loudly with its one-line cure (`safaridriver --enable`) — but no
-composite run has ever answered them, and `docs/engine-matrix.md`'s
-Firefox row publishes its cells from the first green run.
-
-**Change.** The workflows ride the repository's first pushed state and
-the legs answer on the composite: the three browser jobs and the nightly
-bench run green (SpiderMonkey stays out — Mozilla ships no official
-prebuilt `jsshell` for the runners), the bench record uploads as its
-per-commit artifact, and the Firefox cells land in
-`docs/engine-matrix.md` from the green run.
-
-**Acceptance.** The workflow's runs are green on the composite —
-`chrome-contract`, `firefox-contract`, `safari-contract` and the nightly
-`jsc-bench` — with the bench record uploaded as the
-`engine-startup-<commit>` artifact and the Firefox row's cells published
-in `docs/engine-matrix.md` from the green run.
-
 ### 161. Npm-first installation and end-user documentation
 
 **Why.** A new user cannot install rho from the instructions as the tree
