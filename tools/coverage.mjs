@@ -51,6 +51,7 @@ function parseArgs(argv) {
   const opts = { suites: [], top: 12, json: null, keep: false, from: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === "--") continue; // the pnpm run separator rides in with forwarded args
     if (a === "--help" || a === "-h") {
       console.log(
         "Usage: pnpm coverage [--suite compiler|cli|lsp|playground|vscode ...] [--top N] [--json PATH] [--keep]\n" +

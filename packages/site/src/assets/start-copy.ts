@@ -19,7 +19,7 @@ export const START_COPY: Copy = {
 
     "start.install.title": "Install the command",
     "start.install.body":
-      "Node.js 24 or newer is the only requirement. One <code>npm install -g @play-rho/cli</code> puts the <code>rho</code> command on your <code>PATH</code> — your shell and your npm scripts see the same <code>rho</code>. A project adds the standard library the way it adds any npm package: <code>npm install @play-rho/std</code>.",
+      "Node.js 24 or newer is the only requirement. One <code>npm install -g @play-rho/cli</code> puts the <code>rho</code> command on your <code>PATH</code> — your shell and your npm scripts see the same <code>rho</code>. A rho project adds a library by package name: <code>rho add @play-rho/std</code> records the manifest's dependency and installs it in one step.",
 
     "start.first.title": "Your first program",
     "start.first.body":
@@ -57,7 +57,7 @@ export const START_COPY: Copy = {
 
     "start.install.title": "安装命令",
     "start.install.body":
-      "唯一的要求是 Node.js 24 或更新版本。一条 <code>npm install -g @play-rho/cli</code> 就把 <code>rho</code> 命令装上 <code>PATH</code>——shell 和 npm 脚本看到的是同一个 <code>rho</code>。项目要加标准库，与加任何 npm 包一样：<code>npm install @play-rho/std</code>。",
+      "唯一的要求是 Node.js 24 或更新版本。一条 <code>npm install -g @play-rho/cli</code> 就把 <code>rho</code> 命令装上 <code>PATH</code>——shell 和 npm 脚本看到的是同一个 <code>rho</code>。rho 项目按包名加库：<code>rho add @play-rho/std</code> 一步记下清单依赖并完成安装。",
 
     "start.first.title": "第一个程序",
     "start.first.body":
