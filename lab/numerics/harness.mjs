@@ -135,7 +135,13 @@ export function runClockedWasmtime(argv, wasmBytes, slug) {
   const path = join(dir, `${slug.replace(/[^a-zA-Z0-9._-]+/g, "-")}.wasm`);
   try {
     writeFileSync(path, wasmBytes);
-    const proc = spawnSync(argv[0], [...argv.slice(1), path], {
+    // The argv's "<module>" placeholder (the Rust reference's clocked
+    // exports spell their invocation with the module last) becomes the
+    // real path; an argv without it appends the path.
+    const full = argv.includes("<module>")
+      ? argv.map((a) => (a === "<module>" ? path : a))
+      : [...argv, path];
+    const proc = spawnSync(full[0], [...full.slice(1)], {
       encoding: "utf8",
       timeout: 600000,
     });
@@ -340,7 +346,8 @@ export async function takeWasmtime(config, prepared, { rounds = 2, argv = ["wasm
     const ms = {};
     for (const n of rotated) {
       const arm = prepared[n];
-      const out = runClockedWasmtime(arm.argv ?? argv, arm.wasm, `${config.name}-${n}`);
+      const armArgv = (arm.argv ?? argv).map((a) => (a === "<module>" ? "<module>" : a));
+      const out = runClockedWasmtime(armArgv, arm.wasm, `${config.name}-${n}`);
       ms[n] = out.ms;
       if (checksum === null) checksum = `ck=${out.ck}`;
       if (`ck=${out.ck}` !== checksum) {
