@@ -188,7 +188,7 @@ users learn whether `*` works.
   operator traits.
 - An operator trait impl for a generic type may need a bound the type's
   declaration does not carry — the dense array's operators exist for its
-  `Dtype` rows only — so it takes the bound on the block (item 185):
+  `Dtype` rows only — so it takes the bound on the block (a bounded impl block):
   `impl[T: Dtype] Mul for NdArray[T]`.
 
 **Acceptance.** Operator programs under `tests/syntax/` compile and run: an
@@ -317,44 +317,6 @@ shared memory is not); the builtins reference, the hosts and ABI
 documentation, the syntax index and the site's port change in the same
 landing; the suite and the claimcheck probes are green.
 
-### 180. A type parameter named through a projection, and a phantom parameter
-
-**Release class.** Blocking.
-
-**Why.** A generic struct's type parameter must appear in a field type so
-inference has a sample, and the check reads each field type for the
-parameter itself: `data: Array[T.Store]` — the parameter named only through
-an associated-type projection — is refused as though `T` were absent
-(E0225), although that field's type already resolves per instantiation
-whenever another field names the parameter. The handle whose buffer type is
-a projection of its dtype parameter is the shape the numeric stack's
-storage/compute separation needs (item 168): the int8 row's parameter is a
-real scalar type whose storage is the byte, and the 8-bit floats' parameter
-is a marker type with no scalar type at all. The workaround — a field that
-exists only to name the parameter — is a word of storage per handle and a
-member the surface never meant to show.
-
-**Change.**
-
-- The appearance check counts a type parameter named anywhere inside a
-  field type, through an associated-type projection included; the field
-  type is resolved at each instantiation as it already is when another
-  field names the parameter.
-- A struct may declare a phantom parameter, named in no field type: its
-  instantiations are spelled by the explicit type-argument list or an
-  annotation, exactly as a generic function's unused parameter is today,
-  and the inference law for present parameters is unchanged.
-- A static path through a projection (`T.C.fromBits(...)`) stays refused:
-  the conversion is a trait method.
-
-**Acceptance.** A generic struct whose only typed field is an array of its
-parameter's associated type compiles, instantiates at two impls and runs; a
-struct with a phantom parameter instantiates by the explicit list and by an
-annotation and refuses inference from a value; the absent-parameter refusal
-still fires for a parameter the declaration neither names in a field nor
-declares phantom; the generics reference and its site port carry the law;
-the suite is green.
-
 ### 181. Shared numeric buffers: bulk data resident in the shared memory
 
 **Release class.** Blocking — the shared buffer is a published surface (the
@@ -436,68 +398,6 @@ addresses exist and are pinned (one instruction each); the threads
 reference, the atomics reference, the hosts documentation and the site's
 port carry the law; the suite's threads legs run in CI and are green.
 
-### 185. A bound on an impl block
-
-**Release class.** Blocking — the dense array's two operation classes (item
-171), its operators (item 176) and the mask row (item 168) are written
-against it.
-
-**Why.** A bound is written on a type's declaration only. An impl block —
-inherent or a trait impl — repeats the declaration's parameter names and
-adds nothing: a projection through a parameter the declaration left unbound
-is refused with the instruction to bound it on the declaration (E0207), and
-no spelling of a bound on the impl parses (probed 2026-12-28: `impl
-Widening for Arr[T]` over a struct declared `Arr[T]` cannot name
-`T.Compute`). One generic container therefore cannot offer a method to
-some of its element types only: `NdArray[bool]` and `NdArray[f32]` cannot
-share the structural surface and differ in the numeric one, and an operator
-cannot be defined for the numeric rows alone. The spellings that exist are
-a second type per capability or a free function beside the type, and both
-are surface that publication freezes. The partial inherent impl already
-lets a method exist for one fixed argument (`impl List[i32]`); the generic
-form of that law is what is missing. Published without it, the dense array
-would ship the degraded spelling — a separate mask type, the numeric
-operations as free functions, no operators — and reaching the intended
-surface later would be a breaking change: the class of deferral the
-group's rule refuses.
-
-**Change.**
-
-- An impl block may bound a type parameter the declaration leaves free:
-  `impl[T: Dtype] NdArray[T] { ... }`, and a trait impl the same way
-  (`impl[T: Dtype] Add for NdArray[T]`). The declaration's own bounds still
-  hold; the block's are additional.
-- Resolution: a method, an operator or a trait member of such a block is a
-  candidate for an instance only where the instance's type argument carries
-  the block's bound. A call that lacks it is refused naming the missing
-  bound and the block that needs it, beside the candidate types.
-- Coherence: at most one impl of one trait for one generic type head,
-  whatever its bounds — a bounded impl and an unbounded one of one trait
-  for the same head overlap and refuse, as two bounded ones do; the
-  existing key (trait, implementing type, `Rhs` after item 176) is
-  unchanged.
-- Inside the block the parameter carries every bound, the declaration's and
-  the block's, for operators, projections and method calls alike.
-- Monomorphization stays per instantiation, and a block whose bound no
-  instantiation carries is not instantiated.
-- The formatter, the tree-sitter grammar, the editor syntaxes, the LSP's
-  hover and completion, the generics reference, its site port and
-  `docs/errors.md` change in the same landing.
-
-**Acceptance.** Programs under `tests/syntax/` compile, format
-idempotently and run: a struct declared without a bound whose bounded impl
-blocks supply a method and an operator for the rows that carry the bound;
-the refusal of the same method on an instance without the bound, naming it;
-two such blocks on one type for two different bounds; the coherence
-refusals (a bounded and an unbounded impl of one trait for one head; two
-impls whose bounds coincide) with their `docs/errors.md` pages; a bounded
-trait impl consumed from generic code bounded by that trait; and every
-existing impl and bounded generic unchanged. IR review shows a bounded
-block's methods compiled per instantiation with no runtime test of the
-bound; the formatter round-trips the spelling without losing a comment;
-the tree-sitter grammar and the LSP's hover and fix-its are exercised
-through the installed editor; the full suite is green.
-
 ### 186. A trait member without a receiver, called through the type parameter
 
 **Release class.** Blocking — the numeric protocol's identities,
@@ -527,7 +427,7 @@ surface.
   its receiverless members through the parameter.
 - The member is not callable on a concrete type in 0.1.0 (`i32.zero()`
   stays refused), and a static path through a projection
-  (`T.C.fromBits`) stays refused as item 180 says.
+  (`T.C.fromBits`) stays refused as the static-path refusal.
 - A trait may mix members with and without a receiver; a member with a
   receiver keeps its law untouched.
 - The LSP's hover and completion, the formatter, the generics reference,
@@ -1099,7 +999,7 @@ primitive are the compiler's own.
   of cells into the compute lane type and write it back, without a receiver
   like every protocol member. Storage and compute are the same type for the
   plain dtypes and differ for the stored-only ones.
-- **The handle's two classes** rest on item 185: `NdArray[T: Cell]` carries
+- **The handle's two classes** rest on the bounded impl block: `NdArray[T: Cell]` carries
   the structural surface, and its numeric methods and operators live in
   impl blocks bounded `[T: Dtype]`. No handle carries a value of its
   dtype parameter: the protocol is reached through the type.
@@ -1133,7 +1033,7 @@ primitive are the compiler's own.
     cells), compute `f32`.
   - `f8e4m3`, `f8e5m2` — library dtypes with no scalar type: storage bytes,
     compute `f32`, the decode and encode kernels of item 179; the dtype
-    parameter is a marker type (item 180's phantom parameter).
+    parameter is a marker type (the phantom parameter).
   - the 4-bit formats — not dense-array rows: `@rho-libs/kernels` owns them as
     packed weight blocks (`PackedI4`, `PackedU4` — the packed bytes, the
     element count and the per-block scales) with quantize, dequantize,
@@ -1463,7 +1363,7 @@ faces — with the following complete 0.1 surface:
   the dtype table and the mask row `bool`; a user type joins by its own
   `impl Cell for T`. The numeric operations (arithmetic, math, reductions,
   linear algebra) and the operators of item 176 live in impl blocks bounded
-  `[T: Dtype]` (item 185), so they are refused for the mask row and for a
+  `[T: Dtype]` (a bounded impl block), so they are refused for the mask row and for a
   user cell type that has no compute type, the missing bound named. Nothing
   in the public surface names a dtype's module: the per-dtype modules
   disappear before publication.
