@@ -514,6 +514,14 @@ export const SYNTAX_INVENTORY = [
     sections: ["Generics", "Impl block bounds"],
   },
   {
+    file: "receiverless-members.rho",
+    group: "composite",
+    spellings: ["trait Numeric { fn zero() -> Self; }", "T.zero()", "T.load(buffer, i)"],
+    spec: ["receiverless members", "fn zero() -> Self", "not callable on a concrete type"],
+    readme: [],
+    sections: ["Receiverless members", "Supertraits"],
+  },
+  {
     file: "const-generics.rho",
     group: "composite",
     spellings: [

@@ -23,7 +23,8 @@ import {
   STRING_METHODS,
   type BuiltinMethodSpec,
 } from "@play-rho/compiler/builtins-doc";
-import type { BlockExpr, CheckResult, FnDecl, RhoType, TypeExpr } from "./compiler-types.js";
+import { traitMethodSignature } from "./completion.js";
+import type { BlockExpr, CheckResult, FnDecl, RhoType, TraitDecl, TypeExpr } from "./compiler-types.js";
 import {
   CompletionItemKind,
   constructorCompletionItems,
@@ -377,8 +378,12 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
   const receiverArgs = typeArgsText(typeName);
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
-  const pushMethod = (method: { name: string; params: { name: string; type: TypeExpr }[]; returnType?: TypeExpr; typeParams?: string[] }, paramNames: string[]): void => {
+  const pushMethod = (method: { name: string; params: { name: string; type: TypeExpr; isSelf?: boolean }[]; returnType?: TypeExpr; typeParams?: string[] }, paramNames: string[]): void => {
     if (method.name === "<error>" || seen.has(method.name)) return;
+    // The value receiver resolves only the receiver members: a receiverless
+    // member (`fn zero() -> Self`) answers through the type parameter alone
+    // (`T.zero()`), never on a value, so it stays out of this list.
+    if (method.params[0]?.isSelf !== true) return;
     seen.add(method.name);
     // `self` is the receiver: the shown signature starts at the first argument.
     const selfFirst = method.params[0]?.name === "self" ? 1 : 0;
@@ -796,6 +801,70 @@ function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionIte
 }
 
 /**
+ * The receiverless members a bounded type parameter's bounds provide: the
+ * ident before the dot names the enclosing generic declaration's type
+ * parameter, and its bound traits — their supertraits included, read off
+ * the source module's own declarations — list the members that take no
+ * receiver. The call through the parameter (`T.zero()`, `T.load(buf, i)`)
+ * is the one spelling a receiverless member resolves, so the after-dot
+ * list is exactly that member set. Undefined when the ident names no
+ * bounded parameter of the enclosing declaration.
+ */
+function boundParamMemberCompletions(doc: AnalysisDoc, dotOffset: number): CompletionItem[] | undefined {
+  const receiverToken = findIdentBeforeOffset(doc.tokens, dotOffset);
+  if (receiverToken === undefined) return undefined;
+  const enclosingFn = findEnclosingFn(doc.module, dotOffset);
+  if (enclosingFn === undefined) return undefined;
+  const params = enclosingFn.typeParams ?? [];
+  if (!params.includes(receiverToken.text)) return undefined;
+  const bound = (enclosingFn.typeParamBounds ?? []).find((b) => b.param === receiverToken.text);
+  if (bound === undefined) return undefined;
+  // The bound traits and their transitive supertraits, in bound order, read
+  // off the module's own declarations — the same closure the checker's
+  // bound-backed resolutions walk.
+  const declared = new Map<string, TraitDecl>();
+  for (const item of doc.module.items) {
+    if (item.kind === "TraitDecl" && item.name !== "<error>") declared.set(item.name, item);
+  }
+  const ordered: TraitDecl[] = [];
+  const entered = new Set<string>();
+  const walk = (name: string): void => {
+    if (entered.has(name)) return;
+    entered.add(name);
+    const decl = declared.get(baseTypeName(name));
+    if (decl === undefined) return;
+    ordered.push(decl);
+    for (const sup of writtenSupertraits(decl)) walk(sup);
+  };
+  for (const t of bound.traits) walk(t.name);
+  const items: CompletionItem[] = [];
+  const seen = new Set<string>();
+  for (const trait of ordered) {
+    for (const method of trait.methods) {
+      // A receiverless member is the set: `self` spelled nowhere. A
+      // receiver member resolves on a value of the type, never through the
+      // parameter, so it stays out of this list.
+      if (method.params[0]?.isSelf === true) continue;
+      if (method.name === "<error>" || seen.has(method.name)) continue;
+      seen.add(method.name);
+      const detail = traitMethodSignature(method);
+      items.push({
+        label: method.name,
+        kind: CompletionItemKind.Method,
+        detail,
+        ...methodCallFields(detail),
+      });
+    }
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+/** The written supertrait names of a source trait declaration. */
+function writtenSupertraits(trait: TraitDecl): string[] {
+  return (trait.supertraits ?? []).map((te) => (te as { name: string }).name);
+}
+
+/**
  * The error-recovery guess for a dot position whose receiver the analysis
  * cannot type: the identifier before the dot matches exactly ONE declared
  * type's name, case-insensitively — offer that type's member surface (the
@@ -869,6 +938,11 @@ export function dotCompletions(
     // constructor forms when no local shadows the name.
     const sugar = constructorCompletionsOnTypeName(doc, dotOffset);
     if (sugar !== undefined) return sugar;
+    // A bounded type parameter's head (`T.` inside the generic body): the
+    // bounds' receiverless members — supertraits included — are the member
+    // set the call through the parameter resolves.
+    const boundMembers = boundParamMemberCompletions(doc, dotOffset);
+    if (boundMembers !== undefined) return boundMembers;
     // Error recovery — the receiver could not be typed. An identifier that
     // is one declared type's name, case-insensitively, completes that type's
     // members: the one "did you mean this type" guess worth making. Anything

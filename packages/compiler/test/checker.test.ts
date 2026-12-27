@@ -1887,19 +1887,17 @@ describe("checker: generic argument inference from container shapes", () => {
   });
 });
 
-describe("checker: every trait and impl method takes self", () => {
-  // The dispatch model passes the receiver as params[0]; a method without
-  // `self` would register a parameter-less signature whose argument-count
-  // arithmetic goes negative and crashes the checker on the first call.
-  it("rejects a self-less trait method, at declaration", () => {
-    const result = compile("trait A { fn m() -> i32; }\nfn main() -> i32 { return 0; }");
-    assert.equal(result.ok, false);
-    assert.ok(
-      result.diagnostics.some((d) =>
-        d.message.includes("trait method 'm' must take 'self' as its first parameter"),
-      ),
-      JSON.stringify(result.diagnostics),
-    );
+describe("checker: trait members spell one receiver shape, impls match it", () => {
+  // A trait member spells the receiver form (`self` first) or the
+  // receiverless form — `self` spelled nowhere, parameters the trait's shape
+  // carries (`fn zero()`, `fn widen(x: Self) -> Self.Acc`). The impl spells
+  // the member the same way the trait does: a receiver where the trait
+  // spells one, no receiver where it spells none. The dispatch model still
+  // passes the receiver as params[0] for the receiver form, so an impl
+  // method whose trait spells a receiver refuses without it.
+  it("accepts a receiverless trait member, at declaration", () => {
+    const result = compile("trait A { fn m() -> i32; fn n(x: i32) -> i32; }\nfn main() -> i32 { return 0; }");
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 
   it("rejects a self-less impl method, on both concrete and generic impls", () => {
@@ -1925,25 +1923,28 @@ describe("checker: every trait and impl method takes self", () => {
     );
   });
 
-  it("rejects a trait method whose first parameter is not self", () => {
-    const result = compile("trait A { fn m(x: i32) -> i32; }\nfn main() -> i32 { return 0; }");
+  it("rejects an impl that spells a receiver where the trait spells none", () => {
+    const result = compile(
+      "trait A { fn m() -> i32; }\nstruct S { v: i32 }\nimpl A for S { fn m(self) -> i32 { return 5; } }\nfn main() -> i32 { return 0; }",
+    );
     assert.equal(result.ok, false);
     assert.ok(
       result.diagnostics.some((d) =>
-        d.message.includes("trait method 'm' must take 'self' as its first parameter"),
+        d.message.includes("method 'm' must not take a receiver"),
       ),
       JSON.stringify(result.diagnostics),
     );
   });
 
-  it("a dyn call on a self-less trait method is a clean diagnostic, not a crash", () => {
+  it("a dyn type over a trait carrying a receiverless member refuses the trait-object form", () => {
     const result = compile(
-      "trait A { fn m() -> i32; }\nstruct S { v: i32 }\nimpl A for S { fn m(self) -> i32 { return 5; } }\nfn main() -> i32 { let d = S { v: 1 } as dyn A; return d.m(); }",
+      "trait A { fn m() -> i32; fn n(self) -> i32; }\nstruct S { v: i32 }\nimpl A for S { fn m() -> i32 { return 5; } fn n(self) -> i32 { return self.v; } }\nfn main() -> i32 { let d = S { v: 1 } as dyn A; return d.n(); }",
     );
     assert.equal(result.ok, false);
     assert.ok(
       result.diagnostics.some((d) =>
-        d.message.includes("trait method 'm' must take 'self' as its first parameter"),
+        d.message.includes("'dyn A' has no trait-object form") &&
+        d.message.includes("takes no receiver"),
       ),
       JSON.stringify(result.diagnostics),
     );

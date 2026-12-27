@@ -1,6 +1,7 @@
 // The type checker, method-call resolution: the receiver/arity/mutability law over user, enum and dyn methods.
 
 import { CallExpr, Expr, FieldExpr, IdentExpr } from "../ast.js";
+import { Span } from "../span.js";
 import {
   DynType,
   FnSignature,
@@ -18,7 +19,7 @@ import {
   typesEqual,
   wideningTarget,
 } from "../types.js";
-import { Checker } from "./core.js";
+import { Checker, LocalVar } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { firstUnsupportedEqElem } from "./int-literals.js";
 import { isTypelessCollectionCtor } from "./mono.js";
@@ -1723,6 +1724,15 @@ return class extends Base {
       }
       const droppedNote = this.cfgClause(`${tName}.${methodName}`);
       const primOpNote = this.primOperatorMethodNote(recvType, methodName) ?? "";
+      // The receiverless-member voice: the receiver's own bound may carry a
+      // trait whose member of this name takes NO receiver — the method-call
+      // spelling can never resolve it (there is no receiver to dispatch on),
+      // and the pointed refusal names the call's spelling through the type
+      // parameter, never the bare no-method line.
+      if (recvLocal !== undefined && this.receiverlessMemberVoice(recvLocal, tName, methodName, callee.fieldSpan)) {
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
       this.error(
         `type '${tName}' has no method '${methodName}'${primOpNote}${droppedNote}${this.suggestMethodName(recvType, tName, methodName)}`,
         callee.fieldSpan,
@@ -1822,8 +1832,13 @@ return class extends Base {
    * The static-dispatch bound law, shared by the plain method tail and the
    * overload path: inside a generic body, a method call on a parameter
    * declared with a bare type parameter must be provided by one of that
-   * parameter's trait bounds. Returns false when it refused (the diagnostic
-   * is on the tape, the receiver was already checked — the caller stops).
+   * parameter's trait bounds — the bound's own traits, and their
+   * supertraits: `trait Sub: Base` offers Base's members through a
+   * `T: Sub` bound, the same closure every bound-backed resolution walks
+   * (the requirement has to be written on the parameter list — the
+   * supertrait lists are declarations — not guessed from one
+   * instantiation). Returns false when it refused (the diagnostic is on
+   * the tape, the receiver was already checked — the caller stops).
    */
   checkMethodBoundLaw(
     expr: CallExpr,
@@ -1836,7 +1851,9 @@ return class extends Base {
     const recvLocal = this.lookupLocal(recvName);
     const bounds = recvLocal !== undefined ? this.bareParamBoundsById.get(recvLocal.id) : undefined;
     if (bounds === undefined) return true;
-    const satisfied = sig.traitName !== undefined && bounds.traits.includes(sig.traitName);
+    const satisfied =
+      sig.traitName !== undefined &&
+      bounds.traits.some((t) => this.isSupertraitOf(sig.traitName!, t));
     if (satisfied) {
       // A mut method through a bound: the bound's requirement must SPELL the
       // mutating receiver (the impl agreement law pins the pair), and the
@@ -2143,6 +2160,37 @@ return class extends Base {
       return `method '${tName}.${methodName}' expects ${expectedArgCount} argument(s), found ${found}`;
     }
     return `method '${tName}.${methodName}' expects between ${firstDefault - 1} and ${expectedArgCount} argument(s), found ${found} — the trailing parameters with '= expr' defaults may be omitted`;
+  }
+
+  /**
+   * The receiverless-member voice of the no-method funnel: the receiver
+   * binding stands for a bounded type parameter whose bounds (supertraits
+   * included) carry a trait spelling a member of this name with NO
+   * receiver — the method-call spelling can never resolve it, and the
+   * refusal names the call's spelling through the type parameter. Answers
+   * whether it fired (the caller skips the plain no-method line then), so
+   * the funnel's own frame stays at its calibrated size (the 700-long
+   * method-call chain's depth arms ride this path once per link).
+   */
+  receiverlessMemberVoice(recvLocal: LocalVar, tName: string, methodName: string, span: Span): boolean {
+    const receiverBounds = this.bareParamBoundsById.get(recvLocal.id);
+    if (receiverBounds === undefined) return false;
+    for (const t of receiverBounds.traits) {
+      if (!this.traits.has(t)) continue;
+      const closure = [t, ...this.supertraitClosure(t)];
+      for (const traitName of closure) {
+        const req = this.traits.get(traitName)?.methods.find((m) => m.name === methodName);
+        if (req !== undefined && req.params[0]?.isSelf !== true) {
+          this.error(
+            `type '${tName}' has no method '${methodName}': trait '${traitName}' spells '${methodName}' receiverless — call it through the type parameter the bound hangs on ('T.${methodName}(...)'), never on a value`,
+            span,
+            "E0230",
+          );
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**

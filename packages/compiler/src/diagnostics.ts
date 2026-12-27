@@ -882,10 +882,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "traits, impls & methods",
     summary:
-      "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, operator-overload impls, the synthesized deep copy",
+      "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, the receiverless members (a member's impl spells the receiver shape its trait spells, and the call through a bounded type parameter resolves the impl's member — never a concrete type's), operator-overload impls, the synthesized deep copy",
     cause:
-      "a trait law breaks — an impl misses a required method or misfits its signature, a `dyn` object carries the wrong shape, a method (or operator overload) cannot resolve, a `.clone()` lands on a type the deep-copy law never covers (the receiver itself is a closure or function value, a `Weak`, a slice or a trait object, or a member of the receiver's shape refuses the walk — that refusal names the member and the two ways out: a user `impl Clone`, or another member type), or a reserved trait name is re-declared",
-    fix: "conform the impl to the trait: declare the missing methods with the trait's signatures, and keep the impl header's trait and target types plain",
+      "a trait law breaks — an impl misses a required method or misfits its signature (the receiver shape included: an impl hangs a receiver on a member its trait spells receiverless, or drops the receiver its trait spells), a `dyn` object carries the wrong shape (a trait carrying a receiverless member keeps its dispatch compile-time and takes no object form), a method (or operator overload) cannot resolve — including a receiverless member called on a concrete type or through a parameter no bound provides it, and a value call on a member that takes no receiver — a `.clone()` lands on a type the deep-copy law never covers (the receiver itself is a closure or function value, a `Weak`, a slice or a trait object, or a member of the receiver's shape refuses the walk — that refusal names the member and the two ways out: a user `impl Clone`, or another member type), or a reserved trait name is re-declared",
+    fix: "conform the impl to the trait: declare the missing methods with the trait's signatures, the receiver shape spelled exactly as the trait spells it, and keep the impl header's trait and target types plain; call a receiverless member through a bounded type parameter ('T.zero()'), never on a value or a concrete type",
     example: "missing method 'area' in impl 'Shape' for 'Circle'",
     repro: {
       source:

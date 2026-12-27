@@ -678,6 +678,39 @@ modules section).
   dispatch through a bound is the form; the mangled names and the call sites are
   the trait impl's, exactly like any other impl method's.
 
+### Receiverless members
+
+- A trait member may spell **no receiver at all**: `self` appears nowhere in its
+  parameter list — `trait Numeric { fn zero() -> Self; }`, with parameters the
+  trait's shape carries (`fn widen(x: Self) -> Self.Acc`, `fn load(buf:
+  Array[Self.Store], i: i32) -> Self`). The member is an identity or conversion of
+  the implementing type itself, and the impl spells the member the same way: the
+  signature resolves in the impl's own context, so `Self` and the trait's
+  associated members are legal in the impl's spelling (`fn load(buf:
+  Array[Self.Store], i: i32) -> Self` and the all-concrete spelling are the same
+  member). An inherent impl keeps the receiver law — a method on the type takes a
+  receiver — so a receiverless member belongs to a trait impl only.
+- The member is called **through the type parameter the bound hangs on**:
+  `fn f[T: Numeric]() { T.zero(); T.load(buffer, i); }`. The call resolves at
+  compile time to the impl's member for the bound concrete type exactly as a
+  trait method call on a receiver does, and monomorphizes to a direct call with
+  no receiver argument. Every trait the bound reaches offers its receiverless
+  members through the parameter — a supertrait's included (`trait Sub: Base`
+  answers `T.baseFn()` where `T: Sub`).
+- The member is **not callable on a concrete type** in 0.1.0: `i32.zero()` refuses
+  with the bound spelling named (`fn f[T: Numeric](...) { T.zero() }`), and a
+  value call on a receiverless member (`v.zero()`) refuses naming the call's
+  spelling through the type parameter. The mirror mismatch refuses too: a
+  receiver-taking member called through the type parameter (`T.widen(x)`) names
+  the value call it wants.
+- A trait may mix members with and without a receiver; a receiver member keeps
+  its law untouched (dispatch, mut agreement, method values). A receiverless
+  member has no method value and no dyn vtable entry — a trait carrying one
+  takes no trait-object form (`dyn N` rejects, E0230) and dispatch on it stays
+  compile-time. The member's parameters carry no defaults, like every trait
+  requirement's: the requirement is the fixed surface every impl and every
+  bound call matches.
+
 ### Dynamic dispatch: `dyn Trait`
 
 - `dyn Trait` is a first-class type whose values are trait objects: a heap box carrying a
@@ -736,7 +769,10 @@ modules section).
   vtable — one slot per trait method, in declaration order — covers the whole trait. A
   signature naming `Self` only in the receiver or as a plain boxed result is dyn-safe
   too (see above). A trait with a `Self` parameter or nested `Self` result, a trait
-  declaring associated members (`type Item;`, `const CAP: i32;`), and a trait with a
+  declaring associated members (`type Item;`, `const CAP: i32;`), a trait carrying a
+  receiverless member (the member's resolution is the type parameter's, and a vtable
+  entry is a call on the boxed value with nothing to hang it on — the receiverless
+  members' law above), and a trait with a
   requirement method declaring its own type parameters (a generic signature is one
   slot no single entry can spell — the trait-method-parameters law above) has no
   trait object form (`dyn Join`, `dyn View`, `dyn Make` are rejected) and is reached
@@ -754,9 +790,12 @@ modules section).
   Box[T]`), and a cycle (`trait A: B` requiring `trait B: A`) refuses at the declaration —
   no type could implement either.
 - The supertrait relation is what the object upcasts ride: a `dyn Shape` upcasts to
-  `dyn Described` (see the dyn chapter above). Bound checking stays per-trait — a bound
-  `T: Shape` answers with Shape's methods, not Described's; call the supertrait's methods
-  through the upcast.
+  `dyn Described` (see the dyn chapter above). A bound reaches its supertraits'
+  members too: `T: Shape` answers Shape's methods and every transitive
+  supertrait's — Described's methods resolve through the same bound, the closure
+  every bound-backed resolution walks (receiver calls and receiverless members
+  alike). A member no trait in the closure declares refuses naming the parameter
+  and the bound that would provide it.
 
 ### Default method bodies
 

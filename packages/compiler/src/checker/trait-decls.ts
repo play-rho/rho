@@ -454,10 +454,20 @@ function objectSafeReturnType(method: TraitMethodSig): boolean {
  * type parameters refuses the same way one more step up — a generic
  * signature is one vtable slot the box's every caller would have to pin,
  * and dispatch pins nothing at run time; the trait is reached through a
- * bound (the same law a generic fn's static-only form follows).
+ * bound (the same law a generic fn's static-only form follows). A trait
+ * carrying a RECEIVERLESS member refuses too: the member is a conversion or
+ * identity of the implementing type itself, resolved through the type
+ * parameter at compile time, and a vtable entry is a call on the boxed
+ * value — the dispatch has no value of its own to hang a receiverless
+ * member's resolution on.
  */
 export function canBeTraitObject(trait: TraitDecl): boolean {
   if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
+  // A receiverless member keeps its trait bound-only (the numeric protocol's
+  // law: dispatch on those traits stays compile-time). `self` spelled
+  // nowhere — zero parameters or parameters that are all the member's own —
+  // is the receiverless shape.
+  if (trait.methods.some((method) => method.params[0]?.isSelf !== true)) return false;
   return trait.methods.every(
     (method) =>
       // A requirement method with its own type parameters has no vtable

@@ -589,7 +589,11 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a method without a self parameter at its call site", () => {
     expectDiag(
       "struct S {}\nimpl S { fn m() -> i32 { 1 } }\nfn main() -> i32 { S{}.m() }",
-      { message: "method 'm' must take 'self' as its first parameter", code: "E0230" },
+      {
+        message:
+          "method 'm' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn m(...)', and the call resolves through the bounded type parameter)",
+        code: "E0230",
+      },
     );
   });
 
