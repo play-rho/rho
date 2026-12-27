@@ -37,6 +37,29 @@ impl Cmp for Vec2 {
   }
 }
 
+// The traits' primitive half: the compiler itself is the impl wherever the
+// operator is defined, so the bounded generics run on numbers as-is.
+fn sum[T: Add](a: T, b: T) -> T {
+  a + b
+}
+
+fn maximum[T: Cmp](a: T, b: T) -> T {
+  if a < b {
+    b
+  } else {
+    a
+  }
+}
+
+fn same[T: Eq](a: T, b: T) -> bool {
+  a == b
+}
+
+fn showIt[T: Show](x: T) -> i32 {
+  println("v=${x}");
+  0
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -59,6 +82,34 @@ fn main() -> i32 {
   acc += a;
   acc += b;
   s.eq("compound assignment rides the same impl", 33, acc.x + acc.y);
+
+  s.eq("the Add bound admits i32 and i64", true, sum[i32](1, 2) == 3 && sum[i64](10, 20) == 30);
+  s.eq(
+    "the Add bound admits f64 and byte",
+    true,
+    sum[f64](0.5, 0.25) == 0.75 && sum[byte](200, 100) == 44,
+  );
+  s.eq(
+    "string's + is the concatenation, and its Add holds",
+    true,
+    sum[string]("ab", "cd") == "abcd",
+  );
+  s.eq(
+    "the Cmp bound admits i32 and char",
+    true,
+    maximum[i32](4, 9) == 9 && maximum[char]('b', 'a') == 'b',
+  );
+  s.eq(
+    "the Eq bound admits the scalars",
+    true,
+    same[bool](true, true) && same[string]("x", "x") && !same[i32](1, 2),
+  );
+  s.eq(
+    "the method spelling materializes the compiler's impl",
+    true,
+    21.add(21) == 42 && 3.cmp(9) == -1,
+  );
+  s.eq("the Show bound admits the scalars", true, showIt[i32](42) == 0 && showIt[char]('z') == 0);
 
   println(s.report());
   s.exitCode()

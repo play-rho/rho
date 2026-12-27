@@ -764,6 +764,11 @@ section's `mut self` law). Heap receivers (`string`,
   a diagnostic naming `Show` (`fn show(self) -> string`). A runtime cycle prints
   until the stack-budget trap — the leak check remains the cycle detector. `dyn Show`
   falls out of the object-safety rule (the signature names `Self` only in the
-  receiver), and the trait joins `rho doc --builtins` and the editor surfaces.
+  receiver), and the trait joins `rho doc --builtins` and the editor surfaces. A
+  `T: Show` bound admits every primitive the formatters answer (every scalar but
+  `unit` and the v128 shapes): the scalar print path is the impl, so the bound holds
+  without materializing a printer — a generic `fn log[T: Show](x: T)` runs on numbers
+  as-is, and the instantiated body's `${x}` takes the same fast path a literal `42`
+  prints through.
 - The `rho run` command wires `fd_write` up on both the Node.js and the `--wasmtime`
   paths, and the playground shows printed output above the return value.

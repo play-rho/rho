@@ -1891,6 +1891,8 @@ export interface Checker {
   ): { member: string; memberType: RhoType; variant: boolean } | undefined;
   ensureEqDefault(type: RhoType, span: Span): FnSignature | undefined;
   ensureCmpDefault(type: RhoType, span: Span): FnSignature | undefined;
+  ensurePrimOperatorImpl(recvType: RhoType, methodName: string, span: Span): FnSignature | undefined;
+  primOperatorMethodNote(recvType: RhoType, methodName: string): string | undefined;
   canClone(type: RhoType, visiting: Set<string>): boolean;
   firstCloneRefusal(
     type: StructType | EnumType,
