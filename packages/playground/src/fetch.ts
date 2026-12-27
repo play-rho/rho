@@ -29,7 +29,11 @@ const STR_DATA_OFFSET = 24;
 
 export function rhoFetchGroupFor(
   wasm: Uint8Array<ArrayBufferLike>,
-): { imports: WebAssembly.Imports; attach: (instance: WebAssembly.Instance) => void } | undefined {
+): {
+  imports: WebAssembly.Imports;
+  attach: (instance: WebAssembly.Instance) => void;
+  sweep: () => void;
+} | undefined {
   const bytes: Uint8Array<ArrayBuffer> = ArrayBuffer.isView(wasm)
     ? new Uint8Array(wasm.buffer as ArrayBuffer, wasm.byteOffset, wasm.byteLength)
     : new Uint8Array(wasm);
@@ -60,13 +64,21 @@ export function rhoFetchGroupFor(
     return ptr;
   };
 
+  // The tickets the table cannot answer: the resolve the asyncHosts wrap
+  // appends joins the leftovers, and the run's end settles them with a
+  // rejection — the recorded sweep, the same shape the harnesses run
+  // (tools/example-harness.mjs sweeps `leftover(0)` after main's turns).
+  const leftovers: Array<(ok: number, value?: number) => void> = [];
   const group: Record<string, (...args: unknown[]) => number> = {};
   for (const name of wanted) {
     group[name] = (urlPtr: unknown, _ticket: unknown, resolve?: unknown): number => {
       if (instance === undefined || typeof resolve !== "function") return 0;
-      const body = RECORDED_RESPONSES[readString(urlPtr as number)];
-      if (body === undefined) return 0;
       const deliver = resolve as (ok: number, value?: number) => void;
+      const body = RECORDED_RESPONSES[readString(urlPtr as number)];
+      if (body === undefined) {
+        leftovers.push(deliver);
+        return 0;
+      }
       queueMicrotask(() => deliver(1, writeString(body)));
       return 0;
     };
@@ -75,6 +87,13 @@ export function rhoFetchGroupFor(
     imports: { [RHO_FETCH_NAMESPACE]: group },
     attach: (bound: WebAssembly.Instance) => {
       instance = bound;
+    },
+    // The recorded host's end-of-run sweep: the run has decided its
+    // races; every ticket still pending settles with a rejection (a
+    // losing arm's decided flag makes that delivery a no-op), and one
+    // more turn lands the winners. Sweep exactly once per run.
+    sweep: () => {
+      for (const deliver of leftovers.splice(0)) deliver(0);
     },
   };
 }
