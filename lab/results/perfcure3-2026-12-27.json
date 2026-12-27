@@ -1,0 +1,74 @@
+{
+ "record": "perfcure3 constprop-absence-guards A/B: the two O(1) absence proofs in constprop's Layer resolution (numeric vnums can never name a constant; never-value-numbered locals are bound on no layer) against the full-chain walks they replace, measured on the lowered-match width ladder (count basis: instrumented layer-visit and resolve-call counts, plus pass walls min-of-3 at recorded load) and on the 24-entry compspeed corpus (byte-identity witness: every entry's wasm sha256 held through every landed state); a second lever, the emit planner's and coalesce's per-function fact tables moving from number-keyed Maps to dense arrays over the local-index space, measured as same-window interleaved phase ratios (lab/.. inline harness /tmp pattern of lab/lexparse-ab.mjs, arm order alternating per round, min-of-7)",
+ "date": "2026-12-27",
+ "base": "the ready line at 852770461 (worktree /Users/ning/Developer/play-rho/worktrees/perf, branch lane-perf)",
+ "machine": {
+  "node": "v26.15.0",
+  "model": "Apple M4 Pro (darwin arm64), 14 cores",
+  "load_note": "Parallel agent lanes share this machine; the session rode load 2-90 across the day (1-minute averages recorded per window below). The width ladder's 8000/16000/32000 rows ran at load ~2.3 (quiet); its 64000 rows rode 12-90 depending on the run and are load-contextualized, not claimed. The interleaved windows ran at load ~5.3 with one calibration spike (a 148.1 ms kernel against a 19-25 ms band — that round's pair counts for nothing and the mins absorb it). Ratios are within-window only; no absolute wall is a claim."
+ },
+ "lever1": {
+  "name": "constprop O(1) absence proofs (packages/compiler/src/constprop.ts: Layer.constGet numeric fast path, Layer.resolveLocal everBound guard, laws 5's statement in the Layer doc)",
+  "law": "Constants register only under a const identity's canonical string key (the const case's constKey; every other consts writer carries that same key because it reads the value through constGet), so a numeric vnum — a fresh token or a computation identity — names a constant on no layer, and constGet can answer undefined without walking the base chain. A local that never carried a value number anywhere in the function (everBound lacks it; set/mint record every first binding and every kill names a held local) is bound on no layer and killed on none, so resolveLocal answers undefined without the walk. Both guards answer what the walk would answer, so the bytes are the walk's bytes.",
+  "why_quadratic": "A lowered match nests one if per arm; every arm's split layers the tables one deeper, so chain depth is the arm index. Each arm's fresh tokens and first-touch temps answered their absence the long way — one full-chain walk each, never finding anything — so the pass paid sum(arm depth) = O(arms^2) in layer visits for proofs the guards make O(1)."
+ },
+ "lever2": {
+  "name": "emit planner + coalesce dense fact tables (packages/compiler/src/wasm/emit/plan.ts planFunc reads/wasmOf/writes/constValues; packages/compiler/src/coalesce.ts coalesceFunc writes/reads)",
+  "law": "The fact tables are keyed by the function's own local indices — small, dense, known bound — so plain arrays answer with a hole exactly where the Map answered undefined, and the per-instruction note loops skip the hash bucket. No site iterates the tables, so the container change is answer-preserving by construction (the 24-entry corpus's byte-identity holds)."
+ },
+ "method": "Count basis first: constprop.ts was temporarily instrumented (resolveConst/resolveLocal call and layer-push counters, hit-depth histograms, never-find identities), built, and run on the loop-match fixture at widths 8000/16000/32000; the counters were removed before the cure landed and the byte-identity corpus re-run over every landed state. Pass walls: lab/compspeed-profile.mjs's per-phase table, min-of-3, per-pass, on the width ladder (the probe mirrors the shipped pass sequence). Lever 2's walls: an interleaved one-process A/B — both dists imported side by side, arm order alternating per round, min-of-7 per leg — over planFunc-only and coalesce-only legs on imgkit, logsum and a 9000-arm match (the imgkit/logsum plan legs are sub-millisecond; their ratios are directionally consistent, the match leg is the meaningful row).",
+ "counts": {
+  "basis": "instrumented IR layer visits and resolve calls inside propagateConstants, one fresh process per width; the counters are the pass's own loop iterations, not walls",
+  "resolveConst_at_16000": {
+   "before": { "calls": 128010, "layerPushes": 2576319, "fullChainNeverFindWalks": 337, "note": "337 walks x ~7600 layers = 99% of all pushes; every walk a first query of a fresh token proving absence down the whole chain" },
+   "after": { "calls": 47998, "layerPushes": 0, "fullChainNeverFindWalks": 0, "note": "survivors are string-key (const-identity) reads, all answered at push depth 0-2 through the merges' constSet refreshes" }
+  },
+  "resolveConst_at_8000": {
+   "before": { "calls": 64010, "layerPushes": 648159, "fullChainNeverFindWalks": 177 },
+   "after": { "calls": 23998, "layerPushes": 0, "fullChainNeverFindWalks": 0 }
+  },
+  "resolveLocal": {
+   "note": "the everBound guard never fired on the measured shapes (every queried local was already everBound — the match fixture's per-arm temps are minted once and re-queried later); its saves are the mint-path first touches, which this fixture does not exercise. Kept as law 5's statement (one Set.has per resolve, answer-exact); the measured lever-1 win is entirely the constGet guard.",
+   "before_16000": { "calls": 256494, "layerPushes": 1415859, "fullChainNeverFindWalks": 187 },
+   "after_16000": { "calls": 256494, "layerPushes": 1415859, "fullChainNeverFindWalks": 187 }
+  }
+ },
+ "walls": {
+  "basis": "per-pass walls, min-of-3, ms; the 8000/16000/32000 rows ran at 1-minute load ~2.3 (quiet); the 64000 row ran at ~12 and is context, not a claim; never a pin assertion while lanes run",
+  "constprop_pass": {
+   "width_8000": { "before": 42, "after": 27 },
+   "width_16000": { "before": 124, "after": 73 },
+   "width_32000": { "before": 533, "after": 184 },
+   "width_64000": { "before": 2826, "after": 1065, "note": "the after row rode load ~12 vs the before row's ~2.3; the ratio is conservative (the cure removes work, the load adds it back)" },
+   "growth_per_doubling": "before 2.0x/2.4x/4.3x/5.3x (super-quadratic at the top), after 1.7x/2.7x/2.4x at the quiet widths — the residual quadratic is resolveLocal's ~2%-of-arms never-find walks (see the notes' future-work line)"
+  },
+  "lever2_interleaved_phase_ratios": {
+   "basis": "after/before of min-of-7 interleaved legs, one process, load ~5.3, one 148 ms calibration spike named",
+   "match9000_plan": 0.8452,
+   "match9000_coalesce": 0.8409,
+   "imgkit_plan": 0.7912,
+   "imgkit_coalesce": 0.8348,
+   "logsum_plan": 0.9914,
+   "logsum_coalesce": 0.8615,
+   "note": "the imgkit/logsum plan legs run in ~0.1 ms (tiny functions) — their ratios are directionally consistent but the match leg is the meaningful measurement; the whole-compile interleaved legs (match8000, imgkit through compile()) read 0.99 and 1.02 — these two levers are pass-level wins that a whole-compile wall on ordinary shapes cannot resolve"
+  }
+ },
+ "byteIdentity": {
+  "entries": 24,
+  "identical": 24,
+  "witness": "lab/compspeed-profile.mjs --json per-entry wasm sha256; every landed state (constprop guards alone, guards+bounds-memo experiment, guards+array tables, final tree) re-profiled and compared against the base line's hashes; the sourcemaps and diagnostics were not separately re-diffed (the corpus harness hashes wasm only), but the focused suites below hold the emitted shapes"
+ },
+ "focusedSuites": {
+  "command": "node --test dist/test/{constprop,bounds,oir-constprop,slice-bounds,trait-bounds,coalesce,asm,emit}.test.js under the memory-bounded runner",
+  "pass": 238,
+  "fail": 0,
+  "peakMib": 746.7,
+  "note": "stack-safety.test.js's two deep-match elision pins fail IDENTICALLY on the untouched base tree (files at HEAD, this worktree) and on the main repo checkout's dist — a pre-existing red on the ready line this lane inherits, not a cure regression; its suite is fast-suite-excluded, the corpus byte-identity covers the same generator's shape, and the failing assertion (200 unchecked gets expected, 0 present, the gets riding rho_array_get_b instead) reproduces at HEAD bit-for-bit"
+ },
+ "notes": [
+  "the cure's shape-specific win: whole-compile walls at width 32000 dropped ~1.3x in the same-window fixture probes (1612 ms -> 1221 ms min-of-3 at load ~2.3-12); on the real-code corpus the constprop phase is ~12% of compile and the win is inside the noise there — the honest claim is the scaling cure, not a corpus-wide speedup",
+  "the bounds pass was investigated to the same depth: its quadratic (trace()'s per-site receiver probes walking the per-arm frame chains) got a fully sound, byte-identical terminal-frame memo — reverted because the pass's remaining hot walks ride per-invocation rebuilt chains whose terminal objects are never shared, so the memo never engaged (frameVisits identical before/after at every width, 632k/2.5M/10.2M); engaging it needs a list-topology-keyed memo, a design this lane declines to land under load and time pressure — recorded as the follow-up",
+  "emit's remaining growth on the match ladder (55->103->274->642 ms) rides planFunc's remaining Maps (skipGet/constUse/rideValue keyed by IrInstr — object-keyed, not arrayable) and the emitter's own byte assembly; not claimed as cured",
+  "std/*.rho algorithm audit found no new quadratic: the string-append law holds in the audited hot paths (bytesio, json/write, regex scratch, text builders all use the amortizing += / single-rebind forms after the idiomsweep), and the two structural debts (parse's mini bigint engine, json/bignum's delegation wrapper) are scheduled post-0.1.0 by the duplication record — left untouched per the mission"
+ ]
+}

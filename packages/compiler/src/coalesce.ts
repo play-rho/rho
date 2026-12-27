@@ -258,17 +258,23 @@ function coalesceFunc(fn: IrFunc): void {
   // Function-wide static write counts: a copy folds only when its destination
   // has exactly one static write (this loadLocal — so the value is stable from
   // the copy onward until renamed past).
-  const writes = new Map<number, number>();
-  const reads = new Map<number, number>();
+  // The static write/read counts live in dense arrays over the local-index
+  // space, not Maps: the keys are the function's own locals (small, dense),
+  // a hole reads as `undefined` exactly where the Map answered undefined,
+  // and the two whole-body walks stop paying a hash bucket per counted
+  // mention. No site iterates them — every reader indexes a known local —
+  // so the container change is answer-preserving by construction.
+  const writes: number[] = [];
+  const reads: number[] = [];
   walkInstrs(fn.body, (instr) => {
     const w = writerOf(instr);
     if (w !== undefined) {
-      writes.set(w, (writes.get(w) ?? 0) + 1);
+      writes[w] = (writes[w] ?? 0) + 1;
     }
   });
   const noteReads = (instr: IrInstr): void => {
     const bump = (l: number): void => {
-      reads.set(l, (reads.get(l) ?? 0) + 1);
+      reads[l] = (reads[l] ?? 0) + 1;
     };
     switch (instr.k) {
       case "loadLocal":
@@ -461,8 +467,8 @@ function coalesceFunc(fn: IrFunc): void {
       if (tl === undefined || sl === undefined) continue;
       if (!tl.isTemp || tl.heap || tl.wasm === "none") continue;
       if (sl.heap || sl.wasm === "none") continue;
-      if ((writes.get(t) ?? 0) !== 1) continue; // ambiguous value: not a copy chain
-      const totalReads = reads.get(t) ?? 0;
+      if ((writes[t] ?? 0) !== 1) continue; // ambiguous value: not a copy chain
+      const totalReads = reads[t] ?? 0;
       if (totalReads === 0) continue; // dead copy: no reader to rename (kept, untouched)
 
       // Forward scan: rename every dominated read of t whose source is
@@ -522,8 +528,8 @@ function coalesceFunc(fn: IrFunc): void {
       // its two readers still naming it (the std/bitset clearRange
       // corruption). Non-heap scalars only, like every other map here.
       if (renamed > 0) {
-        reads.set(t, (reads.get(t) ?? 0) - renamed);
-        reads.set(s, (reads.get(s) ?? 0) + renamed);
+        reads[t] = (reads[t] ?? 0) - renamed;
+        reads[s] = (reads[s] ?? 0) + renamed;
       }
       // Fully folded: the copy instruction loses its place. The veto only
       // stops further RENAMES (reads past a rewrite of the source keep the
@@ -532,7 +538,7 @@ function coalesceFunc(fn: IrFunc): void {
       // the original spelling for the readers it could not prove.
       if (renamed === totalReads) {
         list.splice(i, 1);
-        reads.set(s, (reads.get(s) ?? 0) - 1); // the copy's own read of s left with it
+        reads[s] = (reads[s] ?? 0) - 1; // the copy's own read of s left with it
       }
     }
   }
