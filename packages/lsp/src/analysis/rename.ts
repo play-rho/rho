@@ -789,7 +789,7 @@ export function collectIdentSpansInExpr(expr: Expr, text: string, out: Span[]): 
       return;
     case "IndexExpr":
       collectIdentSpansInExpr(expr.object, text, out);
-      collectIdentSpansInExpr(expr.index, text, out);
+      for (const idx of expr.indices) collectIdentSpansInExpr(idx, text, out);
       return;
     case "TryExpr":
     case "CastExpr":
@@ -1031,7 +1031,7 @@ function collectIdentSpansInExprShallow(
       return;
     case "IndexExpr":
       walkExpr(expr.object);
-      walkExpr(expr.index);
+      for (const idx of expr.indices) walkExpr(idx);
       return;
     case "TryExpr":
     case "CastExpr":
@@ -1129,7 +1129,7 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
         return undefined;
       }
       case "IndexExpr":
-        return identAt(expr.object) ?? identAt(expr.index);
+        return identAt(expr.object) ?? expr.indices.map((idx) => identAt(idx)).find((n) => n !== undefined);
       case "TryExpr":
       case "CastExpr":
         return identAt(expr.expr);

@@ -437,9 +437,6 @@ describe("diagnostics code census", () => {
           (row) => Number(row.code.slice(1)),
         ),
       );
-      for (const reserved of block.reservedCodes ?? []) {
-        used.add(Number(reserved.slice(1)));
-      }
       while (used.has(n)) n++;
       assert.equal(
         block.next,

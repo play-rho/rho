@@ -200,7 +200,7 @@ export function subtreeHasAwait(node: Stmt | Expr, legal: Set<AwaitExpr>): boole
         break;
       case "IndexExpr":
         visitExpr(expr.object);
-        visitExpr(expr.index);
+        for (const idx of expr.indices) visitExpr(idx);
         break;
       // A closure body is another function: its awaits never join this fn.
       case "ClosureExpr":
@@ -282,7 +282,7 @@ function awaitSitesOfBody(block: BlockExpr, legal: Set<AwaitExpr>): AwaitExpr[] 
         break;
       case "IndexExpr":
         visitExpr(expr.object);
-        visitExpr(expr.index);
+        for (const idx of expr.indices) visitExpr(idx);
         break;
       case "ClosureExpr":
         break;
@@ -885,7 +885,7 @@ return class extends Base {
           break;
         case "IndexExpr":
           walkExpr(expr.object, inMatchArm, inLoopExpr);
-          walkExpr(expr.index, inMatchArm, inLoopExpr);
+          for (const idx of expr.indices) walkExpr(idx, inMatchArm, inLoopExpr);
           break;
         case "ClosureExpr":
           break;

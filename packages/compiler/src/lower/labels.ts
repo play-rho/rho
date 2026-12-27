@@ -110,7 +110,7 @@ return class extends Base {
           break;
         case "IndexExpr":
           visitExpr(expr.object);
-          visitExpr(expr.index);
+          for (const idx of expr.indices) visitExpr(idx);
           break;
         case "SliceExpr":
           visitExpr(expr.object);
@@ -184,7 +184,9 @@ return class extends Base {
           break;
         case "AssignStmt":
           if (stmt.target.kind !== "VarTarget") visitExpr(stmt.target.object);
-          if (stmt.target.kind === "IndexTarget") visitExpr(stmt.target.index);
+          if (stmt.target.kind === "IndexTarget") {
+            for (const idx of stmt.target.indices) visitExpr(idx);
+          }
           visitExpr(stmt.value);
           break;
         case "ExprStmt":

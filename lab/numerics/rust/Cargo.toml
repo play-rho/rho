@@ -1,0 +1,28 @@
+[package]
+name = "numerics_ref"
+version = "0.1.0"
+edition = "2021"
+
+# The Rust-to-wasm reference implementations for the unified numerical
+# harness's compute-heavy rows: the dense matmul cores (f64 and f32), the
+# 2-D valid convolution (f32), the axpy elementwise pass (f32, the
+# memory-bound like-for-like) and the radix-2 FFT (f64). Standard library
+# only — no crates.io dependencies, so `cargo build --offline` always
+# works. Every export spells the same algorithm, the same deterministic
+# fill and the same accumulation order as its rho/JS counterparts (each
+# output cell's chain in the same ascending order, one IEEE multiply and
+# one IEEE add per term, no FMA), so the checksums must agree exactly.
+#
+# Two builds:
+#   - wasm32-unknown-unknown (import-free): the V8 leg instantiates the
+#     module in-process and walls the export call directly.
+#   - wasm32-wasip1: the wasmtime leg runs the *_clocked exports, which
+#     read the WASI monotonic clock around the rep loop and print
+#     `ms=<f64> ck=<i64>` — the measurement is the run, the process spawn
+#     never enters it.
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3

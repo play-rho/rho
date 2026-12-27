@@ -195,6 +195,14 @@ return class extends Base {
       this.lowerCall(userCall, dst);
       return;
     }
+    // The builtin read is a ONE-component surface (the checker refuses a
+    // list on it) — the guard keeps the lowerer honest on recovery tapes.
+    const recvType = this.typeOf(expr.object);
+    if (expr.indices.length !== 1 && (isFixArray(recvType) || recvType.kind === "array" || recvType.kind === "bytes" || isSlice(recvType))) {
+      this.evalExpr(expr.object, undefined);
+      for (const idx of expr.indices) this.evalExpr(idx, undefined);
+      return;
+    }
     // Fixed-array read. A literal index in 0..N is the static path: plain
     // `groupGet`s — member-wise, no memory, no runtime call, no bounds check
     // (there is nothing to check: the index was proven at compile time). A
@@ -212,7 +220,8 @@ return class extends Base {
     const objType = this.typeOf(expr.object);
     if (isFixArray(objType)) {
       const fa = objType.def.fixArray!;
-      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      const indexExpr = expr.indices[0]!;
+      const literal = indexExpr.kind === "IntLitExpr" ? Number(indexExpr.value) : undefined;
       if (literal !== undefined && literal >= 0 && literal < fa.n) {
         const obj = this.evalToTemp(expr.object, "idxRecv");
         if (obj === undefined) return;
@@ -250,7 +259,7 @@ return class extends Base {
     }
     const info = this.check.indexSites.get(expr);
     const obj = this.evalToTemp(expr.object, "idxRecv");
-    const idx = this.evalToTemp(expr.index, "idxArg");
+    const idx = this.evalToTemp(expr.indices[0]!, "idxArg");
     if (info === undefined || obj === undefined || idx === undefined) return;
     const args = [obj.index, idx.index];
     const call = (
@@ -379,7 +388,7 @@ return class extends Base {
     const fa = objType.def.fixArray!;
     const place = this.resolveGroupMemoryPlace(expr.object);
     if (place === undefined) return;
-    const idx = this.evalToTemp(expr.index, "idxArg");
+    const idx = this.evalToTemp(expr.indices[0]!, "idxArg");
     if (idx === undefined) return;
     const off = this.emitConstI32(place.byteOffset, "fixOff");
     const len = this.emitConstI32(fa.n, "fixLen");
@@ -426,7 +435,7 @@ return class extends Base {
     const fa = objType.def.fixArray!;
     const binding = this.resolveGroupBindingPlace(expr.object);
     const recv = binding !== undefined ? binding.local : this.evalToTemp(expr.object, "idxRecv");
-    const idx = this.evalToTemp(expr.index, "idxArg");
+    const idx = this.evalToTemp(expr.indices[0]!, "idxArg");
     if (recv === undefined || idx === undefined) return;
     const start = binding !== undefined ? binding.start : 0;
     const all = valueStructMembers(objType.def);
@@ -606,7 +615,7 @@ return class extends Base {
     const elem = objType.def.slice.elem;
     const bytesView = isByteType(elem);
     const slice = this.evalToTemp(target.object, "idxRecv");
-    const idx = this.evalToTemp(target.index, "idxArg");
+    const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (slice === undefined || idx === undefined) return;
     const trapSpan = target.span;
 
@@ -750,7 +759,15 @@ return class extends Base {
       this.lowerCall(userCall, undefined);
       return;
     }
+    // The builtin write is a ONE-component surface (the checker refuses a
+    // list on it) — the guard keeps the lowerer honest on recovery tapes.
     const objType = this.typeOf(target.object);
+    if (target.indices.length !== 1 && (objType.kind === "bytes" || isSlice(objType) || objType.kind === "array")) {
+      this.evalExpr(target.object, undefined);
+      for (const idx of target.indices) this.evalExpr(idx, undefined);
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
     if (objType.kind === "bytes") {
       this.lowerBytesIndexAssign(stmt, target);
       return;
@@ -762,13 +779,13 @@ return class extends Base {
     if (objType.kind !== "array") {
       // Checker rejected; evaluate for effect.
       this.evalExpr(target.object, undefined);
-      this.evalExpr(target.index, undefined);
+      for (const idx of target.indices) this.evalExpr(idx, undefined);
       this.evalExpr(stmt.value, undefined);
       return;
     }
     const elem = objType.elem;
     const obj = this.evalToTemp(target.object, "idxRecv");
-    const idx = this.evalToTemp(target.index, "idxArg");
+    const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (obj === undefined || idx === undefined) return;
     const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
     const trapSpan = target.span;
@@ -941,7 +958,7 @@ return class extends Base {
    */
   lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
     const obj = this.evalToTemp(target.object, "idxRecv");
-    const idx = this.evalToTemp(target.index, "idxArg");
+    const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (obj === undefined || idx === undefined) return;
     const trapSpan = target.span;
 

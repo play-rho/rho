@@ -740,6 +740,27 @@ keep the compiler's own surface: an `impl Index` for `Array[T]`, `Bytes`, the fi
 arrays, the slice views, `Map`/`Set` (the lookup stays a lookup answering `Option`)
 or `string` refuses.
 
+A bracket may hold a comma-separated list of index expressions: `a[i, j]` reads and
+`a[i, j] = v` writes, the compound forms included (`a[i, j] += 1`). One component
+that is not a range keeps the single-index meaning exactly; a bracket holding one
+range value is the slice view's own form. Two or more components lower to a call of
+the receiver's `get` (a read) or `set` (a write) with the components as the call's
+arguments in written order — no index array and no tuple is built, whatever the
+arity. An `impl Index for T` may declare further `get` and `set` overloads beside
+the trait's required single-index pair; a list resolves against the impl's
+overloads by the ordinary overload rules — an exact match beats a member reachable
+only by widening, and two members reachable only by widening are the ambiguity.
+A list no overload takes is refused at the call, naming the candidate signatures
+(E0224, the calls-and-overloads family; the fix names the two ways out: give the
+arguments types one member takes, or declare the missing overload in the impl).
+The required single-index `get` keeps its law untouched: it answers `Item`, never
+an `Option`, and traps out of range. A further overload answers the type it
+declares and states its own failure law in its documentation, under one refusal
+that holds for every index form: no overload's answer is a `Result` or an `Option`
+— the impl is refused naming the trait, the overload and the trap law (E0255), and
+a read that may fail is an ordinary method. The list form dispatches at compile
+time like the single one, and `dyn Index` stays out of the language.
+
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
 order is unspecified and may change between releases — `keys()`/`values()` and a
 `for` loop walk the same order. A `set` on a key the table

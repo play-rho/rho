@@ -1001,16 +1001,20 @@ export interface FieldTarget {
 }
 
 /**
- * An index-assignment target: `a[i] = v` (and the compound forms `a[i] += v`).
- * Sugar over the receiver's element write — for `Array[T]` it is exactly
- * `a.set(i, v)` and for `Bytes` exactly `b.set(i, v)`, with the same bounds
- * check and trap span; other types do not support index assignment and are
- * rejected by the checker.
+ * An index-assignment target: `a[i] = v` (and the compound forms `a[i] += v`),
+ * or a bracket list write `a[i, j] = v`. Sugar over the receiver's element
+ * write — for `Array[T]` the one-component form is exactly `a.set(i, v)` and
+ * for `Bytes` exactly `b.set(i, v)`, with the same bounds check and trap span;
+ * a list of two or more components lowers to the receiver's `set` (an
+ * `impl Index` overload) with the components and the written value as the
+ * call's arguments in written order. Other types do not support index
+ * assignment and are rejected by the checker.
  */
 export interface IndexTarget {
   kind: "IndexTarget";
   object: Expr;
-  index: Expr;
+  /** The bracket's index components, in written order (the value is not one of them). */
+  indices: Expr[];
   span: Span;
 }
 
@@ -1454,15 +1458,19 @@ export interface FieldExpr {
 }
 
 /**
- * An indexed read: `a[i]`. Sugar over the receiver's element read — for
- * `Array[T]` it is exactly `a.get(i)` and for `Bytes` exactly `b.get(i)`
- * (same bounds check, same trap span); the checker rejects indexing on any
- * other type.
+ * An indexed read: `a[i]`, or a bracket index list `a[i, j]`. Sugar over the
+ * receiver's element read — for `Array[T]` the one-component form is exactly
+ * `a.get(i)` and for `Bytes` exactly `b.get(i)` (same bounds check, same trap
+ * span); a list of two or more components lowers to the receiver's `get` (an
+ * `impl Index` overload) with the components as the call's arguments in
+ * written order — no index array and no tuple is built, whatever the arity.
+ * The checker rejects indexing on any other type.
  */
 export interface IndexExpr {
   kind: "IndexExpr";
   object: Expr;
-  index: Expr;
+  /** The bracket's index components, in written order (arity 1 the common case). */
+  indices: Expr[];
   span: Span;
 }
 

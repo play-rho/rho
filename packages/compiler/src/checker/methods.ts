@@ -17,10 +17,14 @@ import {
   simdLaneCount,
   typeName,
   typesEqual,
+  wideningTarget,
 } from "../types.js";
 import { Checker, LocalVar } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { firstUnsupportedEqElem } from "./int-literals.js";
+import { isTypelessCollectionCtor } from "./mono.js";
+import { overloadMethodSigSpelling, overloadSigSpelling } from "./overload-types.js";
+import { overloadDeferredShapeOk } from "./overloads.js";
 import { BuiltinCallInfo, ExternClassInfo } from "./records.js";
 import {
   BRIDGE_FAMILY_METHODS,
@@ -1737,58 +1741,27 @@ return class extends Base {
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
+    // An Index impl's `get`/`set` overload set: the required member resolved
+    // above joins the further same-name members the impl declared, and the
+    // call resolves over the set by the ordinary overload rules (an exact
+    // match beats a member reachable only by widening; two members reachable
+    // only by widening are the ambiguity; a list no member takes is refused
+    // naming the candidate signatures — the required member is a candidate
+    // even when the impl declared no further ones). The index form and the
+    // written method call take the same resolution — one surface, one rule.
+    if ((methodName === "get" || methodName === "set") && sig.traitName === "Index") {
+      const overloadExtras = this.indexOverloadExtrasFor(recvType, tName, methodName) ?? [];
+      return this.checkMethodOverloadCall(expr, callee, tName, methodName, sig, overloadExtras, recvType);
+    }
     // The stated #[requires] contract on the resolved method (E0300, the
     // same law a direct call lives by).
     this.requireCapabilities(sig.name, `${tName}.${methodName}`, callee.fieldSpan, sig);
 
     // Static-dispatch law for type parameters: inside a generic body, a method
     // call on a parameter declared with a bare type parameter (`s: T`) must be
-    // provided by one of that parameter's trait bounds — the bound's own
-    // traits, and their supertraits: `trait Sub: Base` offers Base's members
-    // through a `T: Sub` bound, the same closure every bound-backed
-    // resolution walks. The requirement has to be written on the parameter
-    // list (the supertrait lists are declarations), not guessed from one
-    // instantiation.
-    if (callee.object.kind === "IdentExpr") {
-      const recvName = (callee.object as IdentExpr).name;
-      const recvLocal = this.lookupLocal(recvName);
-      const bounds = recvLocal !== undefined ? this.bareParamBoundsById.get(recvLocal.id) : undefined;
-      if (bounds !== undefined) {
-        const satisfied =
-          sig.traitName !== undefined &&
-          bounds.traits.some((t) => this.isSupertraitOf(sig.traitName!, t));
-        if (!satisfied) {
-          if (sig.traitName !== undefined) {
-            this.error(
-              `type parameter '${bounds.typeParam}' has no bound requiring '${methodName}'; add ': ${sig.traitName}'`,
-              callee.fieldSpan,
-              "E0230",
-            );
-          } else {
-            this.error(
-              `type parameter '${bounds.typeParam}' has no bound providing '${methodName}'; a method on a type parameter must come from one of its trait bounds`,
-              callee.fieldSpan,
-              "E0230",
-            );
-          }
-          for (const a of expr.args) this.checkExpr(a, undefined);
-          return { kind: "error" };
-        }
-        // A mut method through a bound: the bound's requirement must SPELL
-        // the mutating receiver (the impl agreement law pins the pair), and
-        // the receiver must be a mutable place — the same law every mut call
-        // lives by, checked here in the bound's own voice. The per-site
-        // record lands below with the other mut calls (the instance bodies
-        // re-check and re-record against the concrete impl method).
-        if (sig.mutSelf === true) {
-          const placeError = this.mutReceiverPlaceError(callee.object, methodName);
-          if (placeError !== undefined) {
-            this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0216");
-            return sig.returnType;
-          }
-        }
-      }
-    }
+    // provided by one of that parameter's trait bounds. The requirement has to
+    // be written on the parameter list, not guessed from one instantiation.
+    if (!this.checkMethodBoundLaw(expr, callee, methodName, sig)) return { kind: "error" };
 
     // A method signature always carries `self` as params[0]; a signature with
     // no parameters at all can only come from a recovery-parsed declaration
@@ -1843,35 +1816,326 @@ return class extends Base {
     // carrier (E0209), and the mut-ness is recorded only when the place
     // holds, so the lowerer never borrows a receiver the checker refused.
     if (sig.mutSelf === true) {
-      // The receiver's own carrier picks the place law: a value struct's or
-      // inline enum's receiver rides the group ABI (the members are copied
-      // in and the final members ride the extra results back out through
-      // the place), every other receiver the borrowed pointer.
-      const placeError = isValueStruct(recvType) || isInlineEnum(recvType)
-        ? this.mutValueReceiverPlaceError(callee.object, methodName)
-        : this.mutReceiverPlaceError(callee.object, methodName);
-      if (placeError !== undefined) {
-        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0216");
+      if (!this.checkMutMethodReceiverPlace(expr, callee, methodName, sig, recvType)) {
         return sig.returnType;
       }
-      // The unboxed-twin law (E0217), receiver shape: the place law passed —
-      // the receiver resolves to a mutable place — but when that place is an
-      // unboxed-element array's boxed twin (or a chain of the twin's own
-      // inline words), the callee's mutations land in the twin alone. Either
-      // ABI loses the write: the borrowed receiver IS the twin's object, and
-      // the group ABI's write-back routes through the twin's own words.
-      const twinCall = this.unboxedTwinReceiverRefusal(callee.object, methodName, expr.span.start);
-      if (twinCall !== undefined) {
-        this.error(twinCall.message, expr.span, "E0217");
-        return sig.returnType;
-      }
-      this.mutMethodCalls.add(expr);
     }
     this.methodCalls.set(expr, sig.name);
     // The caller's half of the slice-return law: the receiver is
     // argument 0 (parameter 0 is always `self`), so the owner law reads it
     // exactly like a plain call's arguments.
     this.recordSliceCallResult(expr, sig, [callee.object, ...allArgs]);
+    return sig.returnType;
+  }
+
+  /**
+   * The static-dispatch bound law, shared by the plain method tail and the
+   * overload path: inside a generic body, a method call on a parameter
+   * declared with a bare type parameter must be provided by one of that
+   * parameter's trait bounds — the bound's own traits, and their
+   * supertraits: `trait Sub: Base` offers Base's members through a
+   * `T: Sub` bound, the same closure every bound-backed resolution walks
+   * (the requirement has to be written on the parameter list — the
+   * supertrait lists are declarations — not guessed from one
+   * instantiation). Returns false when it refused (the diagnostic is on
+   * the tape, the receiver was already checked — the caller stops).
+   */
+  checkMethodBoundLaw(
+    expr: CallExpr,
+    callee: FieldExpr,
+    methodName: string,
+    sig: FnSignature,
+  ): boolean {
+    if (callee.object.kind !== "IdentExpr") return true;
+    const recvName = (callee.object as IdentExpr).name;
+    const recvLocal = this.lookupLocal(recvName);
+    const bounds = recvLocal !== undefined ? this.bareParamBoundsById.get(recvLocal.id) : undefined;
+    if (bounds === undefined) return true;
+    const satisfied =
+      sig.traitName !== undefined &&
+      bounds.traits.some((t) => this.isSupertraitOf(sig.traitName!, t));
+    if (satisfied) {
+      // A mut method through a bound: the bound's requirement must SPELL the
+      // mutating receiver (the impl agreement law pins the pair), and the
+      // receiver must be a mutable place — the same law every mut call lives
+      // by. The per-site record lands with the other mut calls (the instance
+      // bodies re-check and re-record against the concrete impl method).
+      if (sig.mutSelf === true) {
+        const placeError = this.mutReceiverPlaceError(callee.object, methodName);
+        if (placeError !== undefined) {
+          this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0216");
+          return false;
+        }
+      }
+      return true;
+    }
+    if (sig.traitName !== undefined) {
+      this.error(
+        `type parameter '${bounds.typeParam}' has no bound requiring '${methodName}'; add ': ${sig.traitName}'`,
+        callee.fieldSpan,
+        "E0230",
+      );
+    } else {
+      this.error(
+        `type parameter '${bounds.typeParam}' has no bound providing '${methodName}'; a method on a type parameter must come from one of its trait bounds`,
+        callee.fieldSpan,
+        "E0230",
+      );
+    }
+    for (const a of expr.args) this.checkExpr(a, undefined);
+    return false;
+  }
+
+  /**
+   * The mut call's place law, shared by the plain method tail and the
+   * overload path: the receiver must be a mutable place — a `let mut`
+   * binding or a field chain over one — because the callee writes through
+   * the caller's object. Returns false when it refused; on success the call
+   * joins the mut surface (the lowerer borrows the receiver).
+   */
+  checkMutMethodReceiverPlace(
+    expr: CallExpr,
+    callee: FieldExpr,
+    methodName: string,
+    sig: FnSignature,
+    recvType: RhoType,
+  ): boolean {
+    // The receiver's own carrier picks the place law: a value struct's or
+    // inline enum's receiver rides the group ABI (the members are copied
+    // in and the final members ride the extra results back out through
+    // the place), every other receiver the borrowed pointer.
+    const placeError = isValueStruct(recvType) || isInlineEnum(recvType)
+      ? this.mutValueReceiverPlaceError(callee.object, methodName)
+      : this.mutReceiverPlaceError(callee.object, methodName);
+    if (placeError !== undefined) {
+      this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0216");
+      return false;
+    }
+    // The unboxed-twin law (E0217), receiver shape: the place law passed —
+    // the receiver resolves to a mutable place — but when that place is an
+    // unboxed-element array's boxed twin (or a chain of the twin's own
+    // inline words), the callee's mutations land in the twin alone. Either
+    // ABI loses the write: the borrowed receiver IS the twin's object, and
+    // the group ABI's write-back routes through the twin's own words.
+    const twinCall = this.unboxedTwinReceiverRefusal(callee.object, methodName, expr.span.start);
+    if (twinCall !== undefined) {
+      this.error(twinCall.message, expr.span, "E0217");
+      return false;
+    }
+    this.mutMethodCalls.add(expr);
+    return true;
+  }
+
+  /**
+   * The Index impl's further `get`/`set` members for a receiver type — the
+   * overload set's EXTRAS beside the required member (the primary resolves
+   * through the ordinary method lookup above). A concrete impl's members
+   * registered at collection; a generic template's materialize lazily per
+   * instance the same way the required member does, and the answer caches in
+   * the same table. `undefined` when the type carries no overload set at all
+   * (the plain method tail answers, exactly as before this surface existed).
+   */
+  indexOverloadExtrasFor(recvType: RhoType, tName: string, methodName: string): FnSignature[] | undefined {
+    const cached = this.indexOverloads.get(tName)?.get(methodName);
+    if (cached !== undefined) return cached;
+    if (
+      (recvType.kind === "struct" || recvType.kind === "enum") &&
+      recvType.def.genericBase !== undefined
+    ) {
+      this.instantiateIndexOverloadMembers(recvType, methodName, "Index");
+      return this.indexOverloads.get(tName)?.get(methodName);
+    }
+    return undefined;
+  }
+
+  /**
+   * The overload path over an Index impl's `get`/`set` members: the required
+   * member (resolved by the caller) joins the further same-name members the
+   * impl declared, and the call resolves over the set by the ordinary
+   * overload rules — the exact shape of the free-function resolution, with
+   * the receiver excluded from every count. One member with the call's arity
+   * checks like the plain call's tail (the arguments under its slots);
+   * several rank by how the slots take the arguments (0 for an exact type or
+   * a literal's re-inference, 1 for a widening-only fit) with the ambiguity
+   * valve refusing a shared best rank; no member with the arity refuses
+   * naming the candidate signatures (the list's own refusal voice). Every
+   * argument checks EXACTLY ONCE on every path, the receiver exactly once
+   * (the caller checked it before the member lookup), and the winner rides
+   * the shared method tail: capabilities, the bound law, the mut place law,
+   * the recorded call — the lowerer emits a direct call of the winning
+   * member's mangled method.
+   */
+  checkMethodOverloadCall(
+    expr: CallExpr,
+    callee: FieldExpr,
+    tName: string,
+    methodName: string,
+    primary: FnSignature,
+    extras: FnSignature[],
+    recvType: RhoType,
+  ): RhoType {
+    const members = [primary, ...extras];
+    const spelling = `${tName}.${methodName}`;
+    const declared = members.map((m) => overloadMethodSigSpelling(spelling, m)).join(", ");
+    // The arity candidates: fixed-arity members only (a trait impl method
+    // takes no variadic tail and no trailing defaults), the receiver
+    // excluded from every count.
+    const matches = members.filter((m) => m.params.length - 1 === expr.args.length);
+    if (matches.length === 0) {
+      this.error(
+        `no overload of '${spelling}' takes ${expr.args.length} argument(s) beside the receiver; declared as ${declared} — give the arguments types one member takes, or declare the missing overload in the impl`,
+        expr.span,
+        "E0224",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
+    if (matches.length === 1) {
+      const sig = matches[0]!;
+      if (!this.checkMethodBoundLaw(expr, callee, methodName, sig)) return { kind: "error" };
+      const expectedArgCount = Math.max(0, sig.params.length - 1);
+      const count = Math.min(expr.args.length, expectedArgCount);
+      for (let i = 0; i < count; i++) {
+        const param = sig.params[i + 1]!;
+        const argType = this.checkExpr(expr.args[i]!, param.type);
+        this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${methodName}'`, expr.args[i]!);
+      }
+      for (let i = count; i < expr.args.length; i++) {
+        this.checkExpr(expr.args[i]!, undefined);
+      }
+      return this.finishMethodOverloadCall(expr, callee, tName, methodName, sig, recvType);
+    }
+    // Several candidates share the arity: the arguments check context-free
+    // exactly once (the light closure, the empty literal and the type-less
+    // constructor defer — the winner's slots name their types), then each
+    // candidate ranks by how its slots take the arguments.
+    const argTypes: (RhoType | undefined)[] = [];
+    const deferred: number[] = [];
+    for (let i = 0; i < expr.args.length; i++) {
+      const arg = expr.args[i]!;
+      if (
+        arg.kind === "ClosureExpr" && arg.light !== undefined ||
+        (arg.kind === "ArrayLitExpr" && arg.elems.length === 0) ||
+        (arg.kind === "MapLitExpr" && arg.entries.length === 0) ||
+        isTypelessCollectionCtor(arg)
+      ) {
+        deferred.push(i);
+        argTypes.push(undefined);
+        continue;
+      }
+      argTypes.push(this.checkExpr(arg, undefined));
+    }
+    if (argTypes.some((t) => t !== undefined && t.kind === "error")) {
+      // Already reported at the argument; the deferred forms still check
+      // exactly once, against a real member's slot.
+      for (const i of deferred) {
+        const slot = matches[0]!.params[i + 1];
+        if (slot === undefined) continue;
+        this.checkDeferredOverloadClosure(expr.args[i]!, slot.type);
+      }
+      return { kind: "error" };
+    }
+    const ranked: Array<{ sig: FnSignature; rank: number }> = [];
+    for (const m of matches) {
+      let rank = 0;
+      let fits = true;
+      for (let i = 0; i < expr.args.length; i++) {
+        const arg = expr.args[i]!;
+        const slot = m.params[i + 1]!.type;
+        if (argTypes[i] === undefined) {
+          if (!overloadDeferredShapeOk(arg, slot)) {
+            fits = false;
+            break;
+          }
+          continue;
+        }
+        const r = this.overloadArgRank(arg, argTypes[i]!, slot);
+        if (r === undefined) {
+          fits = false;
+          break;
+        }
+        if (r > rank) rank = r;
+      }
+      if (fits) ranked.push({ sig: m, rank });
+    }
+    const bestRank = ranked.length > 0 ? Math.min(...ranked.map((e) => e.rank)) : 0;
+    const accepted = ranked.filter((e) => e.rank === bestRank).map((e) => e.sig);
+    if (accepted.length === 0) {
+      this.error(
+        `no overload of '${spelling}' matches the argument types (${argTypes
+          .map((t) => (t === undefined ? "a '=>' closure" : typeName(t)))
+          .join(", ")}); declared as ${declared}`,
+        expr.span,
+        "E0224",
+      );
+      for (const i of deferred) {
+        const slot = matches[0]!.params[i + 1];
+        if (slot === undefined) continue;
+        this.checkDeferredOverloadClosure(expr.args[i]!, slot.type);
+      }
+      return { kind: "error" };
+    }
+    if (accepted.length > 1) {
+      const spellings = accepted.map((m) => overloadMethodSigSpelling(spelling, m)).join(" and ");
+      this.error(
+        `call to '${spelling}' is ambiguous between ${spellings}; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches`,
+        expr.span,
+        "E0224",
+      );
+      for (const i of deferred) {
+        const slot = accepted[0]!.params[i + 1];
+        if (slot === undefined) continue;
+        this.checkDeferredOverloadClosure(expr.args[i]!, slot.type);
+      }
+      return { kind: "error" };
+    }
+    const winner = accepted[0]!;
+    if (!this.checkMethodBoundLaw(expr, callee, methodName, winner)) return { kind: "error" };
+    for (let i = 0; i < expr.args.length; i++) {
+      const arg = expr.args[i]!;
+      const paramType = winner.params[i + 1]!.type;
+      if (argTypes[i] === undefined) {
+        const argType = this.checkExpr(arg, paramType);
+        this.unify(argType, paramType, arg.span, `argument ${i + 1} of '${methodName}'`, arg);
+        continue;
+      }
+      this.adaptOverloadArg(arg, paramType);
+      // A widening-accepted argument (the member won on rank 1) records its
+      // inserted widening after the literal re-inference had its chance.
+      const recorded = this.typeOf.get(arg);
+      if (recorded !== undefined && !typesEqual(recorded, paramType)) {
+        const up = wideningTarget(recorded, paramType);
+        if (up !== undefined) this.recordWidening(arg, recorded, up);
+      }
+    }
+    return this.finishMethodOverloadCall(expr, callee, tName, methodName, winner, recvType);
+  }
+
+  /**
+   * The shared tail the overload path's winner rides: the capability
+   * contract, the mut place law, the recorded call (the lowerer emits a
+   * direct call of the winning member's mangled name) and the slice-return
+   * law — every law the plain method tail runs, over the winning member.
+   */
+  finishMethodOverloadCall(
+    expr: CallExpr,
+    callee: FieldExpr,
+    tName: string,
+    methodName: string,
+    sig: FnSignature,
+    recvType: RhoType,
+  ): RhoType {
+    this.requireCapabilities(sig.name, `${tName}.${methodName}`, callee.fieldSpan, sig);
+    if (sig.mutSelf === true) {
+      if (!this.checkMutMethodReceiverPlace(expr, callee, methodName, sig, recvType)) {
+        return { kind: "error" };
+      }
+    }
+    this.methodCalls.set(expr, sig.name);
+    // The caller's half of the slice-return law: the receiver is
+    // argument 0, the members' arguments after — the same reading the plain
+    // method tail keeps.
+    this.recordSliceCallResult(expr, sig, [callee.object, ...expr.args]);
     return sig.returnType;
   }
 

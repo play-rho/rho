@@ -14,6 +14,7 @@ import {
  FieldExpr,
  IndexExpr,
  IndexTarget,
+ IntLitExpr,
  LetStmt,
  LoopExpr,
  Stmt,
@@ -134,7 +135,7 @@ return class extends Base {
       if (target.kind === "FieldTarget") this.captureDeferOperand(target.object, subst);
       if (target.kind === "IndexTarget") {
         this.captureDeferOperand(target.object, subst);
-        this.captureDeferOperand(target.index, subst);
+        for (const idx of target.indices) this.captureDeferOperand(idx, subst);
       }
       this.captureDeferOperand(inner.value, subst);
     }
@@ -652,7 +653,7 @@ return class extends Base {
     if (ub === undefined) return undefined;
     const recv = this.evalBorrowedReceiver(root.object);
     if (recv === undefined) return undefined;
-    const idx = this.evalToTemp(root.index, "elemPlaceIdx");
+    const idx = this.evalToTemp(root.indices[0]!, "elemPlaceIdx");
     if (idx === undefined) return undefined;
     // The field steps above the index step, addressed type outward-in. The
     // step directly on the element folds its BOXED def offset (the twin IS
@@ -781,7 +782,9 @@ return class extends Base {
     | undefined {
     const objType = this.typeOf(target.object);
     if (!isFixArray(objType)) return undefined;
-    const literal = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
+    const literal = target.indices.length === 1 && target.indices[0]!.kind === "IntLitExpr"
+      ? Number((target.indices[0]! as IntLitExpr).value)
+      : undefined;
     if (literal === undefined) {
       // The runtime paths the checker's law admitted: the member dispatch
       // over a group receiver, or the address family over a memory-backed
@@ -827,7 +830,10 @@ return class extends Base {
         }
         if (cursor.kind === "IndexExpr") {
           const innerType = this.typeOf(cursor.object);
-          const innerLit = cursor.index.kind === "IntLitExpr" ? Number(cursor.index.value) : undefined;
+          const innerLit =
+            cursor.indices.length === 1 && cursor.indices[0]!.kind === "IntLitExpr"
+              ? Number((cursor.indices[0]! as IntLitExpr).value)
+              : undefined;
           if (isFixArray(innerType) && innerLit !== undefined && innerLit >= 0 && innerLit < innerType.def.fixArray!.n) {
             below.push({ kind: "litIndex", lit: innerLit });
             cursor = cursor.object;
@@ -908,13 +914,16 @@ return class extends Base {
         return walk(expr.object);
       }
       if (expr.kind === "IndexExpr") {
-        const lit = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+        const lit =
+          expr.indices.length === 1 && expr.indices[0]!.kind === "IntLitExpr"
+            ? Number((expr.indices[0]! as IntLitExpr).value)
+            : undefined;
         if (lit !== undefined && lit >= 0) {
           steps.push({ kind: "index", lit });
           return walk(expr.object);
         }
         if (lit !== undefined) return undefined; // out of range: checker-rejected
-        return { recv: expr.object, idx: expr.index };
+        return { recv: expr.object, idx: expr.indices[0]! };
       }
       return null; // a binding or any other head: all static below
     };
@@ -923,14 +932,17 @@ return class extends Base {
       steps.push({ kind: "field", field: target.field });
       found = walk(target.object);
     } else if (target.kind === "IndexTarget") {
-      const lit = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
+      const lit =
+        target.indices.length === 1 && target.indices[0]!.kind === "IntLitExpr"
+          ? Number((target.indices[0]! as IntLitExpr).value)
+          : undefined;
       if (lit !== undefined && lit >= 0) {
         steps.push({ kind: "index", lit });
         found = walk(target.object);
       } else if (lit !== undefined) {
         return undefined; // checker-rejected literal index
       } else {
-        found = { recv: target.object, idx: target.index };
+        found = { recv: target.object, idx: target.indices[0]! };
       }
     } else {
       return undefined;
@@ -1353,8 +1365,9 @@ return class extends Base {
       // A constant index into a fixed array: the element IS a run of the
       // same binding's members, `span(index)` further in.
       const objType = this.typeOf(expr.object);
-      if (!isFixArray(objType)) return undefined;
-      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (!isFixArray(objType) || expr.indices.length !== 1) return undefined;
+      const indexExpr = expr.indices[0]!;
+      const literal = indexExpr.kind === "IntLitExpr" ? Number(indexExpr.value) : undefined;
       if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
         return undefined;
       }
@@ -1390,8 +1403,9 @@ return class extends Base {
       // element's members sit `span(index)` members into the same bytes the
       // walk is already addressing.
       const objType = this.typeOf(expr.object);
-      if (!isFixArray(objType)) return undefined;
-      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (!isFixArray(objType) || expr.indices.length !== 1) return undefined;
+      const indexExpr = expr.indices[0]!;
+      const literal = indexExpr.kind === "IntLitExpr" ? Number(indexExpr.value) : undefined;
       if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
         return undefined;
       }

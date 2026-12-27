@@ -3156,7 +3156,7 @@ class Parser {
       };
     }
     if (expr.kind === "IndexExpr") {
-      return { kind: "IndexTarget", object: this.placeObject(expr.object), index: expr.index, span: expr.span };
+      return { kind: "IndexTarget", object: this.placeObject(expr.object), indices: expr.indices, span: expr.span };
     }
     this.error("invalid assignment target", expr.span);
     return undefined;
@@ -4003,24 +4003,51 @@ class Parser {
           continue;
         }
         const index = this.parseExpr(true);
-        // A comma inside the brackets is one thing only: a leftover explicit
-        // type-argument list whose entries do not spell types (`f[1, 2](x)` —
-        // a list that does spell types is the typed-call gate above). Indexing
-        // takes a single index, so say what fits which reading and skip the
-        // rest.
-        if (this.at("Comma")) {
-          this.error(
-            "expected ']' after the index; brackets before a '(' read as explicit type arguments ('f[T](...)' — every entry a type), so a comma here is never an index; if this meant indexing, write one expression: 'a[i]'",
-            this.peek().span,
-          );
-          let depth = 1;
-          while (depth > 0 && !this.atEof()) {
-            const kind = this.advance().kind;
-            if (kind === "LBracket") depth++;
-            if (kind === "RBracket") depth--;
+        // A comma inside the brackets continues the index list (`a[i, j]`,
+        // `a[i, j, k]`): the components ride the IndexExpr in written order,
+        // and the checker lowers a two-or-more list as the receiver's
+        // `get`/`set` call with the components as its arguments. The
+        // typed-call gate above runs FIRST exactly as before, so a bracket
+        // list whose entries spell types and sits directly before the call's
+        // `(` stays the explicit-type-argument reading (`f[T, U](x)`) — this
+        // loop parses only what that gate rewound.
+        const indices: Expr[] = [index];
+        while (this.at("Comma")) {
+          const comma = this.advance();
+          if (this.at("RBracket") || this.atEof()) {
+            this.error(
+              "an index list names one expression per component — write the next index after the ',' (no trailing comma: 'a[i, j]')",
+              comma.span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
           }
-          expr = { kind: "ErrorExpr", span: this.prev().span };
-          continue;
+          indices.push(this.parseExpr(true));
+          // The two-bounds slice reads ONE range in its own bracket — a list
+          // and a slice do not mix (`a[i, j..k]` is neither an index list nor
+          // a slice), so the `..` after a later component refuses with the
+          // slice surface named.
+          if (this.at("DotDot") || this.at("DotDotEq")) {
+            const opTok = this.advance();
+            this.error(
+              "a slice takes exactly two bounds in its own bracket — write 'xs[start..end]'; an index list and a slice do not mix",
+              opTok.span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
         }
         // `xs[a..b]`: the DotDot after the first bound turns the postfix into
         // a slice. `..=` has no meaning here (the bounds law is a runtime
@@ -4070,7 +4097,7 @@ class Parser {
         expr = {
           kind: "IndexExpr",
           object: expr,
-          index,
+          indices,
           span: mergeSpans(expr.span, rBracket?.span ?? this.prev().span),
         };
         steps++;

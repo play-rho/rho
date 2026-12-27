@@ -51,59 +51,6 @@ Working rules for every item:
 
 ## Language
 
-### 174. Bracket index lists resolve to the `Index` impl's overloads
-
-**Release class.** Blocking.
-
-**Why.** An index expression takes one operand today: a comma inside the
-brackets is a syntax error whose message names explicit type arguments as
-the only reading, an `impl Index` may declare exactly the trait's two
-methods, and every index form answers the associated `Item`. A dense array
-of runtime rank therefore has no spelling for `a[i, j]`, its accessor takes
-an index array per call (an allocation per access), and nothing spells a
-mask or a range as an index. The numeric surface teaches this law in its
-first hour, and an index law changed after publication is a breaking
-redesign.
-
-**Change.**
-
-- A bracket may hold a comma-separated list of index expressions. One
-  component that is not a range keeps today's meaning exactly, and a
-  bracket holding one range value follows item 175. Two or more components
-  lower to a call of the receiver's `get` (a read) or `set` (a write, the
-  compound forms included) with the components as the call's arguments in
-  written order — no index array and no tuple is built, whatever the arity.
-- An `impl Index for T` may declare further `get` and `set` overloads
-  beside the trait's required single-index pair. A list resolves against
-  the impl's overloads by the ordinary overload rules (an exact match beats
-  a member reachable only by widening; two members reachable only by
-  widening are the ambiguity). A list no overload takes is refused at the
-  call, the candidate signatures named.
-- The required single-index `get` keeps its law untouched: it answers
-  `Item`, never an `Option`, and traps out of range. A further overload
-  answers the type it declares and states its own failure law in its
-  documentation, under one refusal that holds for every index form: no
-  overload's answer is a `Result` or an `Option` (the impl is refused
-  naming the trait, the overload and the trap law), and a read
-  that may fail is an ordinary method.
-- The list form dispatches at compile time like the single one, and `dyn
-  Index` stays out of the language.
-- The formatter, the tree-sitter grammar, the editor syntaxes, the LSP's
-  hover and completion, the syntax index, the types reference, its site
-  port and `docs/errors.md` change in the same landing.
-
-**Acceptance.** Index programs under `tests/syntax/` compile, format
-idempotently and run: a two- and a three-component read and write through
-an `impl Index`, a compound form, a list whose components are of different
-types, the refusal naming the candidates with its fix and its
-`docs/errors.md` page, and the single-index behavior unchanged beside them.
-An IR/allocation pin shows the list form builds no index array and no tuple
-at any arity and that a compound form reads once and writes once; the
-formatter round-trips every new form without losing a comment, the
-tree-sitter grammar parses each, and the LSP's hover, completion and
-fix-its for them are exercised through the installed editor; the full
-suite is green.
-
 ### 175. Range values and open-ended slices
 
 **Release class.** Blocking.
@@ -138,7 +85,7 @@ a bracket without a value to hand to its `get`, and a second range spelling
   the collection's length; `..=` is refused there as today (a slice's end
   is exclusive).
 - On a type with `impl Index`, a bracket component that is a range value
-  resolves through item 174's overloads: the overload for a range answers
+  resolves through the Index impl's overloads: the overload for a range answers
   what it declares (for the dense array, a view) and states its own failure
   law. A stepped or inclusive range as a slice of an array or a buffer
   refuses, naming the collection method that serves.
@@ -331,59 +278,6 @@ generic unchanged. IR review shows one direct call per instantiation and no
 receiver argument; the formatter round-trips the spelling without losing a
 comment; the LSP's hover and fix-its are exercised through the installed
 editor; the full suite is green.
-
-### 187. `for` accepts a type that yields its values one at a time
-
-**Release class.** Blocking — the dense array's iteration surface (item
-171) is written in `for` loops or not at all.
-
-**Why.** A `for` loop iterates the builtin sequences only: a range, an
-array, a set, a map, a string, a buffer and the zip form. A type that
-yields values one at a time is driven by hand — `let mut it = r.iter();
-while let Some(x) = it.next() { ... }` — and the tree holds the shape
-already: the xml reader's `next(mut self) -> Option[Tok]`, the binary
-decoder's tag loop and the collections' `pop()` drains are `while let`
-loops today. The dense array's rows, its strided walks and its windows
-(item 171) would join them, and `for row in a.rows()` is the spelling a
-numeric surface teaches in its first hour. A loop form is surface that
-publication freezes.
-
-**Change.**
-
-- A `for` loop accepts any value whose type implements the iterator trait
-  the std names (its name and member set the design record of the owning
-  group fixes; the shape is `fn next(mut self) -> Option[Item]` with an
-  associated `Item`): `for row in a.rows() { ... }` lowers to the
-  `while let` form above, the loop's scope owning the iterator.
-- The laws of the existing forms are unchanged — `break`, `continue`, loop
-  labels — and the builtin sequences keep their specialized lowering: no
-  builtin becomes an iterator implementation in 0.1.0, and the zip form
-  (`for a, b in xs, ys`) keeps its sequence law and is not extended to
-  iterators in 0.1.0.
-- The iterator is a `mut` binding of the loop's scope and `next` takes
-  `mut self`, so every call advances that binding: a reference-struct
-  iterator writes its fields through the reference, and a value-struct
-  iterator's `mut self` writes the binding back — the law a `let mut`
-  value binding already keeps for any `mut self` method (probed
-  2026-12-28: a value-struct counter's `next(mut self)` advances the
-  binding it is called on). The yielded value is bound fresh per
-  iteration, and an iterator yielding its own reference type is refused
-  by the ordinary slice and scope laws, not relaxed for `for`.
-- The LSP, the formatter, the statements reference, its site port and
-  `docs/errors.md` change in the same landing.
-
-**Acceptance.** Programs under `tests/syntax/` compile, format idempotently
-and run: a hand-written iterator type (a value struct and a reference struct
-variant) over which `for` yields every value once in order; `break`,
-`continue` and a labelled outer loop over an iterator; an iterator yielding
-a value type and one yielding a reference type; the refusal of `for` over a
-type without the trait, naming it; every existing `for` form unchanged. IR
-review shows the lowered loop makes one `next` call per iteration and no
-allocation the `while let` spelling would not; the formatter round-trips the
-spelling without losing a comment; the LSP's hover is exercised through the
-installed editor; the full suite is green.
-
-## Toolchain, libraries and distribution
 
 ### 191. One bigint: the float paths ride the canonical limb engine
 
@@ -1273,7 +1167,7 @@ faces — with the following complete 0.1 surface:
   with negatives read from the far end, multi-axis ranges with a step and
   negative strides, integer-array gather/scatter, boolean-mask selection,
   slice assignment writing through the handle (the binding must be `mut`),
-  and iteration by `for` over the iterator types item 187 admits (`iter`,
+  and iteration by `for` over the iterator types the language admits (`iter`,
   `rows`, `axisIter(axis)`, `windows`) and by item 167's borrowing accessors
   for a loop that hands windows to kernels. An index form traps out of range
   by the index law; every other shape, dtype and domain error is a typed

@@ -593,6 +593,17 @@ export class Checker {
    */
   readonly userIndexAssignCalls = new Map<AssignStmt, CallExpr>();
   /**
+   * The `impl Index` overload sets — the FURTHER `get`/`set` members an impl
+   * declares beside the trait's required single-index pair, keyed by the
+   * receiver type's `typeName` and the method name. Each member is a real
+   * method registered in `functions` under its overload-mangled key (the
+   * primary keeps `T__get`); a bracket list and the written method call
+   * resolve over primary-plus-extras by the ordinary overload rules, and a
+   * member answering `Result` or `Option` never registers (the impl-side
+   * refusal names the trait, the overload and the trap law).
+   */
+  readonly indexOverloads = new Map<string, Map<string, FnSignature[]>>();
+  /**
    * The project's `FromJson` conversion impls — user-written ones only,
    * keyed by the target type's `typeName` and answered with the mangled
    * `fromJson` method the `T.fromJson(v)` dispatch and the synthesized
@@ -1725,6 +1736,14 @@ export interface Checker {
     span: Span,
     wantTrait?: string,
   ): FnSignature | undefined;
+  /** The further `get`/`set` overload members of an Index trait impl
+   * template, materialized per instance under their overload-mangled keys
+   * (the required member the trait path materializes stays the primary). */
+  instantiateIndexOverloadMembers(
+    instance: StructType | EnumType,
+    methodName: string,
+    wantTrait?: string,
+  ): FnSignature[];
   instantiateGenericFn(decl: FnDecl, bindings: Map<string, RhoType>, depth: number, constBindings?: Map<string, ConstArgValue>): FnSignature;
   processPendingInstances(): void;
   /** The const-generic machinery (checker/const-args.ts): the declared

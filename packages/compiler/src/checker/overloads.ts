@@ -35,6 +35,30 @@ function ctorWantedKind(arg: Expr): "array" | "map" | "set" | undefined {
   if (head.kind !== "FieldExpr" || head.object.kind !== "IdentExpr") return undefined;
   return head.object.name === "Array" ? "array" : head.object.name === "Map" ? "map" : "set";
 }
+
+/**
+ * Whether a deferred overload argument — a light `=>` closure, an empty
+ * collection literal, a type-less constructor — accepts a slot by SHAPE
+ * alone: the light closure by its parameter count, the empty literal and the
+ * constructor by the collection kind. The element, key, value or payload
+ * types are the winning member's to name (they check under the winner), so
+ * a shape never ranks against them. Shared by the free-function resolution
+ * and the method-overload path, so the two readings cannot drift.
+ */
+export function overloadDeferredShapeOk(arg: Expr, pType: RhoType): boolean {
+  const ctor = isTypelessCollectionCtor(arg);
+  return (
+    arg.kind === "ClosureExpr"
+      ? pType.kind === "fn" && pType.params.length === arg.params.length
+      : arg.kind === "ArrayLitExpr"
+        ? pType.kind === "array"
+        : arg.kind === "MapLitExpr"
+          ? pType.kind === "map"
+          : ctor
+            ? pType.kind === ctorWantedKind(arg)
+            : false
+  );
+}
 import { OverloadMember, OverloadSet, overloadSigSpelling } from "./overload-types.js";
 
 export function WithOverloads<TBase extends CheckerCtor>(Base: TBase) {
@@ -200,18 +224,7 @@ return class extends Base {
             fits = false; // a variadic tail names no shape for a deferred form
             break;
           }
-          const ctor = isTypelessCollectionCtor(arg);
-          const shapeOk =
-            arg.kind === "ClosureExpr"
-              ? pType.kind === "fn" && pType.params.length === arg.params.length
-              : arg.kind === "ArrayLitExpr"
-                ? pType.kind === "array"
-                : arg.kind === "MapLitExpr"
-                  ? pType.kind === "map"
-                  : ctor
-                    ? pType.kind === ctorWantedKind(arg)
-                    : false;
-          if (!shapeOk) {
+          if (!overloadDeferredShapeOk(arg, pType)) {
             fits = false;
             break;
           }
