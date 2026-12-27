@@ -253,59 +253,132 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
       report.folded++;
     }
   }
-  // Scoped GVN over the dominator tree: a value commoned from an outer
-  // scope dominates every inner scope by construction. The one boundary
-  // the walk keeps: a loop BODY's scopes do not inherit the header's
-  // own frame. The header's condition-defined values dominate the body
-  // in the SSA sense, but the downstream loop rewrites own the loop
-  // spelling — the counting-loop full unroll deletes the condition
-  // instructions outright — and a body instruction reading a
-  // condition-defined temp is a shape their contracts never held. Values
-  // defined BEFORE the loop still reach the body (the rewrites keep
-  // them); the header's frame is the one that stops.
-  const bodyChains = new Map<number, Set<number>>();
+  // Scoped GVN over the dominator tree, walked on an explicit frame
+  // stack (the deep match chains make a recursive walk overflow). A
+  // value commoned from an outer scope dominates every inner scope by
+  // construction. The one boundary the walk keeps: a loop BODY's scopes
+  // do not inherit ANY loop's condition region — the region's
+  // condition-defined values dominate the body in the SSA sense, but
+  // the downstream loop rewrites own the loop spelling — the
+  // counting-loop full unroll deletes the condition instructions
+  // outright — and a body instruction reading a condition-defined temp
+  // is a shape their contracts never held. Values defined BEFORE the
+  // loop still reach the body (the rewrites keep them); the region
+  // frames are the ones that stop. Each frame carries the set of block
+  // ids whose scopes it must skip, so the body's subtree — its nested
+  // blocks and its own nested loops' bodies included — never sees a
+  // region scope.
+  const regionOfBody = new Map<number, boolean>(); // body-chain child block id -> the descent excludes the regions
+  const allRegionIds = new Set<number>();
+  const collectRegion = (blocks: OirBlock[], into: Set<number>): void => {
+    for (const b of blocks) {
+      if (into.has(b.id)) continue;
+      into.add(b.id);
+      const t = b.term;
+      if (t === null) continue;
+      if (t.k === "branch") {
+        if (t.shape === "if") {
+          collectRegion(t.thenChain, into);
+          collectRegion(t.elseChain, into);
+        } else if (t.shape === "switch") {
+          for (const c of t.caseChains) collectRegion(c, into);
+          collectRegion(t.fallbackChain, into);
+        }
+        // A `while` inside a condition region contributes its whole
+        // region — a loop nested in a condition is still the region's
+        // own machinery.
+        else if (t.shape === "while") {
+          collectRegion(t.condChain, into);
+        }
+      } else if (t.k === "jump" && t.enter !== undefined) {
+        collectRegion(t.enter.bodyChain, into);
+      }
+    }
+  };
   for (const b of oir.blocks) {
     if (b.term !== null && b.term.k === "branch" && b.term.shape === "while") {
-      bodyChains.set(b.id, new Set(b.term.bodyChain?.map((x) => x.id) ?? []));
+      const region = new Set<number>();
+      collectRegion(b.term.condChain, region);
+      for (const id of region) allRegionIds.add(id);
+      for (const child of b.term.bodyChain) regionOfBody.set(child.id, true);
     }
   }
-  const scopes: Map<string, OirValue>[] = [];
+  interface GvnFrame {
+    block: OirBlock;
+    scope: Map<string, OirValue>;
+    childIdx: number;
+    /** Block ids whose scopes are invisible here — the loop regions
+     * every body subtree excludes. */
+    exclude: Set<number>;
+  }
+  const frames: GvnFrame[] = [];
   const lookup = (key: string): OirValue | undefined => {
-    for (let i = scopes.length - 1; i >= 0; i--) {
-      const hit = scopes[i]!.get(key);
+    const top = frames[frames.length - 1]!;
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const fr = frames[i]!;
+      if (i < frames.length - 1 && top.exclude.has(fr.block.id)) continue;
+      const hit = fr.scope.get(key);
       if (hit !== undefined) return hit;
     }
     return undefined;
   };
-  const visit = (block: OirBlock): void => {
-    const scope = new Map<string, OirValue>();
-    scopes.push(scope);
-    for (const s of block.instrs) {
-      if (s.dead || s.dst === null) continue;
-      const key = pureKey(s);
-      if (key === undefined) continue;
-      const hit = lookup(key);
-      if (hit !== undefined) {
-        replaceUses(oir, s.dst, hit);
-        s.dead = true;
-        report.commoned++;
-        continue;
-      }
-      scope.set(key, s.dst);
+  // The materializer spells reads by SLOT (the value's slot names the row
+  // the defining instruction writes), so a representative is legal only
+  // while its row still holds its value. A row the MIR reused for a later
+  // def breaks that: commoning a loop site to an entry-block constant
+  // whose slot the entry block redefines afterwards would spell the loop's
+  // read at the reused row and read the wrong constant. The legacy pass's
+  // value-number check (`tables.get(hit.local) === hit.vnum`) guarded the
+  // same hazard; over the SSA form the equivalent, checked once per slot:
+  // a representative's row must have exactly one defining instruction in
+  // the whole function. Rows written several times by path-disjoint
+  // writers (the block-argument rows: one edge store per incoming edge)
+  // keep the discipline and stay eligible; GVN only ever records
+  // instruction values as representatives, never parameters.
+  const slotDefs = new Map<number, number>();
+  for (const b of oir.blocks) {
+    for (const s of b.instrs) {
+      if (s.dst === null) continue;
+      slotDefs.set(s.dst.slot, (slotDefs.get(s.dst.slot) ?? 0) + 1);
     }
-    const bodyChain = bodyChains.get(block.id);
-    for (const child of oir.domChildren.get(block.id) ?? []) {
-      if (bodyChain !== undefined && bodyChain.has(child.id)) {
-        // The loop body starts without the header's frame.
-        scopes.pop();
-        visit(child);
-        scopes.push(scope);
-      } else {
-        visit(child);
+  }
+  const repSafe = (hit: OirValue): boolean =>
+    hit.kind === "instr" && slotDefs.get(hit.slot) === 1;
+  frames.push({ block: oir.entry, scope: new Map(), childIdx: 0, exclude: new Set() });
+  while (frames.length > 0) {
+    const fr = frames[frames.length - 1]!;
+    if (fr.childIdx === 0) {
+      fr.childIdx = 1;
+      for (const s of fr.block.instrs) {
+        if (s.dead || s.dst === null) continue;
+        const key = pureKey(s);
+        if (key === undefined) continue;
+        const hit = lookup(key);
+        if (hit !== undefined) {
+          replaceUses(oir, s.dst, hit);
+          s.dead = true;
+          report.commoned++;
+          continue;
+        }
+        // A reused row cannot serve as a representative: record only a
+        // single-def site, so a later lookup never repoints a read at a
+        // row a redefinition may have taken in between.
+        if (repSafe(s.dst)) fr.scope.set(key, s.dst);
       }
+      continue;
     }
-    scopes.pop();
-  };
-  visit(oir.entry);
+    const children = oir.domChildren.get(fr.block.id) ?? [];
+    const ci = fr.childIdx - 1;
+    if (ci >= children.length) {
+      frames.pop();
+      continue;
+    }
+    fr.childIdx++;
+    const child = children[ci]!;
+    // The loop body starts without ANY loop region's frames; every
+    // other descent inherits the enclosing exclusions unchanged.
+    const exclude = regionOfBody.get(child.id) === true ? new Set<number>(allRegionIds) : fr.exclude;
+    frames.push({ block: child, scope: new Map(), childIdx: 0, exclude });
+  }
   return report;
 }

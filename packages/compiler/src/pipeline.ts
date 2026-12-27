@@ -437,9 +437,13 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
         clonedEntries: result.clonedEntries,
         oirFuncs: result.oirFuncs,
         bailedFuncs: result.bailedFuncs,
+        bailReasons: result.bailReasons,
       };
+      const reasons = Object.entries(result.bailReasons)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ");
       ctx.remark(
-        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR pass`,
+        `oir: ${result.oirFuncs} function(s) converted, ${result.bailedFuncs} bailed to the MIR pass${reasons.length > 0 ? ` (${reasons})` : ""}`,
       );
     },
   },

@@ -53,14 +53,30 @@
  * -argument slots appended to the local list. Byte identity is NOT the
  * law (the dissolved scalar plumbing alone changes the spelling); the
  * semantic parity plus the RC balance re-check is.
+ *
+ * The construction, the dominance computation and every walk over the
+ * form are ITERATIVE — an explicit frame stack, never one JS frame per
+ * nesting level. Lowered match arms nest one `if` per arm and the soak
+ * pins hold 20000-arm matches and 60000-deep inline trees: a recursive
+ * form threw `RangeError` past ~6500 levels, and a `RangeError` is NOT
+ * an `OirBail` — it would kill the compile instead of declining the
+ * function.
  */
 
 import { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import type { WasmVal } from "../types.js";
+import { groupTypeMembers, type WasmVal } from "../types.js";
 import { walkInstrs, writerOf } from "../irwalk.js";
 
-/** Thrown by the construction on any shape the modeled surface does not carry. */
-export class OirBail extends Error {}
+/** Thrown by the construction on any shape the modeled surface does not carry.
+ * `reason` is the stable census key the pass's per-reason bail tally reads. */
+export class OirBail extends Error {
+  constructor(
+    readonly reason: string,
+    detail?: string,
+  ) {
+    super(detail === undefined ? reason : `${reason}: ${detail}`);
+  }
+}
 
 /** Does the body (nested control included) carry a `while`? The step-2
  * pass's surface-law pre-scan — see `oirConstprop` for the law and its
@@ -107,6 +123,11 @@ export interface OirInstr {
   raw: IrInstr;
   operands: OirValue[];
   dst: OirValue | null;
+  /** A `call`'s extra-results writeback value (`raw.dst2`), when the site
+   * carries one. The write is invisible to the single-`dst` shape, so it
+   * rides its own value: the slot is the raw's own `dst2` row, the value
+   * materializes verbatim with the instruction. */
+  dst2?: OirValue;
   block: OirBlock;
   dead: boolean;
 }
@@ -121,7 +142,7 @@ export interface OirEdge {
   succ: OirBlock;
   env: Map<number, OirValue>;
   args: OirValue[];
-  flow: "fall" | "enter" | "latch" | "brk" | "continue" | "leave";
+  flow: "fall" | "enter" | "latch" | "brk" | "continue" | "leave" | "case";
   /** A brk edge's hand-offs into the loop's carrier slots: one store of
    * the brk path's own value into the header argument's row, for every
    * slot the loop's exit reads whose brk value differs from the carrier.
@@ -132,19 +153,62 @@ export interface OirEdge {
   spill?: Array<{ dst: OirValue; src: OirValue }>;
 }
 
-export type OirEnter = { kind: "while"; header: OirBlock } | { kind: "scope"; bodyChain: OirBlock[] };
+export type OirEnter =
+  | {
+      kind: "while";
+      header: OirBlock;
+      /** The loop's body chain (the branch continuation installs it). */
+      bodyChain: OirBlock[];
+      /** The block holding the loop's own branch — the header itself for
+       * a flat condition, the condition region's last block otherwise.
+       * The branch continuation patches it in once the condition's walk
+       * has named its end block. */
+      branch?: OirBlock;
+      /** The condition region's chain, last block = the branch. The
+       * legalizer spells the `while`'s `condInstrs` from it. */
+      condChain?: OirBlock[];
+    }
+  | { kind: "scope"; bodyChain: OirBlock[] };
 
 export type OirTerm =
   | { k: "jump"; edge: OirEdge; enter?: OirEnter }
   | {
       k: "branch";
-      shape: "if" | "while";
+      shape: "if";
       cond: OirValue;
       t: OirEdge;
       f: OirEdge;
-      thenChain?: OirBlock[];
-      elseChain?: OirBlock[];
-      bodyChain?: OirBlock[];
+      thenChain: OirBlock[];
+      elseChain: OirBlock[];
+    }
+  | {
+      k: "branch";
+      shape: "while";
+      cond: OirValue;
+      t: OirEdge;
+      f: OirEdge;
+      bodyChain: OirBlock[];
+      /** The loop's header — the block the enter edge targets and the
+       * latch returns to. For a flat condition this is the branch block
+       * itself; for a condition carrying nested control it is the first
+       * block of the condition region (the branch block ends it). */
+      header: OirBlock;
+      /** The condition region's own chain, last block = the branch block:
+       * every block the condition's walk created, in materialization
+       * order. The legalizer spells the `while`'s `condInstrs` from it. */
+      condChain: OirBlock[];
+    }
+  | {
+      k: "branch";
+      shape: "switch";
+      cond: OirValue;
+      base: number;
+      /** One edge per arm, cases in tag order then the fallback — the
+       * dispatch's multi-way branch, the seal's block arguments carrying
+       * the arms' disagreeing values to the join. */
+      edges: OirEdge[];
+      caseChains: OirBlock[][];
+      fallbackChain: OirBlock[];
     }
   | { k: "return"; val: OirValue | null }
   | { k: "unreachable" };
@@ -186,6 +250,120 @@ interface LoopCtx {
   exit: OirBlock;
 }
 
+/** The write target slot of any instruction, when it writes one — the
+ * complete table (the shared `writerOf` covers the pass-local subset the
+ * legacy walks matched; the construction's carried-slot discovery and
+ * the facts layer need every kind). `dst2` names the call's extra-results
+ * writeback row, a second written slot of the same site. */
+export function instrWriter(instr: IrInstr): number | undefined {
+  switch (instr.k) {
+    case "const":
+    case "constAddr":
+    case "loadStaticString":
+    case "loadLocal":
+    case "storeLocal":
+    case "dup":
+    case "binop":
+    case "unop":
+    case "simdSplat":
+    case "simdExtractLane":
+    case "simdReplaceLane":
+    case "simdBitSelect":
+    case "simdShuffle":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+    case "loadPacked":
+    case "concatN":
+    case "allocStruct":
+    case "allocEnum":
+    case "allocClosure":
+    case "allocDyn":
+    case "enumInit":
+    case "groupInit":
+    case "groupGet":
+    case "groupSet":
+      return instr.dst;
+    case "declareLocal":
+      return instr.local;
+    case "call":
+      return instr.dst ?? instr.dst2;
+    case "callIndirect":
+      return instr.dst;
+    default:
+      return undefined;
+  }
+}
+
+/* The walk's frames. One frame = one flat instruction list under
+ * construction, with the builder state to install when it becomes the
+ * stack's top (arms, loop bodies, condition regions, scope bodies) and
+ * the post-walk continuation that closes the construct's flow. The
+ * install applies exactly once (the frame's first visit); a frame the
+ * machine returns to after its children completed resumes with the
+ * builder's live state — which the children's continuations set up. */
+interface Frame {
+  instrs: IrInstr[];
+  i: number;
+  install: {
+    env: Map<number, OirValue>;
+    cur: OirBlock;
+    chain: OirBlock[];
+    closed: boolean;
+    pushLoop?: LoopCtx;
+    pushScope?: OirBlock;
+  } | null;
+  after: After;
+  /** The chain walked into a `__rho_trap` call: the runtime never
+   * returns, so the rest of this frame's list is dead and the chain's
+   * end contributes NO edge (a switch fallback's trap arm must not
+   * become a join inflow whose env lacks the arms' defined slots). */
+  dead?: boolean;
+}
+
+type After =
+  | { k: "none" }
+  | { k: "closeFall"; join: OirBlock; armEnds?: Map<number, OirValue>[] }
+  | {
+      k: "ifJoin";
+      join: OirBlock;
+      envAt: Map<number, OirValue>;
+      chain: OirBlock[];
+      /** Every arm's end env, in completion order — an arm that diverged
+       * (a `return`, a `break`) contributed its env at the divergence, the
+       * shape an all-arms-diverge join merges so the walk past the join
+       * reads defined slots (the join itself is unreachable; the merge is
+       * a spelling convenience, never a reachable value). */
+      armEnds: Map<number, OirValue>[];
+    }
+  | {
+      k: "switchJoin";
+      join: OirBlock;
+      headEnv: Map<number, OirValue>;
+      chain: OirBlock[];
+      armEnds: Map<number, OirValue>[];
+    }
+  | { k: "scopeEnd"; cont: OirBlock; savedChain: OirBlock[] }
+  | {
+      k: "whileBranch";
+      raw: Extract<IrInstr, { k: "while" }>;
+      header: OirBlock;
+      bodyHead: OirBlock;
+      exit: OirBlock;
+      entryEnv: Map<number, OirValue>;
+      savedChain: OirBlock[];
+    }
+  | {
+      k: "whileEnd";
+      header: OirBlock;
+      exit: OirBlock;
+      entryEnv: Map<number, OirValue>;
+      savedChain: OirBlock[];
+    };
+
 class Builder {
   blocks: OirBlock[] = [];
   values: OirValue[] = [];
@@ -200,6 +378,7 @@ class Builder {
   private vid = 0;
   private iid = 0;
   private fresh = 0;
+  private stack: Frame[] = [];
 
   constructor(
     readonly slotTypes: Map<number, IrLocal>,
@@ -232,15 +411,15 @@ class Builder {
   /** The local table row for a slot (params included). */
   slotType(slot: number): IrLocal {
     const l = this.slotTypes.get(slot);
-    if (l === undefined) throw new OirBail(`slot ${slot} is not in the local table`);
+    if (l === undefined) throw new OirBail("slot-not-in-table", `slot ${slot} is not in the local table`);
     return l;
   }
 
   /** Read a slot through the environment — the def-use edge. */
   readSlot(slot: number): OirValue {
     const v = this.env.get(slot);
-    if (v === undefined) throw new OirBail(`slot ${slot} read with no incoming definition`);
-    if (v.kind === "undef") throw new OirBail(`slot ${slot} read before any write`);
+    if (v === undefined) throw new OirBail("read-undefined", `slot ${slot} read with no incoming definition`);
+    if (v.kind === "undef") throw new OirBail("read-before-write", `slot ${slot} read before any write`);
     return v;
   }
 
@@ -248,13 +427,11 @@ class Builder {
   newParam(block: OirBlock, slot: number): OirValue {
     const l = this.slotType(slot);
     // A borrowed receiver's slot is initialized to its borrowed state by
-    // rc-insert off its own table row; a fresh block-argument row copied
-    // from it would inherit that state for a slot whose edge stores are
-    // ordinary owned moves. Loop-carried borrowed receivers are outside
-    // step 2's modeled surface — refuse the function (all-or-nothing).
-    if (l.borrowedRecv === true) {
-      throw new OirBail(`slot ${slot} carries a borrowed-receiver mark a block argument would copy`);
-    }
+    // rc-insert off its own table row; the fresh block-argument row copies
+    // that state (legalize's row spread keeps the mark), so the edge
+    // stores into it are the same non-owning rebinds the original row's
+    // would be — the borrowed view is carried, never owned, and the
+    // frame end releases nothing.
     const width: WasmVal = l.wasm === "none" ? "i32" : l.wasm;
     const p = this.newValue(block, this.freshBase + this.fresh++, width, l.heap, "param");
     p.carriedSlot = slot;
@@ -262,22 +439,319 @@ class Builder {
     return p;
   }
 
+  /** The walk's driver: the frame stack over the function body. Every
+   * construct's flow closes in its own frame's continuation, so no walk
+   * ever recurses. */
+  run(instrs: IrInstr[]): void {
+    this.stack = [{ instrs, i: 0, install: null, after: { k: "none" } }];
+    while (this.stack.length > 0) {
+      const fr = this.stack[this.stack.length - 1]!;
+      if (fr.install !== null) {
+        const inst = fr.install;
+        fr.install = null;
+        this.env = inst.env;
+        this.cur = inst.cur;
+        this.chain = inst.chain;
+        this.closed = inst.closed;
+        if (inst.pushLoop !== undefined) this.loops.push(inst.pushLoop);
+        if (inst.pushScope !== undefined) this.scopes.push(inst.pushScope);
+      }
+      if (fr.i >= fr.instrs.length) {
+        this.stack.pop();
+        this.runAfter(fr.after);
+        continue;
+      }
+      const raw = fr.instrs[fr.i++]!;
+      if (fr.dead) continue; // the chain trapped: the rest is dead
+      switch (raw.k) {
+        case "if":
+          this.buildIf(raw);
+          break;
+        case "while":
+          this.buildWhile(raw);
+          break;
+        case "switch":
+          this.buildSwitch(raw);
+          break;
+        case "blockScope":
+          this.buildScope(raw);
+          break;
+        case "return": {
+          this.advanceIfClosed();
+          const val = raw.src !== undefined ? this.readSlot(raw.src) : null;
+          this.cur.term = { k: "return", val };
+          this.closed = true;
+          fr.dead = true;
+          break;
+        }
+        case "brk": {
+          this.advanceIfClosed();
+          const loop = this.loops[this.loops.length - 1];
+          if (loop === undefined) throw new OirBail("brk-outside-loop", "break outside a loop");
+          this.closeJump(loop.exit, "brk");
+          fr.dead = true;
+          break;
+        }
+        case "continue": {
+          this.advanceIfClosed();
+          const loop = this.loops[this.loops.length - 1];
+          if (loop === undefined) throw new OirBail("continue-outside-loop", "continue outside a loop");
+          this.closeJump(loop.header, "continue");
+          fr.dead = true;
+          break;
+        }
+        case "leaveBlock": {
+          this.advanceIfClosed();
+          const cont = this.scopes[this.scopes.length - 1];
+          if (cont === undefined) throw new OirBail("leave-outside-scope", "leaveBlock outside a blockScope");
+          this.closeJump(cont, "leave");
+          fr.dead = true;
+          break;
+        }
+        case "unreachable": {
+          this.advanceIfClosed();
+          this.cur.term = { k: "unreachable" };
+          this.closed = true;
+          fr.dead = true;
+          break;
+        }
+        default:
+          this.leaf(raw);
+          break;
+      }
+    }
+  }
+
+  /** A frame's post-walk continuation: the construct's flow closes here,
+   * with the builder state the walk left behind. */
+  private runAfter(after: After): void {
+    switch (after.k) {
+      case "none":
+        return;
+      case "closeFall": {
+        after.armEnds?.push(new Map(this.env));
+        if (this.closed) return;
+        const edge = this.registerEdge(this.cur, after.join, "fall");
+        this.cur.term = { k: "jump", edge };
+        this.closed = true;
+        return;
+      }
+      case "ifJoin": {
+        this.cur = after.join;
+        this.chain = after.chain;
+        if (after.join.edgesIn.length === 0) {
+          // Every arm's flow left the construct (a `return` in each): the
+          // join is unreachable and takes no block arguments, but the walk
+          // past it still reads slots — the merged arm-end env keeps those
+          // reads on defined values.
+          this.sealDiverged(after.join, after.armEnds);
+          this.closed = false;
+          this.env = new Map(after.join.envOut ?? after.envAt);
+          return;
+        }
+        this.seal();
+        this.closed = false;
+        this.env = new Map(after.join.envOut ?? after.envAt);
+        return;
+      }
+      case "switchJoin": {
+        this.cur = after.join;
+        this.chain = after.chain;
+        if (after.join.edgesIn.length === 0) {
+          this.sealDiverged(after.join, after.armEnds);
+          this.closed = false;
+          this.env = new Map(after.join.envOut ?? after.headEnv);
+          return;
+        }
+        this.seal();
+        this.closed = false;
+        this.env = new Map(after.join.envOut ?? after.headEnv);
+        return;
+      }
+      case "scopeEnd": {
+        this.scopes.pop();
+        // The body's own flow may already have left (a `leaveBlock`, a
+        // `return`, a `brk` ended the last block): the continuation seals
+        // from the edges that actually arrived. Closing another jump here
+        // would hang a phantom leave edge off a dead block — the spelling
+        // would repeat the edge's hand-off stores after the terminator.
+        if (!this.closed) this.closeJump(after.cont, "leave");
+        this.cur = after.cont;
+        this.chain = after.savedChain;
+        this.closed = false;
+        this.seal();
+        this.env = new Map(after.cont.envOut ?? this.env);
+        return;
+      }
+      case "whileBranch": {
+        // The condition region's walk is in: the branch lands on the block
+        // the walk ended in (the header itself for a flat condition, the
+        // region's last block otherwise). The region's chain is the
+        // branch's `condChain` — the legalizer spells the `while`'s
+        // condition from it — and the enter edge's record carries both,
+        // patched in here now that the walk has named its end block.
+        this.advanceIfClosed();
+        const branchBlock = this.cur;
+        const condChain = this.chain;
+        const cond = this.readSlot(after.raw.cond);
+        const headerEnv = new Map(this.env);
+        const t: OirEdge = { pred: branchBlock, succ: after.bodyHead, env: new Map(headerEnv), args: [], flow: "fall" };
+        const f: OirEdge = { pred: branchBlock, succ: after.exit, env: new Map(headerEnv), args: [], flow: "fall" };
+        after.bodyHead.edgesIn.push(t);
+        after.exit.edgesIn.push(f);
+        // ONE array for the body chain: the term records it, the body
+        // frame's walk appends to it, the enter's record carries it.
+        const bodyChain: OirBlock[] = [after.bodyHead];
+        branchBlock.term = {
+          k: "branch",
+          shape: "while",
+          cond,
+          t,
+          f,
+          bodyChain,
+          header: after.header,
+          condChain,
+        };
+        for (const e of after.header.edgesIn) {
+          if (e.flow !== "enter") continue;
+          const pt = e.pred.term;
+          if (pt !== null && pt.k === "jump" && pt.enter?.kind === "while" && pt.enter.header === after.header) {
+            pt.enter.branch = branchBlock;
+            pt.enter.condChain = condChain;
+            pt.enter.bodyChain = bodyChain;
+          }
+        }
+        this.closed = true;
+        // The body, inside the loop context (brk/continue resolve to it).
+        // The end frame sits below the body frame: when the body's walk
+        // completes, the end's continuation closes the loop.
+        this.stack.push(
+          {
+            instrs: [],
+            i: 0,
+            install: null,
+            after: { k: "whileEnd", header: after.header, exit: after.exit, entryEnv: after.entryEnv, savedChain: after.savedChain },
+          },
+          {
+            instrs: after.raw.body,
+            i: 0,
+            install: {
+              env: new Map(headerEnv),
+              cur: after.bodyHead,
+              chain: bodyChain,
+              closed: false,
+              pushLoop: { header: after.header, exit: after.exit },
+            },
+            after: { k: "none" },
+          },
+        );
+        return;
+      }
+      case "whileEnd": {
+        this.loops.pop();
+        // The body's own flow may already have left: a trailing `continue`
+        // closed its own back edge, a trailing `brk`/`return` left the loop
+        // entirely (no latch exists). Closing another jump here would hang
+        // a phantom latch off a dead block.
+        if (!this.closed) this.closeJump(after.header, "latch");
+        // The back edges are in: fill the header's argument lists, then the
+        // exit joins the false edge with every brk edge.
+        this.sealPrecreated(after.header);
+        // A body that can break joins the exit block from the false edge AND
+        // every brk edge. The false edge's hand-off has no path-local
+        // spelling position in structured MIR — the instructions after the
+        // `while` run on brk exits too, so stores placed there would clobber
+        // the break arms' own hand-offs. The exit therefore takes NO block
+        // arguments: every value the exit reads routes through a loop
+        // carrier slot — the header's argument for the slot, whose row the
+        // enter/latch stores already maintain on the non-brk paths — and
+        // each brk edge records a spill of its own value into that carrier
+        // right before the brk. A slot the loop does not carry (the body
+        // writes it only on brk paths) gains a trivial carrier argument so
+        // a dedicated row exists to spill into.
+        const brkEdges = after.exit.edgesIn.filter((e) => e.flow === "brk");
+        if (brkEdges.length > 0) {
+          const slots = new Set<number>();
+          for (const e of after.exit.edgesIn) for (const s of e.env.keys()) slots.add(s);
+          for (const slot of slots) {
+            const vals = after.exit.edgesIn.map((e) => e.env.get(slot));
+            if (vals.some((v) => v === undefined)) continue; // the seal's own law judges these
+            const distinct = new Set(vals.map((v) => v!.id));
+            if (distinct.size < 2) continue;
+            let carrier = after.header.params.find((p) => p.carriedSlot === slot);
+            if (carrier === undefined) {
+              carrier = this.newParam(after.header, slot);
+              after.header.envOut!.set(slot, carrier);
+              this.fillArgs(after.header);
+            }
+            for (const e of after.exit.edgesIn) {
+              const own = e.env.get(slot)!;
+              e.env.set(slot, carrier);
+              if (e.flow !== "brk" || own.id === carrier.id) continue;
+              (e.spill ??= []).push({ dst: carrier, src: own });
+            }
+          }
+        }
+        this.cur = after.exit;
+        this.seal();
+        this.chain = after.savedChain;
+        this.closed = false;
+        this.env = new Map(after.exit.envOut ?? after.entryEnv);
+        return;
+      }
+    }
+  }
+
   /** Append one leaf instruction, dissolving scalar slot plumbing. */
   leaf(raw: IrInstr): void {
     this.advanceIfClosed();
-    const push = (operands: OirValue[], dst: OirValue | null): void => {
+    const push = (operands: OirValue[], dst: OirValue | null, dst2?: OirValue): void => {
       const s: OirInstr = { id: this.iid++, k: raw.k, raw, operands, dst, block: this.cur, dead: false };
       if (dst !== null) dst.instr = s;
+      if (dst2 !== undefined) {
+        s.dst2 = dst2;
+        dst2.instr = s;
+      }
       this.cur.instrs.push(s);
+    };
+    /** The value an instruction's write defines: the row's own facts. */
+    const dstValue = (slot: number, heapOverride?: boolean): OirValue => {
+      const l = this.slotType(slot);
+      const heap = heapOverride ?? l.heap;
+      return this.newValue(this.cur, slot, l.wasm === "none" ? "i32" : l.wasm, heap, "instr");
+    };
+    /** Whether the row is one scalar word — the only shape whose plumbing
+     * may dissolve into the value edge. A GROUP row (value struct, fixed
+     * array, inline enum) owns its words in place: its declaration and
+     * assignments copy member-wise into the row's own slots, and later
+     * member writes (`groupSet` through an index) mutate that row —
+     * dissolving the copy would alias two rows the program mutates
+     * independently, so every group-row plumbing materializes verbatim. */
+    const scalarRow = (slot: number): boolean => {
+      const l = this.slotType(slot);
+      return groupTypeMembers(l.type) === undefined;
+    };
+    /** A consumed slot stops being a value: the MIR semantics moved the
+     * reference into the site (a heap call argument, a field/payload
+     * constructor's source, a receiver move's initializer), so the row's
+     * env entry dies with it. Keeping the entry alive would let a later
+     * read — most visibly a join's block-argument hand-off — spell the
+     * moved row, and the RC discipline counts that second read as a
+     * use-after-move (the balancer consumed the slot at the site). A
+     * borrowed read (`borrowRecv`, `borrowArgs`) consumes nothing. */
+    const consume = (slot: number): void => {
+      const v = this.env.get(slot);
+      if (v !== undefined && v.heap) this.env.delete(slot);
     };
     switch (raw.k) {
       case "loadLocal": {
         const src = this.readSlot(raw.src);
-        if (src.heap) {
+        if (src.heap || !scalarRow(raw.dst)) {
           // Heap slot plumbing materializes verbatim (an alias copy the
-          // RC discipline sees): one SSA instruction, original slots.
+          // RC discipline sees): one SSA instruction, original slots. A
+          // group row's load likewise: the copy feeds the row's own words.
           const l = this.slotType(raw.dst);
-          const v = this.newValue(this.cur, raw.dst, l.wasm === "none" ? "i32" : l.wasm, true, "instr");
+          const v = this.newValue(this.cur, raw.dst, l.wasm === "none" ? "i32" : l.wasm, src.heap || l.heap, "instr");
           push([src], v);
           this.env.set(raw.dst, v);
         } else {
@@ -303,11 +777,15 @@ class Builder {
           return;
         }
         const src = this.readSlot(raw.init);
-        if (src.heap) {
+        if (src.heap || !scalarRow(raw.local)) {
+          // A heap carrier materializes (the RC pass's write); a group
+          // row's declaration materializes too — the copy fills the row's
+          // own words, which later member writes mutate in place.
           const l = this.slotType(raw.local);
-          const v = this.newValue(this.cur, raw.local, l.wasm === "none" ? "i32" : l.wasm, l.heap, "instr");
+          const v = this.newValue(this.cur, raw.local, l.wasm === "none" ? "i32" : l.wasm, l.heap || src.heap, "instr");
           push([src], v);
           this.env.set(raw.local, v);
+          consume(raw.init);
         } else {
           this.env.set(raw.local, src);
         }
@@ -324,6 +802,14 @@ class Builder {
           push([src], v);
           this.env.set(raw.dst, v);
           this.env.delete(raw.src);
+        } else if (!scalarRow(raw.dst)) {
+          // A group row's store materializes: the member-wise copy fills
+          // the row's own words, which later member writes mutate in
+          // place — dissolving it would alias two independently mutated
+          // rows. The copy does not consume the source (no move).
+          const v = this.newValue(this.cur, raw.dst, raw.wasm, false, "instr");
+          push([src], v);
+          this.env.set(raw.dst, v);
         } else {
           this.env.set(raw.dst, src);
         }
@@ -365,9 +851,10 @@ class Builder {
       }
       case "call": {
         // The extra-results channel (`dst2`, the value-struct `mut self`
-        // method's writeback) is outside the modeled surface: its slot
-        // write is invisible to the slot map, so refuse the function.
-        if (raw.dst2 !== undefined) throw new OirBail("a call site with an extra-results channel");
+        // method's writeback) is a SECOND written slot of the site: its
+        // group value rides the instruction verbatim (the slot is the
+        // raw's own row), its SSA value dissolves reads of it like any
+        // scalar write.
         const operands: OirValue[] = [];
         for (const slot of raw.args) operands.push(this.readSlot(slot));
         let dst: OirValue | null = null;
@@ -375,67 +862,381 @@ class Builder {
           const l = this.slotType(raw.dst);
           dst = this.newValue(this.cur, raw.dst, l.wasm === "none" ? "i32" : l.wasm, l.heap, "instr");
         }
-        push(operands, dst);
+        let dst2: OirValue | undefined;
+        if (raw.dst2 !== undefined) {
+          const l = this.slotType(raw.dst2);
+          dst2 = this.newValue(this.cur, raw.dst2, l.wasm === "none" ? "i32" : l.wasm, l.heap, "instr");
+        }
+        push(operands, dst, dst2);
         if (dst !== null && raw.dst !== undefined) this.env.set(raw.dst, dst);
+        if (dst2 !== undefined && raw.dst2 !== undefined) this.env.set(raw.dst2, dst2);
+        // The call consumes its heap arguments (the balancer's model:
+        // `borrowArgs` borrows them all, `borrowRecv` borrows only the
+        // receiver, the rest move into the callee).
+        if (raw.borrowArgs !== true) {
+          const first = raw.borrowRecv === true ? 1 : 0;
+          for (let a = first; a < raw.args.length; a++) consume(raw.args[a]!);
+        }
+        if (raw.func === "__rho_trap") {
+          // The runtime's one noreturn call: execution stops inside the
+          // callee, so the block ends here (an `unreachable` term after
+          // the call) and the chain's rest — usually the switch fallback
+          // arm's nothing — contributes no edge. The join then seals
+          // from the live arms only, exactly the runtime's reachability.
+          this.cur.term = { k: "unreachable" };
+          this.closed = true;
+          const top = this.stack[this.stack.length - 1]!;
+          top.dead = true;
+        }
         return;
       }
+      case "callIndirect": {
+        // The callee, its table slot and every argument are consumed by
+        // the site — the consumption rides the instruction verbatim.
+        const operands: OirValue[] = [this.readSlot(raw.callee), this.readSlot(raw.slot)];
+        for (const slot of raw.args) operands.push(this.readSlot(slot));
+        const dst = raw.dst !== undefined ? dstValue(raw.dst) : null;
+        push(operands, dst);
+        if (dst !== null) this.env.set(raw.dst!, dst);
+        consume(raw.callee);
+        consume(raw.slot);
+        for (const slot of raw.args) consume(slot);
+        return;
+      }
+      case "constAddr":
+      case "loadStaticString": {
+        const v = dstValue(raw.dst);
+        push([], v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "concatN": {
+        const operands = raw.pieces.map((p) => this.readSlot(p));
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        // A heap piece moves into the concatenation (the scalar pieces are
+        // untracked values the balancer never consumes).
+        for (let i = 0; i < operands.length; i++) {
+          if (operands[i]!.heap) consume(raw.pieces[i]!);
+        }
+        return;
+      }
+      case "allocStruct": {
+        const operands = raw.fields.map((f) => this.readSlot(f.src));
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        for (const f of raw.fields) consume(f.src);
+        return;
+      }
+      case "allocEnum":
+      case "enumInit": {
+        const operands = raw.payloads.map((p) => this.readSlot(p.src));
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        for (const p of raw.payloads) consume(p.src);
+        return;
+      }
+      case "allocClosure": {
+        const operands = raw.captures.map((c) => this.readSlot(c.src));
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        for (const c of raw.captures) consume(c.src);
+        return;
+      }
+      case "allocDyn": {
+        const operands = [this.readSlot(raw.payload)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        consume(raw.payload);
+        return;
+      }
+      case "groupInit": {
+        const operands = raw.fields.map((f) => this.readSlot(f.src));
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        for (const f of raw.fields) consume(f.src);
+        return;
+      }
+      case "groupGet": {
+        const operands = [this.readSlot(raw.src)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "groupSet": {
+        const operands = [this.readSlot(raw.src)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "simdSplat":
+      case "simdExtractLane": {
+        const operands = [this.readSlot(raw.src)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "simdReplaceLane": {
+        const operands = [this.readSlot(raw.src), this.readSlot(raw.value)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "simdBitSelect": {
+        const operands = [this.readSlot(raw.a), this.readSlot(raw.b), this.readSlot(raw.mask)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "simdShuffle": {
+        const operands = [this.readSlot(raw.a), this.readSlot(raw.b)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "enumTag": {
+        const operands = [this.readSlot(raw.local)];
+        const v = dstValue(raw.dst);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "loadField":
+      case "loadPayload": {
+        const operands = [this.readSlot(raw.local)];
+        // The load's own ownership flag decides: a non-borrowed heap read
+        // defines an owned reference (the row's own heap state agrees); a
+        // borrowed read defines an UNTRACKED alias — the reference belongs
+        // to the field's slot, not to this frame, so the value dissolves
+        // reads like a scalar and never rides an owned carrier.
+        const v = dstValue(raw.dst, raw.heap === true && raw.borrowed !== true);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "loadPacked": {
+        const operands = [this.readSlot(raw.addr)];
+        const v = dstValue(raw.dst, raw.heap === true);
+        push(operands, v);
+        this.env.set(raw.dst, v);
+        return;
+      }
+      case "storeField": {
+        const operands = [this.readSlot(raw.local), this.readSlot(raw.src)];
+        push(operands, null);
+        consume(raw.src);
+        return;
+      }
+      case "storePacked": {
+        const operands = [this.readSlot(raw.addr), this.readSlot(raw.src)];
+        push(operands, null);
+        consume(raw.src);
+        return;
+      }
+      case "dropField": {
+        const operands = [this.readSlot(raw.local)];
+        push(operands, null);
+        return;
+      }
+      case "closureKeepAlive": {
+        const operands = [this.readSlot(raw.src)];
+        push(operands, null);
+        return;
+      }
+      case "dupReg":
+        // A register bump: no slot traffic at all, the spelling verbatim.
+        push([], null);
+        return;
       default:
-        throw new OirBail(`unsupported instruction kind '${raw.k}'`);
+        throw new OirBail(`unmodeled-kind:${raw.k}`, `unsupported instruction kind '${raw.k}'`);
     }
   }
 
-  /** Convert a flat MIR instruction list into the current block/chain. */
-  buildLinear(instrs: IrInstr[]): void {
-    for (const raw of instrs) {
-      switch (raw.k) {
-        case "if":
-          this.buildIf(raw);
-          break;
-        case "while":
-          this.buildWhile(raw);
-          break;
-        case "blockScope":
-          this.buildScope(raw);
-          break;
-        case "return": {
-          this.advanceIfClosed();
-          const val = raw.src !== undefined ? this.readSlot(raw.src) : null;
-          this.cur.term = { k: "return", val };
-          this.closed = true;
-          break;
-        }
-        case "brk": {
-          this.advanceIfClosed();
-          const loop = this.loops[this.loops.length - 1];
-          if (loop === undefined) throw new OirBail("break outside a loop");
-          this.closeJump(loop.exit, "brk");
-          break;
-        }
-        case "continue": {
-          this.advanceIfClosed();
-          const loop = this.loops[this.loops.length - 1];
-          if (loop === undefined) throw new OirBail("continue outside a loop");
-          this.closeJump(loop.header, "continue");
-          break;
-        }
-        case "leaveBlock": {
-          this.advanceIfClosed();
-          const cont = this.scopes[this.scopes.length - 1];
-          if (cont === undefined) throw new OirBail("leaveBlock outside a blockScope");
-          this.closeJump(cont, "leave");
-          break;
-        }
-        case "unreachable": {
-          this.advanceIfClosed();
-          this.cur.term = { k: "unreachable" };
-          this.closed = true;
-          break;
-        }
-        default:
-          this.leaf(raw);
-          break;
-      }
+  /** A `switch`'s multi-way branch: one edge per arm (the cases in tag
+   * order, then the fallback), each arm walked on its own chain like an
+   * `if`'s, and the arms' disagreeing values carried to the join as the
+   * seal's block arguments. */
+  private buildSwitch(raw: Extract<IrInstr, { k: "switch" }>): void {
+    const cond = this.readSlot(raw.cond);
+    this.advanceIfClosed();
+    const head = this.cur;
+    const headEnv = new Map(this.env);
+    const join = this.newBlock("join");
+    this.chain.push(join);
+    const edges: OirEdge[] = [];
+    const caseChains: OirBlock[][] = [];
+    const caseHeads: OirBlock[] = [];
+    for (let ci = 0; ci < raw.cases.length; ci++) {
+      const h = this.newBlock(`case${ci}`);
+      const e: OirEdge = { pred: head, succ: h, env: new Map(headEnv), args: [], flow: "case" };
+      h.edgesIn.push(e);
+      edges.push(e);
+      caseHeads.push(h);
+      caseChains.push([h]);
     }
+    const fbHead = this.newBlock("fallback");
+    const fbEdge: OirEdge = { pred: head, succ: fbHead, env: new Map(headEnv), args: [], flow: "case" };
+    fbHead.edgesIn.push(fbEdge);
+    edges.push(fbEdge);
+    const fallbackChain: OirBlock[] = [fbHead];
+    head.term = { k: "branch", shape: "switch", cond, base: raw.base, edges, caseChains, fallbackChain };
+    this.closed = true;
+    const parentChain = this.chain;
+    const armEnds: Map<number, OirValue>[] = [];
+    // Push deepest-first so the LIFO pops case 0, case 1, ... the
+    // fallback, then the join's seal.
+    this.stack.push({
+      instrs: [],
+      i: 0,
+      install: null,
+      after: { k: "switchJoin", join, headEnv, chain: parentChain, armEnds },
+    });
+    this.stack.push({
+      instrs: raw.fallback,
+      i: 0,
+      install: { env: new Map(headEnv), cur: fbHead, chain: fallbackChain, closed: false },
+      after: { k: "closeFall", join, armEnds },
+    });
+    for (let ci = raw.cases.length - 1; ci >= 0; ci--) {
+      this.stack.push({
+        instrs: raw.cases[ci]!.body,
+        i: 0,
+        install: { env: new Map(headEnv), cur: caseHeads[ci]!, chain: caseChains[ci]!, closed: false },
+        after: { k: "closeFall", join, armEnds },
+      });
+    }
+  }
+
+  private buildIf(raw: Extract<IrInstr, { k: "if" }>): void {
+    // The condition's instructions are the flat list's own prefix —
+    // already walked into the current block; the `if` names the slot.
+    const cond = this.readSlot(raw.cond);
+    this.advanceIfClosed();
+    const head = this.cur;
+    const envAt = new Map(this.env);
+    const join = this.newBlock("join");
+    this.chain.push(join);
+    const thenHead = this.newBlock("then");
+    const elseHead = this.newBlock("else");
+    const t: OirEdge = { pred: head, succ: thenHead, env: new Map(envAt), args: [], flow: "fall" };
+    const f: OirEdge = { pred: head, succ: elseHead, env: new Map(envAt), args: [], flow: "fall" };
+    thenHead.edgesIn.push(t);
+    elseHead.edgesIn.push(f);
+    // The chains live in ONE array each: the term records the same array
+    // the arm's walk appends to, so every block the walk creates inside
+    // the arm legalizes inside the arm.
+    const thenChain: OirBlock[] = [thenHead];
+    const elseChain: OirBlock[] = [elseHead];
+    head.term = { k: "branch", shape: "if", cond, t, f, thenChain, elseChain };
+    this.closed = true;
+    const parentChain = this.chain;
+    const armEnds: Map<number, OirValue>[] = [];
+    // Push deepest-first so the LIFO pops the then arm, the else arm,
+    // then the join's seal — the same order the structured walk held.
+    this.stack.push({
+      instrs: [],
+      i: 0,
+      install: null,
+      after: { k: "ifJoin", join, envAt, chain: parentChain, armEnds },
+    });
+    this.stack.push({
+      instrs: raw.else,
+      i: 0,
+      install: { env: new Map(envAt), cur: elseHead, chain: elseChain, closed: false },
+      after: { k: "closeFall", join, armEnds },
+    });
+    this.stack.push({
+      instrs: raw.then,
+      i: 0,
+      install: { env: new Map(envAt), cur: thenHead, chain: thenChain, closed: false },
+      after: { k: "closeFall", join, armEnds },
+    });
+  }
+
+  private buildWhile(raw: Extract<IrInstr, { k: "while" }>): void {
+    // The condition's instructions walk into the condition region — a
+    // chain of blocks the walk opens under the loop context, ending at
+    // the block the loop's own branch lands on. A condition carrying
+    // nested control (the short-circuit `&&`/`||` spelling, an inlined
+    // call's early-return region) builds its own blocks inside the
+    // region and the branch lands after them; nothing is orphaned,
+    // because the branch never overwrites a condition block's
+    // terminator — it closes the region's last block.
+    this.advanceIfClosed();
+    const header = this.newBlock("header");
+    const bodyHead = this.newBlock("body");
+    const exit = this.newBlock("exit");
+    this.chain.push(exit);
+    const savedChain = this.chain;
+    // One array for the loop's body: the term records it, the walk below
+    // appends to it.
+    const bodyChain = [bodyHead];
+    // The enter edge snapshots the pre-loop env: the carrier rows'
+    // initial values.
+    this.closeJump(header, "enter", { kind: "while", header, bodyChain });
+    const entryEnv = new Map(this.env);
+    // The header: the condition's instructions run every iteration; the
+    // slots the body writes are the loop-carried values — the header's
+    // block arguments, pre-created so the body's reads see them.
+    const carried = new Set<number>();
+    walkInstrs(raw.body, (instr) => {
+      const w = instrWriter(instr);
+      if (w !== undefined) carried.add(w);
+    });
+    // The condition region runs on the header with the entry env plus the
+    // carriers; its own chain starts at the header and ends at the branch
+    // block (the same block here — the condition is flat).
+    const regionEnv = new Map(entryEnv);
+    for (const slot of carried) {
+      if (!regionEnv.has(slot)) continue;
+      const p = this.newParam(header, slot);
+      regionEnv.set(slot, p);
+    }
+    // The condition region's walk; its continuation (the branch) installs
+    // the body's frames, whose end closes the loop.
+    this.stack.push({
+      instrs: raw.condInstrs,
+      i: 0,
+      install: { env: regionEnv, cur: header, chain: [header], closed: false },
+      after: { k: "whileBranch", raw, header, bodyHead, exit, entryEnv, savedChain },
+    });
+  }
+
+  private buildScope(raw: Extract<IrInstr, { k: "blockScope" }>): void {
+    this.advanceIfClosed();
+    const cont = this.newBlock("cont");
+    this.chain.push(cont);
+    const bodyHead = this.newBlock("scope");
+    const savedChain = this.chain;
+    const scopeChain: OirBlock[] = [bodyHead];
+    this.closeJump(bodyHead, "enter", { kind: "scope", bodyChain: scopeChain });
+    const bodyEnv = new Map(this.env);
+    this.stack.push(
+      {
+        instrs: [],
+        i: 0,
+        install: null,
+        after: { k: "scopeEnd", cont, savedChain },
+      },
+      {
+        instrs: raw.body,
+        i: 0,
+        install: { env: bodyEnv, cur: bodyHead, chain: scopeChain, closed: false, pushScope: cont },
+        after: { k: "none" },
+      },
+    );
   }
 
   /** A terminator is about to land on a block control already left —
@@ -462,200 +1263,14 @@ class Builder {
     this.closed = true;
   }
 
-  /** Close the current block with a fall-through jump, unless control
-   * already left it (a brk/continue/return ended the arm). */
-  private closeFall(join: OirBlock): void {
-    if (this.closed) return;
-    const edge = this.registerEdge(this.cur, join, "fall");
-    this.cur.term = { k: "jump", edge };
-    this.closed = true;
-  }
-
-  /** Run one arm's walk on a cloned builder state; `finish` closes the
-   * arm's flow (its fall-through to the join) inside the arm. */
-  private inArm(envAt: Map<number, OirValue>, head: OirBlock, chain: OirBlock[], build: () => void): void {
-    const savedEnv = this.env;
-    const savedCur = this.cur;
-    const savedChain = this.chain;
-    const savedClosed = this.closed;
-    this.env = new Map(envAt);
-    this.cur = head;
-    this.chain = chain;
-    this.closed = false;
-    build();
-    this.env = savedEnv;
-    this.cur = savedCur;
-    this.chain = savedChain;
-    this.closed = savedClosed;
-  }
-
-  buildIf(raw: Extract<IrInstr, { k: "if" }>): void {
-    // The condition's instructions are the flat list's own prefix —
-    // already walked into the current block; the `if` names the slot.
-    const cond = this.readSlot(raw.cond);
-    this.advanceIfClosed();
-    const head = this.cur;
-    const envAt = new Map(this.env);
-    const join = this.newBlock("join");
-    this.chain.push(join);
-    const thenHead = this.newBlock("then");
-    const elseHead = this.newBlock("else");
-    const t: OirEdge = { pred: head, succ: thenHead, env: new Map(envAt), args: [], flow: "fall" };
-    const f: OirEdge = { pred: head, succ: elseHead, env: new Map(envAt), args: [], flow: "fall" };
-    thenHead.edgesIn.push(t);
-    elseHead.edgesIn.push(f);
-    // The chains live in ONE array each: the term records the same array
-    // the arm's walk appends to, so every block the walk creates inside
-    // the arm legalizes inside the arm.
-    const thenChain: OirBlock[] = [thenHead];
-    const elseChain: OirBlock[] = [elseHead];
-    head.term = { k: "branch", shape: "if", cond, t, f, thenChain, elseChain };
-    this.closed = true;
-    // The then arm, on a clone of the head's slot map.
-    this.inArm(envAt, thenHead, thenChain, () => {
-      this.buildLinear(raw.then);
-      this.closeFall(join);
-    });
-    // The else arm, on its own clone.
-    this.inArm(envAt, elseHead, elseChain, () => {
-      this.buildLinear(raw.else);
-      this.closeFall(join);
-    });
-    // Both arms are in: the join's block arguments are final. The walk
-    // continues in the join under its reconciled map.
-    this.cur = join;
-    this.seal();
-    this.closed = false;
-    this.env = new Map(join.envOut ?? envAt);
-  }
-
-  buildWhile(raw: Extract<IrInstr, { k: "while" }>): void {
-    // The header's condition instructions are walked straight into the
-    // header block, whose terminator the loop's own branch then writes —
-    // a condition carrying nested control (the short-circuit `&&`/`||`
-    // spelling among others) would have its arm blocks orphaned by that
-    // write, so it is outside the modeled surface. Refuse the function.
-    if (hasControlFlow(raw.condInstrs)) {
-      throw new OirBail("a loop condition carrying nested control flow");
-    }
-    this.advanceIfClosed();
-    const header = this.newBlock("header");
-    const bodyHead = this.newBlock("body");
-    const exit = this.newBlock("exit");
-    this.chain.push(exit);
-    // One array for the loop's body: the term records it, the walk below
-    // appends to it.
-    const bodyChain: OirBlock[] = [bodyHead];
-    this.closeJump(header, "enter", { kind: "while", header });
-    const entryEnv = new Map(this.env);
-    // The header: the condition's instructions run every iteration; the
-    // slots the body writes are the loop-carried values — the header's
-    // block arguments, pre-created so the body's reads see them.
-    const carried = new Set<number>();
-    walkInstrs(raw.body, (instr) => {
-      const w = writerOf(instr);
-      if (w !== undefined) carried.add(w);
-    });
-    const savedChain = this.chain;
-    this.env = new Map(entryEnv);
-    this.cur = header;
-    this.chain = [header];
-    this.closed = false;
-    for (const slot of carried) {
-      if (!this.env.has(slot)) continue;
-      const p = this.newParam(header, slot);
-      this.env.set(slot, p);
-    }
-    this.buildLinear(raw.condInstrs);
-    const cond = this.readSlot(raw.cond);
-    const headerEnv = new Map(this.env);
-    const t: OirEdge = { pred: header, succ: bodyHead, env: new Map(headerEnv), args: [], flow: "fall" };
-    const f: OirEdge = { pred: header, succ: exit, env: new Map(headerEnv), args: [], flow: "fall" };
-    bodyHead.edgesIn.push(t);
-    exit.edgesIn.push(f);
-    header.term = { k: "branch", shape: "while", cond, t, f, bodyChain };
-    // The body, inside the loop context (brk/continue resolve to it).
-    this.env = new Map(headerEnv);
-    this.cur = bodyHead;
-    this.chain = bodyChain;
-    this.closed = false;
-    this.loops.push({ header, exit });
-    this.buildLinear(raw.body);
-    this.loops.pop();
-    this.closeJump(header, "latch");
-    // The back edges are in: fill the header's argument lists, then the
-    // exit joins the false edge with every brk edge.
-    this.sealPrecreated(header);
-    // A body that can break joins the exit block from the false edge AND
-    // every brk edge. The false edge's hand-off has no path-local
-    // spelling position in structured MIR — the instructions after the
-    // `while` run on brk exits too, so stores placed there would clobber
-    // the break arms' own hand-offs. The exit therefore takes NO block
-    // arguments: every value the exit reads routes through a loop
-    // carrier slot — the header's argument for the slot, whose row the
-    // enter/latch stores already maintain on the non-brk paths — and
-    // each brk edge records a spill of its own value into that carrier
-    // right before the brk. A slot the loop does not carry (the body
-    // writes it only on brk paths) gains a trivial carrier argument so
-    // a dedicated row exists to spill into.
-    const brkEdges = exit.edgesIn.filter((e) => e.flow === "brk");
-    if (brkEdges.length > 0) {
-      const slots = new Set<number>();
-      for (const e of exit.edgesIn) for (const s of e.env.keys()) slots.add(s);
-      for (const slot of slots) {
-        const vals = exit.edgesIn.map((e) => e.env.get(slot));
-        if (vals.some((v) => v === undefined)) continue; // the seal's own law judges these
-        const distinct = new Set(vals.map((v) => v!.id));
-        if (distinct.size < 2) continue;
-        let carrier = header.params.find((p) => p.carriedSlot === slot);
-        if (carrier === undefined) {
-          carrier = this.newParam(header, slot);
-          header.envOut!.set(slot, carrier);
-          this.fillArgs(header);
-        }
-        for (const e of exit.edgesIn) {
-          const own = e.env.get(slot)!;
-          e.env.set(slot, carrier);
-          if (e.flow !== "brk" || own.id === carrier.id) continue;
-          (e.spill ??= []).push({ dst: carrier, src: own });
-        }
-      }
-    }
-    this.cur = exit;
-    this.seal();
-    this.chain = savedChain;
-    this.closed = false;
-    this.env = new Map(exit.envOut ?? entryEnv);
-  }
-
-  buildScope(raw: Extract<IrInstr, { k: "blockScope" }>): void {
-    this.advanceIfClosed();
-    const cont = this.newBlock("cont");
-    this.chain.push(cont);
-    const bodyHead = this.newBlock("scope");
-    const savedChain = this.chain;
-    const scopeChain: OirBlock[] = [bodyHead];
-    this.closeJump(bodyHead, "enter", { kind: "scope", bodyChain: scopeChain });
-    this.env = new Map(this.env);
-    this.cur = bodyHead;
-    this.chain = scopeChain;
-    this.closed = false;
-    this.scopes.push(cont);
-    this.buildLinear(raw.body);
-    this.scopes.pop();
-    this.closeJump(cont, "leave");
-    this.cur = cont;
-    this.chain = savedChain;
-    this.closed = false;
-    this.seal();
-    this.env = new Map(cont.envOut ?? this.env);
-  }
-
   /** Seal the block `this.cur` names: reconcile its incoming edges into
-   * block arguments and fill every edge's argument list. */
+   * block arguments and fill every edge's argument list. A block with no
+   * incoming edges (every arm of its construct diverged) stays unsealed —
+   * the diverged-join continuation merges the arm-end envs instead. */
   private seal(): void {
     const block = this.cur;
-    if (block.envOut !== null) throw new OirBail(`block ${block.label} sealed twice`);
+    if (block.envOut !== null) throw new OirBail("sealed-twice", `block ${block.label} sealed twice`);
+    if (block.edgesIn.length === 0) return;
     const slots = new Set<number>();
     for (const e of block.edgesIn) for (const s of e.env.keys()) slots.add(s);
     const out = new Map<number, OirValue>();
@@ -678,7 +1293,7 @@ class Builder {
       // Missing on some edge, present on the others: keep the common
       // value; disagreement with a missing edge is a read of a
       // never-defined slot on one path — refuse it.
-      if (!agree) throw new OirBail(`slot ${slot} joins defined and undefined paths`);
+      if (!agree) throw new OirBail("join-defined-undefined", `slot ${slot} joins defined and undefined paths`);
       out.set(slot, present[0]!);
     }
     this.fillArgs(block);
@@ -689,7 +1304,7 @@ class Builder {
    * body walk (the body's reads had to see them); the reconciliation
    * adopts them and fills the argument lists. */
   private sealPrecreated(header: OirBlock): void {
-    if (header.envOut !== null) throw new OirBail(`block ${header.label} sealed twice`);
+    if (header.envOut !== null) throw new OirBail("sealed-twice", `block ${header.label} sealed twice`);
     const carried = new Map<number, OirValue>();
     for (const p of header.params) carried.set(p.carriedSlot!, p);
     const slots = new Set<number>();
@@ -707,12 +1322,30 @@ class Builder {
       const missing = vals.some((v) => v === undefined);
       const agree = present.every((v) => v.id === present[0]!.id);
       if (!missing && agree) out.set(slot, present[0]!);
-      else if (!missing) throw new OirBail(`slot ${slot} joins a loop without a header argument`);
-      else if (!agree) throw new OirBail(`slot ${slot} joins defined and undefined paths`);
+      else if (!missing) throw new OirBail("loop-join-no-header-arg", `slot ${slot} joins a loop without a header argument`);
+      else if (!agree) throw new OirBail("join-defined-undefined", `slot ${slot} joins defined and undefined paths`);
       else out.set(slot, present[0]!);
     }
     this.fillArgs(header);
     header.envOut = out;
+  }
+
+  /** The diverged join's env: the merge of every arm's end env. The join
+   * is unreachable (each arm's flow left it), so the merge never picks a
+   * REACHABLE value — its only job is keeping the walk's continuation
+   * reads on defined slots: a slot all arms agree on joins as that value,
+   * a disagreement takes the first arm's, an absent slot stays absent
+   * (a read of it was never defined on any path — the bail stands). */
+  private sealDiverged(block: OirBlock, armEnds: Map<number, OirValue>[]): void {
+    if (block.envOut !== null) throw new OirBail("sealed-twice", `block ${block.label} sealed twice`);
+    const out = new Map<number, OirValue>();
+    for (const env of armEnds) {
+      for (const [slot, v] of env) {
+        if (out.has(slot)) continue;
+        out.set(slot, v);
+      }
+    }
+    block.envOut = out;
   }
 
   /** Each edge hands over one value per block argument: the edge's own
@@ -721,7 +1354,7 @@ class Builder {
     for (const edge of block.edgesIn) {
       edge.args = block.params.map((p) => {
         const v = edge.env.get(p.carriedSlot!);
-        if (v === undefined) throw new OirBail(`block argument for slot ${p.carriedSlot} missing on an edge`);
+        if (v === undefined) throw new OirBail("arg-missing-on-edge", `block argument for slot ${p.carriedSlot} missing on an edge`);
         return v;
       });
     }
@@ -743,42 +1376,17 @@ function leafOperandSlots(raw: IrInstr): number[] {
   }
 }
 
-/** The control kinds a flat list may not carry when the walk's caller
- * writes the containing block's terminator afterward (the loop header's
- * condition instructions): any of these would orphan their blocks. */
-function hasControlFlow(instrs: IrInstr[]): boolean {
-  let found = false;
-  walkInstrs(instrs, (instr) => {
-    switch (instr.k) {
-      case "if":
-      case "while":
-      case "blockScope":
-      case "switch":
-      case "return":
-      case "brk":
-      case "continue":
-      case "leaveBlock":
-      case "unreachable":
-        found = true;
-        break;
-      default:
-        break;
-    }
-  });
-  return found;
-}
-
 /** Convert one MIR function body to the SSA form. Throws `OirBail` on any
  * shape the modeled surface does not carry — the caller keeps the original
  * body and runs it through the ordinary (legacy) treatment. */
-export function lowerToOir(func: IrFunc): OirFunc {
+export function lowerToOir(func: Pick<IrFunc, "params" | "locals" | "body"> & Partial<Pick<IrFunc, "extern" | "extraResult" | "padDefers">>): OirFunc {
   // The function-level guards: shapes whose out-of-body machinery the
   // conversion cannot see. An extern has no body; the extra-results
   // channel rewrites returns; the guarded-defer replays reference body
   // slots from outside the body (the dissolution would strand them).
-  if (func.extern !== undefined) throw new OirBail("an extern declaration has no body");
-  if (func.extraResult !== undefined) throw new OirBail("a value-struct writeback the form does not model");
-  if (func.padDefers !== undefined) throw new OirBail("guarded defers reference the body from outside it");
+  if (func.extern !== undefined) throw new OirBail("extern", "an extern declaration has no body");
+  if (func.extraResult !== undefined) throw new OirBail("extra-result", "a value-struct writeback the form does not model");
+  if (func.padDefers !== undefined) throw new OirBail("pad-defers", "guarded defers reference the body from outside it");
   const slotTypes = new Map<number, IrLocal>();
   let maxSlot = -1;
   for (const l of [...func.params, ...func.locals]) {
@@ -790,7 +1398,7 @@ export function lowerToOir(func: IrFunc): OirFunc {
     const v = b.newValue(b.cur, p.index, p.wasm === "none" ? "i32" : p.wasm, p.heap, "instr");
     b.env.set(p.index, v);
   }
-  b.buildLinear(func.body);
+  b.run(func.body);
   // A fall-off tail is the unit function's own spelling: the original
   // body ends without a `return` (the emitter's epilogue does the
   // returning), so the last open block keeps NO terminator — the
@@ -820,6 +1428,7 @@ function succsOf(b: OirBlock): OirBlock[] {
     case "jump":
       return [b.term.edge.succ];
     case "branch":
+      if (b.term.shape === "switch") return b.term.edges.map((e) => e.succ);
       return [b.term.t.succ, b.term.f.succ];
     default:
       return [];
@@ -827,18 +1436,24 @@ function succsOf(b: OirBlock): OirBlock[] {
 }
 
 function computeDominance(b: Builder, entry: OirBlock): void {
+  // The postorder over an explicit frame stack — the deep match chains
+  // make a recursive dfs overflow.
   const visited = new Set<number>([entry.id]);
   const post: OirBlock[] = [];
-  const dfs = (x: OirBlock): void => {
-    for (const s of succsOf(x)) {
-      if (!visited.has(s.id)) {
-        visited.add(s.id);
-        dfs(s);
-      }
+  const frames: { block: OirBlock; succs: OirBlock[]; i: number }[] = [{ block: entry, succs: succsOf(entry), i: 0 }];
+  while (frames.length > 0) {
+    const fr = frames[frames.length - 1]!;
+    if (fr.i >= fr.succs.length) {
+      frames.pop();
+      post.push(fr.block);
+      continue;
     }
-    post.push(x);
-  };
-  dfs(entry);
+    const s = fr.succs[fr.i++]!;
+    if (!visited.has(s.id)) {
+      visited.add(s.id);
+      frames.push({ block: s, succs: succsOf(s), i: 0 });
+    }
+  }
   const rpo = post.slice().reverse();
   const rpoIndex = new Map(rpo.map((x, i) => [x.id, i]));
   const idom = new Map<number, OirBlock>([[entry.id, entry]]);
@@ -913,13 +1528,22 @@ export function usesOf(oir: OirFunc, v: OirValue): OirUse[] {
       for (let i = 0; i < s.operands.length; i++) {
         if (s.operands[i] === v) uses.push({ kind: "operand", instr: s, index: i });
       }
+      if (s.dst2 === v) uses.push({ kind: "operand", instr: s, index: -1 });
     }
     if (b.term === null) continue;
     if (b.term.k === "branch") {
       if (b.term.cond === v) uses.push({ kind: "cond", block: b });
-      for (const edge of [b.term.t, b.term.f]) {
-        for (let i = 0; i < edge.args.length; i++) {
-          if (edge.args[i] === v) uses.push({ kind: "arg", block: b, edge, index: i });
+      if (b.term.shape === "switch") {
+        for (const edge of b.term.edges) {
+          for (let i = 0; i < edge.args.length; i++) {
+            if (edge.args[i] === v) uses.push({ kind: "arg", block: b, edge, index: i });
+          }
+        }
+      } else {
+        for (const edge of [b.term.t, b.term.f]) {
+          for (let i = 0; i < edge.args.length; i++) {
+            if (edge.args[i] === v) uses.push({ kind: "arg", block: b, edge, index: i });
+          }
         }
       }
     }
@@ -941,11 +1565,13 @@ export function replaceUses(oir: OirFunc, v: OirValue, r: OirValue): void {
       for (let i = 0; i < s.operands.length; i++) {
         if (s.operands[i] === v) s.operands[i] = r;
       }
+      if (s.dst2 === v) s.dst2 = r;
     }
     if (b.term === null) continue;
     if (b.term.k === "branch") {
       if (b.term.cond === v) b.term.cond = r;
-      for (const edge of [b.term.t, b.term.f]) {
+      const edges = b.term.shape === "switch" ? b.term.edges : [b.term.t, b.term.f];
+      for (const edge of edges) {
         for (let i = 0; i < edge.args.length; i++) {
           if (edge.args[i] === v) edge.args[i] = r;
         }
