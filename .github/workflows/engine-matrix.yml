@@ -1,4 +1,4 @@
-# The engine matrix as CI legs (todo 118).
+# The engine matrix as CI legs.
 # =========================================
 #
 # The local gate stays `pnpm build && pnpm test` — wall-clock-free, browser
