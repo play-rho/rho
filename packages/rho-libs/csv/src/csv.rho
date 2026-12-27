@@ -198,7 +198,7 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   let mut rowField: Array[i32] = Array.new();
   rowField.push(0);
 
-  let mut pos = bytesio.bomSkip(src);
+  let mut pos = src.bomSkip();
   let mut line = 1;
   let mut lineStart = 0;
   let mut fieldStart = pos;

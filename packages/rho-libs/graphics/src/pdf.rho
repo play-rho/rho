@@ -673,7 +673,7 @@ pub fn writePdf(doc: Pdf) -> Bytes {
   out += "0000000000 65535 f \n";
   let mut o = 1;
   while o <= total {
-    out += text.padStart("${offs[o]}", 10, '0');
+    out += "${offs[o]}".padStart(10, '0');
     out += " 00000 n \n";
     o += 1;
   }

@@ -312,7 +312,7 @@ fn dispatchToken(
     }
     return dispErr(c, 2);
   }
-  if text.isAsciiDigit(ch as byte as char) || ch == 0x2B || ch == 0x2D {
+  if ch as byte as char.isAsciiDigit() || ch == 0x2B || ch == 0x2D {
     let t = scanNumberOrDatetime(b, c, n);
     if t.err != 0 {
       return dispErr(curOf(t.i, t.line, t.col), t.err);
@@ -341,15 +341,15 @@ fn isTriple(b: Bytes, c: Cur, n: i32, q: i32) -> bool {
 // the float needs a fraction or an exponent, so the dispatch reads the
 // digit run and looks at what follows.
 fn scanNumberOrDatetime(b: Bytes, mut c: Cur, n: i32) -> NumTok {
-  if c.i + 4 < n && text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) &&
-    text.isAsciiDigit(b.getUnchecked(c.i + 1) as byte as char) &&
-    text.isAsciiDigit(b.getUnchecked(c.i + 2) as byte as char) &&
-    text.isAsciiDigit(b.getUnchecked(c.i + 3) as byte as char) &&
+  if c.i + 4 < n && b.getUnchecked(c.i) as byte as char.isAsciiDigit() &&
+    b.getUnchecked(c.i + 1) as byte as char.isAsciiDigit() &&
+    b.getUnchecked(c.i + 2) as byte as char.isAsciiDigit() &&
+    b.getUnchecked(c.i + 3) as byte as char.isAsciiDigit() &&
     b.getUnchecked(c.i + 4) == 0x2D {
     return scanDatetime(b, c, n, c.i);
   }
-  if c.i + 2 < n && text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) &&
-    text.isAsciiDigit(b.getUnchecked(c.i + 1) as byte as char) &&
+  if c.i + 2 < n && b.getUnchecked(c.i) as byte as char.isAsciiDigit() &&
+    b.getUnchecked(c.i + 1) as byte as char.isAsciiDigit() &&
     b.getUnchecked(c.i + 2) == 0x3A {
     return scanDatetime(b, c, n, c.i);
   }
@@ -372,7 +372,7 @@ fn scanNumberOrDatetime(b: Bytes, mut c: Cur, n: i32) -> NumTok {
   // checks their placement), then decide by the byte after it.
   let mut q = p;
   while q.i < n &&
-    (text.isAsciiDigit(b.getUnchecked(q.i) as byte as char) || b.getUnchecked(q.i) == 0x5F) {
+    (b.getUnchecked(q.i) as byte as char.isAsciiDigit() || b.getUnchecked(q.i) == 0x5F) {
     q = step(q, b, 1);
   }
   if q.i < n {

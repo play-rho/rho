@@ -401,7 +401,7 @@ fn readFlag(cs: Array[char], pos: i32) -> Result[(bool, i32), SvgErr] {
 
 // Push (x, y) transformed into device space onto the ring run.
 fn pushPt(mut xy: Array[f64], m: geom.Mat2d, x: f64, y: f64) {
-  let p = geom.matApply(m, x, y);
+  let p = m.matApply(x, y);
   xy.push(p.0);
   xy.push(p.1);
 }

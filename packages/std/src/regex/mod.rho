@@ -218,10 +218,8 @@ fn maxDepth() -> i32 {
 /// The callers keep 0 <= lo <= hi <= cs.len() by construction.
 fn sliceOf(cs: Array[char], lo: i32, hi: i32) -> string {
   let mut out = "";
-  let mut i = lo;
-  while i < hi {
-    out += "${cs[i]}";
-    i += 1;
+  for c in cs[lo..hi] {
+    out += "${c}";
   }
   out
 }

@@ -121,7 +121,7 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
     times.push(t0.betweenMs(t1));
     b += 1;
   }
-  let ordered = sort.sortBy(times, fn(a, b) => a < b);
+  let ordered = times.sortBy(fn(a, b) => a < b);
   let mut total = 0.0;
   let mut k = 0;
   while k < batchCount {

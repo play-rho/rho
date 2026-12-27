@@ -16604,6 +16604,9 @@ pub fn graphemeStarts(s: string) -> Array[i32] {
 pub fn graphemes(s: string) -> Array[string] {
   let starts = graphemeStarts(s);
   let cs = s.chars();
+  // One root view over the characters; every cluster's window re-slices
+  // it per iteration (a loop body may not slice the owning array again).
+  let all = cs[0..cs.len()];
   let mut out: Array[string] = Array.new();
   let mut k = 0;
   while k < starts.len() {
@@ -16613,10 +16616,8 @@ pub fn graphemes(s: string) -> Array[string] {
       cs.len()
     };
     let mut piece: Array[char] = Array.new();
-    let mut j = starts[k];
-    while j < end {
-      piece.push(cs[j]);
-      j += 1;
+    for c in all[starts[k]..end] {
+      piece.push(c);
     }
     out.push(stringOfChars(piece));
     k += 1;

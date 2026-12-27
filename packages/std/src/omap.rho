@@ -199,7 +199,7 @@ impl Omap[K, V] {
   ///
   /// Prints `2 pear`, `5 apple`, then `min 2` — key order, whatever the insert order was.
   pub fn insert(mut self, k: K, v: V) -> Omap[K, V] {
-    let idx = sort.lowerBound(self.ks, k, self.less);
+    let idx = self.ks.lowerBound(k, self.less);
     if self.slotHas(idx, k) {
       self.vs[idx] = v;
       return Omap { ks: self.ks, vs: self.vs, less: self.less };
@@ -258,7 +258,7 @@ impl Omap[K, V] {
   ///
   /// Prints `apple`, then `none`.
   pub fn get(self, k: K) -> Option[V] {
-    let idx = sort.lowerBound(self.ks, k, self.less);
+    let idx = self.ks.lowerBound(k, self.less);
     if !self.slotHas(idx, k) {
       return None;
     }
@@ -276,7 +276,7 @@ impl Omap[K, V] {
   /// argument — always evaluated, on a hit discarded — rho has no lazy
   /// arguments, and the doc says so.
   pub fn getOr(self, k: K, fallback: V) -> V {
-    let idx = sort.lowerBound(self.ks, k, self.less);
+    let idx = self.ks.lowerBound(k, self.less);
     if self.slotHas(idx, k) {
       self.vs[idx]
     } else {
@@ -291,7 +291,7 @@ impl Omap[K, V] {
   /// a `None` from `get` and a `false` from `has` answer the same question,
   /// so this is the spelling for callers who only want the bit.
   pub fn has(self, k: K) -> bool {
-    let idx = sort.lowerBound(self.ks, k, self.less);
+    let idx = self.ks.lowerBound(k, self.less);
     self.slotHas(idx, k)
   }
 
@@ -335,7 +335,7 @@ impl Omap[K, V] {
   ///
   /// Prints `1`, then `none` — removing an absent key is the documented no-op.
   pub fn remove(self, k: K) -> Omap[K, V] {
-    let idx = sort.lowerBound(self.ks, k, self.less);
+    let idx = self.ks.lowerBound(k, self.less);
     if !self.slotHas(idx, k) {
       return Omap { ks: self.ks, vs: self.vs, less: self.less };
     }
@@ -392,13 +392,13 @@ impl Omap[K, V] {
   /// `sort.lowerBound` law, O(log n) comparisons; 0 on an empty map). For a
   /// map the keys are unique, so this always equals `upperBound`.
   pub fn lowerBound(self, k: K) -> i32 {
-    sort.lowerBound(self.ks, k, self.less)
+    self.ks.lowerBound(k, self.less)
   }
 
   /// First slot whose key orders strictly after `k` — for a map's unique
   /// keys the same slot `lowerBound` gives (the `sort.upperBound` law).
   pub fn upperBound(self, k: K) -> i32 {
-    sort.upperBound(self.ks, k, self.less)
+    self.ks.upperBound(k, self.less)
   }
 
   /// The (key, value) entry sitting at slot `i` of the key-sorted arrays —
@@ -516,7 +516,7 @@ impl Omap[K, V] {
 ///
 /// Prints `2`, `5`, then `7`.
 pub fn sortedKeys[K, V](m: Map[K, V], less: (K, K) -> bool) -> Array[K] {
-  sort.sortBy(m.keys(), less)
+  m.keys().sortBy(less)
 }
 
 /// The builtin map's entries as (key, value) pairs, sorted by key, as a
@@ -567,7 +567,7 @@ pub fn sortedKeys[K, V](m: Map[K, V], less: (K, K) -> bool) -> Array[K] {
 ///
 /// Prints `fig 1`, `kiwi 2`, then `pear 3`.
 pub fn sortedEntries[K, V](m: Map[K, V], less: (K, K) -> bool) -> Array[(K, V)] {
-  let ks = sort.sortBy(m.keys(), less);
+  let ks = m.keys().sortBy(less);
   let mut out: Array[(K, V)] = Array.new();
   for k in ks {
     if let Some(v) = m.get(k) {
