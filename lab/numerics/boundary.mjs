@@ -2,30 +2,41 @@
  * The host-boundary record: a large array in and out of the module by
  * copy and by zero-copy view, measured over the module's own ABI surface
  * (the exported functions a `#[export]` module carries: `rho_abi_alloc`/
- * `rho_abi_free`, the 24-byte array object with the length at +12 and the
- * data pointer at +20 — the layout spec/abi.md spells).
+ * `rho_abi_free`, the 24-byte array object with the length at +12, the
+ * capacity at +16 and the INDIRECT data pointer at +20 — the payload is
+ * its own raw block the pointer names, never the bytes at +24).
  *
  * The arms (the boundary's four directions plus the view-write cost):
- *   in-copy   — the host's own Float32Array crosses: one alloc door, one
- *               bulk `set()` through a staging view, then the module call
- *               reads it (what every glue build pays for an array
- *               parameter today).
- *   in-view   — the data already lives in linear memory (a producer
- *               wrote it through a view earlier); the crossing is the
- *               module call alone — the zero-copy direction's cost.
- *   view-write — what that producer pass pays: the JS loop writing
- *               through a view over linear memory (no JS-owned buffer
- *               exists in this direction).
- *   out-copy  — the module answers an array; the host copies it out into
- *               a fresh JS-owned Float32Array and releases the root.
- *   out-view  — the host constructs a Float32Array VIEW over the answer's
- *               data and reads through it (zero copy), then releases.
+ *   in-copy    — the host's own Float32Array crosses: the bulk `set()`
+ *                through a view over the array's data rides the timed
+ *                region beside the module call (what every glue build
+ *                pays for an array parameter today). The alloc door and
+ *                any earlier writes ride outside timing.
+ *   in-view    — the data already lives in linear memory (the producer's
+ *                fill below runs outside timing); the timed crossing is
+ *                the module call alone — the zero-copy direction's cost.
+ *   view-write — what the producer pass costs when it is the measured
+ *                thing: the alloc door and the write through the view,
+ *                plus the call that keeps the exactness law uniform.
+ *   out-copy   — the module answers an array; the host copies it out into
+ *                a fresh JS-owned Float32Array and releases the root.
+ *   out-view   — the host constructs a Float32Array VIEW over the answer's
+ *                data and reads through it (zero copy), then releases.
  *
- * The law the record states: a view wraps the module's own memory — the
- * borrow ends at `rho_abi_free`, and a host that keeps a view past the
- * free reads freed bytes. The copy directions are the price of
- * host-owned data today; the view directions are what `[web.views]`
- * buys. V8 only — the boundary is a host-language shape (the JS host's
+ * The ownership law the arms obey: a rich parameter is the CALLEE's from
+ * the call on — the boundary trampoline takes it at strong RC 1 and the
+ * callee's frame releases it (spec/abi.md's composite law: a parameter
+ * object needs no host-side free). So every pass into `total` hands over
+ * a FRESH array, no arm ever re-passes a pointer it already gave the
+ * module, and the live-objects counter reads 0 after the arms without a
+ * manual release on the in arms' side.
+ *
+ * The view law: every view is built from the data pointer the object's
+ * header carries, and built fresh after every allocation — `rho_abi_alloc`
+ * may grow the linear memory and detach every earlier view (the runtime's
+ * walk law), and the payload's address is the pointer at +20, not +24.
+ *
+ * V8 only — the boundary is a host-language shape (the JS host's
  * TypedArrays over the module's linear memory); a wasmtime host would
  * measure its own ABI, a different record. Live objects must read 0
  * after every arm.
@@ -54,7 +65,7 @@ pub fn total(a: Array[f32]) -> f32 {
 `;
 
 /** The array object's layout (spec/abi.md's chapter): len at +12, the
- * data pointer at +20. */
+ * INDIRECT data pointer at +20 — the payload block's own address. */
 function arrayHeader(memory, ptr) {
   const dv = new DataView(memory.buffer);
   return { len: dv.getUint32(ptr + 12, true), data: dv.getUint32(ptr + 20, true) };
@@ -78,37 +89,46 @@ export async function takeBoundary({ size = 1 << 20, rounds = 3, warmups = 2 } =
   const total = instance.exports.total;
   const liveObjects = instance.exports.__rho_live_objects;
 
-  // The resident buffer the view arms read (allocated once outside the
-  // timed regions; its producer write is the separate view-write arm).
-  const resident = alloc(size, 10);
-  const residentView = new Float32Array(memory.buffer, resident + 24, size);
-  residentView.fill(1.25);
+  // The view helper: fresh per call, over the header's data pointer (the
+  // alloc doors may grow the memory and detach every earlier view; the
+  // payload sits where +20 names, never at +24).
+  const viewOf = (ptr) => {
+    const { len, data } = arrayHeader(memory, ptr);
+    return new Float32Array(memory.buffer, data, len);
+  };
 
-  // The host-owned source the copy-in arm crosses (filled once, outside).
+  // The host-owned source the copy-in arm crosses (filled once, outside
+  // every timed region).
   const hostSource = new Float32Array(size).fill(1.25);
 
   const arms = {
     "in-copy": () => {
+      const p = alloc(size, 10); // 10 = the Array[f32] boundary kind
       const t0 = performance.now();
-      const p = alloc(size, 10);
-      new Float32Array(memory.buffer, p + 24, size).set(hostSource);
+      viewOf(p).set(hostSource);
       const s = total(p);
       const ms = performance.now() - t0;
       return { ms, s };
     },
     "in-view": () => {
+      const p = alloc(size, 10);
+      const v = viewOf(p);
+      for (let i = 0; i < size; i++) {
+        v[i] = 1.25;
+      }
       const t0 = performance.now();
-      const s = total(resident);
+      const s = total(p);
       const ms = performance.now() - t0;
       return { ms, s };
     },
     "view-write": () => {
       const t0 = performance.now();
-      const v = new Float32Array(memory.buffer, resident + 24, size);
+      const p = alloc(size, 10);
+      const v = viewOf(p);
       for (let i = 0; i < size; i++) {
         v[i] = 1.25;
       }
-      const s = total(resident);
+      const s = total(p);
       const ms = performance.now() - t0;
       return { ms, s };
     },
@@ -141,13 +161,16 @@ export async function takeBoundary({ size = 1 << 20, rounds = 3, warmups = 2 } =
     },
   };
 
-  // The exactness law: the in arms read the module's own total over the
-  // same fill; the out arms sample the answer strided (4096 reads), so
-  // their expected reading is the sample count times the fill.
-  const expected = total(resident);
+  // The exactness law: `total` sums len cells of 1.25 — exact in f32 at
+  // both sizes (every partial sum stays under 2^24) — so the in arms'
+  // expected reading is arithmetic; the out arms sample the answer
+  // strided (4096 reads) and their expected reading is the sample count
+  // times the fill. A divergent reading is a bug (a view over the wrong
+  // bytes, a double release), never a rounding story.
+  const expected = Math.fround(size * 1.25);
   const stride = Math.max(1, size >> 12);
   const samples = Math.ceil(size / stride);
-  const expectedSampled = samples * 1.25;
+  const expectedSampled = Math.fround(samples * 1.25);
   const mins = {};
   for (const [name, run] of Object.entries(arms)) {
     const want = name.startsWith("out") ? expectedSampled : expected;
@@ -163,11 +186,7 @@ export async function takeBoundary({ size = 1 << 20, rounds = 3, warmups = 2 } =
   }
   const live = liveObjects();
   if (live !== 0) {
-    throw new Error(`boundary: ${live} live objects after the arms (the parameter objects are the module's to release; the answer roots were freed)`);
-  }
-  free(resident);
-  if (liveObjects() !== 0) {
-    throw new Error(`boundary: the resident buffer's release left ${liveObjects()} live objects`);
+    throw new Error(`boundary: ${live} live objects after the arms (the in arms' arrays are the callee's; the answer roots were freed)`);
   }
   return {
     size,
@@ -190,6 +209,6 @@ export async function takeBoundaryRecord({ skip = false } = {}) {
   }
   return {
     sizes: configs,
-    note: "the crossing deltas: in-copy's wall minus in-view's reads the bulk-set crossing of 4 bytes per cell; view-write's wall is the producer pass a zero-copy consumer replaces a JS-owned buffer with; out-copy's minus out-view's reads the copy-out the default boundary answer pays. The walls are V8 walls in one process, min of rounds — machine-readable only, never a prose guarantee",
+    note: "the crossing deltas: in-copy's wall minus in-view's reads the bulk-set crossing of 4 bytes per cell (both arms carry the alloc door and the producer's writes outside timing; in-copy's timed region is the bulk set beside the module call, in-view's is the call alone); view-write's wall is the whole producer pass a zero-copy consumer replaces a JS-owned buffer with; out-copy's minus out-view's reads the copy-out the default boundary answer pays. The ownership law: every pass into the module hands over a fresh array (a rich parameter is the callee's from the call on), so no arm re-passes a pointer it already gave the module. The walls are V8 walls in one process, min of rounds — machine-readable only, never a prose guarantee",
   };
 }

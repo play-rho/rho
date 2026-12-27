@@ -673,6 +673,16 @@ const wanted = args.values.records.split(",").map((s) => s.trim()).filter(Boolea
 const outDir = ensureDir(args.values["out-dir"]);
 const records = {};
 
+// Each record is WRITTEN the moment it is complete: a later stage's
+// crash never loses a sweep the run already carried (the take that hit
+// the boundary bug lost a full 127-row census to the end-of-main write
+// before this moved).
+function writeRecord(name, record) {
+  const path = join(outDir, name);
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+  console.log(`wrote ${path}`);
+}
+
 if (wanted.includes("census")) {
   const rows = filtered(ROWS);
   const vecRemarks = collectVecRemarks(rows);
@@ -680,6 +690,7 @@ if (wanted.includes("census")) {
   await takeConsumers(record);
   deriveContract(record, vecRemarks);
   records["numerics-census.json"] = record;
+  writeRecord("numerics-census.json", record);
 }
 if (wanted.includes("reference")) {
   const record = makeRecord("reference", {
@@ -706,12 +717,13 @@ if (wanted.includes("reference")) {
   }
   record.taxes = taxes;
   records["numerics-reference.json"] = record;
+  writeRecord("numerics-reference.json", record);
 }
 if (wanted.includes("boundary")) {
   const record = makeRecord("boundary", {
     supersedes: [],
     method:
-      "lab/numerics/boundary.mjs — the host boundary: a large array in and out of the module by copy and by zero-copy view, over the module's own ABI surface (rho_abi_alloc/rho_abi_free and the 24-byte array object, the length at +12 and the data pointer at +20). The arms: in-copy (one alloc door, one bulk set through a staging view, the module call), in-view (the data resident in linear memory; the crossing is the call), view-write (the producer pass a zero-copy consumer pays), out-copy (the module answers; the host copies out and releases), out-view (a Float32Array view over the answer's data, reads through it, releases). The exactness law: every arm's scalar reading agrees; live objects read 0 after the arms. V8 only — the boundary is a host-language shape; a wasmtime host would measure its own ABI, a different record",
+      "lab/numerics/boundary.mjs — the host boundary: a large array in and out of the module by copy and by zero-copy view, over the module's own ABI surface (rho_abi_alloc/rho_abi_free and the 24-byte array object, the length at +12 and the INDIRECT data pointer at +20 — every view is built from the pointer the header carries, fresh per allocation). The ownership law the arms obey: a rich parameter is the callee's from the call on, so every pass into the module hands over a fresh array and no arm re-passes a pointer it already gave the module. The arms: in-copy (the bulk set through the header's data view beside the module call; the alloc door outside timing), in-view (the producer's fill outside timing; the timed crossing is the call alone), view-write (the whole producer pass: the alloc door and the write through the view, plus the call), out-copy (the module answers; the host copies out and releases), out-view (a Float32Array view over the answer's data pointer, reads through it, releases). The exactness law: every arm's scalar reading agrees with the arithmetic expectation (len cells of 1.25, exact in f32 at both sizes); live objects read 0 after the arms. V8 only — the boundary is a host-language shape; a wasmtime host would measure its own ABI, a different record",
   });
   stampBaselines(record, {
     compilerVersion,
@@ -720,12 +732,7 @@ if (wanted.includes("boundary")) {
   });
   record.boundary = await takeBoundaryRecord({ skip: args.values["skip-boundary"] });
   records["numerics-boundary.json"] = record;
-}
-
-for (const [name, record] of Object.entries(records)) {
-  const path = join(outDir, name);
-  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
-  console.log(`wrote ${path}`);
+  writeRecord("numerics-boundary.json", record);
 }
 
 const contract = records["numerics-census.json"]?.contract;
