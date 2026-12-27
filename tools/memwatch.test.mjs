@@ -6,7 +6,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -373,6 +373,291 @@ describe("memwatch watch: catches commands started without the runner", () => {
       if (hog && hog.exitCode === null && hog.signalCode === null) hog.kill("SIGKILL");
       if (watcher && watcherExit === null) watcher.kill("SIGKILL");
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The budget registry: `run` publishes its budgets under its pid for the
+// command's lifetime, and a patrolling daemon defers to registered trees
+// instead of double-enforcing them with its own defaults.  Every test here
+// runs against an isolated registry dir (the $RHO_MEMWATCH_REGISTRY
+// override) and an isolated --root, so neither the resident daemons on a
+// working machine nor other lanes' processes can see these trees.
+// ---------------------------------------------------------------------------
+
+/** Grow to roughly capChunks x 4 MiB, hold, then exit cleanly. */
+function holdSource(capChunks = 12, holdS = 1.2, chunkMiB = 4) {
+  return [
+    "import time",
+    "chunks = []",
+    `for _ in range(${capChunks}):`,
+    `    block = bytearray(${chunkMiB} * 1024 * 1024)`,
+    "    for at in range(0, len(block), 4096):",
+    "        block[at] = 1",
+    "    chunks.append(block)",
+    "    time.sleep(0.03)",
+    `time.sleep(${holdS})`,
+    "print('registered-tree-survived')",
+  ].join("\n");
+}
+
+const jsonFiles = (dir) => (existsSync(dir) ? readdirSync(dir) : []).filter((f) => f.endsWith(".json"));
+
+function startDaemon(root, reg, processMib, treeMib) {
+  const child = spawn(
+    python,
+    [script, "watch", "--root", root, "--process-mib", String(processMib), "--tree-mib", String(treeMib), "--interval", "0.02"],
+    { env: { ...process.env, RHO_MEMWATCH_REGISTRY: reg }, stdio: ["ignore", "ignore", "pipe"] },
+  );
+  let log = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => { log += chunk; });
+  const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+  return {
+    child,
+    log: () => log,
+    exited,
+    async ready() {
+      const ok = await waitFor(() => log.includes("watching roots=") || child.exitCode !== null);
+      assert.ok(ok, `watcher did not start: ${log}`);
+      assert.equal(child.exitCode, null, `watcher exited early: ${log}`);
+    },
+    async stop() {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+      const stopped = await exited;
+      assert.deepEqual(stopped, { code: 0, signal: null }, `watcher did not stop cleanly: ${log}`);
+      return stopped;
+    },
+  };
+}
+
+function startRun(reg, budgetArgs, command, cwd) {
+  const child = spawn(
+    python,
+    [script, "run", ...budgetArgs, "--", python, "-c", command],
+    { env: { ...process.env, RHO_MEMWATCH_REGISTRY: reg }, cwd, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let out = "";
+  let err = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  child.stderr.on("data", (chunk) => { err += chunk; });
+  const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+  return { child, out: () => out, err: () => err, exited };
+}
+
+/** A bare detached hog in the watched root: the daemon's proper prey. */
+function startBareHog(root, chunkMiB = 2) {
+  return spawn(python, ["-c", hogSource(chunkMiB)], { cwd: root, stdio: "ignore", detached: true });
+}
+
+describe("memwatch budget coordination: run registers, watch defers", () => {
+  test("a registered tree rides out a daemon whose own defaults would kill it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-coord-"));
+    const reg = mkdtempSync(join(tmpdir(), "rho-memwatch-coordreg-"));
+    let daemon = null;
+    let run = null;
+    try {
+      daemon = startDaemon(root, reg, 16, 32);
+      await daemon.ready();
+      // The registry is found through the checkout root too, not only the
+      // override: both directories are named on the watching line.
+      assert.match(daemon.log(), new RegExp(`registries=[^\\n]*${realpathSync(reg).replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}`));
+      assert.match(daemon.log(), new RegExp(`registries=[^\\n]*${join(realpathSync(root), "tools", ".memwatch-registry").replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}`));
+
+      // ~48 MiB: past both of the daemon's budgets (16/32), under the
+      // run's own 128 MiB.  The production incident exactly: a locally
+      // named budget higher than the daemon's used to be unenforceable.
+      run = startRun(reg, ["--process-mib", "128", "--tree-mib", "256", "--timeout", "10"], holdSource(), root);
+      const runExit = await run.exited;
+      assert.deepEqual(runExit, { code: 0, signal: null }, `run stderr:\n${run.err()}\ndaemon log:\n${daemon.log()}`);
+      assert.equal(run.out(), "registered-tree-survived\n");
+      assert.doesNotMatch(run.err(), /KILLED/);
+      assert.doesNotMatch(daemon.log(), /KILLED/);
+      assert.match(daemon.log(), /held reason=process-footprint pid=\d+ observed=[\d.]+MiB daemonLimit=16\.0MiB registeredRun pid=\d+ processMib=128 treeMib=256/);
+      assert.match(daemon.log(), /held reason=tree-footprint pid=\d+ observed=[\d.]+MiB daemonLimit=32\.0MiB registeredRun pid=\d+ processMib=128 treeMib=256/);
+      assert.ok(await waitFor(() => jsonFiles(reg).length === 0), `record should be removed on exit: ${jsonFiles(reg)}`);
+      await daemon.stop();
+    } finally {
+      if (run && run.child.exitCode === null && run.child.signalCode === null) run.child.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+      rmSync(reg, { recursive: true, force: true });
+    }
+  });
+
+  test("inside a registered tree the run's own watchdog does the killing, at its own budget", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-authority-"));
+    const reg = mkdtempSync(join(tmpdir(), "rho-memwatch-authorityreg-"));
+    let daemon = null;
+    let run = null;
+    try {
+      daemon = startDaemon(root, reg, 16, 32);
+      await daemon.ready();
+      // The hog crosses the daemon's 16 MiB line long before the run's
+      // 48 MiB one; only the run may act, so the kill report names the
+      // run's budget and the daemon's log holds its hand the whole time.
+      run = startRun(reg, ["--process-mib", "48", "--tree-mib", "256", "--interval", "0.02", "--timeout", "10"], hogSource(4), root);
+      const runExit = await run.exited;
+      assert.deepEqual(runExit, { code: 137, signal: null }, `run stderr:\n${run.err()}\ndaemon log:\n${daemon.log()}`);
+      assert.match(run.err(), /KILLED reason=process-footprint pid=\d+ process=[\d.]+MiB processLimit=48\.0MiB/);
+      assert.match(run.err(), /command killed: memory -> exit 137/);
+      assert.doesNotMatch(daemon.log(), /KILLED/);
+      assert.match(daemon.log(), /held reason=process-footprint .*daemonLimit=16\.0MiB registeredRun pid=\d+ processMib=48/);
+      const killedPid = Number(run.err().match(/KILLED reason=process-footprint pid=(\d+)/)[1]);
+      const gone = await waitFor(() => {
+        try {
+          process.kill(killedPid, 0);
+        } catch {
+          return true;
+        }
+        return false;
+      });
+      assert.ok(gone, `the run's own kill should reap the hog ${killedPid}`);
+      assert.ok(await waitFor(() => jsonFiles(reg).length === 0), "record removed on exit");
+      await daemon.stop();
+    } finally {
+      if (run && run.child.exitCode === null && run.child.signalCode === null) run.child.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+      rmSync(reg, { recursive: true, force: true });
+    }
+  });
+
+  test("an unregistered hog beside a registered run still faces the daemon's defaults", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-unreg-"));
+    const reg = mkdtempSync(join(tmpdir(), "rho-memwatch-unregreg-"));
+    let daemon = null;
+    let run = null;
+    let hog = null;
+    try {
+      daemon = startDaemon(root, reg, 16, 32);
+      await daemon.ready();
+      // A registered run that stays small and spans the whole test: the
+      // registry is live, but it shields only its own tree.
+      run = startRun(reg, ["--process-mib", "128", "--tree-mib", "256", "--timeout", "12"], "import time; time.sleep(3); print('registered-run-done')", root);
+      assert.ok(await waitFor(() => jsonFiles(reg).length === 1), `the run should publish exactly one record: ${jsonFiles(reg)}`);
+      hog = startBareHog(root, 2);
+      const hogExit = await new Promise((resolve) => hog.once("exit", (code, signal) => resolve({ code, signal })));
+      assert.equal(hogExit.signal, "SIGKILL", `the unregistered hog must face the daemon; log so far: ${daemon.log()}`);
+      assert.ok(await waitFor(() => daemon.log().includes(`KILLED reason=process-footprint pid=${hog.pid}`), 2000), daemon.log());
+      // The registered neighbour rode through untouched.
+      const runExit = await run.exited;
+      assert.deepEqual(runExit, { code: 0, signal: null }, `run stderr:\n${run.err()}\ndaemon log:\n${daemon.log()}`);
+      assert.equal(run.out(), "registered-run-done\n");
+      await daemon.stop();
+    } finally {
+      if (hog && hog.exitCode === null && hog.signalCode === null) hog.kill("SIGKILL");
+      if (run && run.child.exitCode === null && run.child.signalCode === null) run.child.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+      rmSync(reg, { recursive: true, force: true });
+    }
+  });
+
+  test("stale records fall back to daemon enforcement: dead root pid and expired wall deadline", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-stale-"));
+    const reg = mkdtempSync(join(tmpdir(), "rho-memwatch-stalereg-"));
+    let daemon = null;
+    let hog = null;
+    let sleeper = null;
+    try {
+      daemon = startDaemon(root, reg, 16, 32);
+      await daemon.ready();
+      // A record whose root pid can never exist: darwin pids stay under
+      // 100000 and Linux pid_max under 2^22, so 2^31-1 is deterministically
+      // dead on both.  Backdated so the reader may prune it.
+      const dead = join(reg, "2147483647.json");
+      writeFileSync(dead, JSON.stringify({
+        version: 1, pid: 2147483647, interpreter: "python3",
+        process_mib: 4096, tree_mib: 8192, timeout_s: 0,
+        started: Date.now() / 1000, deadline: 0, command: "stale-dead-root",
+      }));
+      const old = new Date(Date.now() - 120000);
+      utimesSync(dead, old, old);
+      hog = startBareHog(root, 2);
+      const hogExit = await new Promise((resolve) => hog.once("exit", (code, signal) => resolve({ code, signal })));
+      assert.equal(hogExit.signal, "SIGKILL", `a dead-root record must not shield; log so far: ${daemon.log()}`);
+      assert.ok(await waitFor(() => daemon.log().includes(`KILLED reason=process-footprint pid=${hog.pid}`), 2000), daemon.log());
+      assert.ok(await waitFor(() => !existsSync(dead), 3000), "the stale record should be pruned by a reader");
+      if (hog.exitCode === null && hog.signalCode === null) hog.kill("SIGKILL");
+
+      // Same defaults behind a live root whose wall deadline ran out:
+      // expiry plus grace invalidates before liveness even matters.
+      sleeper = spawn(python, ["-c", "import time; time.sleep(20)"], { stdio: "ignore" });
+      const expired = join(reg, `${sleeper.pid}.json`);
+      writeFileSync(expired, JSON.stringify({
+        version: 1, pid: sleeper.pid, interpreter: "python3",
+        process_mib: 4096, tree_mib: 8192, timeout_s: 1,
+        started: Date.now() / 1000 - 100, deadline: Date.now() / 1000 - 99, command: "stale-expired",
+      }));
+      hog = startBareHog(root, 2);
+      const secondExit = await new Promise((resolve) => hog.once("exit", (code, signal) => resolve({ code, signal })));
+      assert.equal(secondExit.signal, "SIGKILL", `an expired record must not shield; log so far: ${daemon.log()}`);
+      assert.ok(await waitFor(() => daemon.log().includes(`KILLED reason=process-footprint pid=${hog.pid}`), 2000), daemon.log());
+      await daemon.stop();
+    } finally {
+      if (sleeper && sleeper.exitCode === null && sleeper.signalCode === null) sleeper.kill("SIGKILL");
+      if (hog && hog.exitCode === null && hog.signalCode === null) hog.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+      rmSync(reg, { recursive: true, force: true });
+    }
+  });
+
+  test("a corrupt registry degrades to daemon enforcement without breaking the daemon", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-corrupt-"));
+    const reg = mkdtempSync(join(tmpdir(), "rho-memwatch-corruptreg-"));
+    let daemon = null;
+    let hog = null;
+    try {
+      writeFileSync(join(reg, "broken.json"), "{not json at all");
+      // Whole JSON, wrong shape: no version, so it never shields — and
+      // being fresh it is not pruned either; the daemon just rides past
+      // it every sweep.
+      writeFileSync(join(reg, "wrongshape.json"), JSON.stringify({ pid: 2147483647, deadline: 0 }));
+      daemon = startDaemon(root, reg, 16, 32);
+      await daemon.ready();
+      hog = startBareHog(root, 2);
+      const hogExit = await new Promise((resolve) => hog.once("exit", (code, signal) => resolve({ code, signal })));
+      assert.equal(hogExit.signal, "SIGKILL", `corrupt records must degrade to defaults; log so far: ${daemon.log()}`);
+      assert.ok(await waitFor(() => daemon.log().includes(`KILLED reason=process-footprint pid=${hog.pid}`), 2000), daemon.log());
+      await daemon.stop();
+    } finally {
+      if (hog && hog.exitCode === null && hog.signalCode === null) hog.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+      rmSync(reg, { recursive: true, force: true });
+    }
+  });
+
+  test("concurrent runs keep distinct records and each cleans up its own", async () => {
+    const reg = mkdtempSync(join(tmpdir(), "rho-memwatch-concurrent-"));
+    let a = null;
+    let b = null;
+    try {
+      a = startRun(reg, ["--process-mib", "111", "--tree-mib", "222", "--timeout", "10"], "import time; time.sleep(1.2); print('a-done')", process.cwd());
+      b = startRun(reg, ["--process-mib", "333", "--tree-mib", "444", "--timeout", "10"], "import time; time.sleep(1.2); print('b-done')", process.cwd());
+      assert.ok(await waitFor(() => jsonFiles(reg).length === 2), `both records should be live at once: ${jsonFiles(reg)}`);
+      const byPid = new Map(jsonFiles(reg).map((f) => [Number(f.slice(0, -".json".length)), JSON.parse(readFileSync(join(reg, f), "utf8"))]));
+      assert.deepEqual(new Set(byPid.keys()), new Set([a.child.pid, b.child.pid]), `records must key on the run pids: ${[...byPid.keys()]}`);
+      assert.equal(byPid.get(a.child.pid).process_mib, 111);
+      assert.equal(byPid.get(a.child.pid).tree_mib, 222);
+      assert.equal(byPid.get(b.child.pid).process_mib, 333);
+      assert.equal(byPid.get(b.child.pid).tree_mib, 444);
+      const [exitA, exitB] = await Promise.all([a.exited, b.exited]);
+      assert.deepEqual(exitA, { code: 0, signal: null }, a.err());
+      assert.deepEqual(exitB, { code: 0, signal: null }, b.err());
+      assert.equal(a.out(), "a-done\n");
+      assert.equal(b.out(), "b-done\n");
+      assert.ok(await waitFor(() => jsonFiles(reg).length === 0), `both records should be gone after exit: ${jsonFiles(reg)}`);
+    } finally {
+      for (const r of [a, b]) {
+        if (r && r.child.exitCode === null && r.child.signalCode === null) r.child.kill("SIGKILL");
+      }
+      rmSync(reg, { recursive: true, force: true });
     }
   });
 });
