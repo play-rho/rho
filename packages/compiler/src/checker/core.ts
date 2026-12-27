@@ -110,6 +110,7 @@ import {
   EnumCtorInfo,
   FnCallInfo,
   FnValueInfo,
+  ForIteratorRecord,
   KeyHelperSet,
   LoopBreakRecord,
   MethodValueInfo,
@@ -531,6 +532,16 @@ export class Checker {
    * second the second sequence's.
    */
   readonly forZipTypes = new Map<ForStmt, [RhoType, RhoType]>();
+  /**
+   * The iterator-loop lowering record, keyed by the ForStmt (see
+   * ForIteratorRecord): a plain `for` whose iterable's type implements the
+   * iterator trait carries one row — the impl's mangled `next`, the yielded
+   * `Item` type and the `Option[Item]` answer shape. The lowerer reads it to
+   * dispatch the seventh for shape (`lowerForOverIterator`); the zip form
+   * never takes an iterator (its sides refuse with the zip voice), so the
+   * plain form records the only rows.
+   */
+  readonly forIterators = new Map<ForStmt, ForIteratorRecord>();
   /** Declared i32 index binding of a `for i, v in items` header. */
   readonly forIndexNames = new Map<ForStmt, string>();
   readonly tryInfos = new Map<TryExpr, TryInfo>();
@@ -1585,6 +1596,8 @@ export interface Checker {
   ): void;
   validateTypeParamBounds(bounds: TypeParamBound[] | undefined, declName: string, params?: string[]): void;
   hasTraitImpl(trait: string, type: RhoType): boolean;
+  /** The record's shape-matched iterator trait, or undefined (see statements.ts). */
+  iteratorTraitOf(): { name: string; decl: TraitDecl } | undefined;
   isSupertraitOf(superName: string, traitName: string): boolean;
   resolveSupertraits(module: Module): void;
   supertraitClosure(traitName: string): string[];

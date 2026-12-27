@@ -49,6 +49,7 @@ any of the three surfaces.
 | for over collections — arrays, sets, bytes, strings and map pairs | `for x in xs` `for (k, v) in map` | `tests/syntax/for-collections.rho` |
 | for i, v in items — the element's position beside the element | `for i, v in items` | `tests/syntax/for-index.rho` |
 | for a, b in xs, ys — the zip form, two sequences position-wise | `for a, b in xs, ys` | `tests/syntax/for-zip.rho` |
+| for over an iterator — a type implementing the iterator trait pulls one value at a time | `for v in it` | `tests/syntax/for-iterators.rho` |
 | loop { break v } — the loop expression's break value, and divergence typing | `loop { break v }` | `tests/syntax/loop.rho` |
 | loop labels — break and continue target an outer loop | `outer: for row in 0..4` `continue outer` | `tests/syntax/loop-labels.rho` |
 | defer — a block's deferred actions run last-registered first on every exit | `defer f();` `defer x = v;` | `tests/syntax/defer.rho` |

@@ -964,8 +964,28 @@ return class extends Base {
         // field-wise in and out.
       }
       const mangled = `${tName}__${method.name}`;
+      // The iterator trait's adoption carve (the record's section 12): a
+      // trait impl's member beside an inherent method of the same name is
+      // the trait's — the impl's `next` registering while a plain method
+      // (traitName unset) already took the mangled slot does not refuse; the
+      // impl's member takes the name (the methods table below overwrites)
+      // and the registration keeps the existing fnOrder position. The
+      // inherent method neither satisfies the trait (completeness still
+      // demands the impl's own declaration) nor collides with it. An
+      // own-parameter method of the same name keeps its refusal — the carve
+      // is the plain-method adoption only.
+      const iterTrait =
+        traitDecl !== undefined && method.name === "next"
+          ? this.iteratorTraitOf()
+          : undefined;
+      const existed = this.functions.has(mangled);
+      const adoptOverInherent =
+        existed &&
+        iterTrait !== undefined &&
+        traitDecl!.name === iterTrait.name &&
+        this.functions.get(mangled)?.traitName === undefined;
       if (
-        this.functions.has(mangled) ||
+        (existed && !adoptOverInherent) ||
         this.concreteGenericMethods.get(tName)?.has(method.name) ||
         this.traitGenericMethods.get(tName)?.has(method.name)
       ) {
@@ -1070,7 +1090,10 @@ return class extends Base {
       }
       this.functions.set(mangled, sig);
       this.fnDecls.set(mangled, method);
-      this.fnOrder.push(mangled);
+      // The adoption carve: the mangled slot already carried the inherent
+      // method's fnOrder entry — the impl's member replaces its body in
+      // place, never a second push (one mangled name lowers once).
+      if (!existed) this.fnOrder.push(mangled);
       typeMethods.set(method.name, sig);
     }
 

@@ -107,6 +107,26 @@ export function traitMethodSlotOf(
   const mangled = `${instance.def.name}__${methodName}`;
   if (chk.functions.has(mangled)) {
     const existing = chk.functions.get(mangled)!;
+    // The iterator trait's adoption carve (the record's section 12, the
+    // concrete path's own): a generic template's `next` materializing while
+    // a plain method (traitName unset) took the mangled slot does not
+    // refuse — the trait impl's member takes the name, and the
+    // materializers overwrite the registration in place (the caller skips
+    // the fnOrder push, one mangled name lowers once). The inherent method
+    // neither satisfies the trait nor collides with it.
+    const iterTrait =
+      methodName === "next" && existing.traitName === undefined
+        ? chk.iteratorTraitOf()
+        : undefined;
+    if (iterTrait !== undefined && traitName === iterTrait.name) {
+      const traitDecl = chk.traits.get(traitName);
+      const req = traitDecl?.methods.find((m) => m.name === methodName);
+      if (req !== undefined) {
+        const typeMethods = chk.methods.get(key) ?? new Map<string, FnSignature>();
+        chk.methods.set(key, typeMethods);
+        return { taken: false, mangled, req, typeMethods };
+      }
+    }
     if (existing.traitName !== traitName) {
       // Taken by an inherent method or by a concrete trait impl of this
       // instantiation; either way the name maps to a different body.

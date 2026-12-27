@@ -36,6 +36,7 @@ import {
   Stmt,
   StringLitExpr,
   StructLitExpr,
+  TraitDecl,
   TupleExpr,
   WhileStmt,
 } from "../ast.js";
@@ -61,7 +62,7 @@ import type { CheckerCtor } from "./core.js";
 import { isMatchableScrutinee, patternIsIrrefutable } from "./coverage.js";
 import { blockDiverges, containsReturn, exprDiverges } from "./diverges.js";
 import { bindingMovedMessage, modulePrefixOf } from "./overload-types.js";
-import { LoopBreakRecord, moduleOfName } from "./records.js";
+import { ForIteratorRecord, LoopBreakRecord, moduleOfName } from "./records.js";
 
 export function WithStatements<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -1914,6 +1915,82 @@ return class extends Base {
   }
 
   /**
+   * The record's iterator trait (`spec/internals/numeric-surface.md` section
+   * 12 fixes the name and the member set at publication): the trait named
+   * `Iterator` — bare in the module that declares it, module-qualified after
+   * the project merge (`iter.Iterator`) — whose member set is exactly one
+   * associated type `Item` and one requirement `next(mut self) ->
+   * Option[Self.Item]`. A user trait that shares the name without the shape
+   * is not it (the for-gate reads only the shape-matched declaration), and a
+   * program whose sources never declare the trait (never import a unit
+   * carrying it) finds none — `for` answers by the ordinary iterate law
+   * alone.
+   */
+  iteratorTraitOf(): { name: string; decl: TraitDecl } | undefined {
+    for (const [name, decl] of this.traits) {
+      if (name !== "Iterator" && !name.endsWith(".Iterator")) continue;
+      if (decl.methods.length !== 1) continue;
+      const next = decl.methods[0]!;
+      if (next.name !== "next") continue;
+      if (next.params.length !== 1 || next.params[0]?.mutSelf !== true) continue;
+      const ret = next.returnType;
+      if (ret === undefined || ret.kind !== "NamedType") continue;
+      if (ret.name !== "Option" || ret.typeArgs.length !== 1) continue;
+      const assoc = decl.assocTypes ?? [];
+      if (assoc.length !== 1 || assoc[0]!.name !== "Item") continue;
+      if ((decl.assocConsts ?? []).length !== 0) continue;
+      return { name, decl };
+    }
+    return undefined;
+  }
+
+  /**
+   * The iterator record one iterable expression's type builds, or undefined
+   * when the type implements no iterator trait (the ordinary iterate refusal
+   * answers). The record carries the impl's mangled `next`, the yielded
+   * `Item` type and the `Option[Item]` answer the lowerer pulls: a concrete
+   * impl registers its member eagerly (the trait's own member — the
+   * uniqueness carve keeps an inherent `next` from colliding with it, and
+   * the trait impl's member is the one the trait reads), a generic template
+   * materializes per instance here, at the first need.
+   */
+  iteratorImplFor(
+    iterType: RhoType,
+    span: Span,
+  ): ForIteratorRecord | undefined {
+    if (iterType.kind !== "struct" && iterType.kind !== "enum") return undefined;
+    const trait = this.iteratorTraitOf();
+    if (trait === undefined) return undefined;
+    if (!this.hasTraitImpl(trait.name, iterType)) return undefined;
+    const item = this.materializeAssocType(trait.name, "Item", iterType, span);
+    if (item === undefined || item.kind === "error") return undefined;
+    const base = iterType.def.genericBase;
+    let nextSig: FnSignature | undefined;
+    if (base !== undefined && this.genericTraitImpls.get(base)?.has(trait.name)) {
+      nextSig = this.instantiateGenericTraitMethod(iterType, "next", span, trait.name);
+    } else {
+      nextSig = this.methods.get(typeName(iterType))?.get("next");
+    }
+    if (nextSig === undefined) return undefined;
+    // The pull's answer shape: `Option[Item]` per the requirement agreement
+    // law (the impl's signature equals the requirement's). A shape the loop
+    // cannot read (never reachable through the agreement) keeps the ordinary
+    // refusal — no false dispatch.
+    if (
+      nextSig.returnType.kind !== "enum" ||
+      nextSig.returnType.def.genericBase !== "Option" ||
+      nextSig.returnType.def.typeArgs?.length !== 1
+    ) {
+      return undefined;
+    }
+    return {
+      nextMangled: nextSig.name,
+      itemType: item,
+      optionType: nextSig.returnType,
+    };
+  }
+
+  /**
    * `for v in range_or_collection { body }`: the loop variable is immutable,
    * its type is the range bound type (both bounds must be the same integer-like
    * type), the array element type, the `Set[T]` element type, the `(K, V)`
@@ -2000,8 +2077,34 @@ return class extends Base {
       // iteration decodes one scalar under the chars() law.
       return this.ctx.char;
     }
+    // The iterator trait (the record's section 12 fixes its name and member
+    // set): a user struct or enum whose type implements it iterates through
+    // `for`, pulling one value at a time. The zip form is not extended to
+    // iterators — its side refuses with the zip voice — and the Item
+    // resolution answers the loop variable's type; a binding the impl omits
+    // (E0234 already refused the omission) falls to the iterate refusal
+    // below, one report per root cause.
+    const iterTrait = this.iteratorTraitOf();
+    if (
+      iterTrait !== undefined &&
+      (iterType.kind === "struct" || iterType.kind === "enum") &&
+      this.hasTraitImpl(iterTrait.name, iterType)
+    ) {
+      if (zipSide !== 0) {
+        this.error(
+          "the zip form rides the index loop: an iterator's 'for' pulls one value at a time with no index — iterate it alone ('for v in it')",
+          expr.span,
+          "E0207",
+        );
+        return { kind: "error" };
+      }
+      const item = this.materializeAssocType(iterTrait.name, "Item", iterType, expr.span);
+      if (item !== undefined && item.kind !== "error") {
+        return item;
+      }
+    }
     this.error(
-      `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated`,
+      `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated — a value whose type implements the iterator trait ('Iterator': an associated 'type Item' plus 'fn next(mut self) -> Option[Item]') iterates through 'for' as well`,
       expr.span,
     );
     return { kind: "error" };
@@ -2070,6 +2173,19 @@ return class extends Base {
     this.forVarTypes.set(stmt, varType);
     if (stmt.second !== undefined && secondType !== undefined) {
       this.forZipTypes.set(stmt, [varType, secondType]);
+    }
+    // The iterator loop's lowering record, after the element type resolves:
+    // the gate ran in collectionElemType (the Item type rode back as the
+    // loop variable's type); the row carries the impl's mangled `next` and
+    // the Option answer the lowerer pulls. The zip form never takes an
+    // iterator (its side refused there), so the plain form records the only
+    // rows; the lowerer dispatches the seventh for shape off this map.
+    if (stmt.second === undefined && stmt.iterable.kind === "expr" && varType.kind !== "error") {
+      const iterableType = this.typeOf.get(stmt.iterable.expr);
+      if (iterableType !== undefined) {
+        const rec = this.iteratorImplFor(iterableType, stmt.iterable.expr.span);
+        if (rec !== undefined) this.forIterators.set(stmt, rec);
+      }
     }
     // The loop variable is re-bound every iteration, so it (and anything
     // declared deeper) is freshly initialized before each closure site; a
@@ -2160,6 +2276,16 @@ return class extends Base {
         this.error(
           "a range 'for' already binds its counter as the loop variable; drop the ', i' index binding",
           stmt.indexNameSpan ?? stmt.span,
+        );
+      } else if (this.forIterators.has(stmt)) {
+        // The iterator loop binds the yield alone: `next` answers one value
+        // with no ordinal the walk counts (the same voice the dynamic's
+        // stream refuses with — an iterator is not a sequence with an
+        // index). No i32 binding is declared, so the body cannot read one.
+        this.error(
+          "an iterator 'for' binds the element alone: the iterator's 'next' yields one value with no index — count your own iterations in the body",
+          stmt.indexNameSpan ?? stmt.span,
+          "E0215",
         );
       } else {
         // The index stays an immutable counter even under `for mut` — the

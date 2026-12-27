@@ -1341,6 +1341,47 @@ describe("LSP hover on the current language", () => {
     assert.match(hover.contents.value, /\(loop variable\) i: i32/);
   });
 
+  it("hovering an iterator for's loop variable shows the impl's Item type", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/for-iterator.rho";
+    const source = [
+      "trait Iterator {",
+      "  type Item;",
+      "  fn next(mut self) -> Option[Self.Item];",
+      "}",
+      "value struct CountUp { n: i32, limit: i32 }",
+      "impl Iterator for CountUp {",
+      "  type Item = i32;",
+      "  fn next(mut self) -> Option[i32] {",
+      "    if self.n >= self.limit { return None; }",
+      "    let v = self.n;",
+      "    self.n = self.n + 1;",
+      "    return Some(v);",
+      "  }",
+      "}",
+      "fn main() -> i32 {",
+      "  let c = CountUp { n: 2, limit: 6 };",
+      "  let mut order = 0;",
+      "  for v in c {",
+      "    order = order * 10 + v;",
+      "  }",
+      "  return order;",
+      "}",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+    // The `v` use inside the loop body (`order = order * 10 + v;`) — the
+    // binding rides the checker's forVarTypes, whose answer is the impl's
+    // Item binding.
+    const hover = h.request("textDocument/hover", {
+      textDocument: { uri },
+      position: { line: 18, character: 25 },
+    }).result as Hover | null;
+    assert.ok(hover !== null, "expected a hover for the iterator for's loop variable");
+    assert.match(hover.contents.value, /\(loop variable\) v: i32/);
+  });
+
   it("hovering inside a closure shows its parameter and its value's fn type", () => {
     const h = createHarness();
     openNewSyntax(h);
