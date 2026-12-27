@@ -192,7 +192,7 @@ function denseIntoRow({ face, ty, op, call, plainStep, jsStep, smalls, note, wit
 /** The in-place row (scaleInPlace): the array mutates itself every pass
  * (the values decay along the same exact chain on every arm); the plain
  * twin decays its own plain array. */
-function denseInPlaceRow({ face, ty, op, call, k, plainStep, jsStep, smalls, note }) {
+function denseInPlaceRow({ face, ty, op, call, k, plainStep, jsStep, smalls, note, repsLocked }) {
   return defRow({
     module: `ndarray/${face}`,
     op,
@@ -548,7 +548,7 @@ denseInPlaceRow({
   k: 0.75,
   plainStep: "out2[i] = out2[i] * 0.75;",
   jsStep: (v) => fr(v * 0.75),
-  note: "the steady-state in-place scale: the values decay along the same exact f32 chain on every arm",
+  note: "the steady-state in-place scale: the values decay along the same exact f32 chain on every arm; the pass evolves the array cumulatively, so the checksum is a function of the rep count — the row's legs run the SAME rep count and the cross-engine law compares like with like",
 });
 denseIntoRow({
   face: "densef32",

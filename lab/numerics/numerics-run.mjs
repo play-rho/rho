@@ -204,7 +204,7 @@ function repsFor(row, shape, engine) {
     const n = shape.n ?? 4096;
     reps = Math.max(40, Math.min(20000, Math.round(1638400 / Math.max(n, 1))));
   }
-  if (engine === "wasmtime") {
+  if (engine === "wasmtime" && !row.repsLocked) {
     reps = Math.max(reps, Math.round(reps * mult));
   }
   return reps;

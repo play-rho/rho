@@ -77,7 +77,7 @@ function bytesFillIntoRow() {
   });
 }
 
-function bytesAllocRow({ op, call, plainBody, jsRun, cls, bound, reason, sumLines, note, smalls, extraInit, initOverride }) {
+function bytesAllocRow({ op, call, plainBody, jsRun, cls, bound, reason, sumLines, note, smalls, extraInit, initOverride, repsLocked }) {
   return defRow({
     module: "kernels/bytes",
     op,
@@ -87,6 +87,7 @@ function bytesAllocRow({ op, call, plainBody, jsRun, cls, bound, reason, sumLine
     bound,
     floors: cls === "Accelerated" ? ["parity", bound === "compute" ? "acceleration" : "memoryBound"] : ["parity"],
     smalls: smalls ?? false,
+    repsLocked: repsLocked ?? false,
     ...(reason !== undefined ? { reason } : {}),
     ...(note !== undefined ? { note } : {}),
     driver: {
@@ -273,6 +274,8 @@ bytesAllocRow({
   cls: "Accelerated",
   bound: "memory",
   smalls: true,
+  repsLocked: true,
+  note: "the pass evolves cur cumulatively (the defilter's Up filter across the reps), so the checksum is a function of the rep count — the row's legs run the SAME rep count and the cross-engine law compares like with like",
   plainBody: ["let mut i = 0;", "while i < n {", "  cur[i] = cur[i] + prev[i];", "  i += 1;", "}"],
   sumLines: sumArray("cur", "n", ckByte),
   jsRun: (cfg) => {
