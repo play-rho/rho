@@ -9,10 +9,11 @@
  * and the inline budgets halve; `none` keeps only the semantically required
  * shape (lowering, deterministic RC insertion, the balance verifier).
  *
- * The corpus sample names fourteen showcased programs spanning the shapes
+ * The corpus sample names fifteen showcased programs spanning the shapes
  * the passes touch: pure arithmetic, loops (the unrollers' food), closures
  * and dynamic dispatch (the inliner's), collections, strings, tuples,
- * generics, tail recursion, checked bounds. The files are deterministic and
+ * generics, tail recursion, checked bounds, vector lanes (the V128
+ * program). The files are deterministic and
  * read no input, so the run is the program's whole observable behavior.
  *
  * Beside them ride two SCALE shapes (generated sources, not example files —
@@ -49,6 +50,7 @@ const SAMPLE = [
   "tuples-and-operators", // operator overloads, tuple shapes
   "bounds-and-unchecked", // the bounds elision's proof shapes
   "mlp-xor", // the numeric kernels: loops over float math
+  "simd-lanes", // the V128 program: the levels' bit-identity law over vector bytes too
 ];
 
 /** One corpus program compiled at a level: source text, stdout, exit, bytes. */
