@@ -2970,6 +2970,21 @@
       "harness": "lab/bench-run.mjs",
       "reason": "gate 3's dated walls re-take over the driver's standard corpus on the post-memdiet/post-widelit/post-arraycure gate tree (the record's date field names its day) — single pass, no min-of-N, a re-take record never a pin, taken under sibling-lane load (loads 5-36) with the quiet re-take refused by name in the record (calibration 0.89x, load 4.90); the driver prints its table to stdout and commits no file of its own, so the row exists so the coverage law sees the committed capture, no re-take of its own",
       "note": "the bench corpus's three tiny kernels compile at 1.19/2.08/1.39 ms and run clean — far below where the compile levers act, so the flat walls are the expected reading; the loaded-era numbers are a floor, nothing here is promotable to a quiet band (the record's own scope note)"
+    },
+    {
+      "record": "libbytes-scalar-mem.json",
+      "kind": "ab-eras",
+      "harness": "lab/libbytes-scalar-mem-ab.mjs",
+      "engines": "rho on V8 (the four arms in one interleaved run, one instance per arm held across every timed call) and wasmtime (wasmtime run per arm, the arm's own two-pass spawn wall subtracted)",
+      "reason": "the four arms are one tree's spellings over two carriers (Bytes and the typed arrays, checked and Unchecked) in one interleaved run, not two commit eras — the era machinery has no second side to pin; the record's own method block carries the recipe, and the typed loads' landing re-ran the harness and re-takes the record",
+      "note": "the byte-storage scalar A/B; the GATED same-protection pair (Unchecked bytes over Unchecked words) lands inside the 1.8x calibration burst bar at every config on both engines, and the checked byte-offset pair rides as context (the three-arm signed bounds shape, no byte-offset elision in the bounds pass today) — only within-record ratios are claims"
+    },
+    {
+      "record": "sharedbuf-probe.json",
+      "kind": "dated-copy",
+      "harness": "lab/sharedbuf-probe/run.mjs",
+      "reason": "the design record's shared-memory section evidence, taken once (the record's date field names its day): the exactness fields are the claim (one shared buffer, two workers, disjoint spans, the host verifying all cells at the exported pointers, every leg bit-identical) and the leg walls ride their own run's calibration and churn checks — a one-shot probe, no re-take of its own",
+      "note": "the copying pool lands slower than serial on the memory-bound shape and the shared zero-copy path inside the serial wall; the six gaps it names are design-record material, not standing pins"
     }
   ]
 }

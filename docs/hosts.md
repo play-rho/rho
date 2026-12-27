@@ -73,7 +73,7 @@ against the shipped `.d.ts` and refuses a mis-typed call; the exact program
 tsc accepts is the program Node runs; every call leaves
 `liveObjects() === 0`.
 
-### The view-life law: how long a zero-copy view is yours to read
+### The view-life rules: how long a zero-copy view is yours to read
 
 A byte-buffer result crosses as a copied `Uint8Array` by default; under the
 manifest's `[web.views]` opt-in it crosses as a zero-copy view — the exact
@@ -96,11 +96,11 @@ memory growing is only one of them:
 
 A module built with `fixed-memory` has removed the first class only; no
 view is durable for its sake. A host that must hold a buffer across calls
-takes the numeric handle's pin door — `pin()` answers the long-lived view
+takes the numeric handle's `pin()` — it answers the long-lived view
 over a buffer nothing can resize, move or free, in a build whose linear
 memory cannot detach it; in a plain growing-memory build it answers
 `NdError.NotPinnable`, naming the build flag (the ABI reference states the
-law the glue implements; the numeric surface record, section 17, states it
+rule the glue implements; the numeric surface record, section 17, states it
 for the numeric stack).
 
 Every bundler consumes the installed package as a plain ESM dependency —

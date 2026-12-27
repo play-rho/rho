@@ -167,7 +167,10 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
   {
     file: "projection-params.rho",
     group: "types",
-    title: { en: "Projection parameters and phantom parameters", zh: "投影参数与 phantom 参数" },
+    title: {
+      en: "Projection parameters and phantom parameters",
+      zh: "投影参数与 phantom 参数",
+    },
   },
   {
     file: "dynamic-dispatch.rho",
