@@ -158,7 +158,7 @@ fn kindOf(t: i32) -> FileKind {
 
 /// One stat: the size, the kind, and the three host timestamps in
 /// nanoseconds since the epoch (accessed, modified, created).
-pub struct FileStat {
+struct FileStat {
   size: i64,
   kind: FileKind,
   accessedNs: i64,
@@ -450,10 +450,8 @@ impl io.Reader for File {
     }
     let left = self.fill - self.pos;
     let take = if buf.len() < left { buf.len() } else { left };
-    let mut i = 0;
-    while i < take {
-      buf.set(i, self.stage[self.pos + i]);
-      i += 1;
+    for i, v in self.stage[self.pos..self.pos + take] {
+      buf.set(i, v);
     }
     self.pos += take;
     Ok(take)
