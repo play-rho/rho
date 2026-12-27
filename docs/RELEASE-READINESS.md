@@ -191,7 +191,7 @@ the 0.x law) or on their own cadence, each with its own acceptance.
 
 ---
 
-## Tally (2026-12-27, re-counted on the releaseprep lane worktree of `master`@`6cc8817a2`)
+## Tally (2026-12-27, re-counted on the releaseprep lane worktree of `master`@`6cc8817a2`; re-counted unchanged on the rehearsal worktree of `ready`@`b557e011c` the same day — every re-runnable evidence command green, no drift)
 
 - 51 rows: 7 version-moment, 15 gates, 9 item-closure, 4 cleanup, 7 owner
   actions, 9 debts — the renumber cleanup's two rows (former C1, C2) folded
