@@ -53,6 +53,7 @@ import {
   type MergedPublication,
   type ParsedDependency,
   type PublicationProjection,
+  type ResolvedDependency,
 } from "@play-rho/resolver";
 import { parseToml, TomlValue } from "./toml.js";
 
@@ -1587,6 +1588,20 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
   const visiting = new Set<string>();
   /** Every canonical dir ever visited: one scope per project, however reached. */
   const seen = new Set<string>();
+  /**
+   * The dir spelling each pushed scope answers under, by canonical root.
+   * A dependency the graph reaches through a second route keeps the FIRST
+   * route's spelling: its table entry spells the root exactly as the pushed
+   * scope does, so every import candidate it joins is one string and the
+   * compiler's display law counts the files as the one modules they are.
+   * Two spellings of one physical tree would load its units twice under two
+   * display paths — duplicated code in the module, and a method-sugar call
+   * whose receiver answers two identical imported units (E0218) — which is
+   * exactly what one-scope-per-project must never produce.
+   */
+  const scopeDirByCanonical = new Map<string, string>();
+  /** Each pushed scope with its own resolved table, for the final spelling pass. */
+  const pushed: Array<{ scope: DependencyScope; resolved: Array<{ one: ResolvedDependency; name: string }> }> = [];
 
   /**
    * `scopeDir` overrides the dir the visited project's scope carries — the
@@ -1619,16 +1634,20 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       });
       return { one, name: routeName(d.name) };
     });
-    scopes.push({
+    const dir = scopeDir ?? projectSourceRoot(m.dir, m.source);
+    scopeDirByCanonical.set(dirKey, dir);
+    const scope: DependencyScope = {
       // The scope dir spells the frame the parent's route root names: the
       // compiler reads this project's files through that route root and
       // prefix-matches them against this dir, so the two must agree (the
       // manifest itself may load from the canonical root — see the
       // recursion below — but the scope keeps the declaring spelling).
-      dir: scopeDir ?? projectSourceRoot(m.dir, m.source),
+      dir,
       manifestPath: m.filePath,
       dependencies: resolved.map((r) => ({ name: r.name, root: r.one.sourceRoot })),
-    });
+    };
+    scopes.push(scope);
+    pushed.push({ scope, resolved });
     for (const dep of resolved) {
       const packageRoot = dep.one.root;
       if (visiting.has(dep.one.canonicalRoot)) {
@@ -1671,7 +1690,9 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
         visit(loadManifest(depManifestPath), dep.one.sourceRoot);
       } else if (!seen.has(dep.one.canonicalRoot)) {
         seen.add(dep.one.canonicalRoot);
-        scopes.push({ dir: packageRoot.split("\\").join("/"), manifestPath: null, dependencies: [] });
+        const emptyDir = packageRoot.split("\\").join("/");
+        scopeDirByCanonical.set(dep.one.canonicalRoot, emptyDir);
+        scopes.push({ dir: emptyDir, manifestPath: null, dependencies: [] });
       }
       // Backtrack: the guard set mirrors the current path only.
       visiting.delete(dep.one.canonicalRoot);
@@ -1679,6 +1700,19 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
   };
 
   visit(manifest);
+  // The final spelling pass: every dependency of every scope is visited by
+  // now, so each table entry spells the root exactly as the one scope that
+  // carries it does — one string per physical tree, whichever route the
+  // declaring scope reached it through (two entries of one table naming the
+  // same project included; the pass runs after the walk for them).
+  for (const { scope, resolved } of pushed) {
+    for (let i = 0; i < scope.dependencies.length; i++) {
+      const entry = scope.dependencies[i]!;
+      const canonical = resolved[i]?.one.canonicalRoot;
+      const recorded = canonical === undefined ? undefined : scopeDirByCanonical.get(canonical);
+      if (recorded !== undefined) entry.root = recorded;
+    }
+  }
   return scopes;
 }
 
