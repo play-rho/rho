@@ -10,8 +10,9 @@
  *
  *   node tools/status-page.mjs
  *
- * to re-render, and the README's Status section links the page instead of
- * carrying its own hand-written claim list.
+ * to re-render, and the README's Documentation list links the page as
+ * the tested "what works" answer instead of carrying its own hand-written
+ * claim list.
  */
 
 import { writeFileSync } from "node:fs";
@@ -43,8 +44,8 @@ export function renderStatusPage() {
   lines.push("line per probe, each a claim verified through the real pipeline: the");
   lines.push("probe's program compiles, runs and ends leak-free (`node");
   lines.push("tools/claimcheck.mjs`; every probe must report OK). This page is the");
-  lines.push("complete, tested list of what works; the README's [Status](../README.md#status)");
-  lines.push("section links here instead of carrying its own hand-written list.");
+  lines.push("complete, tested list of what works; the README's Documentation list");
+  lines.push("links here instead of carrying its own hand-written list.");
   lines.push("");
   lines.push("Regenerate with `node tools/status-page.mjs` after adding or removing a");
   lines.push("probe — `tools/status-page.test.mjs` fails when this file and the");
