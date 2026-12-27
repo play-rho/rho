@@ -182,6 +182,183 @@ describe("diagnostics numbering law", () => {
     assert.equal(documented.get("E03"), "E0306");
   });
 
+  it("the E02 block's families sit in the declared pipeline-ordered ranges, and the W02 block's voices run in order", () => {
+    // The E02 block's declared allocation (the registry header and the
+    // E02 block's `purpose` carry the same text): inside the block the
+    // families sit in contiguous ranges that follow the compile pipeline —
+    // resolution answers before bodies check, the checker's own logic
+    // orders the middle ranges, and the export/extern boundary surface
+    // closes the block. This pin holds the present allocation as data: a
+    // renumber that moves a family out of its declared range, a range that
+    // grows a hole or an overlap, or a new family whose placement an
+    // editor did not state here all fail. A new family appends at the
+    // block's tail (E0253 today) and joins a range only while the tail is
+    // that range's — extend that range's window and family list in the
+    // same commit, consciously.
+    const checker = "type checker";
+    const E02_RANGES: Array<{ first: string; voice: string; families: string[] }> = [
+      {
+        first: "E0200",
+        voice: "project driver",
+        families: [
+          "import paths & module names",
+          "unresolved imports",
+          "ambiguous imports",
+          "import file spellings",
+          "binary dependency link surfaces",
+          "the import visibility law",
+        ],
+      },
+      {
+        first: "E0206",
+        voice: checker,
+        families: [
+          "modules & paths",
+          "types & bindings (fallback)",
+          "float literal fit",
+          "top-level constants",
+          "build-time constant overrides",
+          "the comptime evaluation law",
+          "const generic arguments",
+          "the layout constants (sizeOf / alignOf / offsetOf)",
+        ],
+      },
+      { first: "E0214", voice: checker, families: ["deferred init", "match & patterns"] },
+      {
+        first: "E0216",
+        voice: checker,
+        families: ["the one mutability law (writes through a binding)", "the unboxed twin write law"],
+      },
+      {
+        first: "E0218",
+        voice: checker,
+        families: [
+          "Map/Set key types",
+          "value-type placements",
+          "fixed-array indexing",
+          "slice laws",
+          "inline enums",
+          "collection construction without type information",
+        ],
+      },
+      {
+        first: "E0224",
+        voice: checker,
+        families: [
+          "calls & overloads",
+          "type inference",
+          "explicit type arguments",
+          "generic declarations & methods",
+          "closure inference",
+          "closures & captures",
+        ],
+      },
+      {
+        first: "E0230",
+        voice: checker,
+        families: [
+          "traits, impls & methods",
+          "the conversion impls (From, TryFrom)",
+          "the drop hook (`impl Drop`)",
+          "trait impl membership",
+          "associated types and consts",
+          "impl ownership & extension methods",
+        ],
+      },
+      {
+        first: "E0236",
+        voice: checker,
+        families: [
+          "export boundary",
+          "extern boundary",
+          "the #[export] attribute",
+          "export names",
+          "the export closure (privacy)",
+          "the export closure (the boundary)",
+          "[lib.instantiate] instantiation lists",
+          "the link door boundary",
+          "the real-time allocation law",
+          "the throws extern's Result wrap",
+          "the throws extern (the optional dispatch)",
+          "the throws extern (the unit return)",
+          "the fn-value boundary",
+          "the fn invoke set",
+          "the worker export's module law",
+          "the extern class member law",
+          "the async marks' laws",
+        ],
+      },
+    ];
+    const byCode = new Map(DIAGNOSTIC_CODES.map((row) => [row.code, row]));
+    let expected = 200; // the E02 block's first number
+    for (const range of E02_RANGES) {
+      const first = numberOf(range.first);
+      assert.equal(
+        first,
+        expected,
+        `${range.first} must open exactly where the previous range ended (${codeOf("E", expected)}) — the ranges are contiguous and pipeline-ordered`,
+      );
+      for (let i = 0; i < range.families.length; i++) {
+        const code = codeOf("E", first + i);
+        const row = byCode.get(code);
+        assert.ok(row !== undefined, `${code} must be allocated (its range declares it)`);
+        assert.equal(
+          row.family,
+          range.families[i],
+          `${code} must carry the family its range declares, got '${row.family}'`,
+        );
+        if (range.voice === checker) {
+          assert.equal(
+            row.phase,
+            checker,
+            `${code} sits past the project driver's ranges, so its phase must be '${checker}'`,
+          );
+        } else {
+          assert.ok(
+            row.phase.includes(range.voice),
+            `${code} sits in the ${range.voice}'s ranges, so its phase must carry that voice, got '${row.phase}'`,
+          );
+        }
+      }
+      expected = first + range.families.length;
+    }
+    // The ranges partition the checker block exactly: the walk lands one
+    // past E0252, the block's highest allocation, so no declared range
+    // overlaps another and no allocated code sits outside every range.
+    assert.equal(expected, 253, "the declared ranges must partition E0200..E0252 exactly");
+    // The tail law: the block's documented next code is the first slot
+    // past the last range — a new family appends there and joins the
+    // boundary range only while that range still owns the tail.
+    const e02Next = DIAGNOSTIC_BLOCKS.find((b) => b.prefix === "E02")?.next;
+    assert.equal(e02Next, codeOf("E", expected), "the E02 block's next code follows its last range");
+
+    // The warning block keeps the same shape: the voices run in order —
+    // the checker's warning voice first, then the lint command's two
+    // voices, then the language server's lint rows and its skip, then the
+    // driver's module-shadowing lint at the tail.
+    const W02_VOICES: Array<[string, number]> = [
+      [checker, 8], // W0200-W0207
+      ["documentation", 2], // W0208-W0209
+      ["style lint", 2], // W0210-W0211
+      ["language server", 5], // W0212-W0216
+      ["project driver", 1], // W0217
+    ];
+    let n = 200;
+    for (const [voice, count] of W02_VOICES) {
+      for (let i = 0; i < count; i++) {
+        const row = byCode.get(codeOf("W", n));
+        assert.ok(row !== undefined, `${codeOf("W", n)} must be allocated`);
+        assert.equal(
+          row.phase,
+          voice,
+          `${codeOf("W", n)} must carry the '${voice}' voice, got '${row.phase}' — the warning block's voices run in order`,
+        );
+        n++;
+      }
+    }
+    assert.equal(n, 218, "the declared voices must partition W0200..W0217 exactly");
+  });
+
   it("a family owns exactly one code, and stays inside one block", () => {
     const byCode = new Map<string, string>();
     for (const row of DIAGNOSTIC_CODES) {
