@@ -971,6 +971,10 @@ class SccMapper {
           out.push({
             ...instr,
             ...(instr.dst !== undefined ? { dst: this.map.get(instr.dst)! } : {}),
+            // The value-struct writeback channel (`dst2`) is a callee local
+            // like any other: left unmapped it names the trampoline's slot
+            // of the same index, and the writeback lands there.
+            ...(instr.dst2 !== undefined ? { dst2: this.map.get(instr.dst2)! } : {}),
             args: instr.args.map((a) => this.map.get(a)!),
           });
           break;

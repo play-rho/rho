@@ -101,6 +101,40 @@ captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
     array's `for` unrolls element-wise — and a third sequence is refused: walk it
     in a nested loop or through std/iter. The one `mut`
     (`for mut a, b in xs, ys`) relaxes both element bindings.
+  - For over an iterator: `for v in it` accepts any value whose type implements the
+    iterator trait — std/iter's `Iterator`, one associated `type Item` and one
+    requirement `fn next(mut self) -> Option[Item]`, the member set a type adopting
+    the trait declares in its impl — and pulls one value at a time: the loop lowers
+    to the `while let` form, the loop's scope owning the iterator as a `mut` binding
+    (every call advances it — a reference-struct iterator writes its cursor through
+    the reference, a value-struct iterator's `mut self` writes the loop's binding
+    back), the first pull running before the condition so the loop tests the answer's
+    tag, and one pull per path back to the loop head — a `continue` pulls the next
+    value exactly like a natural fall-through, so the iterator advances once per
+    iteration whichever way the body flows. The yielded value is bound fresh per
+    iteration (the loop variable owns the round's value alone), `for mut` relaxes the
+    element binding as on every form, and `break`, `continue` and loop labels keep
+    their law. An iterator yielding a value type and one yielding a reference type
+    (a string, a struct) both drive; an iterator yielding a view is refused by the
+    ordinary slice and scope laws, never relaxed for `for` — the trait's own
+    requirement signatures refuse slice returns at the impl (the E0221 family), and
+    a view rooted inside the iterator's fields refuses at the return site that would
+    let it outlive its owner. A generic body bounded by `T: Iterator` drives any
+    implementing type through the bound, the loop variable reading the bound's
+    `Item` projection per instantiation. The builtin sequences keep their
+    specialized lowering — no builtin type implements the iterator trait — and the
+    zip form is not extended to iterators: a zip side whose type implements the
+    trait refuses with the zip voice (an iterator pulls values with no index), and
+    the index bind (`for i, v in it`) refuses the same way the streaming dynamic
+    does — an iterator binds the element alone (E0215). A value iterator's struct
+    literal cannot sit in the iterable position (the parser reads the `{` as the
+    loop body's own): bind it (`let c = Counter { n: 0 }; for v in c`) or build it
+    in a call. The trait carries an associated member, so it has no `dyn` form —
+    dispatch stays compile-time. A type adopting the trait declares `next` in the
+    impl beside any inherent method of the same name: the inherent method neither
+    satisfies the trait nor collides with it, and the trait impl's member is the one
+    the trait reads — `for` and a written call through the bound dispatch it, and
+    the name `next` on the type resolves to it.
   - The loop variable is a fresh immutable binding per iteration. The
     header may relax it: `for mut x in xs` (and `for mut (k, v) in m`)
     declares the element bindings mutable, so the body may write through

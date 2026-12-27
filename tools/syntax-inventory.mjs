@@ -177,6 +177,13 @@ export const SYNTAX_INVENTORY = [
     sections: [],
   },
   {
+    file: "for-iterators.rho",
+    group: "flow",
+    spellings: ["for v in it"],
+    spec: ["for over an iterator", "iterator trait", "pulls one value at a time"],
+    sections: [],
+  },
+  {
     file: "loop.rho",
     group: "flow",
     spellings: ["loop { break v }"],
