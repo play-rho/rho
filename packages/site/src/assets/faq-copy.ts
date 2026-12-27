@@ -46,7 +46,7 @@ export const FAQ_COPY: Copy = {
 
     "faq.mut.title": "When does a binding need mut?",
     "faq.mut.body":
-      "Every write <em>through a binding</em> — assignment, compound assignment, or a mutating method call — needs a mutable root: the binding is spelled <code>let mut</code>. A plain <code>let</code> binding that receives a write is refused with E0212 naming the fix (change its declaration). The receiver of a <code>mut self</code> method must be exactly that: a <code>let mut</code> binding, or a field chain over one. Reads stay legal through anything — immutability binds the name, not the object graph behind it.",
+      "Every write <em>through a binding</em> — assignment, compound assignment, or a mutating method call — needs a mutable root: the binding is spelled <code>let mut</code>. A plain <code>let</code> binding that receives a write is refused with E0216 naming the fix (change its declaration). The receiver of a <code>mut self</code> method must be exactly that: a <code>let mut</code> binding, or a field chain over one. Reads stay legal through anything — immutability binds the name, not the object graph behind it.",
   },
 
   zh: {
@@ -88,6 +88,6 @@ export const FAQ_COPY: Copy = {
 
     "faq.mut.title": "绑定什么时候需要 mut？",
     "faq.mut.body":
-      "任何<em>穿过绑定的写入</em>——赋值、复合赋值、可变方法调用——都需要可变根：绑定写成 <code>let mut</code>。plain <code>let</code> 绑定收到写入会被 E0212 拒绝，并点名修法（改它的声明）。<code>mut self</code> 方法的接收者必须正是这样的位置：<code>let mut</code> 绑定，或架在它之上的字段链。读取穿什么都合法——不可变约束的是名字，不是名字背后的对象图。",
+      "任何<em>穿过绑定的写入</em>——赋值、复合赋值、可变方法调用——都需要可变根：绑定写成 <code>let mut</code>。plain <code>let</code> 绑定收到写入会被 E0216 拒绝，并点名修法（改它的声明）。<code>mut self</code> 方法的接收者必须正是这样的位置：<code>let mut</code> 绑定，或架在它之上的字段链。读取穿什么都合法——不可变约束的是名字，不是名字背后的对象图。",
   },
 };

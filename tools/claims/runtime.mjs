@@ -134,8 +134,8 @@ fn main() -> i32 {
 `, "COMPILE-REJECT", 0],
 
   // A trait impl carries exactly the trait's requirements: an extra method
-  // is refused at the impl (E0228), never registered on the type, and a
-  // call site spelling it reads the ordinary no-method error (E0225). The
+  // is refused at the impl (E0233), never registered on the type, and a
+  // call site spelling it reads the ordinary no-method error (E0230). The
   // generic shape is the former checker crash — `instantiateGenericTraitMethod`
   // found the extra method in the impl template but no requirement
   // signature in the trait, and threw on the miss.

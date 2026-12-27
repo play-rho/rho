@@ -397,7 +397,7 @@ fn main() -> i32 {
             Every write <em>through a binding</em> — assignment, compound assignment, or a
             mutating method call — needs a mutable root: the binding is spelled
             <code>let mut</code>. A plain <code>let</code> binding that receives a write is
-            refused with E0212 naming the fix (change its declaration). The receiver of a
+            refused with E0216 naming the fix (change its declaration). The receiver of a
             <code>mut self</code> method must be exactly that: a <code>let mut</code>
             binding, or a field chain over one. Reads stay legal through anything —
             immutability binds the name, not the object graph behind it.
@@ -425,7 +425,7 @@ impl Meter {
 
 fn main() -> i32 {
   // The receiver of a mut call must be a mutable place: a `let mut`
-  // binding (E0212 names the fix when the binding reads plain `let`).
+  // binding (E0216 names the fix when the binding reads plain `let`).
   let mut m = Meter { units: 9 };
   m.bump();
   m.bump();

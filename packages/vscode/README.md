@@ -41,7 +41,7 @@ extension starts and talks to over stdio)
   (`import "geom/vec";`) — and an unresolved `import "json";` re-spelled
   to the toolchain's unit (`import "std/json";`). When a method call's
   receiver has no method but exactly one imported unit ships the name as a
-  free function, the E0225 refusal carries a one-click rewrite of the dot
+  free function, the E0230 refusal carries a one-click rewrite of the dot
   call into the qualified call with the receiver first
   (`b.split(44)` → `text.split(b, 44)`); an impl block that misses trait
   methods gets an **Implement the N missing methods** action whose stub
@@ -329,7 +329,7 @@ pnpm --filter rho smoke    # the real-host smoke (see below)
 - `test/smoke.test.mjs` — a real VS Code (your installed one when present,
   otherwise a downloaded stable build) running the full editing experience:
   diagnostics, completions, hover, outline, references, definition, the
-  quick fixes applied for real (the E0225 qualified-call rewrite among
+  quick fixes applied for real (the E0230 qualified-call rewrite among
   them), the slice-view shapes, format-on-save on disk, `rho build` and
   `rho test` tasks mapping the real CLI's output onto Problems, and the
   status bar version.

@@ -473,7 +473,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       assert.equal(result.result.ok, false, `atomic.${member} must refuse`);
       const first = result.result.diagnostics.find((d) => d.severity === "error");
       assert.ok(first !== undefined, `atomic.${member} refuses`);
-      assert.equal(first.code, "E0218", `atomic.${member} refuses as an unknown member`);
+      assert.equal(first.code, "E0224", `atomic.${member} refuses as an unknown member`);
       assert.match(first.message, new RegExp(`atomic\\.${member}`), `the refusal names the member: ${first.message}`);
     }
   });

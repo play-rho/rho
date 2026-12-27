@@ -169,7 +169,7 @@ export interface RhoEsbuildPluginOptions {
    * build — the same seam the vite plugin's `define` and the CLI's `--set`
    * spell, layered OVER the manifest's `[build.define]` per key. Each value
    * is the raw text the compiler parses against the constant's declared
-   * type at compile time (E0235 on a mismatch, W0204 for a name nothing
+   * type at compile time (E0210 on a mismatch, W0204 for a name nothing
    * declares); the defines are identity inputs, so two builds of one
    * source with the same table are byte-identical.
    */

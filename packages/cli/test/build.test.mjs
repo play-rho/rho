@@ -873,7 +873,7 @@ describe("rho build on a failing program", () => {
       writeFileSync(file, BAD);
       const result = rho("build", file, "-o", join(dir, "out.wasm"));
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /bad\.rho:2:16: error\[E0205\]: initializing 'x': expected 'i32', found 'string'/);
+      assert.match(result.stderr, /bad\.rho:2:16: error\[E0207\]: initializing 'x': expected 'i32', found 'string'/);
       assert.ok(!result.stderr.includes("answered no module"), "the cache's ok:false spelling must stay unreachable");
       assert.ok(!existsSync(join(dir, "out.wasm")), "a failed build writes no module");
     }));
@@ -886,7 +886,7 @@ describe("rho build on a failing program", () => {
       writeFileSync(join(project, "src", "main.rho"), BAD);
       const result = rhoIn(project, "build");
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /main\.rho:2:16: error\[E0205\]/);
+      assert.match(result.stderr, /main\.rho:2:16: error\[E0207\]/);
       assert.ok(!result.stderr.includes("answered no module"), "the cache's ok:false spelling must stay unreachable");
     }));
 
@@ -898,7 +898,7 @@ describe("rho build on a failing program", () => {
       assert.equal(result.status, 1);
       const list = JSON.parse(result.stdout);
       assert.equal(list.length, 1);
-      assert.equal(list[0].code, "E0205");
+      assert.equal(list[0].code, "E0207");
       assert.equal(list[0].line, 2);
       assert.equal(list[0].col, 16);
     }));

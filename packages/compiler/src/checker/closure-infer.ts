@@ -68,7 +68,7 @@ return class extends Base {
   wallRefusal(message: string, span: Span, notes?: { span: Span; message: string }[]): void {
     this.closureWallCount++;
     const wallIndex = this.diagnostics.length;
-    const diag = this.error(message, span, "E0222");
+    const diag = this.error(message, span, "E0228");
     if (this.diagnostics.length > wallIndex) {
       this.closureWallDiagnostics.add(wallIndex);
       if (diag !== undefined && notes !== undefined) {
@@ -102,7 +102,7 @@ return class extends Base {
   inferLightClosureParams(expr: ClosureExpr): FnSignature["params"] | undefined {
     const bare = new Map<string, ParamInference>();
     for (const param of expr.params) {
-      // A duplicate name already refuses (E0223, the caller's loop); the
+      // A duplicate name already refuses (E0229, the caller's loop); the
       // inference reads the first spelling so the walk stays total.
       if (param.type.kind === "ErrorType" && !bare.has(param.name)) {
         bare.set(param.name, { constraints: [], receivers: [] });

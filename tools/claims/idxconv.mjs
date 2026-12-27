@@ -120,7 +120,7 @@ impl Index for Shelf {
 fn main() -> i32 { return 0; }
 `, "DIAG", { message: "an Index impl cannot bind 'type Item = Option[i32]': indexing never answers Option — 't[i]' is the trapping read, and the non-trapping one is an ordinary method the type's author writes ('tryGet(i) -> Option[i32]', 'getOr(i, fallback)')" }],
 
-  // The index write is a mut call: a `let` root refuses with the E0212
+  // The index write is a mut call: a `let` root refuses with the E0216
   // voice; a read never needs the mutability.
   ["index/write-mut-place-law", RING_SRC + `fn main() -> i32 {
   let r = Ring { cells: [1] };

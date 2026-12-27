@@ -373,7 +373,7 @@ describe("inline enums: the two-layout law", () => {
   });
 
   it("collection elements and closure captures ride the group law", async () => {
-    // The old E0217 refusals turned into acceptance: an inline enum element
+    // The old E0222 refusals turned into acceptance: an inline enum element
     // rides the group array (one packed group per slot, no header, no RC
     // word), and a captured inline enum packs its member words into the env
     // object's capture span — both leak-free, both zero-allocation past the

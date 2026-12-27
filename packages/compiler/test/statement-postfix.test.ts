@@ -18,7 +18,7 @@ import {
 // statement — neither glues onto the previous statement's value. The bug this
 // pins shut: the line after `if cond { }` opening with `(f())` parsed as one
 // `(ifexpr)(f())` call on the if's value, which the checker answered with
-// E0218 "value of type 'unit' is not callable" while the statement after the
+// E0224 "value of type 'unit' is not callable" while the statement after the
 // paren line was reported as a stray token; a line opening with `[1, 2]`
 // glued the same way as an index on the if's value. The same glue hit match
 // statements, bare blocks and let initializers alike.
@@ -88,7 +88,7 @@ describe("parser: a leading '(' or '[' after a block-like statement starts a fre
   it("the same shape without a semicolon reports only the missing-semicolon law, never a call error", () => {
     // The exact repro shape: `(f())` is a fresh statement, so the missing `;`
     // before `0` is the ordinary semicolon law (E0100). The pre-fix run also
-    // produced E0218 "value of type 'unit' is not callable" at the if — the
+    // produced E0224 "value of type 'unit' is not callable" at the if — the
     // glue this grammar rule removes — and that report must stay gone.
     const { diagnostics } = parse(`
       fn main() -> i32 {
@@ -292,7 +292,7 @@ fn main() -> i32 {
 });
 
 describe("checker: expression-position call errors are unchanged", () => {
-  it("calling a non-callable if value in expression position still reports E0218 from the checker", () => {
+  it("calling a non-callable if value in expression position still reports E0224 from the checker", () => {
     // A let initializer is expression position: the postfix call grammar
     // applies, and an if whose value is not a function answers there.
     const result = compile(`

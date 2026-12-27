@@ -21,10 +21,10 @@ function errorsOf(source: string): { code: string; message: string }[] {
 
 function expectE0216(source: string, fragment: string): void {
   const errs = errorsOf(source);
-  const hit = errs.find((e) => e.code === "E0216" && e.message.includes(fragment));
+  const hit = errs.find((e) => e.code === "E0221" && e.message.includes(fragment));
   assert.ok(
     hit !== undefined,
-    `expected an E0216 naming '${fragment}', got: ${JSON.stringify(errs)}`,
+    `expected an E0221 naming '${fragment}', got: ${JSON.stringify(errs)}`,
   );
 }
 
@@ -443,27 +443,27 @@ describe("slices: the move law", () => {
     const moved = "  let s = xs[0..1];\n";
     expectError(
       base + moved + "  xs.push(2);\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     expectError(
       base + moved + "  let t = xs[0..1];\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     expectError(
       base + moved + "  xs = Array.new();\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     expectError(
       base + moved + "  xs.set(0, 7);\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     expectError(
       base + moved + "  xs[0] = 7;\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     // The observing reads stay legal: the header and one element, through the
@@ -491,17 +491,17 @@ describe("slices: the move law", () => {
     const immutable = "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n";
     expectError(
       immutable + "  s[0] = 7;\n  return 0;\n}",
-      "E0212",
+      "E0216",
       "receiver of an index write must be a mutable place: 's' is immutable",
     );
     expectError(
       immutable + "  s[0] += 7;\n  return 0;\n}",
-      "E0212",
+      "E0216",
       "receiver of an index write must be a mutable place: 's' is immutable",
     );
     expectError(
       immutable + "  s.setUnchecked(0, 7);\n  return 0;\n}",
-      "E0212",
+      "E0216",
       "'setUnchecked' writes through the caller's object",
     );
     // The same write through a `let mut` view binding stays the legal shape
@@ -617,7 +617,7 @@ describe("slices: the source law", () => {
   });
 });
 
-describe("slices: the placement refusals (E0216)", () => {
+describe("slices: the placement refusals (E0221)", () => {
   const sliceSrc = (body: string): string =>
     `fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n${body}}\n`;
 
@@ -639,7 +639,7 @@ describe("slices: the placement refusals (E0216)", () => {
     );
     expectError(
       sliceSrc("  let m = s.len;\n  return 0;\n"),
-      "E0225",
+      "E0230",
       "method values are not supported",
     );
   });
@@ -649,11 +649,11 @@ describe("slices: the placement refusals (E0216)", () => {
       sliceSrc("  let holder: Array[Slice[i32]] = Array.new();\n  return 0;\n"),
       "collections cannot hold 'Slice[i32]'",
     );
-    // The key law (E0213) names the view before the collection-element law
+    // The key law (E0218) names the view before the collection-element law
     // reaches it: a slice borrows its owner, so it is no key.
     expectError(
       sliceSrc("  let m: Map[Slice[i32], i32] = Map.new();\n  return 0;\n"),
-      "E0213",
+      "E0218",
       "'Slice[i32]' cannot be hashed — a slice borrows its owner instead of owning its bytes",
     );
     expectE0216(
@@ -855,8 +855,8 @@ describe("slices: the grammar spells xs[start..end]", () => {
 
   it("the bounds must be i32 integers", () => {
     const pre = "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n";
-    expectError(pre + "  let s = xs[0..1.5];\n  return 0;\n}", "E0205", "Slice end bound");
-    expectError(pre + "  let s = xs[\"a\"..1];\n  return 0;\n}", "E0205", "Slice start bound");
+    expectError(pre + "  let s = xs[0..1.5];\n  return 0;\n}", "E0207", "Slice end bound");
+    expectError(pre + "  let s = xs[\"a\"..1];\n  return 0;\n}", "E0207", "Slice start bound");
   });
 });
 
@@ -1103,7 +1103,7 @@ describe("slices: the root's observing reads", () => {
   it("a root read inside a closure body still refuses — the closure may outlive the view", () => {
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let f = fn() -> i32 {\n    return xs.len();\n  };\n  return f();\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
@@ -1172,7 +1172,7 @@ describe("slices: the builtin equality", () => {
   it("an element without == refuses; a user impl on a slice stays refused", () => {
     expectError(
       "struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let a = [Point { x: 1, y: 2 }];\n  let b = [Point { x: 1, y: 2 }];\n  if a[0..1] == b[0..1] { return 1; }\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "element type 'Point' does not support equality",
     );
     expectE0216(
@@ -1323,14 +1323,14 @@ describe("slices: the field-path law's edges", () => {
     // The owner scope rides the chain: bound into an outer deferred
     // binding inside a deeper scope, the chain answers the law against the
     // ROOT's scope exactly as `let v = xs[0..4]; t = v[0..2];` does — no
-    // refusal from the chain spelling itself. (The remaining E0209 is the
+    // refusal from the chain spelling itself. (The remaining E0214 is the
     // definite-assignment law: an `if` without an `else` may skip the
     // assignment — the same diagnostic the two-step spelling leaves.)
     const chained = errorsOf(
       "fn main() -> i32 {\n  let xs = [1, 2, 3, 4, 5];\n  let t: Slice[i32];\n  if true {\n    t = xs[0..4][0..2];\n  }\n  return t.len();\n}",
     );
     assert.ok(
-      !chained.some((e) => e.code === "E0216"),
+      !chained.some((e) => e.code === "E0221"),
       `the chained spelling must not refuse the outlives law: ${JSON.stringify(chained)}`,
     );
     const twoStep = errorsOf(
@@ -1629,7 +1629,7 @@ describe("slices: returns through the phase-2 parameter law", () => {
   it("one owner binding yields one root view: a second call over the same array refuses", () => {
     expectError(
       "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.push(2);\n  let a = row(xs, 1, 0);\n  let b = row(xs, 1, 1);\n  return a.len() + b.len();\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
@@ -1637,12 +1637,12 @@ describe("slices: returns through the phase-2 parameter law", () => {
   it("the owner freezes under a live call-rooted view: growth refuses, reads observe", () => {
     expectError(
       "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let r = row(xs, 1, 0);\n  xs.push(2);\n  return r.len();\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
 
-  it("a temporary owner argument refuses (E0216): the region would die inside the call", () => {
+  it("a temporary owner argument refuses (E0221): the region would die inside the call", () => {
     // Plain call: the message spells the written name.
     expectE0216(
       "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\nfn mk() -> Array[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs;\n}\nfn main() -> i32 {\n  let r = row(mk(), 1, 0);\n  return r.len();\n}",
@@ -1653,8 +1653,8 @@ describe("slices: returns through the phase-2 parameter law", () => {
     const errs = errorsOf(
       "fn mid[T](xs: Array[T]) -> Slice[T] {\n  let n = xs.len();\n  return xs[n / 2..n];\n}\nfn mk() -> Array[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs;\n}\nfn main() -> i32 {\n  let m = mid(mk());\n  return m.len();\n}",
     );
-    const hit = errs.find((e) => e.code === "E0216" && e.message.includes("cannot pass a temporary as parameter 1 of 'mid'"));
-    assert.ok(hit !== undefined, `expected an E0216 naming 'mid', got: ${JSON.stringify(errs)}`);
+    const hit = errs.find((e) => e.code === "E0221" && e.message.includes("cannot pass a temporary as parameter 1 of 'mid'"));
+    assert.ok(hit !== undefined, `expected an E0221 naming 'mid', got: ${JSON.stringify(errs)}`);
     assert.ok(!errs.some((e) => e.message.includes("mid__")), `no mangled instance name may leak: ${JSON.stringify(errs)}`);
   });
 
@@ -2013,7 +2013,7 @@ describe("slices: returns through the phase-2 parameter law", () => {
     }
   });
 
-  it("a trait method cannot return a slice: the dyn vtable carries no borrow marks (E0216)", () => {
+  it("a trait method cannot return a slice: the dyn vtable carries no borrow marks (E0221)", () => {
     // The census's #1 shape, refused at the law's source: a slice returned
     // across a trait boundary would dispatch through the dyn vtable, whose
     // call_indirect carries no borrow marks — the dispatch could not tell the
@@ -2041,7 +2041,7 @@ describe("slices: returns through the phase-2 parameter law", () => {
         return r.len() * 100 + r[0] * 10 + r[1];
       }
     `);
-    const hits = errs.filter((e) => e.code === "E0216");
+    const hits = errs.filter((e) => e.code === "E0221");
     assert.equal(hits.length, 2, `the impl signature and the requirement refuse, nothing else: ${JSON.stringify(errs)}`);
     for (const hit of hits) {
       assert.ok(
@@ -2058,7 +2058,7 @@ describe("slices: returns through the phase-2 parameter law", () => {
       );
     }
     assert.ok(
-      !errs.some((e) => e.code !== "E0216"),
+      !errs.some((e) => e.code !== "E0221"),
       `no cascade beyond the two signature refusals: ${JSON.stringify(errs)}`,
     );
   });
@@ -2178,7 +2178,7 @@ describe("slices: returns through the phase-2 parameter law", () => {
     // call rooting at the same array is one binding yielding two root views.
     expectError(
       "struct Win { w: i32 }\nimpl Win {\n  fn win(self, xs: Array[i32], i: i32) -> Slice[i32] {\n    return xs[i..i + self.w];\n  }\n}\nfn main() -> i32 {\n  let win = Win { w: 2 };\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  let v = win.win(a, 0);\n  let t = win.w;\n  let w2 = win.win(a, 1);\n  return v.len() + t + w2.len();\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
@@ -2191,7 +2191,7 @@ describe("slices: returns through the phase-2 parameter law", () => {
     // mut call refuses.
     expectError(
       "struct Img { w: i32, data: Array[i32] }\nimpl Img {\n  fn cap(self) -> Slice[i32] {\n    return self.data[0..2];\n  }\n  fn resize(mut self, n: i32) -> i32 {\n    self.w = n;\n    return self.w;\n  }\n}\nfn main() -> i32 {\n  let mut g = Img { w: 2, data: [1, 2, 3, 4] };\n  let v = g.cap();\n  let n = g.resize(5);\n  return v.len() + n;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
@@ -2226,12 +2226,12 @@ describe("slices: the move ends at the view's scope", () => {
   it("a use inside the view's scope still refuses with the slice law and its fix", () => {
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  xs.push(2);\n  return s.len();\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  xs = Array.new();\n  return s.len();\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
@@ -2242,14 +2242,14 @@ describe("slices: the move ends at the view's scope", () => {
     // shallowest live view decides.
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let t: Slice[i32];\n  if true {\n    t = xs[0..2];\n  }\n  xs.push(3);\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     // ...and the silence ends when THAT binding's scope ends: the function
     // body's pop. A same-scope second view still refuses first.
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let t: Slice[i32];\n  if true {\n    t = xs[0..2];\n  }\n  let u = xs[1..2];\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
@@ -2257,7 +2257,7 @@ describe("slices: the move ends at the view's scope", () => {
   it("a re-slice bound shallower than the root view's scope extends the silence", () => {
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2); xs.push(3);\n  let t: Slice[i32];\n  {\n    let s = xs[0..3];\n    t = s[1..3];\n  }\n  xs.push(4);\n  return 0;\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
   });
@@ -2266,7 +2266,7 @@ describe("slices: the move ends at the view's scope", () => {
     const row = "fn row(xs: Array[i32], w: i32, i: i32) -> Slice[i32] {\n  return xs[i * w..i * w + w];\n}\n";
     expectError(
       row + "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let a = row(xs, 1, 0);\n  xs.push(2);\n  return a.len();\n}",
-      "E0205",
+      "E0207",
       "moved into a slice view",
     );
     // The same call inside a block: the block's pop is the view's scope.
@@ -2378,7 +2378,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const at = callSrc.indexOf("= make()") + 2;
     expectExactDiag(
       callSrc,
-      "E0216",
+      "E0221",
       "cannot slice this expression: a call result dies at the end of the statement; bind the region to a name and slice the binding — the view borrows the binding's scope",
       [at, at + "make()".length],
     );
@@ -2386,7 +2386,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const litAt = litSrc.indexOf("= [1, 2]") + 2;
     expectExactDiag(
       litSrc,
-      "E0216",
+      "E0221",
       "cannot slice this expression: only a named binding has a scope the view can live inside; bind the region to a name and slice the binding — the view borrows the binding's scope",
       [litAt, litAt + "[1, 2]".length],
     );
@@ -2398,7 +2398,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const at = src.indexOf("= make().data") + 2;
     expectExactDiag(
       src,
-      "E0216",
+      "E0221",
       "cannot slice this expression: the field path must root at a named struct binding ('root.field[a..b]') — a call result or indexed value has no owner this scope protects; bind the region to a name and slice the binding",
       [at, at + "make().data".length],
     );
@@ -2409,10 +2409,10 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
       "a runtime index on '[i32; 100]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to 16 elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'";
     const read = "fn main() -> i32 { let a: [i32; 100] = [0; 100]; let i = 3; a[i] }";
     const readAt = read.indexOf("a[i]");
-    expectExactDiag(read, "E0215", message, [readAt + 2, readAt + 3]);
+    expectExactDiag(read, "E0220", message, [readAt + 2, readAt + 3]);
     const write = "fn main() -> i32 { let mut a: [i32; 100] = [0; 100]; let i = 3; a[i] = 1; 0 }";
     const writeAt = write.indexOf("a[i]");
-    expectExactDiag(write, "E0215", message, [writeAt + 2, writeAt + 3]);
+    expectExactDiag(write, "E0220", message, [writeAt + 2, writeAt + 3]);
   });
 
   it("a slice exposes no fields: the surface law names every spelling the view carries", () => {
@@ -2421,7 +2421,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const at = src.indexOf(".ghost");
     expectExactDiag(
       src,
-      "E0205",
+      "E0207",
       "a slice exposes no fields: the view's surface is 's.len()', the element spellings 's[i]' / 's[i] = v', a re-slice 's[a..b]', and 'for v in s'",
       [at + 1, at + 1 + "ghost".length],
     );
@@ -2432,7 +2432,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const mAt = mval.indexOf(".len");
     expectExactDiag(
       mval,
-      "E0225",
+      "E0230",
       "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value",
       [mAt + 1, mAt + 1 + "len".length],
     );
@@ -2442,7 +2442,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const concrete = "impl Slice[i32] {\n  fn get2(self) -> i32 { return 2; }\n}\nfn main() -> i32 { return 0; }";
     expectExactDiag(
       concrete,
-      "E0216",
+      "E0221",
       "cannot impl for 'Slice[i32]': a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own",
       ["impl ".length, "impl ".length + "Slice[i32]".length],
     );
@@ -2451,7 +2451,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const tAt = traitImpl.indexOf("for Slice[i32]") + "for ".length;
     expectExactDiag(
       traitImpl,
-      "E0216",
+      "E0221",
       "cannot impl for 'Slice[i32]': a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own",
       [tAt, tAt + "Slice[i32]".length],
     );
@@ -2461,7 +2461,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const parameterized = "impl Slice[T] {\n  fn get2(self) -> i32 { return 2; }\n}\nfn main() -> i32 { return 0; }";
     expectExactDiag(
       parameterized,
-      "E0216",
+      "E0221",
       "cannot impl for a slice type: a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own",
       ["impl ".length, "impl ".length + "Slice[T]".length],
     );
@@ -2499,7 +2499,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
       hit !== undefined,
       `expected the FromJson slice refusal in: ${JSON.stringify(result.diagnostics)}`,
     );
-    assert.equal(hit.code, "E0216", "wrong code for the FromJson slice refusal");
+    assert.equal(hit.code, "E0221", "wrong code for the FromJson slice refusal");
     const fAt = fromJson.indexOf("for Slice[i32]") + "for ".length;
     assert.equal(hit.start, fAt, "wrong span start for the FromJson slice refusal");
     assert.equal(hit.end, fAt + "Slice[i32]".length, "wrong span end for the FromJson slice refusal");
@@ -2511,7 +2511,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const arityAt = arity.indexOf("V.view");
     expectExactDiag(
       arity,
-      "E0216",
+      "E0221",
       "'V.view' takes the Bytes it borrows and the byte offset — V.view(hdr, 0); the view reads and writes the struct's fields at their packed offsets over that region",
       [arityAt, arityAt + "V.view".length],
     );
@@ -2519,7 +2519,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const niAt = nonIdent.indexOf("Bytes.new(), 0");
     expectExactDiag(
       nonIdent,
-      "E0216",
+      "E0221",
       "'V.view' borrows a named Bytes binding — the view holds no reference of its own, so the region needs an owner this scope protects; bind the bytes first ('let hdr = Bytes...;') and view the binding",
       [niAt, niAt + "Bytes.new()".length],
     );
@@ -2527,7 +2527,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const nbAt = nonBytes.indexOf("V.view(") + "V.view(".length;
     expectExactDiag(
       nonBytes,
-      "E0216",
+      "E0221",
       "'V.view' borrows a Bytes binding, and 'n' is a 'i32' — a view over raw bytes takes 'Bytes'; the packed struct's fields read and write the region's bytes in place",
       [nbAt, nbAt + 1],
     );
@@ -2537,7 +2537,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const bxAt = boxed.indexOf("V.view(") + "V.view(".length;
     expectExactDiag(
       boxed,
-      "E0216",
+      "E0221",
       "cannot view 'hdr' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = hdr;' and view 'snap'",
       [bxAt, bxAt + "hdr".length],
     );
@@ -2547,7 +2547,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const cpAt = captured.indexOf("V.view(") + "V.view(".length;
     expectExactDiag(
       captured,
-      "E0216",
+      "E0221",
       "cannot view 'hdr' here: the view would borrow a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = hdr;' and view 'snap'",
       [cpAt, cpAt + "hdr".length],
     );
@@ -2557,7 +2557,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const lpAt = looped.indexOf("V.view(") + "V.view(".length;
     expectExactDiag(
       looped,
-      "E0216",
+      "E0221",
       "cannot view 'hdr' inside a loop; 'hdr' is declared outside the loop body and would be read again after being moved — make one root view before the loop and copy it per iteration (a view is two words, freely copied)",
       [lpAt, lpAt + "hdr".length],
     );
@@ -2569,7 +2569,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const at = src.indexOf(".ghost");
     expectExactDiag(
       src,
-      "E0216",
+      "E0221",
       "a 'View[V]' view exposes the 'V' fields only (its fields are 'a') — the view's own words are the representation, never surface",
       [at + 1, at + 1 + "ghost".length],
     );
@@ -2581,7 +2581,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const at = src.indexOf("xs.push(2)");
     expectExactDiag(
       src,
-      "E0205",
+      "E0207",
       "cannot use 'xs': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('xs.len()', 'xs[i]') observe it; re-slice the view ('s[a..b]') instead",
       [at, at + "xs".length],
     );
@@ -2607,7 +2607,7 @@ describe("slices: the law's exact refusal voices (audit pins)", () => {
     const mAt = mixed.indexOf("return s;") + "return ".length;
     expectExactDiag(
       mixed,
-      "E0216",
+      "E0221",
       "cannot return 'Slice[i32]' over the local 'b2': the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here",
       [mAt, mAt + 1],
     );

@@ -533,7 +533,7 @@ describe("bit intrinsics: unsigned division faults only on zero", () => {
 // ---- checker rejections (pointed diagnostics) ---------------------------------
 
 describe("bit intrinsics: checker rejections", () => {
-  const rejects = (source: string, needle: string, code = "E0225"): void => {
+  const rejects = (source: string, needle: string, code = "E0230"): void => {
     const result = compile(source);
     assert.equal(result.ok, false, `expected rejection, compiled fine:\n${source}`);
     const all = result.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ");
@@ -551,11 +551,11 @@ describe("bit intrinsics: checker rejections", () => {
     rejects(`fn probe() -> i32 { let b = true; return b.clz(); }`, "type 'bool' has no method 'clz'");
   });
 
-  it("rejects a cross-width argument (no silent widening) — a unify error, E0205", () => {
-    rejects(`fn probe() -> i32 { return 1i32.rotl(1i64); }`, "int method 'rotl' argument: expected 'i32', found 'i64'", "E0205");
+  it("rejects a cross-width argument (no silent widening) — a unify error, E0207", () => {
+    rejects(`fn probe() -> i32 { return 1i32.rotl(1i64); }`, "int method 'rotl' argument: expected 'i32', found 'i64'", "E0207");
     // The u64 receivers carry the same law: a cross-width rotate count is a
     // type error, never a widening.
-    rejects(`fn probe() -> u64 { return 1u64.rotl(1u32); }`, "int method 'rotl' argument: expected 'u64', found 'u32'", "E0205");
+    rejects(`fn probe() -> u64 { return 1u64.rotl(1u32); }`, "int method 'rotl' argument: expected 'u64', found 'u32'", "E0207");
   });
 
   it("the u-method spelling is a pointed error naming the unsigned word", () => {
@@ -609,8 +609,8 @@ describe("bit intrinsics: checker rejections", () => {
     const src = `fn probe() -> i32 {\n  return 1i32.clz(2);\n}`;
     const result = check(src);
     assert.equal(result.ok, false);
-    const d = result.diagnostics.find((d) => d.code === "E0225");
-    assert.ok(d, "expected the E0225 diagnostic");
+    const d = result.diagnostics.find((d) => d.code === "E0230");
+    assert.ok(d, "expected the E0230 diagnostic");
     // The span covers the whole call (the arity shape the float methods
     // pin too), sitting on line 2.
     const loc = offsetToLineCol(src, d.start);

@@ -49,7 +49,7 @@ return class extends Base {
           ? `this binding shadows '${name}', which a deferred assignment in this block writes — the defer's write lands at the block's exits, where this shadow would swallow it`
           : `this binding shadows '${name}', which a deferred call in this block calls through — the exits would replay it against this shadow, not the function the defer checked`,
         span,
-        "E0205",
+        "E0207",
         {
           help: "rename one of the two, or move the `defer` after this binding so the action names the binding it means",
         },
@@ -324,7 +324,7 @@ return class extends Base {
       this.error(
         `'if let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
         expr.cond.span,
-        "E0210",
+        "E0215",
       );
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
       sawPatternError = true;
@@ -340,7 +340,7 @@ return class extends Base {
         this.error(
           `'if let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the 'else' branch can never run; bind with 'let' instead`,
           pattern.span,
-          "E0210",
+          "E0215",
         );
       }
     }

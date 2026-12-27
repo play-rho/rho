@@ -231,23 +231,23 @@ describe("web glue: the handle face", () => {
       };
       const enumHandle = tryBuild("#[export(handle)]\npub enum C { A, B }\nfn main() -> i32 { 0 }\n");
       assert.equal(enumHandle.status, 1, "handle on an enum refuses");
-      assert.match(enumHandle.stderr, /E0231/, "naming the mode law");
+      assert.match(enumHandle.stderr, /E0238/, "naming the mode law");
       const valueHandle = tryBuild("#[export(handle)]\npub value struct V { a: i32 }\nfn main() -> i32 { 0 }\n");
       assert.equal(valueHandle.status, 1, "handle on a value struct refuses");
-      assert.match(valueHandle.stderr, /E0231/, "naming the mode law");
+      assert.match(valueHandle.stderr, /E0238/, "naming the mode law");
       const fnMode = tryBuild("#[export(handle)]\npub fn f() -> i32 { 0 }\nfn main() -> i32 { f() }\n");
       assert.equal(fnMode.status, 1, "the face form on a function refuses");
-      assert.match(fnMode.stderr, /E0231/, "naming the mode law");
+      assert.match(fnMode.stderr, /E0238/, "naming the mode law");
       const disposeCollision = tryBuild(
         "#[export(handle)]\npub struct D { a: i32 }\nimpl D {\n  pub fn dispose(self) { let _ = self.a; }\n}\nfn main() -> i32 { 0 }\n",
       );
       assert.equal(disposeCollision.status, 1, "the dispose reservation refuses");
-      assert.match(disposeCollision.stderr, /E0232/, "naming the one-name law");
+      assert.match(disposeCollision.stderr, /E0239/, "naming the one-name law");
       const fieldCollision = tryBuild(
         "#[export(handle)]\npub struct D { thing: i32 }\nimpl D {\n  pub fn thing(self) -> i32 { self.thing }\n}\nfn main() -> i32 { 0 }\n",
       );
       assert.equal(fieldCollision.status, 1, "the field/method collision refuses");
-      assert.match(fieldCollision.stderr, /E0232/, "naming the one-name law");
+      assert.match(fieldCollision.stderr, /E0239/, "naming the one-name law");
       // The bare mark's default: a struct with pub methods flips to the
       // handle face (the same class surface builds).
       const bare = tryBuild(

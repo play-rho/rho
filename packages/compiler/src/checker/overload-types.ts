@@ -40,10 +40,10 @@ export interface SugarCandidate {
 
 /**
  * The sugar candidates on the importing module's surface (the import
- * visibility law, E0251): a plain unit fn is on it when its declaration is
+ * visibility law, E0205): a plain unit fn is on it when its declaration is
  * pub, a generic when its declaration is, and an overload set publishes its
  * name whole — the set is one name the module offers, and the export law
- * (E0206) keeps a `pub fn` name unique (an export is one ABI row), so a set
+ * (E0236) keeps a `pub fn` name unique (an export is one ABI row), so a set
  * can carry no `pub` mark of its own; the repeated name is the
  * registration. `callingPrefix` is the declaring module of the code the
  * sugar is checked in (`modulePrefixOf` of the enclosing signature's key) —
@@ -110,7 +110,7 @@ export function overloadSigSpelling(name: string, sig: FnSignature): string {
 
 /**
  * The inline-group noun a diagnostic uses for `t`: "a fixed array" for
- * `[T; N]`, "a value struct" otherwise. The E0214 family's carriers are
+ * `[T; N]`, "a value struct" otherwise. The E0219 family's carriers are
  * shared by both kinds (a fixed array is an anonymous value struct, so
  * every predicate already refuses it); only the wording names the kind the
  * programmer wrote.
@@ -124,9 +124,9 @@ export function inlineGroupNoun(t: RhoType): string {
 /**
  * The moved-binding message a later use or assignment of a moved local
  * carries, branched on what moved it: a closure capture consumed the value
- * into an env object (the recorded 0.1 law, E0223's wording), while a slice
+ * into an env object (the recorded 0.1 law, E0229's wording), while a slice
  * view only silenced the NAME — the binding keeps its owned reference until
- * scope end, and the re-slice spelling is the way back (the E0205 fallback
+ * scope end, and the re-slice spelling is the way back (the E0207 fallback
  * voice, since no capture happened). These sites are WRITES (reassignment,
  * field assignment through the moved binding), so the read allowance never
  * applies: the slice law's observing reads are the plain uses, not places.

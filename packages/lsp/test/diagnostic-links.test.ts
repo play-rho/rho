@@ -19,13 +19,13 @@ describe("diagnostic code links", () => {
       message: "initializing 'x': expected 'i32', found 'string'",
       start: 20,
       end: 23,
-      code: "E0205",
+      code: "E0207",
     };
     const source = 'fn main() -> i32 { let x: i32 = "s"; 0 }';
     const lsp = diagnosticToLsp(source, diag);
-    assert.equal(lsp.code, "E0205");
-    assert.deepEqual(lsp.codeDescription, { href: errorsUrl("E0205") });
-    assert.match(lsp.codeDescription!.href, new RegExp(`#${"E0205"}$`));
+    assert.equal(lsp.code, "E0207");
+    assert.deepEqual(lsp.codeDescription, { href: errorsUrl("E0207") });
+    assert.match(lsp.codeDescription!.href, new RegExp(`#${"E0207"}$`));
     assert.ok(lsp.codeDescription!.href.startsWith("https://"), "the href is an absolute URL an editor can open");
   });
 
@@ -61,13 +61,13 @@ describe("diagnostic code links", () => {
       (n) => n.method === "textDocument/publishDiagnostics",
     )?.params as PublishDiagnosticsParams | undefined;
     assert.ok(published !== undefined, "the open must publish diagnostics");
-    const hit = (published!.diagnostics as LspDiagnostic[]).find((d) => d.code === "E0205");
+    const hit = (published!.diagnostics as LspDiagnostic[]).find((d) => d.code === "E0207");
     assert.ok(hit !== undefined, JSON.stringify(published!.diagnostics));
-    assert.deepEqual(hit!.codeDescription, { href: `${ERRORS_PAGE_URL}#E0205` });
+    assert.deepEqual(hit!.codeDescription, { href: `${ERRORS_PAGE_URL}#E0207` });
   });
 
   it("the anchor law holds across the registry: every code's URL carries its own fragment", () => {
-    for (const row of [registryEntry("E0205"), registryEntry("W0201"), registryEntry("E0203")]) {
+    for (const row of [registryEntry("E0207"), registryEntry("W0201"), registryEntry("E0202")]) {
       assert.ok(row !== undefined);
       assert.ok(errorsUrl(row!.code).endsWith(`#${row!.code}`));
     }

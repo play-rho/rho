@@ -5,7 +5,7 @@
  * a project through the in-memory resolver the disk hosts mirror, with the
  * diagnostic's code asserted wherever a refusal has one:
  *
- * - import spellings: the alias collision's code (E0201), a cycle through
+ * - import spellings: the alias collision's code (E0200), a cycle through
  *   the ROOT file, the root importing itself, an alias spelled over a
  *   core builtin's name (legal per the alias law — the builtin's plain
  *   call sites keep resolving, the module answers qualified);
@@ -20,7 +20,7 @@
  *   resolver is not consulted), its name's use names the variant and the
  *   --features fix; the cross-file variant law — opposite cfg variants of
  *   one shared name in two files of one module are one definition per
- *   build, co-selected duplicates still refuse (E0205), and the target-arm
+ *   build, co-selected duplicates still refuse (E0207), and the target-arm
  *   groups now cover the cross-file shape (E0303, the registry's code for
  *   the target-arm coverage family); contradictory feature values across
  *   two units answer one way per build;
@@ -28,7 +28,7 @@
  *   ahead of a same-stem local file and ahead of a manifest dependency
  *   (the qualified spelling routes the manifest), aliased spellings bind
  *   it, and bytes that carry no readable rho_abi section — corrupt,
- *   truncated, empty, absent — refuse E0239 instead of crashing.
+ *   truncated, empty, absent — refuse E0204 instead of crashing.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -150,14 +150,14 @@ function diskResolver(): NonNullable<ProjectOptions["resolve"]> {
 }
 
 describe("module law edges: import spellings", () => {
-  it("two imports binding one alias refuse E0201 naming both lines and the as fix", () => {
+  it("two imports binding one alias refuse E0200 naming both lines and the as fix", () => {
     const main = 'import "a" as x;\nimport "b" as x;\nfn main() -> i32 { return 0; }';
     const error = firstError(main, {
       "main.rho": main,
       "a.rho": "pub fn f() -> i32 { return 1; }",
       "b.rho": "pub fn f() -> i32 { return 2; }",
     });
-    assert.equal(error.code, "E0201");
+    assert.equal(error.code, "E0200");
     assert.match(error.message, /two imports of this file both bind the module name 'x' \(line 1 and line 2\)/);
     assert.match(error.message, /rename one with 'as', for example import "b" as x2;/);
   });
@@ -168,14 +168,14 @@ describe("module law edges: import spellings", () => {
       "main.rho": main,
       "b.rho": 'import "main";\npub fn g() -> i32 { return 1; }',
     });
-    assert.equal(error.code, "E0201");
+    assert.equal(error.code, "E0200");
     assert.equal(error.message, "circular import: main -> b -> main");
   });
 
   it("the root importing itself refuses as the one-link cycle", () => {
     const main = 'import "main";\nfn main() -> i32 { return 0; }';
     const error = firstError(main, { "main.rho": main });
-    assert.equal(error.code, "E0201");
+    assert.equal(error.code, "E0200");
     assert.equal(error.message, "circular import: main -> main");
   });
 
@@ -290,7 +290,7 @@ describe("module law edges: directory units", () => {
       // 'vec/mod.rho' both miss, and the refusal names the probe spellings.
       "Vec.rho": "pub fn f() -> i32 { return 1; }",
     });
-    assert.equal(error.code, "E0202");
+    assert.equal(error.code, "E0201");
     assert.match(error.message, /cannot resolve import 'vec'; tried 'vec\.rho', 'vec\/mod\.rho'/);
   });
 
@@ -364,7 +364,7 @@ describe("module law edges: features x resolution", () => {
       "main.rho": main,
       "codec.rho": "pub fn version() -> i32 { return 1; }",
     }, { unitFeatures: { declared: ["png"], enabled: [] } });
-    assert.equal(error.code, "E0205");
+    assert.equal(error.code, "E0207");
     assert.match(error.message, /declared only under #\[cfg\(png\)\], which this build does not select/);
     assert.match(error.message, /--features 'png' turns it on/);
   });
@@ -394,7 +394,7 @@ describe("module law edges: features x resolution", () => {
     assert.equal(on.value, 1);
   });
 
-  it("two cross-file declarations the build keeps still refuse as the duplicate (E0205)", () => {
+  it("two cross-file declarations the build keeps still refuse as the duplicate (E0207)", () => {
     const main = 'import "pair";\nfn main() -> i32 { return pair.f(); }';
     const error = firstError(main, {
       "main.rho": main,
@@ -402,7 +402,7 @@ describe("module law edges: features x resolution", () => {
       "pair/a.rho": "pub fn f() -> i32 { return 1; }",
       "pair/b.rho": "pub fn f() -> i32 { return 2; }",
     });
-    assert.equal(error.code, "E0205");
+    assert.equal(error.code, "E0207");
     assert.match(error.message, /duplicate name 'f' in module 'pair'/);
     assert.match(error.message, /both declare it/);
   });
@@ -450,7 +450,7 @@ describe("module law edges: features x resolution", () => {
       { ...threadsMap, "main.rho": 'import "on";\nimport "off";\nfn main() -> i32 { return off.fallback(); }' },
       { build: { features: ["threads"] } },
     );
-    assert.equal(droppedUse.code, "E0218");
+    assert.equal(droppedUse.code, "E0224");
     assert.match(droppedUse.message, /declared only under #\[cfg\(not\(threads\)\)\]/);
 
     // The plain build: on's contract refuses by name, naming the fix,
@@ -565,7 +565,7 @@ describe("module law edges: binary dependencies", () => {
   const main = 'import "geom";\nfn main() -> i32 { return geom.twice(21); }';
   const refMap = { "main.rho": main };
 
-  it("dependency bytes whose rho_abi section is corrupted refuse E0239 naming the rebuild", () => {
+  it("dependency bytes whose rho_abi section is corrupted refuse E0204 naming the rebuild", () => {
     // Smash the section payload in place: the name stays findable, the
     // record is unreadable.
     const bytes = Uint8Array.from(lib);
@@ -578,12 +578,12 @@ describe("module law edges: binary dependencies", () => {
       break;
     }
     const error = firstError(main, refMap, { linkDeps: [{ name: "geom", wasm: bytes }] });
-    assert.equal(error.code, "E0239");
+    assert.equal(error.code, "E0204");
     assert.match(error.message, /carries no readable rho_abi section \(or no link record\)/);
     assert.match(error.message, /rebuild the package with 'rho build --lib'/);
   });
 
-  it("dependency bytes that are not a module at all — truncated, empty, foreign — refuse E0239 the same way", () => {
+  it("dependency bytes that are not a module at all — truncated, empty, foreign — refuse E0204 the same way", () => {
     const shapes: Array<[string, Uint8Array]> = [
       ["truncated", lib.slice(0, lib.length - 6)],
       ["empty", new Uint8Array(0)],
@@ -591,16 +591,16 @@ describe("module law edges: binary dependencies", () => {
     ];
     for (const [name, wasm] of shapes) {
       const error = firstError(main, refMap, { linkDeps: [{ name: "geom", wasm }] });
-      assert.equal(error.code, "E0239", `${name}: expected E0239`);
+      assert.equal(error.code, "E0204", `${name}: expected E0204`);
       assert.match(error.message, /carries no readable rho_abi section/, `${name}`);
     }
   });
 
-  it("a link dependency entry with no bytes at all refuses E0239 instead of crashing", () => {
+  it("a link dependency entry with no bytes at all refuses E0204 instead of crashing", () => {
     const error = firstError(main, refMap, {
       linkDeps: [{ name: "geom", wasm: undefined as unknown as Uint8Array }],
     });
-    assert.equal(error.code, "E0239");
+    assert.equal(error.code, "E0204");
     assert.match(error.message, /carries no readable rho_abi section \(or no link record\)/);
   });
 });

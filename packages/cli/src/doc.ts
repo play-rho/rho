@@ -434,7 +434,7 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
             message: pubOverloadMessage(item.name),
             start: item.nameSpan.start,
             end: item.nameSpan.end,
-            code: "E0206",
+            code: "E0236",
           });
         }
         pubFnNames.set(item.name, item.nameSpan.start);

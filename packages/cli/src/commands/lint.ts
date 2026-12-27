@@ -32,7 +32,7 @@ import type { CommandContext } from "./context.js";
  * the library's own sources must route every dependency at those SOURCE
  * trees, never at an installed copy: a driver that imports a std unit by
  * its climb and a package by its route would otherwise load one unit twice
- * from two spellings of the same tree, and the types would clash (E0205 on
+ * from two spellings of the same tree, and the types would clash (E0207 on
  * two `random.Xo`s). Null outside such a tree.
  */
 function repoLibraryRootsFor(absDisplay: string): { std: string; libs: Array<{ name: string; root: string }> } | null {

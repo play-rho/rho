@@ -34,7 +34,7 @@ return class extends Base {
    *   re-checking are the qualified call's own; the sugar never forks that
    *   machinery. Only the module's surface names resolve (the import
    *   visibility law — see sugarCandidatesOnSurface).
-   * - several candidates take the receiver: E0218 naming every candidate's
+   * - several candidates take the receiver: E0224 naming every candidate's
    *   signature — the qualified spelling is the disambiguator. The name
    *   existing on some unit but nothing taking the receiver keeps the
    *   no-method wording with the qualified-call hint; no unit offering the
@@ -105,7 +105,7 @@ return class extends Base {
       candidates.length = 0;
       candidates.push(...deduped);
     }
-    // The import boundary (E0251): only the module's surface names resolve —
+    // The import boundary (E0205): only the module's surface names resolve —
     // the declaring module's own code exempt (its files read every name, the
     // same clause the qualified head's refusal carries).
     const surface = sugarCandidatesOnSurface(candidates, this.fnCtx?.modulePrefix ?? "");
@@ -145,7 +145,7 @@ return class extends Base {
       this.error(
         `call to '${methodName}' is ambiguous between ${spellings}; the receiver's type has no method of the name and several imported units provide it — call one qualified: '${participating[0]!.spelling}(...)'`,
         callee.fieldSpan,
-        "E0218",
+        "E0224",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -163,7 +163,7 @@ return class extends Base {
         candidates.length === 1 ? "is a free function of an imported unit" : "are free functions of imported units"
       }; call it qualified with the receiver first: '${first}(${recvSpelling}, ...)'`,
       callee.fieldSpan,
-      "E0225",
+      "E0230",
       // The singular hint is the quick fix's shape: the rewrite reads the
       // qualified callee from `data` instead of parsing the message (the
       // plural hint stays data-free — an ambiguity is not a mechanical edit).
@@ -184,7 +184,7 @@ return class extends Base {
    * delegated call re-runs the same descent with reporting, so the probe
    * cannot accept what the call would refuse. A first parameter the probe
    * cannot settle against the receiver (a fn-of-the-parameters shape, say)
-   * leaves the candidate in, and the call's own inference — or its E0219 —
+   * leaves the candidate in, and the call's own inference — or its E0225 —
    * answers honestly.
    */
   genericFirstParamMayAccept(decl: FnDecl, recvType: RhoType, arity: number): boolean {

@@ -986,12 +986,12 @@ describe("inlay hints (parameter names at call sites)", () => {
       "}",
     ].join("\n");
     h.open(URI, source);
-    // The literal call refuses as ambiguous (the E0218 the checker names);
+    // The literal call refuses as ambiguous (the E0224 the checker names);
     // the annotated call resolves, and the resolution is the checker's own
     // per-call record.
     const published = h.lastDiagnostics(URI)?.diagnostics ?? [];
     assert.ok(
-      published.some((d) => d.code === "E0218"),
+      published.some((d) => d.code === "E0224"),
       `the literal call is ambiguous: ${JSON.stringify(published.map((d) => d.code))}`,
     );
     const hints = paramsOf(h, URI);

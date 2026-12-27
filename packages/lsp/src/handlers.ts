@@ -6127,7 +6127,7 @@ export class LspServer {
    * the whole search.
    */
   /**
-   * The visibility boundary's fix (E0251): "make '<name>' pub" — the edit
+   * The visibility boundary's fix (E0205): "make '<name>' pub" — the edit
    * lands in the DECLARING module's file, which the use site's own import
    * spells: the qualified head before the dot names the import (alias or
    * stem), the decl's path resolves beside the open document (the file
@@ -6142,7 +6142,7 @@ export class LspServer {
     filePath: string,
     diagnostic: LspDiagnostic,
   ): CodeAction | null {
-    if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0251") return null;
+    if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0205") return null;
     const name = diagnostic.data.name;
     if (name === undefined) return null;
     // The name's own token inside the diagnostic's span (a value refusal

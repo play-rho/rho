@@ -568,7 +568,7 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
 
   it("the round-trip mutate loop carries no per-iteration pair: the body keeps only its borrowed calls", () => {
     // The escape-proto particles dance, on the spelling the unboxed twin
-    // write law (E0252) leaves: `ps[i].a = ps[i].a + ps[i].b` — the
+    // write law (E0217) leaves: `ps[i].a = ps[i].a + ps[i].b` — the
     // get/mutate/set loop through a bound twin (`let mut p = ps.get(i);
     // p.a = ...; ps.set(i, p)`) refused, since the twin write dies unseen;
     // the round-trip place lowers as the same s get (a fresh twin per

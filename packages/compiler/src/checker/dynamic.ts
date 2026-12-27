@@ -100,7 +100,7 @@ return class extends Base {
           this.error(
             `'dynamic.set' takes 2 arguments (key: string, value), found ${expr.args.length} — spell 'd.set("key", value)'`,
             expr.span,
-            "E0225",
+            "E0230",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -117,7 +117,7 @@ return class extends Base {
               `takes a '${typeName(valueType)}' value — the bridge serves the boundary set only (the scalars, string, Bytes, the arrays, structs, tuples, enums, Option, Map, Set and dynamic itself); convert the value into a boundary type first, or spell a host function that takes it`,
             ),
             expr.args[1]!.span,
-            "E0207",
+            "E0237",
           );
           return { kind: "error" };
         }
@@ -146,7 +146,7 @@ return class extends Base {
           this.error(
             `'dynamic.call' takes the method name plus 0..3 arguments, found ${expr.args.length === 0 ? 0 : expr.args.length - 1} — spell 'd.call("method")' or 'd.call("method", a, b)'`,
             expr.span,
-            "E0225",
+            "E0230",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -165,7 +165,7 @@ return class extends Base {
                 `takes argument ${i} of type '${typeName(t)}' — the bridge serves the boundary set only (the scalars, string, Bytes, the arrays, structs, tuples, enums, Option, Map, Set and dynamic itself); convert the value into a boundary type first`,
               ),
               expr.args[i]!.span,
-              "E0207",
+              "E0237",
             );
             return { kind: "error" };
           }
@@ -208,7 +208,7 @@ return class extends Base {
         this.error(
           `type 'dynamic' has no method '${callee.field}' — the dynamic surface is: get(key: string) -> dynamic, has(key: string) -> bool, index(i: i32) -> dynamic, set(key: string, value), call(method: string, ...) -> dynamic, json() -> string, and the 'as?' cast to a boundary leaf answers Result[T, JsError]`,
           callee.fieldSpan,
-          "E0225",
+          "E0230",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
@@ -362,7 +362,7 @@ return class extends Base {
       this.error(
         `'dynamic.${callee.field}' takes ${params.length} argument(s) — ${surface} — found ${expr.args.length}`,
         expr.span,
-        "E0225",
+        "E0230",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };

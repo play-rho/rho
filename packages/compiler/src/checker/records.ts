@@ -1172,7 +1172,7 @@ export interface LoopBreakRecord {
 }
 
 /**
- * The carriers of the E0214 refusal set — every placement a value struct
+ * The carriers of the E0219 refusal set — every placement a value struct
  * (or a fixed array, the same group family) cannot travel to (see
  * `refuseValueStructPlacement` for the messages). Function returns are
  * absent — the multi-value wasm ABI carries a group result as one flattened
@@ -1191,7 +1191,7 @@ export type ValueStructCarrier =
   | "link door boundary";
 
 /**
- * The carriers of the E0216 refusal set — every law a slice view cannot
+ * The carriers of the E0221 refusal set — every law a slice view cannot
  * satisfy (see `refuseSlicePlacement` for the messages). The value-struct
  * list plus four slice-only rows: struct fields (a value struct embeds
  * inline, a slice must not outlive one scope), fixed array elements (the
@@ -1290,7 +1290,7 @@ export interface ConstDef {
    * has checked, under the build's stated budgets. The value lands in the
    * same `value` slot the aggregate family reads — the mention and pool
    * paths are the aggregate family's, byte for byte. A refused evaluation
-   * is a compile error (E0236), so no value-less mention ever lowers.
+   * is a compile error (E0211), so no value-less mention ever lowers.
    */
   comptime?: boolean;
   /**

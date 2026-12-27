@@ -57,7 +57,7 @@ return class extends Base {
    *   argument is a type-less literal form that can re-infer under the
    *   parameter (see `overloadArgAccepts`). A light `=>` closure argument
    *   is one such form: it defers the context-free check (which could only
-   *   fire the closure-inference wall, E0222) and accepts a member whose fn parameter takes
+   *   fire the closure-inference wall, E0228) and accepts a member whose fn parameter takes
    *   its arity, then checks under the winning member's fn type. Exactly
    *   one accepted candidate wins; none, or more than one, is an error.
    *
@@ -81,7 +81,7 @@ return class extends Base {
       this.error(
         `no overload of '${set.name}' takes ${expr.args.length} argument(s); declared as ${declared}`,
         expr.span,
-        "E0218",
+        "E0224",
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
@@ -100,7 +100,7 @@ return class extends Base {
     // argument (`[1, 2i64]` pins its element type from the first element).
     // A LIGHT closure argument defers instead — the same two-pass shape the
     // generic call path uses: checked context-free it could only hit the
-    // E0219 wall, and that error type would refuse every candidate outright,
+    // E0225 wall, and that error type would refuse every candidate outright,
     // even when the other arguments (a suffixed literal, a typed closure)
     // leave exactly one member whose fn parameter takes the closure's arity.
     // The closure accepts such a member on shape alone; its real check runs
@@ -113,7 +113,7 @@ return class extends Base {
       const arg = expr.args[i]!;
       // An empty collection literal — or the type-less constructor sugar
       // call — defers like a light closure: context-free it has no element
-      // type to name (E0221 would fire before any member could), so it
+      // type to name (E0227 would fire before any member could), so it
       // accepts by collection shape here and the winner's parameter names
       // its element type in the real check below.
       if (
@@ -234,7 +234,7 @@ return class extends Base {
           .map((t) => (t === undefined ? "a '=>' closure" : typeName(t)))
           .join(", ")}); declared as ${declared}`,
         expr.span,
-        "E0218",
+        "E0224",
       );
       for (const i of deferred) {
         const slot = this.overloadSlotType(arityMatches[0]!, i);
@@ -248,7 +248,7 @@ return class extends Base {
       this.error(
         `call to '${set.name}' is ambiguous between ${spellings}; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches`,
         expr.span,
-        "E0218",
+        "E0224",
       );
       for (const i of deferred) {
         const slot = this.overloadSlotType(accepted[0]!, i);
@@ -361,7 +361,7 @@ return class extends Base {
    * call that did NOT resolve (another argument reported, or no member / more
    * than one matched). The expectation is one candidate's parameters-only
    * reading of the slot: the pinned parameter list decides the real shape
-   * errors (E0223) against a member that actually exists, while the open
+   * errors (E0229) against a member that actually exists, while the open
    * return never invents a body-type error against a member the call did not
    * choose. Every argument checks exactly once, on every path.
    */
@@ -602,7 +602,7 @@ return class extends Base {
       this.error(
         `function of type '${typeName(fnType)}' expects ${fnType.params.length} argument(s), found ${expr.args.length}`,
         expr.span,
-        "E0218",
+        "E0224",
       );
     }
     const count = Math.min(expr.args.length, fnType.params.length);
@@ -620,7 +620,7 @@ return class extends Base {
 
   checkBuiltinOptionSome(expr: CallExpr, expected: RhoType | undefined): RhoType {
     if (expr.args.length !== 1) {
-      this.error(`Option.Some expects 1 argument, found ${expr.args.length}`, expr.span, "E0218");
+      this.error(`Option.Some expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -653,7 +653,7 @@ return class extends Base {
     expected: RhoType | undefined,
   ): RhoType {
     if (expr.args.length !== 1) {
-      this.error(`Result.${variant} expects 1 argument, found ${expr.args.length}`, expr.span, "E0218");
+      this.error(`Result.${variant} expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }

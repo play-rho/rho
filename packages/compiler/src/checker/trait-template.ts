@@ -99,7 +99,7 @@ export function traitMethodSlotOf(
       chk.error(
         `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
         method.nameSpan,
-        "E0225",
+        "E0230",
       );
     }
     return { taken: true, mangled, existing };
@@ -113,7 +113,7 @@ export function traitMethodSlotOf(
   if (traitDecl === undefined) return undefined;
   // The materializer answers requirement names only. A name the trait
   // does not declare is an extra impl method — refused at the declaration
-  // (E0228) — and materializing it would dereference a requirement
+  // (E0233) — and materializing it would dereference a requirement
   // signature that does not exist; fall through instead, and the call
   // site reads the ordinary no-method diagnostic.
   const req = traitDecl.methods.find((m) => m.name === methodName);

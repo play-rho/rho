@@ -190,7 +190,7 @@ describe("the playground std-tier import fixes", () => {
 
   it("an unresolved import path shown from the project check re-spells to the unit", () => {
     const source = ['import "json";', "", "fn main() -> i32 {", "  0", "}", ""].join("\n");
-    // The page's shown diagnostics carry the project check's E0202; the
+    // The page's shown diagnostics carry the project check's E0201; the
     // single-file analysis never sees it. It joins through `shown`.
     const shown = [
       { start: 0, end: source.indexOf(";") + 1, message: "cannot resolve import 'json'; tried 'json.rho', 'json/mod.rho': imports resolve against the importing file's directory" },

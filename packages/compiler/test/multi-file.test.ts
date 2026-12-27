@@ -236,7 +236,7 @@ describe("multi-file: qualified access", () => {
     assert.ok(
       diagnostics.some(
         (d) =>
-          d.code === "E0230" &&
+          d.code === "E0235" &&
           d.message.includes("an inherent impl of 'geo.Point' must be written in the type's own module 'geo'") &&
           d.message.includes("this block sits in the root module"),
       ),
@@ -2028,7 +2028,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     // the foreign unit's Option[string] struct field sits in the shared
     // bare-name index the whole time — the root's own expected payloads must
     // still win. (The old array-literal row moved: inline enums refuse
-    // collection slots — E0217 — so the composition rides locals and the
+    // collection slots — E0222 — so the composition rides locals and the
     // struct field instead.)
     const { value, live } = await runProject(
       `
@@ -2327,8 +2327,8 @@ describe("multi-file: directory modules", () => {
       }),
     });
     assert.equal(project.ok, false);
-    const dup = project.diagnostics.find((d) => d.code === "E0205");
-    assert.ok(dup, `expected the E0205 duplicate: ${JSON.stringify(project.diagnostics.map((d) => d.message))}`);
+    const dup = project.diagnostics.find((d) => d.code === "E0207");
+    assert.ok(dup, `expected the E0207 duplicate: ${JSON.stringify(project.diagnostics.map((d) => d.message))}`);
     assert.ok(dup.message.includes("duplicate name 'helper' in module 'geo'"), dup.message);
     assert.ok(dup.message.includes("geo/other.rho:1:8"), dup.message);
     assert.ok(dup.message.includes("geo/mod.rho:1:8"), dup.message);
@@ -2710,8 +2710,8 @@ describe("multi-file: sub-modules", () => {
       resolve: files(geo),
     });
     assert.equal(project.ok, false);
-    const refusal = project.diagnostics.find((d) => d.code === "E0202");
-    assert.ok(refusal, `expected E0202: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    const refusal = project.diagnostics.find((d) => d.code === "E0201");
+    assert.ok(refusal, `expected E0201: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
     assert.equal(refusal.message, "the files of 'geo' are not modules; import 'geo'", refusal.message);
   });
 
@@ -2749,8 +2749,8 @@ describe("multi-file: the module refusals", () => {
       resolve: files({ "json.rho": "pub fn parse() -> i32 { return 0; }\n" }),
     });
     assert.equal(project.ok, false);
-    const refusal = project.diagnostics.find((d) => d.code === "E0204");
-    assert.ok(refusal, `expected E0204: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    const refusal = project.diagnostics.find((d) => d.code === "E0203");
+    assert.ok(refusal, `expected E0203: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
     assert.equal(
       refusal.message,
       "an import names a module, not a file: write 'json'",
@@ -2766,8 +2766,8 @@ describe("multi-file: the module refusals", () => {
       }),
     });
     assert.equal(project.ok, false);
-    const refusal = project.diagnostics.find((d) => d.code === "E0202");
-    assert.ok(refusal, `expected E0202: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    const refusal = project.diagnostics.find((d) => d.code === "E0201");
+    assert.ok(refusal, `expected E0201: ${JSON.stringify(project.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
     assert.equal(
       refusal.message,
       "the files of 'json' are not modules; import 'json'",
@@ -2792,7 +2792,7 @@ describe("multi-file: pub is the import gate", () => {
   // `pub` is the module's import surface: the module's own files read every
   // name bare, and another file reaches the module only through an import,
   // so a qualified head answers the module's `pub` declarations alone (the
-  // refusal is E0251, the fix the `pub` mark; an extern declaration rides
+  // refusal is E0205, the fix the `pub` mark; an extern declaration rides
   // the surface beside the pub rows — the import table keys it qualified).
   it("a qualified call to a pub module fn crosses; a non-pub one refuses with the mark for the fix", async () => {
     const { value, live } = await runProject(
@@ -2838,7 +2838,7 @@ describe("multi-file: pub is the import gate", () => {
       },
     );
     assert.equal(refused.ok, false);
-    const hit = refused.diagnostics.find((d) => d.code === "E0251");
+    const hit = refused.diagnostics.find((d) => d.code === "E0205");
     assert.ok(hit !== undefined, JSON.stringify(refused.diagnostics));
     assert.match(hit.message, /'lib\.secret' is not pub/);
     assert.match(hit.message, /import surface is its 'pub' declarations/);
@@ -2871,7 +2871,7 @@ describe("multi-file: pub is the import gate", () => {
       },
     );
     assert.equal(refused.ok, false);
-    const hits = refused.diagnostics.filter((d) => d.code === "E0251");
+    const hits = refused.diagnostics.filter((d) => d.code === "E0205");
     assert.deepEqual(
       hits.map((d) => d.data?.name).sort(),
       ["LIMIT", "Pair"],
@@ -2894,8 +2894,8 @@ describe("multi-file: pub is the import gate", () => {
 
   it("a name the module declares nowhere keeps its own diagnostic: the boundary speaks only about declared names", () => {
     // `pair.addI8` names no declaration of the module — the refusal is the
-    // checker's unknown-member voice (E0218), never the visibility gate's
-    // E0251, which would invent a declaration that does not exist.
+    // checker's unknown-member voice (E0224), never the visibility gate's
+    // E0205, which would invent a declaration that does not exist.
     const refused = checkProject(
       'import "pair";\nfn main() -> i32 {\n  return pair.addI8(0, 1);\n}',
       {
@@ -2908,11 +2908,11 @@ describe("multi-file: pub is the import gate", () => {
     );
     assert.equal(refused.ok, false);
     assert.equal(
-      refused.diagnostics.filter((d) => d.code === "E0251").length,
+      refused.diagnostics.filter((d) => d.code === "E0205").length,
       0,
       JSON.stringify(refused.diagnostics),
     );
-    const hit = refused.diagnostics.find((d) => d.code === "E0218");
+    const hit = refused.diagnostics.find((d) => d.code === "E0224");
     assert.ok(hit !== undefined, JSON.stringify(refused.diagnostics));
     assert.match(hit.message, /addI8/);
   });

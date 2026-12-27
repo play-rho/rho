@@ -249,7 +249,7 @@ fn main() -> i32 {
     "", 10042100],
   // The tabulate overload: the closure called per index (the capture counter
   // proves 4 calls), each slot a FRESH VALUE — the struct-array lever makes
-  // the elements values, and the twin write law (E0252) refuses a field
+  // the elements values, and the twin write law (E0217) refuses a field
   // write through a get's held read, so the copy's own mutation rides the
   // explicit `.clone()` copy (the pointer law aliased the slot and answered
   // 100/110); the element write spelling persists through the round-trip
@@ -691,7 +691,7 @@ fn decodePrefix(wire: Bytes) -> Option[i32] {
     'fn pair(x: i32, y: i64) -> [i64; 2] { [x as i64, y] }\nfn main() -> i32 {\n  let a = pair(3, 40);\n  (a[0] * 100 + a[1]) as i32\n}\n',
     "", 340],
   // The host boundary keeps its refusal: a `pub fn` export returning a
-  // value struct is E0214 with the pointed host-ABI message, an extern the
+  // value struct is E0219 with the pointed host-ABI message, an extern the
   // same — the multi-value ABI is rho-internal only.
   ["vsret/host-boundary-refused",
     'value struct V { x: i32 }\npub fn go() -> V { V { x: 1 } }\nfn main() -> i32 { 0 }\n',

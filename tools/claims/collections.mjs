@@ -324,7 +324,7 @@ export const collections = [
     "", 0],
   // The constant law's refusal: a default that calls a runtime function has
   // no compile-time value to inline into the omitting call sites, so the
-  // checker refuses the declaration (E0205, the constant-expression voice).
+  // checker refuses the declaration (E0207, the constant-expression voice).
   ["fn/defaults-non-constant-reject",
     'fn side() -> i32 {\n  1\n}\n\nfn f(x: i32 = side()) -> i32 {\n  x\n}\n\nfn main() -> i32 {\n  f()\n}\n',
     "COMPILE-REJECT constant expression", 0],
@@ -405,7 +405,7 @@ export const collections = [
   // The naming law: the snake_case runtime primitives refuse in any
   // source — nothing about a route or a file grants them — each refusal
   // naming the camelCase surface that replaces it and the compiler's
-  // reserved core/raw module as the vocabulary's only door (E0218, the
+  // reserved core/raw module as the vocabulary's only door (E0224, the
   // call-mismatch family's undefined-function voice). A red here means a
   // primitive leaked back into user code's reachable surface, or the
   // pointer lost its spelling.
@@ -456,7 +456,7 @@ export const collections = [
   // resolution as any other call result (the closure replays cleanly and its
   // capture record survives the sugar's second receiver check). A red here
   // means the sugar stopped resolving over generic results — the site falls
-  // back to the E0225 "call it qualified" hint.
+  // back to the E0230 "call it qualified" hint.
   ["sugar/generic-result-closure", "STDDEP " + `import "std/iter";
 import "std/text";
 
@@ -471,7 +471,7 @@ fn main() -> i32 {
   // only a style warning (W0201 on the closure's parameter): the replay
   // gate reads the closure's check by its ERROR delta, so a body whose only
   // mark is a style lint still sugars — this exact shape was refused with
-  // the E0225 "call it qualified" hint before the gate stopped counting
+  // the E0230 "call it qualified" hint before the gate stopped counting
   // warnings, while the spelled-qualified twin compiled. A red here means a
   // warning started refusing the sugar again.
   ["sugar/generic-result-warning-closure", "STDDEP " + `import "std/iter";

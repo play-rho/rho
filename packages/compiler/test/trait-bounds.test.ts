@@ -494,13 +494,13 @@ describe("trait bounds: trait impls for generic types", () => {
   });
 });
 
-describe("trait bounds: an impl carries exactly the trait's requirements (E0228)", () => {
+describe("trait bounds: an impl carries exactly the trait's requirements (E0233)", () => {
   /** Pin the extra-method refusal's exact code and message. */
   function expectExtraMethodRefused(source: string, message: string): void {
     const res = check(source);
     assert.equal(res.ok, false, `expected a compile error, got ok`);
-    const hit = res.diagnostics.find((d) => d.code === "E0228");
-    assert.ok(hit !== undefined, `expected an E0228, got: ${JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
+    const hit = res.diagnostics.find((d) => d.code === "E0233");
+    assert.ok(hit !== undefined, `expected an E0233, got: ${JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`))}`);
     assert.equal(hit.message, message);
   }
 
@@ -508,7 +508,7 @@ describe("trait bounds: an impl carries exactly the trait's requirements (E0228)
     // The former crash shape: `instantiateGenericTraitMethod` found the
     // extra method in the impl template but no requirement signature in
     // the trait, and dereferenced the miss. The refusal now fires at the
-    // declaration and the call site answers E0225 like any unknown method.
+    // declaration and the call site answers E0230 like any unknown method.
     expectExtraMethodRefused(
       `
       struct W[T] { v: T }
@@ -538,7 +538,7 @@ describe("trait bounds: an impl carries exactly the trait's requirements (E0228)
       }
     `);
     assert.ok(
-      res.diagnostics.some((d) => d.code === "E0225" && d.message === "type 'W[i32]' has no method 'extra'"),
+      res.diagnostics.some((d) => d.code === "E0230" && d.message === "type 'W[i32]' has no method 'extra'"),
       JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
     );
   });
@@ -573,7 +573,7 @@ describe("trait bounds: an impl carries exactly the trait's requirements (E0228)
       }
     `);
     assert.ok(
-      res.diagnostics.some((d) => d.code === "E0225" && d.message === "type 'P' has no method 'extra'"),
+      res.diagnostics.some((d) => d.code === "E0230" && d.message === "type 'P' has no method 'extra'"),
       JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
     );
   });
@@ -603,15 +603,15 @@ describe("trait bounds: an impl carries exactly the trait's requirements (E0228)
     `);
     assert.equal(res.ok, false);
     assert.ok(
-      res.diagnostics.some((d) => d.code === "E0228" && d.message.includes("method 'spare' is not a requirement of trait 'Two'")),
+      res.diagnostics.some((d) => d.code === "E0233" && d.message.includes("method 'spare' is not a requirement of trait 'Two'")),
       JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
     );
     assert.ok(
-      res.diagnostics.some((d) => d.code === "E0225" && d.message.includes("missing method 'one'")),
+      res.diagnostics.some((d) => d.code === "E0230" && d.message.includes("missing method 'one'")),
       JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
     );
     assert.ok(
-      res.diagnostics.some((d) => d.code === "E0225" && d.message.includes("missing method 'two'")),
+      res.diagnostics.some((d) => d.code === "E0230" && d.message.includes("missing method 'two'")),
       JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`)),
     );
   });

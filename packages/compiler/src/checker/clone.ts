@@ -220,13 +220,13 @@ return class extends Base {
   resolveCloneCall(recvType: RhoType, tName: string, span: Span, args: Expr[]): FnSignature | undefined {
     const neverCopies = this.cloneReceiverNote(recvType);
     if (neverCopies !== undefined) {
-      this.error(`type '${tName}' has no '.clone()': ${neverCopies}`, span, "E0225");
+      this.error(`type '${tName}' has no '.clone()': ${neverCopies}`, span, "E0230");
       for (const a of args) this.checkExpr(a, undefined);
       return undefined;
     }
     const sig = this.ensureCloneDefault(recvType, span);
     if (sig === undefined) {
-      this.error(this.cloneRefusalMessage(recvType, tName), span, "E0225");
+      this.error(this.cloneRefusalMessage(recvType, tName), span, "E0230");
       for (const a of args) this.checkExpr(a, undefined);
       return undefined;
     }
@@ -252,7 +252,7 @@ return class extends Base {
         ? `type '${tName}' has no '.clone()' of its own — clone through the object form: the trait requires Clone as a supertrait, so write '(d as dyn Clone).clone()' and the vtable's boxed-result entry answers a fresh 'dyn Clone'`
         : `type '${tName}' has no '.clone()' — a trait object is Clone only when its trait declares Clone as a supertrait ('trait ${recvType.traitName}: Clone'), so the upcast '(d as dyn Clone).clone()' has an impl to dispatch to; clone the concrete value before the 'as dyn' cast`,
       span,
-      "E0225",
+      "E0230",
     );
     for (const a of args) this.checkExpr(a, undefined);
     return true;
@@ -270,7 +270,7 @@ return class extends Base {
     this.error(
       `type '${tName}' has no '.clone()' — a fixed array is an inline group of non-heap members, and the member-wise copy every assignment and binding makes already shares nothing; 'toArray()' is the explicit copy to a heap 'Array[${elemName}]'`,
       span,
-      "E0225",
+      "E0230",
     );
     for (const a of args) this.checkExpr(a, undefined);
     return true;

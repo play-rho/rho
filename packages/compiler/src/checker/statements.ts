@@ -80,7 +80,7 @@ return class extends Base {
   readonly assignedFlowJournals: { entry: Set<number>; ids: number[] }[] = [];
 
   /**
-   * The spans the unboxed-twin refusal (E0252) already raised — write
+   * The spans the unboxed-twin refusal (E0217) already raised — write
    * targets and mut-method call sites alike, keyed by span start like the
    * float-fit law's set: the checker's replays (the method-sugar receiver
    * replay re-running a closure body) stay single-report while a genuine
@@ -165,7 +165,7 @@ return class extends Base {
       this.error(
         "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
         stmt.span,
-        "E0250",
+        "E0252",
       );
       return this.ctx.unit;
     }
@@ -176,7 +176,7 @@ return class extends Base {
         this.error(
           "a defer carries a call or an assignment — its action runs at every exit of the enclosing block; a bare expression has nothing to replay",
           inner.expr.span,
-          "E0205",
+          "E0207",
           {
             help: "write the effect as a call ('defer log.close();') or an assignment ('defer count = saved;')",
           },
@@ -193,7 +193,7 @@ return class extends Base {
         this.error(
           "a deferred call carries every argument explicitly — trailing parameters answered by defaults would evaluate those defaults at the exits, not at the defer",
           call.span,
-          "E0205",
+          "E0207",
           {
             help: "write the defaults out at the defer ('defer f(a, b);') or hoist the call into a closure value first",
           },
@@ -225,7 +225,7 @@ return class extends Base {
         this.error(
           "a defer's operands are captured at the defer and replayed at every exit — a unit-typed operand has nothing to capture, so the call would run twice",
           operand.span,
-          "E0205",
+          "E0207",
           {
             help: "hoist the unit computation into a binding before the defer ('let u = g(); defer f(u);') — the call then runs once, at the let",
           },
@@ -284,7 +284,7 @@ return class extends Base {
     // The unboxed-twin mark: an initializer that is an index read over an
     // array whose elements store inline handed the binding a fresh boxed
     // twin (the `s` get's own allocation), so every field/place write through
-    // the binding — and every mut-method call on it — is the lost write E0252
+    // the binding — and every mut-method call on it — is the lost write E0217
     // refuses. The read's spelling rides the mark — the refusal's message and
     // its round-trip fix name it.
     const declaredLet = this.lookupLocalInCurrentScope(stmt.name);
@@ -355,7 +355,7 @@ return class extends Base {
       this.error(
         `'let ... else' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
         stmt.init.span,
-        "E0210",
+        "E0215",
       );
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
       sawPatternError = true;
@@ -371,7 +371,7 @@ return class extends Base {
         this.error(
           `'let ... else' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the 'else' block can never run; bind with 'let' instead`,
           pattern.span,
-          "E0210",
+          "E0215",
         );
         sawPatternError = true;
       }
@@ -391,7 +391,7 @@ return class extends Base {
       this.error(
         "the 'else' block of a 'let ... else' must always leave: end it with a 'return', a 'break' or 'continue', or an 'unreachable' trap — falling out of the block would run on with no bindings bound",
         stmt.elseBlock!.span,
-        "E0210",
+        "E0215",
       );
     }
     this.assignedFlow = flowBefore;
@@ -488,7 +488,7 @@ return class extends Base {
         this.error(
           `destructuring requires a tuple value, found '${typeName(tupleT)}'`,
           stmt.init.span,
-          "E0210",
+          "E0215",
         );
       }
       tupleT = { kind: "error" };
@@ -498,7 +498,7 @@ return class extends Base {
       this.error(
         `pattern binds ${pat.elems.length} name(s), but '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
         pat.span,
-        "E0210",
+        "E0215",
       );
     }
     this.localTypes.set(stmt, tupleT);
@@ -546,7 +546,7 @@ return class extends Base {
           this.error(
             `pattern binds ${elem.pattern.elems.length} name(s), but '${typeName(slotType)}' has ${sub.fields.length} field(s)`,
             elem.span,
-            "E0210",
+            "E0215",
           );
         }
         this.declareDestructureElems(elem.pattern.elems, sub, mutable);
@@ -556,7 +556,7 @@ return class extends Base {
         this.error(
           `cannot destructure '${typeName(slotType)}'; only tuples nest in a destructuring pattern`,
           elem.span,
-          "E0210",
+          "E0215",
         );
       }
     });
@@ -626,7 +626,7 @@ return class extends Base {
    * shared heap object — a plain struct (tuples included; their own
    * immutability law answers the write) or another `Array`, which the next
    * index step descends into. A value struct cannot sit in an `Array` slot
-   * (the E0214 element law refuses it), and scalar, string and enum element
+   * (the E0219 element law refuses it), and scalar, string and enum element
    * reads come back by value — temporaries with no place to write through.
    */
   isIndexedPlaceElem(t: RhoType): boolean {
@@ -635,7 +635,7 @@ return class extends Base {
   }
 
   // ------------------------------------------------------------------
-  // The unboxed-element twin write law (E0252)
+  // The unboxed-element twin write law (E0217)
   // ------------------------------------------------------------------
 
   /**
@@ -852,14 +852,14 @@ return class extends Base {
         message:
           `cannot assign to '${name}${tail}': '${name}' is the loop bind over '${from}' — iterating an array whose element type stores inline boxes a fresh twin of each element (the same read '${from}[i]' is), so this write mutates the twin and the array's element never sees it — write the element in place (${this.twinForBindFix(local, tail, name)}), or mutate a clone ('let mut c = ${name}.clone();') when a scratch value is what you meant`,
         downstream: false,
-        code: "E0252",
+        code: "E0217",
       };
     }
     return {
       message:
         `cannot assign to '${name}${tail}': '${name}' holds the boxed twin the index read '${from}' handed out — an array whose element type stores inline boxes a fresh element per read, so this write mutates the twin and the array's element never sees it — write the element in place ('${from}${tail} = v'), or bind an explicit copy ('let mut ${name} = ${from}.clone();') when a scratch value is what you meant`,
       downstream: false,
-      code: "E0252",
+      code: "E0217",
     };
   }
 
@@ -881,8 +881,8 @@ return class extends Base {
     const local = this.lookupLocal(chain.root.name);
     if (local === undefined) return undefined;
     if (local.unboxedTwinFrom === undefined) return undefined;
-    if (local.moved) return undefined; // E0223 fired at the receiver read
-    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
+    if (local.moved) return undefined; // E0229 fired at the receiver read
+    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0214 fired at the read
     if (!this.twinChainIsOwnWords(local, chain.steps)) return undefined;
     if (this.twinWriteRefused.has(site)) return undefined;
     this.twinWriteRefused.add(site);
@@ -982,7 +982,7 @@ return class extends Base {
       }
       // (A mut method's `self` binding is refused one step earlier, in
       // checkAssignStmt, so the borrowed view's never-moveable refusal
-      // carries its own E0211 code.)
+      // carries its own E0209 code.)
       if (this.capturedByActiveChain(local)) {
         // A write from inside a closure body is allowed only for `let mut`
         // variables, which box into a shared cell: both sides see the write.
@@ -1021,7 +1021,7 @@ return class extends Base {
     // binding a builtin mutator is (it lowers to `set`, but the law reads
     // the source: `a[0] = v` writes what `a` references). The root binding
     // must be `let mut` under the one mutability law: a `let` root refuses
-    // with the E0212 voice, a non-binding root refuses as the lost-write
+    // with the E0216 voice, a non-binding root refuses as the lost-write
     // temporary, and a binding whose read already refused (`moved`, unassigned
     // deferred) stays silent here so the site keeps its one diagnostic.
     // Unlike the whole-binding and field laws there is no cell write to box:
@@ -1039,7 +1039,7 @@ return class extends Base {
         return {
           message: `receiver of an index write must be a mutable place: the indexed value is a fresh value whose only reference dies at the end of the statement, so the write would be silently lost — bind it first ('let mut a = <value>; a[i] = v;')`,
           downstream: false,
-          code: "E0212",
+          code: "E0216",
         };
       }
       const name = (object as IdentExpr).name;
@@ -1052,25 +1052,25 @@ return class extends Base {
           return {
             message: `receiver of an index write must be a mutable place: '${name}' is a constant — constants are not addressable for writing — bind it first ('let mut a = ${name}; a[i] = v;')`,
             downstream: false,
-            code: "E0212",
+            code: "E0216",
           };
         }
         return undefined; // the object read fires undefined-variable
       }
-      if (local.moved) return undefined; // E0223 fires at the receiver read
-      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fires at the read
+      if (local.moved) return undefined; // E0229 fires at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0214 fires at the read
       if (this.capturedByActiveChain(local) && !local.mutable) {
         return {
           message: `cannot write through captured variable '${name}' by index; captures are immutable`,
           downstream: false,
-          code: "E0212",
+          code: "E0216",
         };
       }
       if (!local.mutable) {
         return {
           message: `receiver of an index write must be a mutable place: '${name}' is immutable, and an index write ('${name}[i] = v') writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
           downstream: false,
-          code: "E0212",
+          code: "E0216",
           ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
         };
       }
@@ -1087,7 +1087,7 @@ return class extends Base {
     // decides whether the write is allowed at all; a root that is not a plain
     // variable is a temporary and can never be assigned through. An index
     // step is NOT a temporary when the element names a place: a fixed-array
-    // step writes the array binding's own inline members (the E0215 literal
+    // step writes the array binding's own inline members (the E0220 literal
     // law proved the index a constant place), and a heap `Array` step whose
     // element is place-addressable (a plain struct or another Array) writes
     // through the shared element object the slot points at — the indexed
@@ -1119,7 +1119,7 @@ return class extends Base {
           return {
             message: `cannot assign to a field of '${constName}': '${constName}' is a constant — constants are not addressable for writing — bind it first ('let mut p = ${constName}; ...')`,
             downstream: false,
-            code: "E0212",
+            code: "E0216",
           };
         }
         return this.undefinedBindingAnswer((object as IdentExpr).name);
@@ -1165,7 +1165,7 @@ return class extends Base {
           ...(local.letStmt !== undefined ? { span: local.letStmt.nameSpan } : {}),
         };
       }
-      // The unboxed-twin law (E0252): the root holds a fresh boxed twin an
+      // The unboxed-twin law (E0217): the root holds a fresh boxed twin an
       // unboxed-element array's index read handed out, and the chain to the
       // written place stayed inside the twin's own words — the write mutates
       // the twin alone and the element never sees it.
@@ -1182,7 +1182,7 @@ return class extends Base {
    * that dies at the statement's end. The voice names WHAT the head is — a
    * call result, a literal, or an element read that is not a place (a slice
    * view's element, a scalar/string/enum element, a Map lookup) — so the fix
-   * is mechanical. E0205, the assignment law's own family.
+   * is mechanical. E0207, the assignment law's own family.
    */
   temporaryFieldTargetMessage(head: Expr): string {
     // The chain's true head: every field and index step peels off, so the
@@ -1267,7 +1267,7 @@ return class extends Base {
         this.error(
           `cannot ${stmt.op} '${stmt.target.name}': it is not assigned yet — a compound assignment reads the binding, and a 'let ${stmt.target.name}: ...' binding reads only after its first plain assignment`,
           stmt.target.span,
-          "E0209",
+          "E0214",
         );
         const shiftDead = stmt.op === "<<=" || stmt.op === ">>=";
         this.checkExpr(stmt.value, shiftDead ? undefined : local.type);
@@ -1309,7 +1309,7 @@ return class extends Base {
             this.error(
               `cannot assign a computed value to 'self' inside a mut method: the whole-variant replace writes through the borrowed pointer in place, so the new variant must be constructed here — write 'self = ${typeName(recv.type)}.V(...)' with the variant spelled (bind a computed payload to a local first, then construct)`,
               stmt.target.span,
-              "E0212",
+              "E0216",
             );
           }
           return this.ctx.unit;
@@ -1318,7 +1318,7 @@ return class extends Base {
           this.error(
             `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
             stmt.target.span,
-            "E0212",
+            "E0216",
           );
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
@@ -1344,7 +1344,7 @@ return class extends Base {
           this.error(
             `cannot assign to '${stmt.target.name}': a field-path slice view is live over its fields — the binding cannot move while a view borrows a field; wait for the view's scope to end`,
             stmt.target.span,
-            "E0216",
+            "E0221",
           );
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
@@ -1358,7 +1358,7 @@ return class extends Base {
         const twinFrom = this.unboxedTwinReadSpell(stmt.value);
         if (twinFrom !== undefined) this.markUnboxedTwin(local, twinFrom, "indexRead");
         else this.clearUnboxedTwin(local);
-        // A view value never flows UP into an outer-scope binding (E0216):
+        // A view value never flows UP into an outer-scope binding (E0221):
         // the view's life is its creating scope — the scope that ends the
         // bytes binding's silence — and a binding declared outside this
         // block would carry the borrowed address past that end.
@@ -1366,7 +1366,7 @@ return class extends Base {
           this.error(
             `cannot assign a '${typeName(valueType)}' view to '${stmt.target.name}': the view's life is the block that created it — the Bytes binding's silence ends at that block's exit, and an outer binding would carry the borrowed address past it — bind the view with a 'let' in the same block, or copy the fields out ('let x = view.field;')`,
             stmt.value.span,
-            "E0216",
+            "E0221",
           );
           return this.ctx.unit;
         }
@@ -1374,7 +1374,7 @@ return class extends Base {
         // slice value bound into a binding whose scope is SHALLOWER than the
         // value's owner scope. The view would outlive the owner's scope and
         // dangle after the owner's slot drops — `let t: Slice[i32];` then
-        // `t = xs[a..b];` inside a deeper block is the refused shape (E0216).
+        // `t = xs[a..b];` inside a deeper block is the refused shape (E0221).
         // A `let` never reaches this (its binding lives in the statement's
         // own scope); call arguments never reach it (the callee's frame dies
         // inside the statement). The scope reads through `sliceViewInfo`, so
@@ -1387,7 +1387,7 @@ return class extends Base {
             this.error(
               `this slice would outlive the region it views: '${stmt.target.name}' is declared outside the owner's scope, and the view holds no reference of its own — the owner drops at its scope end while '${stmt.target.name}' lives on. Declare the binding where the owner is in scope, or take the view inside that scope`,
               stmt.value.span,
-              "E0216",
+              "E0221",
             );
           }
           // The root's move-hold follows the view chain's life: a legal
@@ -1457,7 +1457,7 @@ return class extends Base {
         this.error(
           `cannot write through '${this.fieldPathSpelling(stmt.target.object)}': a slice view is live over this region — element writes under a live view are refused; write through the view itself ('v[i] = w')`,
           stmt.target.object.span,
-          "E0216",
+          "E0221",
         );
         this.checkExpr(stmt.target.index, undefined);
         this.checkExpr(stmt.value, undefined);
@@ -1487,7 +1487,7 @@ return class extends Base {
       }
       // Fixed-array element write: a compile-time integer literal in 0..N
       // writes the member (the static path); an out-of-range literal is a
-      // TYPE error (E0215 — the compiler already knows the answer); a
+      // TYPE error (E0220 — the compiler already knows the answer); a
       // non-literal index takes the runtime paths the read law serves — the
       // member dispatch over a group receiver (N <= 16) or the address
       // arithmetic over a heap-object field (any N) — and anything outside
@@ -1499,9 +1499,9 @@ return class extends Base {
         const literal = this.literalIndexValue(stmt.target.index);
         if (literal !== undefined && (literal < 0 || literal >= fa.n)) {
           this.error(
-            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap`,
+            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0220) — a literal the compiler can already judge never reaches a runtime trap`,
             stmt.target.index.span,
-            "E0215",
+            "E0220",
           );
           this.checkExpr(stmt.target.index, this.ctx.i32);
           this.checkExpr(stmt.value, undefined);
@@ -1511,7 +1511,7 @@ return class extends Base {
           this.error(
             `a runtime index on '[${typeName(fa.elem)}; ${fa.n}]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to ${FIX_INDEX_SWITCH_MAX} elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'`,
             stmt.target.index.span,
-            "E0215",
+            "E0220",
           );
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
@@ -1579,7 +1579,7 @@ return class extends Base {
       }
       // A user type's index write: the `Index` trait's `set` requirement,
       // dispatched exactly like the written `t.set(i, v)` call — the mut
-      // place law already ran above (a `let` root refuses with the E0212
+      // place law already ran above (a `let` root refuses with the E0216
       // voice), the frozen-region guard too, and the synthesized call carries
       // the whole statement (the compound form's argument is the
       // read-compute expression whose read is the impl's own `get` call), so
@@ -1635,7 +1635,7 @@ return class extends Base {
       this.error(
         `cannot assign to '${this.fieldPathSpelling(fieldTarget.object)}.${fieldTarget.field}': a slice view is live over this field chain — rewriting it would release or replace the region the view borrows; wait for the view's scope to end`,
         fieldTarget.fieldSpan,
-        "E0216",
+        "E0221",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
@@ -1686,7 +1686,7 @@ return class extends Base {
       this.error(
         `a future exposes no fields — the frame's words are the state machine's own: await it ('await f', or 'await f?' across a Result answer), or read its state with 'cancelled(f)'`,
         fieldTarget.fieldSpan,
-        "E0205",
+        "E0207",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
@@ -1832,7 +1832,7 @@ return class extends Base {
       this.error(
         `'while let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
         stmt.cond.span,
-        "E0210",
+        "E0215",
       );
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
     } else {
@@ -1845,7 +1845,7 @@ return class extends Base {
         this.error(
           `'while let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the loop can only exit through 'break'; write 'while true' instead`,
           pattern.span,
-          "E0210",
+          "E0215",
         );
       }
     }
@@ -1939,7 +1939,7 @@ return class extends Base {
         this.error(
           "the zip form rides the index loop: a fixed array's 'for' unrolls element-wise — iterate it alone ('for v in arr') or through a slice",
           expr.span,
-          "E0205",
+          "E0207",
         );
         return { kind: "error" };
       }
@@ -1986,7 +1986,7 @@ return class extends Base {
         this.error(
           "the zip form rides the index loop: a dynamic's 'for' streams a host iterator with no index — iterate it alone ('for v in d')",
           expr.span,
-          "E0205",
+          "E0207",
         );
         return { kind: "error" };
       }
@@ -2015,7 +2015,7 @@ return class extends Base {
         this.error(
           "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
           stmt.iterable.start.span,
-          "E0205",
+          "E0207",
         );
         varType = { kind: "error" };
       } else {
@@ -2059,7 +2059,7 @@ return class extends Base {
         this.error(
           "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
           stmt.second.iterable.start.span,
-          "E0205",
+          "E0207",
         );
         secondType = { kind: "error" };
       } else {
@@ -2135,14 +2135,14 @@ return class extends Base {
         this.error(
           "a dynamic 'for' binds the element alone: a host iterator streams values with no index — count your own iterations in the body, or take the host's array as a boundary Array[T] parameter",
           stmt.indexNameSpan ?? stmt.span,
-          "E0210",
+          "E0215",
         );
       }
       if (stmt.destructure !== undefined) {
         this.error(
           "cannot destructure a dynamic 'for' binding: the element is the yielded JS value held opaque — read its shape through the surface ('v.index(0)', 'v.index(1)', 'v.get(\"key\")')",
           stmt.destructure.span,
-          "E0210",
+          "E0215",
         );
       }
     }
@@ -2177,7 +2177,7 @@ return class extends Base {
       this.error(
         `cannot destructure the loop variable of type '${typeName(varType)}': a pattern binds a tuple's fields, and a fixed array is a sequence of same-typed elements — bind the element whole ('for v in arr') and read its members/indexes from 'v'`,
         pat.span,
-        "E0210",
+        "E0215",
       );
       // Declare nothing for the pattern; error recovery continues.
       return;
@@ -2187,7 +2187,7 @@ return class extends Base {
       this.error(
         `pattern binds ${pat.elems.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
         pat.span,
-        "E0210",
+        "E0215",
       );
     }
     if (def !== undefined) {
@@ -2213,7 +2213,7 @@ return class extends Base {
     if (valueType.kind !== "error" && isSlice(retType)) {
       this.enforceSliceReturnLaw(stmt.value, stmt.value.span);
     }
-    // A packed-struct view never returns (E0216): the view's life is its
+    // A packed-struct view never returns (E0221): the view's life is its
     // creating scope — the frame's exit ends the bytes binding's silence
     // and drops its reference, and a returned view's words would address a
     // dropped region. Hand the fields out (a packed struct copy, or the
@@ -2222,7 +2222,7 @@ return class extends Base {
       this.error(
         `a '${typeName(valueType)}' view cannot be returned: the view's words are a borrowed address over the Bytes it was created from, and the binding's scope ends with this function's frame — return the fields instead (copy them into a value, or hand the whole region back as 'Bytes')`,
         stmt.value.span,
-        "E0216",
+        "E0221",
       );
     }
     return this.ctx.unit;
@@ -2267,7 +2267,7 @@ return class extends Base {
         this.error(
           `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
           stmt.value.span,
-          "E0205",
+          "E0207",
         );
         return this.ctx.unit;
       }
@@ -2284,14 +2284,14 @@ return class extends Base {
           this.error(
             `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
             stmt.value.span,
-            "E0205",
+            "E0207",
           );
           return this.ctx.unit;
         }
         this.error(
           `a 'break' with a value needs a 'loop': 'while' and 'for' exit with no value — hand the result out of 'loop { ... break EXPR; ... }'`,
           stmt.value.span,
-          "E0205",
+          "E0207",
         );
         // Still check the value (error recovery keeps one refusal per site).
         this.checkExpr(stmt.value, undefined);
@@ -2324,7 +2324,7 @@ return class extends Base {
         this.error(
           `this 'break' exits with no value (unit), but an earlier 'break' handed out '${typeName(record.joinType)}' — every exit of a 'loop' must agree on the value it hands out`,
           stmt.span,
-          "E0205",
+          "E0207",
         );
       }
       return;

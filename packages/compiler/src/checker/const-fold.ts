@@ -5,7 +5,7 @@
 // keep the split-layout ceiling. The fold reads only the checked state the
 // const collection already ran (`typeOf`, the constant registry, the enum
 // constructor table) and reports through the checker's own error sink; the
-// E0211 refusal for the shapes it does not accept stays with the caller
+// E0209 refusal for the shapes it does not accept stays with the caller
 // (mono.ts's const collection).
 
 import {
@@ -48,12 +48,12 @@ export interface ConstFoldCtx {
   error(message: string, span: Span, code?: string): Diagnostic | undefined;
 }
 
-/** The E0211 refusal for an initializer shape the constant law does not
+/** The E0209 refusal for an initializer shape the constant law does not
  * accept. The message states the whole accepted set: the literals of the
  * declared type (scalars and aggregates, nested) and the constant
  * expressions over other constants of scalar type. */
 export const CONST_INIT_LAW_MESSAGE =
-  "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0211); a computed value needs a zero-arg function or a local binding";
+  "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0209); a computed value needs a zero-arg function or a local binding";
 
 /** The fold's outcome: a value, a refusal that already reported, or a plain refusal. */
 type ConstFoldOutcome = { ok: true; value: ConstValue } | { ok: false; reported: boolean };
@@ -227,7 +227,7 @@ export function constFoldCast(from: ConstScalarValue, to: PrimType): ConstScalar
  *
  * Returns `{ ok: false, reported: true }` after emitting a fold-specific
  * diagnostic (a division by zero); `{ ok: false, reported: false }` for a
- * shape the law refuses, where the caller supplies the E0211.
+ * shape the law refuses, where the caller supplies the E0209.
  */
 export function foldConstInit(c: ConstFoldCtx, expr: Expr, expected: RhoType): ConstFoldOutcome {
   const leafType = c.typeOf.get(expr);
@@ -492,9 +492,9 @@ function foldConstBinary(c: ConstFoldCtx, expr: BinaryExpr, left: ConstValue, ri
       case "%": {
         if (bv === 0n) {
           c.error(
-            `constant initializer's '${op}' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0211)`,
+            `constant initializer's '${op}' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0209)`,
             expr.span,
-            "E0211",
+            "E0209",
           );
           return { ok: false, reported: true };
         }
@@ -521,9 +521,9 @@ function foldConstBinary(c: ConstFoldCtx, expr: BinaryExpr, left: ConstValue, ri
     case "%": {
       if (bv === 0) {
         c.error(
-          `constant initializer's '${op}' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0211)`,
+          `constant initializer's '${op}' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0209)`,
           expr.span,
-          "E0211",
+          "E0209",
         );
         return { ok: false, reported: true };
       }

@@ -7,9 +7,9 @@ examples and its diagnostic codes. Every `###` heading in this section is
 covered by one runnable index program under `tests/syntax/` (compiled, run
 and leak-checked by `tools/syntax-index.test.mjs`), and everything below is
 compiled and run by the test suite. The section's rules name their
-diagnostic families inline — E0219 (type inference), E0214 (value
-placements), E0215 (fixed-array indexing), E0216 (slice laws), E0212 (the
-mutability law), E0217 (inline enums); the registry — one row per code, the
+diagnostic families inline — E0225 (type inference), E0219 (value
+placements), E0220 (fixed-array indexing), E0221 (slice laws), E0216 (the
+mutability law), E0222 (inline enums); the registry — one row per code, the
 single source of truth — is `spec/internals/diagnostics.md`.
 
 ### Primitive types
@@ -250,7 +250,7 @@ arm, and a build without it runs the bit-identical scalar twin.
   impls are written for concrete types or over the bare
   parameters of a generic type (`impl Draw for Wrap[T]`), and an impl carries exactly
   the trait's requirements — a method the trait does not declare is refused at the
-  impl (E0228) and belongs in an inherent one. Every call site devirtualizes:
+  impl (E0233) and belongs in an inherent one. Every call site devirtualizes:
   each instantiation calls its concrete impl directly. For erased dispatch a concrete
   value can be boxed behind a `dyn Trait` trait object — see the generics section's Dynamic
 dispatch.
@@ -418,7 +418,7 @@ section) —
   at all) and its table probe agree by construction — a value that can key a
   table is a value `==` can compare, under one law. A type
   with a user `impl Eq` is not a key — its equality and the table's field-walk hash
-  could disagree, and E0213 says so with the reason — and neither are floats (a
+  could disagree, and E0218 says so with the reason — and neither are floats (a
   float's bit pattern is not its value), `dyn`, closures, `Array`/`Map`/`Set`,
   `weak`, `Slice`, `V128` or a shape that reaches itself through its members. A
   `value struct` key rides the table boxed member-wise (the `keys()` snapshot cannot
@@ -622,11 +622,11 @@ the fixed-array member write at the element's own inline words) ride the same
 place. The write's mutability law is the field law's: the chain must reach a
 `let mut` binding, and the voice names it (`cannot assign to field of
 immutable variable 'items'; change its declaration to 'let mut items'`).
-Genuinely value-shaped chains stay refused with the cause named (E0205, the
+Genuinely value-shaped chains stay refused with the cause named (E0207, the
 assignment family): a call result (`make()[0].n = 5`), a literal, and every
 element read that comes back by value — a slice view's element, a scalar or
 string element, a Map lookup. Mut-*method* calls through an index step stay
-refused (E0212's receiver law: the borrowed-receiver surface does not
+refused (E0216's receiver law: the borrowed-receiver surface does not
 traverse collections).
 
 The one element read this place law does not underwrite is the struct-array
@@ -638,7 +638,7 @@ field or place write through a binding that holds the twin (`let mut p =
 a[0]; p.x = 5;`) mutates the copy alone. Elsewhere a plain struct is a
 reference type (`let y = p; y.f = v` mutates p's object), so the spelling
 reads as an element write; the checker refuses it at the write rather than
-let the mutation die unseen (E0252, the unboxed twin write family), naming
+let the mutation die unseen (E0217, the unboxed twin write family), naming
 the read the twin came from and the two ways out: the round-trip place
 (`a[0].x = 5` — the paragraph above's own shape, which lowers as one
 get-box, the field write, and the set-decompose), or the explicit copy when
@@ -677,7 +677,7 @@ write, visible through the binding and its aliases, and the checker never
 fires there. And one sibling shape the bind law deliberately stays silent
 on: a `for` over a SLICE view of such an array boxes a fresh twin per step
 too, but the in-place fix the refusal would name has no spelling there —
-the view's element read comes back by value and is no place (E0205 owns
+the view's element read comes back by value and is no place (E0207 owns
 that refusal) — so the slice bind stays unmarked rather than fire a
 refusal whose fix the program cannot write.
 
@@ -798,7 +798,7 @@ is an ordinary group return), and rides `call_indirect` for closures and
 method values unchanged. A heap struct returning through the same ABI is
 untouched: its result list stays one `i32`, its `return` one
 `local.get` — the wasm type section pins both shapes. Refused, each with a
-pointed E0214 diagnostic naming the carrier and the workaround:
+pointed E0219 diagnostic naming the carrier and the workaround:
 `dyn Trait` boxing (a dyn box stores one reference), `Map`/`Set` value
 sides (slots are reference-sized words — a `value struct` still keys a
 table and rides a `Set` as an element: the key law boxes the group
@@ -807,8 +807,8 @@ a heap object to point at), and the `pub fn` export / `extern` boundary
 unless the build states `[abi] canonical = "flat"` (the flat wire carries
 the group as its own member expansion — the fields in member order, the
 wasm multi-value ABI; the pointer wire keeps the refusal, its wording
-naming the flat cure). E0214 is the
-family's allocated code. Slices keep their own refusal set (E0216 — a view
+naming the flat cure). E0219 is the
+family's allocated code. Slices keep their own refusal set (E0221 — a view
 cannot ride a slot it would outlive; a slice never captures, never keys a
 table, and returns only over a parameter — the parameter law the slices
 section below states). Out of scope
@@ -856,7 +856,7 @@ groups, the expansion is straight-line compares, no loop).
 The checker's central rule: indexing is `a[i]` with `i` judged at compile
 time when it is a literal and bounds-checked at run time when it is not, on
 reads and writes alike. A literal outside `0..N` is a TYPE error — family
-E0215, the message naming the length and the valid range — a literal the
+E0220, the message naming the length and the valid range — a literal the
 compiler can already judge never reaches a runtime trap. A non-literal
 index unifies to `i32` and carries the same family's check at the point of
 use: the length is static, so the check is one compare against `N` and an
@@ -930,7 +930,7 @@ is the flattened element members, depth-first in element order), and —
 over the multi-value return ABI again — function, method and
 closure returns: one flattened wasm result per element, the value-struct
 return law with `N` same-typed members, zero RC ops on the move. Refused,
-each with a pointed E0214 diagnostic naming the carrier and the workaround:
+each with a pointed E0219 diagnostic naming the carrier and the workaround:
 closure captures, `dyn Trait` boxing (the printed
 `[T; N]` spelling reaches no impl header, so a composite carrying one is
 the refusable route), `Map`/`Set` values (collection slots are
@@ -991,7 +991,7 @@ element law the `Array[T]`/`Bytes` comparisons spell (an element without
 itself stays refused, the view's surface is the compiler's own). Slices
 expose no further fields, take no user impls, and have no literal:
 `Slice[i32] { ... }`, `Slice.new()` and `impl Slice[i32]` are refused
-(E0216) — the view's spellings are the compiler's own.
+(E0221) — the view's spellings are the compiler's own.
 
 The source law: `xs` must name a BINDING of `Array[T]`, `Bytes` or
 `Slice[T]` — or a FIELD PATH rooted at one (`img.data[a..b]`,
@@ -999,7 +999,7 @@ The source law: `xs` must name a BINDING of `Array[T]`, `Bytes` or
 below). A view holds no reference of its own, so the owner must be a
 named binding — or a named binding's field chain — whose scope the view
 lives inside. A call result (`make().data[a..b]`), an index result or a
-literal has no such owner and is refused (E0216), the message naming the
+literal has no such owner and is refused (E0221), the message naming the
 owning-snapshot workaround (`let xs = f();` takes an owning reference and
 the view moves THAT binding); a binding captured by an enclosing closure
 or boxed (`let mut` shared with a closure) is refused the same way, for
@@ -1079,7 +1079,7 @@ frame dies inside the statement); parameters never refuse (the caller's
 owner outlives the call by construction). The refusal fires at the one
 binding shape that can break it — a view assigned into a binding whose
 scope is SHALLOWER than the owner's: `let t: Slice[i32];` outside a block
-and `t = xs[a..b];` inside it would dangle after `xs`'s drop (E0216,
+and `t = xs[a..b];` inside it would dangle after `xs`'s drop (E0221,
 the message naming the law). Per-iteration re-slices of an outer slice
 binding are legal — the root scope contains the loop body by construction.
 
@@ -1108,7 +1108,7 @@ pointer each time — the view's own window is fixed at creation), and
 mutation through another alias made before the slice is visible — the
 documented mutable-collection aliasing law.
 
-Refusals, family E0216: a slice return whose view
+Refusals, family E0221: a slice return whose view
 roots at anything but one of the returning function's PARAMETERS — the
 parameter law (module functions, inherent methods and overloads
 return a view over a parameter, the caller's argument owning the region;
@@ -1117,7 +1117,7 @@ refusal, and a temporary owner argument refuses at the call site, whose
 region would die inside the call); as a closure capture or method-value
 receiver (the env object may outlive the owner's scope); a `dyn Trait`
 box; an `Array`/`Map`/`Set` element (a key is refused by the key law instead,
-E0213, naming the view's own reason); a fixed-array element (the array is an
+E0218, naming the view's own reason); a fixed-array element (the array is an
 inline value that copies by assignment — a return, a capture or a struct
 embedding would carry the view past the owner's scope; the packed-struct
 views refuse the same carrier, beside the heap-`Array` and tuple element
@@ -1128,7 +1128,7 @@ protects); `Slice[T]` itself as a slice element (an `Array[Slice[T]]` is
 already refused, so the type has no creator); the `pub fn` export /
 `extern` boundary; literal construction; and the source-law, loop-rule and
 outlives refusals above. The value-struct call sites speak for slices:
-`refuseValueStructPlacement` dispatches a slice to the E0216 family, so
+`refuseValueStructPlacement` dispatches a slice to the E0221 family, so
 every carrier the two families share refuses once, in the view's own
 voice. `Slice[T]` is spellable in annotation positions (parameters,
 locals, deferred bindings) and inside generic bodies (`fn first[T](s:
@@ -1169,8 +1169,8 @@ index 16-byte windows, checked against the view's own length with the
 element check's record, riding the same unchecked helpers over the
 view's owner word (no new runtime functions) — a byte view carries both
 lane families (its elements are bytes), an element view wants its own
-(E0225 names the family), stores refuse through a `let` view (E0212)
-and through a view whose root is moved (E0205), and the pinned bytes
+(E0230 names the family), stores refuse through a `let` view (E0216)
+and through a view whose root is moved (E0207), and the pinned bytes
 match the array twin's. The scope-end un-move above is the reset: the
 root is usable again after the view's scope, and still refused inside it.
 Outside a proven loop every slice access keeps its check, and the
@@ -1235,7 +1235,7 @@ string lookups gained flat inline flavors (`rho_map_get_o` and friends)
 so a `Map[K, Option[V]]` read allocates nothing when `V` is a value type.
 
 Refused, each naming the carrier and the boxing alternative in a pointed
-E0217 diagnostic (the inline family's code): a `Map` value side (the slots
+E0222 diagnostic (the inline family's code): a `Map` value side (the slots
 are reference-sized words — the message spells the `Map[i32, BoxedOpt]`
 -over-`struct BoxedOpt { v: ... }` alternative; a `Set` element rides the
 key law's member-wise boxing instead) and a `dyn Trait` box (the box
@@ -1276,7 +1276,7 @@ a field is a scalar, a fixed array over packed-legal elements, or another
 `#[repr(packed)]` struct — never a heap type (an RC-managed value has no
 byte width), never a plain value struct (the word-slot group has no byte
 offsets to embed — mark it packed), never an inline enum, never the struct
-itself. E0214 names each refusal, the family's own code.
+itself. E0219 names each refusal, the family's own code.
 
 Three compile-time constants read the layout — `sizeOf(T)`,
 `alignOf(T)` and `offsetOf(T, "field")` — each folding to one `i32` at the
@@ -1286,7 +1286,7 @@ example above, the packed offsets running from 0 with no header and no padding. 
 heap struct answers its object size (the 12-byte header included) and its
 recorded absolute offsets; a primitive its byte width. A refused shape — a
 type argument that is not a type name, an arity off the law, a field name
-that is not a string literal — is E0238, the layout family's own code.
+that is not a string literal — is E0213, the layout family's own code.
 
 `Array[Vertex]` stores its elements INLINE and tightly: the stride is the
 packed size, no header, no RC word per element — the GPU-upload path. The
@@ -1305,8 +1305,8 @@ at the compile-time offsets — the protocol header, the video frame block —
 bounds-checked at creation (`offset + size <= bytes.len()`, the
 index-out-of-bounds trap record naming the window). The field surface is
 the element struct's own: reads and writes (compound included) lower to
-the packed loads and stores; `==` refuses (E0225, the view is not a value),
-returning or capturing one refuses (E0216, the view's life is the
+the packed loads and stores; `==` refuses (E0230, the view is not a value),
+returning or capturing one refuses (E0221, the view's life is the
 `Bytes`'s), and creation moves the `Bytes` binding under the same
 move-and-silence law the slices chapter spells (the observing reads stay
 legal; the freeze ends at the view's scope).
@@ -1510,9 +1510,9 @@ with the receiver argument read as a borrowed load. No new IR shapes
 beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
-Refusals, family E0212 (allocated to the one-mutability-law family —
-E0214 is the value-struct refusal set, E0215 the fixed-array indexing
-family, E0216 the slice laws family and E0211 the top-level-constant
+Refusals, family E0216 (allocated to the one-mutability-law family —
+E0219 is the value-struct refusal set, E0220 the fixed-array indexing
+family, E0221 the slice laws family and E0209 the top-level-constant
 family; and a fixed array of value structs as a receiver is likewise
 outside, the same wording: the borrowed-receiver convention rides the
 pointer ABI and an inline group of scalars has no pointer):
@@ -1575,7 +1575,7 @@ a `Set`; `setUnchecked` and the SIMD window stores (`storeF32x4`/
 stores the `Array` and `Bytes` surfaces already carry), an index write
 (`a[i] = v` and its compound forms, over an `Array`, `Bytes`, a fixed
 array or a slice), and a `mut self` call (`c.bump()`). Each refuses with
-E0212 when the receiver's root binding is a `let`, in the mut-self voice
+E0216 when the receiver's root binding is a `let`, in the mut-self voice
 with the method named: `receiver of a mut call must be a mutable place:
 'xs' is immutable, and 'push' writes through the caller's object — change
 its declaration to 'let mut xs'`. A write through a fresh temporary the

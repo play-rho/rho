@@ -41,7 +41,7 @@ describe("runProgram", () => {
   });
 
   it("carries the compiler's family code on each diagnostic", async () => {
-    // A checker family code (E0210: match patterns) and a parser code (E0100)
+    // A checker family code (E0215: match patterns) and a parser code (E0100)
     // both ride through to the display layer, so the problems list can badge
     // them.
     const match = await runProgram(
@@ -50,7 +50,7 @@ describe("runProgram", () => {
     );
     assert.equal(match.ok, false);
     const exhaustive = match.diagnostics.find((d) => d.message.includes("not exhaustive"));
-    assert.equal(exhaustive?.code, "E0210");
+    assert.equal(exhaustive?.code, "E0215");
     const parse = await runProgram(api, "fn main() -> i32 { let = 3; }\n");
     assert.equal(parse.ok, false);
     assert.equal(parse.diagnostics.some((d) => d.code === "E0100"), true);

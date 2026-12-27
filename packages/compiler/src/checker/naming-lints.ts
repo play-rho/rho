@@ -18,7 +18,7 @@ import type { Span } from "../span.js";
  *   capitalized once (`CSVParser` warns, `CsvParser` does not);
  * - an enum member that is not PascalCase.
  * Not checked here: file and module names (the project driver owns module
- * names under E0201), and `extern` names (they mirror the host ABI's own
+ * names under E0200), and `extern` names (they mirror the host ABI's own
  * spellings, WASI's included). Test files lint like any other file.
  */
 export const NAMING_LINT_CODE = "W0201";

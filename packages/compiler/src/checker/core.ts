@@ -177,7 +177,7 @@ export interface LocalVar {
    * judges a binding spelling by the same facts as the expression spelling.
    * The law reads this at `return`: the view a function returns must root
    * at one of the function's PARAMETERS (the caller's argument owns the
-   * region); a view over a local refuses (E0216). Undefined when the root
+   * region); a view over a local refuses (E0221). Undefined when the root
    * owner is unknown (a call result whose callee had no recorded owner law
    * — recovery paths only).
    */
@@ -208,7 +208,7 @@ export interface LocalVar {
    * each round). In both shapes the binding is a private copy the array's
    * element never aliases — and a field or place write through the binding,
    * or a mut-method call on it, mutates the twin alone. That is the silent
-   * lost write the checker refuses (E0252, the unboxed-twin-write family);
+   * lost write the checker refuses (E0217, the unboxed-twin-write family);
    * the string names the twin's origin in the refusal's message and its
    * round-trip fix (`"a[0]"` for a read, the iterable `"a"` for a loop
    * bind). A whole-binding plain assignment clears it (the new value may be
@@ -310,7 +310,7 @@ export interface FnContext {
    * `ownerParams` collects the indices of the parameters that are the ROOT
    * OWNERS of the returned views — every `return` of a slice value and the
    * body's tail resolve their view chains here, refuse non-parameter roots
-   * (E0216, the parameter law), and register the owners the call sites
+   * (E0221, the parameter law), and register the owners the call sites
    * later read through `FnSignature.sliceReturnOwnerParams`.
    */
   sliceReturn?: { paramIndexById: Map<number, number>; ownerParams: Set<number> };
@@ -424,7 +424,7 @@ export class Checker {
    * — for a re-slice/copy chain — the root the source slice itself borrows).
    * The outlives law's second half reads this where a slice value is bound:
    * an assignment to an outer deferred binding compares the target's scope
-   * against the value's owner scope, and refuses E0216 when the view would
+   * against the value's owner scope, and refuses E0221 when the view would
    * outlive the owner's scope.
    */
   readonly sliceOwnerScopes = new Map<SliceExpr, number>();
@@ -435,7 +435,7 @@ export class Checker {
    * of a view with several possible roots (an `if` value's united arms)
    * carries the whole set. The slice-return law reads this at `return`: a
    * returned view must root at one of the returning function's parameters
-   * (E0216 names a local root).
+   * (E0221 names a local root).
    */
   readonly sliceRootOwners = new Map<SliceExpr, LocalVar[]>();
   /**
@@ -610,7 +610,7 @@ export class Checker {
   /**
    * The types whose `Eq` impl is a compiler-provided structural walk (see
    * `ensureEqDefault`), keyed by the type's `typeName` spelling. The key
-   * law reads it: the user-`impl Eq` wall (E0213) must not fire for a
+   * law reads it: the user-`impl Eq` wall (E0218) must not fire for a
    * synthesized walk — the table's field-walk hash and the synthesized
    * equality agree by construction, and the set is how the two synthesis
    * machines tell each other's impls from a user's.
@@ -848,7 +848,7 @@ export class Checker {
    * templates alike), keyed by the declaration's merged name, recording
    * whether it was declared `pub`. The export-closure walk reads it — a type
    * an exported signature reaches must be pub so the host ABI can name and
-   * shape it (E0233) — and monomorphized instances resolve through
+   * shape it (E0240) — and monomorphized instances resolve through
    * `genericBase` back to the template's entry.
    */
   readonly typeDecls = new Map<string, { isPub: boolean; kind: "struct" | "enum" | "extern type" }>();
@@ -1075,7 +1075,7 @@ export class Checker {
    * keyed by the constant's merged name, valued by the raw override text.
    * The const collection consults it: a key naming a declared constant
    * replaces that constant's initializer with the parsed literal (a
-   * mismatch is E0235, naming both), and a key naming nothing declared is
+   * mismatch is E0210, naming both), and a key naming nothing declared is
    * the W0204 warning after the collection. Absent: every constant keeps
    * its source initializer.
    */
@@ -1144,7 +1144,7 @@ export class Checker {
    * (RAW_PRIMITIVES) consults this: a bare snake_case primitive resolves
    * only at a site inside one of these ranges — keyed on the load's own
    * intrinsic mark, never on a path, a route or a file name; everywhere
-   * else the name is refused (E0218), naming the user-surface twin or the
+   * else the name is refused (E0224), naming the user-surface twin or the
    * `core/raw` import. Undefined or empty: the compile carries no
    * intrinsic module (a single user file that imports nothing), and no
    * primitive resolves. The ranges ride composite coordinates, the same
@@ -1159,7 +1159,7 @@ export class Checker {
    * learn whether the call carrying it is in an error state (an error was
    * emitted inside the frame before the closure's site): its parameter sites
    * then register as open expectations keyed to that primary error instead
-   * of firing the closure wall (E0222) — the user fixes the real problem and the
+   * of firing the closure wall (E0228) — the user fixes the real problem and the
    * closure infers on the retry, so the wall there would be noise on top of
    * the real diagnostic. One diagnostic per root cause, the established law.
    * A call with no error in its frame keeps the pointed wall exactly as
@@ -1171,7 +1171,7 @@ export class Checker {
    * The open expectations themselves: the light-closure sites whose parameter
    * types could not be derived because the call carrying them was already
    * refused, each keyed to the index of the primary diagnostic that covers
-   * the root cause. The sites answer to that diagnostic — the E0222 wall
+   * the root cause. The sites answer to that diagnostic — the E0228 wall
    * stays suppressed for the whole life of the report, because fixing the
    * primary is what re-opens the closure's derivation on the retry. The
    * register-anyway-then-let-sites-answer shape (the `collectConsts`
@@ -1277,7 +1277,7 @@ export class Checker {
   error(
     message: string,
     span: Span,
-    code = "E0205",
+    code = "E0207",
     extra?: DiagnosticExtra,
   ): Diagnostic | undefined {
     // Counted before the limit guard: a refusal the list had to drop still
@@ -2107,7 +2107,7 @@ export interface Checker {
   ): RhoType | undefined;
   /** The layout-constant calls (`sizeOf`/`alignOf`/`offsetOf`): the compile-time answer when the call names one, undefined otherwise. */
   tryCheckLayoutConstCall(expr: CallExpr, name: string): RhoType | undefined;
-  /** The layout constants' one evaluator: the call's shape and subject resolve, the answer is the compile-time number, a refused shape reports its own E0214 and answers undefined. Shared by the expression path and the constant-argument fold. */
+  /** The layout constants' one evaluator: the call's shape and subject resolve, the answer is the compile-time number, a refused shape reports its own E0219 and answers undefined. Shared by the expression path and the constant-argument fold. */
   layoutConstAnswer(expr: CallExpr): number | undefined;
   typeArgsSpan(expr: CallExpr): Span;
   refuseTypedCallOnNonGeneric(expr: CallExpr, name: string): RhoType | undefined;

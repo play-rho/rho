@@ -80,8 +80,8 @@ return class extends Base {
         }
         return undefined; // a type sugar or an already-reported name
       }
-      if (local.moved) return undefined; // E0223 fired at the receiver read
-      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
+      if (local.moved) return undefined; // E0229 fired at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0214 fired at the read
       if (!local.mutable) {
         return {
           message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
@@ -179,8 +179,8 @@ return class extends Base {
         }
         return undefined; // a type sugar or an already-reported name
       }
-      if (local.moved) return undefined; // E0223 fired at the receiver read
-      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
+      if (local.moved) return undefined; // E0229 fired at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0214 fired at the read
       if (!local.mutable) {
         return {
           message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
@@ -234,8 +234,8 @@ return class extends Base {
       }
       return undefined; // a type sugar or an already-reported name
     }
-    if (local.moved) return undefined; // E0223 fired at the receiver read
-    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
+    if (local.moved) return undefined; // E0229 fired at the receiver read
+    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0214 fired at the read
     if (!local.mutable) {
       return {
         message: `receiver of a mut call must be a mutable place: '${name}' is immutable, and '${methodName}' writes through the caller's object — ${this.mutableBindingHint(name, local)}`,

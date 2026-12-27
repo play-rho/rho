@@ -640,7 +640,7 @@ describe("the check rows per kind (a wrong value refuses before anything allocat
 
 describe("the walk's depth: one hundred nested finite shapes over real module memory", () => {
   it("a 100-deep struct chain checks, builds and reads", () => {
-    // The export closure refuses a RECURSIVE type (E0234 — the section
+    // The export closure refuses a RECURSIVE type (E0241 — the section
     // spells every shape inline), so the depth shape here is 100 distinct
     // finite structs, each holding an Option over the previous: the deepest
     // shape a real section can carry, generated.

@@ -140,7 +140,7 @@ async function compareCommands() {
     '[package]\nname = "identity"\nversion = "0.1.0"\n',
   );
   // The scratch library lives beside the entry: every imported item is used
-  // qualified, and a module defining `main` refuses to import (E0210 — main
+  // qualified, and a module defining `main` refuses to import (E0215 — main
   // is only valid in the program's root file), so both entry and test import
   // the library module, never each other.
   writeFileSync(

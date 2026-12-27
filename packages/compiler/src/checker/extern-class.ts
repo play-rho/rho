@@ -108,7 +108,7 @@ return class extends Base {
         this.error(
           `class '${decl.name}' declares '${mname}' twice${seen.has(key) ? ` at arity ${marity}` : " across kinds"} — a member name binds one host door per shape; overloads live at distinct arities of the same kind`,
           member.span,
-          "E0249",
+          "E0251",
         );
         continue;
       }
@@ -152,7 +152,7 @@ return class extends Base {
     nextOrdinal: (mangled: string) => number,
   ): ExternClassMemberSig | undefined {
     const refuse = (message: string, span: Span): undefined => {
-      this.error(message, span, "E0249");
+      this.error(message, span, "E0251");
       return undefined;
     };
     let kind: ExternClassMemberSig["kind"];

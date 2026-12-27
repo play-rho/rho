@@ -157,7 +157,7 @@ describe("loop value: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  let v = loop {\n    if true { break 1; }\n    break \"s\";\n  };\n  v\n}\n",
       "'break' value: expected 'i32', found 'string'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -165,7 +165,7 @@ describe("loop value: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  let v = loop {\n    if true { break 1; }\n    break;\n  };\n  v\n}\n",
       "this 'break' exits with no value (unit), but an earlier 'break' handed out 'i32' — every exit of a 'loop' must agree on the value it hands out",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -173,7 +173,7 @@ describe("loop value: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  let v = loop {\n    break;\n    break 1;\n  };\n  v\n}\n",
       "'break' value: expected 'unit', found 'i32'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -181,7 +181,7 @@ describe("loop value: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  while true {\n    break 5;\n  }\n  0\n}\n",
       "a 'break' with a value needs a 'loop': 'while' and 'for' exit with no value — hand the result out of 'loop { ... break EXPR; ... }'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -189,7 +189,7 @@ describe("loop value: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  for x in [1] {\n    break x;\n  }\n  0\n}\n",
       "a 'break' with a value needs a 'loop': 'while' and 'for' exit with no value — hand the result out of 'loop { ... break EXPR; ... }'",
-      "E0205",
+      "E0207",
     );
   });
 

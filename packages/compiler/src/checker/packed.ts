@@ -10,7 +10,7 @@ return class extends Base {
   /**
    * The eligibility law for one field of a `#[repr(packed)]` struct — the
    * value-struct law tightened to the packed layout's needs. Refused, each
-   * naming the field (E0214, the inline-group family's code):
+   * naming the field (E0219, the inline-group family's code):
    * - a heap-typed field (string, arrays, plain structs, ...) — never a heap
    *   type: the packed struct stores raw bytes, and an RC-managed value has
    *   no byte width;
@@ -21,7 +21,7 @@ return class extends Base {
    *   layout stays outside the packed form);
    * - a fixed array over a non-packed-legal element (a value struct that is
    *   not packed, or an inline enum), recursively;
-   * - a self-referential field, a slice field (E0216) and V128 — the value
+   * - a self-referential field, a slice field (E0221) and V128 — the value
    *   struct law's own refusals, unchanged here.
    */
   checkPackedStructFieldType(field: { name: string; type: TypeExpr }, ft: RhoType, ownerName: string): boolean {
@@ -32,7 +32,7 @@ return class extends Base {
       this.error(
         `field '${field.name}' of packed struct '${ownerName}' cannot hold '${typeName(ft)}': a packed struct cannot contain itself (directly or through another packed struct) — an inline group needs a finite layout; hold the cycle through a plain struct or a collection instead`,
         field.type.span,
-        "E0214",
+        "E0219",
       );
       return false;
     }
@@ -40,7 +40,7 @@ return class extends Base {
       this.error(
         `field '${field.name}' of packed struct '${ownerName}' cannot hold '${typeName(ft)}': a packed struct's field is never a heap type — a scalar, a fixed array over packed-legal elements, or another '#[repr(packed)]' struct; the packed layout stores raw bytes and has no place for an RC-managed value`,
         field.type.span,
-        "E0214",
+        "E0219",
       );
       return false;
     }
@@ -65,7 +65,7 @@ return class extends Base {
       this.error(
         `field '${field.name}' of packed struct '${ownerName}' cannot hold '${typeName(ft)}': a packed struct's field is a scalar, a fixed array over packed-legal elements, or another '#[repr(packed)]' struct${nested}`,
         field.type.span,
-        "E0214",
+        "E0219",
       );
       return false;
     }

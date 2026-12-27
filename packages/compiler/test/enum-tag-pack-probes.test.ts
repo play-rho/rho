@@ -123,7 +123,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
     // dispatches on the masked tag for its size. Every answer shape
     // (Some(Some), Some(None), None for an absent key) must land in its arm
     // and exit leak-free. (The scalar Option[i32] flavor is INLINE now — its
-    // collection slots refuse with E0217.)
+    // collection slots refuse with E0222.)
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
         let mut m: Map[string, Option[string]] = Map.new();

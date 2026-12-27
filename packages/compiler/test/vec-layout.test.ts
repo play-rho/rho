@@ -213,21 +213,21 @@ describe("the widened placements run end to end", () => {
 
 describe("the host boundary keeps refusing the families", () => {
   const cases: [string, RegExp, string][] = [
-    ["extern \"env\" fn take(v: V128) -> unit;\nfn main() -> i32 { return 0; }", /V128 parameter/, "E0207"],
-    ["extern \"env\" fn take(v: F32x4) -> unit;\nfn main() -> i32 { return 0; }", /takes a F32x4 parameter/, "E0207"],
-    ["extern \"env\" fn give() -> F32x4;\nfn main() -> i32 { return 0; }", /returns F32x4/, "E0207"],
-    ["pub fn kern(v: F32x4) -> F32x4 { return v; }\nfn main() -> i32 { return 0; }", /F32x4 parameter/, "E0206"],
+    ["extern \"env\" fn take(v: V128) -> unit;\nfn main() -> i32 { return 0; }", /V128 parameter/, "E0237"],
+    ["extern \"env\" fn take(v: F32x4) -> unit;\nfn main() -> i32 { return 0; }", /takes a F32x4 parameter/, "E0237"],
+    ["extern \"env\" fn give() -> F32x4;\nfn main() -> i32 { return 0; }", /returns F32x4/, "E0237"],
+    ["pub fn kern(v: F32x4) -> F32x4 { return v; }\nfn main() -> i32 { return 0; }", /F32x4 parameter/, "E0236"],
     // The boundary through a composite: a struct field or an Array element
     // that carries a vector refuses the crossing transitively.
     [
       "#[export]\npub struct Image { origin: F32x4 }\nfn main() -> i32 { return 0; }",
       /exported type 'Image' carries a member.*F32x4/,
-      "E0234",
+      "E0241",
     ],
     [
       "pub struct Deep { v: F32x4 }\n#[export]\npub struct Bag { d: Deep }\nfn main() -> i32 { return 0; }",
       /exported type 'Bag' carries a member.*F32x4/,
-      "E0234",
+      "E0241",
     ],
   ];
   for (const [src, pattern, code] of cases) {
@@ -251,21 +251,21 @@ describe("the host boundary keeps refusing the families", () => {
     `);
     assert.equal(result.ok, false);
     assert.match(result.diagnostics[0]!.message, /exported functions cannot take or return 'Flat2'/);
-    assert.equal(result.diagnostics[0]!.code, "E0214");
+    assert.equal(result.diagnostics[0]!.code, "E0219");
   });
 });
 
 describe("the still-refused placements refuse by name", () => {
   // `code` names the diagnostic family each refusal keeps: the placement
-  // slots stay E0214, the Weak inner E0220 (the weak type law), the print
-  // refusal E0218 (the format law).
+  // slots stay E0219, the Weak inner E0226 (the weak type law), the print
+  // refusal E0224 (the format law).
   const cases: [string, RegExp, string][] = [
-    ["fn main() -> i32 { let m: Map[F32x4, i32] = Map.new(); return 0; }", /Map\[F32x4, i32\] keys cannot hold F32x4/, "E0214"],
-    ["fn main() -> i32 { let m: Map[i32, I64x2] = Map.new(); return 0; }", /values cannot hold I64x2/, "E0214"],
-    ["fn main() -> i32 { let s: Set[I8x16] = Set.new(); return 0; }", /Set\[I8x16\] elements cannot hold I8x16/, "E0214"],
-    ["#[repr(packed)]\nstruct P { a: u16, v: F32x4 }\nfn main() -> i32 { return 0; }", /field 'v' of packed struct 'P' cannot hold F32x4/, "E0214"],
-    ["fn main() -> i32 { let w: Weak[I16x8] = undefined; return 0; }", /requires a heap-allocated type/, "E0220"],
-    ["fn main() -> i32 { let v = F32x4.splat(1.0); print(v); return 0; }", /cannot write a value of type 'F32x4'/, "E0218"],
+    ["fn main() -> i32 { let m: Map[F32x4, i32] = Map.new(); return 0; }", /Map\[F32x4, i32\] keys cannot hold F32x4/, "E0219"],
+    ["fn main() -> i32 { let m: Map[i32, I64x2] = Map.new(); return 0; }", /values cannot hold I64x2/, "E0219"],
+    ["fn main() -> i32 { let s: Set[I8x16] = Set.new(); return 0; }", /Set\[I8x16\] elements cannot hold I8x16/, "E0219"],
+    ["#[repr(packed)]\nstruct P { a: u16, v: F32x4 }\nfn main() -> i32 { return 0; }", /field 'v' of packed struct 'P' cannot hold F32x4/, "E0219"],
+    ["fn main() -> i32 { let w: Weak[I16x8] = undefined; return 0; }", /requires a heap-allocated type/, "E0226"],
+    ["fn main() -> i32 { let v = F32x4.splat(1.0); print(v); return 0; }", /cannot write a value of type 'F32x4'/, "E0224"],
   ];
   for (const [src, pattern, code] of cases) {
     it(`refuses (${code}): ${pattern}`, () => {

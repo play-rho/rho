@@ -47,12 +47,12 @@ describe("span: diagnostic constructors and offset mapping", () => {
   it("formatDiagnostic renders a gutter, the source line and a caret under the span", () => {
     const src = "fn main() -> i32 {\n  return true;\n}\n";
     // "true" occupies offsets 28..32 (line 2, columns 10..13, 1-based).
-    const diag = makeError("mismatched return", makeSpan(28, 32), "E0205");
+    const diag = makeError("mismatched return", makeSpan(28, 32), "E0207");
     const text = formatDiagnostic(src, diag);
     assert.equal(
       text,
       [
-        "2:10: error[E0205]: mismatched return",
+        "2:10: error[E0207]: mismatched return",
         "  |",
         "2 |   return true;",
         "  |          ^^^^",
@@ -73,13 +73,13 @@ describe("span: diagnostic constructors and offset mapping", () => {
     const src = `${prefix}${line}\n  return 0;\n}`;
     const spanStart = line.indexOf("tail_name");
     const at = prefix.length + spanStart;
-    const diag = makeError("undefined name", makeSpan(at, at + 9), "E0205");
+    const diag = makeError("undefined name", makeSpan(at, at + 9), "E0207");
     const text = formatDiagnostic(src, diag);
     const rendered = text.split("\n");
     // The header still names the true deep column; only the snippet clips.
     const loc = offsetToLineCol(src, diag.start);
     assert.equal(loc.line, 2);
-    assert.ok(rendered[0]!.startsWith(`2:${loc.col}: error[E0205]: undefined name`), rendered[0]);
+    assert.ok(rendered[0]!.startsWith(`2:${loc.col}: error[E0207]: undefined name`), rendered[0]);
     // The quoted window is bounded and both cuts are named.
     const quoted = rendered[2]!;
     assert.ok(quoted.startsWith("2 | … "), "the left cut is named");
@@ -121,11 +121,11 @@ describe("span: diagnostic constructors and offset mapping", () => {
     const line = `  let s = "${"d".repeat(1000)}" + tail_name;`;
     const src = `${prefix}${line}\n  return 0;\n}`;
     const at = prefix.length + line.indexOf("tail_name");
-    const diag = makeError("undefined name", makeSpan(at, at + 9), "E0205");
+    const diag = makeError("undefined name", makeSpan(at, at + 9), "E0207");
     formatDiagnostic(src, diag);
     assert.deepEqual(
       { severity: diag.severity, message: diag.message, start: diag.start, end: diag.end, code: diag.code },
-      { severity: "error", message: "undefined name", start: at, end: at + 9, code: "E0205" },
+      { severity: "error", message: "undefined name", start: at, end: at + 9, code: "E0207" },
       "the rendered text's clip is display-only",
     );
   });

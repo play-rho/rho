@@ -122,7 +122,7 @@ export function docDriverOf(block, importPath) {
   const lines = [];
   if (importPath !== undefined && !blockImports(block.code, importPath)) {
     // The module spelling, never the file spelling — an import names a
-    // module (E0204 refuses the `.rho` form outright), and the block that
+    // module (E0203 refuses the `.rho` form outright), and the block that
     // shows no import of its own still documents the module, not the file.
     lines.push(`import "${importPath.replace(/\.rho$/, "")}";`, "");
   }

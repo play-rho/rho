@@ -883,7 +883,7 @@ export const BUILTIN_METHOD_NAMES = new Set([
  * The builtin mutator methods per receiver type — the writes through a
  * binding the one mutability law names. Every entry mutates the object the
  * receiver references (an element write, a table entry, the byte buffer),
- * so a `let` root binding refuses exactly like a `mut self` call (E0212):
+ * so a `let` root binding refuses exactly like a `mut self` call (E0216):
  * mutability is a property of the binding, and "immutable by default" must
  * be true for collections the way it already is for fields. `getOrInit`
  * rides the map's set: it inserts on a miss, so a `let` map refuses it too. The readers of

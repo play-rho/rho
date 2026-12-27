@@ -163,8 +163,8 @@ fn main() -> i32 { pick() }
       build: { features: [] },
     });
     assert.equal(gone.ok, false);
-    const diag = gone.diagnostics.find((d) => d.code === "E0218");
-    assert.ok(diag, `expected an E0218, got: ${gone.diagnostics.map((d) => d.code).join(", ")}`);
+    const diag = gone.diagnostics.find((d) => d.code === "E0224");
+    assert.ok(diag, `expected an E0224, got: ${gone.diagnostics.map((d) => d.code).join(", ")}`);
     assert.match(diag.message, /^undefined function 'fast'/);
     assert.match(diag.message, /declared only under #\[cfg\(simd\)\], which this build does not select/);
     assert.match(diag.message, /\[build\]\.features list omits 'simd'/);
@@ -178,7 +178,7 @@ fn main() -> i32 { pick() }
       build: { features: [] },
     });
     assert.equal(result.ok, false);
-    const diag = result.diagnostics.find((d) => d.code === "E0218");
+    const diag = result.diagnostics.find((d) => d.code === "E0224");
     assert.ok(diag);
     assert.match(diag.message, /declared only under #\[cfg\(simd\)\]/);
     // The same project under a simd build compiles and runs clean.
@@ -198,7 +198,7 @@ impl W {
 fn main() -> i32 { let w = W { x: 5 }; w.n(); 0 }`;
     const gone = compile(src, { build: { features: [] } });
     assert.equal(gone.ok, false);
-    const diag = gone.diagnostics.find((d) => d.code === "E0225");
+    const diag = gone.diagnostics.find((d) => d.code === "E0230");
     assert.ok(diag);
     assert.match(diag.message, /type 'W' has no method 'n'/);
     assert.match(diag.message, /declared only under #\[cfg\(simd\)\]/);

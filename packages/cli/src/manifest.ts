@@ -229,7 +229,7 @@ export interface BuildConfig {
    * overrides a rebuild applies, so a rebuild with the same inputs (source
    * and overrides) is the same bytes. Each value stringifies as the raw
    * text the compiler parses against the constant's declared type (a
-   * mismatch is the compile error E0235, an unknown name the W0204
+   * mismatch is the compile error E0210, an unknown name the W0204
    * warning): a quoted string rides verbatim, an integer or float spells
    * its decimal form, a boolean `true`/`false`. The command's `--set
    * NAME=value` spellings override the table per key.
@@ -239,7 +239,7 @@ export interface BuildConfig {
    * The comptime evaluation's budgets, spelled as the `[build.comptime]`
    * table: `max-steps` caps the evaluator steps one
    * `const NAME: T = comptime f(args);` evaluation may spend and `max-depth`
-   * its call frames — exceeding either is the compile error E0236 naming
+   * its call frames — exceeding either is the compile error E0211 naming
    * the budget and the raise. Absent: the compiler's defaults apply
    * (4,000,000 steps, 128 frames).
    */
@@ -1344,7 +1344,7 @@ function parseBuildTable(
     } else if (key === "comptime") {
       // The comptime evaluation budgets: a table of `max-steps` and
       // `max-depth` integers (the ceilings one `comptime f(args)` constant
-      // evaluation may spend; E0236 names the budget when one is exceeded).
+      // evaluation may spend; E0211 names the budget when one is exceeded).
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
         throw new ManifestError(
           `${disp(filePath)}: 'comptime' must be a table ([build.comptime] with max-steps and max-depth), found ${typeName(value)}`,
@@ -1596,7 +1596,7 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
    * compiler's display law counts the files as the one modules they are.
    * Two spellings of one physical tree would load its units twice under two
    * display paths — duplicated code in the module, and a method-sugar call
-   * whose receiver answers two identical imported units (E0218) — which is
+   * whose receiver answers two identical imported units (E0224) — which is
    * exactly what one-scope-per-project must never produce.
    */
   const scopeDirByCanonical = new Map<string, string>();
@@ -2055,7 +2055,7 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
 export function scaffoldLibFiles(projectName: string): Record<string, string> {
   // The names the emitted rho and JS code spell: the module's qualified
   // name is a rho identifier (a bare `import "<name>";` refuses a name the
-  // path's last segment cannot borrow — E0201 names the `as` cure), and
+  // path's last segment cannot borrow — E0200 names the `as` cure), and
   // the loader name is the generated declarations' own (rhoTsPrefix, the
   // same mapper the artifact set's .d.ts uses), so a scaffold of any
   // manifest-legal name spells names that resolve.

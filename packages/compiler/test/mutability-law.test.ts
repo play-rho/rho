@@ -47,12 +47,12 @@ function expectRefusalSpan(
   assert.equal(diags[0]!.end, at + (spanLength ?? spanText.length), `wrong span end for '${text}'`);
 }
 
-/** Assert the ONLY error is an E0212 whose message is exactly `text`. */
+/** Assert the ONLY error is an E0216 whose message is exactly `text`. */
 function expectE0218(source: string, text: string): void {
   const errs = errorsOf(source);
   assert.ok(
-    errs.length === 1 && errs[0]!.code === "E0212" && errs[0]!.message === text,
-    `expected exactly one E0212 '${text}', got: ${JSON.stringify(errs)}`,
+    errs.length === 1 && errs[0]!.code === "E0216" && errs[0]!.message === text,
+    `expected exactly one E0216 '${text}', got: ${JSON.stringify(errs)}`,
   );
 }
 
@@ -113,7 +113,7 @@ async function run(source: string): Promise<{ ret: unknown; liveObjects: number 
 
 describe("one mutability law: builtin mutators refuse a `let` root", () => {
   const pushCase = "fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }";
-  it("Array.push on a let binding is E0212 with the method named", () => {
+  it("Array.push on a let binding is E0216 with the method named", () => {
     expectE0218(
       pushCase,
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
@@ -228,19 +228,19 @@ describe("one mutability law: builtin mutators refuse a `let` root", () => {
 });
 
 describe("one mutability law: the immutable-let refusal points at the declaration", () => {
-  it("a mutator call's E0212 spans the binding's declaration, not the call", () => {
+  it("a mutator call's E0216 spans the binding's declaration, not the call", () => {
     expectRefusalAtDeclaration(
       "fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }",
-      "E0212",
+      "E0216",
       "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
       "xs",
     );
   });
 
-  it("a mut-self call's E0212 spans the binding's declaration, not the call", () => {
+  it("a mut-self call's E0216 spans the binding's declaration, not the call", () => {
     expectRefusalAtDeclaration(
       "struct C { n: i32 }\nimpl C { fn bump(mut self) { self.n = self.n + 1; } }\nfn main() -> i32 { let c = C { n: 0 }; c.bump(); 0 }",
-      "E0212",
+      "E0216",
       "receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'",
       "c",
     );
@@ -249,16 +249,16 @@ describe("one mutability law: the immutable-let refusal points at the declaratio
   it("a whole-binding assignment's refusal spans the declaration, not the assignment", () => {
     expectRefusalAtDeclaration(
       "fn main() -> i32 { let n = 0; n = 1; 0 }",
-      "E0205",
+      "E0207",
       "cannot assign to immutable variable 'n'; change its declaration to 'let mut n'",
       "n",
     );
   });
 
-  it("an index write's E0212 spans the declaration, not the write", () => {
+  it("an index write's E0216 spans the declaration, not the write", () => {
     expectRefusalAtDeclaration(
       "fn main() -> i32 { let xs = [0]; xs[0] = 5; 0 }",
-      "E0212",
+      "E0216",
       "receiver of an index write must be a mutable place: 'xs' is immutable, and an index write ('xs[i] = v') writes through the caller's object — change its declaration to 'let mut xs'",
       "xs",
     );
@@ -267,7 +267,7 @@ describe("one mutability law: the immutable-let refusal points at the declaratio
   it("a field write's refusal spans the declaration, not the write", () => {
     expectRefusalAtDeclaration(
       "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 0 }; p.x = 5; 0 }",
-      "E0205",
+      "E0207",
       "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
       "p",
     );
@@ -280,7 +280,7 @@ describe("one mutability law: the immutable-let refusal points at the declaratio
     const push = source.indexOf("push");
     assert.ok(
       diags.length === 1 &&
-        diags[0]!.code === "E0212" &&
+        diags[0]!.code === "E0216" &&
         diags[0]!.start === push &&
         diags[0]!.end === push + "push".length,
       `expected the temporary carrier's refusal at the mutator's own span, got: ${JSON.stringify(diags)}`,
@@ -289,7 +289,7 @@ describe("one mutability law: the immutable-let refusal points at the declaratio
 });
 
 describe("one mutability law: index writes refuse a `let` root", () => {
-  it("an Array element write on let is E0212; on let mut it compiles", () => {
+  it("an Array element write on let is E0216; on let mut it compiles", () => {
     expectE0218(
       "fn main() -> i32 { let xs = [0]; xs[0] = 5; 0 }",
       "receiver of an index write must be a mutable place: 'xs' is immutable, and an index write ('xs[i] = v') writes through the caller's object — change its declaration to 'let mut xs'",
@@ -479,12 +479,12 @@ describe("one mutability law: rebinding and scoping", () => {
 describe("one mutability law: field writes keep the assignment voice", () => {
   // The spec's own story: field writes through a `let` root were the
   // assignment law's refusal BEFORE the builtin mutators and index writes
-  // joined it, so they keep the assignment diagnostic's voice (E0205) and
+  // joined it, so they keep the assignment diagnostic's voice (E0207) and
   // its exact wording — the same root-binding law under the older voice.
-  it("a direct field write on a let struct is E0205 with the declaration fix", () => {
+  it("a direct field write on a let struct is E0207 with the declaration fix", () => {
     expectSingleError(
       "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1 }; p.x = 2; 0 }",
-      "E0205",
+      "E0207",
       "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
     );
   });
@@ -492,12 +492,12 @@ describe("one mutability law: field writes keep the assignment voice", () => {
   it("a nested field chain and a compound write name the ROOT binding", () => {
     expectSingleError(
       "struct Q { n: i32 }\nstruct P { q: Q }\nfn main() -> i32 { let p = P { q: Q { n: 1 } }; p.q.n = 2; 0 }",
-      "E0205",
+      "E0207",
       "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
     );
     expectSingleError(
       "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1 }; p.x += 1; 0 }",
-      "E0205",
+      "E0207",
       "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
     );
   });
@@ -505,7 +505,7 @@ describe("one mutability law: field writes keep the assignment voice", () => {
   it("a field write through a let parameter carries the parameter fix", () => {
     expectSingleError(
       "struct P { x: i32 }\nfn f(p: P) -> i32 { p.x = 2; return p.x; }\nfn main() -> i32 { f(P { x: 1 }) }",
-      "E0205",
+      "E0207",
       "cannot assign to field of immutable variable 'p'; parameters and 'for' variables are immutable — introduce a 'let mut' binding",
     );
   });
@@ -545,7 +545,7 @@ describe("one mutability law: writes through captured bindings", () => {
   it("a write through a captured mut parameter refuses: no cell can carry it", () => {
     expectRefusalSpan(
       "fn bump(mut n: i32) -> i32 {\n  let f = fn() -> i32 {\n    n += 1;\n    return n;\n  };\n  return f();\n}\nfn main() -> i32 { return bump(1); }",
-      "E0212",
+      "E0216",
       "cannot write through captured variable 'n': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = n;')",
       "n += 1;",
       1,
@@ -555,7 +555,7 @@ describe("one mutability law: writes through captured bindings", () => {
   it("a write through a captured `for mut` element refuses the same way", () => {
     expectRefusalSpan(
       "fn main() -> i32 {\n  let xs = [1, 2];\n  let mut acc = 0;\n  for mut x in xs {\n    let f = fn() -> i32 {\n      x += 1;\n      return x;\n    };\n    acc += f();\n  }\n  return acc;\n}",
-      "E0212",
+      "E0216",
       "cannot write through captured variable 'x': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = x;')",
       "x += 1;",
       1,
@@ -565,7 +565,7 @@ describe("one mutability law: writes through captured bindings", () => {
   it("a write through a captured `let mut` destructure element refuses: no declaring let to box", () => {
     expectRefusalSpan(
       "fn main() -> i32 {\n  let mut (a, b) = (1, 2);\n  let g = fn() -> i32 {\n    a = a + 1;\n    return a;\n  };\n  return g() + a;\n}",
-      "E0212",
+      "E0216",
       "cannot write through captured variable 'a': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = a;')",
       "a = a + 1;",
       1,
@@ -575,7 +575,7 @@ describe("one mutability law: writes through captured bindings", () => {
   it("an index write through a captured immutable binding refuses with the capture voice", () => {
     expectRefusalSpan(
       "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let f = fn() -> i32 {\n    xs[0] = 7;\n    return 0;\n  };\n  return f();\n}",
-      "E0212",
+      "E0216",
       "cannot write through captured variable 'xs' by index; captures are immutable",
       "xs[0] = 7;",
       "xs[0]".length,
@@ -585,7 +585,7 @@ describe("one mutability law: writes through captured bindings", () => {
   it("a slice capture refuses with the view's own voice, exactly", () => {
     expectRefusalSpan(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let f = fn() -> i32 {\n    return s.len();\n  };\n  return f();\n}",
-      "E0216",
+      "E0221",
       "cannot capture a 'Slice[i32]' value in a closure: a slice is a borrowing three-i32 view that never lives on the heap and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter",
       "s.len();",
       1,
@@ -595,7 +595,7 @@ describe("one mutability law: writes through captured bindings", () => {
   it("a packed-struct view capture refuses exactly: two borrowed words, no owner", () => {
     expectRefusalSpan(
       '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 {\n  let hdr = Bytes.new();\n  let v = V.view(hdr, 0);\n  let f = fn() -> i32 {\n    return v.a as i32;\n  };\n  return f();\n}',
-      "E0216",
+      "E0221",
       "cannot capture a view 'View[V]' in a closure: the view's words are a borrowed address over the Bytes it was created from, and the closure may outlive that binding's frame — copy the fields out first ('let x = v.field;') and capture the copies, or pass the fields as closure parameters",
       "v.a as i32;",
       1,

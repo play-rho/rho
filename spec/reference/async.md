@@ -37,7 +37,7 @@ The delivered value is `Result[T, JsError]` — the Ok arm carries the
 host's answer, the Err arm the host's refusal facts (the `JsError`'s
 `name` and `message`). The completion is the call's LAST argument and
 there is exactly one spelling per arity: the checker holds the call to
-the declared parameters plus the one closure (`E0205` names the
+the declared parameters plus the one closure (`E0207` names the
 expected shape). `JsError` is spellable from the first `async` or
 `throws` extern's declaration on — a helper may take the completion
 type as its own parameter.
@@ -72,7 +72,7 @@ a **future** — an async fn's call value, which is an ordinary value you
 can hold, pass and move:
 
 - **one delivery per future.** The first `await` consumes the binding;
-  a second `await` of the same future refuses by name (`E0223`'s move
+  a second `await` of the same future refuses by name (`E0229`'s move
   machinery, with the message naming the await that consumed it).
 - **a never-awaited future warns** (`W0206`): the state-machine frame
   stays alive to the run's end and the leak check reports it — await
@@ -90,7 +90,7 @@ its type inlay, and every diagnostic that names the type spell
 `Future[i32]` for a `-> i32` async fn, never the frame's internal
 mangled form. The frame's fields (the state word, the delivery closure,
 the buffered answer) are the machine's own representation, not surface:
-a field access on a future refuses (`E0205`, the same voice a slice's
+a field access on a future refuses (`E0207`, the same voice a slice's
 words refuse with), and the member completion lists nothing — the
 async vocabulary is the await and `cancelled(f)`.
 

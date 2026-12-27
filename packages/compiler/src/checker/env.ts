@@ -628,7 +628,7 @@ return class extends Base {
         this.error(
           `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
           span,
-          "E0209",
+          "E0214",
         );
         return;
       }
@@ -656,7 +656,7 @@ return class extends Base {
             this.error(
               `cannot use '${name}': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('${name}.len()', '${name}[i]') observe it; re-slice the view ('s[a..b]') instead`,
               span,
-              "E0205",
+              "E0207",
             );
           }
         } else if (binding.movedKind === "await") {
@@ -666,13 +666,13 @@ return class extends Base {
           this.error(
             `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
             span,
-            "E0223",
+            "E0229",
           );
         } else {
           this.error(
             `cannot use '${name}': it was moved into a closure and is no longer usable here`,
             span,
-            "E0223",
+            "E0229",
           );
         }
       }
@@ -687,7 +687,7 @@ return class extends Base {
       this.error(
         `cannot capture 'self' in a closure inside a mut method: 'self' is the borrowed receiver and a struct capture moves its value into the closure — copy the fields the closure needs first (e.g. 'let snapshot = self.n;') and capture that`,
         span,
-        "E0212",
+        "E0216",
       );
       return;
     }
@@ -706,7 +706,7 @@ return class extends Base {
     // object, no RC word per capture. The aggregate law below moves the
     // value (a `let mut` one boxes into a cell whose field is the group).
     if (isSlice(binding.type)) {
-      // The dispatch answered for slices (E0216, refused — never moved:
+      // The dispatch answered for slices (E0221, refused — never moved:
       // a slice is a pure three-word value, and the env object may outlive
       // the owner's frame entirely). The inline groups outside its cover
       // cover fall through to the capture law above.
@@ -714,7 +714,7 @@ return class extends Base {
       return;
     }
     if (isPackedView(binding.type)) {
-      // A packed-struct view captures NOWHERE (E0216): its two words are a
+      // A packed-struct view captures NOWHERE (E0221): its two words are a
       // borrowed address — the region pointer plus the view offset — and a
       // closure object may outlive the bytes binding's frame entirely, so
       // the copy would read and write a dropped region. The fields are the
@@ -723,7 +723,7 @@ return class extends Base {
       this.error(
         `cannot capture a view '${typeName(binding.type)}' in a closure: the view's words are a borrowed address over the Bytes it was created from, and the closure may outlive that binding's frame — copy the fields out first ('let x = v.field;') and capture the copies, or pass the fields as closure parameters`,
         span,
-        "E0216",
+        "E0221",
       );
       return;
     }
@@ -751,19 +751,19 @@ return class extends Base {
         this.error(
           `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
           span,
-          "E0205",
+          "E0207",
         );
       } else if (binding.movedKind === "await") {
         this.error(
           `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
           span,
-          "E0223",
+          "E0229",
         );
       } else {
         this.error(
           `cannot use '${name}': it was moved into a closure and is no longer usable here`,
           span,
-          "E0223",
+          "E0229",
         );
       }
       return;
@@ -785,7 +785,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a closure inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
           span,
-          "E0223",
+          "E0229",
         );
       }
     }
@@ -855,7 +855,7 @@ return class extends Base {
     this.error(
       `cannot write through captured variable '${name}': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = ${name};')`,
       span,
-      "E0212",
+      "E0216",
     );
     return true;
   }

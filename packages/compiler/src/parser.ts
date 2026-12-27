@@ -1647,7 +1647,7 @@ class Parser {
           );
         }
         // A trailing parameter may carry a default: `= expr`. The expression
-        // parses in full (its constant law is the checker's E0205, not the
+        // parses in full (its constant law is the checker's E0207, not the
         // parser's); only the TRAILING shape is a syntax law — once one
         // parameter carries a default, every parameter after it must too, or
         // the omitted-argument reading would be ambiguous at call sites.
@@ -3865,7 +3865,7 @@ class Parser {
       // block-like value. The mis-glue this refuses — the line after
       // `if cond { }` opening with `(f())` glued onto the if as
       // `(ifexpr)(f())`, one call on the if's value that reached the checker
-      // as E0218 "unit is not callable", and the line opening with `[1, 2]`
+      // as E0224 "unit is not callable", and the line opening with `[1, 2]`
       // glued as an index on the if's value. A call or index that means the
       // block's value is spelled through a binding (`let xs = if cond { a }
       // else { b }; xs[0]`); in ordinary expression position the postfix

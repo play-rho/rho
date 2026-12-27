@@ -231,7 +231,7 @@ export function checkModule(
     /**
      * The link dependencies' generic items, by the surface modules' internal
      * names: the inventory the unknown-name diagnostics consult for the
-     * E0239 refusal (an unlisted instantiation of a binary dependency's
+     * E0204 refusal (an unlisted instantiation of a binary dependency's
      * generic item names the two fixes instead of a plain undefined name).
      */
     linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
@@ -321,7 +321,7 @@ export function checkModule(
   // so the queued `comptime f(args)` calls evaluate now — each callee's
   // checked types and resolution records are complete, and the constants
   // registered before them carry their final values. A refusal is this
-  // compile's error (the E0236 family); a success fills the def's `value`,
+  // compile's error (the E0211 family); a success fills the def's `value`,
   // which the lowering reads exactly as the aggregate family's.
   checker.runComptimeEvals();
   // The variadic refinement: every body (and every queued instance) has

@@ -125,8 +125,8 @@ fn main() -> i32 { 0 }`);
 
   it("the default wire refuses the group signature, naming the flat cure", () => {
     for (const [src, code] of [
-      ["enum Opt2 { Got(i64), Empty }\n#[export]\npub fn takeOpt(o: Opt2) -> i64 { 0 }\nfn main() -> i32 { 0 }", "E0217"],
-      ["value struct Acc { base: i32 }\n#[export]\npub fn takeAcc(a: Acc) -> i32 { 0 }\nfn main() -> i32 { 0 }", "E0214"],
+      ["enum Opt2 { Got(i64), Empty }\n#[export]\npub fn takeOpt(o: Opt2) -> i64 { 0 }\nfn main() -> i32 { 0 }", "E0222"],
+      ["value struct Acc { base: i32 }\n#[export]\npub fn takeAcc(a: Acc) -> i32 { 0 }\nfn main() -> i32 { 0 }", "E0219"],
     ] as const) {
       const result = check(src);
       const errors = result.diagnostics.filter((d) => d.severity === "error");
@@ -143,7 +143,7 @@ fn main() -> i32 { 0 }`);
       { build: { canonical: "flat" } } as never,
     );
     assert.ok(
-      over.diagnostics.some((d) => d.code === "E0214" && d.message.includes("Big")),
+      over.diagnostics.some((d) => d.code === "E0219" && d.message.includes("Big")),
       "17 scalar members pass the flat budget: refused",
     );
     const nested = check(
@@ -151,7 +151,7 @@ fn main() -> i32 { 0 }`);
       { build: { canonical: "flat" } } as never,
     );
     assert.ok(
-      nested.diagnostics.some((d) => d.code === "E0214" && d.message.includes("Outer")),
+      nested.diagnostics.some((d) => d.code === "E0219" && d.message.includes("Outer")),
       "a group field inside the crossing struct refuses (no embed spelling on the wire)",
     );
   });

@@ -264,13 +264,13 @@ describe("web glue: throws externs (the boundary catch law)", () => {
     });
   });
 
-  it("the double wrap refuses by name through the CLI (E0243)", async () => {
+  it("the double wrap refuses by name through the CLI (E0245)", async () => {
     await inScratch(async (dir) => {
       const source = 'extern "dom" throws fn parse(s: string) -> Result[i32, string];\nfn main() -> i32 { 0 }\n';
       writeFileSync(join(dir, "mod.rho"), source);
       const build = rho("build", join(dir, "mod.rho"), "-o", join(dir, "mod.wasm"));
       assert.equal(build.status, 1);
-      assert.match(build.stderr, /E0243/, JSON.stringify(build.stderr));
+      assert.match(build.stderr, /E0245/, JSON.stringify(build.stderr));
       assert.match(build.stderr, /wrapped twice/);
     });
   });

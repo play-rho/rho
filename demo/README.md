@@ -31,7 +31,7 @@ indexes them with one-line proofs and exact commands.
 
 ## Notes on the shape of these programs
 
-- A file that is imported cannot define `main` (E0201), so each entry
+- A file that is imported cannot define `main` (E0200), so each entry
   point is a root that imports its engine — the same shape any consumer
   of a unit takes.
 - Writing goes through the std units' own serializers; the hosts print

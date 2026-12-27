@@ -175,7 +175,7 @@ describe("rho watch — the dev loop", () => {
 
         // A broken save: the first diagnostic, one line, in the CLI's voice.
         save(file, 'fn main() -> i32 {\n  let x: i32 = "s";\n  0\n}\n');
-        await session.waitFor(/^\d\d:\d\d:\d\d error — app\.rho:2:16: \[E0205\] /m);
+        await session.waitFor(/^\d\d:\d\d:\d\d error — app\.rho:2:16: \[E0207\] /m);
 
         // The fix: back to ok.
         save(file, "fn main() -> i32 {\n  9\n}\n");
@@ -407,7 +407,7 @@ describe("rho watch — the dev loop", () => {
         // not an exit.
         rmSync(join(proj, "src", "util.rho"));
         await session.waitFor(/^\d\d:\d\d:\d\d error — /m);
-        await session.waitFor(/E0202\] cannot resolve import 'util'; tried 'util\.rho', 'util\/mod\.rho'/);
+        await session.waitFor(/E0201\] cannot resolve import 'util'; tried 'util\.rho', 'util\/mod\.rho'/);
 
         // The recreation: the file the failed build shed nothing of — the
         // errored build keeps the old set joined to what it loaded — so the

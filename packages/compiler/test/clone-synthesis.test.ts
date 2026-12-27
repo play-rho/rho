@@ -342,7 +342,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return c.f(1);
       }
     `,
-      "E0225",
+      "E0230",
       "field 'f' of type '(i32) -> i32' does not carry the copy law (closures and function values never copy)",
     );
     expectOneError(
@@ -354,7 +354,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return c.f(1);
       }
     `,
-      "E0225",
+      "E0230",
       "write a user 'impl Clone for H' to define the copy yourself, or change the field's type",
     );
   });
@@ -369,7 +369,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return 0;
       }
     `,
-      "E0225",
+      "E0230",
       "the payload of variant 'Node' of type '(i32) -> i32' does not carry the copy law",
     );
   });
@@ -383,7 +383,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return f(1);
       }
     `,
-      "E0225",
+      "E0230",
       "closures and function values never copy",
     );
   });
@@ -399,7 +399,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return 0;
       }
     `,
-      "E0225",
+      "E0230",
       "a weak reference never copies",
     );
   });
@@ -414,7 +414,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return c.len();
       }
     `,
-      "E0225",
+      "E0230",
       "a slice is a borrowed view",
     );
   });
@@ -431,7 +431,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return 0;
       }
     `,
-      "E0225",
+      "E0230",
       "a trait object is Clone only when its trait declares Clone as a supertrait",
     );
   });
@@ -483,7 +483,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return c.toArray().len();
       }
     `,
-      "E0225",
+      "E0230",
       "a fixed array is an inline group of non-heap members",
     );
   });
@@ -497,7 +497,7 @@ describe("the never-copy shapes refuse with their own wording", () => {
         return c.len();
       }
     `,
-      "E0225",
+      "E0230",
       "element type '(i32) -> i32' does not carry the copy law (closures and function values never copy)",
     );
   });

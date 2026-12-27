@@ -45,7 +45,7 @@ through `rho build --web`.
   reserved intrinsic module `core/raw` — the raw implementation
   vocabulary's one door, answered by `import "core/raw"` in a manifest
   project and a manifest-less single file alike — and the bare spelling
-  refuses at every other site with that door named (E0218). Nothing
+  refuses at every other site with that door named (E0224). Nothing
   about a name, a route, a directory or a filename resolves one, the
   standard library's own files included: a std unit calls the builtin
   surface exactly the way a user program does, because every primitive
@@ -194,7 +194,7 @@ through `rho build --web`.
 - **The qualified forms are the fallbacks, and three shapes need
   them.** Write `Option.Some[T](...)`/`Result.Err[T, E](e)` where the
   call carries explicit type arguments (a bare constructor takes no
-  list — E0220 names the qualified spelling); write the qualified path
+  list — E0226 names the qualified spelling); write the qualified path
   where a name you declared shadows a constructor (a fn, or a user
   enum's variant, named `Some`/`None`/`Ok`/`Err` — the bare spelling
   is theirs there); and write it where the constructor itself is a
@@ -219,7 +219,7 @@ through `rho build --web`.
   it would say nothing. The annotated block `fn(x: i32) -> i32 { ... }`
   carries its own types and its own statements, so it is the spelling
   where no expectation exists or the body has more than one step — the
-  checker refuses a light form it cannot type (E0222 names the missing
+  checker refuses a light form it cannot type (E0228 names the missing
   expectation).
 - **Pun a field the scope already names.** `Point { x, y: 2 }` spells
   `x: x` once; where no binding of that name exists, spell the
@@ -420,17 +420,18 @@ through `rho build --web`.
   block is the phase-wide report-limit note, not a family), the parser
   owns `E0100` (one family, one code).
 - The type checker and the project driver own `E02xx`, allocated
-  contiguously through `E0248` (E0205 the checker's fallback voice; among
-  the families the registry's table carries: E0231–E0234 the `#[export]`
-  attribute and the export-closure families, E0236 the comptime
-  evaluation law, E0237 the const generic arguments, E0242 the real-time
-  allocation law, E0243–E0245 the throws extern's wrap families, E0246
-  the fn-value positions, E0248 the worker export's module law), and the
-  next checker family takes `E0304`; emit owns `E0900` (the internal RC balance
+  contiguously through `E0252` (E0207 the checker's fallback voice; among
+  the families the registry's table carries: E0238–E0241 the `#[export]`
+  attribute and the export-closure families, E0211 the comptime
+  evaluation law, E0212 the const generic arguments, E0244 the real-time
+  allocation law, E0245–E0247 the throws extern's wrap families, E0248
+  the fn-value positions, E0250 the worker export's module law, E0252
+  the async marks' laws), and the
+  next checker family takes `E0253`; emit owns `E0900` (the internal RC balance
   tripwire — runtime failures are wasm traps and carry no codes); the
   warnings block `W02xx` is one append-only table the checker's lint
   voice and the language server's lint voice share, allocated through
-  `W0207` (W0202 the struct-reference-cycle lint, W0216 the oversized
+  `W0217` (W0202 the struct-reference-cycle lint, W0216 the oversized
   document, W0205 the worker's discarded stdout, W0206 the unawaited
   future, W0207 the qualified-builtin-constructor style lint among
   them), a family taking the next free code whichever voice owns it.

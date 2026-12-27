@@ -38,7 +38,7 @@ return class extends Base {
    * The packed-struct view creation — `Vertex.view(bytes, byteOffset)` (the
    * zero-copy view). The callee names a `#[repr(packed)]` struct
    * and its `view` static; the arguments are the Bytes the view borrows and
-   * the view's byte offset. The laws, per the slice view's family (E0216,
+   * the view's byte offset. The laws, per the slice view's family (E0221,
    * the borrowing-view code):
    *
    * - The SOURCE is a named `Bytes` binding — the same owner law the slice
@@ -68,7 +68,7 @@ return class extends Base {
       this.error(
         `'${head}.view' takes the Bytes it borrows and the byte offset — ${head}.view(hdr, 0); the view reads and writes the struct's fields at their packed offsets over that region`,
         expr.callee.span,
-        "E0216",
+        "E0221",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -85,7 +85,7 @@ return class extends Base {
       this.error(
         `'${head}.view' borrows a named Bytes binding — the view holds no reference of its own, so the region needs an owner this scope protects; bind the bytes first ('let hdr = Bytes...;') and view the binding`,
         src.span,
-        "E0216",
+        "E0221",
       );
       this.checkExpr(src, undefined);
       return { kind: "error" };
@@ -97,7 +97,7 @@ return class extends Base {
       this.error(
         `'${head}.view' borrows a Bytes binding, and '${src.name}' is ${binding === undefined ? "no local binding here" : `a '${typeName(binding.type)}'`} — a view over raw bytes takes 'Bytes'; the packed struct's fields read and write the region's bytes in place`,
         src.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -108,7 +108,7 @@ return class extends Base {
       this.error(
         `cannot view '${src.name}' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = ${src.name};' and view 'snap'`,
         src.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -117,7 +117,7 @@ return class extends Base {
       this.error(
         `cannot view '${src.name}' here: the view would borrow a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = ${src.name};' and view 'snap'`,
         src.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -125,7 +125,7 @@ return class extends Base {
       this.error(
         `cannot view '${src.name}' inside a loop; '${src.name}' is declared outside the loop body and would be read again after being moved — make one root view before the loop and copy it per iteration (a view is two words, freely copied)`,
         src.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -154,7 +154,7 @@ return class extends Base {
   /**
    * The compile-time value of an index expression when it IS a plain integer
    * literal (suffix included — `a[1i32]` is still the literal 1); undefined
-   * for everything else. The E0215 law keys on this: a fixed array has no
+   * for everything else. The E0220 law keys on this: a fixed array has no
    * runtime indexing, so only a literal names an element.
    */
   literalIndexValue(expr: Expr): number | undefined {
@@ -165,7 +165,7 @@ return class extends Base {
 
   /**
    * The runtime-index path a fixed-array receiver can serve, or undefined
-   * when the site refuses (E0215). Two shapes carry a runtime index:
+   * when the site refuses (E0220). Two shapes carry a runtime index:
    *
    * - `"memory"`: the receiver is a field path rooted at a binding whose
    *   every hop is a heap-struct field and whose final field is this fixed
@@ -251,9 +251,9 @@ return class extends Base {
       if (literal !== undefined) {
         if (literal < 0 || literal >= fa.n) {
           this.error(
-            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — a literal the compiler can already judge never reaches a runtime trap`,
+            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0220) — a literal the compiler can already judge never reaches a runtime trap`,
             expr.index.span,
-            "E0215",
+            "E0220",
           );
           this.checkExpr(expr.index, this.ctx.i32);
           return fa.elem;
@@ -269,7 +269,7 @@ return class extends Base {
         this.error(
           `a runtime index on '[${typeName(fa.elem)}; ${fa.n}]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to ${FIX_INDEX_SWITCH_MAX} elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'`,
           expr.index.span,
-          "E0215",
+          "E0220",
         );
         return fa.elem;
       }
@@ -405,7 +405,7 @@ return class extends Base {
     this.error(
       `if '${index.name}' is meant as an explicit type argument: it belongs on a generic call — '${callee}[${index.name}](...)' — not on this index`,
       index.span,
-      "E0220",
+      "E0226",
     );
   }
 
@@ -546,7 +546,7 @@ return class extends Base {
    *   A view holds no reference of its own — it borrows the owner's slot —
    *   so the owner must be a named binding (or a named binding's field
    *   chain) whose scope the view lives inside; a call result, an index
-   *   result or a literal has no such owner (E0216). The workaround for
+   *   result or a literal has no such owner (E0221). The workaround for
    *   every refused shape is the ordinary read: `let xs = f();` takes an
    *   owning reference, and the view then moves THAT binding.
    * - **Move law.** Slicing an `Array`/`Bytes` binding moves it: later
@@ -588,7 +588,7 @@ return class extends Base {
    *   assignment to an outer deferred binding (`let t: Slice[i32];` then
    *   `t = xs[a..b];` in a deeper block) would dangle after `xs`'s drop,
    *   and for a field-path view it would outlive the freeze itself
-   *   (E0216). Re-slices inherit the owner's scope through
+   *   (E0221). Re-slices inherit the owner's scope through
    *   `sliceOwnerScope`, so the law holds through the whole view chain.
    */
   checkSliceExpr(expr: SliceExpr): RhoType {
@@ -655,7 +655,7 @@ return class extends Base {
       this.error(
         `cannot slice a value of type '${typeName(objectType)}'; ${hint}`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -678,7 +678,7 @@ return class extends Base {
         this.error(
           `cannot slice this expression: the field path must root at a named struct binding ('root.field[a..b]') — a call result or indexed value has no owner this scope protects; bind the region to a name and slice the binding`,
           expr.object.span,
-          "E0216",
+          "E0221",
         );
         return { kind: "error" };
       }
@@ -689,7 +689,7 @@ return class extends Base {
       this.error(
         `cannot slice ${expr.object.kind === "IdentExpr" ? "'the value'" : "this expression"}: ${what}; bind the region to a name and slice the binding — the view borrows the binding's scope`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -704,7 +704,7 @@ return class extends Base {
       this.error(
         `cannot slice '${name}' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = ${name};' and slice 'snap[a..b]'`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -713,7 +713,7 @@ return class extends Base {
       this.error(
         `cannot slice '${name}' here: the slice would borrow a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = ${name};' and slice 'snap[a..b]'`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -721,7 +721,7 @@ return class extends Base {
       this.error(
         `cannot slice '${name}' inside a loop; '${name}' is declared outside the loop body and would be read again after being moved — make one root slice before the loop and re-slice it per iteration ('s[a..b]')`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -952,7 +952,7 @@ return class extends Base {
       this.error(
         `cannot slice '${spelling}' while a closure shares the root: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = ${spelling};' and slice 'snap[a..b]'`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -960,7 +960,7 @@ return class extends Base {
       this.error(
         `cannot slice '${spelling}' here: the slice would borrow a field of a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = ${spelling};' and slice 'snap[a..b]'`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }
@@ -969,7 +969,7 @@ return class extends Base {
       this.error(
         `cannot slice '${spelling}' while a view over it is still live — one field path yields one root view; re-slice the existing view ('v[a..b]') instead`,
         expr.object.span,
-        "E0216",
+        "E0221",
       );
       return { kind: "error" };
     }

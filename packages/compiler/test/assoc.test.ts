@@ -71,7 +71,7 @@ describe("assocConstNonIntegerTypeRefuses", () => {
     expectDiag("trait Buf { const CAP: string; }\nfn main() -> i32 { 0 }", {
       message:
         "associated const 'CAP' must declare an integer type — i32, i64, byte, u32, u64, u16, i8 or i16: its value inlines into every type position that reads it (a fixed-array length needs an integer), so 'string' has no law to answer",
-      code: "E0229",
+      code: "E0234",
       start: 23,
       end: 29,
     });
@@ -85,7 +85,7 @@ describe("assocConstBindingTypeMismatchNamesBoth", () => {
       {
         message:
           "the binding of associated const 'CAP' declares 'i64', but trait 'Buf' declares 'i32' — the impl must spell the trait's type",
-        code: "E0229",
+        code: "E0234",
         start: 78,
         end: 81,
       },
@@ -99,7 +99,7 @@ describe("assocConstInitTypeRefuses", () => {
       'trait Buf { const CAP: i32; }\nstruct S { n: i32 }\nimpl Buf for S { const CAP: i32 = "x"; }\nfn main() -> i32 { 0 }',
       {
         message: "associated const 'CAP': expected 'i32', found 'string'",
-        code: "E0205",
+        code: "E0207",
         start: 84,
         end: 87,
       },
@@ -114,7 +114,7 @@ describe("unboundAssociatedConstNamesTrait", () => {
       {
         message:
           "unbound associated const 'CAP' in impl 'Buf' — the trait requires it, so every impl binds it: write 'const CAP: <type> = <value>;' in this impl",
-        code: "E0229",
+        code: "E0234",
         start: 55,
         end: 58,
       },
@@ -129,7 +129,7 @@ describe("unboundAssociatedTypeRefuses", () => {
       {
         message:
           "unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl",
-        code: "E0229",
+        code: "E0234",
         start: 57,
         end: 61,
       },
@@ -142,7 +142,7 @@ describe("projectionWithoutBoundRefuses", () => {
     expectDiag("fn f() -> i32 { let a: [i32; T.CAP] = [1; 1]; 0 }", {
       message:
         "'T.CAP' reads no associated const here — a fixed-array length takes a plain integer literal, or a bound trait's const through a type parameter of the generic declaration ('T.CAP' with 'T: <the trait>' on the declaration)",
-      code: "E0225",
+      code: "E0230",
       start: 31,
       end: 34,
     });
@@ -152,7 +152,7 @@ describe("projectionWithoutBoundRefuses", () => {
     expectDiag("fn f[T](x: T) -> i32 { let p: T.Item = 1; p }\nfn main() -> i32 { 0 }", {
       message:
         "the projection 'T.Item' needs a bound: type parameter 'T' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to 'T' on the declaration",
-      code: "E0205",
+      code: "E0207",
       start: 30,
       end: 36,
     });
@@ -164,7 +164,7 @@ describe("projectionWithoutBoundRefuses", () => {
       {
         message:
           "no bound of 'T' declares an associated type 'Item' — the bound traits ('A') declare theirs on the trait body, and a projection reads one of those",
-        code: "E0205",
+        code: "E0207",
         start: 130,
         end: 136,
       },
@@ -173,7 +173,7 @@ describe("projectionWithoutBoundRefuses", () => {
     assert.ok(
       diagnostics.some(
         (d) =>
-          d.code === "E0225" &&
+          d.code === "E0230" &&
           d.start === 130 &&
           d.end === 136 &&
           d.message ===
@@ -189,7 +189,7 @@ describe("projectionWithoutBoundRefuses", () => {
       {
         message:
           "no bound of 'T' declares an associated const 'CAP' — a fixed-array length reads a bound trait's const, and none of ('A') declares it",
-        code: "E0225",
+        code: "E0230",
         start: 138,
         end: 141,
       },
@@ -204,7 +204,7 @@ describe("assocMemberViaDynRefuses", () => {
       {
         message:
           "'dyn Buf' has no trait-object form: its associated members (const CAP) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete; bound a type parameter with '[T: Buf]' instead — 'dyn' is for traits whose signatures stay concrete",
-        code: "E0225",
+        code: "E0230",
         start: 97,
         end: 104,
       },
@@ -217,7 +217,7 @@ describe("assocMemberViaDynRefuses", () => {
       {
         message:
           "'dyn Iter' has no trait-object form: its associated members (type Item) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete; bound a type parameter with '[T: Iter]' instead — 'dyn' is for traits whose signatures stay concrete",
-        code: "E0225",
+        code: "E0230",
         start: 91,
         end: 99,
       },
@@ -232,7 +232,7 @@ describe("assocConstNonConstPositionRefuses", () => {
       {
         message:
           "the binding of associated const 'CAP' must fold to a compile-time value — a literal of the declared type, or a constant expression over constants of scalar type",
-        code: "E0229",
+        code: "E0234",
         start: 84,
         end: 88,
       },
@@ -245,7 +245,7 @@ describe("assocConstNonConstPositionRefuses", () => {
       {
         message:
           "the binding of associated const 'CAP' must fold to a scalar — its type declares an integer, and every projection reads the value into a type position",
-        code: "E0229",
+        code: "E0234",
         start: 84,
         end: 90,
       },
@@ -258,7 +258,7 @@ describe("assocConstNonConstPositionRefuses", () => {
       {
         message:
           "the associated const 'CAP' answers 0, which is not a legal fixed-array length — a length is a positive integer the machine's memory can lay out",
-        code: "E0229",
+        code: "E0234",
         start: 137,
         end: 140,
       },
@@ -270,7 +270,7 @@ describe("the trait's own declaration refusals", () => {
   it("rejects a member name the trait declares twice", () => {
     expectDiag("trait T { type Item; type Item; }\nfn main() -> i32 { 0 }", {
       message: "associated member 'Item' is already declared in trait 'T' — one name, one member",
-      code: "E0229",
+      code: "E0234",
       start: 26,
       end: 30,
     });
@@ -279,7 +279,7 @@ describe("the trait's own declaration refusals", () => {
   it("rejects one name across the two member families", () => {
     expectDiag("trait T { type Item; const Item: i32; }\nfn main() -> i32 { 0 }", {
       message: "associated member 'Item' is already declared in trait 'T' — one name, one member",
-      code: "E0229",
+      code: "E0234",
       start: 27,
       end: 31,
     });
@@ -293,7 +293,7 @@ describe("the impl's binding-shape refusals", () => {
       {
         message:
           "'Nope' is not an associated member of trait 'Iter' — the trait declares (type Item); an impl binds exactly its trait's members",
-        code: "E0229",
+        code: "E0234",
         start: 98,
         end: 102,
       },
@@ -305,7 +305,7 @@ describe("the impl's binding-shape refusals", () => {
       "trait Iter { type Item; }\nstruct Counter { n: i32 }\nimpl Iter for Counter { type Item = i32; type Item = i64; }\nfn main() -> i32 { 0 }",
       {
         message: "associated member 'Item' is already bound in this impl — one binding per member",
-        code: "E0229",
+        code: "E0234",
         start: 98,
         end: 102,
       },
@@ -316,7 +316,7 @@ describe("the impl's binding-shape refusals", () => {
     expectDiag("struct S { x: i32 }\nimpl S { type Item = i32; }\nfn main() -> i32 { 0 }", {
       message:
         "'type Item = ...;' binds an associated type, and this impl declares no trait — associated bindings answer a trait's requirements; write 'impl <Trait> for S'",
-      code: "E0229",
+      code: "E0234",
       start: 34,
       end: 38,
     });
@@ -326,7 +326,7 @@ describe("the impl's binding-shape refusals", () => {
     expectDiag("struct S { x: i32 }\nimpl S { const CAP: i32 = 4; }\nfn main() -> i32 { 0 }", {
       message:
         "'const CAP = ...;' binds an associated const, and this impl declares no trait — associated bindings answer a trait's requirements; write 'impl <Trait> for S'",
-      code: "E0229",
+      code: "E0234",
       start: 35,
       end: 38,
     });
@@ -340,7 +340,7 @@ describe("the Self-projection refusals", () => {
       {
         message:
           "'Self.Item' names no associated type of 'S' — the projections resolve through a trait impl of the type that declares the member",
-        code: "E0225",
+        code: "E0230",
         start: 56,
         end: 65,
       },
@@ -353,7 +353,7 @@ describe("the Self-projection refusals", () => {
       {
         message:
           "'Self.Item' is ambiguous: traits 'A' and 'B' each declare an associated type 'Item' and 'S' implements them all — spell the trait's own signature's member through its context instead",
-        code: "E0225",
+        code: "E0230",
         start: 170,
         end: 179,
       },
@@ -364,7 +364,7 @@ describe("the Self-projection refusals", () => {
     expectDiag("fn f() -> i32 { let a: [i32; Self.CAP] = [1; 1]; 0 }", {
       message:
         "'Self.CAP' names nothing here — 'Self' resolves inside an impl block, and a plain function's body reads a bound trait's const through its own type parameter: write '[T: Buf]' on the declaration and 'T.CAP' at the site",
-      code: "E0225",
+      code: "E0230",
       start: 34,
       end: 37,
     });
@@ -376,7 +376,7 @@ describe("the Self-projection refusals", () => {
       {
         message:
           "'Self.CAP' names no associated const of 'S' — the projections resolve through a trait impl of the type that declares the member",
-        code: "E0225",
+        code: "E0230",
         start: 67,
         end: 70,
       },
@@ -389,7 +389,7 @@ describe("the Self-projection refusals", () => {
       {
         message:
           "'Self.CAP' is ambiguous: traits 'A' and 'B' each declare an associated const 'CAP'",
-        code: "E0225",
+        code: "E0230",
         start: 197,
         end: 200,
       },
@@ -404,7 +404,7 @@ describe("the bound-constraint refusals", () => {
       {
         message:
           "the projection 'T.Item' is ambiguous: bound traits 'A' and 'B' each declare an associated type 'Item' — a bound may carry the member on one trait only, or constrain them apart with 'Iter[Item = ...]'",
-        code: "E0225",
+        code: "E0230",
         start: 171,
         end: 177,
       },
@@ -417,7 +417,7 @@ describe("the bound-constraint refusals", () => {
       {
         message:
           "the length 'T.CAP' is ambiguous: bound traits 'A' and 'B' each declare an associated const 'CAP'",
-        code: "E0225",
+        code: "E0230",
         start: 195,
         end: 198,
       },
@@ -430,7 +430,7 @@ describe("the bound-constraint refusals", () => {
       {
         message:
           "'CAP' is not an associated type of trait 'Buf' — a bound's constraint pins a member the trait declares with 'type CAP;'",
-        code: "E0229",
+        code: "E0234",
         start: 42,
         end: 45,
       },
@@ -443,7 +443,7 @@ describe("the bound-constraint refusals", () => {
       {
         message:
           "the impl of 'Iter' for 'S' binds 'Item' as 'f64', but the bound of 'T' in 'drive' requires 'i32' — a use site that constrains the associated type only accepts impls binding exactly that type",
-        code: "E0225",
+        code: "E0230",
         start: 151,
         end: 168,
       },
@@ -485,7 +485,7 @@ describe("the generic impl's materialization law (the 2026-12 cure)", () => {
       {
         message:
           "the binding of associated const 'CAP' declares 'f64', but trait 'Buf' declares 'i32' — the impl must spell the trait's type",
-        code: "E0229",
+        code: "E0234",
         start: 82,
         end: 85,
       },
@@ -502,7 +502,7 @@ describe("the generic impl's materialization law (the 2026-12 cure)", () => {
       {
         message:
           "the binding of associated const 'CAP' declares 'string', but trait 'Buf' declares 'i32' — the impl must spell the trait's type",
-        code: "E0229",
+        code: "E0234",
         start: 82,
         end: 83,
       },
@@ -517,7 +517,7 @@ describe("the audit's named stragglers beside the assoc surface", () => {
       {
         message:
           "two inherent impls of 'Wrap' spell the same pattern ('impl Wrap[i32]') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one",
-        code: "E0205",
+        code: "E0207",
         start: 67,
         end: 109,
       },
@@ -534,7 +534,7 @@ describe("the audit's named stragglers beside the assoc surface", () => {
       "enum A { Ax(i32) }\nenum B { Bx(i32) }\nimpl From[A] for B {\n  fn from(e: A) -> B { return B.Bx(0); }\n  fn extra(e: A) -> B { return B.Bx(1); }\n}\nfn main() -> i32 { 0 }",
       {
         message: "a From impl carries exactly one method 'fn from(e: A) -> B'",
-        code: "E0226",
+        code: "E0231",
         start: 64,
         end: 68,
       },

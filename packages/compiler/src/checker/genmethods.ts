@@ -102,7 +102,7 @@ return class extends Base {
    * The order is most-specific-first, so the first declaring entry is the
    * candidate; another declaring entry it does not dominate (an
    * incomparable fixed-set shape) is the equally-specific ambiguity the law
-   * refuses — E0205, naming both headers. Entries the candidate dominates
+   * refuses — E0207, naming both headers. Entries the candidate dominates
    * never dispatch; entries behind it only declare nothing.
    */
   declaringEntries(entries: GenericImplEntry[], methodName: string, span: Span, base: string): GenericImplEntry[] {
@@ -129,7 +129,7 @@ return class extends Base {
       const diag = this.error(
         `the call on this instance matches two equally specific inherent impls of '${base}' that both declare '${methodName}' — '${spell(first)}' and '${spell(rival)}' — and neither outranks the other; fix another subset of the parameters in one of them, or rename one method`,
         span,
-        "E0205",
+        "E0207",
         { data: { fix: "remove-impl" } },
       );
       this.noteOn(diag, rival.decl.span, "the second equally specific impl sits here");
@@ -156,7 +156,7 @@ return class extends Base {
       this.error(
         `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
         nameSpan,
-        "E0225",
+        "E0230",
       );
     }
     return existing;
@@ -315,7 +315,7 @@ return class extends Base {
 
     // Explicit type arguments pin their parameters up front, positionally
     // over the method's OWN list (`xs.map[V](...)`), possibly a prefix. A
-    // longer list than the declaration takes refuses (E0220), naming both
+    // longer list than the declaration takes refuses (E0226), naming both
     // counts.
     let pinned: Set<string> | undefined;
     if (expr.typeArgs !== undefined) {
@@ -323,7 +323,7 @@ return class extends Base {
         this.error(
           `method '${displayKey}.${method.name}' declares ${ownParams.length} type parameter(s), found ${expr.typeArgs.length} explicit type argument(s)`,
           this.typeArgsSpan(expr),
-          "E0220",
+          "E0226",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
@@ -361,7 +361,7 @@ return class extends Base {
           ? `method '${displayKey}.${method.name}' expects between ${firstDefault - 1} and ${expectedArgCount} argument(s), found ${expr.args.length} — the trailing parameters with '= expr' defaults may be omitted`
           : `method '${displayKey}.${method.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
         expr.span,
-        "E0225",
+        "E0230",
       );
     }
     const selfOffset = 1; // params[0] is `self`
@@ -425,7 +425,7 @@ return class extends Base {
         this.error(
           `cannot infer type parameter '${name}' at this call; pass it explicitly — write '${this.fieldPathSpelling(callee)}[${ownParams.join(", ")}](...)' — or annotate the arguments`,
           expr.span,
-          "E0219",
+          "E0225",
         );
         bindings.set(name, this.ctx.i32);
       }
@@ -447,7 +447,7 @@ return class extends Base {
       this.error(
         `generic instantiation is runaway: the instance name of '${method.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic method recurses without converging`,
         expr.span,
-        "E0221",
+        "E0227",
       );
       return { kind: "error" };
     }
@@ -514,7 +514,7 @@ return class extends Base {
         ? this.mutValueReceiverPlaceError(callee.object, method.name)
         : this.mutReceiverPlaceError(callee.object, method.name);
       if (placeError !== undefined) {
-        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0212");
+        this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0216");
         return sig.returnType;
       }
       this.mutMethodCalls.add(expr);
@@ -569,7 +569,7 @@ return class extends Base {
         const diag = this.error(
           `two ext blocks add '${methodName}' to '${base}' and both match this instance — the call cannot pick (equally specific); rename one method`,
           span,
-          "E0205",
+          "E0207",
           { data: { fix: "remove-impl" } },
         );
         this.noteOn(diag, found.ext.span, "the other ext block sits here");
@@ -683,7 +683,7 @@ return class extends Base {
       this.error(
         `method '${methodName}' of the generic impl '${traitName} for ${base}[${genericDecl.typeParams!.join(", ")}]' returns '${typeName(sig.returnType)}', but trait '${traitName}' expects '${typeName(reqRet)}'`,
         span,
-        "E0225",
+        "E0230",
       );
     }
 

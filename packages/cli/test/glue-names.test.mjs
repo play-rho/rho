@@ -33,7 +33,7 @@ const GEOM_SOURCE = [
   "",
   "// The string variant keeps Color on the boxed layout: an all-scalar",
   "// enum is inline, and an inline enum refuses the export boundary",
-  "// (E0217 - the host ABI carries single values and heap pointers).",
+  "// (E0222 - the host ABI carries single values and heap pointers).",
   "pub enum Color {",
   "  Red,",
   "  Green,",

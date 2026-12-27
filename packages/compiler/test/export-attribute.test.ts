@@ -5,8 +5,8 @@
  * `pub` struct or enum exports the type so JavaScript can construct it; a
  * module with at least one `#[export]` is in explicit mode — only annotated
  * items cross — while a module with none keeps the default rule (the root
- * file's `pub fn`s). The placement refusals are E0231, the name collisions
- * E0232, the export closure's privacy law E0233 and its boundary law E0234
+ * file's `pub fn`s). The placement refusals are E0238, the name collisions
+ * E0239, the export closure's privacy law E0240 and its boundary law E0241
  * (the closure's own suite lives in export-diagnostics.test.ts; this file
  * pins the privacy family's voice and the whole surface readback).
  */
@@ -38,14 +38,14 @@ function compileLib(source: string, name: string): Uint8Array {
   return result.wasm!;
 }
 
-describe("#[export]: the placement law (E0231)", () => {
+describe("#[export]: the placement law (E0238)", () => {
   it("refuses #[export] on a non-pub fn, naming the item and the two repairs", () => {
     expectError(
       '#[export]\nfn helper() -> i32 { 0 }\nfn main() -> i32 { 0 }',
       "'helper' carries #[export] but is not pub — #[export] marks the compiled module's host boundary, and only a pub item may cross it: make the function pub, or drop the attribute",
       13,
       19,
-      "E0231",
+      "E0238",
     );
   });
 
@@ -55,14 +55,14 @@ describe("#[export]: the placement law (E0231)", () => {
       "'Helper' carries #[export] but is not pub — #[export] marks the compiled module's host boundary, and only a pub item may cross it: make the type pub, or drop the attribute",
       17,
       23,
-      "E0231",
+      "E0238",
     );
     expectError(
       '#[export]\nenum Mode { On, Off }\nfn main() -> i32 { 0 }',
       "'Mode' carries #[export] but is not pub — #[export] marks the compiled module's host boundary, and only a pub item may cross it: make the type pub, or drop the attribute",
       15,
       19,
-      "E0231",
+      "E0238",
     );
   });
 
@@ -72,28 +72,28 @@ describe("#[export]: the placement law (E0231)", () => {
       "'Draw' carries #[export] — the attribute marks a pub fn (the wasm export) or a pub struct or enum (a type JavaScript can construct); a trait has no export slot — drop the attribute",
       20,
       24,
-      "E0231",
+      "E0238",
     );
     expectError(
       '#[export]\npub const LIMIT: i32 = 42;\nfn main() -> i32 { LIMIT }',
       "'LIMIT' carries #[export] — the attribute marks a pub fn (the wasm export) or a pub struct or enum (a type JavaScript can construct); a constant has no export slot — drop the attribute",
       20,
       25,
-      "E0231",
+      "E0238",
     );
     expectError(
       '#[export]\nextern "env" fn scale(x: i32) -> i32;\nfn main() -> i32 { 0 }',
       "'scale' carries #[export] — an extern imports a host function; the host boundary is this module's own surface — drop the attribute",
       26,
       31,
-      "E0231",
+      "E0238",
     );
     expectError(
       'trait Draw { fn draw(self); }\npub struct S { n: i32 }\nimpl Draw for S {\n  #[export]\n  fn draw(self) {}\n}\nfn main() -> i32 { 0 }',
       "'draw' carries #[export] — impl and trait methods are call targets inside the module, never host exports; the attribute belongs on a top-level pub fn — drop it here",
       89,
       93,
-      "E0231",
+      "E0238",
     );
   });
 
@@ -103,7 +103,7 @@ describe("#[export]: the placement law (E0231)", () => {
       "'Pair' carries #[export] but is generic — an export carries one concrete shape the host ABI records, and a generic type has none until its call sites instantiate it: export a concrete struct or enum instead",
       21,
       25,
-      "E0231",
+      "E0238",
     );
   });
 
@@ -113,7 +113,7 @@ describe("#[export]: the placement law (E0231)", () => {
       '#[export("Cfg")] on \'Config\' — the rename form names a function export; a type\'s JavaScript name is its own declared name — use the bare #[export]',
       28,
       34,
-      "E0231",
+      "E0238",
     );
   });
 
@@ -124,7 +124,7 @@ describe("#[export]: the placement law (E0231)", () => {
       '\'not a name\' cannot name a JavaScript export (#[export("not a name")]) — an export name must be a legal JavaScript identifier outside the language\'s reserved words: pick another name, or drop the parentheses for the rho name',
       31,
       32,
-      "E0231",
+      "E0238",
     );
     // A JavaScript reserved word.
     expectError(
@@ -132,16 +132,16 @@ describe("#[export]: the placement law (E0231)", () => {
       '\'class\' cannot name a JavaScript export (#[export("class")]) — an export name must be a legal JavaScript identifier outside the language\'s reserved words: pick another name, or drop the parentheses for the rho name',
       26,
       27,
-      "E0231",
+      "E0238",
     );
     // A name the compiled module exports anyway (the plumbing entries) —
-    // the reserved-export voice, E0206.
+    // the reserved-export voice, E0236.
     expectError(
       '#[export("memory")]\npub fn f() -> i32 { 0 }\nfn main() -> i32 { 0 }',
       "exported function 'f' renames to 'memory', which collides with a name the compiled module exports; pick another",
       27,
       28,
-      "E0206",
+      "E0236",
     );
   });
 
@@ -149,7 +149,7 @@ describe("#[export]: the placement law (E0231)", () => {
     // The handle face is a heap struct's face: a value struct's instances
     // are inline member groups with no pointer to hold, and an enum's are
     // tagged values with no identity — both refuse the handle spelling at
-    // the mode law (E0231), spanned on the type's own name.
+    // the mode law (E0238), spanned on the type's own name.
     const valueStruct = "#[export(handle)]\npub value struct P { n: i32 }\nfn main() -> i32 { 0 }";
     const pStart = valueStruct.indexOf("pub value struct ") + "pub value struct ".length;
     expectError(
@@ -157,7 +157,7 @@ describe("#[export]: the placement law (E0231)", () => {
       "#[export(handle)] on 'P' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face",
       pStart,
       pStart + 1,
-      "E0231",
+      "E0238",
     );
     const enumDecl = "#[export(handle)]\npub enum M { On, Off }\nfn main() -> i32 { 0 }";
     const mStart = enumDecl.indexOf("pub enum ") + "pub enum ".length;
@@ -166,19 +166,19 @@ describe("#[export]: the placement law (E0231)", () => {
       "#[export(handle)] on 'M' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face",
       mStart,
       mStart + 1,
-      "E0231",
+      "E0238",
     );
   });
 });
 
-describe("#[export]: the export names (E0232)", () => {
+describe("#[export]: the export names (E0239)", () => {
   it("refuses two renames spelled alike, naming both declarations", () => {
     expectError(
       '#[export("run")]\npub fn f() -> i32 { 0 }\n#[export("run")]\npub fn g() -> i32 { 1 }\nfn main() -> i32 { 0 }',
       "'g' and 'f' both export as 'run' — one JavaScript name carries one export: spell #[export(\"…\")] on one of them to rename it, or make one of them non-pub",
       65,
       66,
-      "E0232",
+      "E0239",
     );
   });
 
@@ -188,7 +188,7 @@ describe("#[export]: the export names (E0232)", () => {
       "'g' and 'run' both export as 'run' — one JavaScript name carries one export: spell #[export(\"…\")] on one of them to rename it, or make one of them non-pub",
       60,
       61,
-      "E0232",
+      "E0239",
     );
   });
 
@@ -200,14 +200,14 @@ describe("#[export]: the export names (E0232)", () => {
   });
 });
 
-describe("#[export]: the export closure's privacy law (E0233)", () => {
+describe("#[export]: the export closure's privacy law (E0240)", () => {
   it("refuses a parameter whose type is not pub, spelling the path", () => {
     expectError(
       'pub fn decode(i: Image) -> i32 { i.w }\nstruct Image { w: i32, h: i32 }\nfn main() -> i32 { 0 }',
       "exported function 'decode' takes a 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Image): make 'Image' pub, or #[export] a pub type instead",
       14,
       15,
-      "E0233",
+      "E0240",
     );
   });
 
@@ -217,7 +217,7 @@ describe("#[export]: the export closure's privacy law (E0233)", () => {
       "exported function 'decode' returns a 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Image): make 'Image' pub, or #[export] a pub type instead",
       7,
       13,
-      "E0233",
+      "E0240",
     );
   });
 
@@ -227,14 +227,14 @@ describe("#[export]: the export closure's privacy law (E0233)", () => {
       "exported function 'maybe' takes a 'Option[Point]' whose export closure reaches 'Point', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Option[Point].Some → Point): make 'Point' pub, or #[export] a pub type instead",
       13,
       14,
-      "E0233",
+      "E0240",
     );
     expectError(
       'pub fn decode(i: Frame) -> i32 { 0 }\npub struct Frame { pixels: Pixels }\nstruct Pixels { n: i32 }\nfn main() -> i32 { 0 }',
       "exported function 'decode' takes a 'Frame' whose export closure reaches 'Pixels', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Frame.pixels → Pixels): make 'Pixels' pub, or #[export] a pub type instead",
       14,
       15,
-      "E0233",
+      "E0240",
     );
   });
 
@@ -244,7 +244,7 @@ describe("#[export]: the export closure's privacy law (E0233)", () => {
       "exported type 'Frame' reaches 'Pixels', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Frame.pixels → Pixels): make 'Pixels' pub, or #[export] a pub type instead",
       21,
       26,
-      "E0233",
+      "E0240",
     );
   });
 });

@@ -80,7 +80,7 @@ describe("never-fired refusal diagnostics", () => {
   it("rejects an enum whose variant name is declared twice", () => {
     expectDiag("enum E { A, A }\nfn main() -> i32 { 0 }", {
       message: "duplicate variant 'A' in enum 'E'",
-      code: "E0205",
+      code: "E0207",
       start: 12,
       end: 13,
     });
@@ -89,7 +89,7 @@ describe("never-fired refusal diagnostics", () => {
   it("rejects a function with a duplicated parameter name", () => {
     const diags = expectDiag("fn f(a: i32, a: i32) -> i32 { return a; }\nfn main() -> i32 { f(1, 2) }", {
       message: "duplicate parameter name 'a'",
-      code: "E0205",
+      code: "E0207",
       start: 13,
       end: 14,
     });
@@ -103,7 +103,7 @@ describe("never-fired refusal diagnostics", () => {
   it("rejects a match pattern literal past i32's range (edge: i32 boundary)", () => {
     expectDiag("fn main() -> i32 { let x = 1; match x { 4294967296 => 1, _ => 0 } }", {
       message: "integer literal 4294967296 is out of range for i32 (-2147483648..2147483647)",
-      code: "E0210",
+      code: "E0215",
       start: 40,
       end: 50,
     });
@@ -112,7 +112,7 @@ describe("never-fired refusal diagnostics", () => {
   it("rejects a match pattern literal past byte's range (edge: byte boundary)", () => {
     expectDiag("fn main() -> i32 { let b: byte = 1; match b { 256 => 1, _ => 0 } }", {
       message: "integer literal 256 is out of range for byte (0..255)",
-      code: "E0210",
+      code: "E0215",
     });
   });
 
@@ -122,7 +122,7 @@ describe("never-fired refusal diagnostics", () => {
     // no-method error, pinned in the surface tests).
     expectDiag("fn main() -> i32 { array_pop(1) }", {
       message: "unknown function 'array_pop' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 'a.pop()'",
-      code: "E0218",
+      code: "E0224",
       start: 19,
       end: 28,
     });
@@ -133,28 +133,28 @@ describe("never-fired refusal diagnostics", () => {
     // path (the surface voice for `b.set(0)` is the plain no-method error).
     expectDiagInStd("fn main() -> i32 { let b: Bytes = Bytes.new(); bytes_set(b, 0); return 0; }", {
       message: "unknown function 'bytes_set' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write 'b.set(i, v)'",
-      code: "E0218",
+      code: "E0224",
     });
   });
 
   it("a splat of the wrong lane family names the called method's own family", () => {
     expectDiag("fn main() -> i32 { let x: f32 = 1.0; let v = x.i32x4Splat(); return 0; }", {
       message: "SIMD method 'i32x4Splat' is not defined on 'f32'; the i32x4 splat takes an i32 receiver",
-      code: "E0225",
+      code: "E0230",
     });
   });
 
   it("a splat refuses arguments", () => {
     expectDiag("fn main() -> i32 { let x: f32 = 1.0; let v = x.f32x4Splat(2.0); return 0; }", {
       message: "SIMD method 'f32x4Splat' expects 0 argument(s), found 1",
-      code: "E0225",
+      code: "E0230",
     });
   });
 
   it("a lane-combining SIMD method refuses the wrong arity", () => {
     expectDiag(
       "fn main() -> i32 { let x: f32 = 1.0; let v = x.f32x4Splat(); let w = v.f32x4Add(v, v); return 0; }",
-      { message: "SIMD method 'f32x4Add' expects 1 argument(s), found 2", code: "E0225" },
+      { message: "SIMD method 'f32x4Add' expects 1 argument(s), found 2", code: "E0230" },
     );
   });
 
@@ -163,7 +163,7 @@ describe("never-fired refusal diagnostics", () => {
       "fn main() -> i32 { let a: Array[i32] = Array.new(); let v = a.loadF32x4(0); return 0; }",
       {
         message: "SIMD method 'loadF32x4' is only defined on Array[f32], found 'Array[i32]'",
-        code: "E0225",
+        code: "E0230",
       },
     );
   });
@@ -176,7 +176,7 @@ describe("never-fired refusal diagnostics", () => {
         "impl Show for Box { fn show(self) -> string { return \"b\"; } }",
         "fn main() -> i32 { let d: dyn Show = Box { }; let s = d.ghost(); return 0; }",
       ].join("\n"),
-      { message: "trait 'Show' has no method 'ghost'", code: "E0225" },
+      { message: "trait 'Show' has no method 'ghost'", code: "E0230" },
     );
   });
 
@@ -188,7 +188,7 @@ describe("never-fired refusal diagnostics", () => {
         "impl Show for Box { fn show(self) -> string { return \"b\"; } }",
         "fn main() -> i32 { let d: dyn Show = Box { }; let s = d.show(1); return 0; }",
       ].join("\n"),
-      { message: "method 'Show.show' expects 0 argument(s), found 1", code: "E0225" },
+      { message: "method 'Show.show' expects 0 argument(s), found 1", code: "E0230" },
     );
   });
 });
@@ -201,7 +201,7 @@ describe("never-fired refusal diagnostics", () => {
 // same checkModule the project driver runs, with the driver's rawRanges
 // table marking the body the loader carried with the intrinsic mark. Every
 // array_*/map_*/set_* receiver variant in builtin-calls.ts is pinned here
-// to its exact message, code E0218, and the receiver argument's own span.
+// to its exact message, code E0224, and the receiver argument's own span.
 describe("never-pinned primitive receiver contracts (intrinsic vocabulary)", () => {
   it("the array primitives refuse a non-array receiver, spanned on the receiver argument", () => {
     const src = [
@@ -225,7 +225,7 @@ describe("never-pinned primitive receiver contracts (intrinsic vocabulary)", () 
       const start = src.indexOf(recv);
       expectDiagInResult(diagnostics, {
         message: `${name} expects Array[T], found 'i32'`,
-        code: "E0218",
+        code: "E0224",
         start,
         end: start + recv.length,
       });
@@ -265,7 +265,7 @@ describe("never-pinned primitive receiver contracts (intrinsic vocabulary)", () 
       const start = src.indexOf(recv);
       expectDiagInResult(diagnostics, {
         message: `${name} expects Map[K, V], found 'i32'`,
-        code: "E0218",
+        code: "E0224",
         start,
         end: start + recv.length,
       });
@@ -297,7 +297,7 @@ describe("never-pinned primitive receiver contracts (intrinsic vocabulary)", () 
       const start = src.indexOf(recv);
       expectDiagInResult(diagnostics, {
         message: `${name} expects Set[T], found 'i32'`,
-        code: "E0218",
+        code: "E0224",
         start,
         end: start + recv.length,
       });
@@ -317,7 +317,7 @@ describe("never-pinned primitive receiver contracts (intrinsic vocabulary)", () 
     const diagnostics = checkIntrinsic(src).diagnostics;
     expectDiagInResult(diagnostics, {
       message: "weak_upgrade requires a weak[T] value, found 'i32'",
-      code: "E0218",
+      code: "E0224",
       start: src.indexOf("7"),
       end: src.indexOf("7") + 1,
     });

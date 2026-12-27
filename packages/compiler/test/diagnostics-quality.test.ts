@@ -45,37 +45,37 @@ function expectExact(source: string, message: string, code?: string): Diagnostic
 
 describe("corpus: names and calls", () => {
   it("an unknown variable is named", () => {
-    expectExact("fn main() -> i32 {\n  let a = 1;\n  total + a\n}", "undefined variable 'total'", "E0205");
+    expectExact("fn main() -> i32 {\n  let a = 1;\n  total + a\n}", "undefined variable 'total'", "E0207");
   });
 
   it("a wrong argument type names the position, the function, and both types", () => {
     expectExact(
       'fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { add("1", 2) }',
       "argument 1 of 'add': expected 'i32', found 'string'",
-      "E0205",
+      "E0207",
     );
   });
 
   it("calling a non-function names the type", () => {
-    expectExact("fn main() -> i32 { let x = 5; x() }", "value of type 'i32' is not callable", "E0218");
+    expectExact("fn main() -> i32 { let x = 5; x() }", "value of type 'i32' is not callable", "E0224");
   });
 
   it("wrong arity names the function and both counts", () => {
     expectExact(
       "fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { add(1) }",
       "function 'add' expects 2 argument(s), found 1",
-      "E0218",
+      "E0224",
     );
   });
 
   it("an unknown function, type, struct, and method are each named with their kind", () => {
-    expectExact("fn main() -> i32 { fib(10) }", "undefined function 'fib'", "E0218");
-    expectExact("fn main() -> i32 { let x: Foo = 1; 0 }", "unknown type 'Foo'", "E0205");
-    expectExact("fn main() -> i32 { let p = Point { x: 1 }; 0 }", "unknown struct 'Point'", "E0205");
+    expectExact("fn main() -> i32 { fib(10) }", "undefined function 'fib'", "E0224");
+    expectExact("fn main() -> i32 { let x: Foo = 1; 0 }", "unknown type 'Foo'", "E0207");
+    expectExact("fn main() -> i32 { let p = Point { x: 1 }; 0 }", "unknown struct 'Point'", "E0207");
     expectExact(
       "fn main() -> i32 { let a: Array[i32] = Array.new(); a.smooth(); 0 }",
       "type 'Array[i32]' has no method 'smooth'",
-      "E0225",
+      "E0230",
     );
   });
 
@@ -83,12 +83,12 @@ describe("corpus: names and calls", () => {
     expectExact(
       "struct P { x: i32, y: i32 }\nfn main() -> i32 { let p = P { x: 1 }; 0 }",
       "missing field 'y' in struct literal 'P'",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1, z: 2 }; 0 }",
       "struct 'P' has no field 'z'",
-      "E0205",
+      "E0207",
     );
   });
 });
@@ -97,16 +97,16 @@ describe("corpus: types and operators", () => {
   it("mismatched if branches: the branch label names where, the summary names both types", () => {
     const result = compile('fn main() -> i32 { if true { 1 } else { "no" } }');
     const branch = findDiag(result.diagnostics, ["else branch: expected 'i32', found 'string'"]);
-    assert.equal(branch.code, "E0205");
+    assert.equal(branch.code, "E0207");
     findDiag(result.diagnostics, ["incompatible 'if' branch types: 'i32' and 'string'"]);
   });
 
   it("a non-bool condition names the position and both types", () => {
-    expectExact("fn main() -> i32 { if 1 { 2 } else { 3 } }", "if condition: expected 'bool', found 'i32'", "E0205");
+    expectExact("fn main() -> i32 { if 1 { 2 } else { 3 } }", "if condition: expected 'bool', found 'i32'", "E0207");
     expectExact(
       "fn main() -> i32 { while 1 { break } 0 }",
       "while condition: expected 'bool', found 'i32'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -114,23 +114,23 @@ describe("corpus: types and operators", () => {
     expectExact(
       'fn main() -> i32 { 1 + "s" }',
       "operator '+' requires numeric operands, found 'i32' and 'string'",
-      "E0205",
+      "E0207",
     );
   });
 
   it("a wrong function body names the function-body position and both types", () => {
-    expectExact('fn f() -> i32 { "s" }\nfn main() -> i32 { f() }', "function body: expected 'i32', found 'string'", "E0205");
+    expectExact('fn f() -> i32 { "s" }\nfn main() -> i32 { f() }', "function body: expected 'i32', found 'string'", "E0207");
   });
 
   it("a wrong initializer names the variable and both types", () => {
-    expectExact('fn main() -> i32 { let x: i32 = "s"; 0 }', "initializing 'x': expected 'i32', found 'string'", "E0205");
+    expectExact('fn main() -> i32 { let x: i32 = "s"; 0 }', "initializing 'x': expected 'i32', found 'string'", "E0207");
   });
 
   it("destructuring a non-tuple names the found type", () => {
     expectExact(
       "fn main() -> i32 { let (a, b) = 5; a }",
       "destructuring requires a tuple value, found 'i32'",
-      "E0210",
+      "E0215",
     );
   });
 
@@ -140,19 +140,19 @@ describe("corpus: types and operators", () => {
     expectExact(
       "struct S { x: i32 }\nfn main() -> i32 { let s: S[i32] = S { x: 1 }; 0 }",
       "struct 'S' is not generic and takes no type arguments",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "enum Color { Red }\nfn main() -> i32 { let c: Color[i32] = Color.Red; 0 }",
       "enum 'Color' is not generic and takes no type arguments",
-      "E0205",
+      "E0207",
     );
-    expectExact("fn main() -> i32 { let x: Pair[i32] = 1; 0 }", "unknown type 'Pair'", "E0205");
+    expectExact("fn main() -> i32 { let x: Pair[i32] = 1; 0 }", "unknown type 'Pair'", "E0207");
     // A trait is never a type: the message offers both mechanical rewrites.
     expectExact(
       "trait Wrap { fn wrap(self) -> i32 }\nfn f(x: Wrap[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "'Wrap' is a trait, not a type: write 'dyn Wrap' to take any value implementing it",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -160,12 +160,12 @@ describe("corpus: types and operators", () => {
     expectExact(
       "fn f(a: Option[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "type 'Option' expects 1 type argument(s), found 2",
-      "E0220",
+      "E0226",
     );
     expectExact(
       "fn f(a: Map[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "type 'Map' expects 2 type argument(s), found 1",
-      "E0220",
+      "E0226",
     );
   });
 
@@ -181,26 +181,26 @@ describe("corpus: assignment and control flow", () => {
     expectExact(
       "fn main() -> i32 { let x = 1; x = 2; 0 }",
       "cannot assign to immutable variable 'x'; change its declaration to 'let mut x'",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1 }; p.x = 2; 0 }",
       "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'",
-      "E0205",
+      "E0207",
     );
   });
 
   it("writing a parameter or 'for' variable says the binding is immutable by law", () => {
     const hint = "parameters and 'for' variables are immutable — introduce a 'let mut' binding";
-    expectExact("fn f(x: i32) -> i32 { x = 3; return x; }\nfn main() -> i32 { f(1) }", `cannot assign to immutable variable 'x'; ${hint}`, "E0205");
-    expectExact("fn main() -> i32 { for x in 0..3 { x = 5; } 0 }", `cannot assign to immutable variable 'x'; ${hint}`, "E0205");
+    expectExact("fn f(x: i32) -> i32 { x = 3; return x; }\nfn main() -> i32 { f(1) }", `cannot assign to immutable variable 'x'; ${hint}`, "E0207");
+    expectExact("fn main() -> i32 { for x in 0..3 { x = 5; } 0 }", `cannot assign to immutable variable 'x'; ${hint}`, "E0207");
   });
 
   it("a non-exhaustive match lists the missing variants and the catch-all escape", () => {
     expectExact(
       "enum E { A, B }\nfn f(e: E) -> i32 { match e { A => 1 } }\nfn main() -> i32 { 0 }",
       "match is not exhaustive: missing variant(s) 'B'; add arms for them, or a catch-all '_ =>'",
-      "E0210",
+      "E0215",
     );
   });
 
@@ -208,12 +208,12 @@ describe("corpus: assignment and control flow", () => {
     expectExact(
       "struct P { a: bool, b: bool }\nfn f(p: P) -> i32 { match p { P { a: true, b: false } => 1, P { a: false, b: true } => 2 } }\nfn main() -> i32 { 0 }",
       "match on P is not exhaustive: no arm covers P { a: true, b: true }; add a total struct pattern or a catch-all '_ =>'",
-      "E0210",
+      "E0215",
     );
   });
 
   it("'break' outside a loop says so", () => {
-    expectExact("fn main() -> i32 { break; 0 }", "'break' outside of a loop", "E0205");
+    expectExact("fn main() -> i32 { break; 0 }", "'break' outside of a loop", "E0207");
   });
 
   it("a mistyped loop label names the label and how labels are declared", () => {
@@ -228,14 +228,14 @@ describe("corpus: assignment and control flow", () => {
       "cannot iterate a value of type 'i32'",
       "only Array[T] values",
     ]);
-    expectExact("fn main() -> i32 { for x in 5 { 0 } 0 }", "loop body: expected 'unit', found 'i32'", "E0205");
+    expectExact("fn main() -> i32 { for x in 5 { 0 } 0 }", "loop body: expected 'unit', found 'i32'", "E0207");
   });
 
   it("'self' outside an impl points at impl methods", () => {
     expectExact(
       "fn main() -> i32 { self }",
       "undefined variable 'self'; 'self' names the receiver inside an impl method",
-      "E0205",
+      "E0207",
     );
   });
 });
@@ -245,7 +245,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       'fn main() -> i32 { let m: Map[string, i32] = Map.new(); m["a"]; 0 }',
       "cannot index a value of type 'Map[string, i32]'; use m.get(k), which answers Option[V]",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -259,7 +259,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       "fn main() -> i32 { let x = 1 as Option[i32]; 0 }",
       "cannot cast 'i32' to 'Option[i32]': the scalar cast table covers the numeric types and char/byte; a non-scalar conversion joins through 'impl From[i32] for Option[i32]' with a 'from' method ('s as Option[i32]'), or through 'impl TryFrom[i32] for Option[i32]' when it can fail ('s as? Option[i32]')",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -267,7 +267,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       "fn main() -> i32 { let o = Some(1); o?; 0 }",
       "operator '?' on 'Option[i32]' needs a function returning Option[R] — this function returns 'i32'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -275,7 +275,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       'fn main() -> i32 { if "a" < "b" { return 1; } 0 }',
       "cannot compare values of type 'string' and 'string' with '<' — use 'text.compare(a, b)' (import \"std/text\") for string ordering",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -283,7 +283,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       "fn f() -> Result[i32, string] { let v = Some(5)?; Ok(v) }\nfn main() -> i32 { 0 }",
       "operator '?' on 'Option[i32]' needs a function returning Option[R] — this function returns 'Result[i32, string]'; '?' does not convert between Option and Result",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -291,7 +291,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       "enum E { V(i32) }\nfn main() -> i32 { let v = E.V; 0 }",
       "variant 'E.V' has a payload; call it like a function",
-      "E0218",
+      "E0224",
     );
   });
 
@@ -299,7 +299,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       "fn id(x: i32) -> i32 { x }\nfn main() -> i32 { id.i32(1) }",
       "'id' is a function, not an enum: '.' names an enum's variants, like 'Result.Ok'",
-      "E0205",
+      "E0207",
     );
     // A local head answers FIRST in the fixed resolution order, so `x.A`
     // reads as a field access on the binding and the field voice names the
@@ -307,10 +307,10 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       "fn main() -> i32 { let x = 1; let e = x.A; 0 }",
       "cannot access field 'A' on non-struct type 'i32'",
-      "E0205",
+      "E0207",
     );
     // A plain typo stays the plain unknown-enum message.
-    expectExact("fn main() -> i32 { let e = Widget.A; 0 }", "unknown enum 'Widget'", "E0205");
+    expectExact("fn main() -> i32 { let e = Widget.A; 0 }", "unknown enum 'Widget'", "E0207");
   });
 });
 
@@ -331,7 +331,7 @@ describe("corpus: literals and parser recovery", () => {
     expectExact(
       "fn main() -> i32 { 99999999999999999999 }",
       "integer literal 99999999999999999999 is out of range for i32",
-      "E0205",
+      "E0207",
     );
   });
 });
@@ -347,7 +347,7 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       "fn main() -> i32 {\n  let count = 1;\n  let v = coutn + 1;\n  v\n}",
       "undefined variable 'coutn' — did you mean 'count'?",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -355,7 +355,7 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       "fn computeTotal(xs: Array[i32]) -> i32 { 0 }\nfn main() -> i32 { computeTotl([1]) }",
       "undefined function 'computeTotl' — did you mean 'computeTotal'?",
-      "E0218",
+      "E0224",
     );
   });
 
@@ -363,7 +363,7 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       "fn main() -> i32 {\n  let count = 1;\n  countt = 2;\n  count\n}",
       "undefined variable 'countt' — did you mean 'count'?",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -371,12 +371,12 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       "struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  let a = p.xx;\n  a\n}",
       "struct 'Point' has no field 'xx' — did you mean 'x'?",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1, ya: 2 };\n  p.x\n}",
       "struct 'Point' has no field 'ya' — did you mean 'y'?",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -384,7 +384,7 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.pushh(1);\n  0\n}",
       "type 'Array[i32]' has no method 'pushh' — did you mean 'push'?",
-      "E0225",
+      "E0230",
     );
   });
 
@@ -392,7 +392,7 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       "enum Color { Red, Green }\nfn main() -> i32 { let c = Color.Reed; 0 }",
       "enum 'Color' has no variant 'Reed' — did you mean 'Red'?",
-      "E0205",
+      "E0207",
     );
     expectMessage("enum Color { Red, Green }\nfn f(c: Color) -> i32 { match c { Red => 1, Ree => 2 } }\nfn main() -> i32 { 0 }", [
       "unknown variant 'Ree' in pattern; use 'Enum.Variant', 'Variant(binding)', or '_' — did you mean 'Red'?",
@@ -400,29 +400,29 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       'fn main() -> i32 { let x: String = "s"; 0 }',
       "unknown type 'String' — did you mean 'string'?",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "enum Color { Red }\nfn main() -> i32 { let c = Colorr.Red; 0 }",
       "unknown enum 'Colorr' — did you mean 'Color'?",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "struct Point { x: i32 }\nfn main() -> i32 { let p = Poit { x: 1 }; 0 }",
       "unknown struct 'Poit' — did you mean 'Point'?",
-      "E0205",
+      "E0207",
     );
   });
 
   it("a name nothing sits close to keeps the plain message on every surface", () => {
-    expectExact("fn main() -> i32 {\n  let a = 1;\n  total + a\n}", "undefined variable 'total'", "E0205");
-    expectExact("fn main() -> i32 { fibbonacci(1) }", "undefined function 'fibbonacci'", "E0218");
+    expectExact("fn main() -> i32 {\n  let a = 1;\n  total + a\n}", "undefined variable 'total'", "E0207");
+    expectExact("fn main() -> i32 { fibbonacci(1) }", "undefined function 'fibbonacci'", "E0224");
     expectExact(
       "struct Point { x: i32 }\nfn main() -> i32 { let p = Point { x: 1, zed: 2 }; p.x }",
       "struct 'Point' has no field 'zed'",
-      "E0205",
+      "E0207",
     );
-    expectExact("fn main() -> i32 { Widget.A }", "unknown enum 'Widget'", "E0205");
+    expectExact("fn main() -> i32 { Widget.A }", "unknown enum 'Widget'", "E0207");
   });
 
   it("a one- or two-letter typo suggests only a one-edit neighbor", () => {
@@ -432,9 +432,9 @@ describe("corpus: did-you-mean", () => {
     expectExact(
       "struct Pair { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Pair { x: 1, y: 2 };\n  p.xx\n}",
       "struct 'Pair' has no field 'xx' — did you mean 'x'?",
-      "E0205",
+      "E0207",
     );
-    expectExact("struct Pair { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Pair { x: 1, y: 2 };\n  p.n\n}", "struct 'Pair' has no field 'n'", "E0205");
+    expectExact("struct Pair { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Pair { x: 1, y: 2 };\n  p.n\n}", "struct 'Pair' has no field 'n'", "E0207");
   });
 });
 
@@ -445,12 +445,12 @@ describe("corpus: multi-file imports", () => {
       "cannot resolve import 'vec'",
       "imports resolve against the importing file's directory",
     ]);
-    assert.equal(hit.code, "E0202");
+    assert.equal(hit.code, "E0201");
     assert.equal(hit.severity, "error");
   });
 
   it("a use through a failed import stays quiet behind the import's own error", () => {
-    // The E0202 named the import; every qualified use through its module
+    // The E0201 named the import; every qualified use through its module
     // name is derivative of that one failure, so 'vec.sum' reports once —
     // not again as `unknown enum 'vec'` at the call site.
     const project = compileProject('import "vec";\nfn main() -> i32 { vec.sum([1, 2]) }', {
@@ -459,7 +459,7 @@ describe("corpus: multi-file imports", () => {
     assert.equal(project.result.ok, false);
     const errors = project.result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `one error only: ${JSON.stringify(project.result.diagnostics)}`);
-    assert.equal(errors[0]!.code, "E0202");
+    assert.equal(errors[0]!.code, "E0201");
   });
 
   it("an unresolvable dependency import names the dependency and its root", () => {
@@ -473,7 +473,7 @@ describe("corpus: multi-file imports", () => {
       "cannot resolve import 'geom/vec'",
       "then under dependency 'geom' at '/proj/vendor/geom'",
     ]);
-    assert.equal(hit.code, "E0202");
+    assert.equal(hit.code, "E0201");
   });
 
   it("an import two candidates answer is ambiguous, naming both", () => {
@@ -491,7 +491,7 @@ describe("corpus: multi-file imports", () => {
       "resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'",
       "a module binding must resolve to exactly one module",
     ]);
-    assert.equal(hit.code, "E0203");
+    assert.equal(hit.code, "E0202");
   });
 
   it("an unknown item of a resolved module names the qualified path", () => {
@@ -505,7 +505,7 @@ describe("corpus: multi-file imports", () => {
     expectExact(
       'extern "env" fn now() -> f64;\nfn main() -> i32 { now(1); 0 }',
       "function 'now' expects 0 argument(s), found 1",
-      "E0218",
+      "E0224",
     );
   });
 });
@@ -522,7 +522,7 @@ describe("corpus: the forgotten import", () => {
     );
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["unknown name 'text'"]);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
     assert.equal(
       hit.message,
       "unknown name 'text' — std/text exists but is not imported; add 'import \"std/text\";'",
@@ -584,7 +584,7 @@ describe("corpus: one diagnostic per root cause", () => {
       "expected parameter name, found '->' — if the function takes no parameters, drop the '(' before '->' and write 'fn f() -> i32'; otherwise write the parameter's name",
     );
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0205"),
+      !result.diagnostics.some((d) => d.code === "E0207"),
       `no type-check cascade: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -607,8 +607,8 @@ describe("corpus: one diagnostic per root cause", () => {
       "fn f() -> Slice[i32] {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  return xs[0..1];\n}\nfn main() -> i32 {\n  0\n}\n";
     const result = compile(source);
     assert.equal(result.ok, false);
-    const hits = result.diagnostics.filter((d) => d.code === "E0216");
-    assert.equal(hits.length, 1, `one E0216 only: ${JSON.stringify(result.diagnostics)}`);
+    const hits = result.diagnostics.filter((d) => d.code === "E0221");
+    assert.equal(hits.length, 1, `one E0221 only: ${JSON.stringify(result.diagnostics)}`);
     assert.match(hits[0]!.message, /root owner is one of its PARAMETERS/);
   });
 
@@ -616,17 +616,17 @@ describe("corpus: one diagnostic per root cause", () => {
     expectExact(
       "fn main() -> i32 {\n  let mk = Option.Some;\n  0\n}",
       "variant 'Option.Some' has a payload; call it like a function",
-      "E0218",
+      "E0224",
     );
     expectExact(
       "fn main() -> i32 {\n  let mk = Option.Nope;\n  0\n}",
       "enum 'Option' has no variant 'Nope'",
-      "E0205",
+      "E0207",
     );
   });
 
   it("a refused const initializer reports once — its use sites answer the annotation", () => {
-    // The E0211 names the initializer; the declaration still registers under
+    // The E0209 names the initializer; the declaration still registers under
     // its annotation, so every use site reads 'X' as an i32 and checks on.
     // Before the registration the sites re-reported the refusal as
     // `undefined variable 'X'` — two diagnostics per root cause. (A
@@ -636,10 +636,10 @@ describe("corpus: one diagnostic per root cause", () => {
     const source = "fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { X }\n";
     const result = compile(source);
     assert.equal(result.ok, false);
-    const shape = result.diagnostics.filter((d) => d.code === "E0211");
-    assert.equal(shape.length, 1, `one E0211 only: ${JSON.stringify(result.diagnostics)}`);
+    const shape = result.diagnostics.filter((d) => d.code === "E0209");
+    assert.equal(shape.length, 1, `one E0209 only: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0205"),
+      !result.diagnostics.some((d) => d.code === "E0207"),
       `no use-site re-report: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -648,10 +648,10 @@ describe("corpus: one diagnostic per root cause", () => {
     const source = "const rho_x: i32 = 1;\nfn main() -> i32 { rho_x }\n";
     const result = compile(source);
     assert.equal(result.ok, false);
-    const reserved = result.diagnostics.filter((d) => d.code === "E0211");
-    assert.equal(reserved.length, 1, `one E0211 only: ${JSON.stringify(result.diagnostics)}`);
+    const reserved = result.diagnostics.filter((d) => d.code === "E0209");
+    assert.equal(reserved.length, 1, `one E0209 only: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0205"),
+      !result.diagnostics.some((d) => d.code === "E0207"),
       `no use-site re-report: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -662,8 +662,8 @@ describe("corpus: one diagnostic per root cause", () => {
     const source = "const X: i32 = 1;\nfn X(a: i32) -> i32 { a }\nfn main() -> i32 { X(1) }\n";
     const result = compile(source);
     assert.equal(result.ok, false);
-    const collision = result.diagnostics.filter((d) => d.code === "E0211");
-    assert.equal(collision.length, 1, `one E0211 only: ${JSON.stringify(result.diagnostics)}`);
+    const collision = result.diagnostics.filter((d) => d.code === "E0209");
+    assert.equal(collision.length, 1, `one E0209 only: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(
       !result.diagnostics.some((d) => d.message.includes("undefined")),
       `the fn keeps the name: ${JSON.stringify(result.diagnostics)}`,
@@ -673,7 +673,7 @@ describe("corpus: one diagnostic per root cause", () => {
   // The open-expectation carrier: a light `=>` closure argument whose
   // parameter types cannot be derived BECAUSE the call carrying it was
   // already refused registers its parameter sites as open expectations keyed
-  // to the primary diagnostic instead of firing the closure-inference wall (E0222) — the user
+  // to the primary diagnostic instead of firing the closure-inference wall (E0228) — the user
   // fixes the real problem and the closure infers on the retry, so the wall
   // there would be a second diagnostic for one root cause. A call whose
   // frame holds no error keeps the pointed wall exactly as always: the
@@ -688,10 +688,10 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(result.ok, false);
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
-    assert.equal(errors[0]!.code, "E0225");
+    assert.equal(errors[0]!.code, "E0230");
     assert.ok(errors[0]!.message.includes("has no method 'sortWithh'"), errors[0]!.message);
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0222"),
+      !result.diagnostics.some((d) => d.code === "E0228"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -702,10 +702,10 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(result.ok, false);
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
-    assert.equal(errors[0]!.code, "E0218");
+    assert.equal(errors[0]!.code, "E0224");
     assert.ok(errors[0]!.message.includes("undefined function 'sortWithh'"), errors[0]!.message);
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0222"),
+      !result.diagnostics.some((d) => d.code === "E0228"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -716,9 +716,9 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(result.ok, false);
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
-    assert.equal(errors[0]!.code, "E0218");
+    assert.equal(errors[0]!.code, "E0224");
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0222"),
+      !result.diagnostics.some((d) => d.code === "E0228"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -732,9 +732,9 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(result.ok, false);
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
-    assert.equal(errors[0]!.code, "E0218");
+    assert.equal(errors[0]!.code, "E0224");
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0222"),
+      !result.diagnostics.some((d) => d.code === "E0228"),
       `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -745,16 +745,16 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(overloadResult.ok, false);
     const overloadErrors = overloadResult.diagnostics.filter((d) => d.severity === "error");
     assert.equal(overloadErrors.length, 1, `one error only: ${JSON.stringify(overloadResult.diagnostics)}`);
-    assert.equal(overloadErrors[0]!.code, "E0218");
+    assert.equal(overloadErrors[0]!.code, "E0224");
 
     const typed = "fn id[T](x: T) -> T { x }\nfn main() -> i32 { id[i32, i32](fn(a) => a); 0 }";
     const typedResult = compile(typed);
     assert.equal(typedResult.ok, false);
     const typedErrors = typedResult.diagnostics.filter((d) => d.severity === "error");
     assert.equal(typedErrors.length, 1, `one error only: ${JSON.stringify(typedResult.diagnostics)}`);
-    assert.equal(typedErrors[0]!.code, "E0220");
+    assert.equal(typedErrors[0]!.code, "E0226");
     assert.ok(
-      !typedResult.diagnostics.some((d) => d.code === "E0222"),
+      !typedResult.diagnostics.some((d) => d.code === "E0228"),
       `no follow-on wall: ${JSON.stringify(typedResult.diagnostics)}`,
     );
   });
@@ -767,8 +767,8 @@ describe("corpus: one diagnostic per root cause", () => {
       "fn wraps(x: i32) -> i32 { x }\nfn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.sortWithh(wraps(fn(a) => a));\n  0\n}";
     const result = compile(source);
     assert.equal(result.ok, false);
-    assert.equal(findDiag(result.diagnostics, ["type 'Array[i32]' has no method 'sortWithh'"]).code, "E0225");
-    assert.equal(findDiag(result.diagnostics, ["expected 'i32', found a '=>' closure"]).code, "E0222");
+    assert.equal(findDiag(result.diagnostics, ["type 'Array[i32]' has no method 'sortWithh'"]).code, "E0230");
+    assert.equal(findDiag(result.diagnostics, ["expected 'i32', found a '=>' closure"]).code, "E0228");
   });
 
   it("a closure with no fn type at all keeps the honest wall", () => {
@@ -778,7 +778,7 @@ describe("corpus: one diagnostic per root cause", () => {
     const source = "fn main() -> i32 {\n  let f = fn(a, b) => a - b;\n  0\n}";
     const result = compile(source);
     assert.equal(result.ok, false);
-    const walls = result.diagnostics.filter((d) => d.code === "E0222");
+    const walls = result.diagnostics.filter((d) => d.code === "E0228");
     assert.equal(walls.length, 1, `the wall fires: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(
       walls[0]!.message.includes("has nothing to pin its type"),
@@ -797,7 +797,7 @@ describe("corpus: one diagnostic per root cause", () => {
     assert.equal(syntax.length, 1, `one E0100 only: ${JSON.stringify(result.diagnostics)}`);
     assert.equal(syntax[0]!.message, "expected variable name, found '5'");
     assert.ok(
-      !result.diagnostics.some((d) => d.code === "E0205"),
+      !result.diagnostics.some((d) => d.code === "E0207"),
       `no checker follow-on: ${JSON.stringify(result.diagnostics)}`,
     );
   });
@@ -851,7 +851,7 @@ describe("corpus: one diagnostic per root cause", () => {
       "unknown variant 'Reed' in pattern",
       "did you mean 'Red'?",
     ]);
-    assert.equal(typo.code, "E0210");
+    assert.equal(typo.code, "E0215");
     findDiag(result.diagnostics, ["match is not exhaustive: missing variant(s) 'Red'"]);
     assert.ok(
       !result.diagnostics.some((d) => d.message.includes("unreachable match arm")),
@@ -907,7 +907,7 @@ describe("corpus: cascade attribution", () => {
       "the match scrutinee failed to check",
       "did not bind 'evs'",
     ]);
-    assert.equal(follow.code, "E0205");
+    assert.equal(follow.code, "E0207");
     assert.equal(follow.downstream, true, "the follower is marked downstream");
   });
 
@@ -994,7 +994,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
       "this arm's pattern failed to resolve",
       "did not bind 'evs'",
     ]);
-    assert.equal(follow.code, "E0205");
+    assert.equal(follow.code, "E0207");
     assert.equal(follow.downstream, true, "the follower is marked downstream");
   });
 
@@ -1043,7 +1043,7 @@ describe("corpus: cascade attribution — the write side and the destructuring l
         "the destructuring 'let' initializer failed to check",
         `did not bind '${name}'`,
       ]);
-      assert.equal(follow.code, "E0205");
+      assert.equal(follow.code, "E0207");
       assert.equal(follow.downstream, true, `'${name}' is marked downstream`);
     }
     assert.equal(
@@ -1150,7 +1150,7 @@ describe("corpus: a wrong tail on a real module", () => {
     return compileProject(`import "geom/vec";\n${mainBody}`, {
       path: "/proj/src/main.rho",
       // Only the rooted dependency candidate answers: a resolver that also
-      // took the as-written spelling reads as an ambiguous import (E0203).
+      // took the as-written spelling reads as an ambiguous import (E0202).
       resolve: (p) => (p === "/proj/vendor/geom/vec.rho" ? vecModule : null),
       scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
     });
@@ -1176,13 +1176,13 @@ describe("corpus: a wrong tail on a real module", () => {
   }
 
   it("a type the module does not carry names the module and the missing tail", () => {
-    expectProjectExact("fn main() -> i32 { let x: vec.Point = 1; 0 }", "module 'vec' has no type 'Point'", "E0205");
+    expectProjectExact("fn main() -> i32 { let x: vec.Point = 1; 0 }", "module 'vec' has no type 'Point'", "E0207");
     // The did-you-mean runs on the module's own types and spells the full
     // path — the prefix was spelled right, the tail carries the typo.
     expectProjectExact(
       "fn main() -> i32 { let x: vec.Iten = 1; 0 }",
       "module 'vec' has no type 'Iten' — did you mean 'vec.Item'?",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -1190,17 +1190,17 @@ describe("corpus: a wrong tail on a real module", () => {
     expectProjectExact(
       "fn main() -> i32 { let x: vec.helper = 1; 0 }",
       "'vec.helper' is a function, not a type",
-      "E0205",
+      "E0207",
     );
-    expectProjectExact("fn main() -> i32 { let x: vec = 1; 0 }", "'vec' is a module, not a type", "E0205");
+    expectProjectExact("fn main() -> i32 { let x: vec = 1; 0 }", "'vec' is a module, not a type", "E0207");
   });
 
   it("a variant path through a missing enum blames the tail, not the module", () => {
-    expectProjectExact("fn main() -> i32 { let e = vec.Wrong.Red; 0 }", "module 'vec' has no enum 'Wrong'", "E0205");
+    expectProjectExact("fn main() -> i32 { let e = vec.Wrong.Red; 0 }", "module 'vec' has no enum 'Wrong'", "E0207");
     expectProjectExact(
       "fn main() -> i32 { let e = vec.Colorr.Red; 0 }",
       "module 'vec' has no enum 'Colorr' — did you mean 'vec.Color'?",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -1208,7 +1208,7 @@ describe("corpus: a wrong tail on a real module", () => {
     const hit = expectProjectExact(
       "fn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Red => 1,\n  };\n  0\n}",
       "'vec' is a module, not an enum: the variant lives at 'vec.Color.Red'",
-      "E0210",
+      "E0215",
     );
     // The false-hint bar: the module IS imported here, so the message must
     // never claim the import is missing — the old wording did.
@@ -1223,7 +1223,7 @@ describe("corpus: a wrong tail on a real module", () => {
     expectProjectExact(
       "fn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Purple => 1,\n  };\n  0\n}",
       "'vec' is a module, not an enum: the path names the enum too — 'vec.Enum.Variant'",
-      "E0210",
+      "E0215",
     );
   });
 
@@ -1231,7 +1231,7 @@ describe("corpus: a wrong tail on a real module", () => {
     expectProjectExact(
       "fn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Wrong.Red => 1,\n    _ => 0,\n  };\n  0\n}",
       "module 'vec' has no enum 'Wrong'",
-      "E0210",
+      "E0215",
     );
   });
 
@@ -1239,28 +1239,28 @@ describe("corpus: a wrong tail on a real module", () => {
     expectProjectExact(
       'fn main() -> i32 { let p = vec.Wrong { name: "n", qty: 1 }; 0 }',
       "module 'vec' has no struct 'Wrong'",
-      "E0205",
+      "E0207",
     );
     expectProjectExact(
       'fn main() -> i32 { let p = vec.Itemm { name: "n", qty: 1 }; 0 }',
       "module 'vec' has no struct 'Itemm' — did you mean 'vec.Item'?",
-      "E0205",
+      "E0207",
     );
-    expectProjectExact('fn main() -> i32 { let p = vec { name: "n" }; 0 }', "'vec' is a module, not a struct", "E0205");
+    expectProjectExact('fn main() -> i32 { let p = vec { name: "n" }; 0 }', "'vec' is a module, not a struct", "E0207");
   });
 
   it("a short tail nothing sits one edit from earns no module did-you-mean", () => {
     // The make/main bar, through the module pool: 'make' is three edits from
     // the module's 'Main' and four from 'Item' — no one-edit neighbor, so the
     // message stays plain.
-    expectProjectExact("fn main() -> i32 { let p = vec.make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0205");
-    const hit = expectProjectExact("fn main() -> i32 { let p = vec.make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0205");
+    expectProjectExact("fn main() -> i32 { let p = vec.make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0207");
+    const hit = expectProjectExact("fn main() -> i32 { let p = vec.make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0207");
     assert.ok(!hit.message.includes("did you mean"), hit.message);
   });
 
   it("a head nothing answers for keeps the plain wording, in a project too", () => {
-    expectProjectExact("fn main() -> i32 { let x: nosuch.Point = 1; 0 }", "unknown type 'nosuch.Point'", "E0205");
-    expectProjectExact("fn main() -> i32 { let p = nosuch.Wrong { x: 1 }; 0 }", "unknown struct 'nosuch.Wrong'", "E0205");
+    expectProjectExact("fn main() -> i32 { let x: nosuch.Point = 1; 0 }", "unknown type 'nosuch.Point'", "E0207");
+    expectProjectExact("fn main() -> i32 { let p = nosuch.Wrong { x: 1 }; 0 }", "unknown struct 'nosuch.Wrong'", "E0207");
   });
 
   it("a head that is a declared value of another kind says what the name is", () => {
@@ -1269,17 +1269,17 @@ describe("corpus: a wrong tail on a real module", () => {
     expectExact(
       "struct Point { x: i32 }\nfn main() -> i32 { let e = Point.A; 0 }",
       "'Point' is a struct, not an enum: '.' names an enum's variants, like 'Result.Ok'",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "trait Draw { fn draw(self); }\nfn main() -> i32 { let e = Draw.X; 0 }",
       "'Draw' is a trait, not an enum: '.' names an enum's variants, like 'Result.Ok'",
-      "E0205",
+      "E0207",
     );
     expectExact(
       "enum Color { Red }\nfn main() -> i32 { let c = Color { x: 1 }; 0 }",
       "'Color' is an enum, not a struct",
-      "E0205",
+      "E0207",
     );
   });
 });
@@ -1289,7 +1289,7 @@ describe("corpus: the structured diagnostic fields", () => {
     const result = compile('fn main() -> i32 { let x: i32 = "s"; 0 }');
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["initializing 'x'"]);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
     assert.ok(hit.notes !== undefined && hit.notes.length === 1, JSON.stringify(hit.notes));
     const note = hit.notes[0]!;
     assert.equal(note.message, "expected 'i32' because of this annotation");
@@ -1303,7 +1303,7 @@ describe("corpus: the structured diagnostic fields", () => {
     const result = compile("fn main() -> i32 { let (v, w) = 5; return v; }");
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["did not bind 'v'"]);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
     assert.equal(hit.downstream, true, "the use is marked downstream of the pattern failure");
     assert.ok(hit.notes !== undefined && hit.notes.length === 1, JSON.stringify(hit.notes));
     const note = hit.notes[0]!;
@@ -1325,7 +1325,7 @@ describe("corpus: the structured diagnostic fields", () => {
     const result = compile("fn f(a: i32) -> i32 { a }\nfn main() -> i32 { f[i32](1) }");
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["takes no explicit type arguments"]);
-    assert.equal(hit.code, "E0220");
+    assert.equal(hit.code, "E0226");
     assert.deepEqual(hit.data, { fix: "remove-type-args" });
   });
 
@@ -1352,7 +1352,7 @@ describe("corpus: the structured diagnostic fields", () => {
     const result = compile("#[export]\nstruct Helper { n: i32 }\nfn main() -> i32 { 0 }");
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["carries #[export] but is not pub"]);
-    assert.equal(hit.code, "E0231");
+    assert.equal(hit.code, "E0238");
     assert.deepEqual(hit.data, { fix: "make-pub", name: "Helper", kind: "type" });
   });
 
@@ -1362,7 +1362,7 @@ describe("corpus: the structured diagnostic fields", () => {
     const hit = findDiag(result.diagnostics, ["initializing 'x'"]);
     const rendered = formatDiagnostic(source, hit, "main.rho");
     // The main header keeps the problem-matcher shape; only it carries it.
-    assert.match(rendered, /^main\.rho:\d+:\d+: error\[E0205\]: initializing 'x'/);
+    assert.match(rendered, /^main\.rho:\d+:\d+: error\[E0207\]: initializing 'x'/);
     // The note is its own labeled snippet under the main one.
     assert.match(rendered, /note: expected 'i32' because of this annotation/);
     assert.match(rendered, /\|\s+\^\^\^/);

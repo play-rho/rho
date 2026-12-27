@@ -34,7 +34,7 @@ const flat = (hint: WireInlayHint) => ({
  * - slice views (`xs[start..end]`): the binding hovers `Slice[i32]`, the
  *   after-dot surface is exactly the view's three methods (len,
  *   getUnchecked, setUnchecked — not the Array surface), a re-slice binding
- *   and a slice expression answer the same, and the move law's E0205
+ *   and a slice expression answer the same, and the move law's E0207
  *   publishes pointed at the moved use.
  * - the Show trait: a user impl's `show` completes and hovers with its own
  *   signature; a compiler-printed type's `show` hovers with the default
@@ -48,7 +48,7 @@ const flat = (hint: WireInlayHint) => ({
  *   width-bound refusal publishes pointed at the spec digits.
  * - `mut self` methods: `h.` completes the imported Heap surface, `h.push`
  *   hovers the checker's `mut self` signature with the module's doc, and
- *   the E0212 mut-place refusal publishes pointed at the immutable
+ *   the E0216 mut-place refusal publishes pointed at the immutable
  *   declaration.
  * - closures with expected-type inference (`fn(a, b) => a - b`): the `fn`
  *   keyword hovers the inferred fn type with the light-form note, each
@@ -196,7 +196,7 @@ describe("slice views: the LSP surfaces", () => {
     }
   });
 
-  it("publishes the move law's E0205 pointed at the moved binding's use", () => {
+  it("publishes the move law's E0207 pointed at the moved binding's use", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-slicemove-"));
       declareDependencies(dir, [
         { route: "std", root: STD_PKG_ROOT, packageName: "@play-rho/std" },
@@ -464,7 +464,7 @@ describe("mut self methods on imported std wrappers: the LSP surfaces", () => {
     }
   });
 
-  it("publishes the E0212 mut-place refusal pointed at the immutable declaration", () => {
+  it("publishes the E0216 mut-place refusal pointed at the immutable declaration", () => {
     if (!existsSync(join(STD_PKG_ROOT, "..", "rho-libs", "collections", "src", "pqueue.rho"))) return;
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-mutplace-"));
       declareDependencies(dir, [

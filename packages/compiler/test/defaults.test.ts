@@ -32,7 +32,7 @@ function parseExprText(fragment: string): Expr {
  * the default expression there (no hidden thunk — a defaulted string
  * literal allocates a fresh object per omitting call, so the run's leak
  * counter pins the fill's copy law). Pinned here: omission and explicit
- * passing, the constant law (E0205) and its accepted forms, the trailing
+ * passing, the constant law (E0207) and its accepted forms, the trailing
  * shape, the surface laws (overload members, trait requirements and impls,
  * externs, `self`), generics (the default type-checks against the
  * instantiated signature; a T-mention is refused), the formatter's
@@ -57,7 +57,7 @@ async function runMain(source: string, expected: number | bigint): Promise<void>
   assert.equal(live(), 0, "program must end with zero live objects");
 }
 
-function expectCheckerError(source: string, message: string, code = "E0205"): void {
+function expectCheckerError(source: string, message: string, code = "E0207"): void {
   const result = check(source);
   assert.equal(result.ok, false, "expected the program to be rejected");
   const hit = result.diagnostics.find((d) => d.message === message);
@@ -169,7 +169,7 @@ describe("default parameter values", () => {
     expectCheckerError(
       "fn rep[T](x: T = 0) -> T {\n  x\n}\nfn main() -> i32 {\n  rep[string]();\n  return 0;\n}",
       "type parameter 'T' is pinned to 'string' by the explicit type arguments, but argument 1 of 'rep' gives 'i32'",
-      "E0219",
+      "E0225",
     );
   });
 
@@ -220,17 +220,17 @@ describe("default parameter values", () => {
     );
   });
 
-  it("a non-constant default is E0205", () => {
+  it("a non-constant default is E0207", () => {
     expectCheckerError(
       "fn side() -> i32 {\n  1\n}\nfn f(x: i32 = side()) -> i32 {\n  x\n}\nfn main() -> i32 {\n  f()\n}",
-      "the default of parameter 'x' of 'f' must be a constant expression — a literal, a 'const' item or an enum constructor (E0205): a default is inlined into every call site that omits the argument, so a form with a side effect or a runtime value has nothing to inline",
+      "the default of parameter 'x' of 'f' must be a constant expression — a literal, a 'const' item or an enum constructor (E0207): a default is inlined into every call site that omits the argument, so a form with a side effect or a runtime value has nothing to inline",
     );
   });
 
-  it("a runtime name in a default is E0205", () => {
+  it("a runtime name in a default is E0207", () => {
     expectCheckerError(
       "fn f(x: i32, y: i32 = x) -> i32 {\n  x + y\n}\nfn main() -> i32 {\n  f(1)\n}",
-      "the default of parameter 'y' of 'f' must be a constant expression — a literal, a 'const' item or an enum constructor; 'x' names no constant (E0205)",
+      "the default of parameter 'y' of 'f' must be a constant expression — a literal, a 'const' item or an enum constructor; 'x' names no constant (E0207)",
     );
   });
 
@@ -241,7 +241,7 @@ describe("default parameter values", () => {
     );
     expectCheckerError(
       "fn f(w: i32 = NOT_A_CONST) -> i32 {\n  w\n}\nfn main() -> i32 {\n  f()\n}",
-      "the default of parameter 'w' of 'f' must be a constant expression — a literal, a 'const' item or an enum constructor; 'NOT_A_CONST' names no constant (E0205)",
+      "the default of parameter 'w' of 'f' must be a constant expression — a literal, a 'const' item or an enum constructor; 'NOT_A_CONST' names no constant (E0207)",
     );
   });
 
@@ -260,12 +260,12 @@ describe("default parameter values", () => {
     expectCheckerError(
       "fn pad(s: string, width: i32 = 8) -> string {\n  s\n}\nfn main() -> i32 {\n  pad()\n}",
       "function 'pad' expects between 1 and 2 argument(s), found 0 — the trailing parameters with '= expr' defaults may be omitted",
-      "E0218",
+      "E0224",
     );
     expectCheckerError(
       "fn pad(s: string, width: i32 = 8) -> string {\n  s\n}\nfn main() -> i32 {\n  pad(\"a\", 2, 3)\n}",
       "function 'pad' expects between 1 and 2 argument(s), found 3 — the trailing parameters with '= expr' defaults may be omitted",
-      "E0218",
+      "E0224",
     );
   });
 
@@ -273,12 +273,12 @@ describe("default parameter values", () => {
     expectCheckerError(
       "fn g(x: i32) -> i32 {\n  x\n}\nfn g(x: i32, y: i32 = 0) -> i32 {\n  x + y\n}\nfn main() -> i32 {\n  g(1)\n}",
       "cannot overload 'g' while default parameters are in play: resolution reads only the written arguments, so a default inside a set would never fill — write one function whose trailing parameters carry '= expr' and every call omits them there",
-      "E0218",
+      "E0224",
     );
     expectCheckerError(
       "fn h(x: i32, y: i32 = 0) -> i32 {\n  x + y\n}\nfn h(s: string) -> i32 {\n  1\n}\nfn main() -> i32 {\n  h(1)\n}",
       "cannot overload 'h' while default parameters are in play: resolution reads only the written arguments, so a default inside a set would never fill — write one function whose trailing parameters carry '= expr' and every call omits them there",
-      "E0218",
+      "E0224",
     );
   });
 
@@ -425,10 +425,10 @@ describe("default parameter values", () => {
       ),
       JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`)),
     );
-    assert.ok(result.diagnostics.some((d) => d.code === "E0206"));
+    assert.ok(result.diagnostics.some((d) => d.code === "E0236"));
   });
 
-  it("refuses a default on a trait requirement's parameter (the surface law, E0205)", () => {
+  it("refuses a default on a trait requirement's parameter (the surface law, E0207)", () => {
     // A trait requirement is the signature every impl and every bound call
     // must match; the default is one function's own call-site law, so it has
     // no meaning there. The span is the default expression itself.
@@ -437,7 +437,7 @@ describe("default parameter values", () => {
       "a parameter default has no meaning here: a trait requirement's signature is the surface every impl and every bound call must match — defaults are one function's own call-site law, so they have no meaning here";
     const hit = check(source).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
     assert.equal(hit.start, source.indexOf("= 1") + 2);
     assert.equal(hit.end, source.indexOf("= 1") + 3);
   });

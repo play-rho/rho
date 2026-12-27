@@ -63,36 +63,36 @@ describe("view element positions: the fixed-array law", () => {
     // The local annotation.
     expectError(
       `fn main() -> i32 {\n  ${SLICE_LOCAL}  let a: [Slice[i32]; 1] = [s];\n  return 0;\n}`,
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
     // The fn return type — the shape that made the hole real: the array of
     // views crossed the return and the caller read freed memory.
     expectError(
       "fn make(xs: Array[i32]) -> [Slice[i32]; 1] {\n  let s = xs[0..2];\n  let a: [Slice[i32]; 1] = [s];\n  return a;\n}\nfn main() -> i32 { return 0; }",
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
     // A fn parameter, a heap-struct field, an inline-enum payload, a packed
     // struct's field: every spelling resolves through the same element law.
     expectError(
       "fn take(w: [Slice[i32]; 1]) -> i32 { return w[0].len(); }\nfn main() -> i32 { return 0; }",
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
     expectError(
       "struct H { w: [Slice[i32]; 1] }\nfn main() -> i32 { return 0; }",
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
     expectError(
       "enum Holder { Empty, Full([Slice[i32]; 1]) }\nfn main() -> i32 { return 0; }",
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
     expectError(
       "#[repr(packed)] struct P { w: [Slice[i32]; 1] }\nfn main() -> i32 { return 0; }",
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
   });
@@ -103,12 +103,12 @@ describe("view element positions: the fixed-array law", () => {
     // array can exist.
     expectError(
       `fn main() -> i32 {\n  ${SLICE_LOCAL}  let a = [s; 2];\n  return 0;\n}`,
-      "E0216",
+      "E0221",
       "collections cannot hold 'Slice[i32]'",
     );
     expectError(
       "fn make(xs: Array[i32]) -> [Slice[i32]; 2] {\n  let s = xs[0..2];\n  return [s, s];\n}\nfn main() -> i32 { return 0; }",
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
   });
@@ -117,13 +117,13 @@ describe("view element positions: the fixed-array law", () => {
     // The closure capture of a fixed array of slices.
     expectError(
       `fn main() -> i32 {\n  ${SLICE_LOCAL}  let a: [Slice[i32]; 1] = [s];\n  let f = fn() -> i32 { return a[0][1]; };\n  return f();\n}`,
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
     // The heap struct embedding, returned whole.
     expectError(
       "struct H { w: [Slice[i32]; 1] }\nfn make() -> H {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(7); xs.push(8);\n  let s = xs[0..2];\n  return H { w: [s] };\n}\nfn main() -> i32 { return 0; }",
-      "E0216",
+      "E0221",
       "fixed arrays cannot hold 'Slice[i32]'",
     );
   });
@@ -134,25 +134,25 @@ describe("view element positions: the fixed-array law", () => {
     // The plain inferred literal (a heap Array of views).
     expectError(
       `${viewPre}  let w = [v, v];\n  return 0;\n}`,
-      "E0216",
+      "E0221",
       "arrays cannot hold 'View[V]'",
     );
     // The repeat spelling.
     expectError(
       `${viewPre}  let w = [v; 2];\n  return 0;\n}`,
-      "E0216",
+      "E0221",
       "arrays cannot hold 'View[V]'",
     );
     // The Array.new fill.
     expectError(
       `${viewPre}  let w = Array.new(2, v);\n  return 0;\n}`,
-      "E0216",
+      "E0221",
       "arrays cannot hold 'View[V]'",
     );
     // The tuple element.
     expectError(
       `${viewPre}  let t = (v, 1);\n  return 0;\n}`,
-      "E0216",
+      "E0221",
       "tuples cannot hold 'View[V]'",
     );
   });

@@ -8,8 +8,8 @@ import { check, compile, formatResult, instantiateRho } from "../src/index.js";
  * for F` headers (E on the trait name, one `fn from(e: E) -> F` method with
  * no self) and the lowerer inserts the `from` call before the existing
  * early-return. Without a From impl the existing pointed `?` diagnostic
- * names both error types and the header that would bridge them (E0205, the
- * `?` site's own voice). The impl header's own law is the E0226 family.
+ * names both error types and the header that would bridge them (E0207, the
+ * `?` site's own voice). The impl header's own law is the E0231 family.
  */
 
 async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
@@ -370,7 +370,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
     `,
       "incompatible error type in '?': expected 'B', found 'A' — no From[A] for B; write 'impl From[A] for B' with a 'from' method, or convert before the '?'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -387,7 +387,7 @@ describe("? with From conversion: the refusals and their voices", () => {
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 
-  it("a From impl with a self-taking from refuses with the pointed E0226 voice", () => {
+  it("a From impl with a self-taking from refuses with the pointed E0231 voice", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -400,11 +400,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "the 'from' method takes exactly one non-self parameter: write 'fn from(e: A) -> B' — it is a conversion function, not a method call",
-      "E0226",
+      "E0231",
     );
   });
 
-  it("a From impl whose signature mismatches the header refuses E0226", () => {
+  it("a From impl whose signature mismatches the header refuses E0231", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -417,11 +417,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "the 'from' method must convert 'A' into 'B': write 'fn from(e: A) -> B'",
-      "E0226",
+      "E0231",
     );
   });
 
-  it("a From impl carrying other methods refuses E0226", () => {
+  it("a From impl carrying other methods refuses E0231", () => {
     const errs = check(`
       enum A { Ax(i32) }
       enum B { Bx(i32) }
@@ -431,10 +431,10 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
       fn main() -> i32 { return 0; }
     `).diagnostics.filter((d) => d.severity === "error");
-    assert.ok(errs.some((e) => e.code === "E0226" && e.message.includes("exactly one method 'fn from(e: A) -> B'")), JSON.stringify(errs));
+    assert.ok(errs.some((e) => e.code === "E0231" && e.message.includes("exactly one method 'fn from(e: A) -> B'")), JSON.stringify(errs));
   });
 
-  it("a From impl without the source type argument refuses E0226", () => {
+  it("a From impl without the source type argument refuses E0231", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -447,11 +447,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "a From impl names the source type on the trait's header: write 'impl From[S] for T' with one type argument, and one method 'fn from(s: S) -> T'",
-      "E0226",
+      "E0231",
     );
   });
 
-  it("a duplicate From impl for the same pair refuses E0226", () => {
+  it("a duplicate From impl for the same pair refuses E0231", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -469,11 +469,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "duplicate From impl: 'From[A] for B' is already defined — one conversion per pair",
-      "E0226",
+      "E0231",
     );
   });
 
-  it("a From impl targeting a primitive refuses E0226", () => {
+  it("a From impl targeting a primitive refuses E0231", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -485,11 +485,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "a From impl converts into a user struct or enum, or a scalar prim, string or Bytes — 'Array[i32]' has no conversion surface to join",
-      "E0226",
+      "E0231",
     );
   });
 
-  it("a From impl targeting a generic parameter form refuses E0226", () => {
+  it("a From impl targeting a generic parameter form refuses E0231", () => {
     const errs = check(`
       enum A { Ax(i32) }
       struct Wrap[T] { v: T }
@@ -501,7 +501,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(
-      errs.some((e) => e.code === "E0226" && e.message.includes("cannot target a generic type's parameter form")),
+      errs.some((e) => e.code === "E0231" && e.message.includes("cannot target a generic type's parameter form")),
       JSON.stringify(errs),
     );
   });
@@ -515,11 +515,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "trait 'From' is the compiler's conversion trait — the '?' operator consults 'impl From[E] for F' headers; it cannot be re-declared",
-      "E0225",
+      "E0230",
     );
   });
 
-  it("type arguments on another trait's impl header refuse E0225", () => {
+  it("type arguments on another trait's impl header refuse E0230", () => {
     expectExactError(
       `
       trait Show {
@@ -534,7 +534,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "trait 'Show' takes no type arguments on the impl header; only 'From[E]' and 'TryFrom[S]' name a source type there",
-      "E0225",
+      "E0230",
     );
   });
 
@@ -703,7 +703,7 @@ describe("the conversion spellings: as and as?", () => {
     expectExactError(
       "fn main() -> i32 { let x: i64 = 3; let y = x as? i32; return 0; }",
       "cannot 'i64 as? i32': the scalar cast table is total — 'i64 as i32' already converts, truncating or saturating by the table; 'as?' converts through 'impl TryFrom[S] for T'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -722,7 +722,7 @@ describe("the conversion spellings: as and as?", () => {
     expectExactError(
       "fn main() -> i32 { let n = \"5\" as? i32; return 0; }",
       "cannot 'string as? i32': no TryFrom[string] for i32 impl in this project — write 'impl TryFrom[string] for i32' with a 'fn tryFrom(s: string) -> Result[i32, E]' method, or use 'as' for the pairs the scalar cast table owns",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -730,7 +730,7 @@ describe("the conversion spellings: as and as?", () => {
     expectExactError(
       "impl From[i64] for i32 {\n  fn from(x: i64) -> i32 { return x as i32; }\n}\nfn main() -> i32 { return 0; }",
       "the scalar cast table owns 'i64 as i32' — the built-in law wins where both apply, so a From impl cannot shadow it; the table answers 'i64 as i32' directly",
-      "E0226",
+      "E0231",
     );
     const result = check(
       "impl TryFrom[i64] for i32 {\n  fn tryFrom(x: i64) -> Result[i32, string] { return Ok(x as i32); }\n}\nfn main() -> i32 { return 0; }",
@@ -746,7 +746,7 @@ describe("the conversion spellings: as and as?", () => {
     expectExactError(
       "enum E { Ex }\nstruct T2 { n: i32 }\nimpl TryFrom[string] for T2 {\n  fn tryFrom(s: string) -> Result[string, E] { return Ok(s); }\n}\nfn main() -> i32 { return 0; }",
       "the 'tryFrom' method answers 'Result[T2, E]' — the fallible conversion's own shape; write 'fn tryFrom(s: string) -> Result[T2, E]' with the error type the conversion fails with",
-      "E0226",
+      "E0231",
     );
   });
 
@@ -799,7 +799,7 @@ describe("the impl shape laws: exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "a From impl carries exactly one method 'fn from(e: A) -> B'",
-      "E0226",
+      "E0231",
       66,
       70,
     );
@@ -817,7 +817,7 @@ describe("the impl shape laws: exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "a TryFrom impl carries exactly one method 'fn tryFrom(s: string) -> Result[Len, E]'",
-      "E0226",
+      "E0231",
       72,
       79,
     );
@@ -834,7 +834,7 @@ describe("the impl shape laws: exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "the 'tryFrom' method takes exactly one non-self parameter: write 'fn tryFrom(s: string) -> Result[Len, E]' — it is a conversion function, not a method call",
-      "E0226",
+      "E0231",
       72,
       79,
     );
@@ -854,7 +854,7 @@ describe("the impl shape laws: exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "duplicate TryFrom impl: 'TryFrom[string] for Len' is already defined — one conversion per pair",
-      "E0226",
+      "E0231",
       145,
       160,
     );

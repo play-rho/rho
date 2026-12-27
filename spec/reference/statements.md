@@ -6,9 +6,9 @@ precedence, casts, `match` and the pattern grammar, `if let`/`while let`,
 closures and function values, and the string and printing laws. Every `###`
 heading here is covered by one runnable index program under `tests/syntax/`
 (compiled, run and leak-checked by `tools/syntax-index.test.mjs`). The
-section's rules name their diagnostic families inline — E0209 (deferred
-init), E0210 (match and patterns), E0218 (calls), E0223 (closures and
-captures), E0005 (string escapes), E0100/E0205 (format specs); the registry
+section's rules name their diagnostic families inline — E0214 (deferred
+init), E0215 (match and patterns), E0224 (calls), E0229 (closures and
+captures), E0005 (string escapes), E0100/E0207 (format specs); the registry
 — one row per code, the single source of truth — is
 `spec/internals/diagnostics.md`.
 
@@ -660,7 +660,7 @@ section's `mut self` law). Heap receivers (`string`,
   type — in Rust's order; a misplaced flag, an unknown letter (`:z`), an empty spec (`:`
   with nothing after it) or a `.` with no digits are compile-time errors (E0100) that
   name the problem, and a spec that does not apply to the expression's type is too
-  (E0205: a radix on `f64`, a `+` or `.` on `bool`/`char`, `,` on a `bool`, `#` without
+  (E0207: a radix on `f64`, a `+` or `.` on `bool`/`char`, `,` on a `bool`, `#` without
   a radix type, a dynamic width or precision whose expression is not `i32`). The literal
   numeric knobs are bounded — a width digit run past 1024
   or a precision run past 27 (std/fmt's fixed-form domain) is refused at its digits with

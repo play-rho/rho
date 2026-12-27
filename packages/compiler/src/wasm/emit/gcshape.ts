@@ -29,7 +29,7 @@ export function moduleHasWeakSlots(module: IrModule): boolean {
  * marker on the death paths, and the hook call in the struct branches); a
  * module without hooks emits the walk byte-identical to the pre-hook shape.
  * Only user structs can carry one — value structs, enums, closures and the
- * compiler's cells never do (E0227 refuses the impls).
+ * compiler's cells never do (E0232 refuses the impls).
  */
 export function moduleHasDropHooks(module: IrModule): boolean {
   return module.structs.some((s) => s.dropFunc !== undefined);
