@@ -31,6 +31,7 @@ const COMMANDS = [
   "new",
   "add",
   "remove",
+  "deps",
   "package",
   "pack",
   "sync",
