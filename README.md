@@ -144,8 +144,8 @@ The run prints `84 / 2 = 42` and `pi is about 3.14`.
 
 `print` and `println` write through WASI's `fd_write`, so the same binary
 prints under Node and every WASI host; the standard library rides along as
-ordinary rho sources your imports resolve — `import "std/json";` pulls the
-JSON module in one line.
+ordinary rho sources your imports resolve — `rho add @play-rho/std` declares
+it once, and `import "std/json";` pulls the JSON module in.
 
 Control flow is expression-shaped: `for n in 1..5` walks a range, `for x in xs`
 walks arrays, strings and slices, and `if let`, `while let` and `let ... else`
