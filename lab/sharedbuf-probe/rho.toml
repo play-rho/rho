@@ -1,0 +1,15 @@
+# The shared-buffer probe's own build: the threads tier AND a region large
+# enough for the zero-copy leg's two resident buffers (shared.rho: x at +64,
+# y at +64 + 4*262144 = +1048640, ending at +2097216 — 2.5 MiB leaves the
+# tail slack). copying.rho's chunk storage (~256 KiB at cap 32768) fits with
+# room to spare; serial.rho touches no region at all.
+[package]
+name = "sharedbuf-probe"
+version = "0.1.0"
+
+[build]
+features = ["threads"]
+shared-region-bytes = 2621440
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }

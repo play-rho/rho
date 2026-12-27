@@ -1,0 +1,209 @@
+// Lab probe (the shared numeric buffer's validating probe, lab/sharedbuf-probe):
+// the ZERO-COPY leg. One shared buffer — N f32 elements of x and N of y laid
+// out in the shared memory region — TWO workers running the saxpy kernel
+// y = alpha * x + y (niter() steps of it) over disjoint spans of the SAME
+// buffer with no copy anywhere (the elements never leave the region; the
+// workers read and write the region's raw words in place through core/raw's
+// plain loads and stores, each f32 riding its bit pattern through
+// fromBits/toBits), and the HOST — both the rho main instance here and the
+// JS harness's Float32Array over the same SharedArrayBuffer — reading the
+// result back through its own view of the same bytes.
+//
+// THE PROTOCOL (all of it the program's own layout, the shared region's
+// law today): the fresh shared memory starts zeroed, so the fill flag at
+// +0 and the two done flags at +4 and +8 need no initialization. Main
+// fills x and y through plain stores, then publishes the fill flag with a
+// SEQUENTIALLY CONSISTENT atomic store (the publish half of the ordering
+// law: every plain store before the flag is visible to a worker that
+// observed the flag). Each worker parks in pollI32 until the flag moves,
+// runs rounds() rounds of the kernel over its own disjoint span (worker 0:
+// [0, HALF), worker 1: [HALF, N) — the fixed split, one output range to
+// exactly one worker), publishing nothing per round (the spans are
+// disjoint, plain access needs no atomic), then adds its done flag
+// atomically (publish-then-flag again). Main spins on the two flags under
+// the WATCHDOG budget, then reads y through its own view (plain loads) and
+// prints the checksum: the i64 wrap sum of every output's raw f32 bit
+// pattern. serial.rho and copying.rho print the SAME line for the same
+// constants — bit-exactness across the three shapes is the probe's
+// exactness verdict, checked by the harness (run.mjs) against its
+// JavaScript replica, never asserted here.
+//
+// The kernel is sampled-verified in main: 17 fixed indices have their
+// whole rounds()-round value recomputed from the fill formula and held
+// against the stored bits, so a CLI run answers with a real verdict at a
+// cost rounds()*niter()*17 — nothing — while the timed body stays the
+// shared path alone.
+//
+// The const functions are the probe's parameter law:
+// lab/sharedbuf-probe/run.mjs rewrites exactly these two-line shapes per
+// measured variant (the fir.rho size-function convention).
+
+import "std/atomic";
+import "core/raw";
+
+fn niter() -> i32 {
+  1
+}
+
+fn rounds() -> i32 {
+  400
+}
+
+const N: i32 = 262144;
+
+const HALF: i32 = 131072;
+
+// The buffer layout: x at +64 (past the flag block), y at +64 + 4*N.
+const XOFF: i32 = 64;
+
+const YOFF: i32 = 1048640;
+
+const SPINS: i32 = 2000000000;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  // Park past the fill: the generation-counter pattern re-checks after
+  // every park, so a spurious wake never releases a worker early.
+  atomic.waitPastI32(base + 0, 0);
+  let start = workerId * HALF;
+  let end = start + HALF;
+  let xp = base + XOFF;
+  let yp = base + YOFF;
+  let steps = niter();
+  let one: f32 = 1.0;
+  let alpha: f32 = one / 2.0;
+  let ka: f32 = one;
+  let mut r = 0;
+  while r < rounds() {
+    let mut i = start;
+    while i < end {
+      let t = alpha * f32.fromBits(raw.load32(xp + i * 4));
+      let mut y = f32.fromBits(raw.load32(yp + i * 4));
+      let mut k = 0;
+      while k < steps {
+        y = y * ka + t;
+        k += 1;
+      }
+      raw.store32(yp + i * 4, y.toBits());
+      i += 1;
+    }
+    r += 1;
+  }
+  atomic.addI32(base + 4 + workerId * 4, 1);
+  0
+}
+
+// The host's view exports: the addresses the JS harness cuts its
+// Float32Array over (the SharedArrayBuffer read-back leg). Constants of
+// the layout above — the harness holds N and reads bytes, so one pointer
+// per buffer is all it needs.
+#[cfg(threads)]
+pub fn probeXPtr() -> i32 {
+  atomic.regionBase() + XOFF
+}
+
+#[cfg(threads)]
+pub fn probeYPtr() -> i32 {
+  atomic.regionBase() + YOFF
+}
+
+// One element's fill value from the 32-bit LCG stream seeded `seed`
+// stepped `idx` times: u as f32 * scale - half, exactly the fill() order.
+fn fillAt(mut state: i32, idx: i32) -> f32 {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut s = 0;
+  while s < idx {
+    state = state * 1664525 + 1013904223;
+    s += 1;
+  }
+  state = state * 1664525 + 1013904223;
+  let u = state >> 8 & 16777215;
+  u as f32 * scale - half
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  let n = N;
+  let xp = base + XOFF;
+  let yp = base + YOFF;
+  // The fill: x from the LCG seeded 123456789, y from the stream seeded
+  // 765432109, plain stores (no worker is reading yet — the flag is the
+  // ordering).
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut xs: i32 = 123456789;
+  let mut ys: i32 = 765432109;
+  let mut i = 0;
+  while i < n {
+    xs = xs * 1664525 + 1013904223;
+    let ux = xs >> 8 & 16777215;
+    raw.store32(xp + i * 4, (ux as f32 * scale - half).toBits());
+    ys = ys * 1664525 + 1013904223;
+    let uy = ys >> 8 & 16777215;
+    raw.store32(yp + i * 4, (uy as f32 * scale - half).toBits());
+    i += 1;
+  }
+  // The publish-then-flag handoff: store the fill flag FIRST, then wake
+  // the parked workers (up to 2) — the handoff pattern's whole law, since
+  // a worker parked in pollI32 wakes on a NOTIFY, never on the store
+  // alone. (The in-process host-view leg caught the first draft of this
+  // program missing the notify: a worker that booted before the fill
+  // parked forever and the run watchdog-trapped. The CLI pool's runs
+  // passed on scheduling luck — worker boot is slower than the fill —
+  // which is exactly the lost-wake class the pattern exists to close.)
+  atomic.handoffI32(base + 0, 1, 2);
+  // The watchdog waits: a spent budget names the stuck flag and traps
+  // instead of hanging the run (the workers-add proof's shape).
+  if atomic.spinPastI32(base + 4, 0, SPINS) == 0 {
+    eprintln("watchdog done0 flags=${atomic.loadI32(base + 4)},${atomic.loadI32(base + 8)}");
+    unreachable("watchdog");
+  }
+  if atomic.spinPastI32(base + 8, 0, SPINS) == 0 {
+    eprintln("watchdog done1 flags=${atomic.loadI32(base + 4)},${atomic.loadI32(base + 8)}");
+    unreachable("watchdog");
+  }
+  // The checksum over the host's own view: plain loads of the stored bits.
+  let mut acc: i64 = 0;
+  let mut i2 = 0;
+  while i2 < n {
+    let bits = raw.load32(yp + i2 * 4);
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    acc += b64;
+    i2 += 1;
+  }
+  // The sampled verification: recompute 17 elements' whole history from
+  // the fill formula and hold the stored bits against them.
+  let steps = niter();
+  let reps = rounds();
+  let stride = N / 16;
+  let mut s = 0;
+  while s <= 16 {
+    let idx = if s == 16 { N - 1 } else { s * stride };
+    let t = one / 2.0 * fillAt(123456789, idx);
+    let mut y = fillAt(765432109, idx);
+    let mut r = 0;
+    while r < reps {
+      let mut k = 0;
+      while k < steps {
+        y = y * one + t;
+        k += 1;
+      }
+      r += 1;
+    }
+    let got = f32.fromBits(raw.load32(yp + idx * 4));
+    if got != y {
+      print("mismatch at ${idx}: stored ${got} expected ${y}");
+      return 1;
+    }
+    s += 1;
+  }
+  print("checksum ${acc}");
+  0
+}

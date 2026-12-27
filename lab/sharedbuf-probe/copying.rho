@@ -1,0 +1,126 @@
+// Lab probe (the shared numeric buffer's validating probe, lab/sharedbuf-probe):
+// the COPYING-POOL leg — today's data-parallel surface exactly as
+// std/parallel ships it: the buffers live in HEAP arrays, and every round
+// moves each chunk through the shared region with copyInF32 (main, before
+// the publish), the workers mapping their disjoint slice of the chunk in
+// place over the region's words (atomic loads and stores, one fromBits /
+// toBits pair per element), and copyOutF32 (main, after the arrival). This
+// is the copy-in, kernel, copy-out shape the shared-memory section of the
+// design record replaces: three atomic-word passes over every element per
+// round where the zero-copy leg (shared.rho) makes one plain pass — the
+// same kernel, the same fill, the same checksum line, bit-exact.
+//
+// The chunk capacity is deliberately generous (32768 elements: two 128 KiB
+// chunks fit the region) so the handshakes are amortized and the measured
+// gap is the COPIES, not the coordination — the copying pool's best case.
+//
+// The worker loop is std/parallel's documented recipe verbatim (the
+// waitGo / kernel / arrive shape of tests/threads/map-parallel.rho, the
+// map proof), with this probe's kernel in the middle.
+
+import "std/atomic";
+import "std/parallel";
+
+fn niter() -> i32 {
+  1
+}
+
+fn rounds() -> i32 {
+  400
+}
+
+const N: i32 = 262144;
+
+const CAP: i32 = 32768;
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else {
+      let count = parallel.currentCount();
+      let data = parallel.dataBase();
+      let start = parallel.sliceStart(count, 2, workerId);
+      let end = start + parallel.sliceLen(count, 2, workerId);
+      let steps = niter();
+      let one: f32 = 1.0;
+      let alpha: f32 = one / 2.0;
+      let ka: f32 = one;
+      let mut i = start;
+      while i < end {
+        let t = alpha * f32.fromBits(atomic.loadI32(data + CAP * 4 + i * 4));
+        let mut y = f32.fromBits(atomic.loadI32(data + i * 4));
+        let mut k = 0;
+        while k < steps {
+          y = y * ka + t;
+          k += 1;
+        }
+        atomic.storeI32(data + i * 4, y.toBits());
+        i += 1;
+      }
+      parallel.arrive(2);
+      seen = seq;
+    }
+  }
+  0
+}
+
+fn fill(mut xs: Array[f32], n: i32, seed: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = N;
+  let mut xs: Array[f32] = Array.new(n, 0.0);
+  let mut ys: Array[f32] = Array.new(n, 0.0);
+  fill(xs, n, 123456789);
+  fill(ys, n, 765432109);
+  let base = parallel.dataBase();
+  let chunks = parallel.chunkCount(n, CAP);
+  let reps = rounds();
+  let mut acc: i64 = 0;
+  let mut r = 0;
+  while r < reps {
+    let mut c = 0;
+    while c < chunks {
+      let count = parallel.chunkLen(n, CAP, c);
+      parallel.copyInF32(base + CAP * 4, xs, c * CAP, count);
+      parallel.copyInF32(base, ys, c * CAP, count);
+      parallel.publishChunk(r * chunks + c + 1, count);
+      parallel.waitChunk();
+      parallel.copyOutF32(ys, c * CAP, base, count);
+      c += 1;
+    }
+    r += 1;
+  }
+  // Release the pool: the workers park in waitGo until the negative
+  // sequence tells them the run is over (the recipe's shutdown step).
+  parallel.shutdown();
+  // The checksum over the heap array the pool copied back into.
+  let mut i2 = 0;
+  while i2 < n {
+    let bits = ys[i2].toBits();
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    acc += b64;
+    i2 += 1;
+  }
+  print("checksum ${acc}");
+  0
+}

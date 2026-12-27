@@ -1,0 +1,80 @@
+// Lab probe (the shared numeric buffer's validating probe, lab/sharedbuf-probe):
+// the SERIAL leg — the same saxpy kernel (niter() steps of
+// y = alpha * x + y per element, rounds() rounds) over two HEAP arrays on
+// one thread: no shared memory, no workers, no copies anywhere because
+// there is nothing to copy across. This is the baseline the other two legs
+// are ratios against. The fill, the kernel order and the checksum line are
+// exactly serial.rho's siblings' (shared.rho, copying.rho): the three
+// programs print the SAME `checksum <i64>` line for the same constants,
+// and that bit-exactness across the shapes is the probe's exactness
+// verdict, checked by the harness (run.mjs) against its JavaScript
+// replica, never asserted here.
+//
+// This program imports nothing from the threads tier: it compiles and runs
+// under every build, on every engine.
+
+fn niter() -> i32 {
+  1
+}
+
+fn rounds() -> i32 {
+  400
+}
+
+const N: i32 = 262144;
+
+fn fill(mut xs: Array[f32], n: i32, seed: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = N;
+  let mut xs: Array[f32] = Array.new(n, 0.0);
+  let mut ys: Array[f32] = Array.new(n, 0.0);
+  fill(xs, n, 123456789);
+  fill(ys, n, 765432109);
+  let steps = niter();
+  let reps = rounds();
+  let one: f32 = 1.0;
+  let alpha: f32 = one / 2.0;
+  let ka: f32 = one;
+  let mut r = 0;
+  while r < reps {
+    let mut i = 0;
+    while i < n {
+      let t = alpha * xs[i];
+      let mut y = ys[i];
+      let mut k = 0;
+      while k < steps {
+        y = y * ka + t;
+        k += 1;
+      }
+      ys[i] = y;
+      i += 1;
+    }
+    r += 1;
+  }
+  let mut acc: i64 = 0;
+  let mut i2 = 0;
+  while i2 < n {
+    let bits = ys[i2].toBits();
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    acc += b64;
+    i2 += 1;
+  }
+  print("checksum ${acc}");
+  0
+}
