@@ -2857,6 +2857,14 @@
       "note": "row exists so the coverage law sees the file; the growth-per-doubling ladder, the interleaved phase ratios and the byte-identity witness live in the record's own blocks"
     },
     {
+      "record": "perfbounds-2026-12-27.json",
+      "kind": "ab-eras",
+      "harness": "the counting legs rode the lane's scratch instrumented copy of packages/compiler/src/bounds.ts (trace() chain-loop iteration and memo counters) driven by a scratch mirror of lab/compspeed-profile.mjs's phasedCompile — both removed after the record, the perfcure3 lane's pattern; the corpus witness rides lab/compspeed-profile.mjs --json per-entry wasm sha256",
+      "engines": "rho on V8 — the count basis (the claim) is instrumented trace() chain-loop iterations per compile of the lowered-match loop fixture at widths 8000/16000/32000, three in-process compiles per width, totals/3, load-independent; the walls block is min-of-3 same-session context at 1-minute load ~6-75, load-contextualized, never a claim; the 24-entry compspeed corpus's wasm sha256 byte identity is the exactness witness",
+      "reason": "a4e042c16's bounds trace() chain-lookup memo (the perfcure3 follow-up quadratic cure): the counting harness was never committed — the instrumented copy and the ladder driver were lane scratch, removed after the record, their recipe spelled in the record's method block — and the walls rows are the loaded session's context rather than claims, so the row keeps the coverage law's hand on the record without a re-take plan",
+      "note": "row exists so the coverage law sees the file; the engagement analysis (why the per-visited-frame write engages where the reverted start-frame memo never did), the counts ladder with the perfcure3 crosscheck, the load-contextualized walls and the 24/24 byte-identity witness live in the record's own blocks"
+    },
+    {
       "record": "perfmem-compile-rss.json",
       "kind": "absolute",
       "harness": "lab/perfmem-rss.mjs",

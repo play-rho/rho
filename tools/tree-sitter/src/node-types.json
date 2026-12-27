@@ -3654,11 +3654,15 @@
       }
     },
     "children": {
-      "multiple": false,
+      "multiple": true,
       "required": true,
       "types": [
         {
           "type": "parameter_list",
+          "named": true
+        },
+        {
+          "type": "type_parameters",
           "named": true
         }
       ]
