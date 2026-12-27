@@ -12,7 +12,8 @@ typed language that compiles to plain WebAssembly.
   types and operators by the test suite.
 - Editor conveniences from the language configuration: comment toggling
   (`//`, `/* */`), bracket auto-closing and surrounding, indent-on-open-brace,
-  folding, and `///` continuation on Enter.
+  folding (the language server adds the declaration bodies to the foldable
+  ranges), and `///` continuation on Enter.
 - Snippets for the shapes every program starts with — `fn`, `pub fn`, `main`,
   `struct`, `enum`, `trait`, `impl` (inherent and `impl Trait for Type`),
   `match`, `for`, `loop`, `const`, a `*.test.rho` entry point, and a
@@ -50,12 +51,21 @@ extension starts and talks to over stdio)
   unit's fn carries the unit's doc comment with it.
 - Go to Definition — within a file, to imported modules, and into the files
   that declare a qualified item (`vec.Vec3`, `geom.Color.Red`).
-- Go to Declaration, Go to Type Definition and the Type Hierarchy
-  (`prepare` → supertypes/subtypes). rho has no forward declarations, so
-  Go to Declaration answers the same declaration Go to Definition does,
-  and the type surfaces root on types: a struct literal's type prepares,
-  its traits answer as supertypes, and a trait's implementors answer as
-  subtypes — across the project's files.
+- Go to Declaration, Go to Type Definition, the Type Hierarchy
+  (`prepare` → supertypes/subtypes) and the Call Hierarchy (incoming and
+  outgoing calls — who calls this, and what it calls). rho has no forward
+  declarations, so Go to Declaration answers the same declaration Go to
+  Definition does, and the type surfaces root on types: a struct
+  literal's type prepares, its traits answer as supertypes, and a
+  trait's implementors answer as subtypes — across the project's files.
+- Go to Implementation — on a trait (its declaration, a `dyn Trait`
+  type, a trait bound or an impl header, or a trait-typed binding's use)
+  answers the impl blocks that implement it, across the project's files.
+- Document links: an import's path is a clickable link to the file it
+  resolves to — `vec.rho` or `vec/mod.rho` beside the document, or the
+  file under a project dependency's root, routed the way the build
+  resolves it. An unresolved import keeps its diagnostic and gets no
+  link.
 - Inlay hints: the inferred type (`: T`) after every unannotated `let`,
   and the parameter names (`name:`) before each argument of a resolved
   call — quiet on single-argument calls and where overload resolution is
@@ -74,6 +84,11 @@ extension starts and talks to over stdio)
   `import "file";` line riding inside the same completion, so picking the
   item inserts the import with it; a file the document already imports is
   never offered again.
+- Signature help (`(` or `,` inside a call): the callee's signature with
+  the active parameter marked — plain calls, unit-qualified calls
+  (`text.split(`) and method calls (`p.area(`) alike — with an impl
+  method's `self` left out of the shown parameters, so they line up with
+  the call's arguments.
 - Outline (symbol view) for functions, structs with their fields, enums with
   their variants, traits and impl blocks.
 - Workspace symbol search (`#` in the quick open) over every open project's
