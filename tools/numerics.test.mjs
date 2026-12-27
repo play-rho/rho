@@ -61,7 +61,7 @@ describe("numerics: the operation table covers the numeric surface", () => {
     const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
     const manifest = kernelsManifest();
     for (const [mod, { accelerated, scalar }] of Object.entries(manifest)) {
-      const dtypes = mod === "intvector" ? ["i32"] : mod === "bytes" ? ["byte"] : mod === "conv" ? ["f32"] : ["f64", "f32"];
+      const dtypes = mod === "intvector" ? ["i32"] : mod === "bytes" ? ["byte"] : ["f64", "f32"];
       for (const op of accelerated) {
         const matches = ROWS.filter((r) => r.module === `kernels/${mod}` && dtypes.includes(r.dtype) && r.op === op);
         assert.ok(
@@ -249,7 +249,12 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     const cfg = { name: "plant-test-scalar", reps: 400, ...shape };
     const arms = armSources(row, shape, "scalar-for-accelerated");
     const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm, js: { js: row.jsRun(cfg) } }, { rounds: 2, warmups: 2 });
-    const gain = v8.minMs.kernels / v8.minMs.scalar;
+    // The speedup form the record's acceleration ratio keeps: the twin's
+    // time over the accelerated arm's. The planted pair is one binary
+    // twice, so the speedup reads ~1.0 — far under the 2.5 floor; a
+    // plant that failed to plant (the real SIMD walk in the label) reads
+    // well over it and reds the pin.
+    const gain = v8.minMs.scalar / v8.minMs.kernels;
     assert.ok(
       gain < FLOORS.acceleration.value,
       `the planted row's accelerated arm read ${gain.toFixed(2)}x over its twin — the plant did not collapse the arm`,
@@ -265,7 +270,7 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     const cfg = { name: "plant-test-reverse", reps: 400, ...shape };
     const arms = armSources(row, shape, "accelerated-for-scalar");
     const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm }, { rounds: 2, warmups: 2 });
-    const gain = v8.minMs.kernels / v8.minMs.scalar;
+    const gain = v8.minMs.scalar / v8.minMs.kernels;
     assert.ok(
       gain < FLOORS.acceleration.value,
       `the reverse-planted row read ${gain.toFixed(2)}x — the plant did not collapse the twin`,
@@ -285,7 +290,9 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     // by construction — the planted labels claim a 2.5x gain the
     // identical binaries refute, immune to tier noise).
     const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm }, { rounds: 3, warmups: 6, settleMs: 500 });
-    const gain = v8.minMs.kernels / v8.minMs.scalar;
+    // The contrast's speedup: the twin's time over the accelerated
+    // arm's — the healthy widened walk reads well over 1.3x.
+    const gain = v8.minMs.scalar / v8.minMs.kernels;
     assert.ok(
       gain >= 1.3,
       `the unplanted axpy walk read ${gain.toFixed(2)}x over its SIMD-off twin — the accelerated arm died or the machine is loaded; see lab/results/numerics-census.json`,

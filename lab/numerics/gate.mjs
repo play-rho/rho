@@ -23,8 +23,10 @@
  *      gaps the record files against it — a promise miss with no gap
  *      filed is itself a finding and fails the gate.
  *   3. NO UNMEASURED PROMISE ROW: a row that carries a promise floor and
- *      no measured reading for it on an engine the record covers fails
- *      the gate.
+ *      no measured reading for it on an engine that floor is defined on
+ *      fails the gate (parity is a V8-leg floor — its baseline is the JS
+ *      TypedArray twin; the rho-vs-rho floors hold on every engine the
+ *      record covers).
  *   4. THE PLANT (when named): the row is re-measured live with the
  *      planted arm substitution; the gate's verdict on that row must
  *      turn miss — a gate that stays green under the plant is a gate
@@ -67,7 +69,9 @@ function fail(msg) {
 }
 
 /** The drift check: recompute the contract from the record's own
- * readings and compare the verdicts with the stored table. */
+ * readings and compare the verdicts with the stored table. Only the
+ * census carries a contract — the reference and boundary records are raw
+ * readings whose coherence their own sections state. */
 function driftCheck(record, name) {
   if (record.schema !== SCHEMA) {
     fail(`${name}: the record's schema is ${JSON.stringify(record.schema)}, expected ${SCHEMA}`);
@@ -76,6 +80,7 @@ function driftCheck(record, name) {
   if (!record.baselines?.jsEngine?.version) {
     fail(`${name}: the baselines block does not name the JS engine's version`);
   }
+  if (record.record !== "census") return;
   if (!record.contract) {
     fail(`${name}: no contract block (the table is generated; its absence is a stale record)`);
     return;
@@ -118,8 +123,11 @@ function driftCheck(record, name) {
 }
 
 /** The coverage check: every promise row the operation table declares
- * carries a measured reading for each promise floor on every engine the
- * record covers. */
+ * carries a measured reading for each promise floor on every engine that
+ * floor is defined on. The scope law: parity is a V8-leg floor (its
+ * baseline is the JS TypedArray twin, which rides the JS host's rounds —
+ * the wasmtime leg carries no JS arm); the rho-vs-rho floors
+ * (acceleration, memoryBound) hold on every engine the record covers. */
 function coverageCheck(record, name) {
   const engines = new Set();
   for (const row of Object.values(record.rows)) {
@@ -137,7 +145,8 @@ function coverageCheck(record, name) {
     const promiseFloors = (tableRow.floors ?? []).filter((f) => FLOORS[f]?.promise);
     const measuredFloors = new Set(Object.values(measured.floors).filter((f) => f.promise).map((f) => `${f.floor}:${f.engine}`));
     for (const pf of promiseFloors) {
-      for (const engine of engines) {
+      const scope = pf === "parity" ? ["v8"] : [...engines];
+      for (const engine of scope) {
         if (!measuredFloors.has(`${pf}:${engine}`)) {
           fail(`${name}/${id}: the promise floor ${pf} is unmeasured on ${engine} — no row is unmeasured`);
         }
@@ -267,7 +276,9 @@ async function plantCheck() {
       verdicts.push({ floor, ratio: ms.scalar / ms.js, holds: ms.scalar / ms.js <= FLOORS.parity.value });
     }
     if (floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined) {
-      const ratio = ms.kernels / ms.scalar;
+      // The speedup form the floor's record ratio keeps: the twin's time
+      // over the accelerated arm's, holds at >= 2.5.
+      const ratio = ms.scalar / ms.kernels;
       verdicts.push({ floor, ratio, holds: ratio >= FLOORS.acceleration.value });
     }
     if (floor === "memoryBound" && ms.kernels !== undefined) {

@@ -1,0 +1,115 @@
+{
+  "schema": "rho-numerics/1",
+  "record": "boundary",
+  "supersedes": [],
+  "date": "2026-12-27",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "loadAverageAtStart": "9.78 54.19 50.22",
+  "method": "lab/numerics/boundary.mjs — the host boundary: a large array in and out of the module by copy and by zero-copy view, over the module's own ABI surface (rho_abi_alloc/rho_abi_free and the 24-byte array object, the length at +12 and the INDIRECT data pointer at +20 — every view is built from the pointer the header carries, fresh per allocation). The ownership law the arms obey: a rich parameter is the callee's from the call on, so every pass into the module hands over a fresh array and no arm re-passes a pointer it already gave the module. The arms: in-copy (the bulk set through the header's data view beside the module call; the alloc door outside timing), in-view (the producer's fill outside timing; the timed crossing is the call alone), view-write (the whole producer pass: the alloc door and the write through the view, plus the call), out-copy (the module answers; the host copies out and releases), out-view (a Float32Array view over the answer's data pointer, reads through it, releases). The exactness law: every arm's scalar reading agrees with the arithmetic expectation (len cells of 1.25, exact in f32 at both sizes); live objects read 0 after the arms. V8 only — the boundary is a host-language shape; a wasmtime host would measure its own ABI, a different record",
+  "laws": {
+    "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
+    "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run"
+  },
+  "floors": {
+    "parity": {
+      "value": 1.1,
+      "promise": true
+    },
+    "acceleration": {
+      "value": 2.5,
+      "promise": true,
+      "higherIsBetter": true
+    },
+    "memoryBound": {
+      "value": 2,
+      "promise": true
+    },
+    "rustBand": {
+      "value": 1.5,
+      "promise": false
+    },
+    "smallArray": {
+      "value": 15,
+      "promise": false
+    }
+  },
+  "gapCatalog": {
+    "wrapper-chain": {
+      "law": "the library call's own overhead (the wrapper's shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) is the measured cost — the row's library arm reads above its in-driver plain-loop twin of the same work on the same build",
+      "applies": "rows whose rho arms read above the plain-loop twin while the plain twin itself meets its baseline"
+    },
+    "field-path-access": {
+      "law": "an element access whose receiver is a struct field path inside a hot loop costs the measured multiple of the same access through a local binding of the array (the reference record measures the multiple) — the row's spelling (or the library internals it calls) indexes through field paths",
+      "applies": "high-level dense-array rows and consumer rows whose walks index through a field path"
+    },
+    "mono-trait-call": {
+      "law": "a per-element call through a monomized trait method with array arguments costs the measured multiple of direct access even with the arrays bound to locals (the reference record measures the multiple) — the row's spelling routes its element traffic through such calls",
+      "applies": "closure map/zipMap rows and generic-spine rows whose per-element work rides trait-method calls"
+    },
+    "param-bound-checks": {
+      "law": "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound — the row's walk is parameter-bounded",
+      "applies": "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names"
+    },
+    "vectorizer-refusal": {
+      "law": "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
+      "applies": "Accelerated rows whose simd/scalar reading sits at parity"
+    },
+    "host-boundary-copy": {
+      "law": "arrays cross the host boundary by copy today; a consumer that feeds a kernel from host-owned TypedArray bytes pays the crossing the view path would not",
+      "applies": "the boundary record's copy-vs-view rows and any row measured across the boundary"
+    }
+  },
+  "baselines": {
+    "compiler": "@play-rho/compiler workspace",
+    "jsEngine": {
+      "name": "V8 (Node)",
+      "version": "v26.15.0",
+      "flags": "default (no V8 flags; tier-up on; one instance per arm held across every timed call)"
+    },
+    "wasmtime": {
+      "present": false,
+      "reason": "the boundary is a JS-host measurement; no wasmtime leg exists for it"
+    },
+    "rust": {
+      "present": false,
+      "reason": "the boundary is a JS-host measurement; no Rust arm exists for it"
+    },
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run"
+  },
+  "boundary": {
+    "sizes": {
+      "boundary-1048576": {
+        "size": 1048576,
+        "arms": {
+          "in-copy": 0.6761,
+          "in-view": 0.6205,
+          "view-write": 0.9504,
+          "out-copy": 0.5591,
+          "out-view": 0.4295
+        },
+        "rounds": 3,
+        "checksum": 1310720
+      },
+      "boundary-4096": {
+        "size": 4096,
+        "arms": {
+          "in-copy": 0.0047,
+          "in-view": 0.0043,
+          "view-write": 0.0098,
+          "out-copy": 0.0041,
+          "out-view": 0.0109
+        },
+        "rounds": 3,
+        "checksum": 5120
+      }
+    },
+    "note": "the crossing deltas: in-copy's wall minus in-view's reads the bulk-set crossing of 4 bytes per cell (both arms carry the alloc door and the producer's writes outside timing; in-copy's timed region is the bulk set beside the module call, in-view's is the call alone); view-write's wall is the whole producer pass a zero-copy consumer replaces a JS-owned buffer with; out-copy's minus out-view's reads the copy-out the default boundary answer pays. The ownership law: every pass into the module hands over a fresh array (a rich parameter is the callee's from the call on), so no arm re-passes a pointer it already gave the module. The walls are V8 walls in one process, min of rounds — machine-readable only, never a prose guarantee"
+  }
+}

@@ -45,10 +45,13 @@ export const FLOORS = {
   parity: { value: 1.1, promise: true },
 
   /** The promise of acceleration: an `Accelerated` compute kernel (the
-   * work is arithmetic-bound: matmul, convolution, the FFT) beats its
-   * SIMD-off twin by at least 2.5x — the minimum the matmul perf gate
-   * already declares. The ratio is HIGHER-is-better (the accelerated arm
-   * over its twin); every other floor's ratio is lower-or-equal. */
+   * work is arithmetic-bound: matmul, convolution) beats its SIMD-off
+   * twin by at least 2.5x — the minimum the matmul perf gate already
+   * declares. The ratio keeps the record-wide guarded-over-baseline
+   * form: the SIMD-off twin's time over the accelerated arm's — the
+   * speedup — and is HIGHER-is-better; every other floor's ratio is a
+   * time ceiling, lower-or-equal. A walk that did not widen reads ~1.0
+   * and misses. */
   acceleration: { value: 2.5, promise: true, higherIsBetter: true },
 
   /** The promise of acceleration for a memory-bound elementwise kernel:
@@ -230,6 +233,7 @@ export function buildContract(rows) {
       floors[`${f.floor}:${f.engine}:${f.sizeKey}`] = {
         value: FLOORS[f.floor].value,
         promise: FLOORS[f.floor].promise,
+        floor: f.floor,
         engine: f.engine,
         sizeKey: f.sizeKey,
         ratio: f.ratio,

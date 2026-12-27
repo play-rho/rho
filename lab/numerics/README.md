@@ -59,9 +59,9 @@ reviewed record change that says why):
 
 | floor | value | promise? | judged by |
 | --- | --- | --- | --- |
-| parity | 1.10 | yes | rho `features=[]` over the JS TypedArray loop of the same work, per engine, at large inputs |
-| acceleration | 2.5 | yes | the accelerated arm over its SIMD-off twin (compute-bound rows) — higher is better |
-| memoryBound | 2.0 | yes | the accelerated arm over the memory copy of the same bytes, same rounds (bandwidth-bound rows) |
+| parity | 1.10 | yes | rho `features=[]` over the JS TypedArray loop of the same work at large inputs — a V8-leg floor (the JS twin rides the JS host's rounds; the wasmtime leg carries no JS arm) |
+| acceleration | 2.5 | yes | the accelerated arm over its SIMD-off twin (compute-bound rows), every engine the record covers — higher is better |
+| memoryBound | 2.0 | yes | the accelerated arm over the memory copy of the same bytes, same rounds (bandwidth-bound rows), every engine the record covers |
 | rustBand | 1.5 | no | the accelerated compute arm over the Rust-to-wasm reference on V8, only where a like-for-like reference exists |
 | smallArray | 15.0 | no | the whole call at the smallest measured size over the plain in-driver twin, same rounds |
 

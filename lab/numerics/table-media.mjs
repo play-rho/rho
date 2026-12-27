@@ -890,7 +890,7 @@ defRow({
   family: "fft",
   class: "Accelerated",
   bound: "compute",
-  floors: ["parity", "rustBand"],
+  floors: ["parity", "acceleration", "rustBand"],
   note: "the radix-2 Cooley-Tukey FFT over f64 re/im, the twiddle table built without trig; the rho side is lab/kernels/fft.rho's own functions (the tree's compute-kernel row), the JS arm the kernel's own JS twin, the Rust reference the same algorithm; the n=8 self-check rides every pass on every arm",
   driver: {
     imports: [],

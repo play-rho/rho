@@ -39,7 +39,7 @@
 
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { performance } from "node:perf_hooks";
 
@@ -393,7 +393,7 @@ async function takeCensus(rows) {
  * beside), and build the contract table. Generated, never argued: each
  * predicate reads the record's own numbers.
  */
-function deriveContract(record, vecRemarks) {
+export function deriveContract(record, vecRemarks) {
   const readings = [];
   for (const [id, row] of Object.entries(record.rows)) {
     const bulkEntries = Object.values(row.sizes).filter((s) => s.bulk);
@@ -413,7 +413,11 @@ function deriveContract(record, vecRemarks) {
               floor,
               engine,
               sizeKey,
-              ratio: ratioOf(ms.kernels, ms.scalar),
+              // The SPEEDUP: the SIMD-off twin's time over the accelerated
+              // arm's — the same guarded-over-baseline form every other
+              // floor's ratio keeps, judged by holds >= 2.5. A walk that
+              // did not widen reads ~1.0 and misses.
+              ratio: ratioOf(ms.scalar, ms.kernels),
               higherIsBetter: true,
               remarks,
             });
@@ -485,7 +489,11 @@ function finalizeContract(record, readings, vecRemarks) {
         gaps.push(...(remarks.length ? ["vectorizer-refusal"] : ["param-bound-checks"]));
       }
       if (plainOf.plain !== undefined && ms.scalar / plainOf.plain > FLOORS.parity.value) {
-        gaps.push(r.engine === "wasmtime" && ms.plain === undefined ? "wrapper-chain (filed from the V8 leg's plain delta)" : "wrapper-chain");
+        // The gap value is always a catalog key; when the engine's own
+        // plain arm is absent (the wasmtime leg's cut), the delta rode
+        // the V8 leg's plain arm — the record's method text names that
+        // fallback.
+        gaps.push("wrapper-chain");
       }
       if (r.row.startsWith("ndarray/") && plainOf.plain !== undefined && ms.scalar / plainOf.plain > FLOORS.parity.value) {
         // The dense faces' internals index through the NdArray's field
@@ -493,10 +501,19 @@ function finalizeContract(record, readings, vecRemarks) {
         gaps.push("field-path-access");
       }
     }
-    if (r.floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined && ms.kernels / ms.scalar < 1.2) {
-      // The accelerated arm sits near its scalar twin: the walk did not
-      // widen — the vectorizer's remarks name the refusal.
+    if (r.floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined && ms.scalar / ms.kernels < 1.2) {
+      // The accelerated arm sits near its scalar twin (the speedup under
+      // 1.2x): the walk did not widen — the vectorizer's remarks name the
+      // refusal.
       gaps.push("vectorizer-refusal");
+    }
+    if (r.floor === "acceleration" && plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.parity.value) {
+      // The library arm reads above the plain-loop twin of the same
+      // work: the call's own overhead (or its accelerated path's shape)
+      // is part of the measured cost — the wrapper-chain delta. On the
+      // wasmtime leg the delta rides the V8 leg's plain arm (the
+      // record's method text names that fallback).
+      gaps.push("wrapper-chain");
     }
     if (r.floor === "memoryBound") {
       if (ms.kernels !== undefined && ms.scalar !== undefined && ms.kernels / ms.scalar < 1.2) {
@@ -669,6 +686,13 @@ async function takeConsumers(record) {
 // main
 // =====================================================================
 
+// The main block runs only when this module IS the entry script: an
+// importer (the contract re-derivation a record's own committed readings
+// support) gets the exported derivation functions without launching a
+// take.
+const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? "").href;
+
+if (isMain) {
 const wanted = args.values.records.split(",").map((s) => s.trim()).filter(Boolean);
 const outDir = ensureDir(args.values["out-dir"]);
 const records = {};
@@ -742,4 +766,5 @@ if (contract) {
   if (contract.unfiledMisses.length) {
     console.warn(`UNFILED PROMISE MISSES (findings): ${JSON.stringify(contract.unfiledMisses)}`);
   }
+}
 }
