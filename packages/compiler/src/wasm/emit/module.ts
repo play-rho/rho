@@ -273,7 +273,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   setTailCallEmit(opts?.features?.includes("tail-call") === true);
   // The panic mode's codegen switch: an unwind build throws the
   // module's tags and wraps its cleanup in try_table landing pads. Abort
-  // (the default, the floor decision's answer) keeps every byte today's.
+  // (the default, the floor decision's answer) keeps every byte unchanged.
   setUnwindEmit(opts?.panic === "unwind");
   // The core provider reserves the dynamic window: its bump heap starts at
   // DYNAMIC_POOL_BASE, leaving [4096, DYNAMIC_POOL_BASE) for its own static
@@ -713,8 +713,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
-  // The static-closures build's pool blocks: assigned over the KEPT sites
-  // now that `slotRemap` fixed the final slot numbers (the reservation above
+  // The static-closures build's pool blocks: assigned over the KEPT sites,
+  // with the final slot numbers fixed by `slotRemap` (the reservation above
   // already sized the pool from every lowered function's pairs — the same
   // pairs at the same strides — so the kept subset always fits). The fold
   // itself reads `closurePoolEmit` in the instruction emitter; the data
@@ -876,7 +876,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // The panic hook's emit mark (the reach walk rooted `panicHookFire` when a
   // registration existed): the variant trap body, the fire path and the
   // export prologues' flag reset all read it. A module without a
-  // registration emits today's trap body, byte for byte.
+  // registration emits the plain trap body, byte for byte.
   setHookEmit(panicHookSite);
   // The n-ary concat helpers allocate their result and consume their pieces,
   // both through fixed runtime calls.
@@ -1263,7 +1263,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
-  // The imports a module can have, decided only now that `called` has closed
+  // The imports a module can have, decided only once `called` closes
   // over every inclusion edge: WASI `fd_write` for a program that writes
   // output, `fd_read` for one that reads input, `proc_exit` for the `_start`
   // wrapper a module with a `main` carries, and — hook OOM mode only — the
@@ -1536,8 +1536,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     runtimeInlineEnumResults.set(helper.name, helper.results.length);
   });
 
-  // Fixed runtime helper bodies, in the included order, now that `rtMap`
-  // carries the final dense indices. The dynamic shape generates none of the
+  // Fixed runtime helper bodies, in the included order, with `rtMap`
+  // carrying the final dense indices. The dynamic shape generates none of the
   // imported helpers — only the module-shaped embedded ones land here.
   for (const ord of definedFixed) {
     runtimeBodyEmitters.push(fixedBodyEmitters[ord]!);
@@ -1720,7 +1720,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
 
   // Generate the runtime bodies, in registration order (fixed, wide,
-  // borrowed, text, concat), now that every index they can name exists.
+  // borrowed, text, concat), once every index they can name exists.
   // An unwind build wraps the host-reachable plumbing — `rho_drop` (the
   // boundary free, whose walk runs user Drop hooks), the boundary
   // allocators and the table doors, the collector and the whole-heap
