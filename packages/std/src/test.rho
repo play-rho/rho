@@ -322,7 +322,7 @@ impl Suite {
 pub fn suite() -> Suite {
   let fails: Array[string] = Array.new();
   let skips: Array[string] = Array.new();
-  Suite { fails: fails, checks: 0, skips: skips }
+  Suite { fails, checks: 0, skips }
 }
 
 /// The sign-magnitude ulp distance of the module header, or None when either

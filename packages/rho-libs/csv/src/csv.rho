@@ -386,7 +386,7 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   // Sentinel past the last field's entries, so field bounds can read
   // fieldOff[f + 1] for the final field.
   fieldOff.push(segs.len());
-  Ok(CsvPlan { segs: segs, fieldOff: fieldOff, rowField: rowField })
+  Ok(CsvPlan { segs, fieldOff, rowField })
 }
 
 // -------------------------------------------------------------- access --

@@ -128,7 +128,7 @@ pub struct Omap[K, V] {
 pub fn new[K, V](less: (K, K) -> bool) -> Omap[K, V] {
   let ks: Array[K] = Array.new();
   let mut vs: Array[V] = Array.new();
-  Omap { ks: ks, vs: vs, less: less }
+  Omap { ks, vs, less }
 }
 
 /// The Omap surface: the reads borrow the map, insert rides `mut self` and
@@ -223,7 +223,7 @@ impl Omap[K, V] {
       vs.push(self.vs[i]);
       i += 1;
     }
-    Omap { ks: ks, vs: vs, less: self.less }
+    Omap { ks, vs, less: self.less }
   }
 
   /// The value `k` maps to, None when absent. O(log n) comparisons either
@@ -351,7 +351,7 @@ impl Omap[K, V] {
       }
       i += 1;
     }
-    Omap { ks: ks, vs: vs, less: self.less }
+    Omap { ks, vs, less: self.less }
   }
 
   /// The keys in key order, as a NEW array (a snapshot; the map's storage

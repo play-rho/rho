@@ -296,7 +296,7 @@ fn rleEncode(lengths: Array[i32], n: i32) -> Rle {
       }
     }
   }
-  Rle { syms: syms, extraVal: extraVal, extraBits: extraBits }
+  Rle { syms, extraVal, extraBits }
 }
 
 // One dynamic-Huffman block carrying the whole scan: frequencies, the two

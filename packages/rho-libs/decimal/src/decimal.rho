@@ -768,7 +768,7 @@ fn fitDec(mut digs: Array[i32], mut neg: bool, mut scale: i32) -> Dec {
   if limbs.len() > 4 {
     f4 = limbs[4];
   }
-  Dec { neg: neg, scale: scale, m0: f0, m1: f1, m2: f2, m3: f3, m4: f4 }
+  Dec { neg, scale, m0: f0, m1: f1, m2: f2, m3: f3, m4: f4 }
 }
 
 // The magnitude as plain decimal digits, least significant first (empty

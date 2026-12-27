@@ -94,7 +94,7 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
       } else {
         top.hi
       };
-      out[out.len() - 1] = CharRange { lo: top.lo, hi: hi };
+      out[out.len() - 1] = CharRange { lo: top.lo, hi };
     } else {
       out.push(r);
     }

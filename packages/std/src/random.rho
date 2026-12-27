@@ -566,7 +566,7 @@ impl Xo {
     let s0 = cur.s0 ^ s3;
     let s2f = s2 ^ t;
     let s3f = s3.rotl(45);
-    let pair = (Xo { s0: s0, s1: s1, s2: s2f, s3: s3f }, result);
+    let pair = (Xo { s0, s1, s2: s2f, s3: s3f }, result);
     pair
   }
 

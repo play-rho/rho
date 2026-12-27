@@ -263,7 +263,7 @@ fn buildHuff(
       offs[l] += 1;
     }
   }
-  Ok(Huff { count: count, symbol: symbol })
+  Ok(Huff { count, symbol })
 }
 
 // The fixed literal/length table (RFC 1951 3.2.6): 0..143 are 8 bits,

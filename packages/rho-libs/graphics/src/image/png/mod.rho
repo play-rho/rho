@@ -351,16 +351,7 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
   if inflated.len() != expected {
     return Err(ImageErr.Corrupt("image data length mismatch", idatPos));
   }
-  Ok(
-    PngParts {
-      width: width,
-      height: height,
-      colorType: colorType,
-      palette: palette,
-      trns: trns,
-      inflated: inflated,
-    },
-  )
+  Ok(PngParts { width, height, colorType, palette, trns, inflated })
 }
 
 // The scanline copy, the unit's one row-move kernel. The capability pair

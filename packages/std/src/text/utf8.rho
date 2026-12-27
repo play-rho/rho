@@ -46,7 +46,7 @@ pub struct Utf8Fed {
 /// A fresh feed: nothing pending, nothing consumed.
 pub fn utf8FeedNew() -> Utf8Feed {
   let mut pend: Array[i32] = Array.new();
-  Utf8Feed { pend: pend, start: 0, pos: 0 }
+  Utf8Feed { pend, start: 0, pos: 0 }
 }
 
 // The lowest value the next continuation byte of a pending sequence may
@@ -173,7 +173,7 @@ impl Utf8Feed {
             utf8PendClear(pend);
             return Utf8Fed {
               feed: Utf8Feed { pend, start, pos },
-              cps: cps,
+              cps,
               err: Some(Utf8Err { msg, pos: pos - 1 }),
             };
           }
@@ -210,7 +210,7 @@ impl Utf8Feed {
           utf8PendClear(pend);
           return Utf8Fed {
             feed: Utf8Feed { pend, start, pos },
-            cps: cps,
+            cps,
             err: Some(Utf8Err { msg, pos: start }),
           };
         }
@@ -226,13 +226,9 @@ impl Utf8Feed {
   pub fn finish(self) -> Utf8Fed {
     let cps: Array[i32] = Array.new();
     if self.pend.len() > 0 {
-      Utf8Fed {
-        feed: self,
-        cps: cps,
-        err: Some(Utf8Err { msg: "truncated sequence", pos: self.start }),
-      }
+      Utf8Fed { feed: self, cps, err: Some(Utf8Err { msg: "truncated sequence", pos: self.start }) }
     } else {
-      Utf8Fed { feed: self, cps: cps, err: None }
+      Utf8Fed { feed: self, cps, err: None }
     }
   }
 }

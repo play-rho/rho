@@ -20,7 +20,7 @@ struct StrTok {
 }
 
 fn strOk(c: Cur, val: Bytes) -> StrTok {
-  StrTok { i: c.i, line: c.line, col: c.col, err: 0, val: val }
+  StrTok { i: c.i, line: c.line, col: c.col, err: 0, val }
 }
 
 fn strErr(c: Cur, code: i32) -> StrTok {

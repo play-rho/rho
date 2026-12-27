@@ -149,7 +149,7 @@ pub struct Cache[V] {
 /// Prints `3`, then `1`, then `true` — room for three, one held, LRU policy.
 pub fn newLru[V](cap: i32) -> Cache[V] {
   let m: Map[string, Cell[V]] = Map.new();
-  Cache { cap: cap, lru: true, m: m, tick: 0i64 }
+  Cache { cap, lru: true, m, tick: 0i64 }
 }
 
 /// An empty LEAST-FREQUENTLY-USED cache with room for `cap` entries: every
@@ -170,7 +170,7 @@ pub fn newLru[V](cap: i32) -> Cache[V] {
 /// - never
 pub fn newLfu[V](cap: i32) -> Cache[V] {
   let m: Map[string, Cell[V]] = Map.new();
-  Cache { cap: cap, lru: false, m: m, tick: 0i64 }
+  Cache { cap, lru: false, m, tick: 0i64 }
 }
 
 /// The cache's stateful surface, one home per operation: `get`, `put`,
@@ -365,7 +365,7 @@ impl Cache[V] {
         c.hits += 1;
       },
       None => {
-        self.m.set(k, Cell { v: v, stamp: self.tick, hits: 1 });
+        self.m.set(k, Cell { v, stamp: self.tick, hits: 1 });
       },
     }
     while self.m.len() > self.cap {
@@ -442,7 +442,7 @@ impl Cache[V] {
   pub fn pairs(self) -> Array[(string, V)] {
     let mut ents: Array[Ent[V]] = Array.new();
     for (k, cell) in self.m {
-      ents.push(Ent { k: k, stamp: cell.stamp, hits: cell.hits, v: cell.v });
+      ents.push(Ent { k, stamp: cell.stamp, hits: cell.hits, v: cell.v });
     }
     let ordered = ents.sortBy(fn(a: Ent[V], b: Ent[V]) -> bool {
       self.victimBefore(a.stamp, a.hits, b.stamp, b.hits)

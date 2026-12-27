@@ -44,7 +44,7 @@ struct ValTok {
 }
 
 fn valTok(c: Cur, err: i32, val: TomlValue) -> ValTok {
-  ValTok { i: c.i, line: c.line, col: c.col, err: err, val: val }
+  ValTok { i: c.i, line: c.line, col: c.col, err, val }
 }
 
 // One value expression: scalars direct, arrays and inline tables through
@@ -222,11 +222,11 @@ struct DispTok {
 }
 
 fn dispOk(c: Cur, val: TomlValue, pushed: i32) -> DispTok {
-  DispTok { i: c.i, line: c.line, col: c.col, err: 0, val: val, pushed: pushed }
+  DispTok { i: c.i, line: c.line, col: c.col, err: 0, val, pushed }
 }
 
 fn dispErr(c: Cur, err: i32) -> DispTok {
-  DispTok { i: c.i, line: c.line, col: c.col, err: err, val: TomlValue.Null, pushed: 0 }
+  DispTok { i: c.i, line: c.line, col: c.col, err, val: TomlValue.Null, pushed: 0 }
 }
 
 // Dispatch one value at the cursor: scalars complete in place, arrays
@@ -269,9 +269,7 @@ fn dispatchToken(
     }
     base.push(Seg { key: keyBytes, idx: 0 - 1 });
     frames.push(
-      Frame.TableFrame(
-        TableState { ents: Array.new(), keys: Array.new(), base: base, afterComma: 0 },
-      ),
+      Frame.TableFrame(TableState { ents: Array.new(), keys: Array.new(), base, afterComma: 0 }),
     );
     return dispOk(step(c, b, 1), TomlValue.Null, 1);
   }
@@ -482,5 +480,5 @@ fn entryInsertAt(ents: Array[Entry], key: Bytes) -> i32 {
 
 fn insertEntry(mut ents: Array[Entry], key: Bytes, val: TomlValue) {
   let at = entryInsertAt(ents, key);
-  ents.insert(at, Entry { key: key, val: val });
+  ents.insert(at, Entry { key, val });
 }
