@@ -135,7 +135,7 @@ describe("the exit-code law: 2 a usage refusal, 1 a compile failure", { skip: lo
       const page = rhoIn(dir, "help", "bench");
       assert.match(
         page.stdout,
-        /2 a usage refusal, or the quiet gate's own refusal/,
+        /2 a usage refusal \(an input or project that does not resolve among them\), or the quiet gate's own refusal/,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -207,7 +207,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     options: [
       {
         flag: "--project <dir>|<rho.toml>",
-        text: "the project to walk (default: the enclosing one — rho.toml at or above the working directory); a directory with no manifest at or above it is refused",
+        text: "the project to walk (default: the enclosing one — rho.toml at or above the working directory; with none, the working directory itself, a plain directory of standalone files); a directory spelled with --project and no manifest at or above it is refused",
       },
     ],
     notes: [
