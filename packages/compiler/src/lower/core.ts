@@ -403,6 +403,15 @@ export class Lowerer {
      * False (the default) in every abort build — no pad, no flags.
      */
     unwindMode = false,
+    /**
+     * The temporaries' labels' lab switch (`lowerModule`'s `tempLabels`):
+     * forces the `$t<count>.<label>` minting in a release build, so both
+     * sides of the memory A/B ride one compiler (the same shape
+     * `strengthDivRem` serves for the i64-division record). Every real
+     * build passes nothing: a debug build labels through `debugEnabled`
+     * alone, a release build labels never.
+     */
+    forceTempLabels = false,
   ) {
     this.check = check;
     this.debugEnabled = debugEnabled || debugFull;
@@ -415,6 +424,7 @@ export class Lowerer {
     this.sourceText = source?.text;
     this.displayPath = source?.path;
     this.unwindMode = unwindMode;
+    this.forceTempLabels = forceTempLabels;
   }
 
   /**
@@ -427,6 +437,9 @@ export class Lowerer {
 
   /** The panic mode this lowering runs under (`EmitOptions.panic`). */
   unwindMode = false;
+
+  /** The temporaries' labels' lab switch (`tempLabels`), see the constructor. */
+  forceTempLabels = false;
 
   // ------------------------------------------------------------------
   // Helpers
@@ -534,7 +547,20 @@ export class Lowerer {
 
   newTemp(type: RhoType, label: string): IrLocal {
     this.tempCount++;
-    return this.makeLocal(type, `$t${this.tempCount}.${label}`, false, true);
+    // The `$t<count>.<label>` debug label is minted only on a debug build
+    // (EmitOptions.debug) or when the lab A/B harness forces it
+    // (`tempLabels`): nothing in the release pipeline reads a temporary's
+    // name — the name section carries function names, the `rho_debug` step
+    // map records scope-bound user locals only, and the unwind diagnostics
+    // fall back to `local<slot>` — so a release build never pays the string
+    // (large machine-generated bodies mint one per temporary) and a debug
+    // build keeps the readable labels.
+    return this.makeLocal(
+      type,
+      this.debugEnabled || this.forceTempLabels ? `$t${this.tempCount}.${label}` : undefined,
+      false,
+      true,
+    );
   }
 
   emit(instr: IrInstr): void {
