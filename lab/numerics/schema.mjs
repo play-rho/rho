@@ -47,8 +47,9 @@ export const FLOORS = {
   /** The promise of acceleration: an `Accelerated` compute kernel (the
    * work is arithmetic-bound: matmul, convolution, the FFT) beats its
    * SIMD-off twin by at least 2.5x — the minimum the matmul perf gate
-   * already declares. */
-  acceleration: { value: 2.5, promise: true },
+   * already declares. The ratio is HIGHER-is-better (the accelerated arm
+   * over its twin); every other floor's ratio is lower-or-equal. */
+  acceleration: { value: 2.5, promise: true, higherIsBetter: true },
 
   /** The promise of acceleration for a memory-bound elementwise kernel:
    * a bandwidth-bound pass cannot show a 2.5x gain, so its floor is a
@@ -218,25 +219,32 @@ export function buildContract(rows) {
   const table = {};
   const unfiledMisses = [];
   const gapToRows = {};
+  const holdsOf = (floor, ratio) => {
+    const law = FLOORS[floor];
+    return law.higherIsBetter ? ratio >= law.value : ratio <= law.value;
+  };
+  const missesOf = (floor, ratio) => !holdsOf(floor, ratio);
   for (const [id, row] of Object.entries(rows)) {
     const floors = {};
-    for (const f of row.floors ?? []) {
-      floors[f.floor] = {
+    for (const f of row.floorsMeasured ?? []) {
+      floors[`${f.floor}:${f.engine}:${f.sizeKey}`] = {
         value: FLOORS[f.floor].value,
         promise: FLOORS[f.floor].promise,
         engine: f.engine,
+        sizeKey: f.sizeKey,
         ratio: f.ratio,
-        verdict: f.ratio <= FLOORS[f.floor].value ? "holds" : "miss",
-        ...(f.note !== undefined ? { note: f.note } : {}),
-        ...(f.gaps !== undefined ? { gaps: f.gaps } : {}),
+        verdict: holdsOf(f.floor, f.ratio) ? "holds" : "miss",
+        ...(f.higherIsBetter ? { higherIsBetter: true } : {}),
+        ...(f.copyBaseline ? { copyBaseline: true } : {}),
+        ...(f.gaps !== undefined && f.gaps.length ? { gaps: f.gaps } : {}),
       };
-      if (f.ratio > FLOORS[f.floor].value) {
+      if (missesOf(f.floor, f.ratio)) {
         const gaps = f.gaps ?? [];
         if (FLOORS[f.floor].promise && gaps.length === 0) {
-          unfiledMisses.push({ row: id, floor: f.floor, ratio: f.ratio });
+          unfiledMisses.push({ row: id, floor: f.floor, engine: f.engine, sizeKey: f.sizeKey, ratio: f.ratio });
         }
         for (const g of gaps) {
-          (gapToRows[g] ??= []).push(`${id}:${f.floor}:${f.engine}`);
+          (gapToRows[g] ??= []).push(`${id}:${f.floor}:${f.engine}:${f.sizeKey}`);
         }
       }
     }

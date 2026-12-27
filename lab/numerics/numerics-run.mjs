@@ -1,0 +1,737 @@
+#!/usr/bin/env node
+/**
+ * The unified numerical harness's ONE command: re-take every record.
+ *
+ *   node lab/numerics/numerics-run.mjs
+ *     [--records census,reference,boundary]   (default: all three)
+ *     [--out-dir lab/results]                 (default)
+ *     [--rounds 3]                            (V8 healthy rounds per config)
+ *     [--wasmtime-rounds 2]
+ *     [--sweep none|representatives|all]      (default: representatives —
+ *                  the small/medium/tail sizes ride the V8 leg for the
+ *                  family representatives; `all` widens to every row)
+ *     [--skip-wasmtime] [--skip-rust] [--skip-boundary]
+ *     [--only substr]                         (re-take a subset by name)
+ *     [--force]                               (rebuild the Rust reference)
+ *
+ * The census record: every row of the operation table (the whole public
+ * kernel + ndarray surface in the tree today, plus the FFT compute row),
+ * every row at its bulk size on both engines (rho default build, rho at
+ * features=[], the in-driver plain twin, the JS TypedArray arm, the Rust
+ * reference where one exists), the representatives at the small/medium/
+ * tail sweep on the V8 leg. After the measurements the contract table is
+ * GENERATED: each row's floors (parity, acceleration or the copy
+ * multiple, the Rust band, the small-array ratio) with their readings,
+ * verdicts, and — for every missed promise floor — the compiler gaps the
+ * arm deltas name, filed from the gap catalog. A promise row that misses
+ * with no gap filed against it is itself a finding and the run records
+ * it as one (the gate fails on it).
+ *
+ * The reference record: the three abstraction-tax shapes on both
+ * engines. The boundary record: the host boundary's copy and view
+ * directions, in and out. The consumer section rides the census record
+ * under the one consumer definition (see consumers.mjs).
+ *
+ * Everything runs under the memory-bounded runner (the repo's law):
+ *   python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 \
+ *     --timeout <seconds> -- node lab/numerics/numerics-run.mjs
+ */
+
+import { writeFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { performance } from "node:perf_hooks";
+
+import { ROWS } from "./table.mjs";
+import { CONSUMERS } from "./consumers.mjs";
+import {
+  makeRecord,
+  stampBaselines,
+  buildContract,
+  rowId,
+  ratioOf,
+  FLOORS,
+} from "./schema.mjs";
+import {
+  armSources,
+  compileDriver,
+  plainDriverSource,
+  clockedDriverSource,
+  takeV8,
+  takeWasmtime,
+  detectWasmtime,
+  ensureDir,
+  parseCk,
+  REPO,
+} from "./harness.mjs";
+import { buildReference } from "./rustref.mjs";
+import { takeReference } from "./reference.mjs";
+import { takeBoundaryRecord } from "./boundary.mjs";
+import { diskResolver } from "../../tools/import-resolver.mjs";
+import { repoDependencyTable } from "../../tools/package-catalog.mjs";
+
+const LAB = fileURLToPath(new URL(".", import.meta.url));
+
+const args = parseArgs({
+  options: {
+    records: { type: "string", default: "census,reference,boundary" },
+    "out-dir": { type: "string", default: join(REPO, "lab/results") },
+    rounds: { type: "string", default: "3" },
+    "wasmtime-rounds": { type: "string", default: "2" },
+    sweep: { type: "string", default: "representatives" },
+    "skip-wasmtime": { type: "boolean", default: false },
+    "skip-rust": { type: "boolean", default: false },
+    "skip-boundary": { type: "boolean", default: false },
+    only: { type: "string", default: "" },
+    force: { type: "boolean", default: false },
+    "compiler-version": { type: "string", default: "" },
+  },
+});
+
+const ROUNDS = Number(args.values.rounds);
+const WT_ROUNDS = Number(args.values["wasmtime-rounds"]);
+const SWEEP = args.values.sweep;
+const ONLY = args.values.only
+  ? args.values.only.split(",").map((s) => s.trim()).filter(Boolean)
+  : [];
+const SKIP_WASMTIME = args.values["skip-wasmtime"];
+const SCOPES = [{ dir: join(REPO, "tools"), dependencies: repoDependencyTable() }];
+const RESOLVE = diskResolver();
+
+const compilerMod = await import(new URL("../../packages/compiler/dist/src/index.js", import.meta.url).href);
+const compilerVersion =
+  args.values["compiler-version"] ||
+  `${compilerMod.name ?? "@play-rho/compiler"} ${compilerMod.version ?? "workspace"}`;
+
+const wasmtimeBin = SKIP_WASMTIME ? null : detectWasmtime();
+const reference = args.values["skip-rust"]
+  ? { present: false, reason: "--skip-rust" }
+  : await buildReference({ force: args.values.force });
+if (!reference.present) {
+  console.warn(`numerics-run: the Rust reference is absent — ${reference.reason}`);
+}
+
+function filtered(rows) {
+  if (!ONLY.length) return rows;
+  return rows.filter((r) => ONLY.some((s) => rowId(r).includes(s) || r.module.includes(s)));
+}
+
+/** The size key a config carries (the shape's own entries, stable order). */
+function sizeKeyOf(shape) {
+  return Object.entries(shape)
+    .filter(([k]) => !["bulk", "leg", "tail", "nonsquare", "remainder"].includes(k))
+    .map(([k, v]) => `${k}=${v}`)
+    .join(",");
+}
+
+// ---------------------------------------------------------- configs ----
+
+function bulkShapes(row) {
+  const shapes = [];
+  switch (row.family) {
+    case "gemm":
+      shapes.push({ m: 64, k: 64, n: 64 });
+      break;
+    case "fft":
+      shapes.push({ points: 4096 }, { points: 65536 });
+      break;
+    case "convolution":
+      shapes.push(row.op === "convolveF64" ? { n: 4096 } : { h: 64, w: 64, k: 3 });
+      break;
+    case "dense":
+      shapes.push(row.op === "matmul" ? { m: 64, k: 64, n: 64 } : { n: 4096 });
+      break;
+    default:
+      shapes.push({ n: 4096 });
+  }
+  return shapes.map((s) => ({ ...s, bulk: true, leg: "both" }));
+}
+
+/** The V8-only extra shapes the representatives ride: the small/medium
+ * sweep, the 2050 tail, and the 2-D families' nonsquare/remainder/bulk
+ * cubes. */
+function extraShapes(row, sweep) {
+  if (sweep === "none") return [];
+  const rep = sweep === "all" || row.smalls;
+  if (!rep) return [];
+  let shapes;
+  switch (row.family) {
+    case "gemm":
+      shapes = [
+        { m: 128, k: 128, n: 128, leg: "both" },
+        { m: 100, k: 64, n: 96, nonsquare: true },
+        { m: 33, k: 17, n: 9, remainder: true },
+      ];
+      break;
+    case "fft":
+      shapes = [{ points: 1024 }, { points: 64 }];
+      break;
+    case "convolution":
+      shapes = [
+        { h: 128, w: 128, k: 3, leg: "both" },
+        { h: 96, w: 64, k: 3, nonsquare: true },
+      ];
+      break;
+    case "dense":
+      shapes = row.op === "matmul" ? [{ m: 128, k: 128, n: 128, leg: "both" }] : [];
+      break;
+    default:
+      shapes = [8, 16, 64, 128, 1000, 2050, 4095].map((n) => ({ n }));
+  }
+  return shapes.map((s) => ({ ...s, leg: s.leg ?? "v8" }));
+}
+
+/** Reps so one run lands around a millisecond on V8 (the fill and the
+ * checksum ride every run identically on every arm); the wasmtime leg
+ * scales up so the clocked reading clears the clock's jitter. */
+function repsFor(row, shape, engine) {
+  let mult = 40;
+  let reps;
+  if (row.family === "gemm" || (row.family === "dense" && row.op === "matmul")) {
+    const m = shape.m ?? 64;
+    reps = m >= 128 ? 3 : 8;
+    mult = m >= 128 ? 10 : 30;
+  } else if (row.family === "fft") {
+    const points = shape.points ?? 4096;
+    reps = points >= 65536 ? 1 : 8;
+    mult = points >= 65536 ? 2 : 30;
+  } else if (row.family === "convolution") {
+    const h = shape.h ?? 64;
+    reps = h >= 128 ? 15 : 50;
+    mult = 20;
+  } else {
+    const n = shape.n ?? 4096;
+    reps = Math.max(40, Math.min(20000, Math.round(1638400 / Math.max(n, 1))));
+  }
+  if (engine === "wasmtime") {
+    reps = Math.max(reps, Math.round(reps * mult));
+  }
+  return reps;
+}
+
+// ------------------------------------------------------------- arms ----
+
+/** The clocked wasmtime spelling of one row's arms (the library and
+ * plain twins; the scalar twin is the library source at features:[]). */
+function clockedArms(row, shape, repsWt, plant) {
+  const spell = (passBody) =>
+    clockedDriverSource({
+      imports: row.driver.imports,
+      helper: row.driver.helper,
+      init: row.driver.init,
+      passBody,
+      sumLines: row.driver.sum(shape),
+    }).replace(/\$\{reps\}/g, String(repsWt));
+  const libBuild =
+    plant === "scalar-for-accelerated" ? { features: [] } : plant === "scalar-regression" ? { opt: "none" } : undefined;
+  const scalarBuild = plant === "accelerated-for-scalar" ? undefined : plant === "scalar-regression" ? { opt: "none" } : { features: [] };
+  return {
+    kernels: { wasm: compileDriver(spell(row.driver.libPass(shape)), `wt-${rowId(row)}-kernels`, libBuild) },
+    scalar: { wasm: compileDriver(spell(row.driver.libPass(shape)), `wt-${rowId(row)}-scalar`, scalarBuild) },
+    plain: {
+      wasm: compileDriver(
+        spell(row.driver.plainPass(shape)),
+        `wt-${rowId(row)}-plain`,
+        plant === "scalar-regression" ? { opt: "none" } : undefined,
+      ),
+    },
+  };
+}
+
+// =====================================================================
+// The census record
+// =====================================================================
+
+async function takeCensus(rows) {
+  const record = makeRecord("census", {
+    supersedes: [
+      "lab/results/kernels.json (the kernels three-way V8 record)",
+      "lab/results/kernels-engines.json (the kernels three-way both-engines record)",
+      "lab/results/kernelsbytes.json, kernelsconv.json, kernelsgemm.json (the per-family records)",
+      "lab/results/ndarray.json (the ndarray convenience record)",
+      "lab/results/simd-library.json (the audio/dsp pair record)",
+      "lab/results/kernelcons.json, lab/results/nnmig.json (the two divergent consumer records)",
+    ],
+    method:
+      "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines). The V8-only shapes skip the wasmtime leg and say so",
+    methodNote:
+      "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog, and a promise miss with no gap filed is recorded as the finding it is",
+  });
+  stampBaselines(record, {
+    compilerVersion,
+    wasmtime: wasmtimeBin
+      ? {
+          version: wasmtimeBin,
+          flags:
+            "wasmtime run (the clocked protocol: the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum; the process spawn never enters the reading)",
+        }
+      : {
+          present: false,
+          reason: "no wasmtime on PATH (or --skip-wasmtime): the wasmtime legs are skipped, the V8 legs carry the record — the sweep's skip law, named",
+        },
+    rust: reference.present
+      ? { toolchain: reference.toolchain, targets: reference.targets, flags: reference.flags, crate: reference.crate }
+      : { present: false, reason: reference.reason },
+  });
+
+  const rowsOut = {};
+  const copyRefs = {};
+  let index = 0;
+
+  for (const row of rows) {
+    index += 1;
+    const id = rowId(row);
+    const sizes = {};
+    const shapes = [...bulkShapes(row), ...extraShapes(row, SWEEP)];
+    for (const shape of shapes) {
+      const sizeKey = sizeKeyOf(shape);
+      const repsV8 = repsFor(row, shape, "v8");
+      const cfg = { name: `${id}@${sizeKey}`, reps: repsV8, ...shape };
+      const arms = armSources(row, shape, undefined);
+      const v8Arms = {
+        kernels: arms.kernelsArm,
+        scalar: arms.scalarArm,
+        plain: arms.plainArm,
+        ...(row.jsRun ? { js: { js: row.jsRun(cfg) } } : {}),
+      };
+      const v8 = await takeV8(cfg, v8Arms, { rounds: ROUNDS, warmups: 3 });
+
+      const entry = {
+        shape,
+        sizeKey,
+        bulk: !!shape.bulk,
+        leg: shape.leg,
+        engines: {},
+        reps: repsV8,
+        checksum: v8.checksum,
+        minMs: v8.minMs,
+        rounds: v8.rounds,
+        healthyRounds: v8.healthyRounds,
+        attempts: v8.attempts,
+        calibrationRatios: v8.calibrationRatios,
+      };
+
+      // The Rust reference arm on V8 (in-process, import-free module):
+      // the checksum law first, then min of 3 direct timed calls.
+      if (reference.present && row.rust) {
+        const rustArgs = row.rust.shape(cfg);
+        const { instance } = await WebAssembly.instantiate(reference.unknown, {});
+        const fn = instance.exports[row.rust.export];
+        if (typeof fn !== "function") {
+          throw new Error(`${cfg.name}: the Rust reference does not export ${row.rust.export}`);
+        }
+        const ck = BigInt.asIntN(64, fn(...rustArgs)).toString();
+        if (ck !== parseCk(v8.checksum)) {
+          throw new Error(
+            `${cfg.name}: the Rust reference's checksum disagrees — ${ck} vs ${v8.checksum} (a divergence is a bug, not a rounding story)`,
+          );
+        }
+        let rustMin = Infinity;
+        for (let r = 0; r < 3; r++) {
+          const t0 = performance.now();
+          fn(...rustArgs);
+          rustMin = Math.min(rustMin, performance.now() - t0);
+        }
+        entry.rustV8MinMs = Number(rustMin.toFixed(3));
+        entry.rustExport = row.rust.export;
+      }
+
+      // The wasmtime leg: the both-engines shapes, the clocked spelling,
+      // the rho arms plus the Rust reference's clocked export.
+      if (!SKIP_WASMTIME && wasmtimeBin && shape.leg === "both") {
+        const repsWt = repsFor(row, shape, "wasmtime");
+        const prepared = clockedArms(row, shape, repsWt, undefined);
+        if (reference.present && row.rust) {
+          const rustArgs = row.rust.shape(cfg);
+          prepared.rust = {
+            wasm: reference.wasip1,
+            argv: ["wasmtime", "run", "--invoke", row.rust.export.replace(/_timed$/, "_clocked"), "<module>", ...rustArgs.map(String)],
+          };
+        }
+        const wt = await takeWasmtime(cfg, prepared, { rounds: WT_ROUNDS });
+        if (parseCk(v8.checksum) !== parseCk(wt.checksum)) {
+          throw new Error(`${cfg.name}: the cross-engine bit law fails — V8 ${v8.checksum} vs wasmtime ${wt.checksum}`);
+        }
+        entry.engines.wasmtime = { reps: repsWt, minMs: wt.minMs, rounds: wt.rounds };
+        entry.repsWasmtime = repsWt;
+      }
+
+      sizes[sizeKey] = entry;
+      // The copy multiple's baseline: the copyInto/copy row of the same
+      // module family and dtype at the same size.
+      if (row.op === "copyInto" || row.op === "copy") {
+        copyRefs[`${row.module}@${row.dtype}@${sizeKey}`] = {
+          v8: v8.minMs.kernels,
+          wt: entry.engines.wasmtime?.minMs?.kernels,
+        };
+      }
+      console.log(`[${index}/${rows.length}] ${id}@${sizeKey}: ${JSON.stringify(v8.minMs)}`);
+    }
+    rowsOut[id] = {
+      family: row.family,
+      module: row.module,
+      op: row.op,
+      dtype: row.dtype,
+      class: row.class,
+      bound: row.bound,
+      floors: row.floors,
+      ...(row.reason !== undefined ? { reason: row.reason } : {}),
+      ...(row.note !== undefined ? { note: row.note } : {}),
+      sizes,
+    };
+  }
+
+  record.rows = rowsOut;
+  record.copyReferences = copyRefs;
+  return record;
+}
+
+// ------------------------------------------------------- the contract --
+
+/**
+ * Derive every row's floor readings from the measured sizes, file the
+ * gaps the arm deltas name (the vectorizer's own refusal remarks
+ * beside), and build the contract table. Generated, never argued: each
+ * predicate reads the record's own numbers.
+ */
+function deriveContract(record, vecRemarks) {
+  const readings = [];
+  for (const [id, row] of Object.entries(record.rows)) {
+    const bulkEntries = Object.values(row.sizes).filter((s) => s.bulk);
+    for (const engine of ["v8", "wasmtime"]) {
+      for (const entry of bulkEntries) {
+        const ms = engine === "v8" ? entry.minMs : entry.engines.wasmtime?.minMs;
+        if (!ms) continue;
+        const sizeKey = entry.sizeKey;
+        const remarks = vecRemarks.get(`${id}@${sizeKey}`) ?? [];
+        for (const floor of row.floors) {
+          if (floor === "parity" && ms.js !== undefined && ms.scalar !== undefined) {
+            readings.push({ row: id, floor, engine, sizeKey, ratio: ratioOf(ms.scalar, ms.js), remarks });
+          }
+          if (floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined) {
+            readings.push({
+              row: id,
+              floor,
+              engine,
+              sizeKey,
+              ratio: ratioOf(ms.kernels, ms.scalar),
+              higherIsBetter: true,
+              remarks,
+            });
+          }
+          if (floor === "memoryBound" && ms.kernels !== undefined) {
+            const copyRef = record.copyReferences[`${row.module}@${row.dtype}@${sizeKey}`];
+            const copyMs = engine === "v8" ? copyRef?.v8 : copyRef?.wt;
+            if (copyMs) {
+              readings.push({
+                row: id,
+                floor,
+                engine,
+                sizeKey,
+                ratio: ratioOf(ms.kernels, copyMs),
+                copyBaseline: true,
+                remarks,
+              });
+            }
+          }
+          if (floor === "rustBand" && engine === "v8" && entry.rustV8MinMs !== undefined && ms.kernels !== undefined) {
+            readings.push({ row: id, floor, engine, sizeKey, ratio: ratioOf(ms.kernels, entry.rustV8MinMs) });
+          }
+        }
+      }
+    }
+  }
+  return finalizeContract(record, readings, vecRemarks);
+}
+
+function finalizeContract(record, readings, vecRemarks) {
+  // The small-array ratios (reported, not held-on): per row at its
+  // smallest measured size, V8 leg.
+  for (const [id, row] of Object.entries(record.rows)) {
+    const smallest = Object.values(row.sizes).sort((a, b) => sortOrder(a) - sortOrder(b))[0];
+    if (smallest && smallest.minMs.kernels !== undefined && smallest.minMs.plain !== undefined) {
+      readings.push({
+        row: id,
+        floor: "smallArray",
+        engine: "v8",
+        sizeKey: smallest.sizeKey,
+        ratio: ratioOf(smallest.minMs.kernels, smallest.minMs.plain),
+      });
+    }
+  }
+
+  // The gap filing for every miss.
+  const readRow = (id, sizeKey, engine) => {
+    const row = record.rows[id];
+    const entry = row.sizes[sizeKey];
+    return engine === "v8" ? entry.minMs : entry.engines.wasmtime?.minMs;
+  };
+  for (const r of readings) {
+    const floorLaw = FLOORS[r.floor];
+    const holds = r.higherIsBetter ? r.ratio >= floorLaw.value : r.ratio <= floorLaw.value;
+    if (holds) continue;
+    const gaps = [];
+    const ms = readRow(r.row, r.sizeKey, r.engine);
+    if (!ms) continue;
+    const remarks = r.remarks ?? [];
+    if (r.floor === "parity") {
+      if (ms.plain !== undefined && ms.js !== undefined && ms.plain / ms.js > FLOORS.parity.value) {
+        // The plain walk itself misses: the walk's shape is what the
+        // compiler cannot carry — the vectorizer's remarks name the
+        // refusal when the walk did not widen.
+        gaps.push(...(remarks.length ? ["vectorizer-refusal"] : ["param-bound-checks"]));
+      }
+      if (ms.plain !== undefined && ms.scalar / ms.plain > FLOORS.parity.value) {
+        gaps.push("wrapper-chain");
+      }
+      if (r.row.startsWith("ndarray/") && ms.plain !== undefined && ms.scalar / ms.plain > FLOORS.parity.value) {
+        // The dense faces' internals index through the NdArray's field
+        // path; the reference record measures what that access costs.
+        gaps.push("field-path-access");
+      }
+    }
+    if (r.floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined && ms.kernels / ms.scalar < 1.2) {
+      // The accelerated arm sits near its scalar twin: the walk did not
+      // widen — the vectorizer's remarks name the refusal.
+      gaps.push("vectorizer-refusal");
+    }
+    if (r.floor === "memoryBound") {
+      if (ms.kernels !== undefined && ms.scalar !== undefined && ms.kernels / ms.scalar < 1.2) {
+        gaps.push("vectorizer-refusal");
+      }
+      if (ms.plain !== undefined && ms.kernels / ms.plain > FLOORS.memoryBound.value) {
+        gaps.push("wrapper-chain");
+      }
+    }
+    if (r.floor === "rustBand" && ms.plain !== undefined && ms.kernels / ms.plain > FLOORS.rustBand.value) {
+      gaps.push("wrapper-chain");
+    }
+    if (gaps.length === 0 && ms.plain !== undefined && ms.kernels !== undefined && ms.kernels / ms.plain > FLOORS.parity.value) {
+      gaps.push("wrapper-chain");
+    }
+    r.gaps = gaps;
+  }
+
+  const byRow = {};
+  for (const r of readings) {
+    (byRow[r.row] ??= []).push(r);
+  }
+  const contractRows = {};
+  for (const [id, row] of Object.entries(record.rows)) {
+    const floorsMeasured = (byRow[id] ?? []).map((r) => ({
+      floor: r.floor,
+      engine: r.engine,
+      sizeKey: r.sizeKey,
+      ratio: r.ratio,
+      ...(r.higherIsBetter ? { higherIsBetter: true } : {}),
+      ...(r.copyBaseline ? { copyBaseline: true } : {}),
+      gaps: r.gaps ?? [],
+    }));
+    contractRows[id] = {
+      family: row.family,
+      module: row.module,
+      op: row.op,
+      dtype: row.dtype,
+      class: row.class,
+      bound: row.bound,
+      floors: row.floors,
+      floorsMeasured,
+    };
+  }
+  record.contract = buildContract(contractRows);
+  record.vecRemarks = Object.fromEntries([...vecRemarks.entries()].map(([k, v]) => [k, v]));
+  return record;
+}
+
+function sortOrder(entry) {
+  const s = entry.shape;
+  return s.n ?? s.m ?? s.points ?? s.h ?? 0;
+}
+
+/** The vectorizer's own refusal remarks for every row's plain driver at
+ * its bulk shape: the remarks name the reason a walk did not widen, and
+ * the gap filing cites them. Diagnostic only — the compiled bytes are
+ * identical with and without it. */
+function collectVecRemarks(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    for (const shape of bulkShapes(row)) {
+      const sizeKey = sizeKeyOf(shape);
+      const source = plainDriverSource({
+        imports: row.driver.imports,
+        helper: row.driver.helper,
+        init: row.driver.init,
+        passBody: row.driver.plainPass(shape),
+        sumLines: row.driver.sum(shape),
+      });
+      try {
+        const filled = source.replace(/\$\{(\w+)\}/g, (w, k) => (shape[k] !== undefined ? String(shape[k]) : w));
+        const project = compilerMod.compileProject(filled, {
+          path: `/numerics/vec/${rowId(row)}.rho`,
+          scopes: SCOPES,
+          resolve: RESOLVE,
+          vectorizeReport: true,
+        });
+        if (project.result.ok && project.result.vectorizeReport) {
+          const remarks = (project.result.vectorizeReport.remarks ?? [])
+            .filter((rm) => !rm.vectorized)
+            .map((rm) => ({ fn: rm.fn, reason: rm.reason ?? "unspecified refusal" }));
+          if (remarks.length) map.set(`${rowId(row)}@${sizeKey}`, remarks);
+        }
+      } catch {
+        // The remarks are diagnostic; a failed report ride changes nothing.
+      }
+    }
+  }
+  return map;
+}
+
+// =====================================================================
+// The consumer section (rides the census record)
+// =====================================================================
+
+async function takeConsumers(record) {
+  const consumers = {};
+  for (const entry of CONSUMERS) {
+    const cfg = { name: entry.name, reps: entry.repsV8, ...entry.shape };
+    const cells = `${entry.shape.m * entry.shape.n}`;
+    const arms = {};
+    for (const side of ["migrated", "hand"]) {
+      const spec = entry[side];
+      arms[side] = {
+        rho: {
+          source: plainDriverSource({
+            imports: spec.imports,
+            helper: spec.helper,
+            init: spec.init,
+            passBody: spec.pass,
+            sumLines: spec.sum(cells),
+          }),
+          build: undefined,
+        },
+      };
+    }
+    arms.js = { js: entry.jsRun(cfg) };
+    const v8 = await takeV8(cfg, arms, { rounds: ROUNDS, warmups: 3 });
+    const entryOut = {
+      unit: entry.unit,
+      path: entry.path,
+      replaced: entry.replaced,
+      shape: entry.shape,
+      checksum: v8.checksum,
+      minMs: v8.minMs,
+      rounds: v8.rounds,
+      calibrationRatios: v8.calibrationRatios,
+      ratios: {
+        "migrated over hand (default build)": ratioOf(v8.minMs.migrated, v8.minMs.hand),
+        "migrated over js": ratioOf(v8.minMs.migrated, v8.minMs.js),
+        "hand over js": ratioOf(v8.minMs.hand, v8.minMs.js),
+      },
+    };
+    if (!SKIP_WASMTIME && wasmtimeBin) {
+      const prepared = {};
+      const repsWt = entry.repsWasmtime;
+      for (const side of ["migrated", "hand"]) {
+        const spec = entry[side];
+        prepared[side] = {
+          wasm: compileDriver(
+            clockedDriverSource({
+              imports: spec.imports,
+              helper: spec.helper,
+              init: spec.init,
+              passBody: spec.pass,
+              sumLines: spec.sum(cells),
+            }).replace(/\$\{reps\}/g, String(repsWt)),
+            `${entry.name}-wt-${side}`,
+          ),
+        };
+      }
+      const wt = await takeWasmtime(cfg, prepared, { rounds: WT_ROUNDS });
+      if (parseCk(v8.checksum) !== parseCk(wt.checksum)) {
+        throw new Error(`${entry.name}: the cross-engine bit law fails`);
+      }
+      entryOut.wasmtime = { reps: repsWt, minMs: wt.minMs, rounds: wt.rounds };
+    }
+    consumers[entry.name] = entryOut;
+    console.log(`consumer ${entry.name}: ${JSON.stringify(entryOut.ratios)}`);
+  }
+  record.consumers = {
+    definition:
+      "ONE consumer definition: the whole public call a consumer library spells today (its own shape guards, its own result construction, the substrate call it delegates to) against the whole pre-migration hand arm it replaced, spelled verbatim from the pre-migration unit sources (the #[cfg(simd)] walk and its #[cfg(not(simd))] twin), around the same public-call shape; both sides under both builds; the JS TypedArray twin of the whole call's work riding the same V8 rounds. Floors: the whole public call at or under the 1.10 parity bar against the JS loop that does the whole call's work, per engine, and at or under 1.10 against the hand arm it replaced. The older records' divergent consumer shapes (kernelcons' bare-core rows, the nn migration's whole-call rows) are superseded by this section's one definition",
+    entries: consumers,
+  };
+  return record;
+}
+
+// =====================================================================
+// main
+// =====================================================================
+
+const wanted = args.values.records.split(",").map((s) => s.trim()).filter(Boolean);
+const outDir = ensureDir(args.values["out-dir"]);
+const records = {};
+
+if (wanted.includes("census")) {
+  const rows = filtered(ROWS);
+  const vecRemarks = collectVecRemarks(rows);
+  const record = await takeCensus(rows);
+  await takeConsumers(record);
+  deriveContract(record, vecRemarks);
+  records["numerics-census.json"] = record;
+}
+if (wanted.includes("reference")) {
+  const record = makeRecord("reference", {
+    supersedes: ["the 2026-12-27 one-off reference run (one machine's reading that motivated the shapes; not a lab/results record)"],
+    method:
+      "lab/numerics/reference.mjs — the three abstraction-tax shapes, re-taken on both engines under the unified harness: (1) the field-path tax (an element access through a struct field path in the loop against a local binding of the array, read-write and read-only), (2) the monomorphized-trait-call tax (a per-element call through a trait method with array arguments against direct access, the arrays bound to locals), (3) the parameter-bound tax (a loop bounded by a parameter against the same loop bounded by y.len()). Every shape carries its JS TypedArray twin, so the record also places each shape against the parity baseline. The arms ride the same rounds in one process (V8) or the same clocked-spawn protocol (wasmtime); the checksums are byte-identical across the arms per leg. The record is the A/B baseline every later compiler cure is judged by",
+  });
+  stampBaselines(record, {
+    compilerVersion,
+    wasmtime: wasmtimeBin
+      ? { version: wasmtimeBin, flags: "wasmtime run (the clocked protocol)" }
+      : { present: false, reason: "--skip-wasmtime or no wasmtime on PATH" },
+    rust: reference.present ? { toolchain: reference.toolchain, flags: reference.flags } : { present: false, reason: reference.reason },
+  });
+  const ref = await takeReference({ rounds: ROUNDS, skipWasmtime: SKIP_WASMTIME || !wasmtimeBin });
+  record.shapes = ref.shapes;
+  const taxes = {};
+  for (const [name, shape] of Object.entries(ref.shapes)) {
+    const ms = shape.v8.minMs;
+    if (name === "field-path-readwrite") taxes.fieldPathReadWrite = ratioOf(ms.fieldpath, ms.local);
+    if (name === "field-path-readonly") taxes.fieldPathReadOnly = ratioOf(ms.fieldpath, ms.local);
+    if (name === "mono-trait-call") taxes.monoTraitCall = ratioOf(ms.trait, ms.direct);
+    if (name === "param-bound") taxes.paramBound = ratioOf(ms.param, ms.len);
+  }
+  record.taxes = taxes;
+  records["numerics-reference.json"] = record;
+}
+if (wanted.includes("boundary")) {
+  const record = makeRecord("boundary", {
+    supersedes: [],
+    method:
+      "lab/numerics/boundary.mjs — the host boundary: a large array in and out of the module by copy and by zero-copy view, over the module's own ABI surface (rho_abi_alloc/rho_abi_free and the 24-byte array object, the length at +12 and the data pointer at +20). The arms: in-copy (one alloc door, one bulk set through a staging view, the module call), in-view (the data resident in linear memory; the crossing is the call), view-write (the producer pass a zero-copy consumer pays), out-copy (the module answers; the host copies out and releases), out-view (a Float32Array view over the answer's data, reads through it, releases). The exactness law: every arm's scalar reading agrees; live objects read 0 after the arms. V8 only — the boundary is a host-language shape; a wasmtime host would measure its own ABI, a different record",
+  });
+  stampBaselines(record, {
+    compilerVersion,
+    wasmtime: { present: false, reason: "the boundary is a JS-host measurement; no wasmtime leg exists for it" },
+    rust: { present: false, reason: "the boundary is a JS-host measurement; no Rust arm exists for it" },
+  });
+  record.boundary = await takeBoundaryRecord({ skip: args.values["skip-boundary"] });
+  records["numerics-boundary.json"] = record;
+}
+
+for (const [name, record] of Object.entries(records)) {
+  const path = join(outDir, name);
+  writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
+  console.log(`wrote ${path}`);
+}
+
+const contract = records["numerics-census.json"]?.contract;
+if (contract) {
+  const misses = Object.entries(contract.table).filter(([, r]) => r.verdict === "promise-miss");
+  console.log(`census: ${Object.keys(contract.table).length} rows, ${misses.length} promise misses, ${contract.unfiledMisses.length} unfiled findings`);
+  if (contract.unfiledMisses.length) {
+    console.warn(`UNFILED PROMISE MISSES (findings): ${JSON.stringify(contract.unfiledMisses)}`);
+  }
+}

@@ -257,20 +257,20 @@ function denseBroadcastRow({ face, ty, op, into, call, smalls, note }) {
       imports: [`import "ndarray/${face}";`],
       init: [
         "let n = ${n};",
-        "let w = ${w};",
+        "let w = 64;",
         "let sa: Array[i32] = [n / w, w];",
         "let sb: Array[i32] = [1, w];",
         `let dataA: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`,
         `let dataB: Array[${ty}] = Array.new(w, ${RHO_B[ty]});`,
         `let a = match ${face}.from(dataA, sa) { Ok(m) => m, Err(_) => return 1 };`,
         `let b = match ${face}.from(dataB, sb) { Ok(m) => m, Err(_) => return 1 };`,
-        into
+        ...(into
           ? [
               `let out = match ${face}.zeros(sa) { Ok(m) => m, Err(_) => return 1 };`,
               `let mut out2: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
               `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
             ]
-          : [`let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`],
+          : [`let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`]),
       ],
       libPass: () =>
         into
@@ -290,7 +290,7 @@ function denseBroadcastRow({ face, ty, op, into, call, smalls, note }) {
     },
     jsRun: (cfg) => {
       const n = cfg.n;
-      const W = cfg.w;
+      const W = 64;
       return (reps) => {
         const t0 = performance.now();
         const a = new Ctor(n).fill(JS_A[ty]);

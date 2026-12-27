@@ -66,7 +66,7 @@ function plainWalk(step) {
 /** The *Into elementwise member: prebuilt operands, prebuilt output.
  * `kind` spells the answer shape ("result" for the Result[unit] forms,
  * "stmt" for the plain unit forms). */
-function intoRow({ module, ty, op, call, kind = "result", plainStep, jsStep, bound, smalls, note, withB = true, reason }) {
+function intoRow({ module, ty, op, call, kind = "result", plainStep, jsStep, bound, smalls, note, withB = true, reason, extraInit }) {
   return defRow({
     module,
     op,
@@ -80,7 +80,7 @@ function intoRow({ module, ty, op, call, kind = "result", plainStep, jsStep, bou
     ...(reason !== undefined ? { reason } : {}),
     driver: {
       imports: [`import "${module}";`],
-      init: initStd(ty, { withB, withZ: true }),
+      init: [...initStd(ty, { withB, withZ: true }), ...(extraInit ?? [])],
       libPass: () => passStmt(call, kind),
       plainPass: () => plainWalk(plainStep),
       sum: () => sumArray("z", "n", ckOf(ty)),
@@ -110,7 +110,7 @@ function intoRow({ module, ty, op, call, kind = "result", plainStep, jsStep, bou
  * library call allocates every pass; the plain twin and the JS arm
  * allocate theirs in the same pass, so the work matches. `kind` spells
  * the answer shape ("result" for the Result forms, "plain" otherwise). */
-function allocatingRow({ module, ty, op, call, kind = "result", plainStep, jsStep, bound, smalls, note, withB = true, rust, reason, scalarCk }) {
+function allocatingRow({ module, ty, op, call, kind = "result", plainStep, jsStep, bound, smalls, note, withB = true, rust, reason, scalarCk, extraInit }) {
   const isScalar = reason !== undefined;
   return defRow({
     module,
@@ -126,7 +126,7 @@ function allocatingRow({ module, ty, op, call, kind = "result", plainStep, jsSte
     ...(rust !== undefined ? { rust } : {}),
     driver: {
       imports: [`import "${module}";`],
-      init: initStd(ty, { withB, withZ: false }),
+      init: [...initStd(ty, { withB, withZ: false }), ...(extraInit ?? [])],
       libPass: () => assignStmt(call, kind),
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(n, 0.0);`,
@@ -424,25 +424,41 @@ function intVectorFamily({ module, prefix, smallOps }) {
   // face) — the package's own reason rides each row.
   const noDivide = "the tier's lane vocabulary spells no integer divide";
   const noWide = "the exact wide face needs i32-to-i64 lane widening, which the tier's vocabulary does not spell";
+  // The divide rows carry a pattern divisor (1, 2, 4, 7 — the same
+  // pattern the kernels-engines drivers spelled) so no quotient cell is
+  // the degenerate zero the constant 3/5 fill would give.
+  const divPattern = [
+    "let mut d: Array[i32] = Array.new(n, 1);",
+    "let mut dvi = 0;",
+    "while dvi < n {",
+    "  d[dvi] = if dvi % 4 == 0 { 1 } else if dvi % 4 == 1 { 2 } else if dvi % 4 == 2 { 4 } else { 7 };",
+    "  dvi += 1;",
+    "}",
+  ];
+  // The JS arm spells the same pattern (the arm builder's second fill
+  // array rides unused; the divisor pattern is a constant of the row).
+  const DIV_PATTERN = [1, 2, 4, 7];
   intoRow({
     module,
     ty,
     op: "divInto",
-    call: "intvector.divInto(z, a, b)",
-    plainStep: "z[i] = a[i] / b[i];",
-    jsStep: JS_I32.divInto,
+    call: "intvector.divInto(z, a, d)",
+    plainStep: "z[i] = a[i] / d[i];",
+    jsStep: (i, a) => Math.trunc(a[i] / DIV_PATTERN[i % 4]),
     bound: "memory",
     reason: noDivide,
+    extraInit: divPattern,
   });
   allocatingRow({
     module,
     ty,
     op: "div",
-    call: "intvector.div(a, b)",
-    plainStep: "z[i] = a[i] / b[i];",
-    jsStep: JS_I32.divInto,
+    call: "intvector.div(a, d)",
+    plainStep: "z[i] = a[i] / d[i];",
+    jsStep: (i, a) => Math.trunc(a[i] / DIV_PATTERN[i % 4]),
     bound: "memory",
     reason: noDivide,
+    extraInit: divPattern,
   });
   intoRow({
     module,

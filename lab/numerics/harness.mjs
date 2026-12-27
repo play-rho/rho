@@ -323,8 +323,9 @@ export function parseCk(line) {
  * the clocked integers across arms (and the caller compares them against
  * the V8 leg's line — the cross-engine bit law).
  *
- * `prepared` maps arm name -> { wasm: bytes }. Returns { checksum,
- * minMs, rounds }.
+ * `prepared` maps arm name -> { wasm: bytes, argv?: full invocation }
+ * (an arm's own argv — the Rust reference's clocked exports ride
+ * `--invoke <export> <args...>`). Returns { checksum, minMs, rounds }.
  */
 export async function takeWasmtime(config, prepared, { rounds = 2, argv = ["wasmtime", "run"] } = {}) {
   const names = Object.keys(prepared);
@@ -336,7 +337,8 @@ export async function takeWasmtime(config, prepared, { rounds = 2, argv = ["wasm
     const rotated = [...names.slice(rot), ...names.slice(0, rot)];
     const ms = {};
     for (const n of rotated) {
-      const out = runClockedWasmtime(argv, prepared[n].wasm, `${config.name}-${n}`);
+      const arm = prepared[n];
+      const out = runClockedWasmtime(arm.argv ?? argv, arm.wasm, `${config.name}-${n}`);
       ms[n] = out.ms;
       if (checksum === null) checksum = `ck=${out.ck}`;
       if (`ck=${out.ck}` !== checksum) {
@@ -369,3 +371,40 @@ function fillReps(source, config) {
     return v === undefined ? whole : String(v);
   });
 }
+
+/** The rho driver sources and arms for one row config. `plant` names a
+ * planted arm substitution for the gate's self-test:
+ *   "scalar-for-accelerated" — the accelerated arm compiles at
+ *     features:[] (the scalar arm answers in its place),
+ *   "accelerated-for-scalar" — the SIMD-off twin compiles at the default
+ *     build (the accelerated arm answers in its place),
+ *   "scalar-regression" — every rho arm compiles at opt "none" (a
+ *     planted scalar regression; the parity floor reds). */
+export function armSources(row, shape, plant) {
+  const lib = plainDriverSource({
+    imports: row.driver.imports,
+    helper: row.driver.helper,
+    init: row.driver.init,
+    passBody: row.driver.libPass(shape),
+    sumLines: row.driver.sum(shape),
+  });
+  const plain = plainDriverSource({
+    imports: row.driver.imports,
+    helper: row.driver.helper,
+    init: row.driver.init,
+    passBody: row.driver.plainPass(shape),
+    sumLines: row.driver.sum(shape),
+  });
+  const libBuild =
+    plant === "scalar-for-accelerated" ? { features: [] } : plant === "scalar-regression" ? { opt: "none" } : undefined;
+  const scalarBuild = plant === "accelerated-for-scalar" ? undefined : plant === "scalar-regression" ? { opt: "none" } : { features: [] };
+  const plainBuild = plant === "scalar-regression" ? { opt: "none" } : undefined;
+  return {
+    libSource: lib,
+    plainSource: plain,
+    kernelsArm: { rho: { source: lib, build: libBuild } },
+    scalarArm: { rho: { source: lib, build: scalarBuild } },
+    plainArm: { rho: { source: plain, build: plainBuild } },
+  };
+}
+
