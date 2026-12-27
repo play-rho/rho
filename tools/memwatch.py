@@ -14,6 +14,13 @@ memory ceiling is killed with SIGKILL immediately.
       watches same-user processes whose working directory is a rho
       checkout (the main tree and every registered git worktree by
       default) and kills any tool process or process group over budget.
+      Commands started through `run` are held to their own budgets
+      instead: `run` publishes them under its pid in the checkout's
+      tools/.memwatch-registry/ (override with $RHO_MEMWATCH_REGISTRY)
+      for the command's lifetime, and the daemon defers to a registered
+      tree — the run's own watchdog stays the only enforcer — falling
+      back to these defaults for unregistered processes, stale records
+      and unreadable registries.
 
 Memory is physical footprint on macOS (proc_pid_rusage's
 ri_phys_footprint), resident set size on Linux.  It is deliberately not
@@ -34,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import os
 import signal
 import subprocess
@@ -314,6 +322,183 @@ def _status_text(rc: int) -> str:
     return f"exit code {rc}"
 
 
+# ----------------------------------------------------------- budget registry --
+
+# `run` publishes its budgets here for the command's lifetime so a
+# patrolling `watch` daemon holds the registered tree to its own budgets
+# instead of the daemon's.  Without the coordination, a resident daemon
+# killed lanes' heavy legs whose locally named budgets were HIGHER than
+# the daemon's, and could beat a run's own watchdog to a kill.  The
+# registry is a hint set, never the enforcement itself: the run-mode
+# watchdog stays the only killer of its tree, and every consult path
+# fails safe toward daemon enforcement.
+REGISTRY_DIRNAME = ".memwatch-registry"
+REGISTRY_ENV = "RHO_MEMWATCH_REGISTRY"
+REGISTRY_VERSION = 1
+# The run watchdog kills within an interval or two of its wall deadline;
+# only past the deadline plus this grace does a record stop shielding, so
+# a daemon never double-enforces a run's last moments.
+REGISTRY_EXPIRY_GRACE_S = 30.0
+# Readers only prune records at least this old: a fresh file may have been
+# atomically replaced behind the content that just failed validation.
+REGISTRY_PRUNE_AGE_S = 60.0
+
+
+def _registry_dir() -> Path:
+    """Where this checkout's `run` publishes its record."""
+    override = os.environ.get(REGISTRY_ENV)
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parent / REGISTRY_DIRNAME
+
+
+def _registry_dirs(roots: list[str]) -> list[str]:
+    """Every registry a `watch` consults: each watched checkout's own
+    registry (a run records beside the script it ran) plus the override,
+    deduplicated."""
+    candidates: list[str] = []
+    override = os.environ.get(REGISTRY_ENV)
+    if override:
+        candidates.append(override)
+    for root in roots:
+        candidates.append(os.path.join(root, "tools", REGISTRY_DIRNAME))
+    dirs: list[str] = []
+    for candidate in candidates:
+        real = os.path.realpath(candidate)
+        if real not in dirs:
+            dirs.append(real)
+    return dirs
+
+
+def _register_run(process_mib: int, tree_mib: int, timeout: float, argv: list[str]) -> Path | None:
+    """Atomically publish this run's budgets under its own pid.
+
+    Returns the record path, or None when the registry is unwritable —
+    a run bounds its tree with or without a record; the record only
+    tells a patrolling daemon to stay on its side.
+    """
+    started = time.time()
+    record = {
+        "version": REGISTRY_VERSION,
+        "pid": os.getpid(),
+        "interpreter": sys.executable,
+        "process_mib": process_mib,
+        "tree_mib": tree_mib,
+        "timeout_s": timeout,
+        "started": started,
+        # 0 means no wall deadline; validity then rests on the root pid.
+        "deadline": started + timeout if timeout > 0 else 0.0,
+        # collapsed like the start log's command so daemon lines stay single-line
+        "command": " ".join(" ".join(argv).split())[:240],
+    }
+    final = _registry_dir() / f"{os.getpid()}.json"
+    # The temp name carries no .json suffix so a concurrent reader never
+    # parses the half-written file; the rename is the publication.
+    tmp = final.with_name(f"{final.name}.tmp-{time.time_ns()}")
+    try:
+        final.parent.mkdir(parents=True, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        os.replace(tmp, final)
+        return final
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
+
+def _remove_record(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _program_family(path: str) -> str:
+    """The interpreter kind a path names: python3.15, python3, and a
+    framework's .../MacOS/Python are all 'python'.  Deliberately coarse —
+    installations spell the same interpreter several ways, and a false
+    'same' only leaves the shield up beneath a live root, while a false
+    'different' silently reverts the coordination."""
+    return os.path.basename(path).lower().rstrip("0123456789.")
+
+
+def _record_shields(record, sampler, now: float) -> bool:
+    """Would this record make a daemon defer to its run?
+
+    A record shields only while it is whole (the expected shape), its
+    wall deadline plus grace has not passed, its root pid is alive, and
+    the pid was not reused by a different kind of program.  Anything
+    else falls back to the daemon's own budgets — fail safe toward
+    enforcement.
+    """
+    if not isinstance(record, dict) or record.get("version") != REGISTRY_VERSION:
+        return False
+    pid = record.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return False
+    deadline = record.get("deadline")
+    if not isinstance(deadline, (int, float)) or isinstance(deadline, bool) or deadline < 0:
+        return False
+    if deadline and now > deadline + REGISTRY_EXPIRY_GRACE_S:
+        return False
+    if not _alive(pid):
+        return False
+    interpreter = record.get("interpreter")
+    live = sampler.path(pid)
+    if live and isinstance(interpreter, str) and interpreter:
+        if _program_family(live) != _program_family(interpreter):
+            return False  # the pid now belongs to a different program
+    return True
+
+
+def _prune_record(path: str, now: float) -> None:
+    """Best-effort removal of a record no reader can honor again.  Fresh
+    files are left alone: a concurrent run may have just replaced the
+    bytes behind the content that failed validation."""
+    try:
+        if os.path.getmtime(path) > now - REGISTRY_PRUNE_AGE_S:
+            return
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _registered_runs(sampler, roots: list[str]) -> dict[int, dict]:
+    """Live registered runs keyed by their root pid.
+
+    Unreadable directories, unreadable files and corrupt JSON all degrade
+    to 'no record': the daemon then enforces its own budgets exactly as
+    before the registry existed.
+    """
+    now = time.time()
+    runs: dict[int, dict] = {}
+    for directory in _registry_dirs(roots):
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for name in names:
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(directory, name)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    record = json.load(f)
+            except (OSError, ValueError):
+                _prune_record(path, now)
+                continue
+            if _record_shields(record, sampler, now):
+                runs.setdefault(record["pid"], record)
+            elif isinstance(record, dict) and record.get("version") == REGISTRY_VERSION:
+                _prune_record(path, now)
+    return runs
+
+
 # ------------------------------------------------------------ run a command --
 
 _stop_signal: int | None = None
@@ -352,7 +537,7 @@ class _UnobservableSampler:
         return self._inner.cwd(pid)
 
 
-def run_command(args) -> int:
+def run_command(args, record_path: Path | None = None) -> int:
     argv = list(args.command)
     if argv and argv[0] == "--":
         argv = argv[1:]
@@ -361,6 +546,12 @@ def run_command(args) -> int:
         return EXIT_WATCHER
 
     log = Logger(args.log, args.quiet)
+    if record_path is None:
+        log(
+            "no budget registry record was written; a patrolling watch daemon"
+            " may hold this tree to its own budgets instead of these",
+            always=True,
+        )
     process_limit = args.process_mib * MIB
     tree_limit = args.tree_mib * MIB
     interval = args.interval
@@ -404,7 +595,8 @@ def run_command(args) -> int:
     shown_command = " ".join(" ".join(argv).split())[:240]
     log(
         f"start pid={root} processLimit={_mib(process_limit)} treeLimit={_mib(tree_limit)} "
-        f"interval={interval:g}s timeout={timeout_text} command={shown_command}"
+        f"interval={interval:g}s timeout={timeout_text} command={shown_command} "
+        f"registry={record_path if record_path is not None else 'unwritten'}"
     )
 
     def sample_tree() -> tuple[dict[int, int], set[int], bool]:
@@ -660,6 +852,26 @@ def _tool_executable(path: str | None, roots: list[str]) -> bool:
     return _within(os.path.realpath(path), roots)
 
 
+def _log_deferred(
+    log, quiet_until: dict[str, float], pid: int, kind: str, observed: int,
+    shield: dict[int, int], runs: dict[int, dict], limit: int,
+) -> None:
+    """Say once per quiet window why the daemon is not killing a tree it
+    would otherwise kill: a registered run holds it to its own budgets,
+    and the run's watchdog is the enforcer there."""
+    key = f"{pid}|{kind}"
+    now = time.monotonic()
+    if quiet_until.get(key, 0.0) > now:
+        return
+    quiet_until[key] = now + 60.0
+    record = runs.get(shield.get(pid, 0), {})
+    log(
+        f"held reason={kind} pid={pid} observed={_mib(observed)} daemonLimit={_mib(limit)} "
+        f"registeredRun pid={shield.get(pid, '?')} processMib={record.get('process_mib', '?')} "
+        f"treeMib={record.get('tree_mib', '?')} command={record.get('command', '?')}"
+    )
+
+
 def watch(args) -> int:
     log = Logger(args.log, args.quiet)
     process_limit = args.process_mib * MIB
@@ -687,9 +899,10 @@ def watch(args) -> int:
         protected_groups = {os.getpgid(0)}
     log(
         f"watching roots={','.join(roots)} processLimit={_mib(process_limit)} treeLimit={_mib(tree_limit)} "
-        f"interval={interval:g}s self={os.getpid()}"
+        f"interval={interval:g}s self={os.getpid()} registries={','.join(_registry_dirs(roots)) or 'none'}"
     )
     recent: dict[int, float] = {}
+    deferred: dict[str, float] = {}
     broken_sweeps = 0
     while _stop_signal is None:
         started = time.monotonic()
@@ -725,6 +938,21 @@ def watch(args) -> int:
                 continue
             eligible[pid] = {"bytes": used, "pgid": pgid, "exe": exe, "cwd": cwd}
         if eligible:
+            # Registered runs are held to their own budgets: map every pid
+            # that descends from a live record's root to that root.  The
+            # genealogy, not the record alone, is what spares a pid — a
+            # stale record can only ever shield a tree that is actually
+            # running beneath its (live) root.
+            runs = _registered_runs(sampler, roots)
+            shield: dict[int, int] = {}
+            for root_pid in runs:
+                try:
+                    descendants = _descendants(sampler, {root_pid})
+                except SamplerError:
+                    descendants = {root_pid}
+                for pid in descendants:
+                    shield.setdefault(pid, root_pid)
+
             group_ids = {info["pgid"] for info in eligible.values()}
             group_total: dict[int, int] = {}
             group_members: dict[int, list[int]] = {}
@@ -737,36 +965,62 @@ def watch(args) -> int:
                     group_total[pgid] = group_total.get(pgid, 0) + used
                     group_members.setdefault(pgid, []).append(pid)
 
-            events: list[tuple[str, int, int, int]] = []  # kind, pid, pgid, observed
+            # kind, pid, pgid, observed, unregistered group members
+            events: list[tuple[str, int, int, int, set[int]]] = []
             for pid, info in eligible.items():
                 if info["bytes"] > process_limit and pid not in recent:
-                    events.append(("process-footprint", pid, info["pgid"], info["bytes"]))
+                    if pid in shield:
+                        _log_deferred(log, deferred, pid, "process-footprint", info["bytes"], shield, runs, process_limit)
+                        continue
+                    events.append(("process-footprint", pid, info["pgid"], info["bytes"], set()))
             for pgid, total in group_total.items():
                 if total > tree_limit and not any(pid in recent for pid in group_members.get(pgid, [])):
-                    representative = next(pid for pid, info in eligible.items() if info["pgid"] == pgid)
-                    events.append(("tree-footprint", representative, pgid, total))
+                    members = group_members.get(pgid, [])
+                    unregistered = [p for p in members if p not in shield]
+                    unregistered_total = sum(footprints.get(p, 0) for p in unregistered)
+                    if unregistered_total > tree_limit:
+                        representative = next((p for p in unregistered if p in eligible), None)
+                        if representative is not None:
+                            events.append(
+                                ("tree-footprint", representative, pgid, unregistered_total, set(unregistered))
+                            )
+                    else:
+                        # The group's over-budget mass belongs entirely to
+                        # registered runs: their watchdogs hold them to
+                        # their own budgets, so the daemon stays its hand.
+                        for p in members:
+                            if p in shield and p in eligible:
+                                _log_deferred(log, deferred, p, "tree-footprint", total, shield, runs, tree_limit)
 
             killed_groups: set[int] = set()
             killed_pids: set[int] = set()
-            for kind, pid, pgid, observed in events:
+            for kind, pid, pgid, observed, unregistered in events:
                 if kind == "process-footprint":
                     detail = f"pid={pid} observed={_mib(observed)} limit={_mib(process_limit)}"
                 else:
                     detail = f"pgid={pgid} observed={_mib(observed)} limit={_mib(tree_limit)}"
-                # A group shared with the watcher or its parent is never
-                # group-killed; only the offending subtree is.
-                if pgid not in protected_groups:
+                members = set(group_members.get(pgid, [pid])) | {pid}
+                shielded = members & shield.keys()
+                seeds = set(unregistered) if unregistered else {pid}
+                # A group shared with the watcher, its parent, or a
+                # registered run is never group-killed; only the offending
+                # unregistered subtree is.
+                if pgid not in protected_groups and not shielded:
                     if pgid not in killed_groups:
                         _kill_group(pgid)
                         killed_groups.add(pgid)
-                    targets = set(group_members.get(pgid, [pid])) | {pid}
-                    for target in targets:
-                        _kill_pid(target)
+                    targets = set(unregistered) if unregistered else members
                 else:
-                    targets = _descendants(sampler, {pid})
-                    for target in targets:
-                        _kill_pid(target)
+                    targets = set()
+                    for seed in seeds:
+                        try:
+                            targets |= _descendants(sampler, {seed})
+                        except SamplerError:
+                            targets.add(seed)
+                    targets -= shield.keys()
+                targets.discard(os.getpid())
                 for target in targets:
+                    _kill_pid(target)
                     killed_pids.add(target)
                     recent[target] = time.monotonic() + 3.0
                 info = eligible.get(pid, {})
@@ -783,6 +1037,7 @@ def watch(args) -> int:
         # Forget stale pid suppression (pids can be reused after death).
         now = time.monotonic()
         recent = {pid: until for pid, until in recent.items() if until > now}
+        deferred = {key: until for key, until in deferred.items() if until > now}
         delay = interval - (time.monotonic() - started)
         if delay > 0 and _stop_signal is None:
             time.sleep(delay)
@@ -832,13 +1087,25 @@ def main(argv: list[str] | None = None) -> int:
             "examples:\n"
             "  tools/memwatch.py run -- node tools/fuzz.mjs --mode all --start 9000002000 --seeds 100\n"
             "  tools/memwatch.py run --process-mib 1024 --tree-mib 2048 --timeout 300 -- pnpm test\n"
+            "  RHO_MEMWATCH_REGISTRY=/tmp/memwatch-reg tools/memwatch.py run --process-mib 6144 -- make test\n"
             "  tools/memwatch.py watch --log /tmp/rho-memwatch.log\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="mode", required=True)
 
-    runner = sub.add_parser("run", help="run and guard one command tree")
+    runner = sub.add_parser(
+        "run",
+        help="run and guard one command tree",
+        description=(
+            "Run COMMAND in its own process group and SIGKILL the tree on the first"
+            " budget breach.  The budgets are published under this process's pid in"
+            " the checkout's tools/.memwatch-registry/ (override with"
+            " $RHO_MEMWATCH_REGISTRY) for the command's lifetime, so a patrolling"
+            " `watch` daemon holds this tree to these budgets instead of its own;"
+            " the record is removed on exit, and stale records shield nothing."
+        ),
+    )
     runner.add_argument("--process-mib", type=_positive_int, default=DEFAULT_PROCESS_MIB, help="per-process ceiling (default %(default)s MiB)")
     runner.add_argument("--tree-mib", type=_positive_int, default=DEFAULT_TREE_MIB, help="whole command tree ceiling (default %(default)s MiB)")
     runner.add_argument("--interval", type=_positive_float, default=DEFAULT_INTERVAL, help="sampling interval in seconds (default %(default)s)")
@@ -849,7 +1116,20 @@ def main(argv: list[str] | None = None) -> int:
     runner.add_argument("--quiet", action="store_true", help="suppress start/normal-exit lines; breaches still print")
     runner.add_argument("command", nargs=argparse.REMAINDER, metavar="-- COMMAND [ARGS...]")
 
-    daemon = sub.add_parser("watch", help="guard already-running commands in rho checkouts")
+    daemon = sub.add_parser(
+        "watch",
+        help="guard already-running commands in rho checkouts",
+        description=(
+            "Patrol same-user tool processes whose cwd is a rho checkout and"
+            " SIGKILL the ones over these budgets.  A command tree started through"
+            " `run` is exempt: its registry record (tools/.memwatch-registry/ or"
+            " $RHO_MEMWATCH_REGISTRY) names its own budgets, its run watchdog is"
+            " already enforcing them, and this daemon stays its hand — logging"
+            ' "held" instead of "KILLED".  Only unregistered tool processes face'
+            " these defaults; dead pids, expired wall deadlines and corrupt or"
+            " unreadable records all fall back to them."
+        ),
+    )
     daemon.add_argument("--root", action="append", help="watch commands whose cwd is under this directory (repeatable; default: all rho worktrees)")
     daemon.add_argument("--process-mib", type=_positive_int, default=DEFAULT_PROCESS_MIB, help="per-process ceiling (default %(default)s MiB)")
     daemon.add_argument("--tree-mib", type=_positive_int, default=DEFAULT_TREE_MIB, help="process-group ceiling (default %(default)s MiB)")
@@ -858,7 +1138,21 @@ def main(argv: list[str] | None = None) -> int:
     daemon.add_argument("--quiet", action="store_true", help="suppress start/stop lines; breaches still print")
 
     parsed = parser.parse_args(argv)
-    return run_command(parsed) if parsed.mode == "run" else watch(parsed)
+    if parsed.mode != "run":
+        return watch(parsed)
+    # Publish the budgets before the command exists: a daemon sampling the
+    # first moments of a heavy command must already see the record.  The
+    # finally removes it whatever way the run ends — including SIGKILL of
+    # the command's children leaving early exits — and a run killed dead
+    # without cleanup leaves a record its dead pid invalidates.
+    argv_record = list(parsed.command)
+    if argv_record and argv_record[0] == "--":
+        argv_record = argv_record[1:]
+    record = _register_run(parsed.process_mib, parsed.tree_mib, parsed.timeout, argv_record)
+    try:
+        return run_command(parsed, record)
+    finally:
+        _remove_record(record)
 
 
 if __name__ == "__main__":
