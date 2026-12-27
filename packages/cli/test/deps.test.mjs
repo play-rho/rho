@@ -669,7 +669,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr,
-        `error: rho.toml: dependency 'words' ({ npm = "^1.0.0" }) is not installed — run 'npm install words' (rho never fetches; installing is npm's job)\n`,
+        `error: rho.toml: dependency 'words' ({ npm = "^1.0.0" }) is not installed — run 'rho add words' to install it, or 'npm install words' by hand (rho never fetches; installing is the package manager's job)\n`,
       );
     }));
 
@@ -849,7 +849,7 @@ describe("the transitive walk's route isolation", () => {
       // declare it.
       assert.match(
         run.stderr.split("\n")[0],
-        /^node_modules[/\\]alpha[/\\]lib\.rho:1:1: error\[E0202\]: cannot resolve import 'geom\/vec'; tried 'geom\/vec\.rho', 'geom\/vec\/mod\.rho': imports resolve against the importing file's directory; 'geom\/\.\.\.' routes only through \[dependencies\] — add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]$/,
+        /^node_modules[/\\]alpha[/\\]lib\.rho:1:1: error\[E0202\]: cannot resolve import 'geom\/vec'; tried 'geom\/vec\.rho', 'geom\/vec\/mod\.rho': imports resolve against the importing file's directory; 'geom\/\.\.\.' routes only through \[dependencies\] — run 'rho add <package>' to declare 'geom' and install the npm package that ships it \(rho never guesses the package from node_modules\), or add the entry by hand: 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\)$/,
       );
     }));
 
@@ -930,7 +930,7 @@ describe("the transitive walk's route isolation", () => {
       // rho.toml with the same cure a root's missing install gets.
       assert.match(
         run.stderr.split("\n")[0],
-        /^error: node_modules[/\\]@rho-libs[/\\]graphics[/\\]rho\.toml: dependency 'binary' \(\{ package = "@rho-libs\/binary", version = "\^0\.1\.0" \}\) is not installed — run 'npm install @rho-libs\/binary' \(rho never fetches; installing is npm's job\)$/,
+        /^error: node_modules[/\\]@rho-libs[/\\]graphics[/\\]rho\.toml: dependency 'binary' \(\{ package = "@rho-libs\/binary", version = "\^0\.1\.0" \}\) is not installed — run 'rho add @rho-libs\/binary' to install it, or 'npm install @rho-libs\/binary' by hand \(rho never fetches; installing is the package manager's job\)$/,
       );
     }));
 

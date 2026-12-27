@@ -306,7 +306,7 @@ describe("LSP manifest-change refresh", () => {
       assert.ok(unresolved !== undefined, `the import is unresolved again: ${JSON.stringify(after.diagnostics)}`);
       assert.match(
         unresolved.message,
-        /'geom\/\.\.\.' routes only through \[dependencies\] — add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]/,
+        /'geom\/\.\.\.' routes only through \[dependencies\] — run 'rho add <package>' to declare 'geom' and install the npm package that ships it \(rho never guesses the package from node_modules\), or add the entry by hand: 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\)/,
         "the republished diagnostic carries the routed cure",
       );
       // The resolved graph answers the removal too: the route no longer

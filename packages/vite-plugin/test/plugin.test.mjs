@@ -845,7 +845,7 @@ describe("@play-rho/vite-plugin: a declared std dependency", () => {
       await assert.rejects(buildApp(dir, join(dir, "index.ts"), {}), (error) => {
         const message = error instanceof Error ? error.message : String(error);
         assert.match(message, /imports 'std\//, `the refused std import is named:\n${message}`);
-        assert.match(message, /declare it in rho\.toml's \[dependencies\]/, "the cure names the entry");
+        assert.match(message, /run 'rho add @play-rho\/std'/, "the cure names the add");
         assert.match(message, /npm install @play-rho\/std/, "the cure names the install");
         return true;
       });
@@ -994,7 +994,7 @@ describe("@play-rho/vite-plugin: a declared std dependency", () => {
         await assert.rejects(server.ssrLoadModule("/index.ts"), (error) => {
           const message = error instanceof Error ? error.message : String(error);
           assert.match(message, /imports 'std\//, `the refused std import is named:\n${message}`);
-          assert.match(message, /declare it in rho\.toml's \[dependencies\]/);
+          assert.match(message, /run 'rho add @play-rho\/std'/);
           return true;
         });
       } finally {

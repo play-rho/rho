@@ -663,8 +663,8 @@ describe("the project-aware DAP session: the three-tier law", () => {
       assert.equal(refused.success, false, "the manifest-less test file refuses the launch");
       assert.match(
         refused.message ?? "",
-        /imports 'std\/test' — the standard library is an ordinary package: declare it in rho\.toml's \[dependencies\] \('std = \{ package = "@play-rho\/std", version = "\^0\.1\.0" \}'\) and run 'npm install @play-rho\/std'/,
-        `the cure names the entry and the install: ${refused.message ?? ""}`,
+        /imports 'std\/test' — the standard library is an ordinary package: run 'rho add @play-rho\/std' \(it declares 'std = \{ package = "@play-rho\/std", version = "\^0\.1\.0" \}' in rho\.toml's \[dependencies\] and installs it\), or declare that entry and run 'npm install @play-rho\/std' by hand/,
+        `the cure names the add and the hand steps: ${refused.message ?? ""}`,
       );
       await client.request("disconnect", {});
     } finally {
