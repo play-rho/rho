@@ -207,18 +207,32 @@ function minimalAppPackageJson(manifest: Manifest): string {
 /**
  * The registry's latest version for one package, through the project's
  * package manager. A lookup, not an install — rho never fetches beyond
- * what the package manager itself reads.
+ * what the package manager itself reads. A failed lookup carries the
+ * package manager's own first error line back, so the refusal can name the
+ * real reason (a 404 reads as `npm error code E404`; an offline registry
+ * names its network failure) instead of leaving every failure looking the
+ * same.
  */
-function registryLatest(dir: string, pm: PackageManager, name: string): string | undefined {
+function registryLatest(dir: string, pm: PackageManager, name: string): { ok: true; version: string } | { ok: false; detail: string } {
   const args = pm === "npm" ? ["view", name, "version", "--json"] : ["view", name, "version"];
   const run = runPackageManager(dir, pm, args);
-  if (!run.ok) return undefined;
+  if (!run.ok) {
+    const firstLine = [run.stderr, run.stdout]
+      .join("\n")
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l !== "");
+    return {
+      ok: false,
+      detail: firstLine !== undefined && firstLine !== "" ? firstLine.slice(0, 200) : "it answered nothing",
+    };
+  }
   const text = run.stdout.trim();
-  if (text.length === 0) return undefined;
+  if (text.length === 0) return { ok: false, detail: "it answered nothing" };
   try {
     const parsed = JSON.parse(text) as unknown;
-    if (typeof parsed === "string" && parsed.length > 0) return parsed;
-    if (typeof parsed === "number") return String(parsed);
+    if (typeof parsed === "string" && parsed.length > 0) return { ok: true, version: parsed };
+    if (typeof parsed === "number") return { ok: true, version: String(parsed) };
   } catch {
     // Plain output: fall through to the line scan.
   }
@@ -226,7 +240,8 @@ function registryLatest(dir: string, pm: PackageManager, name: string): string |
     .split("\n")
     .map((l) => l.trim())
     .find((l) => /^\d+\.\d+\.\d+/.test(l));
-  return line?.split(/[\s",]+/)[0];
+  const version = line?.split(/[\s",]+/)[0];
+  return version !== undefined ? { ok: true, version } : { ok: false, detail: `it answered '${text.slice(0, 200)}'` };
 }
 
 /**
@@ -394,13 +409,13 @@ export async function runAdd({ args, cmd }: CommandContext): Promise<void> {
   if (request === undefined) {
     logInfo(`looking up the registry's latest ${spec.name} with ${pm}`);
     const latest = registryLatest(manifest.dir, pm, spec.name);
-    if (latest === undefined) {
+    if (!latest.ok) {
       console.error(
-        `error: cannot read the registry's latest version for '${spec.name}' — spell the range explicitly: 'rho add ${spec.name}@<range>'`,
+        `error: cannot read the registry's latest version for '${spec.name}' (${pm} view: ${latest.detail}) — check the package name and the network, or spell the range explicitly: 'rho add ${spec.name}@<range>'`,
       );
       process.exit(1);
     }
-    request = `^${latest}`;
+    request = `^${latest.version}`;
   }
 
   // Already carried by a hand `npm install` (package.json + node_modules

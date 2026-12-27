@@ -50,7 +50,7 @@ import {
 } from "./buildopts.js";
 import { blockedNote, discoverBenchFiles, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolver, diskResolverFor, printProjectDiagnostics, readSource, resolverGuard, singleFileScopes } from "./project.js";
-import { USAGE_EXIT, compileProject, displayPath, loadCompiler, parseArgs, withManifestErrors } from "./shared.js";
+import { USAGE_EXIT, compileProject, displayPath, loadCompiler, missingInputRefusal, parseArgs, withManifestErrors } from "./shared.js";
 import { isWasmPath } from "./wasm.js";
 import { runMainText, trapMessage } from "../cli.js";
 import type { MainRun, RunTimings } from "../cli.js";
@@ -129,8 +129,7 @@ export async function runBench({ args, cmd }: CommandContext): Promise<void> {
     try {
       stats = statSync(root);
     } catch {
-      console.error(`error: '${root}' does not exist`);
-      process.exit(USAGE_EXIT);
+      missingInputRefusal(root);
     }
     let base: string;
     try {

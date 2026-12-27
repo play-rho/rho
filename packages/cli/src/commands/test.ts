@@ -26,7 +26,7 @@ import {
 } from "./buildopts.js";
 import { blockedNote, discoverTests, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolverFor } from "./project.js";
-import { USAGE_EXIT, displayPath, loadCompiler, logStep, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
+import { USAGE_EXIT, displayPath, loadCompiler, logStep, missingInputRefusal, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
 import { isWasmPath, refuseWasmInput } from "./wasm.js";
 import {
   DEFAULT_TEST_TIMEOUT_SEC,
@@ -217,8 +217,7 @@ export async function runTest({ args, cmd }: CommandContext): Promise<void> {
     try {
       stats = statSync(root);
     } catch {
-      console.error(`error: '${root}' does not exist`);
-      process.exit(USAGE_EXIT);
+      missingInputRefusal(root);
     }
     // Roots are taken through realpath, so a path spelled through a symlink
     // (/tmp for /private/tmp on macOS, say) displays and dedupes as the

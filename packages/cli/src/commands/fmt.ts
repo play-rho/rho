@@ -13,7 +13,7 @@ import { renderFmtJson } from "../reporters.js";
 import { blockedNote, expandLibraryRoots, discoverRhoFiles, type UnreadableDir } from "./discover.js";
 import { printDiagnostics, readSource } from "./project.js";
 import { isWasmPath, refuseWasmInput } from "./wasm.js";
-import { LOG, USAGE_EXIT, formatResult, loadCompiler, logStep, parseArgs, writeStdout } from "./shared.js";
+import { LOG, USAGE_EXIT, formatResult, loadCompiler, logStep, missingInputRefusal, parseArgs, writeStdout } from "./shared.js";
 import type { CommandContext } from "./context.js";
 
 export async function runFmt({ args, cmd }: CommandContext): Promise<void> {
@@ -77,8 +77,7 @@ export async function runFmt({ args, cmd }: CommandContext): Promise<void> {
     try {
       stats = statSync(root);
     } catch {
-      console.error(`error: '${root}' does not exist`);
-      process.exit(USAGE_EXIT);
+      missingInputRefusal(root);
     }
     // Roots are taken through realpath, the way `rho test` takes them, so a
     // path spelled through a symlink displays and dedupes as the path
