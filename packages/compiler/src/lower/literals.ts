@@ -42,11 +42,12 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { unboxedArrayElem, unboxedHelperName, 
+import { unboxedArrayElem, unboxedHelperName,
   I32_TYPE,
   arrayElemSuffix,
   arrayElemTag,
   isByteType,
+  isUnitType,
   slotSuffix,
   wideSlotSuffix,
 } from "./shared.js";
@@ -54,6 +55,29 @@ import type { LowererCtor } from "./core.js";
 
 export function WithLiterals<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
+
+  /**
+   * The zero-fill plan for a hoisted group slot: one zero temp per member
+   * (hoisted with the slot, constant across the loop) targeting the member's
+   * flat position off the slot's base local. A non-group type fills nothing
+   * — its evaluation always writes the whole slot.
+   */
+  groupSlotFill(slot: IrLocal): { dst: number; src: number; wasm: WasmVal }[] {
+    const members = groupTypeMembers(slot.type);
+    if (members === undefined) return [];
+    return members.map((m) => ({
+      dst: slot.index + m.index,
+      src: this.emitZeroOf(m.wasm, "lit.zero").index,
+      wasm: m.wasm,
+    }));
+  }
+
+  /** Emit a slot fill plan: `storeLocal` per member, before the evaluation. */
+  emitGroupSlotFill(fill: { dst: number; src: number; wasm: WasmVal }[]): void {
+    for (const f of fill) {
+      this.emit({ k: "storeLocal", dst: f.dst, src: f.src, wasm: f.wasm });
+    }
+  }
 
   lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void {
     const type = this.typeOf(expr);
@@ -779,6 +803,23 @@ return class extends Base {
    * `array_new(); a.push(...)` statements cost. In a discarded position the
    * container is skipped and the elements evaluate for effect (the same law
    * lowerStructLit / lowerTupleExpr follow).
+   *
+   * The receiver read and the element value land in ONE pair of locals
+   * hoisted above the loop, re-initialized every element — the exact shape a
+   * `while` body's `t = a; push(t, v)` spells, so rc-insert's re-init drop
+   * law already owns the balance. A group element's slot additionally
+   * zero-fills its members every element (groupSlotFill's doc): a narrower
+   * enum variant writes only its own span, and a reused slot must not hand
+   * the insert the previous element's payload bits where a fresh temp's
+   * zero-initialized word stood. A fresh temp pair per element instead
+   * grows the function's declared wasm locals with the width (2 per element,
+   * tens of thousands at the stress widths), and the host's baseline
+   * compiler copies its whole cache state at every push's capacity-check
+   * merge — first-call compile memory then grows with width squared, which
+   * crossed multi-GiB around the ten-thousand-element widths the wide
+   * literals legitimately reach. Reused slots make the declared local count
+   * constant; the merge count stays linear and the host compiles any width
+   * inside its normal budget.
    */
   lowerArrayLit(expr: ArrayLitExpr, dst: IrLocal | undefined): void {
     const type = this.typeOf(expr);
@@ -861,6 +902,17 @@ return class extends Base {
       "arrTag",
     );
     this.emitLiteralCall(dst, `rho_array_new${arrayElemSuffix(elem)}`, [tag.index]);
+    // The hoisted pair (the why lives on the method's doc). Without the
+    // element type — a refused literal's recovery — the per-element temp
+    // shape stays: the module only has to stay valid there, never run.
+    const recv = this.newTemp(type, "lit.recv");
+    const elemSlot = elem !== undefined ? this.newTemp(elem, "lit.elem") : undefined;
+    // A group element's slot needs its members zeroed before every
+    // re-initialization: a narrower variant writes only its own span, so a
+    // reused slot would hand the insert the previous element's payload bits
+    // where a fresh temp's zero-initialized word stood. The zero temps
+    // hoist with the slot — one per member, constant across the loop.
+    const elemFill = elemSlot !== undefined ? this.groupSlotFill(elemSlot) : [];
     for (const e of expr.elems) {
       // The receiver read rides the same loadLocal shape a method call's
       // `a.push(v)` produces, so rc-insert's borrowed-call rewrite sees the
@@ -868,20 +920,33 @@ return class extends Base {
       // `rho_array_push_b` when the argument evaluation between the two is
       // provably innocent; otherwise it degrades to the ordinary dup+owned
       // call, which is equally correct.
-      const recv = this.newTemp(type, "lit.recv");
       this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
-      const value = this.evalToTemp(e, "lit.elem");
-      if (value === undefined) {
-        // A unit element cannot occur (the checker unifies against the
-        // element type); drop the receiver so the shape stays balanced.
-        this.emit({ k: "drop", local: recv.index });
+      this.emitGroupSlotFill(elemFill);
+      if (elemSlot === undefined || isUnitType(this.typeOf(e))) {
+        // A unit element cannot occur against a known element type (the
+        // checker unifies against it); evaluate for effect and drop the
+        // receiver so the shape stays balanced.
+        const value = elemSlot === undefined ? this.evalToTemp(e, "lit.elem") : undefined;
+        if (isUnitType(this.typeOf(e))) this.evalExpr(e, undefined);
+        if (value === undefined) {
+          this.emit({ k: "drop", local: recv.index });
+          continue;
+        }
+        const ubLit = unboxedArrayElem(elem);
+        this.emitLiteralCall(
+          undefined,
+          ubLit !== undefined ? unboxedHelperName("push", ubLit.layout, false) : `rho_array_push${arrayElemSuffix(elem)}`,
+          [recv.index, value.index],
+          ubLit !== undefined ? [undefined, undefined] : [undefined, this.f32ArgConv(elem)],
+        );
         continue;
       }
+      this.evalExpr(e, elemSlot);
       const ubLit = unboxedArrayElem(elem);
       this.emitLiteralCall(
         undefined,
         ubLit !== undefined ? unboxedHelperName("push", ubLit.layout, false) : `rho_array_push${arrayElemSuffix(elem)}`,
-        [recv.index, value.index],
+        [recv.index, elemSlot.index],
         ubLit !== undefined ? [undefined, undefined] : [undefined, this.f32ArgConv(elem)],
       );
     }
@@ -891,7 +956,11 @@ return class extends Base {
    * A map literal `{k: v, ...}`: `map_new` into `dst`, then one `set` per
    * entry in written order (later entries overwrite earlier ones for a
    * repeated key, exactly like the explicit calls). The dup-per-insert keeps
-   * the receiver law identical to `m.set(k, v)`.
+   * the receiver law identical to `m.set(k, v)`. Like the array literal, the
+   * receiver read and the key/value values land in locals hoisted above the
+   * loop and re-initialize every entry, so a wide literal's declared local
+   * count stays constant and the host's baseline compiler never meets a
+   * merge-per-entry over a width-proportional cache state.
    */
   lowerMapLit(expr: MapLitExpr, dst: IrLocal | undefined): void {
     const type = this.typeOf(expr);
@@ -917,11 +986,26 @@ return class extends Base {
             : MAP_TYPE_TAG;
     const tag = this.emitConstI32(tagVal, "mapTag");
     this.emitLiteralCall(dst, `rho_map_new${wideSlotSuffix(val)}`, [tag.index]);
+    // The hoisted trio (the why lives on the method's doc). A refused
+    // literal's recovery (no key/value type) keeps the per-entry temps.
+    const recv = this.newTemp(type, "lit.recv");
+    const keySlot = key !== undefined ? this.newTemp(key, "lit.key") : undefined;
+    const valSlot = val !== undefined ? this.newTemp(val, "lit.val") : undefined;
+    // The group fills (the why lives on groupSlotFill's doc): a narrower
+    // enum variant must not leave a reused key or value slot carrying the
+    // previous entry's payload bits into its set call.
+    const keyFill = keySlot !== undefined ? this.groupSlotFill(keySlot) : [];
+    const valFill = valSlot !== undefined ? this.groupSlotFill(valSlot) : [];
     for (const entry of expr.entries) {
-      const recv = this.newTemp(type, "lit.recv");
       this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
-      const keyTemp = this.evalToTemp(entry.key, "lit.key");
-      const value = this.evalToTemp(entry.value, "lit.val");
+      this.emitGroupSlotFill(keyFill);
+      this.emitGroupSlotFill(valFill);
+      let keyTemp = keySlot;
+      if (keyTemp === undefined) keyTemp = this.evalToTemp(entry.key, "lit.key");
+      else this.evalExpr(entry.key, keyTemp);
+      let value = valSlot;
+      if (value === undefined) value = this.evalToTemp(entry.value, "lit.val");
+      else this.evalExpr(entry.value, value);
       if (keyTemp === undefined || value === undefined) continue; // error recovery
       // A composite key stages exactly like the `set` builtin: box (a value
       // struct's group), deep copy, hash, eq closure — then the `_c` call.
@@ -963,7 +1047,9 @@ return class extends Base {
    * A set literal `{a, b, ...}`: `set_new` into `dst`, then one `add` per
    * element in written order (repeats are the set's own no-op, same as the
    * explicit calls). The dup-per-insert keeps the receiver law identical to
-   * `s.add(v)`.
+   * `s.add(v)`. The receiver read and the element value land in locals
+   * hoisted above the loop, re-initialized every element — the same constant
+   * declared-local count the array literal's hoisted pair buys.
    */
   lowerSetLit(expr: SetLitExpr, dst: IrLocal | undefined): void {
     const type = this.typeOf(expr);
@@ -975,10 +1061,19 @@ return class extends Base {
     const kh = this.compositeKeyHelpers(elem);
     const tag = this.emitConstI32(kh !== undefined || (elem !== undefined && isHeap(elem)) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
     this.emitLiteralCall(dst, "rho_set_new", [tag.index]);
+    // The hoisted pair (the why lives on lowerArrayLit's doc). A refused
+    // literal's recovery (no element type) keeps the per-element temps.
+    const recv = this.newTemp(type, "lit.recv");
+    const elemSlot = elem !== undefined ? this.newTemp(elem, "lit.elem") : undefined;
+    // The group fill (the why lives on groupSlotFill's doc) — same law as
+    // the array literal's element slot.
+    const elemFill = elemSlot !== undefined ? this.groupSlotFill(elemSlot) : [];
     for (const e of expr.elems) {
-      const recv = this.newTemp(type, "lit.recv");
       this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
-      const value = this.evalToTemp(e, "lit.elem");
+      this.emitGroupSlotFill(elemFill);
+      let value = elemSlot;
+      if (value === undefined) value = this.evalToTemp(e, "lit.elem");
+      else this.evalExpr(e, value);
       if (value === undefined) continue; // error recovery
       const staged = kh !== undefined ? this.stageLitCompositeKey(kh, elem, value, "lit") : undefined;
       if (staged !== undefined) {

@@ -1,0 +1,152 @@
+{
+  "item": 166,
+  "title": "wide array literal: the Liftoff first-call cure (hoisted literal temps)",
+  "date": "2026-12-27",
+  "machine": "M-series darwin arm64, node v26.15.0, V8 baseline tier (Liftoff)",
+  "guard": "every repro/measurement ran under tools/memwatch.py (proc 1536-2560 MiB, tree 3072-4096 MiB)",
+  "incident": {
+    "seed": 9000002103,
+    "stress_kind": 10,
+    "width": 12416,
+    "element": "i32",
+    "annotation": "typed (Array[i32]); the inferred spelling is byte-identical",
+    "symptom": "first call of instance.exports.main() grows past 1.5 GiB in ~0.5 s; the fuzz tree died at the 3 GiB tree cap (33.9 GiB physical on the original report)",
+    "native_profile": "main thread in Builtins_WasmCompileLazy -> ExecuteLiftoffCompilation; --liftoff-only reproduces"
+  },
+  "minimization": {
+    "threshold_widths": {
+      "1024": "peak RSS 202 MiB pre-cure (safe)",
+      "2048": "peak RSS 523 MiB pre-cure (safe)",
+      "4096": "peak RSS 1551 MiB pre-cure (borderline; the fuzz cap at 1536 MiB reds)",
+      "6144": "breach (1802 MiB, killed in 0.43 s)",
+      "8192": "breach (2231 MiB, killed in 0.53 s)",
+      "12416": "breach (1873 MiB in 0.54 s; full-growth class tens of GiB)",
+      "30000": "pre-cure: the engine's own local-count refusal at instantiate (legal verdict); post-cure it compiles and runs"
+    },
+    "growth_driver": "quadratic: Liftoff copies its cache state at every merge over every DECLARED local; the lowering emitted 2 fresh wasm locals per element plus 1 capacity-check merge per element, so first-call memory ~ N^2",
+    "evidence_hand_written_wasm": {
+      "shape": "per element: const; local.set; load/compare; if -> call / else -> stores (the push fast-path shape)",
+      "N=512 K=8": "26 MiB",
+      "N=2048 K=8": "36 MiB",
+      "N=4096 K=8": "59 MiB",
+      "N=12416 K=8": "133 MiB",
+      "N=2048 K=4152": "450 MiB (matches rho pre-cure 2048: 523 MiB)",
+      "N=4096 K=8248": "1484 MiB (matches rho pre-cure 4096: 1551 MiB)",
+      "conclusion": "merge count alone is innocent (K=8 stays at noise); declared local count is the multiplier"
+    },
+    "shape_facts_pre_cure": {
+      "w12416_main_body_bytes": 762331,
+      "w12416_main_declared_locals": 24888,
+      "body_bytes_per_element": 61.4,
+      "annotation_axes": "typed and inferred spellings compile byte-identical; both took the same path",
+      "history": "the per-element temp shape arrived with collection literals themselves (1a74279bc); no older lowering kept first-call cost bounded"
+    }
+  },
+  "cure": {
+    "change": "lowerArrayLit/lowerMapLit/lowerSetLit hoist the receiver read and the element (key/value) locals above the insert loop and re-initialize them per element - the while-body `t = a; insert(t, v)` shape rc-insert already owns; a GROUP-typed slot (inline enum, value struct) additionally zero-fills its members every element (groupSlotFill) because a narrower variant writes only its own span and a reused slot would carry the previous element's payload bits where a fresh temp's zero word stood - caught by the inlcoll/group-equality probe (contains(Opt2.Empty) answered false on [Got, Empty, Got] before the fill); refused-literal recovery keeps the per-element temps",
+    "post_cure_shape": {
+      "w12416_main_declared_locals": 58,
+      "w30000_main_declared_locals": 58,
+      "w12416_wasm_bytes": {
+        "before": 767759,
+        "after": 717915
+      },
+      "ir_instruction_count": "unchanged (same calls, same evaluation order)"
+    }
+  },
+  "ab": {
+    "first_call_memory_peak_rss": {
+      "w1024": {
+        "before": 202,
+        "after": 100
+      },
+      "w2048": {
+        "before": 523,
+        "after": 100
+      },
+      "w4096": {
+        "before": 1551,
+        "after": 111
+      },
+      "w8192": {
+        "before": "breach",
+        "after": 171
+      },
+      "w12416": {
+        "before": "breach 1873 MiB in 0.54 s (cap 1536)",
+        "after": 196
+      },
+      "w30000": {
+        "before": "engine local-count refusal",
+        "after": 315
+      }
+    },
+    "main_call_ms": {
+      "w1024": {
+        "before": 14,
+        "after": 3
+      },
+      "w2048": {
+        "before": 51,
+        "after": 3
+      },
+      "w4096": {
+        "before": 186,
+        "after": 5
+      },
+      "w8192": {
+        "before": "breach",
+        "after": 9
+      },
+      "w12416": {
+        "before": "breach",
+        "after": 15
+      },
+      "w30000": {
+        "before": "refusal",
+        "after": 38
+      }
+    },
+    "compile_ms": {
+      "w1024": {
+        "before": 66,
+        "after": 66
+      },
+      "w4096": {
+        "before": 122,
+        "after": 116
+      },
+      "w12416": {
+        "before": 199,
+        "after": 187
+      },
+      "w30000": {
+        "before": "n/a (refused)",
+        "after": 365
+      },
+      "note": "compile-side delta is noise-level; the pipeline work is identical, only the local indices shrink"
+    },
+    "values": "every cured width returns the pre-cure oracle value (JS mirror sum % 97) and ends leak-free (__rho_live_objects() == 0)",
+    "element_types": "i32/i64/f32/f64/string/bool/byte literals at w=3000 all flat post-cure (peak RSS 100-151 MiB)",
+    "map_set_literals": "w=3000 map and set literals flat post-cure (151/132 MiB peak, oracle values)",
+    "seed_replay": "fuzz --mode all --start 9000002103 --seeds 1 under the watchdog: green post-cure (0 failures, 0 engine-boundary refusals); the same replay breached the cap pre-cure",
+    "group_elements": {
+      "inlcoll_minimizations": "contains-empty / contains-first / two-elem / eq / eq-after-set all pass post-fill (main()=0, leak-free)",
+      "w3000_Array[Opt2]": "peak RSS 125 MiB, ret 360001 = oracle, leak-free",
+      "w30000_Array[Opt2]": "peak RSS 308 MiB, ret 331 = oracle, leak-free (main 710 ms includes the 15k structural contains walk)"
+    },
+    "group_element_residual": {
+      "note": "the variant construction's payload argument still evaluates into one temp per payload-carrying element (emitAllocEnum consumes caller-allocated payload temps; hoisting them is the calls-path's surgery, not the literal loop's) - measured N/2 + const declared locals on the alternating Got/Empty shape",
+      "w12416_Array[Opt2]": "peak RSS 196 MiB, main 126 ms, ret 589 = oracle, leak-free (the merge x locals product is a quarter of the scalar incident's at the same width)",
+      "w30000_Array[Opt2]": "peak RSS 308 MiB, ret 331 = oracle, leak-free",
+      "pin": "the regression test bounds the group shape at width + 64 (the residual passes with margin; a full 2N regression reds)"
+    }
+  },
+  "fixture": "tools/byteidentity-fixture.json regenerated deliberately (the documented law); tools/byteidentity.test.mjs green",
+  "regression_test": "packages/compiler/test/wide-literal.test.ts: shape pin (declared locals <= 64 at widths 12416/30000, compile-only), the incident width in a watchdog-capped child (1024 MiB process / 2048 MiB tree / 120 s), safe-width semantic runs. Pre-cure the file reds within the cap (shape pin 213 ms; child killed by the watchdog at 1799.8 MiB in 0.53 s) and never OOMs the host.",
+  "claimcheck": {
+    "lit/map-literal-eq-builtin": "the CODE-EQ twin law (byte-equal lengths, <=120 differing bytes) moved deliberately: the hoisted trio declares three fewer locals than the twin and re-encodes every later local index - measured 885 differing bytes over the shared prefix and an 8-byte length delta; the probe gains maxLenDelta (32) and a 1200-byte window with the mover named, and the run law (same result, both leak-free) still pins the insert behavior",
+    "sugar/set-literal-eq-add-chain": "holds within the old budgets (same length, 78 differing bytes)",
+    "coverage": "the unfiltered run could not complete under this sandbox's concurrent-lane load (external SIGKILL at probe 528 and 641 in two attempts, no memwatch kill line - the environment boundary, the same one that kills constprop/match/scale-tier identically on the base compiler); every probe family is verified RED=0 post-cure: the 641-probe and 528-probe prefixes plus filtered runs over the 41 never-observed families, all GREEN with RED=0"
+  }
+}

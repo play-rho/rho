@@ -2382,9 +2382,11 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
   // CODE-EQ: the claim is structural near-identity between a literal and the
   // builtin-call sequence it lowers to. Both programs must compile, run to
-  // the same result, end leak-free, produce byte-equal module LENGTHS, and
-  // differ in at most maxDiffBytes (the staged spans/trap offsets; the
-  // insert logic must be byte-identical for the claim to hold).
+  // the same result, end leak-free, produce module lengths within
+  // maxLenDelta of each other (0 — the default — demands byte-equal
+  // lengths), and differ in at most maxDiffBytes over the shared prefix
+  // (the staged spans/trap offsets; the insert logic must stay
+  // byte-identical for the claim to hold).
   if (wantOut === "CODE-EQ") {
     if (!c.ok) {
       red++; reds.push(name);
@@ -2397,9 +2399,12 @@ for (const [name, src, wantOut, wantRet] of P) {
       console.log("RED " + name + " — twin compile: " + (t.diagnostics[0] ? t.diagnostics[0].message.slice(0, 90) : "?"));
       continue;
     }
+    const lenDelta = Math.abs(c.wasm.length - t.wasm.length);
+    const maxLenDelta = wantRet.maxLenDelta ?? 0;
     let diff = 0;
-    if (c.wasm.length === t.wasm.length) {
-      for (let i = 0; i < c.wasm.length; i++) if (c.wasm[i] !== t.wasm[i]) diff++;
+    if (lenDelta <= maxLenDelta) {
+      const shared = Math.min(c.wasm.length, t.wasm.length);
+      for (let i = 0; i < shared; i++) if (c.wasm[i] !== t.wasm[i]) diff++;
     } else {
       diff = Infinity;
     }

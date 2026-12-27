@@ -710,7 +710,13 @@ describe("drop hooks: the byte-identity law", () => {
   // pull an array-push body — the push growth computes class_index and
   // class_size above the fine band instead of doubling unconditionally, the
   // string lever's law generalized to array buffers; trivial and weak pull
-  // no push body and hold byte-for-byte).
+  // no push body and hold byte-for-byte). The wide-literal cure (item 166)
+  // then re-indexed the structs pin's `[1, 2, 3]` literal without moving a
+  // length: the hoisted receiver/element pair replaces the per-element
+  // temps, the literal's local indices shrink below the byte lengths the
+  // small-LEB encodings were using, and the same 6906 bytes carry a new
+  // hash (trivial, weak and strings hold no literal push and hold
+  // byte-for-byte).
   const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
     { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 1378, sha256: "d4131ba933163931b17f0ac8bc88f0bf56e2d14a3a046564c22d126e633446db" },
     { name: "structs", source: `struct Node { n: i32, next: Option[Node] }
@@ -730,7 +736,7 @@ fn main() -> i32 {
   0
 }
 
-`, bytes: 6906, sha256: "62c22c7fc9a5a6bed99e8a223025580ab0e1b4a59e0c80b3357f42a7e33f3bb8" },
+`, bytes: 6906, sha256: "3e2f42ab9a4e370de8e783e0ef15eb753a830dc8ca39db9ecd683e15dbccb0ce" },
     { name: "weak", source: `struct S { n: i32 }
 fn main() -> i32 {
   let s = S { n: 3 };
