@@ -2102,7 +2102,7 @@ The numeric group's dependencies, as gates:
    shared-memory section is validated by item 181's probe (gate 1) before
    the record is accepted.
 3. **Two substrates in parallel**: the language substrate of the protocol
-   (180, 185, 186 and 187, then 178, then 168), and the optimizer's — item
+   (186 and 187, then 178, then 168), and the optimizer's — item
    184, its slices 1 and 2 (loops, then the effect, alias and range facts)
    first, because item 169's cures read them and no cure may add a legacy
    recognizer.
