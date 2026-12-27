@@ -119,8 +119,7 @@ fn main() -> i32 {
   wb.set(0, 0x80);
   wb.set(8, 2);
   let wideSrc = wb.loadI8x16(0);
-  let convOk = convOk &&
-    typed.i16x8ExtendLowI8x16S(wideSrc).laneS(0) == -128 &&
+  let convOk = convOk && typed.i16x8ExtendLowI8x16S(wideSrc).laneS(0) == -128 &&
     typed.i16x8ExtendLowI8x16S(wideSrc).laneS(4) == 0 &&
     typed.i16x8ExtendLowI8x16U(wideSrc).laneU(0) == 128 &&
     typed.i16x8ExtendHighI8x16S(wideSrc).laneS(0) == 2 &&

@@ -115,8 +115,8 @@ fn treeNode(mut root: TomlValue, path: Array[Seg]) -> TomlValue {
 // returned array).
 fn parentEntries(mut root: TomlValue, path: Array[Seg]) -> Array[Entry] {
   let mut short: Array[Seg] = Array.new();
-  for i in 0..path.len() - 1 {
-    short.push(path[i]);
+  for seg in path[0..path.len() - 1] {
+    short.push(seg);
   }
   if short.len() == 0 {
     return tableEntries(root);
@@ -149,8 +149,8 @@ fn headerOp(
   let n = keys.len();
   // The walk through the intermediates: every one must be a table the
   // header may walk (or create).
-  for i in 0..n - 1 {
-    let mut seg = Seg { key: keys[i], idx: 0 - 1 };
+  for key in keys[0..n - 1] {
+    let mut seg = Seg { key, idx: 0 - 1 };
     path.push(seg);
     let sk = stateKey(path);
     let st = states.getOr(sk, 0);
@@ -246,8 +246,8 @@ fn keyOp(
 ) -> Result[i32, ParseErr] {
   let mut path: Array[Seg] = pathCopy(cur);
   let n = keys.len();
-  for i in 0..n - 1 {
-    let seg = Seg { key: keys[i], idx: 0 - 1 };
+  for key in keys[0..n - 1] {
+    let seg = Seg { key, idx: 0 - 1 };
     path.push(seg);
     let sk = stateKey(path);
     let st = states.getOr(sk, 0);

@@ -279,10 +279,7 @@ pub fn obj(members: Array[Member]) -> Json {
 // binary search is the same story.
 fn sortMembers(members: Array[Member]) -> Array[Member] {
   let mut out: Array[Member] = Array.new();
-  let n = members.len();
-  let mut i = 0;
-  while i < n {
-    let m = members[i];
+  for m in members {
     let mut slot = out.len();
     out.push(m);
     while slot > 0 {
@@ -295,7 +292,6 @@ fn sortMembers(members: Array[Member]) -> Array[Member] {
         slot = 0;
       }
     }
-    i += 1;
   }
   out
 }

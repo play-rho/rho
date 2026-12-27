@@ -903,10 +903,7 @@ pub fn upper(s: string) -> string {
   // `vals.substring(idx, idx + 1)` would re-snapshot the whole table for
   // every mapped character — quadratic over the run.
   let vc = vals.chars();
-  let mut i = 0;
-  let n = cs.len();
-  while i < n {
-    let c = cs[i];
+  for c in cs {
     let v = c as i32;
     if v >= 0x61 && v <= 0x7A {
       out += "${(v - 32) as byte as char}";
@@ -926,7 +923,6 @@ pub fn upper(s: string) -> string {
         }
       }
     }
-    i += 1;
   }
   out
 }
@@ -963,10 +959,7 @@ pub fn lower(s: string) -> string {
   // The value table decoded ONCE — upper's own law (the per-character
   // substring would re-snapshot the whole table per mapped character).
   let vc = vals.chars();
-  let mut i = 0;
-  let n = cs.len();
-  while i < n {
-    let c = cs[i];
+  for c in cs {
     let v = c as i32;
     if v >= 0x41 && v <= 0x5A {
       out += "${(v + 32) as byte as char}";
@@ -986,7 +979,6 @@ pub fn lower(s: string) -> string {
         }
       }
     }
-    i += 1;
   }
   out
 }

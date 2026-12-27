@@ -918,6 +918,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // (code 21) is NOT here — its pointer forwards live; the dynamic too.
     value.kind === "extern-handle" ||
     value.kind === "dynamic";
+  /** True when a value or anything inside it is a composite. An `array-ref`
+   * PARAM's own shell is the plain word-slot array, but its composite
+   * elements are objects the host BUILDS through `rho_abi_alloc_obj` — the
+   * ABI section spells the element shape for exactly that walk, so a row
+   * whose shell door is missing invites a build that cannot run (the async
+   * entry's decomposition rows included: the section says the host builds
+   * the tree the entry unboxes). The ANSWER side only reads, so the reach
+   * arms the param scan alone. */
+  const reachesComposite = (value: RhoAbiValueType): boolean => {
+    if (isComposite(value)) return true;
+    return value.kind === "array-ref" && reachesComposite(value.elem);
+  };
   /** True when a value or anything it reaches carries a table kind (map/set). */
   const reachesTable = (value: RhoAbiValueType): boolean => {
     switch (value.kind) {
@@ -978,8 +990,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
     const value = boundaryResultOf(fn);
-    const values = [...fn.params.map((p) => boundaryAbiValue(p.type)), ...(value !== undefined ? [value] : [])];
-    if (values.some((pv) => pv !== undefined && isComposite(pv))) {
+    const paramValues = fn.params.map((p) => boundaryAbiValue(p.type));
+    // The answer side keeps the top-level arm only (the host reads a
+    // returned tree, never builds one); the param side reaches through the
+    // `array-ref` rows (the host builds the element objects).
+    const values = [...paramValues, ...(value !== undefined ? [value] : [])];
+    if (
+      values.some((pv) => pv !== undefined && isComposite(pv)) ||
+      paramValues.some((pv) => pv !== undefined && reachesComposite(pv))
+    ) {
       hasObjBoundary = true;
     }
     if (values.some((pv) => pv !== undefined && reachesTable(pv))) {

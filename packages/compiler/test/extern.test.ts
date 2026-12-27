@@ -1626,3 +1626,184 @@ describe("extern: composite and typed-array parameters", () => {
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 });
+
+describe("extern: the invoke-set law (E0247)", () => {
+  // The registry row carries the code's cause and fix; these legs hold the
+  // row's own arms to the checker — a callback member outside the invoke
+  // set refuses at the declaration with the member named, and the over-area
+  // layout refuses with its byte counts — so the family's suite names the
+  // code beside the census's one repro.
+  const errorsOf = (source: string): { code: string; message: string }[] =>
+    check(source).diagnostics
+      .filter((d) => d.severity === "error")
+      .map((d) => ({ code: d.code ?? "", message: d.message }));
+
+  it("a composite callback parameter and a composite callback result refuse with the member named", () => {
+    const param = errorsOf(
+      [
+        "pub struct Point { x: i32, y: i32 }",
+        'extern "env" fn fire(cb: (Point) -> i32);',
+        "fn main() -> i32 { 0 }",
+      ].join("\n"),
+    );
+    assert.ok(
+      param.some((e) => e.code === "E0247" && e.message.includes("parameter is a 'Point'")),
+      JSON.stringify(param),
+    );
+    const result = errorsOf(
+      [
+        "pub struct Point { x: i32, y: i32 }",
+        'extern "env" fn fire(cb: (i32) -> Point);',
+        "fn main() -> i32 { 0 }",
+      ].join("\n"),
+    );
+    assert.ok(
+      result.some((e) => e.code === "E0247" && e.message.includes("result is a 'Point'")),
+      JSON.stringify(result),
+    );
+  });
+
+  it("a typed scalar array member and a nested fn member refuse the same way", () => {
+    const typed = errorsOf(
+      ['extern "env" fn fire(cb: (Array[i32]) -> i32);\nfn main() -> i32 { 0 }'].join("\n"),
+    );
+    assert.ok(
+      typed.some((e) => e.code === "E0247" && e.message.includes("parameter is a 'Array[i32]'")),
+      JSON.stringify(typed),
+    );
+    const nested = errorsOf(
+      ['extern "env" fn fire(cb: ((i32) -> i32) -> i32);\nfn main() -> i32 { 0 }'].join("\n"),
+    );
+    assert.ok(nested.some((e) => e.code === "E0247"), JSON.stringify(nested));
+  });
+
+  it("a callback whose packed arguments pass the invoke area refuses with both byte counts", () => {
+    // 65 i64 parameters pack to 520 bytes over the fixed 512-byte area —
+    // the layout law's own arm, no composite needed to trip it. An fn
+    // TYPE's parameter list carries bare types (the names live at the
+    // closure literal, not the signature).
+    const params = Array.from({ length: 65 }, () => "i64").join(", ");
+    const over = errorsOf(
+      [`extern "env" fn fire(cb: (${params}) -> i32);`, "fn main() -> i32 { 0 }"].join("\n"),
+    );
+    assert.ok(
+      over.some((e) => e.code === "E0247" && e.message.includes("524 bytes") && e.message.includes("512")),
+      JSON.stringify(over),
+    );
+  });
+
+  it("an invoke-set callback compiles and the invoke doors ship beside it", async () => {
+    // The cure side: the same declaration with the members inside the set
+    // (scalars, string, Bytes, Array[byte]) compiles, and the closures-out
+    // slice's specification exports — `rho_invoke` and `rho_js_release` —
+    // ship beside the boundary (the fn-kind signature's three doors; the
+    // registration rides the code path, the doors the section names).
+    const result = compile(
+      [
+        'extern "env" fn fire(cb: (i32, string, Bytes, Array[byte]) -> i32);',
+        "fn main() -> i32 {",
+        "  fire(fn(n: i32, s: string, b: Bytes, a: Array[byte]) -> i32 { n });",
+        "  0",
+        "}",
+      ].join("\n"),
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const mod = await WebAssembly.compile(result.wasm!.slice());
+    const exported = WebAssembly.Module.exports(mod).map((e) => e.name);
+    assert.ok(exported.includes("rho_invoke"), "the invoke dispatch ships");
+    assert.ok(exported.includes("rho_js_release"), "the host release door ships");
+  });
+});
+
+describe("extern: the extern-class member law (E0249)", () => {
+  // The member law's arms beside the census's one repro (the duplicate
+  // getter): each shape the row's summary names refuses with E0249 and the
+  // arm's own cure spelled, and the accessor pair — the one legal same-name
+  // pair — compiles with both doors in the import table.
+  const errorsOf = (source: string): { code: string; message: string }[] =>
+    check(source).diagnostics
+      .filter((d) => d.severity === "error")
+      .map((d) => ({ code: d.code ?? "", message: d.message }));
+
+  it("a getter with no result and a method without its receiver refuse with the cure spelled", () => {
+    const getter = errorsOf(
+      ['extern "dom" class El {\n  get tag;\n}\nfn main() -> i32 { 0 }'].join("\n"),
+    );
+    assert.ok(
+      getter.some((e) => e.code === "E0249" && e.message.includes("declares no result type")),
+      JSON.stringify(getter),
+    );
+    const receiver = errorsOf(
+      ['extern "dom" class El {\n  fn tag() -> string;\n}\nfn main() -> i32 { 0 }'].join("\n"),
+    );
+    assert.ok(
+      receiver.some((e) => e.code === "E0249" && e.message.includes("takes no receiver")),
+      JSON.stringify(receiver),
+    );
+  });
+
+  it("a second self, a static's receiver and a constructor's receiver refuse at the parameter", () => {
+    const selfTwice = errorsOf(
+      ['extern "dom" class El {\n  fn tag(self, other: El, self: i32) -> string;\n}\nfn main() -> i32 { 0 }'].join("\n"),
+    );
+    assert.ok(
+      selfTwice.some((e) => e.code === "E0249" && e.message.includes("'self' twice")),
+      JSON.stringify(selfTwice),
+    );
+    const staticSelf = errorsOf(
+      ['extern "dom" class El {\n  static fn make(self) -> El;\n}\nfn main() -> i32 { 0 }'].join("\n"),
+    );
+    assert.ok(
+      staticSelf.some((e) => e.code === "E0249" && e.message.includes("takes no receiver")),
+      JSON.stringify(staticSelf),
+    );
+    const ctorSelf = errorsOf(
+      ['extern "dom" class El {\n  new(self);\n}\nfn main() -> i32 { 0 }'].join("\n"),
+    );
+    assert.ok(
+      ctorSelf.some((e) => e.code === "E0249" && e.message.includes("takes no receiver")),
+      JSON.stringify(ctorSelf),
+    );
+  });
+
+  it("one name across kinds refuses; the accessor pair binds two doors and compiles", () => {
+    const across = errorsOf(
+      [
+        'extern "dom" class El {',
+        "  get tag() -> string;",
+        "  fn tag(self) -> string;",
+        "}",
+        "fn main() -> i32 { 0 }",
+      ].join("\n"),
+    );
+    assert.ok(
+      across.some((e) => e.code === "E0249" && e.message.includes("across kinds")),
+      JSON.stringify(across),
+    );
+    // The legal pair: a getter and a setter share the name by law (the
+    // accessor split), each with its own door row in the import table. The
+    // drive reaches both doors (an unreached member prunes whole), the
+    // reads and writes bound beside main's own body.
+    const result = compile(
+      [
+        'extern "dom" class El {',
+        "  new(label: string);",
+        "  get label() -> string;",
+        "  set label(v: string);",
+        "}",
+        "fn main() {",
+        '  let mut el = El.new("x");',
+        "  let got = el.label;",
+        '  el.label = got + "!" ;',
+        "}",
+      ].join("\n"),
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const abi = readRhoAbi(result.wasm!);
+    // The doors bind one host function per shape: the getter under the
+    // property name, the setter beside it (`El.set_label`).
+    const getter = abi?.imports.find((i) => i.name === "El.label");
+    const setter = abi?.imports.find((i) => i.name === "El.set_label");
+    assert.ok(getter !== undefined && setter !== undefined, `imports: ${abi?.imports.map((i) => i.name).join(", ")}`);
+  });
+});
