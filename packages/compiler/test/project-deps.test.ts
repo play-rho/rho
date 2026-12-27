@@ -481,3 +481,55 @@ describe("project dependencies: tree-shaking across the boundary", () => {
     assert.ok(!new TextDecoder().decode(unused.result.wasm).includes("lib.unused"));
   });
 });
+
+describe("one package resolved through two install roots", () => {
+  // The same unit reached twice — the root's own dependency edge and a
+  // dependency's transitive edge onto its own copy of the same package
+  // (bytes-equal, two roots) — registers twice under the loader's `$N`
+  // mint. The method-call sugar's fallback searches the merged table, so
+  // without the mint-alias collapse a receiver call in EITHER copy's
+  // consumer read one function as several candidates and refused E0218,
+  // while the qualified spelling (what the sugar desugars to) resolved
+  // through each file's own binding without a whisper. The collapse makes
+  // the two registrations one candidate again.
+  const TAG = ["pub fn tag(s: string) -> string {", '  return "<" + s + ">";', "}"].join("\n");
+  const HELPER = ['import "util/util";', "", "pub fn wrap(s: string) -> string {", "  return s.tag();", "}"].join("\n");
+  const MAIN = [
+    'import "util/util";',
+    'import "app/helper";',
+    "",
+    "fn main() -> i32 {",
+    '  let direct = "x".tag();',
+    '  let throughHelper = helper.wrap("x");',
+    "  if direct != throughHelper {",
+    "    return 1;",
+    "  }",
+    "  return 0;",
+    "}",
+  ].join("\n");
+  const SCOPES: ProjectScope[] = [
+    {
+      dir: "/proj",
+      dependencies: [
+        { name: "util", root: "/proj/vendor/util" },
+        { name: "app", root: "/proj/vendor/app" },
+      ],
+    },
+    { dir: "/proj/vendor/util", dependencies: [] },
+    { dir: "/proj/vendor/app", dependencies: [{ name: "util", root: "/proj/vendor/app/vendor/util" }] },
+  ];
+  const map: Record<string, string> = {
+    "/proj/src/main.rho": MAIN,
+    // The root edge's copy and the app edge's copy: bytes-equal entries at
+    // two roots — exactly the two-install-roots shape a nested link mints.
+    "/proj/vendor/util/util.rho": TAG,
+    "/proj/vendor/app/vendor/util/util.rho": TAG,
+    "/proj/vendor/app/helper.rho": HELPER,
+  };
+
+  it("the receiver form resolves: the two registrations are one candidate", async () => {
+    const run = await runProject(MAIN, map, SCOPES);
+    assert.equal(run.value, 0, "main returns the equality verdict");
+    assert.equal(run.live, 0, "the run leaks nothing");
+  });
+});

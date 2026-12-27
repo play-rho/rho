@@ -193,6 +193,16 @@ export function checkModule(
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
     /**
+     * The mint alias classes the project driver attested: a minted module
+     * internal name -> the stem's first registration, recorded only when the
+     * two entries' bytes are equal (one module resolved through two install
+     * roots). The method-call sugar's fallback collapses alias-equal
+     * candidates into one — the search reads the two registrations of the
+     * same function as one candidate instead of refusing the call as
+     * ambiguous. Absent: the search runs as before.
+     */
+    mintAliases?: ReadonlyMap<string, string>;
+    /**
      * The composite-source ranges of the compiler's reserved intrinsic
      * module (core.raw) — the same table the project driver builds from the
      * load's intrinsic mark and hands the checker. The raw vocabulary's gate

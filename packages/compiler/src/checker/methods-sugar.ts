@@ -5,7 +5,7 @@
 import { CallExpr, Expr, FieldExpr, FnDecl } from "../ast.js";
 import { FnSignature, RhoType, typesEqual } from "../types.js";
 import { typeExprMentionsAny } from "./mono-helpers.js";
-import { SugarCandidate, sugarCandidateSpelling, sugarCandidatesOnSurface } from "./overload-types.js";
+import { modulePrefixOf, SugarCandidate, sugarCandidateSpelling, sugarCandidatesOnSurface } from "./overload-types.js";
 import type { CheckerCtor } from "./core.js";
 
 export function WithUnitMethodSugar<TBase extends CheckerCtor>(Base: TBase) {
@@ -81,6 +81,30 @@ return class extends Base {
       }
     }
     if (candidates.length === 0) return undefined;
+    // Mint-alias collapse: one module resolved through two install roots
+    // registers its functions under two mint names (the loader's `$N`
+    // law keeps the two resolutions distinct); the search must read them
+    // as ONE candidate — the canonical (first) registration the
+    // representative — or a build whose graph reaches one package twice
+    // refuses a call the qualified spelling resolves unambiguously. The
+    // loader attests the class: it mints `$N` only on a stem collision, and
+    // it recorded an alias only where the two entries' bytes are equal. Two
+    // genuinely different modules sharing a stem never alias, and their
+    // ambiguity refusal names them exactly as before.
+    if (candidates.length > 1 && this.mintAliases !== undefined) {
+      const seen = new Set<string>();
+      const deduped: SugarCandidate[] = [];
+      for (const c of candidates) {
+        const prefix = modulePrefixOf(c.spelling);
+        const canonical = this.mintAliases.get(prefix) ?? prefix;
+        const key = `${canonical}#${c.spelling.slice(prefix.length)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        deduped.push(prefix === canonical ? c : { ...c, spelling: canonical + c.spelling.slice(prefix.length) });
+      }
+      candidates.length = 0;
+      candidates.push(...deduped);
+    }
     // The import boundary (E0251): only the module's surface names resolve —
     // the declaring module's own code exempt (its files read every name, the
     // same clause the qualified head's refusal carries).
