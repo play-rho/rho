@@ -1790,12 +1790,6 @@ export interface DiagnosticBlockInfo {
    * kept in the table so the census can pin the derivation.
    */
   next?: string;
-  /**
-   * Codes another branch allocated inside this open block, landing here
-   * with its merge: documented holes the numbering walks admit until the
-   * rows arrive. Data, not a walk special case — a merge deletes the
-   * entry once the codes' own rows sit in the registry.
-   */
 }
 
 export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
