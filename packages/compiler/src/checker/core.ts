@@ -799,6 +799,19 @@ export class Checker {
    */
   traitGenericMethods = new Map<string, Map<string, { decl: FnDecl; traitName: string }>>();
   /**
+   * The receiverless members a concrete trait impl registers (`impl Numeric
+   * for i32 { fn zero() -> i32 }`), keyed by the target type's name then the
+   * member name, each entry carrying the trait and the member's mangled key.
+   * The table is deliberately NOT the methods table: instance dispatch and
+   * method values never see a receiverless member (there is no receiver to
+   * dispatch on), and the call through a bounded type parameter resolves
+   * here — the mangled member is a plain zero-parameter function, so the
+   * monomorphized call lowers as a direct call with no receiver argument.
+   * The name-keyed isolation also keeps method values and dyn vtables from
+   * reaching a member that has neither.
+   */
+  receiverlessMembers = new Map<string, Map<string, { decl: FnDecl; traitName: string; mangled: string }>>();
+  /**
    * The ext methods already added to a type, keyed by the target's base
    * name then the method name: the uniqueness law's registry (an ext
    * method that names a method the type's own impls declare refuses, and a
@@ -1789,6 +1802,18 @@ export interface Checker {
     template: MethodTemplate,
     expected: RhoType | undefined,
   ): RhoType;
+  materializeReceiverlessMemberCall(
+    expr: CallExpr,
+    head: string,
+    concrete: RhoType,
+    traitName: string,
+    method: FnDecl,
+    req: TraitMethodSig,
+    ownerParams: string[],
+    ownerBindings: Map<string, RhoType>,
+    ownerMergedBounds: TypeParamBound[],
+    originLabel: string,
+  ): RhoType;
   collectDropImpl(decl: ImplDecl): void;
   collectFromImpl(decl: ImplDecl): void;
   lookupFromImpl(errType: RhoType, fnErrType: RhoType): string | undefined;
@@ -2026,6 +2051,31 @@ export interface Checker {
   checkBinaryExpr(expr: BinaryExpr, expected: RhoType | undefined): RhoType;
   checkCallExpr(expr: CallExpr, expected: RhoType | undefined): RhoType;
   checkCallExprResolved(expr: CallExpr, expected: RhoType | undefined): RhoType;
+  tryCheckReceiverlessMemberCall(expr: CallExpr, path: PathExpr, _expected: RhoType | undefined): RhoType | undefined;
+  boundMemberProvider(head: string, member: string): { traitName: string; req: TraitMethodSig } | undefined;
+  receiverlessMemberProviderInTraits(concrete: RhoType, member: string): { traitName: string; req: TraitMethodSig } | undefined;
+  resolveRegisteredReceiverlessCall(
+    expr: CallExpr,
+    path: PathExpr,
+    head: string,
+    provider: { traitName: string; req: TraitMethodSig },
+    mangled: string,
+  ): RhoType;
+  checkReceiverlessMemberThroughParam(
+    expr: CallExpr,
+    path: PathExpr,
+    head: string,
+    member: string,
+    concrete: RhoType,
+  ): RhoType | undefined;
+  receiverlessMemberProviderAnywhere(member: string): string | undefined;
+  materializeTemplateReceiverlessMember(
+    expr: CallExpr,
+    head: string,
+    concrete: RhoType,
+    provider: { traitName: string; req: TraitMethodSig },
+    member: string,
+  ): RhoType | undefined;
   tryCheckFromJsonAssocCall(expr: CallExpr, path: PathExpr, _expected: RhoType | undefined): RhoType | undefined;
   plainCallArityMessage(name: string, sig: FnSignature, found: number): string;
   checkOverloadCall(expr: CallExpr, set: OverloadSet): RhoType;

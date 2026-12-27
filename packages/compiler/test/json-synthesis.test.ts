@@ -480,14 +480,14 @@ describe("the synthesized ToJson/FromJson impls", () => {
     expectDiagnostic(
       `
       trait Odd {
-        fn convert(v: i32) -> i32;
+        fn convert(v: i32...) -> i32;
       }
 
       fn main() -> i32 {
         return 0;
       }
     `,
-      "trait method 'convert' must take 'self' as its first parameter",
+      "'v: i32... — a variadic parameter is a free function's trailing parameter only; a trait requirement cannot carry one",
     );
   });
 

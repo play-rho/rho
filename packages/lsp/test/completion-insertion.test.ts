@@ -600,3 +600,67 @@ function offsetOf(text: string, position: { line: number; character: number }): 
   for (let i = 0; i < position.line; i++) offset += lines[i]!.length + 1;
   return offset + position.character;
 }
+
+describe("a bounded type parameter's after-dot lists the bounds' receiverless members", () => {
+  // The receiverless members resolve only through the type parameter the
+  // bound hangs on (`T.zero()`), so the after-dot list IS that member set —
+  // the bound traits', their supertraits' included — with the receiver
+  // members left out (they resolve on a value, never through the parameter).
+  const SOURCE = `trait Numeric {
+  fn zero() -> Self;
+  fn splat(x: Self) -> Self;
+  fn bump(self, x: i32) -> Self;
+}
+trait Real: Numeric {
+  fn absolute(x: Self) -> Self;
+}
+struct V { n: i32 }
+impl Numeric for V {
+  fn zero() -> V { return V { n: 0 }; }
+  fn splat(x: V) -> V { return x; }
+  fn bump(self, x: i32) -> V { return V { n: self.n + x }; }
+}
+impl Real for V {
+  fn absolute(x: V) -> V { return x; }
+}
+fn drive[T: Real](x: T) -> i32 {
+  let z = T.
+  return x.n;
+}
+fn main() -> i32 { return drive(V { n: 1 }); }
+`;
+
+  it("the bound trait's receiverless members list, the receiver member left out", () => {
+    const h = createHarness();
+    const uri = "file:///receiverless-completions.rho";
+    h.open(uri, SOURCE);
+    const items = completionsAfter(h, uri, SOURCE, "let z = T.");
+    const labels = items.map((i) => i.label);
+    assert.ok(labels.includes("zero"), `zero listed: ${labels.join(", ")}`);
+    assert.ok(labels.includes("splat"), `splat listed: ${labels.join(", ")}`);
+    assert.ok(labels.includes("absolute"), `the supertrait's member listed: ${labels.join(", ")}`);
+    assert.ok(!labels.includes("bump"), `the receiver member stays out: ${labels.join(", ")}`);
+    const zero = itemOf(items, "zero");
+    assert.match(zero.detail ?? "", /fn zero\(\) -> Self/, `the signature spells whole: ${zero.detail}`);
+  });
+
+  it("an unbounded parameter lists nothing (there is no member set)", () => {
+    const source = SOURCE.replace("[T: Real]", "[T]");
+    const h = createHarness();
+    const uri = "file:///receiverless-unbounded.rho";
+    h.open(uri, source);
+    const items = completionsAfter(h, uri, source, "let z = T.");
+    const labels = items.map((i) => i.label);
+    assert.ok(!labels.includes("zero"), `no bound, no members: ${labels.join(", ")}`);
+  });
+
+  it("a value receiver keeps its ordinary member surface, not the parameter's list", () => {
+    const source = SOURCE.replace("let z = T.", "let z = x.");
+    const h = createHarness();
+    const uri = "file:///receiverless-value.rho";
+    h.open(uri, source);
+    const items = completionsAfter(h, uri, source, "let z = x.");
+    const labels = items.map((i) => i.label);
+    assert.ok(!labels.includes("zero"), `a value call never resolves the member: ${labels.join(", ")}`);
+  });
+});

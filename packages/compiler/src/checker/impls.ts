@@ -182,9 +182,36 @@ return class extends Base {
 
     // Every method must take `self` (same law as concrete impls): the
     // receiver is params[0] at every call path, and a method without it can
-    // only produce a signature the call paths cannot honor.
+    // only produce a signature the call paths cannot honor. The trait impl
+    // templates keep the receiverless members' exemption: a requirement the
+    // trait spells with no receiver is spelled the same way here — `self`
+    // spelled nowhere, parameters the trait's shape carries — and the member
+    // materializes per instantiation like every template member (the call
+    // through the bounded type parameter resolves it). An inherent template
+    // carries no trait, so its methods take a receiver.
     for (const method of decl.methods) {
       this.lintName(method.name, method.nameSpan, "function");
+      const templateTrait = decl.traitName !== undefined ? this.traits.get(decl.traitName) : undefined;
+      const reqForMethod = templateTrait?.methods.find((m) => m.name === method.name);
+      if (method.params[0]?.isSelf !== true) {
+        if (reqForMethod === undefined || reqForMethod.params[0]?.isSelf === true) {
+          this.error(
+            `method '${method.name}' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn ${method.name}(...)', and the call resolves through the bounded type parameter)`,
+            method.nameSpan,
+            "E0230",
+          );
+          continue;
+        }
+        continue;
+      }
+      if (reqForMethod !== undefined && reqForMethod.params[0]?.isSelf !== true) {
+        this.error(
+          `method '${method.name}' must not take a receiver — trait '${decl.traitName}' spells '${method.name}' receiverless, and the impl spells the member the same way: write 'fn ${method.name}(${method.params.slice(1).map((p) => `${p.name}: <the type>`).join(", ")})' with no 'self' (the call resolves through the bounded type parameter: 'T.${method.name}(...)')`,
+          method.nameSpan,
+          "E0230",
+        );
+        continue;
+      }
       if (method.params[0]?.isSelf !== true) {
         this.error(
           `method '${method.name}' must take 'self' as its first parameter`,
@@ -933,6 +960,114 @@ return class extends Base {
         this.traitGenericMethods.set(tName, byName);
         continue;
       }
+      // The receiverless members: a trait impl may spell a requirement the
+      // trait declares with no receiver at all — `trait Numeric { fn zero()
+      // -> Self; }`, and with parameters the trait's shape carries
+      // (`fn load(buf: Array[Self.Store], i: i32) -> Self`). The member is
+      // an identity or conversion of the implementing type itself, resolved
+      // through the type parameter the bound hangs on (`T.zero()`,
+      // `T.load(buffer, i)`), never through a receiver. The impl spells the
+      // member the same way (no `self` anywhere), the signature resolves
+      // under the impl's own context (Self and the trait's associated
+      // members answer through this impl), and the member registers as a
+      // plain function keyed in the receiverless table — never the methods
+      // table, whose readers dispatch on a receiver. An inherent impl
+      // carries no trait to name the implementing type, so its
+      // receiverless spelling keeps the method law: a method on the type
+      // takes a receiver.
+      if (method.params[0]?.isSelf !== true) {
+        if (traitDecl === undefined) {
+          this.error(
+            `method '${method.name}' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn ${method.name}(...)', and the call resolves through the bounded type parameter)`,
+            method.nameSpan,
+            "E0230",
+          );
+          continue;
+        }
+        const reqNoReceiver = traitDecl.methods.find((m) => m.name === method.name);
+        if (reqNoReceiver === undefined || reqNoReceiver.params[0]?.isSelf === true) {
+          this.error(
+            `method '${method.name}' must take 'self' as its first parameter — trait '${traitDecl.name}' spells '${method.name}' with a receiver, and the impl spells the member the same way`,
+            method.nameSpan,
+            "E0230",
+          );
+          continue;
+        }
+        const mangled = `${tName}__${method.name}`;
+        if (
+          this.functions.has(mangled) ||
+          this.concreteGenericMethods.get(tName)?.has(method.name) ||
+          this.traitGenericMethods.get(tName)?.has(method.name) ||
+          this.receiverlessMembers.get(tName)?.has(method.name)
+        ) {
+          this.error(
+            `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+            method.nameSpan,
+            "E0230",
+          );
+          continue;
+        }
+        if (method.async === true) {
+          this.error(
+            `'${method.name}' cannot be 'async' — an async fn is a top-level state machine; impl and trait methods have no async form`,
+            method.nameSpan,
+            "E0213",
+          );
+        }
+        this.refuseVariadicCarrier(method.params, "an impl method", method.nameSpan, "E0230");
+        const params: FnSignature["params"] = [];
+        const paramNames = new Set<string>();
+        for (const param of method.params) {
+          if (paramNames.has(param.name)) {
+            this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
+            continue;
+          }
+          paramNames.add(param.name);
+          params.push({
+            name: param.name,
+            type: this.resolveTypeExpr(param.type),
+            nameSpan: param.nameSpan,
+          });
+        }
+        const returnType = method.returnType
+          ? this.resolveTypeExpr(method.returnType)
+          : this.ctx.unit;
+        if (traitDecl !== undefined) {
+          this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan, traitDecl.name);
+        }
+        const sig: FnSignature = {
+          name: mangled,
+          nameSpan: method.nameSpan,
+          params,
+          returnType,
+          declSpan: method.span,
+          isImplMethod: true,
+          traitName: traitDecl.name,
+        };
+        this.functions.set(mangled, sig);
+        this.fnDecls.set(mangled, method);
+        this.fnOrder.push(mangled);
+        const byMember = this.receiverlessMembers.get(tName) ?? new Map<string, { decl: FnDecl; traitName: string; mangled: string }>();
+        byMember.set(method.name, { decl: method, traitName: traitDecl.name, mangled });
+        this.receiverlessMembers.set(tName, byMember);
+        continue;
+      }
+      // The impl-side spelling mismatch: the trait spells the member
+      // receiverless and the impl hangs a receiver on it — the impl spells
+      // the member the same way the trait does, and a receiver-carrying
+      // spelling is a different member the call through the type parameter
+      // could never resolve.
+      if (
+        traitDecl !== undefined &&
+        traitDecl.methods.find((m) => m.name === method.name)?.params[0]?.isSelf !== true
+      ) {
+        this.error(
+          `method '${method.name}' must not take a receiver — trait '${traitDecl.name}' spells '${method.name}' receiverless, and the impl spells the member the same way: write 'fn ${method.name}(${method.params.slice(1).map((p) => `${p.name}: <the type>`).join(", ")})' with no 'self' (the call resolves through the bounded type parameter: 'T.${method.name}(...)')`,
+          method.nameSpan,
+          "E0230",
+        );
+        continue;
+      }
       // The dispatch model passes the receiver as params[0]; a method without
       // `self` cannot be called as a method, so refuse it here instead of
       // registering a signature the call paths cannot honor.
@@ -1093,6 +1228,38 @@ return class extends Base {
           continue;
         }
         const implSig = typeMethods.get(req.name);
+        if (implSig === undefined && req.params[0]?.isSelf !== true) {
+          // A receiverless requirement's member registered in the
+          // receiverless table, not the methods table (no receiver to
+          // dispatch on): the return agreement runs against the registered
+          // signature's answer here, the same law the receiver members'
+          // row runs. The mutability row does not apply — a receiverless
+          // member spells no receiver to agree on — and the parameter
+          // count agrees by the registration's own arity.
+          const rl = this.receiverlessMembers.get(tName)?.get(req.name);
+          if (rl !== undefined) {
+            const rlSig = this.functions.get(rl.mangled)!;
+            if (rlSig.params.length !== req.params.length) {
+              this.error(
+                `method '${req.name}' has ${rlSig.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
+                rlSig.nameSpan,
+                "E0230",
+              );
+            }
+            const reqRet = this.withAssocTraitContext(traitDecl.name, () =>
+              req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
+            );
+            this.refuseSliceReturnType(reqRet, req.returnType?.span ?? rlSig.nameSpan, traitDecl.name);
+            if (!typesEqual(rlSig.returnType, reqRet)) {
+              this.error(
+                `method '${req.name}' returns '${typeName(rlSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
+                rlSig.nameSpan,
+                "E0230",
+              );
+            }
+          }
+          continue;
+        }
         if (implSig !== undefined) {
           if (implSig.params.length !== req.params.length) {
             this.error(

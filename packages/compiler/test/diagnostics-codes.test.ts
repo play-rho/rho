@@ -299,7 +299,7 @@ describe("diagnostics code census", () => {
     assert.ok(codes.has("E0010"), "E0010 must be allocated");
     assert.ok(codes.has("E0011"), "E0011 must be allocated");
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0206..E0253: one code per family, no
+    // The checker block is contiguous E0206..E0254: one code per family, no
     // holes — E0219 the value-type placements family (value structs and
     // the SIMD vector, the inline-group law), E0220 the
     // fixed-array indexing family (the compile-time index law), E0221 the
@@ -347,9 +347,10 @@ describe("diagnostics code census", () => {
     // visibility law (a cross-module use of a non-pub declaration), E0217
     // the unboxed twin write law (the lost field write through an
     // unboxed-element array's boxed twin), E0253 the trap entry's surface
-    // (an entry taken as a first-class fn value — a record with no site);
-    // the
-    // next new checker family takes E0254. The capability block is contiguous
+    // (an entry taken as a first-class fn value — a record with no site),
+    // E0254 the impl block bounds (the bounded impl's candidate gate — the
+    // refusal names the missing bound and the block); the
+    // next new checker family takes E0255. The capability block is contiguous
     // E0300..E0305 — E0300 the build-feature-gates family (the simd-off
     // surface rejection), E0301 the panic hook's composite-only registration
     // family, E0302 the host surface's wasi-tier gate (the build's [host]
@@ -361,7 +362,7 @@ describe("diagnostics code census", () => {
     // region's build contract (a shared-region-bytes build without the
     // threads tier — the manifest loader's deliberate pass-through judged
     // at the compile boundary); the next capability family takes E0306.
-    for (let n = 200; n <= 252; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    for (let n = 200; n <= 254; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     for (let n = 300; n <= 305; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0217: W0200 is the fallback

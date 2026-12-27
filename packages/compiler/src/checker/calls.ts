@@ -3,8 +3,10 @@
 import {
   ConstArgTypeExpr,
   IndexExpr,
-  TypeExpr, CallExpr, Expr, FieldExpr, IdentExpr, PathExpr } from "../ast.js";
-import { mergeSpans, closestName, MAX_DIAGNOSTICS } from "../span.js";
+  TraitDecl,
+  TraitMethodSig,
+  TypeExpr, CallExpr, Expr, FieldExpr, FnDecl, IdentExpr, PathExpr } from "../ast.js";
+import { mergeSpans, closestName, MAX_DIAGNOSTICS, Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { FnSignature, RhoType, typeName } from "../types.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
@@ -197,6 +199,18 @@ return class extends Base {
         if (this.isStaticSugarHead(enumName)) {
           this.desugarStaticHead(path);
           return this.checkMethodCallExpr(expr, path as unknown as FieldExpr, expected);
+        }
+        // A receiverless member called through the head: the head is a type
+        // parameter of the instance being checked and the member is one its
+        // bounds provide (`T.zero()`, `T.load(buffer, i)`) — the call
+        // resolves to the impl's member and lowers as a monomorphized direct
+        // call with no receiver argument. A concrete type's head
+        // (`i32.zero()`) keeps its refusal: the member is not callable on a
+        // concrete type in this release. Every other two-segment shape (the
+        // enum constructor voices, the FromJson conversion) answers below.
+        const receiverless = this.tryCheckReceiverlessMemberCall(expr, path, expected);
+        if (receiverless !== undefined) {
+          return receiverless;
         }
         // Explicit type arguments on a variant constructor (`Result.Err[T, E](e)`,
         // `Option.None[i32]()`, a user-generic enum's `Tree.Leaf[T]()`) resolve
@@ -465,6 +479,294 @@ return class extends Base {
       sig.params[2]!.type === word &&
       sig.params[3]!.type === word &&
       sig.returnType === this.ctx.unit
+    );
+  }
+
+  /**
+   * A receiverless member called through its bound's type parameter
+   * (`T.zero()`, `T.load(buffer, i)` inside a generic body): the head is a
+   * type parameter of the instance being checked and the member is one the
+   * parameter's bounds provide — the trait's own, a supertrait's included.
+   * The call resolves to the impl's member for the bound concrete type and
+   * records the generic-call surface, so it lowers as one direct call with
+   * no receiver argument.
+   *
+   * undefined answers "not this shape" — the caller's next voice (the
+   * FromJson conversion, the enum-constructor probe) keeps its resolution —
+   * except for the two shapes this path OWNS: a member the bounds provide
+   * that takes a receiver (the call must go through a value), and a member
+   * no bound provides (the bound-voice refusal, replacing the enum
+   * constructor's `unknown enum 'T'` a type parameter's head used to earn).
+   * A concrete type's head (`i32.zero()`) refuses with the bound spelling
+   * when the type implements a trait carrying such a member; every other
+   * concrete head keeps its ordinary voices.
+   */
+  tryCheckReceiverlessMemberCall(expr: CallExpr, path: PathExpr, _expected: RhoType | undefined): RhoType | undefined {
+    const head = path.segments[0]!;
+    const member = path.segments[1]!;
+    const concrete = this.typeBindings?.get(head);
+    if (concrete !== undefined && concrete.kind !== "error") {
+      return this.checkReceiverlessMemberThroughParam(expr, path, head, member, concrete);
+    }
+    // A concrete type's head (`V.zero()`, `i32.zero()`): a receiverless
+    // member is not callable on a concrete type in this release — the call
+    // resolves through a bounded type parameter. The probe is conservative:
+    // a real enum constructor keeps its voice, and the refusal fires only
+    // where the type implements a trait whose member of this name takes no
+    // receiver; every other concrete head keeps its ordinary voices.
+    if (this.enumCtorProbe(head, member)) return undefined;
+    const concreteType = this.ctx.lookup(head);
+    if (concreteType === undefined || concreteType.kind === "error") return undefined;
+    const provider = this.receiverlessMemberProviderInTraits(concreteType, member);
+    if (provider !== undefined) {
+      this.error(
+        `the member '${member}' of trait '${provider.traitName}' is not callable on a concrete type — call it through a bounded type parameter: write 'fn f[T: ${provider.traitName}](...) { T.${member}(...) }'`,
+        expr.callee.span,
+        "E0230",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    return undefined;
+  }
+
+  /**
+   * The resolution walk for a type-parameter head: the member is provided by
+   * one of the parameter's bounds — the bound traits first, then their
+   * transitive supertraits (the same closure the receiver calls' bound
+   * check walks). The answer names the providing trait and the requirement
+   * signature, so the resolution below can refuse the shapes the type
+   * parameter's spelling cannot carry.
+   */
+  boundMemberProvider(head: string, member: string): { traitName: string; req: TraitMethodSig } | undefined {
+    const bound = this.activeBounds?.find((b) => b.param === head);
+    if (bound === undefined) return undefined;
+    const ordered: string[] = [];
+    for (const t of bound.traits) {
+      if (!this.traits.has(t.name)) continue; // reported at the declaration
+      ordered.push(t.name);
+      for (const sup of this.supertraitClosure(t.name)) ordered.push(sup);
+    }
+    for (const traitName of ordered) {
+      const req = this.traits.get(traitName)?.methods.find((m) => m.name === member);
+      if (req !== undefined) return { traitName, req };
+    }
+    return undefined;
+  }
+
+  /**
+   * The trait whose receiverless member `member` the concrete type
+   * implements: the reverse probe the concrete-type refusal walks. Only the
+   * traits the type carries an impl of answer — a member name the type's
+   * impls never provide keeps the ordinary voices.
+   */
+  receiverlessMemberProviderInTraits(concrete: RhoType, member: string): { traitName: string; req: TraitMethodSig } | undefined {
+    for (const [traitName, traitDecl] of this.traits) {
+      const req = traitDecl.methods.find((m) => m.name === member);
+      if (req === undefined || req.params[0]?.isSelf === true) continue;
+      if (this.hasTraitImpl(traitName, concrete)) return { traitName, req };
+    }
+    return undefined;
+  }
+
+  /** The resolution half of the receiverless call: argument checks, the
+   * generic-call record, the member's answer type. */
+  resolveRegisteredReceiverlessCall(
+    expr: CallExpr,
+    path: PathExpr,
+    head: string,
+    provider: { traitName: string; req: TraitMethodSig },
+    mangled: string,
+  ): RhoType {
+    const sig = this.functions.get(mangled)!;
+    if (expr.args.length !== sig.params.length) {
+      this.error(
+        `member '${provider.traitName}.${provider.req.name}' takes ${sig.params.length} argument(s), found ${expr.args.length}`,
+        expr.span,
+        "E0230",
+      );
+    }
+    const count = Math.min(expr.args.length, sig.params.length);
+    for (let i = 0; i < count; i++) {
+      const param = sig.params[i]!;
+      const argType = this.checkExpr(expr.args[i]!, param.type);
+      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${provider.req.name}'`, expr.args[i]!);
+    }
+    for (let i = count; i < expr.args.length; i++) {
+      this.checkExpr(expr.args[i]!, undefined);
+    }
+    this.requireCapabilities(sig.name, `${head}.${provider.req.name}`, expr.callee.span, sig);
+    this.genericCalls.set(expr, mangled);
+    this.recordSliceCallResult(expr, sig, expr.args);
+    return sig.returnType;
+  }
+
+  /**
+   * The receiverless member call through a type parameter: the provider walk,
+   * then the resolution — the concrete registration, the concrete
+   * own-parameter template, or the impl template over the instance's base
+   * (the candidate gate riding the lookup where the block bounds the type's
+   * parameters). The shapes the spelling cannot carry refuse with their own
+   * voices; an unprovided member refuses with the bound voice.
+   */
+  checkReceiverlessMemberThroughParam(
+    expr: CallExpr,
+    path: PathExpr,
+    head: string,
+    member: string,
+    concrete: RhoType,
+  ): RhoType | undefined {
+    const provider = this.boundMemberProvider(head, member);
+    if (provider === undefined) {
+      // The FromJson conversion keeps its own path (its member carries
+      // parameters, and the conversion's resolution is the json surface's
+      // own registry); every other member answers the bound voice — the
+      // honest refusal a type parameter's head earns, never the enum
+      // constructor's `unknown enum 'T'`.
+      if (member === "fromJson") return undefined;
+      const knownProvider = this.receiverlessMemberProviderAnywhere(member);
+      const hint =
+        knownProvider !== undefined && !this.activeBounds?.some((b) => b.param === head && b.traits.some((t) => t.name === knownProvider))
+          ? ` — '${member}' is a member of trait '${knownProvider}': add ': ${knownProvider}' to '${head}'`
+          : "";
+      this.error(
+        `type parameter '${head}' has no bound providing '${member}'; a member of a type parameter must come from one of its trait bounds${hint}`,
+        expr.callee.span,
+        "E0230",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    if (provider.req.params[0]?.isSelf === true) {
+      if (member === "fromJson") return undefined;
+      this.error(
+        `member '${member}' of trait '${provider.traitName}' takes a receiver — spell the call on a value of the type ('v.${member}(...)'), never through the type parameter`,
+        expr.callee.span,
+        "E0230",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    if ((provider.req.typeParams?.length ?? 0) === 0) {
+      // A concrete requirement: the impl's registered member answers — a
+      // concrete impl's registration, else the template over the instance's
+      // base materialized per instance (the candidate gate rides the
+      // lookup, so a bounded block's member resolves only where the
+      // instance's argument carries the bounds).
+      const tName = typeName(concrete);
+      const registered = this.receiverlessMembers.get(tName)?.get(member);
+      if (registered !== undefined) {
+        return this.resolveRegisteredReceiverlessCall(expr, path, head, provider, registered.mangled);
+      }
+      const materialized = this.materializeTemplateReceiverlessMember(expr, head, concrete, provider, member);
+      if (materialized !== undefined) return materialized;
+      // The bound holds (the instantiation's check verified it) but no
+      // member registered: the impl side refused its own spelling (the root
+      // cause is on the tape) or the provider trait is the compiler's —
+      // either way this site stays silent, one report per root cause.
+      return undefined;
+    }
+    // A requirement with its own type parameters: the impl's member joined
+    // the per-call-site template table — the concrete impl's registration
+    // for a concrete target, else the template over the base. The call
+    // infers the own parameters from the arguments, no receiver anywhere.
+    const tName = typeName(concrete);
+    const ownTemplate = this.traitGenericMethods.get(tName)?.get(member);
+    if (ownTemplate !== undefined && ownTemplate.traitName === provider.traitName) {
+      return this.materializeReceiverlessMemberCall(
+        expr, head, concrete, provider.traitName, ownTemplate.decl, provider.req,
+        [], new Map(), [], `impl ${provider.traitName} for ${tName}`,
+      );
+    }
+    const def = concrete.kind === "struct" || concrete.kind === "enum" ? concrete.def : undefined;
+    const base = def?.genericBase;
+    if (base !== undefined) {
+      const template = this.genericTraitImpls.get(base)?.get(provider.traitName);
+      if (
+        template !== undefined &&
+        (template.typeParamBounds === undefined || template.typeParamBounds.length === 0 ||
+          this.boundsCarriedByArgs(template.typeParamBounds, def?.typeArgs ?? [], this.genericParamsOf(base)))
+      ) {
+        const tmplMethod = template.methods.find((m) => m.name === member);
+        if (tmplMethod !== undefined && (tmplMethod.typeParams?.length ?? 0) > 0) {
+          const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+          const instanceArgs = def?.typeArgs;
+          if (genericDecl?.typeParams !== undefined && instanceArgs !== undefined) {
+            const ownerBindings = new Map<string, RhoType>();
+            genericDecl.typeParams.forEach((param, i) => ownerBindings.set(param, instanceArgs[i]!));
+            const ownerMerged = [
+              ...(genericDecl.typeParamBounds ?? []),
+              ...(template.typeParamBounds ?? []),
+            ];
+            return this.materializeReceiverlessMemberCall(
+              expr, head, concrete, provider.traitName, tmplMethod, provider.req,
+              genericDecl.typeParams, ownerBindings, ownerMerged,
+              `impl ${provider.traitName} for ${base}[${genericDecl.typeParams.join(", ")}]`,
+            );
+          }
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** The trait whose receiverless member `member` exists anywhere in the
+   * trait table — the hint the unprovided-member refusal names. */
+  receiverlessMemberProviderAnywhere(member: string): string | undefined {
+    const found: string[] = [];
+    for (const [traitName, traitDecl] of this.traits) {
+      const req = traitDecl.methods.find((m) => m.name === member);
+      if (req !== undefined && req.params[0]?.isSelf !== true) found.push(traitName);
+    }
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  /**
+   * Materialize a concrete (no own parameters) receiverless member of a
+   * generic trait impl template for the instance, when the template declares
+   * it and the instance carries the block's bounds. The member clones under
+   * the instance's bindings like every template member, registers under the
+   * instance's mangled key, and the call records the generic-call surface.
+   */
+  materializeTemplateReceiverlessMember(
+    expr: CallExpr,
+    head: string,
+    concrete: RhoType,
+    provider: { traitName: string; req: TraitMethodSig },
+    member: string,
+  ): RhoType | undefined {
+    const def = concrete.kind === "struct" || concrete.kind === "enum" ? concrete.def : undefined;
+    const base = def?.genericBase;
+    if (base === undefined) return undefined;
+    const args = def?.typeArgs;
+    if (args === undefined) return undefined;
+    const template = this.genericTraitImpls.get(base)?.get(provider.traitName);
+    if (template === undefined) return undefined;
+    const method = template.methods.find((m) => m.name === member);
+    if (method === undefined || (method.typeParams?.length ?? 0) > 0) return undefined;
+    // The candidate gate: a bounded template's members resolve only where
+    // the instance's type argument carries the block's bounds (the same
+    // gate hasTraitImpl walks).
+    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+    if (
+      genericDecl === undefined ||
+      genericDecl.typeParams === undefined ||
+      (template.typeParamBounds !== undefined &&
+        template.typeParamBounds.length > 0 &&
+        !this.boundsCarriedByArgs(template.typeParamBounds, args, genericDecl.typeParams))
+    ) {
+      return undefined;
+    }
+    const ownerBindings = new Map<string, RhoType>();
+    genericDecl.typeParams.forEach((param, i) => ownerBindings.set(param, args[i]!));
+    const ownerMerged = [
+      ...(genericDecl.typeParamBounds ?? []),
+      ...(template.typeParamBounds ?? []),
+    ];
+    return this.materializeReceiverlessMemberCall(
+      expr, head, concrete, provider.traitName, method, provider.req,
+      genericDecl.typeParams, ownerBindings, ownerMerged,
+      `impl ${provider.traitName} for ${base}[${genericDecl.typeParams.join(", ")}]`,
     );
   }
 

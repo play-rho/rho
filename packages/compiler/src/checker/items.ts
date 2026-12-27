@@ -182,25 +182,29 @@ return class extends Base {
       }
       for (const method of item.methods) {
         this.lintName(method.name, method.nameSpan, "function");
-        // The FromJson conversion form is the one trait surface whose method
-        // may take no `self`: it is `fromJson(v: Json) -> Result[X, JErr]`,
-        // a conversion function like `From`'s `from`, with the target type
-        // named by the impl header. The relaxation is shape-gated:
-        // a FromJson-named trait whose single method is named `fromJson`
-        // with a non-self first parameter is the conversion form; anything
-        // else keeps the ordinary trait law below.
+        // The FromJson conversion form is the json surface's associated
+        // conversion: a FromJson-named trait whose single method is named
+        // `fromJson` with a non-self first parameter is the conversion form
+        // (the target type named by the impl header). It keeps its own
+        // voices — the conversion takes no type parameters of its own, and
+        // the impl registers through the json surface's registry.
         const isFromJsonConversion =
           tailNameIs(item.name, "FromJson") &&
           item.methods.length === 1 &&
           method.name === "fromJson" &&
           method.params[0]?.isSelf !== true;
-        if (method.params[0]?.isSelf !== true && !isFromJsonConversion) {
-          this.error(
-            `trait method '${method.name}' must take 'self' as its first parameter`,
-            method.nameSpan,
-            "E0230",
-          );
-        }
+        // A trait member spells one of two shapes: the receiver form
+        // (`fn area(self, ...)`) every method has always taken, or — since
+        // the receiverless members opened — the receiverless form, `self`
+        // spelled nowhere (`fn zero()`, `fn widen(x: Self) -> Self.Acc`,
+        // `fn load(buf: Array[Self.Store], i: i32) -> Self`). The
+        // receiverless member is an identity or conversion of the
+        // implementing type itself, called through the type parameter the
+        // bound hangs on (`T.zero()`, `T.load(buffer, i)`); the impl spells
+        // the member the same way, and a member that takes a receiver keeps
+        // its law untouched. `Self` and the trait's associated members stay
+        // legal in the receiverless signature — the requirement resolves
+        // under the impl's context.
         // A requirement dispatches through one fixed signature (static and
         // dyn alike); the variadic parameter is the free function's trailing
         // shape only.
@@ -1774,9 +1778,12 @@ return class extends Base {
         ...(traitDecl.assocConsts ?? []).map((m) => `const ${m.name}`),
       ];
       const genericMethods = traitDecl.methods.filter((m) => (m.typeParams?.length ?? 0) > 0);
+      const receiverlessMethods = traitDecl.methods.filter((m) => m.params[0]?.isSelf !== true);
       const why = genericMethods.length > 0
         ? `its method${genericMethods.length > 1 ? "s" : ""} ${genericMethods.map((m) => `'${m.name}'`).join(", ")} declare${genericMethods.length > 1 ? "" : "s"} type parameters of ${genericMethods.length > 1 ? "their" : "its"} own (${genericMethods.map((m) => `[${(m.typeParams ?? []).join(", ")}]`).join(", ")}), and a flat vtable cannot spell a generic signature — one slot would have to serve every call's binding, and dispatch pins nothing at run time`
-        : assocNames.length > 0
+        : receiverlessMethods.length > 0
+          ? `its member${receiverlessMethods.length > 1 ? "s" : ""} ${receiverlessMethods.map((m) => `'${m.name}'`).join(", ")} take${receiverlessMethods.length > 1 ? "" : "s"} no receiver — the member is a conversion or identity of the implementing type itself, resolved through the type parameter at compile time ('T.${receiverlessMethods[0]!.name}(...)'), and a vtable entry is a call on the boxed value with no member resolution to hang it on`
+          : assocNames.length > 0
           ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
           : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
             ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form`
