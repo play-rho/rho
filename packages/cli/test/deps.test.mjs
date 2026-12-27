@@ -349,6 +349,30 @@ put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n"
       return { run: rhoIn(inner, "run") };
     });
 
+  it("a dependency appended into the [package] table is refused with the [dependencies] cure", () =>
+    inScratch(async (dir) => {
+      // The scaffold's dependency notes sit at the end of the [package]
+      // table, so the one unknown key a first-hour author meets is a
+      // dependency row appended at the file's end. A value that reads like
+      // a dependency (a path string) names the [dependencies] table it
+      // wants; a plain typo'd key does not.
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', 'geom = "vendor/geom"', "", ""].join("\n"));
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /unknown '\[package\]' key 'geom'/);
+      assert.match(run.stderr, /a dependency rides the '\[dependencies\]' table/);
+      assert.match(run.stderr, /'rho add <package>' writes both for a registry package/);
+    }));
+
+  it("a typo'd [package] key carries no dependency cure", () =>
+    inScratch(async (dir) => {
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'licence = "MIT"', "", ""].join("\n"));
+      const wrong = rhoIn(dir, "run");
+      assert.equal(wrong.status, 1);
+      assert.match(wrong.stderr, /unknown '\[package\]' key 'licence'/);
+      assert.doesNotMatch(wrong.stderr, /\[dependencies\] table/);
+    }));
+
   it("rejects a dependency path that does not exist", () =>
     inScratch(async (dir) => {
       put(dir, "rho.toml", ['[package]', 'name = "app"', "", "[dependencies]", 'geom = "vendor/ghost"', "", ""].join("\n"));

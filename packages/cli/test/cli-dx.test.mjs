@@ -622,3 +622,42 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     }
   });
 });
+
+const OK_MAIN = "fn main() -> i32 {\n  0\n}\n";
+
+describe("the missing input path's did-you-mean", () => {
+  it("a typo'd source path names the real sibling, at exit 2", () =>
+    inScratch((dir) => {
+      mkdirSync(join(dir, "src"));
+      writeFileSync(join(dir, "src", "main.rho"), OK_MAIN);
+      const result = rhoIn(dir, "check", "src/mainn.rho");
+      assert.equal(result.status, 2);
+      assert.equal(result.stderr, "error: 'src/mainn.rho' does not exist — did you mean 'src/main.rho'?\n");
+      // The same cure at every source-reading arm: run names the project's
+      // mode line on stdout and the same refusal on stderr.
+      const run = rhoIn(dir, "run", "src/mainn.rho");
+      assert.equal(run.status, 2);
+      assert.match(run.stderr, /'src\/mainn\.rho' does not exist — did you mean 'src\/main\.rho'\?/);
+      // The path-searching commands take the same words for a directory
+      // root (a typo'd directory is the same failure class).
+      const fmt = rhoIn(dir, "fmt", "srcx");
+      assert.equal(fmt.status, 2);
+      assert.equal(fmt.stderr, "error: 'srcx' does not exist — did you mean 'src'?\n");
+    }));
+
+  it("no near candidate keeps the plain refusal; a flag-like path never suggests", () =>
+    inScratch((dir) => {
+      mkdirSync(join(dir, "src"));
+      writeFileSync(join(dir, "src", "main.rho"), OK_MAIN);
+      // Nothing in src sits within the suggestion distance of 'zzzzzz.rho'.
+      const plain = rhoIn(dir, "check", "src/zzzzzz.rho");
+      assert.equal(plain.status, 2);
+      assert.equal(plain.stderr, "error: 'src/zzzzzz.rho' does not exist\n");
+      // A token past `--` that starts with '-' is a misparsed flag's shape,
+      // not a typo'd path: the exact refusal, never a file suggestion.
+      writeFileSync(join(dir, "-main.rho"), OK_MAIN);
+      const flagLike = rhoIn(dir, "run", "--", "-mainn.rho");
+      assert.equal(flagLike.status, 2);
+      assert.equal(flagLike.stderr, "error: '-mainn.rho' does not exist\n");
+    }));
+});
