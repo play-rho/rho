@@ -526,8 +526,7 @@ pub fn lines(s: string) -> Array[string] {
   let cs = s.chars();
   let n = cs.len();
   let mut start = 0;
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     if cs[i] == '\n' {
       let mut end = i;
       if end > start && cs[end - 1] == '\r' {
@@ -536,7 +535,6 @@ pub fn lines(s: string) -> Array[string] {
       out.push(charsSlice(cs, start, end));
       start = i + 1;
     }
-    i += 1;
   }
   // No trailing '\n': the tail after the last cut is the last line.
   if start < n {
