@@ -324,10 +324,8 @@ pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
     // a fresh Bytes just to hand extendFrom a window measured ~3.9x this
     // shape on the append side (8 KiB chunks over a 300 KB source,
     // interleaved same-compiler passes).
-    let mut k = 0;
-    while k < n {
+    for k in 0..n {
       out.push(chunk[k]);
-      k += 1;
     }
   }
   // Unreachable (see readLines' tail note).

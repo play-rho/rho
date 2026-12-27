@@ -429,10 +429,8 @@ fn exactSlow(dd: Array[byte], exp: i32, neg: bool) -> f64 {
     // Below the smallest subnormal: 0 or exactly the min subnormal.
     let mut q = bigToI64(roundRatio(n, den, k - 1074));
     let mut x = q as f64;
-    let mut steps = 1074;
-    while steps > 0 {
+    for _ in 0..1074 {
       x = x / 2.0;
-      steps -= 1;
     }
     return if neg {
       -x
@@ -458,10 +456,8 @@ fn exactSlow(dd: Array[byte], exp: i32, neg: bool) -> f64 {
     // Subnormal: value = m * 2^-1074 on the grid; m < 2^52. Scaling by
     // two is exact because every intermediate is a grid multiple.
     let mut x = bigToI64(m) as f64;
-    let mut steps = 1074;
-    while steps > 0 {
+    for _ in 0..1074 {
       x = x / 2.0;
-      steps -= 1;
     }
     if neg {
       -x

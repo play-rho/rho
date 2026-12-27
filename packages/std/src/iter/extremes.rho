@@ -384,14 +384,13 @@ pub fn drop[T](xs: Array[T], n: i32) -> Array[T] {
     n
   };
   let total = xs.len();
-  let mut i = if count > total {
+  let start = if count > total {
     total
   } else {
     count
   };
-  while i < total {
+  for i in start..total {
     out.push(xs[i]);
-    i += 1;
   }
   out
 }

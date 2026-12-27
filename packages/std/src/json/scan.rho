@@ -35,8 +35,7 @@ fn hexVal(c: i32) -> i32 {
 // cannot tell the two apart — one answer, one diagnostic.
 fn hex4(b: Bytes, i: i32, n: i32) -> i32 {
   let mut v = 0;
-  let mut k = 0;
-  while k < 4 {
+  for k in 0..4 {
     if i + k >= n {
       return -1;
     }
@@ -45,7 +44,6 @@ fn hex4(b: Bytes, i: i32, n: i32) -> i32 {
       return -1;
     }
     v = v * 16 + hexVal(c);
-    k += 1;
   }
   v
 }
@@ -417,10 +415,8 @@ fn decodeUnicodeInto(b: Bytes, i: i32, out: Bytes, n: i32) -> i32 {
 fn materializeStr(b: Bytes, a: i32, bEnd: i32, decLen: i32, n: i32) -> Bytes {
   let mut out = Bytes.new(decLen);
   if decLen == bEnd - a {
-    let mut j = a;
-    while j < bEnd {
+    for j in a..bEnd {
       out.push(b.getUnchecked(j));
-      j += 1;
     }
   } else {
     let mut j = a;

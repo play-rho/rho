@@ -105,10 +105,8 @@ pub struct Stats {
 /// for the allocation-exact spelling.
 pub fn stats() -> Stats {
   let mut histogram: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < 32 {
+  for i in 0..32 {
     histogram.push(classCount(i));
-    i += 1;
   }
   Stats {
     allocations: allocations(),

@@ -368,7 +368,6 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
 /// Prints `fail`, the failing draw `-487825820`, and its shrink `-1` — same seed, same case, every run.
 pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Report[T] {
   let mut st = random.xoshiro256new(seed);
-  let mut i = 0;
   // The None fields bind through an annotated local: a bare `None` field
   // defaults a struct literal's parameter to i32 (rho 0.1's enum-constructor
   // default), and only a literal standing in the fn's own tail position
@@ -376,7 +375,7 @@ pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Rep
   // `Some(v)` needs no local: the variant's argument carries `T`.
   let noneV: Option[T] = None;
   let mut report = Report { pass: true, attempts: 0, failure: noneV, shrunk: noneV };
-  while i < iterations {
+  for i in 0..iterations {
     let size = sizeAt(i, iterations);
     let drawn = g.draw(st, size);
     st = drawn.0;
@@ -397,7 +396,6 @@ pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Rep
       };
       return failed;
     }
-    i += 1;
   }
   report
 }
