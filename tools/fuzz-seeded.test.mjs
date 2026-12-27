@@ -95,6 +95,31 @@ describe("the fuzz harness's seeded reproducibility", () => {
     assert.equal(detime(a.stdout), detime(b.stdout), "same seeds, same comment placements, same verdicts");
   });
 
+  it("the routes seeds that once red the compile leg's mutated-manifest law stay green", () => {
+    // The compile leg once demanded success of every loaded manifest: a
+    // mutated manifest may lawfully lose its dependency routing (the rename
+    // op on `source`, the byte drop on the table) or answer a source root
+    // the layout does not honor, and the pipeline's refusal — or the entry
+    // read missing — is the lawful-fail-anywhere license holding, not a
+    // finding (campaign finds 890515 the refusal shape, 897728 the entry
+    // miss). One seed per shape, replayed against the fixed leg.
+    for (const start of [890515, 897728]) {
+      const run = fuzz("--seeds", "1", "--start", String(start), "--mode", "routes", "--quiet");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+    }
+  });
+
+  it("the manifest seeds that once red the walk's spelled-source boundary stay green", () => {
+    // The walk once demanded the ROOT scope's dir exist for every loaded
+    // manifest: the default `src` stands unvalidated by design (the
+    // source-roots suite's own law), so a manifest without the key may
+    // answer the not-there default, and only a spelled source's root is
+    // the load-validated directory the walk must answer (campaign find
+    // 916123).
+    const run = fuzz("--seeds", "1", "--start", "916123", "--mode", "manifest", "--quiet");
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  });
+
   it("the smap family is deterministic and its laws fire", () => {
     const a = fuzz("--seeds", "5", "--mode", "smap", "--quiet");
     const b = fuzz("--seeds", "5", "--mode", "smap", "--quiet");
@@ -270,7 +295,7 @@ describe("the fuzz-seeds replay fence", () => {
     assert.ok(seedNames.length >= 10, `the replay fence holds only ${seedNames.length} seeds`);
     // Each mode that ever recorded a failure keeps its graduate here, so a
     // family losing its fence names itself.
-    for (const mode of ["gen", "multi"]) {
+    for (const mode of ["gen", "multi", "fmtgen"]) {
       assert.ok(
         seedNames.some((n) => n.startsWith(`${mode}-`)),
         `no ${mode} seeds remain in the replay fence`,

@@ -115,8 +115,16 @@ return class extends Base {
     const argCount = Math.min(expr.args.length, sig.params.length);
     const args: number[] = [];
     for (let i = 0; i < argCount; i++) {
-      const argTemp = this.newTemp(sig.params[i]!.type, `asyncArg${i}`);
+      const paramType = sig.params[i]!.type;
+      const argTemp = this.newTemp(paramType, `asyncArg${i}`);
       this.evalExpr(expr.args[i]!, argTemp);
+      // The boundary twin at an extern crossing (the free path's law): an
+      // unboxed-element array argument boxes into the ABI row's form.
+      const elem = paramType.kind === "array" ? paramType.elem : undefined;
+      if (elem !== undefined && unboxedArrayElem(elem) !== undefined) {
+        args.push(this.boxUnboxedArrayLocal(argTemp, elem, `asyncArg${i}`).index);
+        continue;
+      }
       args.push(argTemp.index);
     }
     // The completion argument sits exactly at `sig.params.length` and is
@@ -306,8 +314,26 @@ return class extends Base {
     this.currentSig = sig;
 
     const params: IrLocal[] = [];
+    const boundaryUnboxes: { name: string; local: IrLocal; type: RhoType }[] = [];
     for (const param of sig.params) {
-      params.push(this.makeLocal(param.type, param.name, true, false));
+      const local = this.makeLocal(param.type, param.name, true, false);
+      params.push(local);
+      // The boundary twin's param mirror (see lower/functions.ts): an
+      // exported entry's parameter whose shape reaches an unboxed-element
+      // array arrives as the ABI row's boxed form and decomposes into the
+      // module's own storage before anything spills into the frame — the
+      // machine body reads the s-family's buffer exactly as its internal
+      // sites spell it.
+      if (sig.isExport === true && boundaryReachesUnboxedArray(param.type)) {
+        boundaryUnboxes.push({ name: param.name, local, type: param.type });
+      }
+    }
+    // The decompositions emit after every wasm parameter has claimed its
+    // index; the spill source is the module-side twin.
+    const spillSrcs: IrLocal[] = [...params];
+    for (const b of boundaryUnboxes) {
+      const i = sig.params.findIndex((p) => p.name === b.name);
+      spillSrcs[i] = this.unboxBoundaryParamLocal(b.local, b.type, b.name);
     }
     const frame = this.newTemp(frameType, "future");
     this.emit({
@@ -322,7 +348,7 @@ return class extends Base {
     // are the parameters, in order); the fresh allocation zeroed the state,
     // parent and result fields already.
     plan.spills.forEach((spill, i) => {
-      const param = params[i];
+      const param = spillSrcs[i];
       if (param === undefined) return;
       this.emit({
         k: "storeField",

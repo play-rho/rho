@@ -1112,6 +1112,20 @@ export class Checker {
   readonly cfgDropped: ReadonlyMap<string, string> | undefined;
 
   /**
+   * The mint alias classes the project driver attested: a minted module
+   * internal name (`bytesio$2`) -> the first registration of the stem
+   * (`bytesio`), recorded only when the two entries' bytes are equal — one
+   * module resolved through two install roots, its functions registered
+   * twice under the two mint names. The method-call sugar's fallback
+   * searches the merged table by name suffix, so it consults the classes to
+   * collapse alias-equal candidates into one; without them a build whose
+   * graph reaches one package twice would refuse a call the qualified
+   * spelling resolves unambiguously. Undefined outside a project compile:
+   * the search runs as before.
+   */
+  readonly mintAliases: ReadonlyMap<string, string> | undefined;
+
+  /**
    * The forgotten-import hint table (see `unitImportHints` in project.ts): a
    * qualified reference's first segment -> the import spelling that binds it.
    * `notAnEnumName` consults it when a `Name.member` path resolves to
@@ -1208,6 +1222,7 @@ export class Checker {
     rawRanges?: readonly { start: number; end: number }[];
     features?: readonly string[];
     cfgDropped?: ReadonlyMap<string, string>;
+    mintAliases?: ReadonlyMap<string, string>;
     define?: Readonly<Record<string, string>>;
     hostWasi?: WasiSetting;
     libraryBuild?: boolean;
@@ -1225,6 +1240,7 @@ export class Checker {
     this.rawRanges = opts?.rawRanges;
     this.features = opts?.features;
     this.cfgDropped = opts?.cfgDropped;
+    this.mintAliases = opts?.mintAliases;
     this.define = opts?.define;
     this.comptimeBudgets = opts?.comptime;
     this.hostWasi = opts?.hostWasi ?? DEFAULT_WASI_SETTING;

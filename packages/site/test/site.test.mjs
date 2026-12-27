@@ -559,8 +559,10 @@ describe("built website", () => {
       // example number. Raise when an example joins the gallery, lower when
       // one leaves it (the examples reorg folded the constructor-sugar,
       // indexing and for-with-index cards into the guide's collections and
-      // loops pages and deleted one more, so the gallery went 102 → 98).
-      "docs/examples/index.html": 98,
+      // loops pages and deleted one more, so the gallery went 102 → 98; the
+      // clone and ext-methods showcases joined, so the gallery went
+      // 98 → 100).
+      "docs/examples/index.html": 100,
       "docs/interop/index.html": 3,
     };
 
@@ -999,12 +1001,12 @@ describe("built website", () => {
     // the page's two routes). The kernels package's bytes and conv modules
     // joining moved every total by their own shape: the ?std= doors stand
     // at 89 (41 std units + 48 importable library modules — each new module
-    // page carries one door), the unique total at 620 (each new module page
-    // also carries its demo card's ?code= link, single-file) and the
-    // multi-file arrivals at 92 (each ?std= door one synthesized main.rho
-    // plus the unit's own file; the demo cards ride single-file).
+    // page carries one door), the multi-file arrivals at 92 (each ?std= door
+    // one synthesized main.rho plus the unit's own file; the demo cards ride
+    // single-file), and the clone and ext-methods showcases joined as two
+    // single-file ?code= arrivals, the unique total at 622.
     assert.equal(stdPayloads, 89, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 620, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 622, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 92, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
@@ -4127,11 +4129,11 @@ describe("website in a real browser", () => {
       const releases = await page.evaluate(
         "[...document.querySelectorAll('.release')].map((r) => [r.id, r.querySelector('.release-version').textContent, (r.querySelector('.release-date') ?? {textContent: ''}).textContent])",
       );
-      assert.equal(releases.length, 1, "one version to name: the whole changelog is 0.1.0's content");
+      assert.equal(releases.length, 2, "the fresh [Unreleased] fork rides above the dated 0.1.0 release");
       assert.deepEqual(
         releases,
-        [["v0.1.0-Unreleased", "0.1.0", "Unreleased"]],
-        "the release renders with its version and its Unreleased date",
+        [["unreleased", "Unreleased", ""], ["v0.1.0-<PUBLICATION-DATE>", "0.1.0", "<PUBLICATION-DATE>"]],
+        "the fresh Unreleased section renders bare, and the release renders with its version and its publication date",
       );
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.changelog-toc a')].map((a) => [a.getAttribute('href'), a.textContent])",
@@ -4140,7 +4142,8 @@ describe("website in a real browser", () => {
         toc.map(([href]) => href),
         releases.map(([id]) => `#${id}`),
       );
-      assert.equal(toc[0][1], "0.1.0 · Unreleased", "the TOC chip names the version and date");
+      assert.equal(toc[0][1], "Unreleased", "the fresh fork's TOC chip names the empty section");
+      assert.equal(toc[1][1], "0.1.0 · <PUBLICATION-DATE>", "the TOC chip names the version and date");
       // Kind headers and entries rendered from the markdown source.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
@@ -4182,7 +4185,7 @@ describe("website in a real browser", () => {
         "the changelog lede does not read Chinese",
       );
       assert.equal(
-        await page.evaluate("document.querySelector('[id=\"v0.1.0-Unreleased\"] .release-kind').textContent"),
+        await page.evaluate("document.querySelector('[id=\"v0.1.0-<PUBLICATION-DATE>\"] .release-kind').textContent"),
         "Highlights",
         "the release body does not stay English under the Chinese chrome",
       );
@@ -4193,11 +4196,12 @@ describe("website in a real browser", () => {
       );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
-      const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      const enRegion = await page.evaluate("document.querySelector('[id=\"v0.1.0-<PUBLICATION-DATE>\"]').textContent");
       // Region checks over the curated entry's own content: the sections a
-      // reader picks the release by must all be present. Code spans render
-      // into <code> whose text does reach textContent — only the tick
-      // characters do not.
+      // reader picks the release by must all be present. The selector reads
+      // the dated 0.1.0 section — the fresh [Unreleased] fork above it stays
+      // empty. Code spans render into <code> whose text does reach
+      // textContent — only the tick characters do not.
       assert.match(enRegion, /The language core/, "the language-core highlight is present");
       assert.match(enRegion, /leaks fail the run by default/, "the honest-failure highlight is present");
       assert.match(enRegion, /Component Model/, "the every-host highlight is present");
