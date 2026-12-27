@@ -3745,10 +3745,53 @@ describe("LSP completion: receiver methods", () => {
       "set",
       "setUnchecked",
       "len",
+      // The byte-storage scalar loads/stores: the Bytes surface's own rows
+      // ride the registry's table order (the loads first, then the stores,
+      // then the Unchecked twins in the same two blocks).
+      "loadI8",
+      "loadU8",
+      "loadI16",
+      "loadU16",
+      "loadI32",
+      "loadU32",
+      "loadI64",
+      "loadF32",
+      "loadF64",
+      "storeI8",
+      "storeU8",
+      "storeI16",
+      "storeU16",
+      "storeI32",
+      "storeU32",
+      "storeI64",
+      "storeF32",
+      "storeF64",
+      "loadI8Unchecked",
+      "loadU8Unchecked",
+      "loadI16Unchecked",
+      "loadU16Unchecked",
+      "loadI32Unchecked",
+      "loadU32Unchecked",
+      "loadI64Unchecked",
+      "loadF32Unchecked",
+      "loadF64Unchecked",
+      "storeI8Unchecked",
+      "storeU8Unchecked",
+      "storeI16Unchecked",
+      "storeU16Unchecked",
+      "storeI32Unchecked",
+      "storeU32Unchecked",
+      "storeI64Unchecked",
+      "storeF32Unchecked",
+      "storeF64Unchecked",
     ]);
     assert.equal(bytesItems[0]!.detail, "fn push(value: i32) -> unit");
     assert.equal(bytesItems[3]!.detail, "fn set(index: i32, value: i32) -> unit");
     assert.equal(bytesItems[4]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
+    assert.equal(bytesItems[6]!.detail, "fn loadI8(offset: i32) -> i8");
+    assert.equal(bytesItems[15]!.detail, "fn storeI8(offset: i32, value: i8) -> unit");
+    assert.equal(bytesItems[31]!.detail, "fn loadF32Unchecked(offset: i32) -> f32");
+    assert.equal(bytesItems[36]!.detail, "fn storeU16Unchecked(offset: i32, value: u16) -> unit");
   });
 
   it("completes the slice view's three-method surface with the element type substituted", () => {

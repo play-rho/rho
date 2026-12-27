@@ -125,7 +125,7 @@ section).
 language makes — bounds, memory, the stack budget, an assertion, a `Map`
 or `Set` mutated mid-iteration, an `unwrap()` on `None` — fills the
 six-word trap record in linear memory with its kind, operands and site,
-then traps; the thirteen kinds and their operands are the ABI's table
+then traps; the seventeen kinds and their operands are the ABI's table
 (spec/abi.md, the trap record). The record's bytes survive the trap for
 the host to read and report.
 

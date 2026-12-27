@@ -3785,13 +3785,13 @@ describe("website in a real browser", () => {
       }
       // The units: one card per unit, each card a relative link to the
       // unit's own generated page, and the language switch swaps the unit
-      // taglines on the cards. 41 units ship (std/future, the async face,
-      // joined); this leg is the pin that keeps the cards from drifting
-      // behind the shipped set.
+      // taglines on the cards. 42 units ship (std/future and the library
+      // trap entry among them); this leg is the pin that keeps the cards
+      // from drifting behind the shipped set.
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 41, "one card per std unit");
+      assert.equal(cards.length, 42, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3954,11 +3954,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 41 units ship (std/future joined), so 42 sections render
-      // with builtins.
+      // tables. 42 units ship (std/future and the library trap entry among
+      // them), so 43 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        42,
+        43,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -4005,11 +4005,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 41 units
-      // (browseseam90's net joined, std/future the async face after them),
+      // One unit-page link per unit section — @play-rho/std's 42 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 41, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 42, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",

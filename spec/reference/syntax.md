@@ -96,6 +96,8 @@ any of the three surfaces.
 | the deep copy — x.clone() and the synthesized Clone impls | `x.clone()` `impl Clone for T` | `tests/syntax/clone-deep-copy.rho` |
 | generics — generic functions, types and monomorphic recursion | `fn id[T](x: T) -> T` `impl Name[T] { }` | `tests/syntax/generics.rho` |
 | call-site type arguments — id[i32](5) and the zero-sample constructors | `id[i32](5)` `Map.new[string, i32]()` | `tests/syntax/generics-call-type-args.rho` |
+| projection parameters — a parameter named through a projection, and phantom parameters | `struct Row[T: Cell] { data: Array[T.Store] }` `struct Tagged[T, phantom M] { }` | `tests/syntax/projection-params.rho` |
+| impl block bounds — a block bounds the type's parameters, its members resolve where the bound holds | `impl[T: Fold] Grid[T] { }` `impl[T: Fold] Wrap for Box[T] { }` | `tests/syntax/impl-bounds.rho` |
 | const generics — const parameters, constant arguments, dimensions | `struct Mat[const R: i32, const C: i32] { }` `fn sumTo[const N: i32](xs: [f64; N]) -> f64` `eye[3, 4]()` `impl Tile[8] { }` `ext[const N: i32] Tile[N] { }` | `tests/syntax/const-generics.rho` |
 | generic methods — a method's own type parameters, partial impls, generic functions as values | `fn project[V](self, g: (U) -> V) -> View[T, V]` `impl View[T, i32] { }` `xs.project[string](g)` `trait Make { fn make[T](self, seed: T) -> T; }` `impl Make for Widget { fn make[U](self, seed: U) -> U { } }` `let f = id[i32]` | `tests/syntax/generic-methods.rho` |
 | extension methods — ext[T] List[T] adds methods to a type from any module | `ext[T] Seq[T] { }` `ext Pt { }` | `tests/syntax/ext-methods.rho` |

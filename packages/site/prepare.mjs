@@ -3122,10 +3122,16 @@ function exampleBadge(file) {
   }
   if (run.exit !== 0) return `exit ${run.exit}`;
   const stdout = run.stdout;
-  if (stdout === "") return run.stderr !== "" ? "writes stderr" : "exit 0";
   const lines = stdout.split("\n");
   const trailing = lines[lines.length - 1] === "" ? 1 : 0;
   const count = lines.length - trailing;
+  // The arrow shape quotes a content line; a run that prints nothing of
+  // content — the empty stdout, or the blank line a suite's empty report
+  // leaves — states its result through the exit status or the stderr
+  // lesson, never an empty arrow.
+  if (!lines.some((line) => line !== "")) {
+    return run.stderr !== "" ? "writes stderr" : "exit 0";
+  }
   if (count === 1) return `→ ${lines[0]}`;
   return `prints ${count} lines`;
 }
