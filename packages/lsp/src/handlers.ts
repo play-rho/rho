@@ -1575,7 +1575,7 @@ export class LspServer {
     this.config = { ...DEFAULT_RHO_CONFIG, analysis: { ...this.budgetSeed } };
   }
 
-  /** The configuration the server currently serves with. */
+  /** The configuration the server serves with. */
   get rhoConfig(): RhoServerConfig {
     return this.config;
   }
