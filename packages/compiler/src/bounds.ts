@@ -344,6 +344,82 @@ function readOutside(
 }
 
 /**
+/**
+ * One memoized chain-lookup outcome: what the frame walk at the heart of
+ * `trace` answers for one (frame, node) pair. `found` carries the resolution
+ * the walk would return (the producer's position and instruction, and the
+ * frame whose map holds it — the identity the bound check's
+ * `frame === entryTop` comparison reads). The two `found: false` flavors are
+ * the walk's other terminations: `invisible` (a map hit past the frame's
+ * limit — the walk stops and reports no producer) and `none` (the chain
+ * exhausted with no producer anywhere below).
+ */
+type ChainLookup =
+  | { found: true; pos: number; instr: IrInstr; frame: Frame }
+  | { found: false; invisible: boolean };
+
+const K_INVISIBLE: ChainLookup = { found: false, invisible: true };
+const K_NONE: ChainLookup = { found: false, invisible: false };
+
+/**
+ * The chain-lookup memo: per Frame, the outcome a walk arriving at that frame
+ * has already computed for a node it did not find there.
+ *
+ * Law (soundness). The lookup `trace` performs at each hop — the first frame
+ * at-or-below F whose map holds `node` with `pos < F.limit` — is a pure
+ * function of the (frame, node) pair:
+ *
+ * 1. The lookup reads only `map`, `limit` and `parent`, and every Frame's
+ *    triple is assigned once at construction and never written again (the
+ *    one post-construction Frame write in this pass, `inner.loopInfo = rec`,
+ *    happens right after the node is created, before any deeper walk chains
+ *    through it, and the lookup never reads `loopInfo`). Each frame's map is
+ *    the flat writer map `buildMap` made from one instruction list; nothing
+ *    writes to a frame map afterwards.
+ * 2. Everything context-dependent in `trace` — the write-count discipline,
+ *    `until`, `constOf`, the counter exemption — is applied AFTER the lookup
+ *    returns and re-runs on every call, so the memo never stores a verdict
+ *    that depended on it. The memo answers only "where does this chain
+ *    resolve this node", for any caller, any ctx — and for any node,
+ *    write-once or pooled (the pool's multi-write slots are refused by the
+ *    count rule after the lookup, never by the lookup itself).
+ * 3. The instruction object an outcome carries is the map's own entry, and
+ *    the pass's mutations (the `_unchecked` rename of a site call's `func`,
+ *    the `elided` flag, the slice check-run splices) never change which
+ *    frame's map holds a node or whether that position is visible — so no
+ *    outcome can go stale while its frames live. Frames die with the
+ *    function walk; this WeakMap's entries die with them.
+ *
+ * Engagement. The memo is written at EVERY frame a walk visits and misses —
+ * not keyed at the walk's starting frame (the reverted per-arm memo's
+ * mistake: the scan builds one fresh all-visible head per arm and per scan,
+ * so start-frame keys never repeat and the memo never engaged). The frames a
+ * walk passes through on its way down are the scan's BASE frames, created
+ * once per nested `if`/`while`/`switch`/`blockScope` and shared as the
+ * linked-list tail of every deeper sibling arm's chain. The first probe down
+ * an arm chain pins the shared suffix; every later probe from a deeper arm
+ * stops at its first memoized ancestor — the same nearest-shared-ancestor
+ * O(1) the constprop Layer caches buy (their law 3). On a lowered match the
+ * per-site receiver probes ride exactly that chain, and this memo is what
+ * turns the pass's quadratic term into a linear residual: a memo walk never
+ * goes further than the bare walk would, and every entry write corresponds
+ * to a visit the bare walk also made, so the memo can only remove work.
+ */
+const chainMemo = new WeakMap<Frame, Map<number, ChainLookup>>();
+
+function memoPut(f: Frame, node: number, o: ChainLookup): void {
+  let m = chainMemo.get(f);
+  if (m === undefined) {
+    m = new Map();
+    chainMemo.set(f, m);
+  }
+  m.set(node, o);
+}
+
+/** The frames the current hop has visited and missed (trace is not reentrant). */
+const memoVisited: Frame[] = [];
+
+/**
  * Follow `local`'s copy chain (loadLocal/declareLocal edges only, through
  * locals written exactly once in the whole function — a rebound local must
  * never carry a proof). Stops when the node is `until`, when the node's own
@@ -362,12 +438,40 @@ function trace(
   for (let steps = 0; steps <= ctx.counts.length; steps++) {
     if (node === until) return { node, producer: undefined };
     let producer: { pos: number; instr: IrInstr; frame: Frame } | undefined;
+    memoVisited.length = 0;
+    let resolved = false;
     for (let f = ctx.top; f !== undefined; f = f.parent) {
       const hit = f.map.get(node);
-      if (hit === undefined) continue;
-      if (hit.pos >= f.limit) return { node, producer: undefined };
+      if (hit === undefined) {
+        const mo = chainMemo.get(f)?.get(node);
+        if (mo !== undefined) {
+          // The shared suffix below this frame answered this lookup before:
+          // pin the outcome at every frame this walk missed above it, then
+          // take the memo's answer.
+          for (const v of memoVisited) memoPut(v, node, mo);
+          if (mo.found) {
+            producer = { pos: mo.pos, instr: mo.instr, frame: mo.frame };
+          } else if (mo.invisible) {
+            return { node, producer: undefined };
+          }
+          resolved = true;
+          break;
+        }
+        memoVisited.push(f);
+        continue;
+      }
+      if (hit.pos >= f.limit) {
+        for (const v of memoVisited) memoPut(v, node, K_INVISIBLE);
+        return { node, producer: undefined };
+      }
       producer = { pos: hit.pos, instr: hit.instr, frame: f };
+      const o: ChainLookup = { found: true, pos: hit.pos, instr: hit.instr, frame: f };
+      for (const v of memoVisited) memoPut(v, node, o);
+      resolved = true;
       break;
+    }
+    if (!resolved) {
+      for (const v of memoVisited) memoPut(v, node, K_NONE);
     }
     if (
       constOf !== undefined &&
