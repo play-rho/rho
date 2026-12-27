@@ -47,7 +47,7 @@ import {
 } from "../ast.js";
 import { RhoType, StructType, WasmVal, isHeap, wasmOf } from "../types.js";
 import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, unboxedArrayElem, unboxedHelperName } from "./shared.js";
+import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";
 import { subtreeHasAwait } from "../checker/async.js";
 import type { AsyncFramePlan, AwaitSitePlan } from "../checker/async.js";
@@ -115,8 +115,16 @@ return class extends Base {
     const argCount = Math.min(expr.args.length, sig.params.length);
     const args: number[] = [];
     for (let i = 0; i < argCount; i++) {
-      const argTemp = this.newTemp(sig.params[i]!.type, `asyncArg${i}`);
+      const paramType = sig.params[i]!.type;
+      const argTemp = this.newTemp(paramType, `asyncArg${i}`);
       this.evalExpr(expr.args[i]!, argTemp);
+      // The boundary twin at an extern crossing (the free path's law): an
+      // unboxed-element array argument boxes into the ABI row's form.
+      const elem = paramType.kind === "array" ? paramType.elem : undefined;
+      if (elem !== undefined && unboxedArrayElem(elem) !== undefined) {
+        args.push(this.boxUnboxedArrayLocal(argTemp, elem, `asyncArg${i}`).index);
+        continue;
+      }
       args.push(argTemp.index);
     }
     // The completion argument sits exactly at `sig.params.length` and is
@@ -306,8 +314,26 @@ return class extends Base {
     this.currentSig = sig;
 
     const params: IrLocal[] = [];
+    const boundaryUnboxes: { name: string; local: IrLocal; type: RhoType }[] = [];
     for (const param of sig.params) {
-      params.push(this.makeLocal(param.type, param.name, true, false));
+      const local = this.makeLocal(param.type, param.name, true, false);
+      params.push(local);
+      // The boundary twin's param mirror (see lower/functions.ts): an
+      // exported entry's parameter whose shape reaches an unboxed-element
+      // array arrives as the ABI row's boxed form and decomposes into the
+      // module's own storage before anything spills into the frame — the
+      // machine body reads the s-family's buffer exactly as its internal
+      // sites spell it.
+      if (sig.isExport === true && boundaryReachesUnboxedArray(param.type)) {
+        boundaryUnboxes.push({ name: param.name, local, type: param.type });
+      }
+    }
+    // The decompositions emit after every wasm parameter has claimed its
+    // index; the spill source is the module-side twin.
+    const spillSrcs: IrLocal[] = [...params];
+    for (const b of boundaryUnboxes) {
+      const i = sig.params.findIndex((p) => p.name === b.name);
+      spillSrcs[i] = this.unboxBoundaryParamLocal(b.local, b.type, b.name);
     }
     const frame = this.newTemp(frameType, "future");
     this.emit({
@@ -322,7 +348,7 @@ return class extends Base {
     // are the parameters, in order); the fresh allocation zeroed the state,
     // parent and result fields already.
     plan.spills.forEach((spill, i) => {
-      const param = params[i];
+      const param = spillSrcs[i];
       if (param === undefined) return;
       this.emit({
         k: "storeField",
@@ -532,18 +558,19 @@ return class extends Base {
     const okC = this.emitConstI32(1, "ok");
     const words: number[] = [];
     if (wasmOf(plan.resultType) !== "none") {
-      // The boundary's boxed twin: an unboxed-element array answer crosses
-      // the done import as the ABI row's `array-ref` word — one heap element
-      // per word-pointer slot — so the answer boxes here, at the one hand-off
-      // the module makes to the host's Promise walk. The machine's own
-      // completions stay unboxed (rho-to-rho, both sides ride the s-family);
-      // only this crossing sees the boxed twin (see lower/returns.ts).
-      const arrayElem =
-        plan.resultType.kind === "array" ? plan.resultType.elem : undefined;
-      const answer =
-        arrayElem !== undefined && unboxedArrayElem(arrayElem) !== undefined
-          ? this.boxUnboxedArrayLocal(value, arrayElem, "done")
-          : value;
+      // The boundary's boxed twin: an answer that reaches an unboxed-element
+      // array at some edge crosses the done import as the ABI rows spell it —
+      // one boxed element per word-pointer slot, the carriers rebuilt around
+      // the converted edges — so the answer converts here, at the one
+      // hand-off the module makes to the host's Promise walk. The machine's
+      // own completions stay unboxed (rho-to-rho, both sides ride the
+      // s-family); only this crossing sees the boxed form (see
+      // lower/returns.ts). Today's Promise face admits the word-sized answers
+      // alone (the checker's E0250), so the branch guards the law for the
+      // day the face widens.
+      const answer = boundaryReachesUnboxedArray(plan.resultType)
+        ? this.liftBoundaryAnswerLocal(value, plan.resultType, "done")
+        : value;
       words.push(answer.index);
     }
     this.emit({ k: "call", func: `rho_async_done$${ordinal}`, args: [ordinalC.index, ticket.index, okC.index, ...words] });

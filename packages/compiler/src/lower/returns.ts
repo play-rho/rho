@@ -3,11 +3,12 @@
 import { Expr, ReturnStmt } from "../ast.js";
 import { offsetToLineCol } from "../span.js";
 import type { Span } from "../span.js";
-import { IrInstr, IrLocal, TRAP_KIND_RESULT_ERR } from "../ir.js";
+import { IrEnumPayload, IrInstr, IrLocal, IrWasmType, TRAP_KIND_RESULT_ERR } from "../ir.js";
 import {
   ARRAY_HEAP_TYPE_TAG,
   EnumType,
   RhoType,
+  StructType,
   VariantLayout,
   WasmVal,
   wasmOf,
@@ -16,6 +17,7 @@ import {
   BOOL_TYPE,
   I32_TYPE,
   STRING_TYPE,
+  boundaryReachesUnboxedArray,
   isStringType,
   isUnitType,
   textFormatter,
@@ -47,16 +49,14 @@ return class extends Base {
       this.emit({ k: "return" });
       return;
     }
-    // A boundary crossing whose answer is an unboxed-element array: the
-    // return boxes every element into the twin the ABI row spells (see
-    // `evalBoundaryBoxedArray`). The fn IS the boundary — every return of
-    // an exported fn crosses — so the boxing rides the return statement.
-    if (
-      this.currentSig?.isExport === true &&
-      ret.kind === "array" &&
-      unboxedArrayElem(ret.elem) !== undefined
-    ) {
-      const twin = this.evalBoundaryBoxedArray(stmt.value, ret.elem, "ret");
+    // A boundary crossing whose answer reaches an unboxed-element array at
+    // some edge (the top-level `Array[S]`, or one inside an Option/Result
+    // payload, a struct field or a tuple element): the return converts every
+    // such edge into the boxed form the ABI row spells (see
+    // `evalBoundaryAnswer`). The fn IS the boundary — every return of an
+    // exported fn crosses — so the conversion rides the return statement.
+    if (this.currentSig?.isExport === true && boundaryReachesUnboxedArray(ret)) {
+      const twin = this.evalBoundaryAnswer(stmt.value, ret, "ret");
       this.emitDefersAll();
       if (twin !== undefined) {
         this.emit({ k: "return", src: twin.index });
@@ -151,6 +151,326 @@ return class extends Base {
       this.emit({ k: "storeLocal", dst: counter.index, src: step.index, wasm: "i32" });
     });
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+    return twin;
+  }
+
+  /**
+   * The boundary's answer conversion: evaluate `value` — a `type` expression
+   * whose shape reaches an unboxed-element array at some edge — into the
+   * BOXED form the ABI row spells at every such edge: the top-level
+   * `Array[S]` twin, the same twin behind an Option/Result payload, a struct
+   * field or a tuple element (each carrier rebuilt fresh around the
+   * converted edges). The module's own storage stays unboxed (the
+   * s-family's win); the crossing hands the host exactly the shapes the
+   * section rows name, edge by edge. The source dies at its last read
+   * (rc-insert releases it); the rebuilt answer transfers like any return
+   * value. Returns undefined when the operand is ill-typed (the compile
+   * already failed; the caller keeps the wasm valid).
+   */
+  evalBoundaryAnswer(value: Expr, type: RhoType, label: string): IrLocal | undefined {
+    const src = this.evalToTemp(value, `${label}Src`);
+    if (src === undefined) return undefined;
+    return this.liftBoundaryAnswerLocal(src, type, label);
+  }
+
+  /**
+   * The OUT conversion over an already-held local: the recursive half of
+   * `evalBoundaryAnswer`. The source local is read, never consumed — it dies
+   * at its last read (rc-insert releases it), the rebuilt carriers own fresh
+   * copies of every heap edge (the reads dup), and the answer transfers like
+   * a return. A shape that reaches no unboxed array answers the local as-is.
+   */
+  liftBoundaryAnswerLocal(src: IrLocal, type: RhoType, label: string): IrLocal {
+    if (type.kind === "array") {
+      const ub = unboxedArrayElem(type.elem);
+      if (ub !== undefined) return this.boxUnboxedArrayLocal(src, type.elem, label);
+      if (!boundaryReachesUnboxedArray(type.elem)) return src;
+      // Array[Wrapper] over a heap struct whose fields reach: the boxed
+      // pointer-array's slots are already word-pointers — the ELEMENTS
+      // convert (each rebuilds its fields' arrays), the twin carries them.
+      return this.rebuildBoxedArrayLocal(src, type, label, (item, elem) =>
+        this.liftBoundaryAnswerLocal(item, elem, label),
+      );
+    }
+    if (type.kind === "enum" && type.def.inline !== true) {
+      if (!boundaryReachesUnboxedArray(type)) return src;
+      return this.rebuildBoxedEnumLocal(src, type, label, (payload, slotType) =>
+        this.liftBoundaryAnswerLocal(payload, slotType, label),
+      );
+    }
+    if (type.kind === "struct" && type.def.value !== true) {
+      if (!boundaryReachesUnboxedArray(type)) return src;
+      return this.rebuildBoxedStructLocal(src, type, label, (field, fieldType) =>
+        this.liftBoundaryAnswerLocal(field, fieldType, label),
+      );
+    }
+    return src;
+  }
+
+  /**
+   * The IN conversion over an already-held local the HOST built: the mirror
+   * of `liftBoundaryAnswerLocal` at an exported fn's parameter positions.
+   * The host's tree spells the rows — word-pointer array slots — while the
+   * module's own reads expect the s-family storage, so every unboxed-array
+   * edge unboxes into the module's twin (and every carrier rebuilds around
+   * the converted edges). The source local is CONSUMED when the shape
+   * reaches (the release is explicit — a parameter local never retires
+   * early) and the owned replacement is returned; a shape that reaches
+   * nothing answers the local as-is, ownership untouched.
+   */
+  unboxBoundaryParamLocal(src: IrLocal, type: RhoType, label: string): IrLocal {
+    if (type.kind === "array") {
+      const ub = unboxedArrayElem(type.elem);
+      if (ub !== undefined) {
+        const twin = this.buildUnboxedTwinFromBoxed(src, type.elem, label);
+        this.emit({ k: "drop", local: src.index });
+        return twin;
+      }
+      if (!boundaryReachesUnboxedArray(type.elem)) return src;
+      // Array[Wrapper] inbound: the slots are word-pointers on both sides —
+      // the elements unbox (each rebuilds its fields' arrays), the twin
+      // carries them.
+      const twin = this.rebuildBoxedArrayLocal(src, type, label, (item, elem) =>
+        this.unboxBoundaryParamLocal(item, elem, label),
+      );
+      this.emit({ k: "drop", local: src.index });
+      return twin;
+    }
+    if (type.kind === "enum" && type.def.inline !== true) {
+      if (!boundaryReachesUnboxedArray(type)) return src;
+      const twin = this.rebuildBoxedEnumLocal(src, type, label, (payload, slotType) =>
+        this.unboxBoundaryParamLocal(payload, slotType, label),
+      );
+      this.emit({ k: "drop", local: src.index });
+      return twin;
+    }
+    if (type.kind === "struct" && type.def.value !== true) {
+      if (!boundaryReachesUnboxedArray(type)) return src;
+      const twin = this.rebuildBoxedStructLocal(src, type, label, (field, fieldType) =>
+        this.unboxBoundaryParamLocal(field, fieldType, label),
+      );
+      this.emit({ k: "drop", local: src.index });
+      return twin;
+    }
+    return src;
+  }
+
+  /**
+   * The s-family twin built from a BOXED array local the host handed over:
+   * `len` elements, one boxing `rho_array_get` per slot (the boxed law's own
+   * read, each element pointer dup'd out) and one decomposing
+   * `rho_array_pushs` per element (the boxed struct's fields copy into the
+   * element group, handles dup'd, the shell consumed) — the mirror image of
+   * `boxUnboxedArrayLocal`. The source array itself releases at the
+   * caller's explicit drop.
+   */
+  buildUnboxedTwinFromBoxed(src: IrLocal, elem: RhoType, label: string): IrLocal {
+    const ub = unboxedArrayElem(elem)!;
+    const arrType: RhoType = { kind: "array", elem };
+    const lenArg = this.newTemp(arrType, `${label}LenArg`);
+    this.emit({ k: "loadLocal", dst: lenArg.index, src: src.index, wasm: "i32" });
+    const len = this.newTemp(I32_TYPE, `${label}Len`);
+    this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+    const tag = this.emitConstI32(ub.tag, `${label}Tag`);
+    const twin = this.newTemp(arrType, `${label}Unboxed`);
+    // The STRIDED constructor: the s-family's new_cap shares the group
+    // family's bodies at the element stride (the construction helpers'
+    // shared-body law), so the twin's buffer is `len * stride` bytes — the
+    // plain word-slot new_cap would hand the decomposing pushes a word-width
+    // buffer to grow.
+    this.emit({ k: "call", dst: twin.index, func: `rho_array_new_cap${ub.layout.suffix}`, args: [tag.index, len.index] });
+    const counter = this.newTemp(I32_TYPE, `${label}I`);
+    const zero = this.emitConstI32(0, `${label}Zero`);
+    this.emit({ k: "storeLocal", dst: counter.index, src: zero.index, wasm: "i32" });
+    const condTemp = this.newTemp(BOOL_TYPE, `${label}Cond`);
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const left = this.newTemp(I32_TYPE, `${label}Left`);
+      this.emit({ k: "loadLocal", dst: left.index, src: counter.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: left.index, rhs: len.index });
+    });
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      // item = src.get(i): the boxed law's own element read — the slot's
+      // pointer dup'd into a fresh owning reference (the receiver borrowed
+      // like every element walk's).
+      const recv = this.newTemp(arrType, `${label}Recv`);
+      this.emit({ k: "loadLocal", dst: recv.index, src: src.index, wasm: "i32" });
+      const idx = this.newTemp(I32_TYPE, `${label}Idx`);
+      this.emit({ k: "loadLocal", dst: idx.index, src: counter.index, wasm: "i32" });
+      const heapFlag = this.emitConstI32(1, `${label}Heap`);
+      const item = this.newTemp(elem, `${label}Item`);
+      this.emit({
+        k: "call",
+        dst: item.index,
+        func: "rho_array_get",
+        args: [recv.index, idx.index, heapFlag.index],
+        borrowRecv: true,
+      });
+      // twin.pushs(item): the decomposing push — the boxed struct's fields
+      // copy into the element group (handle members dup'd), the shell drops
+      // inside the helper. The same call the elemBoxed field-write
+      // round-trip's write side stages.
+      const pushRecv = this.newTemp(arrType, `${label}PushRecv`);
+      this.emit({ k: "loadLocal", dst: pushRecv.index, src: twin.index, wasm: "i32" });
+      const pushItem = this.newTemp(elem, `${label}PushItem`);
+      this.emit({ k: "loadLocal", dst: pushItem.index, src: item.index, wasm: "i32" });
+      this.emit({ k: "call", func: unboxedHelperName("push", ub.layout, false), args: [pushRecv.index, pushItem.index] });
+      const step = this.newTemp(I32_TYPE, `${label}Step`);
+      const one = this.emitConstI32(1, `${label}One`);
+      this.emit({ k: "binop", dst: step.index, op: "add", wasm: "i32", lhs: counter.index, rhs: one.index });
+      this.emit({ k: "storeLocal", dst: counter.index, src: step.index, wasm: "i32" });
+    });
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+    return twin;
+  }
+
+  /**
+   * The boxed pointer-array rebuilt element by element: `len` slots, one
+   * `rho_array_get` per slot (the element pointer dup'd out) and one
+   * `rho_array_push` per converted element into the twin. `convert` is the
+   * direction's half — the OUT lift boxes an element's inner edges, the IN
+   * unbox unboxes them. The source array releases at the caller's law (the
+   * OUT reads let rc-insert retire it; the IN unbox drops it explicitly).
+   */
+  rebuildBoxedArrayLocal(src: IrLocal, type: { kind: "array"; elem: RhoType }, label: string, convert: (item: IrLocal, elem: RhoType) => IrLocal): IrLocal {
+    const elem = type.elem;
+    const arrType: RhoType = { kind: "array", elem };
+    const lenArg = this.newTemp(arrType, `${label}LenArg`);
+    this.emit({ k: "loadLocal", dst: lenArg.index, src: src.index, wasm: "i32" });
+    const len = this.newTemp(I32_TYPE, `${label}Len`);
+    this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+    const tag = this.emitConstI32(ARRAY_HEAP_TYPE_TAG, `${label}Tag`);
+    const twin = this.newTemp(arrType, `${label}Twin`);
+    this.emit({ k: "call", dst: twin.index, func: "rho_array_new_cap", args: [tag.index, len.index] });
+    const counter = this.newTemp(I32_TYPE, `${label}I`);
+    const zero = this.emitConstI32(0, `${label}Zero`);
+    this.emit({ k: "storeLocal", dst: counter.index, src: zero.index, wasm: "i32" });
+    const condTemp = this.newTemp(BOOL_TYPE, `${label}Cond`);
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const left = this.newTemp(I32_TYPE, `${label}Left`);
+      this.emit({ k: "loadLocal", dst: left.index, src: counter.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: left.index, rhs: len.index });
+    });
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const recv = this.newTemp(arrType, `${label}Recv`);
+      this.emit({ k: "loadLocal", dst: recv.index, src: src.index, wasm: "i32" });
+      const idx = this.newTemp(I32_TYPE, `${label}Idx`);
+      this.emit({ k: "loadLocal", dst: idx.index, src: counter.index, wasm: "i32" });
+      const heapFlag = this.emitConstI32(1, `${label}Heap`);
+      const item = this.newTemp(elem, `${label}Item`);
+      this.emit({
+        k: "call",
+        dst: item.index,
+        func: "rho_array_get",
+        args: [recv.index, idx.index, heapFlag.index],
+        borrowRecv: true,
+      });
+      const converted = convert(item, elem);
+      const pushRecv = this.newTemp(arrType, `${label}PushRecv`);
+      this.emit({ k: "loadLocal", dst: pushRecv.index, src: twin.index, wasm: "i32" });
+      const pushItem = this.newTemp(elem, `${label}PushItem`);
+      this.emit({ k: "loadLocal", dst: pushItem.index, src: converted.index, wasm: "i32" });
+      this.emit({ k: "call", func: "rho_array_push", args: [pushRecv.index, pushItem.index] });
+      const step = this.newTemp(I32_TYPE, `${label}Step`);
+      const one = this.emitConstI32(1, `${label}One`);
+      this.emit({ k: "binop", dst: step.index, op: "add", wasm: "i32", lhs: counter.index, rhs: one.index });
+      this.emit({ k: "storeLocal", dst: counter.index, src: step.index, wasm: "i32" });
+    });
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+    return twin;
+  }
+
+  /**
+   * The boxed enum rebuilt variant by variant: the clean tag reads first
+   * (one `enumTag` over the borrowed source), then the per-variant chain —
+   * each arm loads the variant's payload slots as fresh owning copies (the
+   * `loadPayload` law's dup for heap words), converts the slots the
+   * recursion reaches, and `allocEnum`s the twin's arm. The source releases
+   * at the caller's law. Only the variants the boundary spells arrive here —
+   * an inline enum never crosses (the checker refuses it outright).
+   */
+  rebuildBoxedEnumLocal(src: IrLocal, type: EnumType, label: string, convert: (payload: IrLocal, slotType: RhoType) => IrLocal): IrLocal {
+    const def = type.def;
+    const tag = this.newTemp(I32_TYPE, `${label}Tag`);
+    this.emit({ k: "enumTag", dst: tag.index, local: src.index });
+    const carrier = this.newTemp(type, `${label}Twin`);
+    this.emit({ k: "declareLocal", local: carrier.index });
+    const build = (vi: number): IrInstr[] => {
+      const variant = def.variants[vi]!;
+      const payloads: IrEnumPayload[] = [];
+      const arm: IrInstr[] = [];
+      for (let j = 0; j < variant.slots.length; j++) {
+        const slot = variant.slots[j]!;
+        const loaded = this.newTemp(slot.type, `${label}P${j}`);
+        this.emit({
+          k: "loadPayload",
+          dst: loaded.index,
+          local: src.index,
+          slot: j,
+          offset: slot.offset,
+          wasm: wasmOf(slot.type) as WasmVal,
+          heap: slot.heap,
+        });
+        const converted = convert(loaded, slot.type);
+        const moved = this.newTemp(slot.type, `${label}PM${j}`);
+        this.emit({ k: "loadLocal", dst: moved.index, src: converted.index, wasm: "i32" });
+        payloads.push({ slot: j, offset: slot.offset, src: moved.index, wasm: wasmOf(slot.type) as IrWasmType });
+      }
+      arm.push({
+        k: "allocEnum",
+        dst: carrier.index,
+        typeId: def.typeId,
+        size: def.size,
+        variantTag: vi,
+        payloads,
+      });
+      return arm;
+    };
+    let chain: IrInstr[] = build(def.variants.length - 1);
+    for (let vi = def.variants.length - 2; vi >= 0; vi--) {
+      const want = this.emitConstI32(vi, `${label}Want${vi}`);
+      const eq = this.newTemp(BOOL_TYPE, `${label}Eq${vi}`);
+      this.emit({ k: "binop", dst: eq.index, op: "eq", wasm: "i32", lhs: tag.index, rhs: want.index });
+      chain = [{ k: "if", cond: eq.index, then: build(vi), else: chain }];
+    }
+    // The folded chain is one `if` whose arms nest every other variant — the
+    // same shape the boxed-enum construction sites spell.
+    for (const instr of chain) this.emit(instr);
+    return carrier;
+  }
+
+  /**
+   * The boxed struct (or tuple — the def carries `isTuple`, the fields ride
+   * the same law) rebuilt field by field: one `loadField` per field (a fresh
+   * owning copy — the dup law for heap words), the reached fields converted,
+   * and one `allocStruct` laying the twin down. The source releases at the
+   * caller's law.
+   */
+  rebuildBoxedStructLocal(src: IrLocal, type: StructType, label: string, convert: (field: IrLocal, fieldType: RhoType) => IrLocal): IrLocal {
+    const def = type.def;
+    const twin = this.newTemp(type, `${label}Twin`);
+    const fields: { offset: number; src: number; wasm: IrWasmType }[] = [];
+    for (let j = 0; j < def.fields.length; j++) {
+      const field = def.fields[j]!;
+      if (wasmOf(field.type) === "none") continue; // a zero-width member contributes nothing
+      const loaded = this.newTemp(field.type, `${label}F${j}`);
+      this.emit({
+        k: "loadField",
+        dst: loaded.index,
+        local: src.index,
+        offset: field.offset,
+        wasm: wasmOf(field.type) as WasmVal,
+        heap: field.heap,
+      });
+      const converted = convert(loaded, field.type);
+      const moved = this.newTemp(field.type, `${label}FM${j}`);
+      this.emit({ k: "loadLocal", dst: moved.index, src: converted.index, wasm: "i32" });
+      fields.push({ offset: field.offset, src: moved.index, wasm: wasmOf(field.type) as IrWasmType });
+    }
+    this.emit({ k: "allocStruct", dst: twin.index, typeId: def.typeId, size: def.size, fields });
     return twin;
   }
 

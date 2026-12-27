@@ -6847,15 +6847,23 @@ async function fuzzManifest(r, seed, label) {
         scopes = undefined;
       }
       if (scopes !== undefined) {
-        for (const scope of scopes) {
-          // The walk's own scope dir is the load-validated source root: it
-          // must exist. A dependency's sourceRoot may legitimately not — a
-          // dep whose layout misses its own manifest's source root is the
-          // dep author's packaging bug, refused at the first import probe —
-          // so only the spelling is pinned here.
+        // The boundary the source-roots suite pins both sides of: a SPELLED
+        // `[package].source` is the author's claim, validated at the load,
+        // so the ROOT scope's dir must exist — the walk answers the same
+        // load-validated root. The DEFAULT src stands unvalidated by design
+        // (the manifest-only project around bare files beside rho.toml, the
+        // tests/threads shape), so a manifest without the key may answer
+        // the not-there default; a dependency's scope dir is the declaring
+        // route's spelling and may likewise legitimately not exist — its
+        // layout miss is the dep author's packaging bug, refused at the
+        // first import probe — so non-root scopes pin only the spellings.
+        const spelledSource = /^\s*(?:"source"|source)\s*=/m.test(caseText);
+        if (spelledSource) {
           let isDir = false;
-          try { isDir = statSync(scope.dir).isDirectory(); } catch {}
-          if (!isDir) failBody(`scope walk answered a missing directory ${JSON.stringify(scope.dir)}`);
+          try { isDir = statSync(scopes[0].dir).isDirectory(); } catch {}
+          if (!isDir) failBody(`scope walk answered a missing directory ${JSON.stringify(scopes[0].dir)}`);
+        }
+        for (const scope of scopes) {
           for (const dep of scope.dependencies) {
             if (typeof dep.root !== "string" || dep.root.length === 0) failBody(`scope walk answered an empty dependency root for ${JSON.stringify(dep.name)}`);
           }
@@ -7378,10 +7386,20 @@ async function fuzzRoutes(r, seed, label) {
         scopes = undefined;
       }
       if (scopes !== undefined) {
-        for (const scope of scopes) {
+        // The same spelled-root boundary the manifest family pins: the ROOT
+        // scope's dir must exist when the text spells `[package].source`
+        // (the load validated it); the default src stands unvalidated by
+        // design (the manifest-only bare-file shape), and a dependency's
+        // scope dir is the declaring route's spelling, refused at the first
+        // import probe when its layout misses — so non-root scopes pin
+        // only the spellings.
+        const spelledSource = /^\s*(?:"source"|source)\s*=/m.test(caseText);
+        if (spelledSource) {
           let isDir = false;
-          try { isDir = statSync(scope.dir).isDirectory(); } catch {}
-          if (!isDir) failBody(`scope walk answered a missing directory ${JSON.stringify(scope.dir)}`);
+          try { isDir = statSync(scopes[0].dir).isDirectory(); } catch {}
+          if (!isDir) failBody(`scope walk answered a missing directory ${JSON.stringify(scopes[0].dir)}`);
+        }
+        for (const scope of scopes) {
           for (const dep of scope.dependencies) {
             if (typeof dep.root !== "string" || dep.root.length === 0) failBody(`scope walk answered an empty dependency root for ${JSON.stringify(dep.name)}`);
           }
@@ -7404,9 +7422,29 @@ async function fuzzRoutes(r, seed, label) {
       // rho build drives them.
       if (scopes !== undefined) {
         const display = join(root, manifest.entry);
+        // A mutated manifest may lawfully answer a source root the layout
+        // does not honor — the `source` key renamed to something unknown
+        // (the default `src` then stands unvalidated by design), the entry
+        // dropped — so the entry's read misses. That is the same
+        // lawful-fail-anywhere license the load and walk stages carry; only
+        // an unmutated case's miss is a finding, its entry being the
+        // generator's own layout at the answered root.
+        let entrySrc;
+        try {
+          entrySrc = readFileSync(display, "utf8");
+        } catch {
+          entrySrc = undefined;
+        }
+        if (entrySrc === undefined) {
+          if (!caseWasMutated) {
+            return failBody(`the routes entry ${JSON.stringify(manifest.entry)} is not on disk under the answered scopes`);
+          }
+          familyCounts.routesMutatedMiss++;
+          return;
+        }
         let pc;
         try {
-          pc = compileProject(readFileSync(display, "utf8"), {
+          pc = compileProject(entrySrc, {
             path: display,
             resolve: (p) => {
               const abs = p.startsWith("/") ? p : join(root, p.replace(/^\.\//, ""));
@@ -7421,7 +7459,7 @@ async function fuzzRoutes(r, seed, label) {
         } catch (err) {
           return failBody(`the routes compile leg threw a raw ${err.constructor?.name ?? err.name ?? "error"}: ${String(err.stack || err).slice(0, 300)}`);
         }
-        const legSrc = `${caseText}\n---\n${readFileSync(display, "utf8")}`;
+        const legSrc = `${caseText}\n---\n${entrySrc}`;
         spanLaw(pc.result.diagnostics, legSrc, label, seed, "routes");
         if (caseInfo.ghost) {
           // The undeclared-route law: the pipeline refuses, pointedly.
@@ -7433,7 +7471,17 @@ async function fuzzRoutes(r, seed, label) {
             else familyCounts.routesGhostRefused++;
           }
         } else if (!pc.result.ok) {
-          failBody(`the routes project refused: ${pc.result.diagnostics[0]?.message}`);
+          // A mutated manifest may lawfully fail anywhere — the family's own
+          // oracle says so at the load and walk stages, and the compile leg
+          // is the same pipeline: the mutation that renamed the `source`
+          // key or dropped the dependency table leaves an import the
+          // answered scopes cannot resolve, and the refusal is the law
+          // holding, not a finding. An unmutated case's refusal is one.
+          if (!caseWasMutated) {
+            failBody(`the routes project refused: ${pc.result.diagnostics[0]?.message}`);
+          } else {
+            familyCounts.routesMutatedRefused++;
+          }
         } else {
           // The module-set law: every loaded file is the entry, a file of
           // the project's own tree, or a file under a declared route's
@@ -8094,6 +8142,8 @@ const familyCounts = {
   routesKeywordPins: 0,
   routesGhostRefused: 0,
   routesCompiled: 0,
+  routesMutatedMiss: 0,
+  routesMutatedRefused: 0,
   fmtgenCases: 0,
   fmtgenParsePins: 0,
   smapMaps: 0,
@@ -8626,7 +8676,7 @@ async function fuzzSeed(r, seed, mode, label) {
 }
 
 const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile})`;
-const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies, routes ${familyCounts.routesAccepted} accepted / ${familyCounts.routesRefused} refused (${familyCounts.routesKeywordPins} keyword pins, ${familyCounts.routesGhostRefused} ghost refusals, ${familyCounts.routesCompiled} compiled), fmtgen ${familyCounts.fmtgenCases} cases + ${familyCounts.fmtgenParsePins} parse pins, smap ${familyCounts.smapMaps} maps / ${familyCounts.smapEntries} entries (${familyCounts.smapEqualities} file-set equalities, ${familyCounts.smapEmbedded} embedded decodes, ${familyCounts.smapDeterministic} determinism pins, ${familyCounts.smapSkips} skips)`;
+const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies, routes ${familyCounts.routesAccepted} accepted / ${familyCounts.routesRefused} refused (${familyCounts.routesKeywordPins} keyword pins, ${familyCounts.routesGhostRefused} ghost refusals, ${familyCounts.routesCompiled} compiled, ${familyCounts.routesMutatedMiss} mutated entry misses, ${familyCounts.routesMutatedRefused} mutated refusals), fmtgen ${familyCounts.fmtgenCases} cases + ${familyCounts.fmtgenParsePins} parse pins, smap ${familyCounts.smapMaps} maps / ${familyCounts.smapEntries} entries (${familyCounts.smapEqualities} file-set equalities, ${familyCounts.smapEmbedded} embedded decodes, ${familyCounts.smapDeterministic} determinism pins, ${familyCounts.smapSkips} skips)`;
 const trapNames = { 1: "OOB", 2: "OOM", 3: "DIV", 4: "DEPTH", 5: "ASSERT" };
 const trappedTotal = Object.values(runTrapped).reduce((a, b) => a + b, 0);
 const trapSummary = trappedTotal === 0

@@ -112,9 +112,19 @@ fn main() -> i32 {
   }, props.genArray(gi.draw), 150, 23);
   println("arr pass=${r9.pass} n=${r9.attempts}");
   // Pairs: the swap-invariant law (a pair equals its identity copy).
-  let r10 = props.check(fn(v: (i32, i32)) -> bool {
-    v.0 <= v.0 && v.1 >= v.1
-  }, props.genPair(props.genI32().draw, props.genI32().shrink, props.genI32().draw, props.genI32().shrink), 100, 29);
+  let r10 = props.check(
+    fn(v: (i32, i32)) -> bool {
+      v.0 <= v.0 && v.1 >= v.1
+    },
+    props.genPair(
+      props.genI32().draw,
+      props.genI32().shrink,
+      props.genI32().draw,
+      props.genI32().shrink,
+    ),
+    100,
+    29,
+  );
   println("pair pass=${r10.pass} n=${r10.attempts}");
   // The char generator: every draw is a printable, constructible
   // character (the string-limit law, 32..=255).

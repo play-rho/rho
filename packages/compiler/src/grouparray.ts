@@ -311,6 +311,117 @@ function parseGroupArraySuffix(suffix: string): WasmVal[] | undefined {
 }
 
 /**
+ * Whether a boundary signature position MEETS an unboxed-element array at
+ * some edge: the top-level `Array[S]` itself, or one riding inside a carrier
+ * the boundary walks — an `Option`/`Result` payload slot, a heap struct's
+ * field, a tuple element, another array's heap-struct element, or a table's
+ * value edge. The boundary conversion layer (the crossing's boxing and
+ * unboxing, `lower/returns.ts`) runs exactly where this answers true, and
+ * the checker's signature law refuses the one edge the layer cannot serve
+ * (a table's value edge — `boundaryTableValueReachesUnboxed` below) from
+ * the same walk, so the admitted set and the served set cannot drift.
+ *
+ * The qualification test is the def's own minted tag (`unboxedArrayTag`):
+ * the checker mints it only beside a qualifying layout answer, so the tag's
+ * presence IS the unboxed-struct lever's verdict. `active` holds the
+ * composite defs on the current path — the same cycle guard the checker's
+ * boundary walks carry — so a recursive type terminates (the walk answers
+ * false past a re-entry; the type refuses at the boundary outright).
+ */
+export function boundaryReachesUnboxedArray(type: RhoType, active = new Set<object>()): boolean {
+  switch (type.kind) {
+    case "array":
+      // The element kinds the boundary carries past a heap struct are the
+      // prims and string (no nested reach); a heap-struct element recurses
+      // into its fields (Array[Wrapper] over a Wrapper with an array field).
+      return isUnboxedArrayElem(type.elem) || boundaryReachesUnboxedArray(type.elem, active);
+    case "enum":
+      // An inline enum never crosses (the checker refuses it outright); a
+      // boxed Option/Result walks its payload slots.
+      if (type.def.inline === true || active.has(type.def)) return false;
+      active.add(type.def);
+      for (const variant of type.def.variants) {
+        for (const slot of variant.slots) {
+          if (boundaryReachesUnboxedArray(slot.type, active)) return true;
+        }
+      }
+      return false;
+    case "struct":
+      // A value struct never crosses (the checker refuses it outright); a
+      // heap struct or tuple walks its fields.
+      if (type.def.value === true || active.has(type.def)) return false;
+      active.add(type.def);
+      for (const field of type.def.fields) {
+        if (boundaryReachesUnboxedArray(field.type, active)) return true;
+      }
+      return false;
+    case "map":
+      // The key law admits scalars, string and Bytes only (no reach); the
+      // value edge walks like a member position. (Such a signature refuses
+      // at the checker — the table rebuild has no spelling — so the
+      // lowering never actually serves this arm; it answers for the
+      // defense-in-depth completeness of the one walk.)
+      return boundaryReachesUnboxedArray(type.val, active);
+    default:
+      // Sets take the key law's elements (no composite ever), every other
+      // kind is a leaf with no edge to walk.
+      return false;
+  }
+}
+
+/**
+ * Whether a table (a `Map` value edge, defensively a `Set` element) on the
+ * signature path reaches an unboxed-element array through any carrier: the
+ * one edge the boundary conversion layer cannot serve, because the module
+ * would have to rebuild the table entry by entry and the entry protocol
+ * (the key modes, the wide-slot layouts) has no spelling at the crossing
+ * today. The walk looks for a table THROUGH the carriers (an array's
+ * heap-struct element, an enum's payload slots, a struct's fields) and —
+ * at the table itself — asks the reach predicate on the value edge, whose
+ * answer is the table's verdict. The checker's signature law refuses
+ * exactly here — the same move the `array-packed` kind's out-only law makes
+ * for the shape its direction cannot serve — so a signature the boundary
+ * ADMITS crosses exactly as the rows spell, and a broken shape never
+ * compiles to silent corruption.
+ */
+export function boundaryTableValueReachesUnboxed(type: RhoType, active = new Set<object>()): boolean {
+  switch (type.kind) {
+    case "map":
+      return boundaryReachesUnboxedArray(type.val, active);
+    case "set":
+      return boundaryReachesUnboxedArray(type.elem, active);
+    case "array":
+      // The boundary arrays carry prims, string and heap structs — the walk
+      // continues through the element's fields (Array[Wrapper] whose Wrapper
+      // carries a table).
+      return boundaryTableValueReachesUnboxed(type.elem, active);
+    case "enum":
+      if (type.def.inline === true || active.has(type.def)) return false;
+      active.add(type.def);
+      for (const variant of type.def.variants) {
+        for (const slot of variant.slots) {
+          if (boundaryTableValueReachesUnboxed(slot.type, active)) return true;
+        }
+      }
+      return false;
+    case "struct":
+      if (type.def.value === true || active.has(type.def)) return false;
+      active.add(type.def);
+      for (const field of type.def.fields) {
+        if (boundaryTableValueReachesUnboxed(field.type, active)) return true;
+      }
+      return false;
+    default:
+      return false;
+  }
+}
+
+/** The unboxed-struct lever's verdict for one array element type. */
+function isUnboxedArrayElem(elem: RhoType): boolean {
+  return elem.kind === "struct" && elem.def.unboxedArrayTag !== undefined;
+}
+
+/**
  * The addressed-slot member list one fix-family helper speaks: the whole
  * element's group layout when the element is a group (members carry their
  * byte widths — packed-aware), the single scalar slot otherwise (the slot's

@@ -154,4 +154,35 @@ describe("formatter: printer corners", () => {
       "fn main() -> i32 {\n  let n = \"z\" as Seed.len();\n  0\n}\n",
     );
   });
+
+  it("composes a binary operator onto a multiline block operand's closing line, stably", () => {
+    // An if header whose condition compares a one-line-written if against a
+    // call overflows the width, and the nested if's own flat form overflows
+    // at the condition's column too — so the breaking path renders the
+    // operand multiline. Breaking at the operator against that shape is not
+    // a decision the next format reproduces: the flat re-measure sees the
+    // operand's early newline, fits, and collapses the break, and
+    // fmt∘fmt diverges (fuzz fmtgen seed 1663242). The composed layout —
+    // the operator riding the operand's closing brace line — is what both
+    // paths produce, so the printer composes it and holds it.
+    const source =
+      'fn main() -> i32 {\n  if ((if "${255:x} ${255:X} ${255:o} ${255:b}" { "${7:08}" } else { "${255:x} ${255:X} ${255:o} ${255:b}" }) < s1.len()) {\n  }\n}\n';
+    assertWellFormatted(
+      source,
+      'fn main() -> i32 {\n  if if "${255:x} ${255:X} ${255:o} ${255:b}" {\n    "${7:08}"\n  } else {\n    "${255:x} ${255:X} ${255:o} ${255:b}"\n  } < s1.len() {}\n}\n',
+    );
+    // The composed line's own boundary: at exactly the print width it
+    // composes, one past it the operator break stands — and holds, because
+    // the flat re-measure of the broken form re-derives the same break (the
+    // collapsed line it would print is itself over the width, so the flat
+    // path refuses it too).
+    assertWellFormatted(
+      'fn main() -> i32 {\n  if if "aa" {\n    "bb"\n  } else {\n    "cc"\n  } < vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv {\n    let _ = 1;\n  }\n  return 0;\n}\n',
+      'fn main() -> i32 {\n  if if "aa" {\n    "bb"\n  } else {\n    "cc"\n  } < vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv {\n    let _ = 1;\n  }\n  return 0;\n}\n',
+    );
+    assertWellFormatted(
+      'fn main() -> i32 {\n  if if "aa" {\n    "bb"\n  } else {\n    "cc"\n  } < vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv {\n    let _ = 1;\n  }\n  return 0;\n}\n',
+      'fn main() -> i32 {\n  if if "aa" {\n    "bb"\n  } else {\n    "cc"\n  } <\n    vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv {\n    let _ = 1;\n  }\n  return 0;\n}\n',
+    );
+  });
 });

@@ -73,14 +73,14 @@ fn main() -> i32 {
     assert.equal(result.printed, "0\n");
   });
 
-  it("an unrecorded url never answers: the run ends and the callback never fires", async () => {
+  it("an unrecorded url's leftover ticket settles at the run's end sweep", async () => {
     const source = `extern "rho_fetch" async fn fetch(url: string) -> string;
 
 fn main() -> i32 {
   fetch("https://rho.example/unrecorded", fn(r: Result[string, JsError]) -> unit {
     match r {
       Ok(v) => println("got \${v}"),
-      Err(e) => println("err \${e}"),
+      Err(_) => println("refused — no recorded page by that name"),
     }
   });
   0
@@ -91,9 +91,10 @@ fn main() -> i32 {
     assert.equal(result.value, "0");
     assert.equal(
       result.printed,
-      undefined,
-      "the delivery never came, so the callback never ran",
+      "refused — no recorded page by that name\n",
+      "the run's end sweep settles the leftover ticket, and the Err arm runs then",
     );
+    assert.equal(result.liveObjects, 0, "the sweep leaves nothing alive");
   });
 
   it("the browser canvas maker answers undefined where no canvas exists", () => {

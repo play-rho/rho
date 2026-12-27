@@ -1235,9 +1235,30 @@ function fmtW(
   // must stand (see the default case below).
   const flatNext = ctx.next;
   // The header line of the form plus whatever follows it on the line (`;`,
-  // `,`, the ` {` of a block-bodied header) must stay inside the width.
+  // `,`, the ` {` of a block-bodied header) must stay inside the width — and
+  // so must every later line of a multiline flat text, each standing at its
+  // own indentation. A later line overflowing — a nested header's operator
+  // line that a one-line-preserved operand inflated — is the same width
+  // breach the breaking path exists to answer; taking it there too keeps
+  // the measure a function of the AST alone, so the source's line breaks
+  // stop steering the flat-vs-break decision (the seam fmt∘fmt once
+  // diverged on: a break taken against a one-line render vanished from the
+  // re-measure once the break itself had rewritten that render multiline).
   const nl = flat.indexOf("\n");
-  if (col + (nl === -1 ? flat.length : nl) + after <= FORMAT_WIDTH || hasHugeLiteral(flat, level)) {
+  let fits = col + (nl === -1 ? flat.length : nl) + after <= FORMAT_WIDTH;
+  if (fits && nl !== -1) {
+    let at = nl + 1;
+    for (;;) {
+      const end = flat.indexOf("\n", at);
+      if ((end === -1 ? flat.length : end) - at > FORMAT_WIDTH) {
+        fits = false;
+        break;
+      }
+      if (end === -1) break;
+      at = end + 1;
+    }
+  }
+  if (fits || hasHugeLiteral(flat, level)) {
     ctx.fmtMemo.set(memoKey, { text: flat, next: ctx.next });
     return flat;
   }
@@ -1316,9 +1337,42 @@ function fmtW(
       // paren context, so a re-parse stays the same expression.
       const rootPrec = PRECEDENCE[expr.op];
       const left = fmtW(ctx, expr.left, level, col, rootPrec, expr.op.length + 1);
-      const right = fmtW(ctx, expr.right, level + 1, deep, rootPrec + 1, after);
-      const chained = `${left} ${expr.op}\n${pad(deep)}${right}`;
-      out = rootPrec < parentPrec ? `(${chained})` : chained;
+      // A block-like left operand (if/match/loop) renders multiline whenever
+      // its own header overflowed — and against that shape the operator
+      // break is not a decision the next format reproduces: the flat
+      // re-measure sees the operand's early newline, fits, and collapses the
+      // break, so fmt∘fmt diverges (the break was taken against a one-line
+      // render the break itself had rewritten). When the operand's closing
+      // line can carry the operator within the width, the collapsed
+      // composition is the layout both the breaking path and the flat
+      // re-measure produce; the break stays only for a composed line that
+      // genuinely overflows. Chains keep the operator break — their left is
+      // a binary of its own, and the every-operator law governs it.
+      const afterLeft = ctx.next;
+      let composed: string | undefined;
+      if (
+        left.includes("\n") &&
+        (expr.left.kind === "IfExpr" || expr.left.kind === "MatchExpr" || expr.left.kind === "LoopExpr")
+      ) {
+        const lastStart = left.lastIndexOf("\n") + 1;
+        const lastLine = left.slice(lastStart);
+        const opCol =
+          lastLine.length - lastLine.trimStart().length + lastLine.trimEnd().length + 1 + expr.op.length + 1;
+        const rightFlat = fmtW(ctx, expr.right, level, opCol, rootPrec + 1, after);
+        if (!rightFlat.includes("\n") && opCol + rightFlat.length + after <= FORMAT_WIDTH) {
+          composed = `${left} ${expr.op} ${rightFlat}`;
+        }
+      }
+      if (composed !== undefined) {
+        out = rootPrec < parentPrec ? `(${composed})` : composed;
+      } else {
+        // The composed probe rendered the right at the collapsed column;
+        // the broken form must see the cursor exactly as the left left it.
+        ctx.next = afterLeft;
+        const right = fmtW(ctx, expr.right, level + 1, deep, rootPrec + 1, after);
+        const chained = `${left} ${expr.op}\n${pad(deep)}${right}`;
+        out = rootPrec < parentPrec ? `(${chained})` : chained;
+      }
       break;
     }
     case "TryExpr":

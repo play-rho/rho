@@ -360,6 +360,7 @@ export const BOUND_HOST_GROUPS: readonly string[] = [
 function hostRunOptions(wasm: Uint8Array): {
   imports: WebAssembly.Imports;
   attach?: (instance: WebAssembly.Instance) => void;
+  sweep?: () => void;
 } | undefined {
   const clock = rhoClockGroupFor(wasm);
   const canvas = rhoCanvasGroupFor(wasm, (w, h) =>
@@ -401,6 +402,7 @@ function hostRunOptions(wasm: Uint8Array): {
           },
         }
       : {}),
+    ...(fetchGroup !== undefined ? { sweep: fetchGroup.sweep } : {}),
   };
 }
 
@@ -489,6 +491,13 @@ export async function executeProgram(
       await new Promise((r) => setTimeout(r, 5));
       if (live === undefined || live() === 0) break;
     }
+    // The recorded host's end-of-run sweep: the run has decided its
+    // races; every ticket still pending settles with a rejection (a
+    // losing arm's decided flag makes that delivery a no-op) and one
+    // more turn lands it — the shape tools/example-harness.mjs sweeps,
+    // so a page run prints exactly the run the recorded pins speak for.
+    host?.sweep?.();
+    await new Promise((r) => setTimeout(r, 5));
     return {
       ok: true,
       value: formatValue(value),

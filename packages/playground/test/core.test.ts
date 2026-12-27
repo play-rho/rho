@@ -232,6 +232,37 @@ describe("the std picker's capability marking law (BOUND_HOST_GROUPS)", () => {
     assert.equal(result.liveObjects, 0);
   });
 
+  it("the awaited missing page's rejection arrives with the run's end sweep", async () => {
+    // The `await` half of examples/async-timeout.rho's contract: the
+    // unrecorded page's ticket stays pending through main's turns, the
+    // run's end sweep settles it with a rejection, and the Err arm runs
+    // then — the page run printing exactly the recorded contract's line.
+    const wasm = stdProjectWasm(
+      [
+        'extern "rho_fetch" async fn fetch(url: string) -> string;',
+        "",
+        "async fn show(url: string) {",
+        "  let r = await fetch(url);",
+        "  match r {",
+        '    Ok(v) => println("await: got ${v}"),',
+        '    Err(_) => println("await: refused — no recorded page by that name"),',
+        "  }",
+        "}",
+        "",
+        "fn main() {",
+        '  show("https://rho.example/missing");',
+        "}",
+      ].join("\n"),
+    );
+    const result = await executeProgram(new Uint8Array(wasm));
+    assert.equal(result.ok, true, result.runtimeError);
+    assert.equal(
+      result.printed,
+      "await: refused — no recorded page by that name\n",
+    );
+    assert.equal(result.liveObjects, 0, "the sweep leaves nothing alive");
+  });
+
   it("a clock unit's run goes through: the group is bound", async () => {
     const wasm = stdProjectWasm(
       `import "std/clock";\nfn main() -> i32 {\n  let _ = clock.now();\n  0\n}\n`,

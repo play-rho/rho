@@ -90,34 +90,32 @@ fn main() -> i64 {
     // Every rho_alloc call carries the allocating expression's source offset,
     // and the grow refusal files it into the record, so an allocation past
     // the memory maximum names the line the way every other checked failure
-    // does. This program's wall is the Big construction inside `make` — a
-    // sited allocation — so the panel reads `at line:col`.
-    const fields = Array.from({ length: 12 }, (_, k) => `f${k}: i64`).join(", ");
-    const zeros = Array.from({ length: 12 }, (_, k) => `f${k}: 0`).join(", ");
-    const inner = "f0: inner.f0 + 1" + Array.from({ length: 12 }, (_, k) => (k === 0 ? "" : `, f${k}: 0`)).join("");
-    const source = `struct Big { ${fields} }
-fn make(n: i32) -> Big {
-  if n <= 0 {
-    return Big { ${zeros} };
-  }
-  let inner = make(n - 1);
-  return Big { ${inner} };
-}
+    // does. This program's wall is the Node construction inside the loop — a
+    // sited allocation — so the panel reads `at line:col`. The chain holds
+    // every node through `next`, so the heap grows monotonically and the
+    // refusing allocation is a source-level construction, never an array
+    // buffer's growth (a runtime-helper allocation carries no site to name —
+    // the law the previous test pins; a shape built on the array family
+    // would race whichever law the element storage lands the wall on).
+    const fields = "next: Option[Node], " + Array.from({ length: 12 }, (_, k) => `v${k}: i64`).join(", ");
+    const base = "next: None, " + Array.from({ length: 12 }, (_, k) => `v${k}: 0`).join(", ");
+    const link = "next: Some(head), v0: head.v0 + 1" + Array.from({ length: 12 }, (_, k) => (k === 0 ? "" : `, v${k}: 0`)).join("");
+    const source = `struct Node { ${fields} }
 fn main() -> i32 {
-  let mut keep: Array[Big] = Array.new();
+  let mut head = Node { ${base} };
   let mut i = 0;
-  while i < 400000 {
-    keep.push(make(i % 4));
+  while i < 4000000 {
+    head = Node { ${link} };
     i += 1;
   }
-  return keep.len();
+  return 0;
 }
 `;
     const compiled = api.compile(source, { build: { maxPages: 64 } });
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
     const result = await executeProgram(compiled.wasm!, undefined, source);
     assert.equal(result.ok, false);
-    assert.match(result.runtimeError ?? "", /^out of memory \(\d+ bytes\) at 7:10$/);
+    assert.match(result.runtimeError ?? "", /^out of memory \(\d+ bytes\) at 6:12$/);
   });
 
   it("output printed before a trap is dropped: a failed run reports only the failure line", async () => {
