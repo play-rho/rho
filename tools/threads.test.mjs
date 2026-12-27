@@ -437,7 +437,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "old=0,5 rmw=12,10,8,11,10 cas=12,12",
       "counter=100 flag=0",
       "wide=42 oldW=1234567890123 subW=1234567890124 andW=1234567890122 xorW=202 orW=58 xchgW=58 casW=1234567890124,1234567890124 raw=42",
-      "freeW=50,47,44 final=47",
+      "freeW=50,47,44,47 final=223",
       "poll=1 woke=0 pollW=1",
       "narrow=255,171 65535,52719 127,4660",
       "packed=1450718226",

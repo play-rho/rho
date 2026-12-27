@@ -51,7 +51,7 @@
  */
 
 /** One named section of a doc run: the header's title and its body lines. */
-export interface DocSection {
+interface DocSection {
   /** The header text after `# `, trimmed. */
   title: string;
   /** The section's lines after the header, blank edges trimmed, `\n`-joined. */
@@ -59,7 +59,7 @@ export interface DocSection {
 }
 
 /** A doc run parsed into its summary and its ordered sections. */
-export interface ParsedDoc {
+interface ParsedDoc {
   /** The un-sectioned leading text, blank edges trimmed; `""` when the run opens with a header. */
   summary: string;
   /** The sections, in the order their headers appear. */
@@ -67,7 +67,7 @@ export interface ParsedDoc {
 }
 
 /** One fenced code block inside a doc run. */
-export interface DocCodeBlock {
+interface DocCodeBlock {
   /** The fence's language word (`""` when the fence was bare — rho implied). */
   lang: string;
   /** The block's lines between the fences, `\n`-joined, fences excluded. */
@@ -75,12 +75,12 @@ export interface DocCodeBlock {
 }
 
 /** One piece of a doc run's body: a prose run or a fenced code block. */
-export type DocPart =
+type DocPart =
   | { kind: "text"; body: string }
   | { kind: "code"; lang: string; code: string };
 
 /** Where a fenced block was found: `undefined` for the summary, else the section's title. */
-export interface DocExampleBlock extends DocCodeBlock {
+interface DocExampleBlock extends DocCodeBlock {
   section: string | undefined;
 }
 
@@ -223,12 +223,12 @@ export function renderDocMarkdown(doc: string, heading: (title: string) => strin
 /* ------------------------------------------------------------------ */
 
 /** True for a doc-comment line's text: exactly three slashes open it (a `////` rule is a plain comment, not documentation). */
-export function isDocCommentLine(text: string): boolean {
+function isDocCommentLine(text: string): boolean {
   return text.startsWith("///") && text.charAt(3) !== "/";
 }
 
 /** A doc-comment line's text: the token text minus `///` and one space. */
-export function docCommentLineText(text: string): string {
+function docCommentLineText(text: string): string {
   return text.slice(3).replace(/^ /, "");
 }
 
@@ -379,7 +379,7 @@ export interface DocField {
  * lists, `rho doc` and the LSP as the bullets they already render); any
  * other section stays free-form.
  */
-export const DOC_FIELD_SECTIONS: readonly string[] = ["Params", "Returns", "Errors", "Panics"];
+const DOC_FIELD_SECTIONS: readonly string[] = ["Params", "Returns", "Errors", "Panics"];
 
 /** True for a section title the field-list convention names. */
 export function isDocFieldSection(title: string): boolean {

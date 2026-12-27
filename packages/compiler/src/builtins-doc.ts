@@ -1678,7 +1678,7 @@ export function hasConstructorSugar(name: string): boolean {
  * impl surface from the same table (the checker's own declaration list is
  * the truth this table mirrors; the lsp suite pins both directions).
  */
-export interface BuiltinTraitInfo {
+interface BuiltinTraitInfo {
   name: string;
   detail: string;
   documentation: string;

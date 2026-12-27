@@ -573,8 +573,8 @@ describe("the fuzz harness's bounded children", () => {
   });
 
   it("the real watchdog kills a real child past a tiny ceiling and the harness quarantines it", function (t) {
-    // The real memwatch.py lands with the memory-bounded runner (item 164);
-    // until then the machine's shared copy answers RHO_MEMWATCH. Without
+    // The real memwatch.py is the memory-bounded runner the root scripts
+    // wrap; until then the machine's shared copy answers RHO_MEMWATCH. Without
     // either, this leg says so and skips — the stub legs above carry the
     // classification law everywhere else.
     const real = process.env.RHO_MEMWATCH !== undefined && process.env.RHO_MEMWATCH !== ""

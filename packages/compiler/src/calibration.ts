@@ -97,7 +97,7 @@ const CALIBRATION_WARM_REPS = 2;
 /** Timed calibration reps; the min is the load-robust estimator. */
 const CALIBRATION_REPS = 5;
 
-export type LoadVerdict = "healthy" | "loaded";
+type LoadVerdict = "healthy" | "loaded";
 
 export interface CalibrationReading {
   verdict: LoadVerdict;

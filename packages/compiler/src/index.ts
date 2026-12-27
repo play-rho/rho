@@ -908,7 +908,7 @@ export function checkProject(
  * so a host can inspect the memory, and every clean scenario should start
  * from a fresh `run`.
  */
-export interface RhoRunOptions extends ProjectOptions {
+interface RhoRunOptions extends ProjectOptions {
   /**
    * The whole of the program's stdin: a string (encoded UTF-8) or raw bytes.
    * Served as one chunk followed by end of input — `readLine()` hands it out
@@ -969,14 +969,14 @@ export interface RhoRunOptions extends ProjectOptions {
  * locals out of the shadow block the layout describes. `memory` is
  * undefined on the odd module that exports none.
  */
-export interface DebugStepEvent {
+interface DebugStepEvent {
   frame: number;
   stmt: number;
   memory: WebAssembly.Memory | undefined;
 }
 
 /** What one `run` of a rho program did. See `run` for the field law. */
-export interface RhoRunResult {
+interface RhoRunResult {
   /** True when the program completed; false when it failed or never ran. */
   ok: boolean;
   /**
