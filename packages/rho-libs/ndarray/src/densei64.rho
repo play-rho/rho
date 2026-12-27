@@ -1,6 +1,6 @@
 /// densei64 — the dense row-major ndarray over `Array[i64]`, written in
 /// rho — the wide-integer twin (its copy walks an ordinary loop: the
-/// kernels package ships no i64 copy kernel today).
+/// kernels package ships no i64 copy kernel).
 ///
 /// THE SHARED SPINE. The element-type-independent half — the shape law's
 /// checks, the join gates, the row-major walks (the transposing pass,

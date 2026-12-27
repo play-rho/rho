@@ -259,7 +259,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.ndarray/densei32":
       "`Array[i32]` 上的稠密行主多维数组，架在 kernels 包的拷贝之上用 rho 写成——精确整数孪生。",
     "lib.tagline.ndarray/densei64":
-      "`Array[i64]` 上的稠密行主多维数组，用 rho 写成——宽整数孪生（其拷贝走普通循环：kernels 包今天不附带 i64 拷贝内核）。",
+      "`Array[i64]` 上的稠密行主多维数组，用 rho 写成——宽整数孪生（其拷贝走普通循环：kernels 包不附带 i64 拷贝内核）。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
