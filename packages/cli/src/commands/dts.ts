@@ -27,7 +27,7 @@ export async function runDts({ args }: CommandContext): Promise<void> {
     true,
   );
   const projectValue = values.get("--project");
-  let manifest: ReturnType<typeof loadManifest> | undefined;
+  let manifest: ReturnType<typeof loadManifest>;
   let root: string;
   if (projectValue !== undefined) {
     const target = resolve(process.cwd(), projectValue);
@@ -52,9 +52,19 @@ export async function runDts({ args }: CommandContext): Promise<void> {
     manifest = withManifestErrors(() => loadManifest(manifestPath));
     root = manifest.dir;
   } else {
+    // The default is the enclosing project, the way the help page spells it
+    // and every sibling command behaves: a manifest-less working directory
+    // refuses — a silent walk of whatever tree the shell sits in is never
+    // the declarations pass a user meant.
     const found = findManifest(process.cwd());
-    manifest = found !== null ? withManifestErrors(() => loadManifest(found)) : undefined;
-    root = manifest !== undefined ? manifest.dir : process.cwd();
+    if (found === null) {
+      console.error(
+        `error: no rho.toml found in this directory or above — 'rho dts' walks a rho project's tree; 'rho init' scaffolds one`,
+      );
+      process.exit(USAGE_EXIT);
+    }
+    manifest = withManifestErrors(() => loadManifest(found));
+    root = manifest.dir;
   }
   const files = rhoSourcesUnderRoot(root);
   let written = 0;
@@ -62,7 +72,7 @@ export async function runDts({ args }: CommandContext): Promise<void> {
   const opts: StandaloneDeclarationsOptions = {
     host: "cli",
     mode: "release",
-    config: manifest !== undefined ? manifest.filePath : null,
+    config: manifest.filePath,
     generator: "@play-rho/cli",
   };
   // The pass runs parallel over the worker pool when the tree is big

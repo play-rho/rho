@@ -184,6 +184,15 @@ describe("rho dts --project", () => {
       assert.equal(run.status, 2, "a bare directory refuses");
       assert.match(run.stderr, /no rho\.toml/);
       assert.match(run.stderr, /rho\.toml itself/);
+      // The default (no --project) is the same enclosing-project law the
+      // help page spells: a manifest-less working directory refuses instead
+      // of silently walking whatever tree the shell sits in.
+      const bareDefault = rhoIn(bare, "dts");
+      assert.equal(bareDefault.status, 2, "the bare default refuses");
+      assert.equal(
+        bareDefault.stderr,
+        "error: no rho.toml found in this directory or above — 'rho dts' walks a rho project's tree; 'rho init' scaffolds one\n",
+      );
     });
   });
 });
