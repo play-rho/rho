@@ -71,12 +71,13 @@ return class extends Base {
           expr.typeArgs.length > 0 &&
           expr.typeArgs.every((t) => t.kind === "ConstArgTypeExpr")
         ) {
-          const first = expr.typeArgs[0] as ConstArgTypeExpr;
+          const entries = expr.typeArgs as ConstArgTypeExpr[];
+          const lastIndex = entries[entries.length - 1]!;
           const indexCallee: IndexExpr = {
             kind: "IndexExpr",
             object: expr.callee,
-            index: first.expr,
-            span: mergeSpans(expr.callee.span, first.span),
+            indices: entries.map((e) => e.expr),
+            span: mergeSpans(expr.callee.span, lastIndex.span),
           };
           delete (expr as unknown as { typeArgs?: TypeExpr[] }).typeArgs;
           expr.callee = indexCallee;

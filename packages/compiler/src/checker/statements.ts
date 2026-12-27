@@ -63,6 +63,14 @@ import { blockDiverges, containsReturn, exprDiverges } from "./diverges.js";
 import { bindingMovedMessage, modulePrefixOf } from "./overload-types.js";
 import { LoopBreakRecord, moduleOfName } from "./records.js";
 
+/**
+ * The object kinds whose index-write surface is the compiler's own: each
+ * takes ONE expression per bracket, so a component list on any of them
+ * refuses with the one-index law named (the overload surface is an
+ * `impl Index` type's own). Fixed arrays join through their own kind check.
+ */
+const BUILTIN_WRITE_KINDS: ReadonlySet<string> = new Set(["array", "bytes", "slice"]);
+
 export function WithStatements<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   /**
@@ -214,7 +222,7 @@ return class extends Base {
       if (assign.target.kind === "FieldTarget") operands.push(assign.target.object);
       if (assign.target.kind === "IndexTarget") {
         operands.push(assign.target.object);
-        operands.push(assign.target.index);
+        operands.push(...assign.target.indices);
       }
       operands.push(assign.value);
     }
@@ -607,8 +615,9 @@ return class extends Base {
     }
     if (expr.kind === "IndexExpr") {
       const objType = this.chainTypeOf(expr.object);
-      if (objType !== undefined && isFixArray(objType)) {
-        const lit = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (objType !== undefined && isFixArray(objType) && expr.indices.length === 1) {
+        const first = expr.indices[0]!;
+        const lit = first.kind === "IntLitExpr" ? Number(first.value) : undefined;
         if (lit !== undefined && lit >= 0 && lit < objType.def.fixArray!.n) {
           return objType.def.fixArray!.elem;
         }
@@ -657,8 +666,9 @@ return class extends Base {
     let recv: Expr;
     let index: Expr | undefined;
     if (init.kind === "IndexExpr") {
+      if (init.indices.length !== 1) return undefined;
       recv = init.object;
-      index = init.index;
+      index = init.indices[0]!;
     } else if (
       init.kind === "CallExpr" &&
       init.callee.kind === "FieldExpr" &&
@@ -689,7 +699,7 @@ return class extends Base {
     if (e.kind === "IdentExpr") return e.name;
     if (e.kind === "FieldExpr") return `${this.spellPlaceForMessage(e.object)}.${e.field}`;
     if (e.kind === "IndexExpr") {
-      const idx = this.spellIndexForMessage(e.index);
+      const idx = e.indices.map((c) => this.spellIndexForMessage(c)).join(", ");
       return `${this.spellPlaceForMessage(e.object)}[${idx}]`;
     }
     if (e.kind === "CallExpr") return `${this.spellPlaceForMessage(e.callee)}()`;
@@ -908,13 +918,13 @@ return class extends Base {
         return `${e.object.kind === "IdentExpr" ? "" : rest(e.object)}.${e.field}`;
       }
       if (e.kind === "IndexExpr") {
-        const idx = this.spellIndexForMessage(e.index);
+        const idx = e.indices.map((c) => this.spellIndexForMessage(c)).join(", ");
         return `${e.object.kind === "IdentExpr" ? "" : rest(e.object)}[${idx}]`;
       }
       return "";
     };
     if (target.kind === "FieldTarget") return `${rest(target.object)}.${target.field}`;
-    return `${rest(target.object)}[${this.spellIndexForMessage(target.index)}]`;
+    return `${rest(target.object)}[${target.indices.map((c) => this.spellIndexForMessage(c)).join(", ")}]`;
   }
 
   /**
@@ -1459,7 +1469,7 @@ return class extends Base {
           stmt.target.object.span,
           "E0221",
         );
-        this.checkExpr(stmt.target.index, undefined);
+        for (const idx of stmt.target.indices) this.checkExpr(idx, undefined);
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
       }
@@ -1468,9 +1478,29 @@ return class extends Base {
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
       }
+      // The list law on the write side, same voice as the read's: the
+      // compiler's own index surface takes ONE expression per bracket — a
+      // component list is the `impl Index` overload surface, and the frozen
+      // guard above already ran for it.
+      if (stmt.target.indices.length > 1 && (isFixArray(objectType) || BUILTIN_WRITE_KINDS.has(objectType.kind))) {
+        const noun =
+          objectType.kind === "array"
+            ? "an Array"
+            : objectType.kind === "bytes"
+              ? "a Bytes buffer"
+              : "a slice view";
+        this.error(
+          `${noun} takes one index per bracket — write 'a[i] = v'; a nested write chains the brackets ('grid[i][j] = v'), and a comma list is the impl-Index overload surface`,
+          stmt.target.span,
+        );
+        for (const idx of stmt.target.indices) this.checkExpr(idx, undefined);
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      const index = stmt.target.indices[0]!;
       if (objectType.kind === "bytes") {
-        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
-        this.unify(it, this.ctx.i32, stmt.target.index.span, "Bytes index");
+        const it = this.checkExpr(index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, index.span, "Bytes index");
         if (stmt.op === "=") {
           const vt = this.checkExpr(stmt.value, this.ctx.i32);
           if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
@@ -1496,21 +1526,21 @@ return class extends Base {
       // object's inline words) — no reference moves.
       if (isFixArray(objectType)) {
         const fa = objectType.def.fixArray!;
-        const literal = this.literalIndexValue(stmt.target.index);
+        const literal = this.literalIndexValue(index);
         if (literal !== undefined && (literal < 0 || literal >= fa.n)) {
           this.error(
             `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0220) — a literal the compiler can already judge never reaches a runtime trap`,
-            stmt.target.index.span,
+            index.span,
             "E0220",
           );
-          this.checkExpr(stmt.target.index, this.ctx.i32);
+          this.checkExpr(index, this.ctx.i32);
           this.checkExpr(stmt.value, undefined);
           return this.ctx.unit;
         }
         if (literal === undefined && this.fixArrayRuntimeIndexPath(stmt.target.object, fa) === undefined) {
           this.error(
             `a runtime index on '[${typeName(fa.elem)}; ${fa.n}]' needs a receiver the compiler can address: a fixed-array field of a heap object ('box.data[i]') addresses by bounds check and arithmetic at any length, and a group of locals dispatches member-wise up to ${FIX_INDEX_SWITCH_MAX} elements — this receiver is a longer local group, so iterate it with 'for v in arr', move the data under a heap object, or copy it to a heap array with 'arr.toArray()'`,
-            stmt.target.index.span,
+            index.span,
             "E0220",
           );
           this.checkExpr(stmt.value, undefined);
@@ -1520,8 +1550,8 @@ return class extends Base {
         // the law every other element write keeps (Bytes, slices, heap
         // arrays), and the record the comptime evaluator's index read
         // needs.
-        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
-        this.unify(it, this.ctx.i32, stmt.target.index.span, "Fixed-array index");
+        const it = this.checkExpr(index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, index.span, "Fixed-array index");
         const elemType = fa.elem;
         if (stmt.op === "=") {
           const vt = this.checkExpr(stmt.value, elemType);
@@ -1555,8 +1585,8 @@ return class extends Base {
         // over Array[T] takes the element type with the ordinary move law
         // (the array owns the stored reference afterwards).
         const elem = objectType.def.slice.elem;
-        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
-        this.unify(it, this.ctx.i32, stmt.target.index.span, "Slice index");
+        const it = this.checkExpr(index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, index.span, "Slice index");
         if (stmt.op === "=") {
           if (elem.kind === "prim" && elem.name === "byte") {
             const vt = this.checkExpr(stmt.value, this.ctx.i32);
@@ -1589,7 +1619,7 @@ return class extends Base {
         objectType.kind === "enum" ||
         objectType.kind === "prim"
       ) {
-        const setSig = this.resolveIndexMethod(objectType, "set", stmt.target.index.span);
+        const setSig = this.resolveIndexMethod(objectType, "set", index.span);
         if (setSig !== undefined) {
           this.checkUserIndexAssign(stmt, setSig, objectType);
           return this.ctx.unit;
@@ -1609,8 +1639,8 @@ return class extends Base {
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
       }
-      const it = this.checkExpr(stmt.target.index, this.ctx.i32);
-      this.unify(it, this.ctx.i32, stmt.target.index.span, "Array index");
+      const it = this.checkExpr(index, this.ctx.i32);
+      this.unify(it, this.ctx.i32, index.span, "Array index");
       if (stmt.op === "=") {
         const valueType = this.checkExpr(stmt.value, objectType.elem);
         this.unify(valueType, objectType.elem, stmt.value.span, "assigning to an array element", stmt.value);

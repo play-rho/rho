@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0218 for warnings, E0253 for the checker, E0306 for capabilities", () => {
+  it("each open block's documented next code is its first free slot: W0218 for warnings, E0256 for the checker, E0306 for capabilities", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -142,8 +142,15 @@ describe("diagnostics numbering law", () => {
     // the async surface spells), E0205 the import visibility law
     // (a cross-module use of a non-pub declaration), and E0217 the
     // unboxed twin write law (the lost field write through an
-    // unboxed-element array's boxed twin) — so the next
-    // checker family takes E0253. The capability block took E0300-E0305 — the build feature
+    // unboxed-element array's boxed twin), and the index overload
+    // surface's family took E0255 (the further get/set overloads an
+    // `impl Index` declares beside the trait's required pair, and the one
+    // refusal that holds for every index form). The block's numbering
+    // walks the merge-coordination holes as used slots — E0253 landed on
+    // master (the library trap entry) after this branch cut, and E0254 is
+    // the bounded-impl-block lane's in-flight allocation, both documented
+    // in the block's `reservedCodes` until their rows arrive — so the
+    // next checker family takes E0256. The capability block took E0300-E0305 — the build feature
     // gates family (E0300), the panic hook's registration family (E0301),
     // the host surface's wasi-tier gate (E0302), the target-arm coverage
     // family (E0303 — a name whose every declaration is target-selected
@@ -178,7 +185,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0218");
-    assert.equal(documented.get("E02"), "E0253");
+    assert.equal(documented.get("E02"), "E0256");
     assert.equal(documented.get("E03"), "E0306");
   });
 
@@ -192,7 +199,8 @@ describe("diagnostics numbering law", () => {
     // renumber that moves a family out of its declared range, a range that
     // grows a hole or an overlap, or a new family whose placement an
     // editor did not state here all fail. A new family appends at the
-    // block's tail (E0253 today) and joins a range only while the tail is
+    // block's tail (E0255 today, past the boundary surface's range and the
+    // merge-coordination holes) and joins a range only while the tail is
     // that range's — extend that range's window and family list in the
     // same commit, consciously.
     const checker = "type checker";
@@ -326,11 +334,27 @@ describe("diagnostics numbering law", () => {
     // past E0252, the block's highest allocation, so no declared range
     // overlaps another and no allocated code sits outside every range.
     assert.equal(expected, 253, "the declared ranges must partition E0200..E0252 exactly");
-    // The tail law: the block's documented next code is the first slot
-    // past the last range — a new family appends there and joins the
-    // boundary range only while that range still owns the tail.
-    const e02Next = DIAGNOSTIC_BLOCKS.find((b) => b.prefix === "E02")?.next;
-    assert.equal(e02Next, codeOf("E", expected), "the E02 block's next code follows its last range");
+    // The tail law: a new family appends at the block's tail and joins a
+    // range only while that range still owns the tail. The tail here
+    // carries the merge-coordination holes (E0253 landed on master with
+    // this branch cut; E0254 is the bounded-impl-block lane's in-flight
+    // allocation — both documented in the block's `reservedCodes`) and the
+    // appended index-overload family E0255, so the block's next code is
+    // E0256, the first slot past every used number.
+    const e02Block = DIAGNOSTIC_BLOCKS.find((b) => b.prefix === "E02");
+    const e02Next = e02Block?.next;
+    const tailUsed = new Set([
+      ...DIAGNOSTIC_CODES.filter((row) => row.code.startsWith("E02")).map((row) => numberOf(row.code)),
+      ...(e02Block?.reservedCodes ?? []).map((c) => numberOf(c)),
+    ]);
+    assert.deepEqual(
+      [...tailUsed].filter((num) => num >= expected).sort((a, b) => a - b),
+      [253, 254, 255],
+      "the block's tail past the declared ranges holds exactly the reserved holes and E0255",
+    );
+    let tailN = expected;
+    while (tailUsed.has(tailN)) tailN++;
+    assert.equal(e02Next, codeOf("E", tailN), "the E02 block's next code follows its tail");
 
     // The warning block keeps the same shape: the voices run in order —
     // the checker's warning voice first, then the lint command's two

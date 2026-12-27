@@ -2413,7 +2413,7 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       // like the field target's object, with the same rewrite law.
       if (stmt.target.kind === "IndexTarget") {
         rewriteExpr(stmt.target.object, ctx, shadowed);
-        rewriteExpr(stmt.target.index, ctx, shadowed);
+        for (const idx of stmt.target.indices) rewriteExpr(idx, ctx, shadowed);
       }
       rewriteExpr(stmt.value, ctx, shadowed);
       return;
@@ -2535,7 +2535,7 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // or the checker sees the unrewritten `lib.make` path and reports
       // "unknown enum 'lib'".
       rewriteExpr(expr.object, ctx, shadowed);
-      rewriteExpr(expr.index, ctx, shadowed);
+      for (const idx of expr.indices) rewriteExpr(idx, ctx, shadowed);
       return;
     case "FieldExpr":
       rewriteExpr(expr.object, ctx, shadowed);

@@ -750,7 +750,7 @@ function walkStmtBlocks(stmt: Stmt, visit: (block: BlockExpr) => void): void {
       if (stmt.target.kind === "FieldTarget") walkExprBlocks(stmt.target.object, visit);
       if (stmt.target.kind === "IndexTarget") {
         walkExprBlocks(stmt.target.object, visit);
-        walkExprBlocks(stmt.target.index, visit);
+        for (const idx of stmt.target.indices) walkExprBlocks(idx, visit);
       }
       walkExprBlocks(stmt.value, visit);
       return;
@@ -800,7 +800,7 @@ function walkExprBlocks(expr: Expr, visit: (block: BlockExpr) => void): void {
       return;
     case "IndexExpr":
       walkExprBlocks(expr.object, visit);
-      walkExprBlocks(expr.index, visit);
+      for (const idx of expr.indices) walkExprBlocks(idx, visit);
       return;
     case "SliceExpr":
       walkExprBlocks(expr.object, visit);
@@ -965,7 +965,7 @@ function walkFactsStmt(
         if (rootsAt(target.object, counter)) facts.counterWritten = true;
         facts.opaqueEffect = true;
         walkFactsExpr(target.object, counter, seq, facts, nested);
-        walkFactsExpr(target.index, counter, seq, facts, nested);
+        for (const idx of target.indices) walkFactsExpr(idx, counter, seq, facts, nested);
       }
       walkFactsExpr(stmt.value, counter, seq, facts, nested);
       return;
@@ -1038,8 +1038,9 @@ function walkFactsExpr(
 ): void {
   if (
     expr.kind === "IndexExpr" &&
+    expr.indices.length === 1 &&
     isBareName(expr.object, seq) &&
-    isBareName(expr.index, counter)
+    isBareName(expr.indices[0]!, counter)
   ) {
     // The shape's signature: the sequence read by the counter. Its pieces
     // are plain names, so nothing deeper to walk.
@@ -1071,7 +1072,7 @@ function walkFactsExpr(
       return;
     case "IndexExpr":
       walkFactsExpr(expr.object, counter, seq, facts, nested);
-      walkFactsExpr(expr.index, counter, seq, facts, nested);
+      for (const idx of expr.indices) walkFactsExpr(idx, counter, seq, facts, nested);
       return;
     case "SliceExpr":
       if (rootsAt(expr, seq)) facts.sequenceMemberTouched = true;
@@ -1184,7 +1185,7 @@ function stmtUsesCounter(stmt: Stmt, counter: string): boolean {
       }
       return (
         exprUsesCounter(target.object, counter) ||
-        exprUsesCounter(target.index, counter) ||
+        target.indices.some((idx) => exprUsesCounter(idx, counter)) ||
         exprUsesCounter(stmt.value, counter)
       );
     }
@@ -1235,7 +1236,10 @@ function exprUsesCounter(expr: Expr, counter: string): boolean {
     case "FieldExpr":
       return exprUsesCounter(expr.object, counter);
     case "IndexExpr":
-      return exprUsesCounter(expr.object, counter) || exprUsesCounter(expr.index, counter);
+      return (
+        exprUsesCounter(expr.object, counter) ||
+        expr.indices.some((idx) => exprUsesCounter(idx, counter))
+      );
     case "SliceExpr":
       return (
         exprUsesCounter(expr.object, counter) ||

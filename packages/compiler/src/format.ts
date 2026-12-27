@@ -708,7 +708,7 @@ function formatAssignTarget(ctx: FormatContext, target: AssignTarget, level: num
     const obj = castOperandNeedsParens(target.object, false)
       ? `(${formatExpr(ctx, target.object, level)})`
       : formatExpr(ctx, target.object, level);
-    return `${obj}[${formatExpr(ctx, target.index, level)}]`;
+    return `${obj}[${target.indices.map((idx) => formatExpr(ctx, idx, level)).join(", ")}]`;
   }
   const dot = fieldDotNeedsSpace(target.object, target.field) ? ". " : ".";
   const obj = castOperandNeedsParens(target.object, false)
@@ -1083,7 +1083,7 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
         postfixOperandNeedsParens(expr.object) || castOperandNeedsParens(expr.object, false)
           ? `(${formatExpr(ctx, expr.object, level)})`
           : formatExpr(ctx, expr.object, level);
-      return `${obj}[${formatExpr(ctx, expr.index, level)}]`;
+      return `${obj}[${expr.indices.map((idx) => formatExpr(ctx, idx, level)).join(", ")}]`;
     }
     case "SliceExpr": {
       // Slicing is postfix like indexing, and the designed surface spells

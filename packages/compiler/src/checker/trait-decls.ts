@@ -9,6 +9,7 @@ import {
   TypeExpr,
 } from "../ast.js";
 import { Span } from "../span.js";
+import { RhoType } from "../types.js";
 import { typeExprMentionsAny } from "./mono-helpers.js";
 
 /**
@@ -328,6 +329,21 @@ const SELF_ONLY: readonly string[] = ["Self"];
  * the built-ins do; a non-trapping read is an ordinary method the type's
  * author writes (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an
  * index form.
+ *
+ * THE OVERLOAD LAW: an impl may declare further `get` and `set` members
+ * beside this required single-index pair — a bracket list (`t[i, j]`) and
+ * the written method call resolve over the impl's overload set by the
+ * ordinary overload rules (an exact match beats a member reachable only by
+ * widening; two widening-only members are the ambiguity; a list no member
+ * takes is refused at the call, naming the candidate signatures). The
+ * required pair keeps its law untouched; a further overload answers the
+ * type it declares and states its own failure law in its documentation —
+ * under one refusal that holds for every index form: no overload's answer
+ * is a `Result` or an `Option` (the impl is refused naming the trait, the
+ * overload and the trap law), and a read that may fail is an ordinary
+ * method. No index array and no tuple is built at any arity — the list's
+ * components ARE the call's arguments — and dispatch stays compile-time
+ * (`dyn Index` stays out with the rest).
  */
 export function makeIndexTraitDecl(): TraitDecl {
   const zero: Span = { start: 0, end: 0 };
@@ -374,6 +390,38 @@ export function makeIndexTraitDecl(): TraitDecl {
     methods: [getMethod, setMethod],
     span: zero,
   };
+}
+
+/**
+ * The trap answer a member's resolved return type would hand an index form:
+ * the family's display name (`Option` / `Result`) when the type is one of
+ * the two built-in enums, `undefined` otherwise. The impl-side refusal reads
+ * it — no overload of an index form answers `Result` or `Option` (the
+ * bracket's read is the trapping one), so the member is refused naming the
+ * trait, the overload and the trap law, and a read that may fail is an
+ * ordinary method the type's author writes under its own name.
+ */
+export function indexNoTrapAnswer(returnType: RhoType): "Option" | "Result" | undefined {
+  if (returnType.kind !== "enum") return undefined;
+  if (returnType.def.genericBase === "Option") return "Option";
+  if (returnType.def.genericBase === "Result") return "Result";
+  return undefined;
+}
+
+/**
+ * The written-shape half of the same refusal: a return TypeExpr that SPELLS
+ * `Option` or `Result` (either bare or under a module path's head name — the
+ * built-ins have no module path, so the bare name is the whole shape). The
+ * template impl's declaration reads this — its written member types resolve
+ * per instantiation, so the declaration judges the spelling it can see and
+ * the materialization judges the resolved answer.
+ */
+export function writtenNoTrapAnswerShape(returnType: TypeExpr): "Option" | "Result" | undefined {
+  if (returnType.kind !== "NamedType") return undefined;
+  const name = returnType.name;
+  if (name === "Option") return "Option";
+  if (name === "Result") return "Result";
+  return undefined;
 }
 
 /**

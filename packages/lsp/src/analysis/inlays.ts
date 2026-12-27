@@ -253,7 +253,9 @@ function hintCallsInStmt(stmt: Stmt, doc: AnalysisDoc, out: InlayHint[]): void {
       return;
     case "AssignStmt":
       if (stmt.target.kind !== "VarTarget") hintCallsInExpr(stmt.target.object, doc, out);
-      if (stmt.target.kind === "IndexTarget") hintCallsInExpr(stmt.target.index, doc, out);
+      if (stmt.target.kind === "IndexTarget") {
+        for (const idx of stmt.target.indices) hintCallsInExpr(idx, doc, out);
+      }
       hintCallsInExpr(stmt.value, doc, out);
       return;
     case "DeferStmt":
@@ -307,7 +309,7 @@ function hintCallsInExpr(expr: Expr, doc: AnalysisDoc, out: InlayHint[]): void {
       return;
     case "IndexExpr":
       hintCallsInExpr(expr.object, doc, out);
-      hintCallsInExpr(expr.index, doc, out);
+      for (const idx of expr.indices) hintCallsInExpr(idx, doc, out);
       return;
     case "SliceExpr":
       hintCallsInExpr(expr.object, doc, out);

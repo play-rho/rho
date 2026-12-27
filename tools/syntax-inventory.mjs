@@ -582,6 +582,13 @@ export const SYNTAX_INVENTORY = [
     sections: ["Indexing sugar"],
   },
   {
+    file: "index-lists.rho",
+    group: "collections",
+    spellings: ["a[i, j]", "a[i, j] = v", "impl Index for Grid"],
+    spec: ["a[i, j]", "the ordinary overload rules", "no index array and no tuple", "naming the candidate signatures"],
+    sections: ["Indexing sugar"],
+  },
+  {
     file: "get-unchecked.rho",
     group: "collections",
     spellings: ["xs.getUnchecked(i)"],

@@ -517,7 +517,7 @@ function childExprs(expr: Expr): Expr[] {
     case "FieldExpr":
       return [expr.object];
     case "IndexExpr":
-      return [expr.object, expr.index];
+      return [expr.object, ...expr.indices];
     case "SliceExpr":
       return expr.end !== undefined ? [expr.object, expr.start, expr.end] : [expr.object, expr.start];
     case "TryExpr":
@@ -912,7 +912,7 @@ function collectFreeReads(doc: AnalysisDoc, fn: FnDecl, region: ExtractedRegion,
           }
           if (stmt.target.kind === "IndexTarget") {
             const indexSpans: Span[] = [];
-            collectIdentSpansInExpr(stmt.target.index, doc.text, indexSpans);
+            for (const idx of stmt.target.indices) collectIdentSpansInExpr(idx, doc.text, indexSpans);
             for (const span of indexSpans) considerUse(span, doc.text.slice(span.start, span.end));
           }
         }

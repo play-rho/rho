@@ -111,6 +111,7 @@ any of the three surfaces.
 | collection literals — array, map and set spellings | `[1, 2, 3]` `{k: v}` `{}` | `tests/syntax/collection-literals.rho` |
 | constructor sugar — Type.new() beside the capacity and type-argument forms | `Array.new()` `Map.new[string, i32]()` `Bytes.new(n)` | `tests/syntax/constructor-sugar.rho` |
 | indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along, impl Index joins | `a[i]` `a[i] = v` `impl Index for Grid` | `tests/syntax/indexing.rho` |
+| bracket index lists — a[i, j] reads and writes resolve to the Index impl's overload members | `a[i, j]` `a[i, j] = v` `impl Index for Grid` | `tests/syntax/index-lists.rho` |
 | getUnchecked and setUnchecked — the explicit escape hatch | `xs.getUnchecked(i)` | `tests/syntax/get-unchecked.rho` |
 
 ## Option, Result, errors

@@ -77,6 +77,7 @@ import {
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { implMethodShellOf } from "./impl-sig.js";
+import { indexNoTrapAnswer } from "./trait-decls.js";
 import { traitMethodSlotOf, traitMethodTemplateOf } from "./trait-template.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
 import { TS_IDENTIFIER, TS_RESERVED } from "../dts.js";
@@ -608,6 +609,125 @@ return class extends Base {
       depth: this.instanceDepth + 1,
     });
     return sig;
+  }
+
+  /**
+   * Materialize the FURTHER `get`/`set` overload members of a generic trait
+   * impl template (`impl[X] Index for Grid[X]`) for the concrete `instance`:
+   * the template's same-name members after the first — the required member
+   * the trait path materializes — join the instance's overload set under
+   * their own overload-mangled keys, each guarded by the taken check so one
+   * instance materializes one copy of a member. The context window, the
+   * bounds activation, the slice-return refusal and the pending-instance
+   * shape ride the same laws the required member's materialization runs; a
+   * member whose resolved return answers `Result` or `Option` refuses (the
+   * index law's impl-side refusal) and never registers.
+   */
+  instantiateIndexOverloadMembers(
+    instance: StructType | EnumType,
+    methodName: string,
+    wantTrait?: string,
+  ): FnSignature[] {
+    const out: FnSignature[] = [];
+    const base = instance.def.genericBase;
+    if (base === undefined || instance.def.typeArgs === undefined) return out;
+    const traitName = wantTrait ?? "Index";
+    const impl = this.genericTraitImpls.get(base)?.get(traitName);
+    if (impl === undefined) return out;
+    const members = impl.methods.filter((m) => m.name === methodName).slice(1);
+    if (members.length === 0) return out;
+    const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+    if (genericDecl === undefined || genericDecl.typeParams === undefined) return out;
+    const key = displayTypeName(instance.def.name);
+    for (const method of members) {
+      // Own-parameter members refuse at the declaration (E0227); they never
+      // materialize.
+      if (this.isGenericDecl(method.typeParams)) continue;
+      const bindings = new Map<string, RhoType>();
+      const memberConstBindings = new Map<string, ConstArgValue>();
+      genericDecl.typeParams.forEach((param, i) => {
+        const c = instance.def.constArgs?.[i];
+        if (c !== undefined) {
+          memberConstBindings.set(param, c);
+          return;
+        }
+        bindings.set(param, instance.def.typeArgs![i]!);
+      });
+      const prevSelf = this.currentSelfType;
+      const prevBindings = this.typeBindings;
+      const prevConstBindings = this.constBindings;
+      const prevBounds = this.activeBounds;
+      this.currentSelfType = instance;
+      this.typeBindings = bindings;
+      this.constBindings = memberConstBindings.size > 0 ? memberConstBindings : undefined;
+      this.activeBounds = genericDecl.typeParamBounds;
+      let registered = false;
+      let sig: FnSignature;
+      let clone: FnDecl;
+      try {
+        // The mangled key reads the member's RESOLVED parameter types, so
+        // two members differing in parameter types never collide and the
+        // taken check runs before any body clone.
+        const probeParams: FnSignature["params"] = method.params.map((param) => ({
+          name: param.name,
+          type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
+          nameSpan: param.nameSpan,
+        }));
+        const memberMangled = overloadMangledName(`${instance.def.name}__${methodName}`, probeParams);
+        const existing = this.functions.get(memberMangled);
+        if (existing !== undefined) {
+          out.push(existing);
+          registered = true;
+          continue;
+        }
+        const shell = implMethodShellOf(this, instance, method, memberMangled);
+        this.refuseSliceReturnType(shell.returnType, method.returnType?.span ?? method.nameSpan, traitName);
+        sig = shell.sig;
+        sig.traitName = traitName;
+        if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
+        // The index law's one refusal, at the materialization: a member
+        // whose resolved return answers Result or Option never registers
+        // (the declaration refuses the written shapes; a template
+        // parameter's instantiation names the answer here).
+        const trapAnswer = indexNoTrapAnswer(sig.returnType);
+        if (trapAnswer !== undefined) {
+          this.error(
+            `an Index impl's '${methodName}' cannot answer '${typeName(sig.returnType)}': no overload of an index form answers ${trapAnswer} — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')`,
+            method.returnType?.span ?? method.nameSpan,
+            "E0255",
+          );
+          registered = true;
+          continue;
+        }
+        clone = shell.clone;
+        this.prependConstParamLets(clone, memberConstBindings, genericDecl.constParams);
+      } finally {
+        this.currentSelfType = prevSelf;
+        this.typeBindings = prevBindings;
+        this.constBindings = prevConstBindings;
+        this.activeBounds = prevBounds;
+      }
+      if (registered) continue;
+      this.functions.set(sig.name, sig);
+      this.fnDecls.set(sig.name, clone);
+      this.fnOrder.push(sig.name);
+      const byName = this.indexOverloads.get(key) ?? new Map<string, FnSignature[]>();
+      const set = byName.get(methodName) ?? [];
+      set.push(sig);
+      byName.set(methodName, set);
+      this.indexOverloads.set(key, byName);
+      this.pendingInstances.push({
+        mangled: sig.name,
+        decl: clone,
+        bindings,
+        ...(memberConstBindings.size > 0 ? { constBindings: memberConstBindings } : {}),
+        selfType: instance,
+        paramBounds: this.bareParamBounds(method.params, genericDecl.typeParams!, genericDecl.typeParamBounds),
+        depth: this.instanceDepth + 1,
+      });
+      out.push(sig);
+    }
+    return out;
   }
 
   /**

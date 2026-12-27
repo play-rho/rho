@@ -653,7 +653,7 @@ return class extends Base {
     }
     const recv = this.evalBorrowedReceiver(indexExpr.object);
     if (recv === undefined) return false;
-    const idx = this.evalToTemp(indexExpr.index, "unboxFieldIdx");
+    const idx = this.evalToTemp(indexExpr.indices[0]!, "unboxFieldIdx");
     if (idx === undefined) return false;
     const lenT = this.newTemp(I32_TYPE, "unboxFieldLen");
     // Both header words are plain i32 scalars, so the loads ride heap:false

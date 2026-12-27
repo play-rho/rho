@@ -23,7 +23,8 @@ import type { CheckerCtor } from "./core.js";
 import { walkBodyTypeExprs } from "./mono-helpers.js";
 import { moduleOfName } from "./records.js";
 import { tailNameIs } from "./records.js";
-import { OPERATOR_TRAIT_NAMES } from "./trait-decls.js";
+import { OPERATOR_TRAIT_NAMES, indexNoTrapAnswer, writtenNoTrapAnswerShape } from "./trait-decls.js";
+import { overloadMangledName } from "./overload-types.js";
 import { genericTraitMethodConformance } from "./trait-shape.js";
 
 export function WithImpls<TBase extends CheckerCtor>(Base: TBase) {
@@ -143,6 +144,28 @@ return class extends Base {
             );
             continue;
           }
+        }
+      }
+      // The index law's one refusal, at the template's declaration: a
+      // `get`/`set` member whose WRITTEN return names `Option` or `Result`
+      // refuses naming the trait, the overload and the trap law — the
+      // written shapes the declaration can judge itself (a member whose
+      // return names one of the template's own parameters instantiates to
+      // the answer per receiver, and the materialization's resolved check
+      // refuses that there).
+      if (
+        decl.traitName === "Index" &&
+        (method.name === "get" || method.name === "set") &&
+        method.returnType !== undefined
+      ) {
+        const writtenAnswer = writtenNoTrapAnswerShape(method.returnType);
+        if (writtenAnswer !== undefined) {
+          this.error(
+            `an Index impl's '${method.name}' cannot answer ${writtenAnswer}: no overload of an index form answers ${writtenAnswer} — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')`,
+            method.returnType.span,
+            "E0255",
+          );
+          continue;
         }
       }
     }
@@ -863,16 +886,39 @@ return class extends Base {
         // whole-variant replace, a value struct's rides the group ABI
         // field-wise in and out.
       }
-      const mangled = `${tName}__${method.name}`;
+      const primaryMangled = `${tName}__${method.name}`;
+      // An Index impl's `get`/`set` overload join: the trait's required
+      // member registers first under the plain mangled key, and a further
+      // same-name member joins the impl's overload set under its own
+      // overload-mangled key instead of refusing — a bracket list and the
+      // written call resolve over the set by the ordinary overload rules.
+      // The join reads the EXISTING member's trait name: only the Index
+      // trait's own member is the set's primary — an inherent method of the
+      // name (or a generic one) keeps the one-name law and the duplicate
+      // refuses exactly as before this surface existed.
+      const indexOverloadJoin =
+        traitDecl !== undefined &&
+        traitDecl.name === "Index" &&
+        (method.name === "get" || method.name === "set") &&
+        this.functions.get(primaryMangled)?.traitName === "Index";
       if (
-        this.functions.has(mangled) ||
-        this.concreteGenericMethods.get(tName)?.has(method.name) ||
-        this.traitGenericMethods.get(tName)?.has(method.name)
+        !indexOverloadJoin &&
+        (this.functions.has(primaryMangled) ||
+          this.concreteGenericMethods.get(tName)?.has(method.name) === true ||
+          this.traitGenericMethods.get(tName)?.has(method.name) === true)
       ) {
         this.error(
           `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
           method.nameSpan,
           "E0230",
+        );
+        continue;
+      }
+      if (indexOverloadJoin && method.params.some((p) => p.defaultValue !== undefined)) {
+        this.error(
+          `cannot overload '${tName}.${method.name}' while default parameters are in play: resolution reads only the written arguments, so a default inside a set would never fill — write one method whose trailing parameters carry '= expr' and every call omits them there`,
+          method.nameSpan,
+          "E0224",
         );
         continue;
       }
@@ -909,6 +955,28 @@ return class extends Base {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
+      // The one refusal that holds for every index form: no overload of an
+      // index form answers `Result` or `Option` — `t[i]` is the trapping read
+      // (the trait's required `get` answers the trait's `Item` and traps out
+      // of range), and a read that may fail is an ordinary method the type's
+      // author writes under its own name (`tryGet(i) -> Option[Item]`,
+      // `getOr(i, fallback)`). The refused member never registers, so no
+      // bracket and no written call can reach it.
+      if (
+        traitDecl !== undefined &&
+        traitDecl.name === "Index" &&
+        (method.name === "get" || method.name === "set")
+      ) {
+        const trapAnswer = indexNoTrapAnswer(returnType);
+        if (trapAnswer !== undefined) {
+          this.error(
+            `an Index impl's '${method.name}' cannot answer '${typeName(returnType)}': no overload of an index form answers ${trapAnswer} — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')`,
+            method.returnType?.span ?? method.nameSpan,
+            "E0255",
+          );
+          continue;
+        }
+      }
       // A slice return is legal on an INHERENT method under the slice-return law
       // (the body enforces the parameter rule); a trait impl's method keeps
       // the refusal — a trait requirement never spells one (E0221), because
@@ -919,7 +987,9 @@ return class extends Base {
       }
 
       const sig: FnSignature = {
-        name: mangled,
+        name: indexOverloadJoin
+          ? overloadMangledName(primaryMangled, params)
+          : primaryMangled,
         nameSpan: method.nameSpan,
         params,
         returnType,
@@ -968,10 +1038,20 @@ return class extends Base {
           sig.boundarySelf = true;
         }
       }
-      this.functions.set(mangled, sig);
-      this.fnDecls.set(mangled, method);
-      this.fnOrder.push(mangled);
-      typeMethods.set(method.name, sig);
+      this.functions.set(sig.name, sig);
+      this.fnDecls.set(sig.name, method);
+      this.fnOrder.push(sig.name);
+      if (indexOverloadJoin) {
+        // The overload member joins the impl's set; the required member's
+        // methods-table row stays the primary the single-index form reads.
+        const byName = this.indexOverloads.get(tName) ?? new Map<string, FnSignature[]>();
+        const members = byName.get(method.name) ?? [];
+        members.push(sig);
+        byName.set(method.name, members);
+        this.indexOverloads.set(tName, byName);
+      } else {
+        typeMethods.set(method.name, sig);
+      }
     }
 
     // Register the impl so type parameter bounds can be checked against it:
