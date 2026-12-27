@@ -61,16 +61,9 @@ describe("diagnostics numbering law", () => {
       list.push(numberOf(row.code));
       blocks.set(blockOf(row.code), list);
     }
-    // A block's reservedCodes (codes another branch allocated, landing with
-    // its merge) count as present: the walk sees the documented hole as
-    // filled, so an open block stays contiguous through its highest number.
-    for (const block of DIAGNOSTIC_BLOCKS) {
-      for (const code of block.reservedCodes ?? []) {
-        const list = blocks.get(blockOf(code)) ?? [];
-        if (!list.includes(numberOf(code))) list.push(numberOf(code));
-        blocks.set(blockOf(code), list);
-      }
-    }
+    // The walk reads the allocated rows alone: every code a branch
+    // reserved for merge coordination has landed with its row by now, so
+    // an open block stays contiguous through its highest number.
     assert.ok(blocks.size >= 4, `expected at least four blocks, got ${blocks.size}`);
     for (const [block, numbers] of blocks) {
       numbers.sort((a, b) => a - b);
@@ -173,9 +166,6 @@ describe("diagnostics numbering law", () => {
           numberOf(row.code),
         ),
       );
-      for (const reserved of DIAGNOSTIC_BLOCKS.find((b) => b.prefix === block)?.reservedCodes ?? []) {
-        used.add(numberOf(reserved));
-      }
       let n = Math.max(100 * Number(block[2]), 1);
       while (used.has(n)) n++;
       assert.equal(
