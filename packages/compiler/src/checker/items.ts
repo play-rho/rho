@@ -1050,7 +1050,7 @@ return class extends Base {
         }
         if (!this.hasTraitImpl(trait.name, concrete) && !this.builtinBoundHolds(trait.name, concrete)) {
           this.error(
-            `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
+            `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')${this.primitiveBoundNote(trait.name, concrete)}`,
             span,
             "E0230",
           );
@@ -1076,6 +1076,19 @@ return class extends Base {
       return this.canShow(concrete, new Set());
     }
     return false;
+  }
+
+  /**
+   * The primitive note on an unsatisfied bound: when the concrete argument
+   * is a primitive and the bound names an operator trait, the refusal says
+   * what the trait holds on here — the trait rides its operator, and the
+   * operator is defined on a fixed set of widths (`Cmp` orders the numerics
+   * and char, `Rem` and the bitwise/shift traits live on the integer
+   * widths). Every other miss keeps the plain wording.
+   */
+  primitiveBoundNote(trait: string, concrete: RhoType): string {
+    if (concrete.kind !== "prim" || !OPERATOR_TRAIT_NAMES.has(trait)) return "";
+    return ` — the trait holds on a primitive only where its operator is defined: '${typeName(concrete)}' carries none of '${trait}'`;
   }
 
   /**

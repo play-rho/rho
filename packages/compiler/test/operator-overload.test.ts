@@ -1187,7 +1187,7 @@ describe("operator overloading: the traits' primitive half", () => {
         return 0;
       }
     `,
-      "'bool' does not implement 'Cmp'",
+      "'bool' does not implement 'Cmp' (bound of parameter 'T' in 'maximum') — the trait holds on a primitive only where its operator is defined: 'bool' carries none of 'Cmp'",
     );
     expectError(
       `
