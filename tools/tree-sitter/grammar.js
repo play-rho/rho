@@ -440,10 +440,14 @@ module.exports = grammar({
 
     // `impl Type { ... }` is an inherent impl; `impl Trait for Type { ... }`
     // implements a trait, and either side may carry type arguments
-    // (`impl From[InnerErr] for OuterErr`, `impl Draw for Tag[T]`).
+    // (`impl From[InnerErr] for OuterErr`, `impl Draw for Tag[T]`). The
+    // block may bound the type's parameters first
+    // (`impl[T: Dtype] NdArray[T] { ... }`) — the bracket list always
+    // begins the block's own parameters, never the target.
     impl_declaration: ($) =>
       seq(
         "impl",
+        optional($.type_parameters),
         choice(
           field("type", $._type_expression),
           seq(

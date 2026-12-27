@@ -159,6 +159,32 @@ modules section).
   conversion is a trait method, reached through the type parameter, never through
   the projected type.
 
+### Impl block bounds
+
+- An impl block may bound a type parameter the declaration leaves free —
+  `impl[T: Dtype] NdArray[T] { ... }` (inherent) and `impl[T: Dtype] Add for
+  NdArray[T]` (a trait impl) both parse. The declaration's own bounds still hold;
+  the block's are additional, and the block's parameter list names the type's own
+  parameters, in order, with the target spelled whole — a bounded block is a
+  template over every carrying instance, and fixing a subset of the parameters
+  keeps the unbounded spelling (`impl NdArray[i32, U]`).
+- A member of a bounded block — a method, an operator, a trait requirement — is a
+  candidate for an instance only where the instance's type argument carries the
+  block's bound. A call that does not carry it refuses naming the missing bound
+  and the block (E0254); the editor's completions hide the member the same way.
+- Coherence: at most one impl of one trait for one generic type head, whatever
+  its bounds — a bounded and an unbounded impl of one trait for the same head
+  overlap and refuse (E0207), as two bounded ones do; bounds never specialize.
+  Two inherent blocks on one type whose bounds differ may not declare the same
+  method name — blocks do not overload, so the second declaration refuses
+  (E0230), while two blocks whose bounds coincide refuse as the identical
+  patterns they are (E0207).
+- Inside the block the parameter carries every bound, the declaration's and the
+  block's — a projection (`T.Compute`), an operator and a method call on the
+  parameter resolve alike. Monomorphization stays per instantiation: a bounded
+  block's methods compile per carrying instance with no runtime test of the
+  bound, and a block whose bound no instantiation carries never materializes.
+
 ### Const generics
 
 - A type parameter may be a `const` of scalar type: the head writes `const N: i32`,

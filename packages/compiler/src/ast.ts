@@ -494,6 +494,18 @@ export interface ImplDecl {
   kind: "ImplDecl";
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The block's own type parameters (`impl[T: Dtype] NdArray[T]`'s `[T: Dtype]`),
+   * type and `const` alike in written order. Present only on the bounded-impl
+   * spelling: the list names the target type's own parameters, in order, and
+   * the bounds it spells are ADDITIONAL to the declaration's — the block's
+   * members resolve only where an instance's type argument carries them.
+   */
+  typeParams?: string[];
+  /** The block's own `const` parameters (`impl[const N: i32] Row[N]`), in written order — see ConstParamDecl. */
+  constParams?: ConstParamDecl[];
+  /** Trait bounds spelled on the block's parameters; present when at least one is bounded. */
+  typeParamBounds?: TypeParamBound[];
   traitName?: string;
   traitNameSpan?: Span;
   /**

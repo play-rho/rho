@@ -265,6 +265,23 @@
           }
         },
         {
+          "match": "\\b(impl)\\s*(\\[)([^\\[\\]]*)(\\])",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.impl.rho"
+            },
+            "2": {
+              "name": "punctuation.brackets.square.rho"
+            },
+            "3": {
+              "name": "entity.name.type.parameter.rho"
+            },
+            "4": {
+              "name": "punctuation.brackets.square.rho"
+            }
+          }
+        },
+        {
           "match": "\\b(impl)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(\\[)([a-zA-Z_][a-zA-Z0-9_]*(?:\\s*,\\s*[a-zA-Z_][a-zA-Z0-9_]*)*)(\\])",
           "captures": {
             "1": {

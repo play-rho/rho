@@ -218,6 +218,18 @@ const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: s
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
 ]);
 
+/**
+ * The builtin type spellings an impl block's parameter list refuses by name,
+ * at the parse: `impl [` always begins the block's own parameter list (an
+ * impl target is never a fixed-array type), so a bracket holding one of
+ * these is the near-miss — a stray bracket meant for the target — and the
+ * parser's teaching word fires here, never the checker's late shadow error.
+ */
+const IMPL_PARAM_TYPE_NEAR_MISS: ReadonlySet<string> = new Set([
+  "i32", "i64", "f32", "f64", "bool", "byte", "u32", "u64", "u16", "i8", "i16", "char", "string",
+  "Array", "Map", "Set", "Weak", "Option", "Result", "Bytes", "Slice",
+]);
+
 /** The reserved-word refusal the identifier expectations share, at `span`. */
 function reservedWordMessage(pin: { word: string; pin: string }): string {
   return `'${pin.word}' is a reserved word — reserved for ${pin.pin}`;
@@ -1916,6 +1928,23 @@ class Parser {
 
   private parseImplDecl(startSpan: Span, attributes: Attribute[]): ImplDecl {
     this.expect("Impl", "'impl'");
+    // The block's own parameter list (`impl[T: Dtype] NdArray[T]`): the
+    // bounded-impl spelling, the same grammar a struct's or an fn's list
+    // takes (bounds included). The bracket ALWAYS begins the list — an impl
+    // target can never legally be a fixed-array type — so a parameter that
+    // names a builtin type is the near-miss the parser teaches here, never a
+    // late shadow error from the checker.
+    const blockParams = this.parseTypeParams(false);
+    if (blockParams !== undefined) {
+      for (const name of blockParams.names) {
+        if (IMPL_PARAM_TYPE_NEAR_MISS.has(name)) {
+          this.error(
+            `type parameter '${name}' of the impl block shadows the type '${name}' — 'impl [' always begins the block's parameter list ('impl[T: Bound] Target[T]'), because an impl target is never a fixed-array type; the brackets never carry the target`,
+            this.peek().span,
+          );
+        }
+      }
+    }
     const firstType = this.parseTypeExpr();
     let traitName: string | undefined;
     let traitNameSpan: Span | undefined;
@@ -2066,6 +2095,11 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (blockParams !== undefined) {
+      decl.typeParams = blockParams.names;
+      if (blockParams.constParams !== undefined) decl.constParams = blockParams.constParams;
+      if (blockParams.bounds !== undefined) decl.typeParamBounds = blockParams.bounds;
+    }
     if (assocTypes.length > 0) decl.assocTypes = assocTypes;
     if (assocConsts.length > 0) decl.assocConsts = assocConsts;
     if (attributes.length > 0) decl.attributes = attributes;

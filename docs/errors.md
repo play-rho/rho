@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, and the async marks' laws — allocated through the current set; the next family takes `E0253` |
+| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, and E0254 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block) — allocated through the current set; the next family takes `E0255` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (E0300 the build feature gates family — the disabled-feature refusal, E0301 the panic hook's intrinsic-module-only registration, E0302 the host surface's wasi-tier gate, E0303 the target-arm coverage family, E0304 the handle capability law, E0305 the shared region's build contract) and the next capability or feature family takes the table's next code — allocated through the current set; the next family takes `E0306` |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
@@ -2131,6 +2131,43 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:3:11: error[E0252]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+```
+
+<a id="E0254"></a>
+
+### E0254 — impl-bound-not-carried
+
+`E0254` · type checker · impl block bounds
+
+a call, method or member of an impl block that declares its own bounds resolves only where the instance's type argument carries them: the call's argument implements none of the bound's traits (or binds a constrained associated type differently), so the block is no candidate for the instance; the refusal names the missing bound and the block
+
+**Cause.** an impl block may bound a type parameter the declaration leaves free (`impl[T: Dtype] NdArray[T] { ... }`) — the declaration's own bounds still hold and the block's are additional, and a member of the block is a candidate for an instance only where the instance's argument carries the block's bound. A call whose argument does not carry it (no impl of the bounding trait for that argument) matches no declaring impl that resolves: bounds never specialize, so the bounded block and an unbounded one are distinct candidate sets joined only by the method-name law
+
+**Fix.** implement the bound's trait for the argument type beside the block (the ordinary `impl Trait for Type`), or call the member on an instance that carries the bound; the coherence law keeps one impl of one trait per type head whatever its bounds, so the fix is an impl for the missing argument, never a second block
+
+**Example message.**
+
+```text
+the call's instance does not carry the bound the block needs: 'bool' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+trait Dtype {}
+struct Cell {}
+struct NdArray[T] { v: T }
+impl[T: Dtype] NdArray[T] {
+  fn loadWindow(self) -> i32 { return 0; }
+}
+fn main() -> i32 {
+  let a = NdArray[Cell] { v: Cell {} };
+  return a.loadWindow();
+}
+```
+
+```text
+main.rho:9:12: error[E0254]: the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds
 ```
 
 <a id="E0300"></a>

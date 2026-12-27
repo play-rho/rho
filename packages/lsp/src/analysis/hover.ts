@@ -438,6 +438,35 @@ const BRACE_BODY_OWNERS = new Set([
 // ---------------------------------------------------------------------------
 
 /**
+ * The bounded-impl header hover: the header line of an impl block that
+ * carries its own parameter list, when `offset` sits inside that header
+ * (from the `impl` word through the target type). Null for unbounded
+ * headers — their names answer through the ordinary type/trait hovers.
+ */
+function implHeaderHoverAt(doc: AnalysisDoc, offset: number, range: LspRange): Hover | null {
+  for (const item of doc.module.items) {
+    if (item.kind !== "ImplDecl") continue;
+    if (item.typeParams === undefined || item.typeParams.length === 0) continue;
+    const headerEnd = item.targetType.span.end;
+    if (offset < item.span.start || offset > headerEnd) continue;
+    const params = item.typeParams.map((p) => {
+      const c = item.constParams?.find((cc) => cc.name === p);
+      if (c !== undefined) return `const ${c.name}: ${formatTypeExpr(c.type)}`;
+      const bound = item.typeParamBounds?.find((b) => b.param === p);
+      if (bound === undefined) return p;
+      return `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
+    });
+    const target = formatTypeExpr(item.targetType);
+    const traitPart = item.traitName !== undefined ? `${item.traitName} for ` : "";
+    return {
+      contents: rhoMarkdown(`impl[${params.join(", ")}] ${traitPart}${target}`),
+      range,
+    };
+  }
+  return null;
+}
+
+/**
  * The signature lines a function name's hover shows: one line per overload
  * member when the name is an overload set, else the single signature. A
  * later member's own signature carries the mangled internal name, so every
@@ -477,6 +506,14 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   const word = interp !== undefined ? doc.text.slice(interp.start, interp.end) : token.text;
   const range = spanToRange(doc.text, interp ?? token.span);
   const ctx = findAstContext(doc.module, offset);
+
+  // A bounded impl block's header (`impl[T: Dtype] NdArray[T]`): hovering
+  // anywhere in the header — the `impl` word, a parameter, a bound trait or
+  // the target — shows the block's header line, bounds spelled, the same
+  // truth the checker collects from it. Unbounded headers keep the
+  // name-based hovers (the type's or trait's own).
+  const implHeader = implHeaderHoverAt(doc, offset, range);
+  if (implHeader !== null) return implHeader;
 
   // A variant-as-fn-value path (`E2.A` where the expected type is the fn
   // type `(P) -> E2`): hover spells the constructor's fn type — the value the

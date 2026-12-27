@@ -39,6 +39,7 @@ import {
   layoutStructFields,
   packedFieldTypeLegal,
   typeName,
+  typesEqual,
 } from "../types.js";
 import { unboxedStructLayout } from "../grouparray.js";
 import { boundaryAbiValue } from "../abi.js";
@@ -912,7 +913,18 @@ return class extends Base {
     if (type.kind === "struct" || type.kind === "enum") {
       const base = type.def.genericBase;
       if (base !== undefined) {
-        return this.genericTraitImpls.get(base)?.has(trait) ?? false;
+        const template = this.genericTraitImpls.get(base)?.get(trait);
+        if (template === undefined) return false;
+        // The candidate gate: a bounded template satisfies the trait only
+        // where the instance's type argument carries the template's bounds —
+        // bounds never specialize, and an impl block's members resolve only
+        // where the bound holds (the coherence law keeps one template per
+        // (trait, base), so the gate is the whole answer here).
+        if (template.typeParamBounds !== undefined && template.typeParamBounds.length > 0) {
+          const params = this.genericStructs.get(base)?.typeParams ?? this.genericEnums.get(base)?.typeParams ?? [];
+          if (!this.boundsCarriedByArgs(template.typeParamBounds, type.def.typeArgs ?? [], params)) return false;
+        }
+        return true;
       }
     }
     return false;
@@ -1166,6 +1178,43 @@ return class extends Base {
     // holds at this instantiation exactly when the concrete argument's impl
     // binds `Item` as `i32`.
     this.checkAssocConstraintsSatisfied(bounds, bindings, span, declName);
+  }
+
+  /**
+   * The candidate gate's predicate: whether `args` (an instance's type
+   * arguments, in the declaration's parameter order) carry `bounds` — every
+   * bounding trait has an impl for the argument, and every bound's
+   * associated-type constraint holds as written. A non-concrete argument
+   * (an error, or a slot the enclosing declaration has not fixed) skips
+   * like `checkBoundsSatisfied`'s own law: the enclosing check verifies at
+   * the same site. This is the PURE half of `checkBoundsSatisfied` — no
+   * diagnostics, no materialization — for the match gate and the
+   * hasTraitImpl template branch, which must answer without reporting.
+   */
+  boundsCarriedByArgs(bounds: TypeParamBound[], args: RhoType[], params: readonly string[]): boolean {
+    for (const bound of bounds) {
+      const idx = params.indexOf(bound.param);
+      const concrete = idx >= 0 ? args[idx] : undefined;
+      if (concrete === undefined || concrete.kind === "error") continue;
+      for (const trait of bound.traits) {
+        if (!this.traits.has(trait.name)) continue; // reported at declaration
+        if (!this.hasTraitImpl(trait.name, concrete) && !this.builtinBoundHolds(trait.name, concrete)) {
+          return false;
+        }
+        // The bound's associated-type constraints (`T: Iter[Item = i32]`)
+        // hold exactly when the concrete impl binds the member as written.
+        const traitDecl = this.traits.get(trait.name)!;
+        for (const constraint of trait.assoc ?? []) {
+          if (this.assocMemberOf(traitDecl, constraint.name) !== "type") continue;
+          const actual = this.materializeAssocType(trait.name, constraint.name, concrete, constraint.nameSpan);
+          if (actual === undefined) continue; // reported at the projection
+          const required = this.resolveTypeExpr(constraint.type);
+          if (required.kind === "error") continue;
+          if (!typesEqual(actual, required)) return false;
+        }
+      }
+    }
+    return true;
   }
 
   /**

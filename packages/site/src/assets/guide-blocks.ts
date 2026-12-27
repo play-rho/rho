@@ -462,7 +462,7 @@ fn main() {
         blocks: [
           { kind: "rho", card: { shape: "example", file: "generics.rho" } },
           { kind: "rho", card: { shape: "example", file: "trait-bounds.rho" } },
-          { kind: "rho", card: { shape: "example", file: "projection-params.rho" } },
+          { kind: "rho", card: { shape: "example", file: "projection-params.rho", needs: ["std/test"] } },
         ],
       },
     ],

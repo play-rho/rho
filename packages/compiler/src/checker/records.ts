@@ -28,6 +28,7 @@ import {
   Pattern,
   StringLitExpr,
   TryExpr,
+  TypeParamBound,
   WhileStmt,
 } from "../ast.js";
 import { Diagnostic, Span } from "../span.js";
@@ -455,6 +456,14 @@ export interface GenericImplEntry {
   free: boolean[];
   /** The resolved concrete type at a fixed position (`impl List[i32]`'s `i32`). */
   fixed: (RhoType | undefined)[];
+  /**
+   * The block's own bounds (`impl[T: Dtype] NdArray[T]`'s `[T: Dtype]`) —
+   * additional to the declaration's. A bounded block is a candidate only
+   * where the instance's type argument carries the bounds: the match gate
+   * reads this, and the E0254 voice names the missing bound from it.
+   * Absent on an unbounded block.
+   */
+  bounds?: TypeParamBound[];
   /**
    * The folded constant at a fixed CONST position (`impl Mat[3, 2]`'s `3`),
    * parallel to the params — `undefined` at every type position and at a

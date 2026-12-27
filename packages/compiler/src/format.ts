@@ -1690,10 +1690,14 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
     im.traitTypeArgs !== undefined && im.traitTypeArgs.length > 0
       ? `[${im.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
       : "";
+  // The block's own parameter list (`impl[T: Dtype] NdArray[T]`) prints
+  // before the target, exactly where the grammar reads it — the bounded-impl
+  // spelling keeps every written bound and const parameter.
+  const blockParams = formatTypeParams(im.typeParams, im.typeParamBounds, im.constParams);
   const header =
     im.traitName !== undefined
-      ? `impl ${displayName(im.traitName)}${traitArgs} for ${target} `
-      : `impl ${target} `;
+      ? `impl${blockParams} ${displayName(im.traitName)}${traitArgs} for ${target} `
+      : `impl${blockParams} ${target} `;
   return printBraced(
     ctx,
     header,

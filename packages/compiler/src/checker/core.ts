@@ -341,6 +341,15 @@ export interface PendingFnInstance {
    * type parameter type: parameter name -> type parameter name + bound traits.
    */
   paramBounds?: Map<string, { typeParam: string; traits: string[] }> | undefined;
+  /**
+   * The OWNER's merged bounds (an impl-materialized method's declaration
+   * bounds joined with the impl block's own): the drain activates them as
+   * the body's active bounds, so a projection on the owner's parameter
+   * (`T.Store`) resolves in the body even where no bare parameter carries
+   * it. Absent on a plain fn instance, whose declaration's own bounds are
+   * the whole set.
+   */
+  ownerBounds?: TypeParamBound[];
   /** Instantiation chain depth of this instance (runaway guard). */
   depth: number;
 }
@@ -1579,6 +1588,11 @@ export interface Checker {
     span: Span,
     declName: string,
   ): void;
+  /** The pure candidate-gate predicate: whether the arguments carry the bounds (no diagnostics). */
+  boundsCarriedByArgs(bounds: TypeParamBound[], args: RhoType[], params: readonly string[]): boolean;
+  builtinBoundHolds(trait: string, concrete: RhoType): boolean;
+  /** The E0254 voice: reports the missing bound and the block, answers whether it did. */
+  boundDroppedImplVoice(base: string, args: RhoType[], methodName: string, span: Span): boolean;
   validateTraitAssocMembers(trait: TraitDecl): void;
   assocMemberOf(trait: TraitDecl, member: string): "type" | "const" | undefined;
   collectImplAssocBindings(

@@ -2424,6 +2424,10 @@
         {
           "type": "method_declaration",
           "named": true
+        },
+        {
+          "type": "type_parameters",
+          "named": true
         }
       ]
     }
