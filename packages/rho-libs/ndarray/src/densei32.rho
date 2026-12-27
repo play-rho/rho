@@ -510,7 +510,7 @@ pub fn add(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.addInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a - b` cellwise, row-major — the readable convenience answering a NEW
@@ -537,7 +537,7 @@ pub fn sub(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.subInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a * b` cellwise, row-major — the readable convenience answering a NEW
@@ -564,7 +564,7 @@ pub fn mul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.mulInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a / b` cellwise, row-major — the readable convenience answering a NEW
@@ -602,7 +602,7 @@ pub fn div(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.divInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a + s` in every cell — the scalar convenience answering a NEW array
@@ -626,7 +626,7 @@ pub fn addScalar(a: NdArray, s: i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.addScalarInto(cells, a.data, s).unwrapOr(());
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `a - s` in every cell — the scalar convenience answering a NEW array
@@ -649,7 +649,7 @@ pub fn subScalar(a: NdArray, s: i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.subScalarInto(cells, a.data, s).unwrapOr(());
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `a * s` in every cell — the scalar convenience answering a NEW array
@@ -673,7 +673,7 @@ pub fn mulScalar(a: NdArray, s: i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.mulScalarInto(cells, a.data, s).unwrapOr(());
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `a / s` in every cell — the scalar convenience. Division truncates
@@ -703,7 +703,7 @@ pub fn divScalar(a: NdArray, s: i32) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.divScalarInto(cells, a.data, s).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `f` over every cell, row-major — the readable convenience answering a
@@ -727,7 +727,7 @@ pub fn map(a: NdArray, f: (i32) -> i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   mapCore(cells, a.data, f);
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `f` over every aligned cell pair, row-major — the readable convenience
@@ -755,7 +755,7 @@ pub fn zipMap(a: NdArray, b: NdArray, f: (i32, i32) -> i32) -> Result[NdArray, N
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   zipMapCore(cells, a.data, b.data, f);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 // ------------------------------------------------------------- masks --
@@ -823,7 +823,7 @@ fn maskOf(a: NdArray, b: NdArray, keep: (i32, i32) -> i32) -> Result[NdArray, Nd
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   zipMapCore(cells, a.data, b.data, keep);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// The equality mask: a NEW array of `a`'s shape, cell i exactly `1`
@@ -1536,7 +1536,7 @@ pub fn matmul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let mut cells: Array[i32] = Array.new(m * n, 0);
   matmulCore(cells, a.data, b.data, m, k, n);
   let shape: Array[i32] = [m, n];
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// The i32 gemm pass: `out` (m x n, arrived zeroed) accumulates `a` (m x
@@ -1853,7 +1853,7 @@ pub fn row(a: NdArray, i: i32) -> Result[NdArray, NdErr] {
   for j in 0..cols {
     cells[j] = a.data[base + j];
   }
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// One column of a rank-2 array as a rank-1 array: the cells
@@ -1891,7 +1891,7 @@ pub fn col(a: NdArray, j: i32) -> Result[NdArray, NdErr] {
   for r in 0..rows {
     cells[r] = a.data[r * cols + j];
   }
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// The array read at a bigger shape: every cell of `shape` holds the
@@ -1960,7 +1960,7 @@ pub fn addBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = broadcastShape(a.shape, b.shape)?;
   let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
   broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, addCell);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a - b` cellwise under the broadcast join — the `addBroadcast`
@@ -1986,7 +1986,7 @@ pub fn subBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = broadcastShape(a.shape, b.shape)?;
   let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
   broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, subCell);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a * b` cellwise under the broadcast join — the `addBroadcast`
@@ -2012,7 +2012,7 @@ pub fn mulBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = broadcastShape(a.shape, b.shape)?;
   let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
   broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, mulCell);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a / b` cellwise under the broadcast join — the `addBroadcast`
@@ -2050,7 +2050,7 @@ pub fn divBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   }
   let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
   broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, divCell);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `out := a + b` cellwise under the broadcast join, into the caller's
