@@ -17,6 +17,7 @@ import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
 import { simdSurfaceEnabled } from "./features.js";
 import { pipelineConfigOf, runPassPipeline, type PipelineOverrides } from "./pipeline.js";
+import type { UnwindPadResult } from "./unwind.js";
 import { passDevFromEnv, printPassDevReport } from "./pipeline-dev.js";
 import { attributesSelect, buildTarget, enabledFeatures, SHARED_REGION_ORPHAN_MESSAGE, firstFailingCfg } from "./capabilities.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.js";
@@ -583,6 +584,7 @@ function compileChecked(
     reuse?: ProjectOptions["reuse"];
   } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
+  forcedUnwindPads?: UnwindPadResult, // test-only
 ): CompileResult {
   // The build's debug flag decides whether debug_assert checks lower at all
   // (off: the call compiles to nothing, its condition never evaluated). The
@@ -682,7 +684,7 @@ function compileChecked(
   // the verifier held (an abort build never reaches it — no function
   // carries pad facts); its failure branch is the composition's own law,
   // E0901.
-  const unwindPads = outputs.unwindPads;
+  const unwindPads = forcedUnwindPads ?? outputs.unwindPads;
   if (unwindPads !== undefined && !unwindPads.ok) {
     return {
       ok: false,
@@ -765,6 +767,29 @@ export function compileWithForcedRcVerify(
   forcedRcVerify: RcVerifyResult,
 ): CompileResult {
   return compileChecked(checked, undefined, forcedRcVerify);
+}
+
+/**
+ * Run the lowering + RC + emit tail of `compile` on an already-checked
+ * module, with the landing-pad composition's result replaced by
+ * `forcedUnwindPads`. `opts` rides through, so the caller compiles with
+ * `panic: "unwind"` — the only build whose pipeline carries pad facts — and
+ * the forced failure shape is what the emit tail's E0901 branch reads.
+ *
+ * // test-only
+ * No rho source can reach `compile`'s landing-pad refusal branch: the pads
+ * compose from rc-insert's own recorded facts, so the verification firing
+ * means a compiler bug. The test suite drives the branch through this
+ * injection point instead, pinning the failure shape (`ok: false`, E0901
+ * diagnostics merged in). Not part of the supported API; do not call from
+ * production code.
+ */
+export function compileWithForcedUnwindPads(
+  checked: CheckResult,
+  opts: Parameters<typeof compileChecked>[1],
+  forcedUnwindPads: UnwindPadResult,
+): CompileResult {
+  return compileChecked(checked, opts, undefined, forcedUnwindPads);
 }
 
 /**
@@ -1529,6 +1554,7 @@ export { devirtualizeAcrossCalls } from "./devirt-inter.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export { elideReadOnlyCallRetains, elideReadOnlyParamRetains } from "./rcborrow.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
+export type { UnwindPadResult } from "./unwind.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoRefused, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, RhoFsUnavailable, RhoPollUnavailable, simdSupported, readSharedMemoryImport, readMemoryLimits, trapState, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
