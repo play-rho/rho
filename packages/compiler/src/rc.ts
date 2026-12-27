@@ -142,6 +142,13 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
     `rho_simd_bytes_store_${l}`,
   ]),
   ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}`),
+  // The typed scalar loads/stores over byte storage: the same no-dup
+  // receiver law as the scalar access helpers, all three carriers — the
+  // blind `_b` suffix produces the borrowed twins.
+  ...["i8", "u8", "i16", "u16", "i32", "u32", "i64", "f32", "f64"].flatMap((f) => [
+    `rho_bytes_load_${f}`,
+    `rho_bytes_store_${f}`,
+  ]),
   // The escape-hatch spellings borrow exactly like their checked twins.
   ...["f32x4", "i32x4", "f64x2", "i64x2", "i16x8"].flatMap((l) => [
     `rho_simd_load_${l}_unchecked`,
@@ -152,6 +159,10 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
     `rho_simd_bytes_store_${l}_unchecked`,
   ]),
   ...["ext8x8_s", "ext8x8_u", "ext16x4_s", "ext16x4_u", "ext32x2_s", "ext32x2_u"].map((e) => `rho_simd_bytes_load_${e}_unchecked`),
+  ...["i8", "u8", "i16", "u16", "i32", "u32", "i64", "f32", "f64"].flatMap((f) => [
+    `rho_bytes_load_${f}_unchecked`,
+    `rho_bytes_store_${f}_unchecked`,
+  ]),
 ]);
 
 /**

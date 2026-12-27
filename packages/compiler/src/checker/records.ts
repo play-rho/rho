@@ -52,6 +52,7 @@ import {
   FloatClassOp,
   FloatMathOp,
   IntBitOp,
+  ScalarMemForm,
   SimdOp,
 } from "./surfaces.js";
 
@@ -241,6 +242,12 @@ export interface BuiltinCallInfo {
   | "simd_bridge"
   | "simd_load"
   | "simd_store"
+  // The typed scalar loads/stores over byte storage (Bytes, Array[byte],
+  // Slice[byte]): the lowering turns each into the `rho_bytes_load_*` /
+  // `rho_bytes_store_*` call the emit plan expands into its ONE wasm memory
+  // instruction at the site — the same in-place law the window shapes keep.
+  | "scalar_load"
+  | "scalar_store"
   // The threads tier's atomic primitives (std/atomic's vocabulary; the
   // lowering turns each into the `rho_atomic_*` call the emit plan expands
   // into its one wasm atomic instruction).
@@ -379,6 +386,8 @@ export interface BuiltinCallInfo {
   simdExt?: "8x8_s" | "8x8_u" | "16x4_s" | "16x4_u" | "32x2_s" | "32x2_u";
   /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
   simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked" | "slice" | "slice_unchecked";
+  /** For scalar_load / scalar_store: which typed scalar form the call names (i8, u8, i16, u16, i32, u32, i64, f32, f64). */
+  scalarForm?: ScalarMemForm;
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
   /** For int_bits: which bit intrinsic the call names. */

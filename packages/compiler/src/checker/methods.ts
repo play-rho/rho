@@ -31,6 +31,8 @@ import {
   INT_BIT_METHODS,
   MUTATING_BUILTIN_METHODS,
   RETIRED_UNSIGNED_METHODS,
+  SCALAR_MEM_METHODS,
+  ScalarMemForm,
   SIMD_ARRAY_METHODS,
   SIMD_BYTES_METHODS,
   SIMD_FAMILY_METHODS,
@@ -38,11 +40,22 @@ import {
   SIMD_SPLAT_METHODS,
   SIMD_V128_METHODS,
   laneIndexOf,
+  scalarMemFormTypeName,
   shuffleLanesOf,
   simdArrayElemOf,
   simdHalfElemOf,
   simdScalarTypeOf,
 } from "./surfaces.js";
+
+/**
+ * The byte-storage scalar loads' names, reads both spellings — the live
+ * view's observing-read surface (the window loads' law: reads extend
+ * nothing, move nothing, write nothing). Derived from the table so the
+ * surface and the view law can never drift apart.
+ */
+const SCALAR_LOAD_NAMES_READ: ReadonlySet<string> = new Set(
+  [...SCALAR_MEM_METHODS.entries()].filter(([, shape]) => !shape.store).map(([name]) => name),
+);
 
 export function WithMethods<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -109,8 +122,60 @@ return class extends Base {
       methodName === "loadF32x4" ||
       methodName === "loadI32x4" ||
       methodName === "loadF32x4Unchecked" ||
-      methodName === "loadI32x4Unchecked"
+      methodName === "loadI32x4Unchecked" ||
+      // The typed scalar loads over byte storage: reads of a width through
+      // the binding's own slot, exactly the window loads' law — the stores
+      // are writes and stay out.
+      SCALAR_LOAD_NAMES_READ.has(methodName)
     );
+  }
+
+  /**
+   * The typed scalar load/store over byte storage, resolved: the receiver is
+   * `Bytes`, `Array[byte]` or `Slice[byte]` (the caller has checked the
+   * carrier), the name one of `SCALAR_MEM_METHODS`. The offset is an i32
+   * BYTE offset; a load answers its form's own scalar type, a store takes
+   * the value of that type and answers unit — the argument law is the
+   * element law's (`Array[T].set`'s unify), so a literal adapts and a wider
+   * word refuses until it is converted. The checker registers the
+   * `scalar_load` / `scalar_store` builtin call; the lowering turns it into
+   * the one `rho_bytes_(load|store)_<form>` site whose expansion is the one
+   * wasm instruction, and no SIMD capability is demanded: plain memory
+   * accesses are not SIMD.
+   */
+  checkScalarMemMethodCall(
+    expr: CallExpr,
+    methodName: string,
+    shape: import("./surfaces.js").ScalarMemShape,
+    carrier: "array" | "bytes" | "slice",
+  ): RhoType {
+    const form: ScalarMemForm = shape.form;
+    // Arity before indexing: parser recovery can hand over a call with fewer
+    // arguments than the shape wants, and the surface's E0230 voice keeps
+    // the report graceful.
+    const wantArgs = shape.store ? 2 : 1;
+    if (expr.args.length !== wantArgs) {
+      this.error(
+        `Typed scalar method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
+        expr.span,
+        "E0230",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
+    const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
+    this.unify(idx, this.ctx.i32, expr.args[0]!.span, `${carrier === "slice" ? "Slice" : carrier === "array" ? "Array" : "Bytes"}.${methodName} byte offset`, expr.args[0]!);
+    const scalarName = scalarMemFormTypeName(form);
+    const scalarType = this.ctx.prim(scalarName as import("../types.js").PrimName);
+    const over = (shape.unchecked ? `${carrier}_unchecked` : carrier) as "array" | "bytes" | "slice" | "array_unchecked" | "bytes_unchecked" | "slice_unchecked";
+    if (shape.store) {
+      const vt = this.checkExpr(expr.args[1]!, scalarType);
+      this.unify(vt, scalarType, expr.args[1]!.span, `.${methodName} value`);
+      this.builtinCalls.set(expr, { kind: "scalar_store", isMethod: true, scalarForm: form, simdOver: over });
+      return this.ctx.unit;
+    }
+    this.builtinCalls.set(expr, { kind: "scalar_load", isMethod: true, scalarForm: form, simdOver: over });
+    return scalarType;
   }
 
   /**
@@ -618,6 +683,27 @@ return class extends Base {
         // the kernel's call sites).
         return this.ctx.simd(shape.lanes);
       }
+      // Typed scalar loads/stores over byte storage: the Array[byte] carrier
+      // shares the Bytes header law (length at +12, the byte payload behind
+      // the data pointer), so the byte element's array carries the whole
+      // scalar surface — one name, one width, the same lowering. Any other
+      // element type refuses: a word-wide array's slots are its element's
+      // own, and byte offsets are the byte storage's surface alone.
+      if (SCALAR_MEM_METHODS.has(methodName)) {
+        const shape = SCALAR_MEM_METHODS.get(methodName)!;
+        const arrElem = recvType.elem;
+        const elemOk = arrElem.kind === "prim" && arrElem.name === "byte";
+        if (!elemOk) {
+          this.error(
+            `Typed scalar method '${methodName}' is only defined on Array[byte], found '${typeName(recvType)}'`,
+            expr.span,
+            "E0230",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        return this.checkScalarMemMethodCall(expr, methodName, shape, "array");
+      }
     }
     if (recvType.kind === "bytes") {
       if (methodName === "push" && expr.args.length === 1) {
@@ -721,6 +807,13 @@ return class extends Base {
         // reinterpret's TARGET (the bytes are the operation's meaning), and
         // the answer is that family's own value.
         return this.ctx.simd(shape.lanes);
+      }
+      // Typed scalar loads/stores over byte storage: the byte offset names
+      // the first byte of the width, the whole width must fit the length,
+      // and the access is the one load/store instruction its form says.
+      if (SCALAR_MEM_METHODS.has(methodName)) {
+        const shape = SCALAR_MEM_METHODS.get(methodName)!;
+        return this.checkScalarMemMethodCall(expr, methodName, shape, "bytes");
       }
     }
     if (isSlice(recvType)) {
@@ -835,6 +928,26 @@ return class extends Base {
         // The view's windows answer the family's own value, the array and
         // Bytes windows' law.
         return this.ctx.simd(shape.lanes);
+      }
+      // Typed scalar loads/stores over byte storage: the byte view's own
+      // scalar surface, the Bytes twin's law over the view's window — the
+      // offset names the first byte INSIDE the view, the view's length is
+      // the bound, the owner array's header stays the truth about the
+      // region's life. An element view refuses: its slots are the element's
+      // own, and byte offsets are the byte storage's surface alone.
+      if (SCALAR_MEM_METHODS.has(methodName)) {
+        const shape = SCALAR_MEM_METHODS.get(methodName)!;
+        const byteView = elem.kind === "prim" && elem.name === "byte";
+        if (!byteView) {
+          this.error(
+            `Typed scalar method '${methodName}' is only defined on Slice[byte] (the byte view carries the byte offsets), found '${typeName(recvType)}'`,
+            expr.span,
+            "E0230",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        return this.checkScalarMemMethodCall(expr, methodName, shape, "slice");
       }
     }
     if (recvType.kind === "map") {
