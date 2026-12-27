@@ -1105,10 +1105,8 @@ pub fn unframeCrc32(frame: Bytes) -> Result[Bytes, CdcErr] {
   }
   let body = stuffed.len() - 4;
   let mut head = Bytes.new(body);
-  let mut i = 0;
-  while i < body {
-    head.push(stuffed[i]);
-    i += 1;
+  for v in stuffed[0..body] {
+    head.push(v);
   }
   let want = hash.crc32Bytes(head);
   let got = stuffed[body] as i32 | stuffed[body + 1] << 8 | stuffed[body + 2] << 16 |

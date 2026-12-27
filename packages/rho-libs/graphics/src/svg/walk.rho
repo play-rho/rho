@@ -682,10 +682,8 @@ pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgE
     };
     if end > start {
       let mut sub: Array[f64] = Array.new((end - start) * 2);
-      let mut i = start * 2;
-      while i < end * 2 {
-        sub.push(sp.xy[i]);
-        i += 1;
+      for v in sp.xy[start * 2..end * 2] {
+        sub.push(v);
       }
       let poly = geom.strokeOutline(
         sub,
@@ -696,12 +694,10 @@ pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgE
         s.miterLimit,
         s.tol,
       )?;
-      let mut j = 0;
-      while j < poly.xy.len() {
-        if !finOk(poly.xy[j]) {
+      for v in poly.xy {
+        if !finOk(v) {
           return Err(SvgErr.BadArgs("stroke outline not representable", 0));
         }
-        j += 1;
       }
       outlines.push(poly);
     }

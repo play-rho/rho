@@ -1075,14 +1075,12 @@ impl Ctx {
       return Err(fail(self.h, 0 - n));
     }
     let mut out: Array[i32] = Array.new();
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       let at = i * 4;
       out.push(
         scratch.get(at) as i32 | scratch.get(at + 1) << 8 | scratch.get(at + 2) << 16 |
           scratch.get(at + 3) << 24,
       );
-      i += 1;
     }
     Ok(out)
   }
@@ -1098,13 +1096,11 @@ impl Ctx {
       return Err(fail(self.h, 0 - n));
     }
     let mut out: Array[f32] = Array.new();
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       let at = i * 4;
       let bits = scratch.get(at) as i32 | scratch.get(at + 1) << 8 | scratch.get(at + 2) << 16 |
         scratch.get(at + 3) << 24;
       out.push(f32.fromBits(bits));
-      i += 1;
     }
     Ok(out)
   }

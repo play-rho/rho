@@ -403,10 +403,8 @@ impl Dec {
     let rem = lowDigits(digs, cut);
     // The half is 5 * 10^(cut - 1): cut-1 zeros under a 5 (little-endian).
     let mut half: Array[i32] = Array.new();
-    let mut z = 1;
-    while z < cut {
+    for _ in 1..cut {
       half.push(0);
-      z += 1;
     }
     half.push(5);
     let c = cmpDigits(rem, half);
@@ -891,10 +889,8 @@ fn reverseDigits(a: Array[i32]) -> Array[i32] {
 // digits * 10^k: k zeros under the magnitude (least significant first).
 fn padLow(digs: Array[i32], k: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < k {
+  for _ in 0..k {
     out.push(0);
-    i += 1;
   }
   for v in digs {
     out.push(v);
@@ -916,11 +912,8 @@ fn padHigh(digs: Array[i32], want: i32) -> Array[i32] {
 // digits / 10^k, truncated: the k least significant digits dropped.
 fn dropLow(digs: Array[i32], k: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let n = digs.len();
-  let mut i = k;
-  while i < n {
+  for i in k..digs.len() {
     out.push(digs[i]);
-    i += 1;
   }
   while out.len() > 0 && out[out.len() - 1] == 0 {
     out.pop();
@@ -931,11 +924,14 @@ fn dropLow(digs: Array[i32], k: i32) -> Array[i32] {
 // The k least significant digits (the remainder of a decimal cut).
 fn lowDigits(digs: Array[i32], k: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let n = digs.len();
-  let mut i = 0;
-  while i < k && i < n {
-    out.push(digs[i]);
-    i += 1;
+  // The kept prefix clamps to the magnitude (k past the top copies all).
+  let cut = if k < digs.len() {
+    k
+  } else {
+    digs.len()
+  };
+  for v in digs[0..cut] {
+    out.push(v);
   }
   while out.len() > 0 && out[out.len() - 1] == 0 {
     out.pop();
@@ -1037,10 +1033,8 @@ fn mulDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
   }
   let total = a.len() + b.len();
   let mut slots: Array[i64] = Array.new();
-  let mut z = 0;
-  while z < total {
+  for _ in 0..total {
     slots.push(0);
-    z += 1;
   }
   for i in 0..a.len() {
     for j in 0..b.len() {
@@ -1050,12 +1044,10 @@ fn mulDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
   // One carry pass folds every slot back into 0..9 (the top slot exists
   // exactly to catch the final carry).
   let mut carry: i64 = 0;
-  let mut k = 0;
-  while k < total {
+  for k in 0..total {
     let cur = slots[k] + carry;
     slots[k] = cur % 10;
     carry = cur / 10;
-    k += 1;
   }
   let mut digits: Array[i32] = Array.new();
   for s in slots {

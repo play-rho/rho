@@ -878,13 +878,11 @@ pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
 // UTF-8, so the byte-level first/last check sees exactly what a
 // character-level check would see.
 fn rangeHasUnsafe(src: Bytes, a: i32, b: i32) -> bool {
-  let mut i = a;
-  while i < b {
+  for i in a..b {
     let c = src[i];
     if c == 0x22 || c == 0x5C || c == 0x3B || c == 0x23 || c == 0x5B {
       return true;
     }
-    i += 1;
   }
   let f = src[a];
   let l = src[b - 1];

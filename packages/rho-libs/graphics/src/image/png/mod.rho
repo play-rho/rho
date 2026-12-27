@@ -474,11 +474,9 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
   let bpp = channelsOf(p.colorType);
   let mut prev: Bytes = Bytes.new(rowBytesI);
   let mut cur: Bytes = Bytes.new(rowBytesI);
-  let mut f = 0;
-  while f < rowBytesI {
+  for _ in 0..rowBytesI {
     prev.push(0);
     cur.push(0);
-    f += 1;
   }
   let mut out = blankImage(p.width, p.height);
   let mut y = 0;
@@ -551,11 +549,9 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
   let bpp = channelsOf(p.colorType);
   let mut prev: Bytes = Bytes.new(rowBytesI);
   let mut cur: Bytes = Bytes.new(rowBytesI);
-  let mut f = 0;
-  while f < rowBytesI {
+  for _ in 0..rowBytesI {
     prev.push(0);
     cur.push(0);
-    f += 1;
   }
   let mut out = blankRgba(p.width, p.height);
   let mut y = 0;

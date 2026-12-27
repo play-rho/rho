@@ -367,32 +367,26 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image.Rgba, Des
     return Err(DesignErr.BadArgs("composite needs a non-empty canvas size"));
   }
   // THE REFUSAL LAW: the stack's shape before the first pixel moves.
-  let n = layers.len();
-  let mut k = 0;
-  while k < n {
-    if layers[k].canvas.w != w || layers[k].canvas.h != h {
+  for k, layer in layers {
+    if layer.canvas.w != w || layer.canvas.h != h {
       return Err(
-        DesignErr.BadArgs("layer ${k} is ${layers[k].canvas.w}x${layers[k].canvas.h}, the stack composites ${w}x${h}"),
+        DesignErr.BadArgs(
+          "layer ${k} is ${layer.canvas.w}x${layer.canvas.h}, the stack composites ${w}x${h}",
+        ),
       );
     }
-    k += 1;
   }
   let mut out = image.rgbaNew(w, h);
-  k = 0;
-  while k < n {
-    let layer = layers[k];
+  for layer in layers {
     if !layer.visible {
-      k += 1;
       continue;
     }
     let la = image.alphaOf(layer.opacity);
     if la == 0 {
-      k += 1;
       continue;
     }
     let total = w * h;
-    let mut i = 0;
-    while i < total {
+    for i in 0..total {
       let sa = layer.canvas.pixels[i * 4 + 3];
       let ea = image.combineAlpha(sa, la);
       if ea > 0 {
@@ -407,9 +401,7 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image.Rgba, Des
         out.pixels[i * 4 + 2] = blendChannelMode(layer.blend, sb, db).blendChannel(db, ea);
         out.pixels[i * 4 + 3] = 255.blendChannel(out.pixels[i * 4 + 3], ea);
       }
-      i += 1;
     }
-    k += 1;
   }
   Ok(out)
 }
@@ -696,10 +688,8 @@ fn checkStops(stops: Array[GradStop]) -> Result[i32, DesignErr] {
   if stops.len() < 1 {
     return Err(DesignErr.BadArgs("a gradient needs at least one stop"));
   }
-  let n = stops.len();
-  let mut k = 0;
-  while k < n {
-    let t = stops[k].t;
+  for k, stop in stops {
+    let t = stop.t;
     if !math.isFin(t) {
       return Err(DesignErr.BadArgs("stop ${k}'s t is not finite"));
     }
@@ -709,7 +699,6 @@ fn checkStops(stops: Array[GradStop]) -> Result[i32, DesignErr] {
     if k > 0 && t < stops[k - 1].t {
       return Err(DesignErr.BadArgs("stop ${k}'s t descends below stop ${k - 1}'s"));
     }
-    k += 1;
   }
   Ok(0)
 }
@@ -840,13 +829,10 @@ fn paintPoly(
   if poly.xy.len() % 2 != 0 {
     return Err(DesignErr.GeomErr("odd-length point run"));
   }
-  let mut i = 0;
-  let n = poly.xy.len();
-  while i < n {
-    if !math.isFin(poly.xy[i]) {
+  for v in poly.xy {
+    if !math.isFin(v) {
       return Err(DesignErr.GeomErr("non-finite coordinate"));
     }
-    i += 1;
   }
   let bb = poly.xy.polyBbox();
   if bb.bboxIsEmpty() {
@@ -876,15 +862,14 @@ fn paintPoly(
   let mask = image.maskClear(bw, bh);
   let dx = 0.0 - bx0 as f64;
   let dy = 0.0 - by0 as f64;
+  let n = poly.xy.len();
   let mut moved: Array[f64] = Array.new(n);
-  let mut k = 0;
-  while k < n {
-    moved.push(poly.xy[k] + if k % 2 == 0 {
+  for k, xy in poly.xy {
+    moved.push(xy + if k % 2 == 0 {
       dx
     } else {
       dy
     });
-    k += 1;
   }
   mask.fillRingsCov(geom.Poly { xy: moved, ringEnds: poly.ringEnds }, rule)?;
   Ok(paint(mask, bx0, by0))
@@ -1044,11 +1029,9 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.
     } else {
       2
     };
-    let mut i = start;
-    while i < pts.len() {
-      xy.push(pts[i]);
+    for v in pts[start..pts.len()] {
+      xy.push(v);
       count += 1;
-      i += 1;
     }
     q += 1;
   }
@@ -1168,20 +1151,17 @@ pub fn textOnto(
   }
   let scale = lay.size / face.unitsPerEm as f64;
   let cs = text.chars();
-  let n = cs.len();
   let mut painted = 0;
   let mut penX = lay.x;
   let mut prev = -1;
-  let mut i = 0;
-  while i < n {
-    let cp = cs[i] as i32;
+  for ch in cs {
+    let cp = ch as i32;
     if prev >= 0 {
       penX += face.kern(prev, cp) * scale;
     }
     painted += glyphPaint(dst, face, cp, penX, lay.y, scale, lay.tol, c)?;
     penX += face.advance(cp) * scale;
     prev = cp;
-    i += 1;
   }
   Ok(painted)
 }
@@ -1224,18 +1204,15 @@ pub fn textWidth(face: font.Face, text: string, size: f64) -> Result[f64, Design
   }
   let scale = size / face.unitsPerEm as f64;
   let cs = text.chars();
-  let n = cs.len();
   let mut w = 0.0;
   let mut prev = -1;
-  let mut i = 0;
-  while i < n {
-    let cp = cs[i] as i32;
+  for ch in cs {
+    let cp = ch as i32;
     if prev >= 0 {
       w += face.kern(prev, cp) * scale;
     }
     w += face.advance(cp) * scale;
     prev = cp;
-    i += 1;
   }
   Ok(w)
 }

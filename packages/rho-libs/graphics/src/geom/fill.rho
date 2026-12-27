@@ -130,18 +130,14 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
   // quantizes. (Array.new sizes the buffer, the length fills by push —
   // the known-size-builder law.)
   let mut rowAcc: Array[f64] = Array.new(mask.w);
-  let mut f = 0;
-  while f < mask.w {
+  for _ in 0..mask.w {
     rowAcc.push(0.0);
-    f += 1;
   }
   let mut painted = 0;
   let mut y = 0;
   while y < mask.h {
-    let mut x = 0;
-    while x < mask.w {
+    for x in 0..mask.w {
       rowAcc[x] = 0.0;
-      x += 1;
     }
     // The four sub-scanlines: y + 1/8, 3/8, 5/8, 7/8 (THE COVERAGE).
     let mut q = 0;
@@ -200,8 +196,7 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
     // Quantize the row: coverage = sum / 4, the byte round-half-up —
     // floor((sum * 255 + 2) / 4) — clamped for the law's cleanliness (the
     // arithmetic cannot leave 0..255). A 0 byte writes nothing.
-    x = 0;
-    while x < mask.w {
+    for x in 0..mask.w {
       let mut byte = ((rowAcc[x] * 255.0 + 2.0) / 4.0).floor() as i32;
       if byte > 255 {
         byte = 255;
@@ -210,7 +205,6 @@ pub fn fillRingsCov(mut mask: image.Mask, poly: Poly, rule: FillRule) -> Result[
         mask.cov[y * mask.w + x] = byte;
         painted += 1;
       }
-      x += 1;
     }
     y += 1;
   }
@@ -229,19 +223,15 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
   if poly.xy.len() % 2 != 0 {
     return Err(GeomErr.BadArgs("odd-length point run"));
   }
-  let mut i = 0;
-  while i < poly.xy.len() {
-    if !math.isFin(poly.xy[i]) {
+  for v in poly.xy {
+    if !math.isFin(v) {
       return Err(GeomErr.BadArgs("non-finite coordinate"));
     }
-    i += 1;
   }
   let nPts = poly.xy.len() / 2;
   let mut edges: Array[f64] = Array.new(4 * nPts);
   let mut ringStart = 0;
-  let mut k = 0;
-  while k < poly.ringEnds.len() {
-    let ringEndRaw = poly.ringEnds[k];
+  for ringEndRaw in poly.ringEnds {
     let ringEnd = if ringEndRaw < 0 {
       ringStart
     } else {
@@ -274,7 +264,6 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
     if ringEnd > ringStart {
       ringStart = ringEnd;
     }
-    k += 1;
   }
   if nPts - ringStart >= 3 {
     let mut i2 = ringStart;

@@ -30,10 +30,8 @@
 /// puts them.
 pub fn histogramGray(img: Image) -> Array[i32] {
   let mut out: Array[i32] = Array.new(256);
-  let mut i = 0;
-  while i < 256 {
+  for _ in 0..256 {
     out.push(0);
-    i += 1;
   }
   let n = img.width * img.height;
   let mut p = 0;
@@ -75,10 +73,8 @@ pub fn histogramGray(img: Image) -> Array[i32] {
 /// Prints `r255=1 g0=1 b0=1` — one pixel, three runs, three counts.
 pub fn histogramRgb(img: Image) -> Array[i32] {
   let mut out: Array[i32] = Array.new(768);
-  let mut i = 0;
-  while i < 768 {
+  for _ in 0..768 {
     out.push(0);
-    i += 1;
   }
   let n = img.width * img.height;
   let mut p = 0;

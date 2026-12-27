@@ -690,10 +690,8 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       }
       let mut spelled = Bytes.new(1 + n);
       spelled.push(running);
-      let mut k = 0;
-      while k < n {
+      for k in 0..n {
         spelled.push(b[at + k]);
-        k += 1;
       }
       let m = decode(spelled)?;
       trk.pushRaw(delta, Kind.Channel(m), sliceOf(b, at, n));
@@ -736,10 +734,8 @@ fn u32beAt(b: Bytes, at: i32) -> i32 {
 
 fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
   let mut out = Bytes.new(n);
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     out.push(b[at + k]);
-    k += 1;
   }
   out
 }

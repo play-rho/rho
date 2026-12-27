@@ -30,12 +30,11 @@ impl Rgba {
     if b.pixels.len() != n {
       return false;
     }
-    let mut i = 0;
-    while i < n {
-      if self.pixels[i] != b.pixels[i] {
+    // Equal lengths: the zip form walks the whole shared span.
+    for x, y in self.pixels, b.pixels {
+      if x != y {
         return false;
       }
-      i += 1;
     }
     true
   }
@@ -257,10 +256,8 @@ impl Rgba {
 pub fn rgbaNew(w: i32, h: i32) -> Rgba {
   let mut pixels: Bytes = Bytes.new(w * h * 4);
   let n = w * h * 4;
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     pixels.push(0);
-    i += 1;
   }
   Rgba { w, h, pixels }
 }

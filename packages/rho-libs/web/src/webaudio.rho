@@ -260,10 +260,8 @@ pub fn samplesLen(frames: i32) -> i32 {
 pub fn samplesBuffer(frames: i32) -> Bytes {
   let n = samplesLen(frames);
   let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     out.push(0);
-    i += 1;
   }
   out
 }

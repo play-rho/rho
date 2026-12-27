@@ -207,10 +207,8 @@ pub fn pixelsLen(w: i32, h: i32) -> i32 {
 pub fn pixelsBuffer(w: i32, h: i32) -> Bytes {
   let n = pixelsLen(w, h);
   let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     out.push(0);
-    i += 1;
   }
   out
 }

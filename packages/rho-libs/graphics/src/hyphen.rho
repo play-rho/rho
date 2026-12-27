@@ -441,10 +441,8 @@ fn hyphenateRun(run: Array[char], tcs: string, ends: Array[i32], at: i32, mut br
   }
   t.push('.');
   let mut hyf: Array[i32] = Array.new(m + 2);
-  let mut i = 0;
-  while i < m + 2 {
+  for _ in 0..m + 2 {
     hyf.push(0);
-    i += 1;
   }
   // Every alignment whose bucket can match.
   let mut j = 0;
@@ -493,10 +491,8 @@ fn hyphenateOne(word: string, tcs: string, ends: Array[i32]) -> Array[i32] {
       end += 1;
     }
     let mut run: Array[char] = Array.new(end - start);
-    let mut i = start;
-    while i < end {
+    for i in start..end {
       run.push(lower[i]);
-      i += 1;
     }
     hyphenateRun(run, tcs, ends, start, breaks);
     start = end;

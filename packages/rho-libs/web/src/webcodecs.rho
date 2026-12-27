@@ -1242,8 +1242,7 @@ impl Encoder {
       return Err(fail(0 - count));
     }
     let mut out: Array[Chunk] = Array.new();
-    let mut i = 0;
-    while i < count {
+    for i in 0..count {
       let len = webcodecsEncoderChunkLenHost(self.h, i);
       if len < 0 {
         return Err(fail(0 - len));
@@ -1258,7 +1257,6 @@ impl Encoder {
         return Err(CodecErr.Dead);
       }
       out.push(Chunk { data, key: self.pendingKeys[i], ts });
-      i += 1;
     }
     self.pendingKeys = Array.new();
     Ok(out)
@@ -1502,10 +1500,8 @@ impl YuvView {
     if y < 0 || y >= self.height {
       return out;
     }
-    let mut x = 0;
-    while x < self.width {
+    for x in 0..self.width {
       out.push(self.y[y * self.width + x]);
-      x += 1;
     }
     out
   }

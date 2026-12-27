@@ -465,10 +465,8 @@ pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
     if s < 0 {
       out.push(0x22);
     } else {
-      let mut b = s;
-      while b < e {
+      for b in s..e {
         out.push(src[b]);
-        b += 1;
       }
     }
     i += 2;
@@ -529,10 +527,8 @@ fn pushEscapedByte(mut out: Bytes, c: i32) {
 
 // The bytes [a, b) of the source, each escaped for a JSON string.
 fn pushEscapedRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
-  let mut i = a;
-  while i < b {
+  for i in a..b {
     pushEscapedByte(out, src[i]);
-    i += 1;
   }
 }
 
@@ -582,15 +578,13 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, mut out: Bytes) {
   out.push(0x5B);
   let first = p.rowField[r];
   let last = p.rowField[r + 1];
-  let mut f = first;
-  while f < last {
+  for f in first..last {
     if f > first {
       out.push(0x2C);
     }
     out.push(0x22);
     pushField(src, p, f, out);
     out.push(0x22);
-    f += 1;
   }
   out.push(0x5D);
 }
@@ -642,13 +636,11 @@ pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
   pushStr(out, "{\"header\":");
   pushRecord(src, p, 0, out);
   pushStr(out, ",\"rows\":[");
-  let mut r = 1;
-  while r < records {
+  for r in 1..records {
     if r > 1 {
       out.push(0x2C);
     }
     pushRecord(src, p, r, out);
-    r += 1;
   }
   pushStr(out, "]}\n");
   out
@@ -668,13 +660,11 @@ fn fieldNeedsQuotes(src: Bytes, p: CsvPlan, f: i32) -> bool {
       return true;
     }
     let e = p.segs[i + 1];
-    let mut b = s;
-    while b < e {
+    for b in s..e {
       let c = src[b];
       if c == 0x22 || c == 0x2C || c == 0x0A || c == 0x0D {
         return true;
       }
-      b += 1;
     }
     i += 2;
   }
@@ -692,10 +682,8 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
       let s = p.segs[i];
       if s >= 0 {
         let e = p.segs[i + 1];
-        let mut b = s;
-        while b < e {
+        for b in s..e {
           out.push(src[b]);
-          b += 1;
         }
       }
       i += 2;
@@ -713,14 +701,12 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
       // "" in the source was one quote; on output it doubles again.
       pushStr(out, "\"\"");
     } else {
-      let mut b = s;
-      while b < e {
+      for b in s..e {
         if src[b] == 0x22 {
           pushStr(out, "\"\"");
         } else {
           out.push(src[b]);
         }
-        b += 1;
       }
     }
     i += 2;
@@ -769,20 +755,16 @@ pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
   // and the per-field commas, quoting pairs and per-record LFs ride the
   // hint's terms), so the appends below never grow.
   let mut out = Bytes.new(outCapHint(src, p.fieldOff.len() - 1, records));
-  let mut r = 0;
-  while r < records {
+  for r in 0..records {
     let first = p.rowField[r];
     let last = p.rowField[r + 1];
-    let mut f = first;
-    while f < last {
+    for f in first..last {
       if f > first {
         out.push(0x2C);
       }
       pushCsvField(src, p, f, out);
-      f += 1;
     }
     out.push(0x0A);
-    r += 1;
   }
   out
 }
