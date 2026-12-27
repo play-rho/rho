@@ -148,7 +148,50 @@ return class extends Base {
     methodName: string,
     shape: import("./surfaces.js").ScalarMemShape,
     carrier: "array" | "bytes" | "slice",
+    recvType: RhoType,
   ): RhoType {
+    // The carriers' element law, judged here rather than beside the dispatch
+    // gates: this walk recurses per postfix chain link, so the gates stay
+    // bare and the frames stay narrow (the SIMD branch's shape law). The
+    // Array[byte] carrier shares the Bytes header law; a word-wide array's
+    // slots are its element's own; an element view's slots likewise — byte
+    // offsets are the byte storage's surface alone.
+    if (carrier === "array" || carrier === "slice") {
+      let elem: RhoType;
+      if (carrier === "array") {
+        if (recvType.kind !== "array") {
+          this.error(
+            `Typed scalar method '${methodName}' is only defined on Array[byte], found '${typeName(recvType)}'`,
+            expr.span,
+            "E0230",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        elem = recvType.elem;
+      } else {
+        if (!isSlice(recvType)) {
+          this.error(
+            `Typed scalar method '${methodName}' is only defined on Slice[byte] (the byte view carries the byte offsets), found '${typeName(recvType)}'`,
+            expr.span,
+            "E0230",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        elem = recvType.def.slice.elem;
+      }
+      const byteElem = elem.kind === "prim" && elem.name === "byte";
+      if (!byteElem) {
+        const voice =
+          carrier === "array"
+            ? `Typed scalar method '${methodName}' is only defined on Array[byte], found '${typeName(recvType)}'`
+            : `Typed scalar method '${methodName}' is only defined on Slice[byte] (the byte view carries the byte offsets), found '${typeName(recvType)}'`;
+        this.error(voice, expr.span, "E0230");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+    }
     const form: ScalarMemForm = shape.form;
     // Arity before indexing: parser recovery can hand over a call with fewer
     // arguments than the shape wants, and the surface's E0230 voice keeps
@@ -686,23 +729,12 @@ return class extends Base {
       // Typed scalar loads/stores over byte storage: the Array[byte] carrier
       // shares the Bytes header law (length at +12, the byte payload behind
       // the data pointer), so the byte element's array carries the whole
-      // scalar surface — one name, one width, the same lowering. Any other
-      // element type refuses: a word-wide array's slots are its element's
-      // own, and byte offsets are the byte storage's surface alone.
+      // scalar surface. The carrier's element law rides in the resolved
+      // method below — this walk recurses per postfix chain link, and the
+      // branch's locals must not widen every frame on the chain (the same
+      // shape law the SIMD branch states).
       if (SCALAR_MEM_METHODS.has(methodName)) {
-        const shape = SCALAR_MEM_METHODS.get(methodName)!;
-        const arrElem = recvType.elem;
-        const elemOk = arrElem.kind === "prim" && arrElem.name === "byte";
-        if (!elemOk) {
-          this.error(
-            `Typed scalar method '${methodName}' is only defined on Array[byte], found '${typeName(recvType)}'`,
-            expr.span,
-            "E0230",
-          );
-          for (const a of expr.args) this.checkExpr(a, undefined);
-          return { kind: "error" };
-        }
-        return this.checkScalarMemMethodCall(expr, methodName, shape, "array");
+        return this.checkScalarMemMethodCall(expr, methodName, SCALAR_MEM_METHODS.get(methodName)!, "array", recvType);
       }
     }
     if (recvType.kind === "bytes") {
@@ -812,8 +844,7 @@ return class extends Base {
       // the first byte of the width, the whole width must fit the length,
       // and the access is the one load/store instruction its form says.
       if (SCALAR_MEM_METHODS.has(methodName)) {
-        const shape = SCALAR_MEM_METHODS.get(methodName)!;
-        return this.checkScalarMemMethodCall(expr, methodName, shape, "bytes");
+        return this.checkScalarMemMethodCall(expr, methodName, SCALAR_MEM_METHODS.get(methodName)!, "bytes", recvType);
       }
     }
     if (isSlice(recvType)) {
@@ -933,21 +964,10 @@ return class extends Base {
       // scalar surface, the Bytes twin's law over the view's window — the
       // offset names the first byte INSIDE the view, the view's length is
       // the bound, the owner array's header stays the truth about the
-      // region's life. An element view refuses: its slots are the element's
-      // own, and byte offsets are the byte storage's surface alone.
+      // region's life. The element law rides in the resolved method below,
+      // for the same frame law the array carrier's branch states.
       if (SCALAR_MEM_METHODS.has(methodName)) {
-        const shape = SCALAR_MEM_METHODS.get(methodName)!;
-        const byteView = elem.kind === "prim" && elem.name === "byte";
-        if (!byteView) {
-          this.error(
-            `Typed scalar method '${methodName}' is only defined on Slice[byte] (the byte view carries the byte offsets), found '${typeName(recvType)}'`,
-            expr.span,
-            "E0230",
-          );
-          for (const a of expr.args) this.checkExpr(a, undefined);
-          return { kind: "error" };
-        }
-        return this.checkScalarMemMethodCall(expr, methodName, shape, "slice");
+        return this.checkScalarMemMethodCall(expr, methodName, SCALAR_MEM_METHODS.get(methodName)!, "slice", recvType);
       }
     }
     if (recvType.kind === "map") {
