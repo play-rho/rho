@@ -1,7 +1,7 @@
 # Test-coverage audit, round 2 — 2026-12-27
 
 Scope: the next tier after the round-1 audit (`lab/notes/test-gap-2026-12.md`,
-whose G1–G6 the lane-testclose cures landed — `locals-ceiling.test.ts`, the
+whose G1–G6 cures landed — `locals-ceiling.test.ts`, the
 over-ceiling CLI cases at `cli-negative.test.mjs:532`/`:553`, the fuzz width
 draws at `tools/fuzz.mjs:925`/`:5333`, `defer.test.ts:316`, the
 `MAX_SNIPPET_LINE` clip at `span.ts:390`). Four lanes: (1) diagnostics —

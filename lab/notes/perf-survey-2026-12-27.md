@@ -1,8 +1,7 @@
 # Performance survey 2026-12-27 — compiler, CLI, LSP and std hot paths
 
 A read-only footprint-and-complexity sweep over `packages/compiler/src`, the
-CLI, the LSP and the std rho sources, on `lane-perfsurv` @ `42e6f7292`
-(master tip). Every landed lever named in the brief was excluded from the
+CLI, the LSP and the std rho sources, on master @ `42e6f7292`. Every landed lever named in the brief was excluded from the
 candidate list before the sweep started (see "Already landed, not
 re-proposed" below), and the previously surveyed quadratic sites
 (`lab/results/complexity-survey-2026-12-23.json` + its cures, the
