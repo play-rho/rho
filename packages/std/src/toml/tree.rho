@@ -170,9 +170,7 @@ fn headerOp(
             TomlValue.Arr(items) => items.len() - 1,
             _ => 0,
           };
-          seg = path[path.len() - 1];
-          seg.idx = last;
-          path[path.len() - 1] = seg;
+          path[path.len() - 1].idx = last;
         },
         4 => return Err(errAt(at, 33)),
         _ => return Err(errAt(at, 39)),
@@ -190,9 +188,7 @@ fn headerOp(
       items.push(TomlValue.Table(Array.new()));
       treeSet(root, path, TomlValue.Arr(items));
       states.set(sk, 6);
-      let mut seg2 = path[path.len() - 1];
-      seg2.idx = 0;
-      path[path.len() - 1] = seg2;
+      path[path.len() - 1].idx = 0;
       return Ok(path);
     }
     if st == 6 {
@@ -201,9 +197,7 @@ fn headerOp(
         TomlValue.Arr(items) => {
           let mut its = items;
           its.push(TomlValue.Table(Array.new()));
-          let mut seg2 = path[path.len() - 1];
-          seg2.idx = its.len() - 1;
-          path[path.len() - 1] = seg2;
+          path[path.len() - 1].idx = its.len() - 1;
           return Ok(path);
         },
         _ => return Err(errAt(at, 37)),

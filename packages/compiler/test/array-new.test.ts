@@ -240,16 +240,18 @@ describe("Array.new(count, fn(i) => …): the tabulate overload", () => {
 
   it("the slots are DISTINCT objects: a get's twin is a copy, the element write spelling persists", async () => {
     // The struct-array lever moved the read law (unboxing a qualifying
-    // struct's elements makes them values): a get boxes a fresh twin, so a
-    // field write through the held copy mutates the copy alone — 0 + 1*100 +
-    // 2 = 102, where the pointer-array law aliased slot 1 through the get
-    // and answered 10002. The element-level spelling `a[1].x = 100` is the
-    // write that persists (the round-trip place).
+    // struct's elements makes them values): a get boxes a fresh twin, and
+    // the twin write law (E0252) refuses a field write through the held
+    // read — the copy's own mutation is spelled as the explicit `.clone()`
+    // copy, whose write the element never sees, while the element-level
+    // spelling `a[1].x = 7` is the write that persists (the round-trip
+    // place). 0 + 1*10000 + 2*100 + 7 = 10207, where the pointer-array law
+    // aliased slot 1 through the get and answered 10002.
     await runMain(
       `struct P { x: i32 }
       fn main() -> i32 {
         let mut a: Array[P] = Array.new(3, fn(i) => P { x: i });
-        let mut p1 = a.get(1);
+        let mut p1 = a.get(1).clone();
         p1.x = 100;
         let p0 = a.get(0);
         let p2 = a.get(2);
