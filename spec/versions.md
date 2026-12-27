@@ -93,9 +93,7 @@ frozen rules live in `spec/abi.md` chapter 1.
 The library ships as packages: `@play-rho/std` — an ordinary rho source
 package a program declares in its `rho.toml` and installs with npm; nothing
 resolves it implicitly — and the `@rho-libs/*` scope,
-installed only when a program needs it (`collections`, `binary`, `crypto`,
-`decimal`, `csv`, `ini`, `xml`, `graphics`, `audio`, `web`, `kernels`,
-`ndarray`, `nn`). Every package
+installed only when a program needs it. Every package
 releases at the toolchain's version; a module's version is its package's
 `[package]` version, and sources carry no version lines. `tools/versions.test.mjs`
 pins the absence and the manifest file lists, while `tools/packages.test.mjs`

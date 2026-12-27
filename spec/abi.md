@@ -8,8 +8,8 @@ writer in the emitter, the ABI reader, the generated glue and the host
 shims), and the conformance test at the end (`tools/abi-conformance.test.mjs`)
 proves the section grammar of chapter 2 against a real compile. A claim this
 document cannot make from the artifacts is not here; where a chapter's
-subject is still in flight, the chapter states the current law and names the
-delta in a short *in flight* note.
+subject reaches past today's artifacts, the chapter states the current law
+and names the delta beside it.
 
 **The four layers.** The contract organizes into four, and every chapter
 serves exactly one of them:
@@ -215,7 +215,7 @@ The assigned record kinds, in the fixed order:
 | 5 | exported-types | yes | `u32:n node-id^n` — the `#[export]`-annotated types' pool ids |
 | 6 | exports | yes | `u32:n export^n` |
 | 7 | imports | yes | `u32:n import^n` |
-| 8 | layouts | *in flight* | assigned; its writer lands with the layout slices |
+| 8 | layouts | reserved | the record number is assigned in this grammar; no artifact today writes it |
 | 9 | link | library builds | `u32 importFuncCount`; `u32 doorCount` × (`name` door, `u32 funcIndex`, `u64 signatureHash`); `u32 funcCount` × (`u32 calleeCount` × `u32` callee, `u32 segCount` × `u32` segment); `u32 keptSegmentCount` × `u32` segment; `u32 registryCount` × (`u32 runtimeTag`, `u64 structuralHash`) — chapter 6's link law |
 | 10 | core | library builds | `u32 nameCount` × `name` — the `rho.core` registry names the module imports, the negotiation list a host provisions a core instance against (chapter 9) |
 | 11 | panic-hook | no | one byte: 1 when the module's reachable code registers a panic hook (chapter 3's fire law), absent from every build that registers none |
@@ -355,7 +355,7 @@ field, an enum payload slot, an option's inner, a result's ok or err, a
 tuple's element, an array-ref's element, a map's key or value, a set's
 element — references only SMALLER ids, so a by-value cycle is detected in
 O(1) and refuses, naming both node ids. A cycle in a shape goes through a
-HANDLE edge (code 21) — which may reference any id; *in flight:* today's
+HANDLE edge (code 21) — which may reference any id; today's
 producer never writes a back-reference (the checker still refuses
 recursive shapes at the boundary outright — the handle positions it spells
 are the handle face's method receivers, a type's own `self`, and no shape
@@ -1598,7 +1598,7 @@ absent table or key is `full` — byte-identical to the shape before the
 key existed). `none` offers no WASI; `streams` the fd 0/1/2 tier; `fs`
 that plus the file functions; `full` everything the seam declares —
 today the fs set and the blocking wait, the spelling naming the whole
-surface so a future tier lands without a new word. The compiler
+surface so a future tier needs no new word. The compiler
 enforces the named surface at every need (E0302):
 `print`/`println`/`eprint`/`eprintln` and `readLine` refuse at their
 call sites under `none` (their emitted `fd_write`/`fd_read`), a
