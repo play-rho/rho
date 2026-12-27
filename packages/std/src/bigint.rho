@@ -358,14 +358,12 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
     let outPair = (out, rem);
     return outPair;
   }
-  let mut j = limbShift;
-  while j < a.len() {
+  for j in limbShift..a.len() {
     let mut cur = a[j] >> bitShift;
     if j + 1 < a.len() && bitShift > 0 {
       cur = cur | a[j + 1] << 30 - bitShift;
     }
     out.push(cur & 0x3FFFFFFF);
-    j += 1;
   }
   trim(out);
   let outPair = (out, rem);
@@ -482,10 +480,8 @@ pub fn addOne(q: Array[i64]) {
 /// each exact. std/fmt's fixed-point rounding runs this to build 5^27
 /// chains.
 pub fn mulPow5(mut a: Array[i64], p: i32) {
-  let mut left = p;
-  while left > 0 {
+  for _ in 0..p {
     mulSmallAddInPlace(a, 5, 0);
-    left -= 1;
   }
 }
 
