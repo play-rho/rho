@@ -262,10 +262,8 @@ fn dispatchToken(
     keyBytes.push(0x23);
     let id = "${counter[0]}";
     let idb = id.intoBytes();
-    let mut j = 0;
-    while j < idb.len() {
-      keyBytes.push(idb.getUnchecked(j));
-      j += 1;
+    for u in idb {
+      keyBytes.push(u);
     }
     base.push(Seg { key: keyBytes, idx: 0 - 1 });
     frames.push(

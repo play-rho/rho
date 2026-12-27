@@ -37,13 +37,11 @@ fn utf8Valid(b: Bytes, n: i32) -> i32 {
     }
     // The lead byte's lower bound rules out the overlong encodings; the
     // continuation bytes must all be 10xxxxxx.
-    let mut k = 1;
-    while k < len {
+    for k in 1..len {
       let cc = b.getUnchecked(i + k);
       if cc < 0x80 || cc >= 0xC0 {
         return i + k;
       }
-      k += 1;
     }
     if len == 3 {
       // Surrogates never appear raw in valid UTF-8.
@@ -72,15 +70,13 @@ value struct Cur {
 fn step(c: Cur, b: Bytes, k: i32) -> Cur {
   let mut line = c.line;
   let mut col = c.col;
-  let mut j = 0;
-  while j < k {
+  for j in 0..k {
     if c.i + j < b.len() && b.getUnchecked(c.i + j) == 0x0A {
       line += 1;
       col = 1;
     } else {
       col += 1;
     }
-    j += 1;
   }
   Cur { i: c.i + k, line, col }
 }

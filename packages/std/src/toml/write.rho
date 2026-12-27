@@ -39,10 +39,8 @@ fn writeValue(v: TomlValue, mut out: Bytes) {
         writeQuoted(s, out);
       },
       TomlValue.Datetime(s) => {
-        let mut i = 0;
-        while i < s.len() {
-          out.push(s.getUnchecked(i));
-          i += 1;
+        for u in s {
+          out.push(u);
         }
       },
       TomlValue.Arr(items) => {
@@ -119,10 +117,8 @@ fn writeScalar(v: TomlValue, mut out: Bytes) {
       writeQuoted(s, out);
     },
     TomlValue.Datetime(s) => {
-      let mut i = 0;
-      while i < s.len() {
-        out.push(s.getUnchecked(i));
-        i += 1;
+      for u in s {
+        out.push(u);
       }
     },
     _ => {},
@@ -140,10 +136,8 @@ fn isContainer(v: TomlValue) -> bool {
 // The bytes of `s` appended to `out`.
 fn appendText(mut out: Bytes, s: string) {
   let b = s.intoBytes();
-  let mut i = 0;
-  while i < b.len() {
-    out.push(b.getUnchecked(i));
-    i += 1;
+  for u in b {
+    out.push(u);
   }
 }
 
@@ -152,10 +146,7 @@ fn appendText(mut out: Bytes, s: string) {
 // UTF-8 contract — parse only stores well-formed bytes).
 fn writeQuoted(mut s: Bytes, mut out: Bytes) {
   out.push(0x22);
-  let n = s.len();
-  let mut i = 0;
-  while i < n {
-    let c = s.getUnchecked(i);
+  for c in s {
     if c == 0x22 {
       appendText(out, "\\\"");
     } else {
@@ -191,7 +182,6 @@ fn writeQuoted(mut s: Bytes, mut out: Bytes) {
         }
       }
     }
-    i += 1;
   }
   out.push(0x22);
 }
@@ -229,10 +219,8 @@ fn writeKey(mut key: Bytes, mut out: Bytes) {
     }
   }
   if bare {
-    let mut j = 0;
-    while j < n {
-      out.push(key.getUnchecked(j));
-      j += 1;
+    for u in key {
+      out.push(u);
     }
   } else {
     writeQuoted(key, out);

@@ -72,14 +72,12 @@ fn digitRun(b: Bytes, mut c: Cur, n: i32, radix: i32, mut out: Bytes) -> (Cur, i
 fn radixValue(digits: Bytes, radix: i64) -> (i64, i32) {
   let n = digits.len();
   let mut acc: i64 = 0;
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     let d = hex.digitVal(digits.getUnchecked(i)) as i64;
     if acc > (9223372036854775807 - d) / radix {
       return (0, 0 - 1);
     }
     acc = acc * radix + d;
-    i += 1;
   }
   (acc, 0)
 }
@@ -90,12 +88,13 @@ fn isI64MinDigits(digits: Bytes) -> bool {
   if digits.len() != want.len() {
     return false;
   }
-  let mut i = 0;
-  while i < want.len() {
+  // Position-wise against `want`'s length — NOT the zip form, which runs
+  // to the shorter side: digits is exactly want's length here, and the
+  // unchecked reads keep the trap-eager shape the while spelled.
+  for i in 0..want.len() {
     if digits.getUnchecked(i) != want.getUnchecked(i) {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -169,8 +168,7 @@ fn scanInt(b: Bytes, mut c: Cur, n: i32) -> NumTok {
 // two digits — no leading, trailing or doubled one, in the integer
 // part, the fraction, or the exponent alike.
 fn underscoresOk(b: Bytes, a: i32, end: i32) -> bool {
-  let mut i = a;
-  while i < end {
+  for i in a..end {
     if b.getUnchecked(i) == 0x5F {
       if i == a || i + 1 >= end {
         return false;
@@ -181,7 +179,6 @@ fn underscoresOk(b: Bytes, a: i32, end: i32) -> bool {
         return false;
       }
     }
-    i += 1;
   }
   true
 }
@@ -291,13 +288,13 @@ fn scanFloatParts(b: Bytes, mut c: Cur, n: i32) -> NumTok {
   if neg {
     digits.push(0x2D);
   }
-  let mut i = start;
-  while i < c.i {
+  // The token spans [start, c.i); the cursor is settled before this walk
+  // and the body reads bytes and pushes, never steps.
+  for i in start..c.i {
     let ch = b.getUnchecked(i);
     if ch != 0x5F {
       digits.push(ch);
     }
-    i += 1;
   }
   let s = string.fromBytes(digits).unwrapOr("");
   let f = parse.parseF64(s);
