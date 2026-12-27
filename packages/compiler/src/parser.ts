@@ -546,7 +546,7 @@ class Parser {
   parseModule(): ParseResult {
     const items: Item[] = [];
     const startSpan = this.peek().span;
-    // The file's `#![...]` attributes — today exactly the module-level
+    // The file's `#![...]` attributes — exactly the module-level
     // contract `#![requires(name)]` — ride before the first item. Anything
     // `#!`-spelled after items have started reports at its own spot inside
     // parseAttribute (the item-position call below passes allowBang=false).
@@ -759,8 +759,8 @@ class Parser {
       };
     }
     // `#[repr(packed)]`: the packed memory-layout mark, structs only. The
-    // parentheses carry one LAYOUT name — `packed` today, the whole set the
-    // message spells — and nothing else. The item-kind check lives in
+    // parentheses carry one LAYOUT name — `packed`, the whole supported set
+    // the message spells — and nothing else. The item-kind check lives in
     // parseItem (the attribute list precedes the item it rides, so the
     // parser cannot know the kind yet); a repr on any non-struct item
     // refuses there, keeping the parsed item so the report stays one line.
@@ -3827,7 +3827,7 @@ class Parser {
         // range check sees the negative value, which is what lets
         // `-2147483648` and `-9223372036854775808i64` spell their types'
         // minima — the i64 minimum has no other literal spelling. A bare
-        // IntLitExpr only: a postfix chain (`-2.abs()`) keeps today's
+        // IntLitExpr only: a postfix chain (`-2.abs()`) keeps the ordinary
         // reading, and an already-negative literal (`- -1`) never folds a
         // second time (the raw text would stop matching the value).
         if (op === "-" && operand.kind === "IntLitExpr" && operand.value >= 0n) {

@@ -109,7 +109,7 @@ export class FuncEmitter {
    * build — the words every call site in this function pushes as the entry's
    * caller-name pair (the frame an entry describes was executing THIS
    * function). Undefined when the build carries no trace (release) or the
-   * lowering left no name (none does today: every FuncEmitter-emitted
+   * lowering left no name (none does: every FuncEmitter-emitted
    * function is lowered, and the lowering interns every lowered name).
    */
   readonly traceName: { ptr: number; len: number } | undefined;
@@ -548,7 +548,7 @@ export class FuncEmitter {
         // unwinding terminates — the pre-entry counter, whose surviving
         // callers' exit discharges still count on their own charges — not 0
         // (see ENTRY_SAVED_STACK). One straight-line store, unwind builds
-        // only; abort builds keep today's bytes.
+        // only; abort builds keep the plain bytes.
         if (unwindEmit) {
           this.w.byte(OP_I32_CONST).s32(ENTRY_SAVED_STACK).byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES).byte(OP_I32_STORE).u32(2).u32(0);
         }

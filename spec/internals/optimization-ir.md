@@ -180,7 +180,7 @@ side until the gate clears:
    replaces the per-region binding tables and the block-local GVN-lite
    with global value numbering over the def-use graph, with the
    join-merge law (a binding either arm killed joins as killed) falling
-   out of block arguments instead of a special-case merge rule. *Landed
+   out of block arguments instead of a special-case merge rule. *Wired
    behind the gate:* the substrate is productionized under `src/oir/`
    (`form.ts`, `fold.ts`, `legalize.ts`, `constprop.ts` — the test-tree
    spike is that surface's compatibility spell), the pipeline carries

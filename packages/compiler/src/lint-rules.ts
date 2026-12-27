@@ -40,7 +40,7 @@
  * The severity a rule reports at, on every surface that carries it: the
  * CLI prints and counts it at this severity, and the language server
  * publishes the matching LSP severity (error 1, warning 2, hint 4). No
- * lint row declares `"error"` today — the lint voice reports style, not
+ * lint row declares `"error"` — the lint voice reports style, not
  * refusal — but the vocabulary is the registry's, so a future rule that
  * truly refuses declares it here and every surface derives it.
  */
@@ -102,7 +102,7 @@ export interface LintRuleFix {
 }
 
 /**
- * Whether one source site may acknowledge the rule. `"none"` today: no
+ * Whether one source site may acknowledge the rule. `"none"`: no
  * rule is acknowledgable, and no acknowledgement mechanism exists — no
  * inline directive, no suppression file, no baseline. A finding is either
  * fixed in the source or the lint must not raise it; a rule the tree may

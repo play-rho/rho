@@ -208,7 +208,7 @@ export interface ProjectOptions {
    * deepest scope whose directory prefixes its display path, and that
    * scope's table — never another project's — routes the file's `name/…`
    * imports. Absent: every import resolves against the importing file's
-   * directory only, exactly as before.
+   * directory only.
    */
   scopes?: ProjectScope[];
   /**
@@ -218,7 +218,7 @@ export interface ProjectOptions {
    * in scope consults this table so the diagnostic can say the unit exists —
    * "unknown name 'text' — std/text exists but is not imported; add
    * 'import \"std/text\";'" instead of the bare "unknown enum 'text'" a
-   * forgotten `import "std/text";` produces today. Absent (the in-memory
+   * forgotten `import "std/text";` produces. Absent (the in-memory
    * API's default): no unit is known, and the plain unknown-name wording
    * stands — a typo never gets a false hint.
    */
@@ -341,7 +341,7 @@ export interface ProjectOptions {
   unitFeatures?: { declared: readonly string[]; enabled: readonly string[] };
   /**
    * The optimization level (`rho run --opt`, `rho build --opt`). `"speed"`
-   * (the default) is today's release pipeline, byte for byte; `"size"` runs
+   * (the default) is the release pipeline, byte for byte; `"size"` runs
    * the same pipeline with the unroll passes off and the inline budgets at
    * half; `"none"` skips every optimizing IR pass and keeps only the
    * semantically required shape (lowering, the tail-call rewrite behind the
