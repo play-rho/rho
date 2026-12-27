@@ -236,7 +236,7 @@ fn xoThreshold(r: i64) -> i64 {
 /// The polar pair: two standard normals from Marsaglia's rejection method.
 /// `a` and `b` are independent N(0, 1); the state has consumed however many
 /// uniforms the acceptance took (deterministic per seed).
-pub struct Gauss2 {
+struct Gauss2 {
   state: Xo,
   a: f64,
   b: f64,
@@ -271,7 +271,7 @@ fn gaussPair(state: Xo) -> Gauss2 {
 
 /// The shuffle result: the permuted array (a NEW array; the input is
 /// untouched) alongside the advanced state.
-pub struct Shuffled[T] {
+struct Shuffled[T] {
   state: Xo,
   items: Array[T],
 }

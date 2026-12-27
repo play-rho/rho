@@ -483,7 +483,7 @@ impl AtomicI32 {
 /// the law; the wide form parks on the i64 word itself through
 /// memory.atomic.wait64 — see pollI64).
 #[cfg(threads)]
-pub struct AtomicI64 {
+struct AtomicI64 {
   addr: i32,
 }
 
