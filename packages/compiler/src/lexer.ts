@@ -602,14 +602,34 @@ export function splitInterpolation(raw: string): InterpPiece[] {
  * Tokenize rho source text into a stream of tokens ending with `Eof`.
  * Comments are not tokens; when `onComment` is given it receives each one
  * in source order.
+ *
+ * `spanBase` moves every birthed span into the caller's coordinates: the
+ * default 0 lexes a file in its own coordinates (every direct caller — the
+ * formatter, the doc scanner, the highlighter, the single-file parse), and
+ * a multi-module load hands the file's composite offset so a parse's spans
+ * are BORN where the loader would otherwise walk them to after the fact
+ * (one add per token at birth instead of a post-parse walk over every
+ * node). `onComment` stays file-local by contract: its offsets slice THIS
+ * source text (the doc-attach scan, the formatter's comment reconstruction),
+ * never composite ones.
  */
 export function tokenize(
   source: string,
   onComment?: (comment: CommentToken) => void,
+  spanBase = 0,
 ): LexResult {
   const tokens: Token[] = [];
   const diagnostics: Diagnostic[] = [];
   const len = source.length;
+  /**
+   * The span mint for this lex: both endpoints carry the span base, so the
+   * result addresses the caller's coordinate space exactly as a post-parse
+   * shift would have left it. Internal cursor arithmetic (`pos`, `start`,
+   * the escape-error windows) stays in file-local coordinates — only the
+   * mint adds the base.
+   */
+  const mint = (start: number, end: number): Span =>
+    spanBase === 0 ? makeSpan(start, end) : makeSpan(start + spanBase, end + spanBase);
   let pos = 0;
   // A UTF-8 BOM (U+FEFF) at the very start of the file is an encoding mark,
   // not source text: editors add it silently, so it is skipped instead of
@@ -674,7 +694,7 @@ export function tokenize(
         onComment?.({ text: source.slice(start, pos), start, end: pos });
         if (depth > 0) {
           pushDiag(
-            makeError("unterminated block comment", makeSpan(start, pos), "E0001"),
+            makeError("unterminated block comment", mint(start, pos), "E0001"),
           );
         }
         continue;
@@ -715,7 +735,7 @@ export function tokenize(
       // malformed instead of accepting a number with no digits.
       if (hexDigits === 0) {
         pushDiag(
-          makeError("expected hexadecimal digits after '0x'", makeSpan(start, pos), "E0002"),
+          makeError("expected hexadecimal digits after '0x'", mint(start, pos), "E0002"),
         );
       }
     } else if (
@@ -734,7 +754,7 @@ export function tokenize(
       // malformed instead of accepting a number with no digits.
       if (binDigits === 0) {
         pushDiag(
-          makeError("expected binary digits after '0b'", makeSpan(start, pos), "E0002"),
+          makeError("expected binary digits after '0b'", mint(start, pos), "E0002"),
         );
       } else if (isDigit(peek())) {
         // A decimal digit after the digit run (`0b12`) would otherwise come
@@ -749,7 +769,7 @@ export function tokenize(
         pushDiag(
           makeError(
             `invalid digit '${badDigit}' in binary literal`,
-            makeSpan(start, pos),
+            mint(start, pos),
             "E0002",
           ),
         );
@@ -803,7 +823,7 @@ export function tokenize(
         // malformed instead of accepting an exponent with no digits.
         if (expDigits === 0) {
           pushDiag(
-            makeError("expected exponent digits in float literal", makeSpan(start, pos), "E0003"),
+            makeError("expected exponent digits in float literal", mint(start, pos), "E0003"),
           );
         }
       }
@@ -846,17 +866,17 @@ export function tokenize(
           (suffix[0] === "B" && source.startsWith("0B", start));
         if (isHexPrefix) {
           pushDiag(
-            makeError("expected hexadecimal digits after '0x'", makeSpan(start, pos), "E0002"),
+            makeError("expected hexadecimal digits after '0x'", mint(start, pos), "E0002"),
           );
         } else if (isBinPrefix) {
           pushDiag(
-            makeError("expected binary digits after '0b'", makeSpan(start, pos), "E0002"),
+            makeError("expected binary digits after '0b'", mint(start, pos), "E0002"),
           );
         } else {
           pushDiag(
             makeError(
               `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, u32, u64, u16, i8, i16, f32, f64 and byte`,
-              makeSpan(suffixStart, pos),
+              mint(suffixStart, pos),
               "E0004",
             ),
           );
@@ -864,7 +884,7 @@ export function tokenize(
       }
     }
 
-    const span = makeSpan(start, pos);
+    const span = mint(start, pos);
     return {
       kind: isFloat ? "FloatLit" : "IntLit",
       text: source.slice(start, pos),
@@ -898,7 +918,7 @@ export function tokenize(
         pushDiag(
           makeError(
             `invalid unicode escape sequence in ${literal} literal: '\\u{}' has no hex digits`,
-            makeSpan(afterU - 2, Math.min(pos + 1, len)),
+            mint(afterU - 2, Math.min(pos + 1, len)),
             code,
           ),
         );
@@ -908,7 +928,7 @@ export function tokenize(
         pushDiag(
           makeError(
             `unterminated '\\u{...}' escape in ${literal} literal`,
-            makeSpan(afterU - 2, pos),
+            mint(afterU - 2, pos),
             code,
           ),
         );
@@ -919,7 +939,7 @@ export function tokenize(
         pushDiag(
           makeError(
             "unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF",
-            makeSpan(afterU - 2, pos),
+            mint(afterU - 2, pos),
             code,
           ),
         );
@@ -927,7 +947,7 @@ export function tokenize(
         pushDiag(
           makeError(
             "unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only",
-            makeSpan(afterU - 2, pos),
+            mint(afterU - 2, pos),
             code,
           ),
         );
@@ -938,7 +958,7 @@ export function tokenize(
       pushDiag(
         makeError(
           `invalid unicode escape sequence in ${literal} literal: expected '\\uXXXX' or '\\u{...}'`,
-          makeSpan(afterU - 2, Math.min(pos + 1, len)),
+          mint(afterU - 2, Math.min(pos + 1, len)),
           code,
         ),
       );
@@ -953,7 +973,7 @@ export function tokenize(
       pushDiag(
         makeError(
           `invalid unicode escape sequence in ${literal} literal: '\\u' needs exactly four hex digits`,
-          makeSpan(afterU - 2, Math.min(pos + 1, len)),
+          mint(afterU - 2, Math.min(pos + 1, len)),
           code,
         ),
       );
@@ -1009,14 +1029,14 @@ export function tokenize(
               pushDiag(
                 makeError(
                   `hex escape '\\x${digits}' is out of range: string escapes are ASCII (00-7F), and '\\x' never spells a code point — write '\\u00${digits}' for U+00${digits.toUpperCase()}, or a bytes literal b"\\x${digits}" for the raw byte`,
-                  makeSpan(pos - 4, pos),
+                  mint(pos - 4, pos),
                   "E0005",
                 ),
               );
             }
           } else {
             pushDiag(
-              makeError("invalid hex escape sequence in string literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0005"),
+              makeError("invalid hex escape sequence in string literal", mint(pos - 2, Math.min(pos + 2, len)), "E0005"),
             );
           }
         } else if (esc === 117) {
@@ -1025,7 +1045,7 @@ export function tokenize(
           scanUnicodeEscape("E0005", "string");
         } else {
           pushDiag(
-            makeError(`unknown escape sequence '\\${source[pos] ?? ""}'`, makeSpan(pos - 1, pos + 1), "E0005"),
+            makeError(`unknown escape sequence '\\${source[pos] ?? ""}'`, mint(pos - 1, pos + 1), "E0005"),
           );
           pos++;
         }
@@ -1038,11 +1058,11 @@ export function tokenize(
 
     if (!terminated) {
       pushDiag(
-        makeError("unterminated string literal", makeSpan(start, pos), "E0006"),
+        makeError("unterminated string literal", mint(start, pos), "E0006"),
       );
     }
 
-    const span = makeSpan(start, pos);
+    const span = mint(start, pos);
     return { kind: "StringLit", text: source.slice(start, pos), span };
   };
 
@@ -1076,7 +1096,7 @@ export function tokenize(
     }
     if (!terminated) {
       pushDiag(
-        makeError("unterminated raw string literal", makeSpan(start, pos), "E0006"),
+        makeError("unterminated raw string literal", mint(start, pos), "E0006"),
       );
     } else {
       const text = source.slice(start, pos);
@@ -1084,13 +1104,13 @@ export function tokenize(
         pushDiag(
           makeError(
             layoutError.message,
-            makeSpan(start + layoutError.start, start + layoutError.end),
+            mint(start + layoutError.start, start + layoutError.end),
             "E0011",
           ),
         );
       }
     }
-    const span = makeSpan(start, pos);
+    const span = mint(start, pos);
     return { kind: "RawStringLit", text: source.slice(start, pos), span };
   };
 
@@ -1135,14 +1155,14 @@ export function tokenize(
             pos += 2;
           } else {
             pushDiag(
-              makeError("invalid hex escape sequence in bytes literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0005"),
+              makeError("invalid hex escape sequence in bytes literal", mint(pos - 2, Math.min(pos + 2, len)), "E0005"),
             );
           }
         } else {
           pushDiag(
             makeError(
               `unknown escape sequence '\\${source[pos] ?? ""}' in bytes literal; bytes literals support \\xNN, \\\\, \\", \\n, \\t, \\r and \\0`,
-              makeSpan(pos - 1, pos + 1),
+              mint(pos - 1, pos + 1),
               "E0005",
             ),
           );
@@ -1157,11 +1177,11 @@ export function tokenize(
 
     if (!terminated) {
       pushDiag(
-        makeError("unterminated bytes literal", makeSpan(start, pos), "E0006"),
+        makeError("unterminated bytes literal", mint(start, pos), "E0006"),
       );
     }
 
-    const span = makeSpan(start, pos);
+    const span = mint(start, pos);
     return { kind: "BytesLit", text: source.slice(start, pos), span };
   };
 
@@ -1179,7 +1199,7 @@ export function tokenize(
         } else if (esc === 120) {
           // `\x` without two hex digits: same report the string lexer gives.
           pushDiag(
-            makeError("invalid hex escape sequence in character literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0007"),
+            makeError("invalid hex escape sequence in character literal", mint(pos - 2, Math.min(pos + 2, len)), "E0007"),
           );
           pos++;
         } else if (esc === 117) {
@@ -1202,7 +1222,7 @@ export function tokenize(
           // an unknown escape is the same error, and the raw character is
           // kept as the recovery value.
           pushDiag(
-            makeError(`unknown escape sequence '\\${source[pos] ?? ""}'`, makeSpan(pos - 1, pos + 1), "E0007"),
+            makeError(`unknown escape sequence '\\${source[pos] ?? ""}'`, mint(pos - 1, pos + 1), "E0007"),
           );
           pos++;
         }
@@ -1224,7 +1244,7 @@ export function tokenize(
       if (pos < len && peek() === 39) {
         pos++;
         pushDiag(
-          makeError("character literal may only contain a single character", makeSpan(start, pos), "E0007"),
+          makeError("character literal may only contain a single character", mint(start, pos), "E0007"),
         );
         terminated = true;
       }
@@ -1232,22 +1252,22 @@ export function tokenize(
 
     if (!terminated) {
       pushDiag(
-        makeError("unterminated character literal", makeSpan(start, pos), "E0007"),
+        makeError("unterminated character literal", mint(start, pos), "E0007"),
       );
     } else if (pos - start === 2) {
       pushDiag(
-        makeError("empty character literal", makeSpan(start, pos), "E0007"),
+        makeError("empty character literal", mint(start, pos), "E0007"),
       );
     }
 
-    const span = makeSpan(start, pos);
+    const span = mint(start, pos);
     return { kind: "CharLit", text: source.slice(start, pos), span };
   };
 
   while (true) {
     skipWhitespaceAndComments();
     if (pos >= len) {
-      tokens.push({ kind: "Eof", text: "", span: makeSpan(pos, pos) });
+      tokens.push({ kind: "Eof", text: "", span: mint(pos, pos) });
       break;
     }
 
@@ -1286,7 +1306,7 @@ export function tokenize(
       tokens.push({
         kind: kw ?? "Ident",
         text,
-        span: makeSpan(start, pos),
+        span: mint(start, pos),
       });
       continue;
     }
@@ -1320,7 +1340,7 @@ export function tokenize(
       tokens.push({
         kind,
         text: source.slice(start, pos),
-        span: makeSpan(start, pos),
+        span: mint(start, pos),
       });
     };
 
@@ -1396,11 +1416,11 @@ export function tokenize(
           pushDiag(
             makeError(
               "a double colon is not a rho path separator — write '.' instead (json.parse, Result.Ok, f64.fromBits)",
-              makeSpan(start, start + 2),
+              mint(start, start + 2),
               "E0010",
             ),
           );
-          tokens.push({ kind: "Invalid", text: source.slice(pos, pos + 2), span: makeSpan(start, start + 2) });
+          tokens.push({ kind: "Invalid", text: source.slice(pos, pos + 2), span: mint(start, start + 2) });
           pos += 2;
           break;
         }
@@ -1460,16 +1480,22 @@ export function tokenize(
         const badChar = String.fromCodePoint(cp);
         pos += cp > 0xffff ? 2 : 1;
         pushDiag(
-          makeError(`unexpected character '${visibleText(badChar)}'`, makeSpan(start, pos), "E0009"),
+          makeError(`unexpected character '${visibleText(badChar)}'`, mint(start, pos), "E0009"),
         );
-        tokens.push({ kind: "Invalid", text: badChar, span: makeSpan(start, pos) });
+        tokens.push({ kind: "Invalid", text: badChar, span: mint(start, pos) });
         break;
       }
     }
   }
 
   if (truncated) {
-    diagnostics.push(diagnosticLimitNote());
+    // The note's span rides the span base too: a post-parse shift would
+    // have moved the (0,0) birth to (base, base), so the born-composite lex
+    // mints it there directly.
+    const note = diagnosticLimitNote();
+    note.start += spanBase;
+    note.end += spanBase;
+    diagnostics.push(note);
   }
   return { tokens, diagnostics };
 }
