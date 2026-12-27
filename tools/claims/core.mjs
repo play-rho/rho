@@ -247,7 +247,7 @@ export const core = [
   // allocated, never reference-counted. One heap payload keeps the whole
   // enum boxed (an RC-managed pointer), and a fully boxed program's bytes
   // stay exactly what the pre-inline compiler emitted. Collections and
-  // closure captures refuse an inline element (E0217) naming the one-field
+  // closure captures refuse an inline element (E0222) naming the one-field
   // struct alternative until the collections learn inline slots.
   ["enum/inline-find-100k", 'fn find(xs: Array[i32], t: i32) -> Option[i32] {\n  for x in xs {\n    if x == t { return Some(x); }\n  }\n  return None;\n}\nfn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.push(7);\n  xs.push(9);\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100000 {\n    acc = acc + find(xs, 7).unwrapOr(0) + (if find(xs, 5).isSome() { 1 } else { 0 });\n    i += 1;\n  }\n  acc\n}\n', "", 700000],
   // The white-box half of the 100k probe: `find`'s body carries ZERO
@@ -329,7 +329,7 @@ export const core = [
 
   // Top-level constants: inlined at every use site like the literal they
   // replace; every scalar literal kind; module constants via import;
-  // computed initializers refused (E0211); never an ABI export.
+  // computed initializers refused (E0209); never an ABI export.
   ["const/scalar-kinds", 'const N: i32 = 42;\nconst NEG: i32 = -7;\nconst PI: f64 = 3.141592653589793;\nconst FLAG: bool = true;\nconst WORD: string = "word";\nfn hit(c: bool) -> i32 {\n  if c { 1 } else { 0 }\n}\nfn main() -> i32 {\n  return N + NEG + hit(PI > 3.1) + hit(FLAG) + hit(WORD == "word");\n}\n', "", 38],
   ["const/inline-at-every-use", 'const K: i32 = 5;\nfn add(v: i32) -> i32 {\n  v + K\n}\nfn main() -> i32 {\n  let f = fn(x: i32) -> i32 { x * K };\n  return add(K) + f(K);\n}\n', "", 35],
   ["const/computed-init-reject", 'fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],

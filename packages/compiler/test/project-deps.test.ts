@@ -153,7 +153,7 @@ describe("project dependencies: the forgotten-import hint", () => {
       hit.message,
       "unknown name 'vec' — geom/vec exists but is not imported; add 'import \"geom/vec\";'",
     );
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
   });
 
   it("without the unit table the same reference keeps the plain unknown wording", () => {
@@ -285,7 +285,7 @@ describe("project dependencies: resolution", () => {
       scopes,
       "circular import: y -> y",
       "/proj/src/main.rho",
-      "E0201",
+      "E0200",
     );
   });
 
@@ -488,7 +488,7 @@ describe("one package resolved through two install roots", () => {
   // (bytes-equal, two roots) — registers twice under the loader's `$N`
   // mint. The method-call sugar's fallback searches the merged table, so
   // without the mint-alias collapse a receiver call in EITHER copy's
-  // consumer read one function as several candidates and refused E0218,
+  // consumer read one function as several candidates and refused E0224,
   // while the qualified spelling (what the sugar desugars to) resolved
   // through each file's own binding without a whisper. The collapse makes
   // the two registrations one candidate again.

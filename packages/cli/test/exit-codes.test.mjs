@@ -214,7 +214,7 @@ const runningAsRoot = typeof process.getuid === "function" && process.getuid() =
 
 /** A minimal main for a *.rho file. */
 const HELLO_MAIN = "fn main() -> i32 {\n  0\n}\n";
-/** A type error the checker refuses with E0205. */
+/** A type error the checker refuses with E0207. */
 const TYPE_ERROR = 'fn main() -> i32 {\n  let x: i32 = "no";\n  0\n}\n';
 /** A runtime trap: integer division by zero. */
 const DIVISION_TRAP = "fn main() -> i32 {\n  let a: i32 = 1;\n  let b: i32 = 0;\n  a / b\n}\n";

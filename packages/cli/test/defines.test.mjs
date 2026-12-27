@@ -105,12 +105,12 @@ describe("build --set and [build.define]", () => {
     });
   });
 
-  it("a mismatched --set value is a compile error naming both sides (E0235), exit 1", async () => {
+  it("a mismatched --set value is a compile error naming both sides (E0210), exit 1", async () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, "demo");
       const run = rhoIn(project, "build", "--set", "SCALE=true");
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /E0235/);
+      assert.match(run.stderr, /E0210/);
       assert.match(run.stderr, /'SCALE'/);
       assert.match(run.stderr, /'true'/);
     });
@@ -184,12 +184,12 @@ describe("[build.comptime] evaluation budgets", () => {
     "fn main() -> i32 { 0 }",
   ].join("\n");
 
-  it("a max-steps ceiling the evaluation overruns refuses the build, naming the budget (E0236)", async () => {
+  it("a max-steps ceiling the evaluation overruns refuses the build, naming the budget (E0211)", async () => {
     await inScratch(async (dir) => {
       const project = makeProject(dir, "capped", "\n[build.comptime]\nmax-steps = 1000\n", SPIN);
       const run = rhoIn(project, "build");
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /error\[E0236\]/);
+      assert.match(run.stderr, /error\[E0211\]/);
       assert.match(run.stderr, /comptime evaluation of 'T' exceeded the step budget \(1000 steps/);
       assert.match(run.stderr, /raise \[build\.comptime\] max-steps or simplify the computation/);
     });

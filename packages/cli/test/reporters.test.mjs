@@ -69,7 +69,7 @@ function xmlEscape(text) {
  */
 const TYPO_AT = "at tests/typo.test.rho:7:20";
 const TYPO_DIAGNOSTIC = [
-  "tests/typo.test.rho:7:20: error[E0205]: initializing 'count': expected 'i32', found 'string'",
+  "tests/typo.test.rho:7:20: error[E0207]: initializing 'count': expected 'i32', found 'string'",
   "  |",
   '7 |   let count: i32 = "four";',
   "  |                    ^^^^^^",

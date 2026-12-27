@@ -446,8 +446,8 @@ export const instance = [
   // the unchecked store of 8s at 0 then the checked store of 7s at 2 leave
   // get(1)=8, get(4)=7 -> 8*100 + 15 = 815.
   ["simd/unchecked-tail-parity", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    xs.push((i + 1) as f32);\n    i = i + 1;\n  }\n  let checked = xs.loadF32x4(2).bits();\n  let unchecked = xs.loadF32x4Unchecked(2).bits();\n  xs.storeF32x4Unchecked(0, (8.0f32).f32x4Splat().asF32x4());\n  xs.storeF32x4(2, (7.0f32).f32x4Splat().asF32x4());\n  let c = checked.f32x4ExtractLane(1) + unchecked.f32x4ExtractLane(1);\n  let written = xs.get(1) + xs.get(4);\n  (c as i32) * 100 + written as i32\n}\n', "", 815],
-  // The pub-EXPORT boundary refuses V128 too (E0206's own raise path,
-  // distinct from the extern wording E0207 pins above).
+  // The pub-EXPORT boundary refuses V128 too (E0236's own raise path,
+  // distinct from the extern wording E0237 pins above).
   ["simd/pub-export-v128-reject", "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 {\n  return 0;\n}\n", "DIAG", { message: "takes a V128 parameter" }],
   // The feature tiers: the SIMD tier's kernel runs clean and
   // leak-free under the default build (the section records the v128 need),

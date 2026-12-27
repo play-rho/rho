@@ -13,9 +13,9 @@
  * imported-but-closed file's diagnostics publishing under their own URI and
  * clearing through the real file watcher, and the status bar naming
  * the toolchain version. The newer language shapes have their own legs: the
- * E0225 qualified-call rewrite applied from the lightbulb, the slice-view
+ * E0230 qualified-call rewrite applied from the lightbulb, the slice-view
  * shapes (hover naming `Slice[i32]`, the slice surface after a dot), the
- * E0216 slice-return refusal under its own code, and the bare `rho test`
+ * E0221 slice-return refusal under its own code, and the bare `rho test`
  * task running a passing exit-status suite in the manifest-less workspace.
  * A second leg opens a `rho.toml` project workspace — the other half of the
  * activation promise — and proves activation, a server request over a
@@ -142,7 +142,7 @@ const SIBLING_HEALTHY = "pub fn broken() -> i32 {\n  return 1;\n}\n";
 
 /**
  * The qualified-call rewrite leg: a Bytes receiver calling a method only the
- * imported text unit ships. The E0225 refusal's singular hint names the one
+ * imported text unit ships. The E0230 refusal's singular hint names the one
  * qualified spelling, and the lightbulb's rewrite moves the receiver into
  * argument 1 — the no-method voice is gone, and the qualified call's own
  * verdict (the real argument mismatch) stands afterwards.
@@ -190,7 +190,7 @@ const SLICES_SOURCE = [
 ].join("\n");
 
 /**
- * The E0216 leg: the slice-return refusal, with its code and its closing
+ * The E0221 leg: the slice-return refusal, with its code and its closing
  * advice as the pinned surface — the diagnostic family's own code arrives in
  * the editor like every other rho code does.
  */
@@ -421,7 +421,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
       fixableFile,
       [
         // `id` is deliberately non-generic: the turbofish quick fix repairs
-        // the E0220 refusal (a non-generic callee takes no type-argument
+        // the E0226 refusal (a non-generic callee takes no type-argument
         // list), not the legal explicit arguments of a generic call.
         "fn id(n: i32) -> i32 {",
         "  n",

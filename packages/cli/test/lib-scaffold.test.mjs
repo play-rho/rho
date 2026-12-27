@@ -192,7 +192,7 @@ describe("the library scaffold's files", () => {
       assert.match(readFileSync(join(dir, "geom", "src", "geom.test.rho"), "utf8"), /geom\.twice\(21\)/);
 
       // A package name the path's last segment cannot lend to a bare
-      // import (E0201) scaffolds the `as` spelling, and the suite runs.
+      // import (E0200) scaffolds the `as` spelling, and the suite runs.
       const dashed = rhoIn(dir, "init", "--lib", "my-lib");
       assert.equal(dashed.status, 0, dashed.stderr);
       const testFile = readFileSync(join(dir, "my-lib", "src", "my-lib.test.rho"), "utf8");

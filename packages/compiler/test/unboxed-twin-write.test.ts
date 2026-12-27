@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { check, compile, instantiateRho } from "../src/index.js";
 
 /**
- * The unboxed twin write law (E0252): an `Array[S]` whose elements ride the
+ * The unboxed twin write law (E0217): an `Array[S]` whose elements ride the
  * inline strided storage (the struct-array lever, `grouparray.ts`'s
  * `unboxedStructLayout`) boxes a FRESH twin per index read — the member
  * words copied out, the heap-field handles dup'd — so a field or place write
@@ -62,7 +62,7 @@ async function run(source: string): Promise<{ ret: number; liveObjects: number }
   return { ret, liveObjects: (inst.exports.__rho_live_objects as () => number)() };
 }
 
-describe("unboxed twin writes: the lost field write refused (E0252)", () => {
+describe("unboxed twin writes: the lost field write refused (E0217)", () => {
   const REFUSAL_SRC = `
     struct Point { x: i32, y: i32 }
     fn main() -> i32 {
@@ -75,8 +75,8 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
 
   it("the twin's field write refuses with the round-trip place and the copy escape named", () => {
     const errs = errorsOf(REFUSAL_SRC);
-    const hit = errs.find((e) => e.code === "E0252");
-    assert.ok(hit, `E0252 must fire, got: ${JSON.stringify(errs.map((e) => e.code))}`);
+    const hit = errs.find((e) => e.code === "E0217");
+    assert.ok(hit, `E0217 must fire, got: ${JSON.stringify(errs.map((e) => e.code))}`);
     assert.equal(
       hit.message,
       "cannot assign to 'p.x': 'p' holds the boxed twin the index read 'a[0]' handed out — " +
@@ -99,7 +99,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         p.x += 5;
         return 0;
       }`;
-    assert.ok(errorsOf(compound).some((e) => e.code === "E0252"), "the compound form fires");
+    assert.ok(errorsOf(compound).some((e) => e.code === "E0217"), "the compound form fires");
     const viaGet = `
       struct Point { x: i32, y: i32 }
       fn main() -> i32 {
@@ -109,7 +109,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         p.x = 5;
         return 0;
       }`;
-    const hit = errorsOf(viaGet).find((e) => e.code === "E0252");
+    const hit = errorsOf(viaGet).find((e) => e.code === "E0217");
     assert.ok(hit, "the `.get(i)` spelling fires");
     assert.match(hit.message, /the index read 'a\[0\]' handed out/);
   });
@@ -124,7 +124,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         p.cells[1] = 9;
         return 0;
       }`;
-    assert.ok(errorsOf(member).some((e) => e.code === "E0252"), "the inline member write fires");
+    assert.ok(errorsOf(member).some((e) => e.code === "E0217"), "the inline member write fires");
     const nested = `
       value struct G { a: i32, b: i32 }
       struct S { tag: i32, name: string, g: G }
@@ -135,7 +135,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         p.g.a = 9;
         return 0;
       }`;
-    assert.ok(errorsOf(nested).some((e) => e.code === "E0252"), "the nested group member write fires");
+    assert.ok(errorsOf(nested).some((e) => e.code === "E0217"), "the nested group member write fires");
   });
 
   it("a re-binding of another twin read keeps the mark; a re-binding of any other value clears it", () => {
@@ -151,7 +151,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         return 0;
       }`;
     assert.ok(
-      errorsOf(twinAgain).some((e) => e.code === "E0252"),
+      errorsOf(twinAgain).some((e) => e.code === "E0217"),
       "the mark follows another twin read",
     );
     const rebound = `
@@ -166,7 +166,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         return p.x;
       }`;
     assert.equal(
-      errorsOf(rebound).filter((e) => e.code === "E0252").length,
+      errorsOf(rebound).filter((e) => e.code === "E0217").length,
       0,
       "a re-bound value is no twin: the write is the binding's own",
     );
@@ -176,7 +176,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
     // An `impl Drop` keeps the struct off the inline layout (the lever's own
     // eligibility law), so the array is the boxed pointer law's: `a[0]` hands
     // out the shared element object, and the write through the binding is
-    // the alias every heap struct promises. E0252 must NOT fire, and the
+    // the alias every heap struct promises. E0217 must NOT fire, and the
     // element must read the write back.
     const src = `
       struct P { x: i32 }
@@ -189,7 +189,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         return a[0].x;
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "the boxed twin write is the reference law's own and never fires",
     );
@@ -201,7 +201,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
   it("a value-struct array's copy keeps the value law (the copy is the honest semantic)", async () => {
     // A value struct's element read hands out the group copy — the copy IS
     // the value, and a write through the binding is the ordinary `let mut`
-    // member write the value law keeps. E0252 must not fire (the whole
+    // member write the value law keeps. E0217 must not fire (the whole
     // element write `a[0] = V { ... }` is the element's surface there).
     const src = `
       value struct V { x: i32 }
@@ -213,7 +213,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         a[0] = V { x: 7 };
         return v.x * 100 + a[0].x;
       }`;
-    const errs = errorsOf(src).filter((e) => e.code === "E0252");
+    const errs = errorsOf(src).filter((e) => e.code === "E0217");
     assert.equal(errs.length, 0, "the value copy's write is the value law's own");
     const { ret, liveObjects } = await run(src);
     assert.equal(ret, 507, "the copy moved, the element holds its own write");
@@ -222,7 +222,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
 
   it("a descent through the twin's heap-typed fields reaches the shared pointee and stays legal", async () => {
     // The twin's handle word is a dup'd reference to the SAME inner object
-    // the element's slot names, so the deeper write is real — E0252 must not
+    // the element's slot names, so the deeper write is real — E0217 must not
     // fire, and the element reads the write back through its own handle.
     const src = `
       struct Inner { v: i32 }
@@ -235,7 +235,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         return a[0].inner.v * 100 + o.inner.v;
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "the shared pointee write is real and never fires",
     );
@@ -278,7 +278,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
     assert.equal(liveObjects, 0, "the leak law");
   });
 
-  it("pop hands out the retired element's OWN value: the write lands and E0252 never fires", async () => {
+  it("pop hands out the retired element's OWN value: the write lands and E0217 never fires", async () => {
     // The pop helper moves the last element's words into a fresh box and the
     // vacated slot is beyond the new length — unreachable — so the popped
     // binding is the value's ONLY home. A write through it is the ordinary
@@ -297,7 +297,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
         return p.x * 10 + a.len();
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "the popped value's write is the binding's own and never fires",
     );
@@ -307,7 +307,7 @@ describe("unboxed twin writes: the lost field write refused (E0252)", () => {
   });
 });
 
-describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
+describe("unboxed twin writes: the for loop's bind is a twin (E0217)", () => {
   it("a field write through the loop bind refuses, naming the bind and the in-loop indexed place", () => {
     const src = `
       struct Point { x: i32, y: i32 }
@@ -319,8 +319,8 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         }
         return 0;
       }`;
-    const hit = errorsOf(src).find((e) => e.code === "E0252");
-    assert.ok(hit, `E0252 must fire, got: ${JSON.stringify(errorsOf(src).map((e) => e.code))}`);
+    const hit = errorsOf(src).find((e) => e.code === "E0217");
+    assert.ok(hit, `E0217 must fire, got: ${JSON.stringify(errorsOf(src).map((e) => e.code))}`);
     assert.equal(
       hit.message,
       "cannot assign to 'v.x': 'v' is the loop bind over 'a' — iterating an array whose element type " +
@@ -343,7 +343,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         }
         return 0;
       }`;
-    const hit = errorsOf(src).find((e) => e.code === "E0252");
+    const hit = errorsOf(src).find((e) => e.code === "E0217");
     assert.ok(hit, "the indexed form fires");
     assert.match(hit.message, /write the element in place \('a\[i\]\.x = v'\), or mutate a clone/);
     assert.ok(!hit.message.includes("take the loop's index bind"), "no header re-spell when the index bind exists");
@@ -360,7 +360,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         }
         return 0;
       }`;
-    assert.ok(errorsOf(compound).some((e) => e.code === "E0252"), "the compound form fires");
+    assert.ok(errorsOf(compound).some((e) => e.code === "E0217"), "the compound form fires");
     const member = `
       struct S { tag: i32, cells: [i32; 2] }
       fn main() -> i32 {
@@ -371,7 +371,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         }
         return 0;
       }`;
-    const hit = errorsOf(member).find((e) => e.code === "E0252");
+    const hit = errorsOf(member).find((e) => e.code === "E0217");
     assert.ok(hit, "the member write fires");
     assert.match(hit.message, /'v' is the loop bind over 'a'/);
   });
@@ -389,7 +389,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         }
         return 0;
       }`;
-    const hit = errorsOf(src).find((e) => e.code === "E0252");
+    const hit = errorsOf(src).find((e) => e.code === "E0217");
     assert.ok(hit, "the zip's bind fires");
     assert.match(hit.message, /'v' is the loop bind over 'b'/);
   });
@@ -408,7 +408,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         return 0;
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "a re-bound value is no twin: the write is the binding's own",
     );
@@ -427,11 +427,11 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
       }`;
     const errs = errorsOf(src);
     assert.equal(
-      errs.filter((e) => e.code === "E0252").length,
+      errs.filter((e) => e.code === "E0217").length,
       0,
       "the immutable bind's write is the mutability law's site",
     );
-    assert.ok(errs.some((e) => e.code === "E0205"), "the immutable voice speaks");
+    assert.ok(errs.some((e) => e.code === "E0207"), "the immutable voice speaks");
   });
 
   it("a boxed-element array's for-bind write is the alias law's own and lands in the element", async () => {
@@ -447,7 +447,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         return a[0].x;
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "the boxed element bind is the shared object and never fires",
     );
@@ -469,7 +469,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         return a[0].inner.v;
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "the shared pointee write is real and never fires",
     );
@@ -500,7 +500,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
   it("a slice view's for-bind write never fires: the view's element is no place, so the silence stays", () => {
     // The slice view's per-iteration read boxes a fresh twin too, but the
     // in-place fix the refusal would name has no spelling there — the view's
-    // element read comes back by value and is no place (E0205 owns that
+    // element read comes back by value and is no place (E0207 owns that
     // spelling) — so the slice bind stays unmarked: zero false positives
     // first, no refusal without a fix the program can write.
     const src = `
@@ -516,7 +516,7 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
       }`;
     const errs = errorsOf(src);
     assert.equal(
-      errs.filter((e) => e.code === "E0252").length,
+      errs.filter((e) => e.code === "E0217").length,
       0,
       "the slice bind never fires",
     );
@@ -533,13 +533,13 @@ describe("unboxed twin writes: the for loop's bind is a twin (E0252)", () => {
         return 0;
       }`;
     assert.ok(
-      errorsOf(place).some((e) => e.code === "E0205"),
-      "the view's element read is no place (E0205's voice, the silence's ground)",
+      errorsOf(place).some((e) => e.code === "E0207"),
+      "the view's element read is no place (E0207's voice, the silence's ground)",
     );
   });
 });
 
-describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () => {
+describe("unboxed twin writes: the mut-method receiver is a twin (E0217)", () => {
   const BUMP = `
       struct Point { x: i32 }
       impl Point { fn bump(mut self) { self.x = self.x + 1; } }`;
@@ -554,8 +554,8 @@ describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () =>
         p.bump();
         return 0;
       }`;
-    const hit = errorsOf(src).find((e) => e.code === "E0252");
-    assert.ok(hit, `E0252 must fire, got: ${JSON.stringify(errorsOf(src).map((e) => e.code))}`);
+    const hit = errorsOf(src).find((e) => e.code === "E0217");
+    assert.ok(hit, `E0217 must fire, got: ${JSON.stringify(errorsOf(src).map((e) => e.code))}`);
     assert.equal(
       hit.message,
       "cannot call mut method 'bump()' on 'p': 'p' holds the boxed twin the index read 'a[0]' handed " +
@@ -578,7 +578,7 @@ describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () =>
         }
         return 0;
       }`;
-    const hit = errorsOf(src).find((e) => e.code === "E0252");
+    const hit = errorsOf(src).find((e) => e.code === "E0217");
     assert.ok(hit, "the loop bind's mut call fires");
     assert.match(hit.message, /cannot call mut method 'bump\(\)' on 'v': 'v' is the loop bind over 'a'/);
     assert.match(hit.message, /write the element in place \('a\[i\]\.x = v' — take the loop's index bind \('for mut i, v in a'\)\)/);
@@ -597,7 +597,7 @@ describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () =>
         p.g.bump();
         return 0;
       }`;
-    const hit = errorsOf(src).find((e) => e.code === "E0252");
+    const hit = errorsOf(src).find((e) => e.code === "E0217");
     assert.ok(hit, "the inline-field receiver fires");
     assert.match(hit.message, /'p' holds the boxed twin the index read 'a\[0\]' handed out/);
   });
@@ -615,7 +615,7 @@ describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () =>
         return a[0].x;
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "the shared element receiver is the reference law's own and never fires",
     );
@@ -637,7 +637,7 @@ describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () =>
         return a[0].inner.v * 10 + o.inner.v;
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "the shared pointee receiver is real and never fires",
     );
@@ -657,13 +657,13 @@ describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () =>
         return p.area();
       }`;
     assert.equal(
-      errorsOf(src).filter((e) => e.code === "E0252").length,
+      errorsOf(src).filter((e) => e.code === "E0217").length,
       0,
       "an observing method's receiver is no write surface",
     );
   });
 
-  it("the place law's own carriers keep E0212's voice (not the twin refusal)", () => {
+  it("the place law's own carriers keep E0216's voice (not the twin refusal)", () => {
     const src = `
       ${BUMP}
       fn make() -> Point { Point { x: 7 } }
@@ -675,10 +675,10 @@ describe("unboxed twin writes: the mut-method receiver is a twin (E0252)", () =>
       }`;
     const errs = errorsOf(src);
     assert.equal(
-      errs.filter((e) => e.code === "E0252").length,
+      errs.filter((e) => e.code === "E0217").length,
       0,
       "a temporary receiver is the place law's site",
     );
-    assert.ok(errs.some((e) => e.code === "E0212"), "the temporary carrier speaks");
+    assert.ok(errs.some((e) => e.code === "E0216"), "the temporary carrier speaks");
   });
 });

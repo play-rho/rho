@@ -12,7 +12,7 @@ a minimal reproducer whose compiled output this page renders verbatim. A raise
 site without a registry entry fails the census test, so this page, `rho --explain`
 and the compiler's codes cannot drift apart.
 
-Reach a code from everywhere: `rho --explain E0205` prints its row in the
+Reach a code from everywhere: `rho --explain E0207` prints its row in the
 terminal, `rho check` names this page's anchor under every code it reports, and
 the language server attaches the same anchor to each diagnostic as the code's
 "more information" link.

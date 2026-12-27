@@ -19,17 +19,17 @@ import { DIAGNOSTIC_CODES, DIAGNOSTIC_BLOCKS } from "../src/diagnostics.js";
  * even for rows the other suites do not reach.
  */
 
-/** A code's block: the letter plus the hundreds digit (`E0207` -> `E02`). */
+/** A code's block: the letter plus the hundreds digit (`E0237` -> `E02`). */
 function blockOf(code: string): string {
   return code.slice(0, 3);
 }
 
-/** The code's numeric part (`E0207` -> 202). */
+/** The code's numeric part (`E0237` -> 202). */
 function numberOf(code: string): number {
   return Number(code.slice(1));
 }
 
-/** The code for a block letter plus a number (`E`, 202 -> `E0207`). */
+/** The code for a block letter plus a number (`E`, 202 -> `E0237`). */
 function codeOf(letter: string, n: number): string {
   return `${letter}${String(n).padStart(4, "0")}`;
 }
@@ -51,8 +51,8 @@ describe("diagnostics numbering law", () => {
     // A design may RESERVE a block before it lands — a reserved block is a
     // documented skip the registry carries as data (DIAGNOSTIC_BLOCKS'
     // `reserved` rows, which the census holds empty). Inside an open block
-    // the walk admits no gap at all: the data-layout trio (E0215 fixed-array
-    // indexing, E0216 slice laws), the mut-self lane and every family since
+    // the walk admits no gap at all: the data-layout trio (E0220 fixed-array
+    // indexing, E0221 slice laws), the mut-self lane and every family since
     // landed on the next number, so each block is contiguous through its
     // highest allocation.
     const blocks = new Map<string, number[]>();
@@ -109,38 +109,38 @@ describe("diagnostics numbering law", () => {
     // law's one diagnostic) and the project driver's module-shadowing
     // warning took W0217, so the warning
     // block's next family takes W0218; the checker block ran through
-    // E0227 (the drop hook's impl law), E0228 (the trait impl membership
-    // law), E0217 (the inline-enum placements family) and E0204 (the import
+    // E0232 (the drop hook's impl law), E0233 (the trait impl membership
+    // law), E0222 (the inline-enum placements family) and E0203 (the import
     // file spellings family — an import names a module, never a file), and
-    // the #[export] attribute's placement law (E0231), the export-names
-    // collision law (E0232) and the export closure's two families (E0233
-    // the privacy law, E0234 the boundary law), the generic-declaration
-    // family (E0221), closure inference (E0222), the Map/Set key-type law
-    // (E0213), the type-less collection construction family (E0224 —
+    // the #[export] attribute's placement law (E0238), the export-names
+    // collision law (E0239) and the export closure's two families (E0240
+    // the privacy law, E0241 the boundary law), the generic-declaration
+    // family (E0227), closure inference (E0228), the Map/Set key-type law
+    // (E0218), the type-less collection construction family (E0223 —
     // nothing defaults silently to i32) and the build-time constant
-    // override family (E0235), the float literal fit family (E0208), the
+    // override family (E0210), the float literal fit family (E0208), the
     // associated-member
-    // binding family (E0229), the impl-ownership and extension-method
-    // families (E0230), the comptime evaluation law (E0236 — the compile-time
-    // evaluation's refusals), E0239 the binary dependency link surfaces,
-    // E0240 the [lib.instantiate] instantiation lists, E0241 the link
-    // door boundary, E0237 the const-generic-argument family (the const
-    // parameter's law), E0242 the real-time allocation law (the
-    // #[real_time] transitive proof's refusal), E0243-E0245 the throws
+    // binding family (E0234), the impl-ownership and extension-method
+    // families (E0235), the comptime evaluation law (E0211 — the compile-time
+    // evaluation's refusals), E0204 the binary dependency link surfaces,
+    // E0242 the [lib.instantiate] instantiation lists, E0243 the link
+    // door boundary, E0212 the const-generic-argument family (the const
+    // parameter's law), E0244 the real-time allocation law (the
+    // #[real_time] transitive proof's refusal), E0245-E0247 the throws
     // extern's wrap families (the boundary catch law's double wrap, its
-    // optional-dispatch and its unit-return refusals), E0246 the fn-value
+    // optional-dispatch and its unit-return refusals), E0248 the fn-value
     // position family (an fn value crosses OUT only as an extern's
-    // parameter), E0247 the fn invoke set family (the callback's
-    // signature carries the invoke set within the area bound), E0238 the
+    // parameter), E0249 the fn invoke set family (the callback's
+    // signature carries the invoke set within the area bound), E0213 the
     // layout constants' shape family (sizeOf / alignOf / offsetOf asked
     // off the law — a type argument that is not a type name, an arity off
     // the law, an offsetOf whose field name is not a string literal),
-    // E0248 the worker export's module law (a worker-marked export beside
-    // a required extern), E0249
+    // E0250 the worker export's module law (a worker-marked export beside
+    // a required extern), E0251
     // the extern class member law (one host door per declared shape),
-    // E0250 the async marks' laws (the await and registration laws
-    // the async surface spells), E0251 the import visibility law
-    // (a cross-module use of a non-pub declaration), and E0252 the
+    // E0252 the async marks' laws (the await and registration laws
+    // the async surface spells), E0205 the import visibility law
+    // (a cross-module use of a non-pub declaration), and E0217 the
     // unboxed twin write law (the lost field write through an
     // unboxed-element array's boxed twin) — so the next
     // checker family takes E0253. The capability block took E0300-E0305 — the build feature

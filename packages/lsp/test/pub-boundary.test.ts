@@ -12,7 +12,7 @@ import {
 
 /**
  * The import visibility law's editor surface: `pub` is the module's import
- * surface, so a qualified use of a non-pub declaration publishes the E0251
+ * surface, so a qualified use of a non-pub declaration publishes the E0205
  * refusal pointed at the use site, and the code action repairs the
  * DECLARING file — the edit lands in the module the import spells, not in
  * the open document. The fixture compiles the repaired pair for real: the
@@ -72,7 +72,7 @@ function createHarness(): Harness {
 }
 
 describe("the import visibility law in the editor", () => {
-  it("a non-pub use refuses with E0251 and the quick fix marks the declaring file", () => {
+  it("a non-pub use refuses with E0205 and the quick fix marks the declaring file", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-pub-boundary-"));
     try {
       const helperPath = join(dir, "helper.rho");
@@ -92,7 +92,7 @@ describe("the import visibility law in the editor", () => {
       h.open(mainUri, readFileSync(mainPath, "utf8"));
       const published = h.diagnostics(mainUri);
       assert.ok(published !== undefined, "the open publishes diagnostics");
-      const hit = published.diagnostics.find((d) => d.code === "E0251");
+      const hit = published.diagnostics.find((d) => d.code === "E0205");
       assert.ok(hit !== undefined, JSON.stringify(published.diagnostics));
       assert.match(hit.message, /'helper\.secret' is not pub/);
 

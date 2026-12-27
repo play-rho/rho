@@ -2795,7 +2795,7 @@ describe("match: joint exhaustiveness over the pattern matrix", () => {
     assert.equal(result.ok, false, JSON.stringify(result.diagnostics));
     const hit = result.diagnostics.find((d) => d.message.includes("not exhaustive"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
-    assert.equal(hit.code, "E0210");
+    assert.equal(hit.code, "E0215");
     assert.match(hit.message, /match on P is not exhaustive/);
     assert.match(hit.message, /no arm covers P \{ a: true, b: true \}/);
   });

@@ -87,7 +87,7 @@ const VALUES_SOURCE = [
   "  }",
   "}",
   "// The boundary Options ride the BOXED flavor (a string payload): the",
-  "// scalar Option[i32] is an INLINE enum now and cannot cross (E0217).",
+  "// scalar Option[i32] is an INLINE enum now and cannot cross (E0222).",
   "pub fn find(v: i32) -> Option[string] {",
   '  if v > 0 { Some("hit") } else { None }',
   "}",
@@ -335,7 +335,7 @@ describe("web glue: the composite mappings through load()", () => {
       // enum elements — Array[string] and Array over an exported struct
       // cross element by element now, an enum element has no element kind)
       // cannot cross: the checker refuses the export through the export
-      // closure's member law (E0234), naming the path and the element law.
+      // closure's member law (E0241), naming the path and the element law.
       const source = [
         "pub enum Tag {",
         "  A(string),",
@@ -363,7 +363,7 @@ describe("web glue: the composite mappings through load()", () => {
     await inScratch(async (dir) => {
       // The scalar Options and the payload-less enum results are inline
       // enums (a group of scalar words the host ABI does not carry): each
-      // build refuses at the boundary with E0217, naming the carrier.
+      // build refuses at the boundary with E0222, naming the carrier.
       const sources = [
         [
           "fn main() -> i32 { 0 }",
@@ -386,7 +386,7 @@ describe("web glue: the composite mappings through load()", () => {
         writeFileSync(rhoFile, source);
         const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web");
         assert.equal(build.status, 1, "the inline-enum export is refused");
-        assert.match(`${build.stdout}${build.stderr}`, /error\[E0217\]/, "the refusal is E0217");
+        assert.match(`${build.stdout}${build.stderr}`, /error\[E0222\]/, "the refusal is E0222");
         assert.match(
           `${build.stdout}${build.stderr}`,
           /an inline enum is a group of scalar locals/,

@@ -1011,11 +1011,11 @@ describe("VS Code extension against the real language server", () => {
     );
   });
 
-  it("carries the echoed diagnostic's code into the code-action request, so the E0225 rewrite answers", async () => {
+  it("carries the echoed diagnostic's code into the code-action request, so the E0230 rewrite answers", async () => {
     // VS Code echoes the diagnostics it holds into every code-action
     // request's context. The server takes the echo first (its dedupe key —
     // line, character, message — matches the document's own finding), and
-    // the E0225 qualified-call rewrite keys on the diagnostic's CODE: the
+    // the E0230 qualified-call rewrite keys on the diagnostic's CODE: the
     // echo must carry it, or the rewrite dies in exactly the real-editor
     // path while surviving a request whose context carries no diagnostics.
     const qualifiedUri = "file:///workspace/examples/qualified.rho";
@@ -1032,9 +1032,9 @@ describe("VS Code extension against the real language server", () => {
     await waitFor(
       () =>
         (fake.diagnostics.get(qualifiedUri) ?? []).some(
-          (d) => codeOf(d) === "E0225" && /is a free function of an imported unit/.test(d.message),
+          (d) => codeOf(d) === "E0230" && /is a free function of an imported unit/.test(d.message),
         ),
-      "the E0225 no-method refusal with the singular hint",
+      "the E0230 no-method refusal with the singular hint",
     );
     const published = fake.diagnostics.get(qualifiedUri);
     const doc = document(qualifiedUri, qualifiedSource);

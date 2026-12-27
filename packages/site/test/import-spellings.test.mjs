@@ -16,7 +16,7 @@
  * Deliberately out of scope: the generated changelog data (the history
  * entries quote the retired forms on purpose — the module law's codemod
  * names them skips), and the refusal specimens' own sites (the compiler,
- * LSP and negative-test fixtures, where the E0204 family quotes the
+ * LSP and negative-test fixtures, where the E0203 family quotes the
  * retired spellings to name them).
  */
 

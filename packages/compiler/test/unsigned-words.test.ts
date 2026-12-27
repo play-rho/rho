@@ -50,7 +50,7 @@ async function runStr(source: string): Promise<string> {
   return out;
 }
 
-const rejects = (source: string, needle: string, code = "E0205"): void => {
+const rejects = (source: string, needle: string, code = "E0207"): void => {
   const result = compile(source);
   assert.equal(result.ok, false, `expected rejection, compiled fine:\n${source}`);
   const all = result.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ");
@@ -267,11 +267,11 @@ describe("the crossings the widening lattice withholds", () => {
       fn main() -> i32 { return 0; }
     `);
     assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
-    // An endpoint past the window is the E0210 range refusal.
+    // An endpoint past the window is the E0215 range refusal.
     rejects(
       "fn class(w: u64) -> i32 { match w { 0..=18446744073709551616 => 0, _ => 1 } } fn main() -> i32 { return 0; }",
       "integer literal 18446744073709551616 is out of range for u64",
-      "E0210",
+      "E0215",
     );
   });
 });

@@ -3,7 +3,7 @@
  * project's builds name. `[host] wasi = "none" | "streams" | "fs" | "full"`
  * spells the WASI preview1 tiers the module's host offers (absent: `full`,
  * byte-identical to the shape before the key existed), and the compile
- * enforces the named surface at every need — the refusal is E0229 at the
+ * enforces the named surface at every need — the refusal is E0234 at the
  * site that needs the withheld tier, naming the setting:
  *
  * - `wasi = "none"` makes `print` a compile error naming the setting (the

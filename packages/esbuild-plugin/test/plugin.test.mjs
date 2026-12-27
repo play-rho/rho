@@ -95,7 +95,7 @@ describe("@play-rho/esbuild-plugin", () => {
           const text = err.errors.map((e) => e.text).join("\n");
           assert.match(text, /bad\.rho does not compile:/);
           // The diagnostic names the file, the line:col and the caret line.
-          assert.match(text, /bad\.rho:6:3: error\[E0205\]: undefined variable 'nope'/);
+          assert.match(text, /bad\.rho:6:3: error\[E0207\]: undefined variable 'nope'/);
           assert.match(text, /6 \|   nope\n/);
           // And it is the compiler's diagnostic VERBATIM: byte-for-byte the
           // shared formatter's answer (the same string `rho check` and the

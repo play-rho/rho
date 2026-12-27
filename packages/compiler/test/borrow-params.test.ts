@@ -966,7 +966,7 @@ describe("borrow-params: the run laws", () => {
 
   it("an array element bound through the converted call stays alias-correct", async () => {
     // The 18-particles idiom, on the spelling the unboxed twin write law
-    // (E0252) leaves: the element is bound per iteration (a fresh owned
+    // (E0217) leaves: the element is bound per iteration (a fresh owned
     // copy from the borrowed get), the call borrows the binding, and the
     // mutation lands through the round-trip place (the get/set pair the
     // bound-then-set spelling spelled by hand — a write through the get's

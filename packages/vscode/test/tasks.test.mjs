@@ -554,7 +554,7 @@ describe("the $rho problem matcher against real CLI output", () => {
     assert.equal(problem.line, "2");
     assert.equal(problem.column, "16");
     assert.equal(problem.severity, "error");
-    assert.equal(problem.code, "E0205");
+    assert.equal(problem.code, "E0207");
     assert.equal(problem.message, "initializing 'x': expected 'i32', found 'string'");
   });
 

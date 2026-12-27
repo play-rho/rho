@@ -8,7 +8,7 @@
  * same-module literal — and the refusal law stays intact: a `[...]` that is
  * NOT followed by a struct literal (`vector.g[i32](1)`) lands on the
  * checker's targeted voice — the list reads as an explicit type-argument
- * list, and an overload set is one callee it cannot mean (E0220) — never a
+ * list, and an overload set is one callee it cannot mean (E0226) — never a
  * silent misparse.
  */
 import { describe, it } from "node:test";

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, compileProject } from "../src/index.js";
 
-/** Compile one source; answer the E0242 diagnostics (the text spellings). */
+/** Compile one source; answer the E0244 diagnostics (the text spellings). */
 function realtimeRefusals(src: string): { code: string; message: string }[] {
   const result = check(src, { path: "prog.rho" });
   return result.diagnostics
@@ -21,7 +21,7 @@ function realtimeRefusals(src: string): { code: string; message: string }[] {
 }
 
 describe("real_time: the acceptance pins", () => {
-  it("an allocating callee is refused by name at the call (E0242)", () => {
+  it("an allocating callee is refused by name at the call (E0244)", () => {
     // The AudioWorklet scenario's check: the callback's helper builds an
     // array — the refusal sits AT the call inside the marked function and
     // names the allocating callee and the shape it allocates.
@@ -39,7 +39,7 @@ fn main() -> i32 { 0 }
 `,
     );
     assert.equal(refusals.length, 1, JSON.stringify(refusals));
-    assert.equal(refusals[0]!.code, "E0242");
+    assert.equal(refusals[0]!.code, "E0244");
     assert.match(refusals[0]!.message, /'pull' allocates/);
     assert.match(refusals[0]!.message, /call to 'build'/, "the refusal names the callee");
     assert.match(refusals[0]!.message, /reaches 'build', which builds an 'Array\.new' call/);
@@ -245,7 +245,7 @@ fn main() -> i32 { 0 }
 
   it("a compile that already failed stays silent on the real-time law", () => {
     // The proof reads the CHECKED bodies' records; a body that errored has
-    // no trustworthy call map, so the pass skips entirely (no E0242 noise
+    // no trustworthy call map, so the pass skips entirely (no E0244 noise
     // on top of the type errors).
     const result = check(
       `fn broken() -> i32 { undefined_name }
@@ -257,7 +257,7 @@ fn main() -> i32 { 0 }
     );
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.ok(errors.length >= 1, "the underlying type error still refuses");
-    assert.equal(errors.some((d) => d.code === "E0242"), false, JSON.stringify(errors.map((e) => e.code)));
+    assert.equal(errors.some((d) => d.code === "E0244"), false, JSON.stringify(errors.map((e) => e.code)));
   });
 
   it("a generic instance dedupes: the mark reports once per template", () => {
@@ -536,7 +536,7 @@ fn main() -> i32 { 0 }
       true,
     );
     const refusals = project.result.diagnostics.filter(
-      (d) => d.severity === "error" && d.code === "E0242",
+      (d) => d.severity === "error" && d.code === "E0244",
     );
     assert.equal(refusals.length, 1, JSON.stringify(project.result.diagnostics));
     assert.match(refusals[0]!.message, /call to 'fresh' reaches 'fresh', which builds an 'Array\.new' call/);

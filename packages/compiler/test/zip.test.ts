@@ -218,7 +218,7 @@ describe("zip: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  let ys = [1];\n  for a, b in 0..2, ys {\n    print(a);\n  }\n  0\n}\n",
       "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -226,7 +226,7 @@ describe("zip: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  let xs = [1];\n  for a, b in xs, 0..2 {\n    print(a);\n  }\n  0\n}\n",
       "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -234,7 +234,7 @@ describe("zip: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  let fx: [i32; 2] = [1, 2];\n  let ys = [1];\n  for a, b in fx, ys {\n    print(a);\n  }\n  0\n}\n",
       "the zip form rides the index loop: a fixed array's 'for' unrolls element-wise — iterate it alone ('for v in arr') or through a slice",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -242,7 +242,7 @@ describe("zip: refusals, exactly worded", () => {
     expectDiag(
       "fn main() -> i32 {\n  for a, b in [1], 7 {\n    print(a);\n  }\n  0\n}\n",
       "cannot iterate a value of type 'i32'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated",
-      "E0205",
+      "E0207",
     );
   });
 });

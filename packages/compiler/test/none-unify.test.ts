@@ -280,7 +280,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
         }
       `),
       "match arm types disagree: expected 'Option[i32]', found 'i32'",
-      "E0210",
+      "E0215",
     );
   });
 
@@ -293,7 +293,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
         }
       `),
       "incompatible 'if' branch types: 'Option[i32]' and 'i32'",
-      "E0205",
+      "E0207",
     );
   });
 
@@ -313,7 +313,7 @@ describe("the default-payload law stands where nothing constrains the literal", 
         }
       `),
       "match arm types disagree: expected 'Option[i32]', found 'Option[string]'",
-      "E0210",
+      "E0215",
     );
   });
 });
@@ -336,7 +336,7 @@ describe("other empty spellings keep their own laws", () => {
     assertHasError(
       diags,
       "variant 'Result.Err' has a payload; call it like a function",
-      "E0218",
+      "E0224",
     );
   });
 
@@ -358,7 +358,7 @@ describe("other empty spellings keep their own laws", () => {
     assertHasError(
       diags,
       "cannot infer the type arguments of generic enum 'Tree' for 'Tree.Leaf'; add a type annotation mentioning 'Tree[...]'",
-      "E0219",
+      "E0225",
     );
   });
 });

@@ -188,13 +188,13 @@ describe("interpolation format specs: dynamic width and precision", () => {
     await pin("${v:${w}}", "    42", "let v = 42; let w = 6;");
   });
 
-  it("refuses a dynamic precision whose value is not i32 (E0205 at the expression)", () => {
+  it("refuses a dynamic precision whose value is not i32 (E0207 at the expression)", () => {
     const src = 'fn main() -> i32 { let f = 1.5; let p = 2.5; let s = "${f:.${p}}"; println(s); return 0; }';
     const hit = compile(src).diagnostics.find(
       (d) => d.message === "a dynamic format-spec precision must be i32, found 'f64'",
     );
     assert.ok(hit !== undefined, `expected the precision refusal in: ${JSON.stringify(compile(src).diagnostics)}`);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
     const start = src.indexOf(".${p}") + 3; // the `p` the runtime formatter would read
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + 1);
@@ -207,13 +207,13 @@ describe("interpolation format specs: dynamic width and precision", () => {
     );
   });
 
-  it("refuses an exponent spec whose operand is not a float (E0205 at the spec)", () => {
+  it("refuses an exponent spec whose operand is not a float (E0207 at the spec)", () => {
     const src = 'fn main() -> i32 { let x = 3; let s = "${x:e}"; println(s); return 0; }';
     const hit = compile(src).diagnostics.find(
       (d) => d.message === "exponent spec 'e' applies to f64 and f32 only, found 'i32'",
     );
     assert.ok(hit !== undefined, `expected the exponent refusal in: ${JSON.stringify(compile(src).diagnostics)}`);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
     const start = src.indexOf(":e") + 1; // the spec text the grammar read
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + 1);
@@ -226,13 +226,13 @@ describe("interpolation format specs: dynamic width and precision", () => {
     );
   });
 
-  it("refuses the ',' grouping on a non-number piece (E0205 at the spec)", () => {
+  it("refuses the ',' grouping on a non-number piece (E0207 at the spec)", () => {
     const src = 'fn main() -> i32 { let s0 = "a"; let s = "${s0:,}"; println(s); return 0; }';
     const hit = compile(src).diagnostics.find(
       (d) => d.message === "the ',' grouping applies to numbers only, found 'string'",
     );
     assert.ok(hit !== undefined, `expected the grouping refusal in: ${JSON.stringify(compile(src).diagnostics)}`);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
     const start = src.indexOf(":,") + 1;
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + 1);
@@ -362,7 +362,7 @@ describe("interpolation format specs: refusals", () => {
     const d = diagOf(
       'fn main() -> i32 { let f = fn(x: i32) -> i32 { x }; let s = "${f}"; println(s); return 0; }',
     );
-    assert.equal(d.code, "E0205");
+    assert.equal(d.code, "E0207");
     // A function value is not Show-able and never will be: the refusal keeps
     // the plain voice (Show is not a thing for it).
     assert.equal(

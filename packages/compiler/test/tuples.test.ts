@@ -560,7 +560,7 @@ describe("tuples: rejections", () => {
     assert.equal(result.ok, false, "the capture must refuse");
     assert.ok(
       result.diagnostics.some(
-        (d) => d.code === "E0212" && d.message.includes("no single cell can carry the mutation"),
+        (d) => d.code === "E0216" && d.message.includes("no single cell can carry the mutation"),
       ),
       JSON.stringify(result.diagnostics),
     );
@@ -614,7 +614,7 @@ describe("tuples: exact refusal pins", () => {
     const src = `fn main() -> i32 { let t: (i32, string) = (1, 2, 3); return 0; }`;
     expectDiag(src, {
       message: "tuple literal has 3 element(s), but the expected type '(i32, string)' has 2",
-      code: "E0205",
+      code: "E0207",
       start: 42,
       end: 51,
     });
@@ -624,7 +624,7 @@ describe("tuples: exact refusal pins", () => {
     const src = `fn main() -> i32 { let t = (1, 2); match t { (a, b, c) => { return a; } } }`;
     expectDiag(src, {
       message: "tuple pattern has 3 element(s), but tuple '(i32, i32)' has 2",
-      code: "E0210",
+      code: "E0215",
       start: 45,
       end: 54,
     });
@@ -634,7 +634,7 @@ describe("tuples: exact refusal pins", () => {
     const src = `fn main() -> i32 { let o = Some((1, 2)); if let Some((a, b, c)) = o { return a; } return 0; }`;
     expectDiag(src, {
       message: "tuple pattern has 3 element(s), but tuple '(i32, i32)' has 2",
-      code: "E0210",
+      code: "E0215",
       start: 53,
       end: 62,
     });
@@ -644,7 +644,7 @@ describe("tuples: exact refusal pins", () => {
     const src = `fn main() -> i32 { let (a, b, c) = (1, 2); return 0; }`;
     expectDiag(src, {
       message: "pattern binds 3 name(s), but '(i32, i32)' has 2 field(s)",
-      code: "E0210",
+      code: "E0215",
       start: 23,
       end: 32,
     });
@@ -654,7 +654,7 @@ describe("tuples: exact refusal pins", () => {
     const src = `fn main() -> i32 { let (a, b) = 42; return a; }`;
     expectDiag(src, {
       message: "destructuring requires a tuple value, found 'i32'",
-      code: "E0210",
+      code: "E0215",
       start: 32,
       end: 34,
     });
@@ -664,7 +664,7 @@ describe("tuples: exact refusal pins", () => {
     const src = `struct S { v: i32 }\nfn main() -> i32 { let (a, (b, c)) = (1, S { v: 2 }); return a; }`;
     expectDiag(src, {
       message: "cannot destructure 'S'; only tuples nest in a destructuring pattern",
-      code: "E0210",
+      code: "E0215",
       start: 47,
       end: 53,
     });
@@ -674,7 +674,7 @@ describe("tuples: exact refusal pins", () => {
     const src = `fn main() -> i32 { let mut t = (1, 2); t.0 = 5; return t.0; }`;
     expectDiag(src, {
       message: "tuple fields are immutable; bind a new tuple instead",
-      code: "E0205",
+      code: "E0207",
       start: 41,
       end: 42,
     });

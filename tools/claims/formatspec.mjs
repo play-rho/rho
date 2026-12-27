@@ -57,14 +57,14 @@ export const formatspec = [
   // E0100: an empty spec (a colon with nothing after it) refuses.
   ['interp/spec-empty-reject', 'fn main() -> i32 {\n  let x = 5;\n  let s = "${x:}";\n  return 0;\n}\n', "DIAG", { message: "empty format spec after ':'" }],
 
-  // E0205: a radix spec on a float refuses, naming the integer-only
+  // E0207: a radix spec on a float refuses, naming the integer-only
   // family and the found type.
   ['interp/spec-radix-f64-reject', 'fn main() -> i32 {\n  let v = 1.5;\n  let s = "${v:x}";\n  return 0;\n}\n', "DIAG", { message: "radix spec 'x' applies to integers" }],
 
-  // E0205: a `+` on a `bool` refuses — only a width and an alignment
+  // E0207: a `+` on a `bool` refuses — only a width and an alignment
   // apply.
   ['interp/spec-plus-bool-reject', 'fn main() -> i32 {\n  let t = true;\n  let s = "${t:+}";\n  return 0;\n}\n', "DIAG", { message: "format spec '+' does not apply to 'bool'; only a width and an alignment do" }],
 
-  // E0205: a dynamic width whose expression is not i32 refuses.
+  // E0207: a dynamic width whose expression is not i32 refuses.
   ['interp/spec-dynwidth-not-i32-reject', 'fn main() -> i32 {\n  let v = 1.5;\n  let s = "${42:${v}}";\n  return 0;\n}\n', "DIAG", { message: "a dynamic format-spec width must be i32, found 'f64'" }],
 ];

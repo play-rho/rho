@@ -11,19 +11,19 @@ function errorsOf(source: string): { code: string; message: string }[] {
 
 function expectE0214(source: string, fragment: string): void {
   const errs = errorsOf(source);
-  const hit = errs.find((e) => e.code === "E0214" && e.message.includes(fragment));
+  const hit = errs.find((e) => e.code === "E0219" && e.message.includes(fragment));
   assert.ok(
     hit !== undefined,
-    `expected an E0214 naming '${fragment}', got: ${JSON.stringify(errs)}`,
+    `expected an E0219 naming '${fragment}', got: ${JSON.stringify(errs)}`,
   );
 }
 
 function expectE0215(source: string, fragment: string): void {
   const errs = errorsOf(source);
-  const hit = errs.find((e) => e.code === "E0215" && e.message.includes(fragment));
+  const hit = errs.find((e) => e.code === "E0220" && e.message.includes(fragment));
   assert.ok(
     hit !== undefined,
-    `expected an E0215 naming '${fragment}', got: ${JSON.stringify(errs)}`,
+    `expected an E0220 naming '${fragment}', got: ${JSON.stringify(errs)}`,
   );
 }
 
@@ -523,7 +523,7 @@ describe("fixed arrays: toArray", () => {
   });
 });
 
-describe("fixed arrays: the E0215 index law", () => {
+describe("fixed arrays: the E0220 index law", () => {
   it("refuses an out-of-range literal index on a read", () => {
     expectE0215(
       "fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }",
@@ -597,11 +597,11 @@ describe("fixed arrays: the E0215 index law", () => {
   });
 });
 
-describe("fixed arrays: the E0214 refusal set", () => {
+describe("fixed arrays: the E0219 refusal set", () => {
   it("a closure capture moves the group into the env (the capture law's lift)", async () => {
     // The capture-span law: a fixed array is an anonymous value struct
     // whose member words pack into the env object's capture span, so the
-    // old E0214 capture refusal turned into acceptance — the capture moves
+    // old E0219 capture refusal turned into acceptance — the capture moves
     // (the aggregate law), and the original binding is invalidated.
     const { ret, liveObjects } = await run(
       "fn main() -> i32 {\n  let a: [i32; 2] = [7, 9];\n  let c = fn() -> i32 { a[0] * 10 + a[1] };\n  let v = c();\n  v\n}",
@@ -612,7 +612,7 @@ describe("fixed arrays: the E0214 refusal set", () => {
       "fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  let c = fn() -> i32 { a[0] };\n  if a[0] == 1 { return 1; }\n  return c()\n}",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0223" && e.message.includes("moved into a closure")),
+      errs.some((e) => e.code === "E0229" && e.message.includes("moved into a closure")),
       `the capture moves: a later use is the moved error, got: ${JSON.stringify(errs)}`,
     );
   });
@@ -620,7 +620,7 @@ describe("fixed arrays: the E0214 refusal set", () => {
   it("refuses dyn boxing of a composite carrying a fixed array", () => {
     // The printed '[T; N]' spelling reaches no impl header, so a fixed array
     // implements no trait directly; the boxable route is a composite whose
-    // field carries one — the same E0214, naming the outer carrier.
+    // field carries one — the same E0219, naming the outer carrier.
     expectE0214(
       "trait T { fn m(self) -> i32 }\nvalue struct Wrap[T] { v: T }\nimpl T for Wrap[T] { fn m(self) -> i32 { self.v[0] } }\nfn take(v: dyn T) -> i32 { v.m() }\nfn main() -> i32 { let w = Wrap[[i32; 2]] { v: [9, 9] }; take(w) }",
       "cannot box 'Wrap[[i32; 2]]' into a trait object",
@@ -631,7 +631,7 @@ describe("fixed arrays: the E0214 refusal set", () => {
     // The inline-array law: an Array slot holds the group, so
     // Array[[i32; 2]] is a legal inline layout — the collection refusal
     // stays on the table sides, which deep-copy keys and refuse group
-    // values (the E0214 law's remaining home).
+    // values (the E0219 law's remaining home).
     const arrElem = check(
       "fn main() -> i32 { let a: Array[[i32; 2]] = Array.new(); a.len() as i32 }",
     );
@@ -717,14 +717,14 @@ describe("fixed arrays: the E0214 refusal set", () => {
       "fn main() -> i32 { let a: [V128; 2] = [(0.0f32).f32x4Splat(), (1.0f32).f32x4Splat()]; return if a[1].f32x4ExtractLane(0) == 1.0 { 1 } else { 0 }; }",
     );
     assert.equal(ok.ok, true, ok.diagnostics.map((d) => `${d.code} ${d.message}`).join("; "));
-    // The view's own law fires first (E0216, the slice voice) — the
+    // The view's own law fires first (E0221, the slice voice) — the
     // element cannot ride the slot it would outlive.
     expectError(
       "fn main() -> i32 { let owner: Array[i32] = Array.new(); let a: [Slice[i32]; 1] = [owner[0..1]]; 0 }",
       "fixed arrays cannot hold",
     );
     const errs = errorsOf("fn main() -> i32 { let owner: Array[i32] = Array.new(); let a: [Slice[i32]; 1] = [owner[0..1]]; 0 }");
-    assert.ok(errs.some((e) => e.code === "E0216"), JSON.stringify(errs));
+    assert.ok(errs.some((e) => e.code === "E0221"), JSON.stringify(errs));
   });
 
   it("refuses whole-group compound assignment — no arithmetic on '[T; N]'", () => {

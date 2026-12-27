@@ -188,7 +188,7 @@ describe("parser limits: the closure parameter list", () => {
       d.message === "function of type '(S) -> i32' expects 1 argument(s), found 0",
     );
     assert.ok(hit !== undefined, `got: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`);
-    assert.equal(hit.code, "E0218");
+    assert.equal(hit.code, "E0224");
   });
 
   it("a bare self parameter in a light closure: Self resolves only inside an impl method", () => {
@@ -207,7 +207,7 @@ describe("parser limits: the closure parameter list", () => {
     const result = check(outside);
     const hit = result.diagnostics.find((d) => d.message === "unknown type 'Self'");
     assert.ok(hit !== undefined, `got: ${JSON.stringify(result.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`);
-    assert.equal(hit.code, "E0205");
+    assert.equal(hit.code, "E0207");
   });
 
   it("the light '=>' form keeps both of its walls up", () => {

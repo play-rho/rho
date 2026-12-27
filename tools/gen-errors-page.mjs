@@ -14,7 +14,7 @@
  *
  * `rho --explain <CODE>`, `rho check`'s code notes and the LSP's
  * "more information" links all point at this page's anchors
- * (`docs/errors.md#E0205`).
+ * (`docs/errors.md#E0207`).
  */
 
 import { writeFileSync } from "node:fs";
@@ -118,7 +118,7 @@ export function renderErrorsPage() {
   );
   out.push("");
   out.push(
-    "Reach a code from everywhere: `rho --explain E0205` prints its row in the",
+    "Reach a code from everywhere: `rho --explain E0207` prints its row in the",
     "terminal, `rho check` names this page's anchor under every code it reports, and",
     "the language server attaches the same anchor to each diagnostic as the code's",
     "\"more information\" link.",

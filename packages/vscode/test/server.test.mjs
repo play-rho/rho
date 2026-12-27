@@ -501,7 +501,7 @@ describe("rho-lsp stdio handshake", { skip: loadSkip }, () => {
       );
       if (fixed === undefined) return;
       assert.equal(fixed.params.diagnostics.length, 1);
-      assert.equal(fixed.params.diagnostics[0].code, "E0205");
+      assert.equal(fixed.params.diagnostics[0].code, "E0207");
 
       const shutdown = server.request("shutdown", null);
       const verdict = await guardedWait(t, "the shutdown response", shutdown.response);

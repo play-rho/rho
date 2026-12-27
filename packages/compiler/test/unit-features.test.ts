@@ -154,7 +154,7 @@ describe("unit features: the selection law", () => {
     // error naming the variant — not a type error against a live signature.
     const result = compile('#[cfg(png)]\nfn decode() -> string { "x" }\nfn main() -> i32 { decode() }\n', { unitFeatures: noPng });
     assert.equal(result.ok, false);
-    const row = result.diagnostics.find((d) => d.code === "E0218");
+    const row = result.diagnostics.find((d) => d.code === "E0224");
     assert.ok(row !== undefined, `expected the undefined-name refusal, got: ${result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`);
     assert.match(row.message, /declared only under #\[cfg\(png\)\], which this build does not select/);
     assert.match(row.message, /a \[features\] name this build does not enable; --features 'png' turns it on/);
@@ -217,7 +217,7 @@ describe("unit features: the selection law", () => {
     assert.equal(on.ok, true);
     const useOff = compile('import "codec";\nfn main() -> i32 {\n  codec.decodePng()\n}\n', options);
     assert.equal(useOff.ok, false);
-    const row = useOff.diagnostics.find((d) => d.code === "E0218");
+    const row = useOff.diagnostics.find((d) => d.code === "E0224");
     assert.ok(row !== undefined);
     assert.match(row.message, /declared only under #\[cfg\(png\)\]/);
   });

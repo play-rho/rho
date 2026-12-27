@@ -1,5 +1,5 @@
 /**
- * The `pub fn` export contract's rejection diagnostics (E0206) and the
+ * The `pub fn` export contract's rejection diagnostics (E0236) and the
  * closure-move assign errors, pinned by exact message, code and span.
  *
  * These five export restrictions are the boundary that keeps a compiled
@@ -18,11 +18,11 @@ import { check, compile } from "../src/index.js";
 
 /**
  * Assert `source` produces exactly `message` with `code`, spanning
- * [start, end). The export boundary keeps E0206 for the signature's own
- * flat shapes; the closure walk's composites answer E0234 (E0214 keeps its
+ * [start, end). The export boundary keeps E0236 for the signature's own
+ * flat shapes; the closure walk's composites answer E0241 (E0219 keeps its
  * family for inline groups).
  */
-function expectExportError(source: string, message: string, start: number, end: number, code = "E0206"): void {
+function expectExportError(source: string, message: string, start: number, end: number, code = "E0236"): void {
   const result = check(source);
   const hit = result.diagnostics.find((d) => d.message === message);
   assert.ok(
@@ -34,7 +34,7 @@ function expectExportError(source: string, message: string, start: number, end: 
   assert.equal(hit.end, end, `span end for '${message}'`);
 }
 
-describe("export restrictions (E0206)", () => {
+describe("export restrictions (E0236)", () => {
   it("rejects an export named like the module's own exports", () => {
     expectExportError(
       "pub fn memory() -> i32 { 0 }",
@@ -111,14 +111,14 @@ describe("export restrictions (E0206)", () => {
     // interop-values suite and the generated glue's web-values suite.
     const result = compile(
       [
-        // The closure law: every type an export reaches is pub (E0233).
+        // The closure law: every type an export reaches is pub (E0240).
         "pub struct P {",
         "  x: f64,",
         "  label: string,",
         "}",
         "pub enum E {",
         // A heap payload keeps the enum boxed: an INLINE enum cannot cross
-        // the host boundary (E0217 — the host ABI carries single values and
+        // the host boundary (E0222 — the host ABI carries single values and
         // heap pointers, and the composite record spells heap objects).
         "  A(i32),",
         "  B(string),",
@@ -200,35 +200,35 @@ describe("export restrictions (E0206)", () => {
       "exported function 'm' takes a 'Map[Pt, i32]' whose export closure carries a member that cannot cross the host boundary: Map[Pt, i32].key → Pt — a Map/Set crosses the boundary only over the key kinds its table row serves (the integer scalars, bool, char, string, Bytes) — a composite key has no equality the boundary's insert door can carry; key the entries by a scalar or a string, or export the pairs as a plain struct",
       34,
       36,
-      "E0234",
+      "E0241",
     );
     // A composite parameter walks the export closure (the privacy and member
-    // laws, E0233/E0234, pinned in their own suite below); the flat
-    // non-composite shapes keep the boundary set's E0206.
+    // laws, E0240/E0241, pinned in their own suite below); the flat
+    // non-composite shapes keep the boundary set's E0236.
     expectExportError(
       "pub enum E { A(string) }\npub struct S { items: Array[E] }\npub fn h(s: S) -> i32 { s.items.len() }",
       "exported function 'h' takes a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[E] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields",
       67,
       68,
-      "E0234",
+      "E0241",
     );
     // A fully BOXED nested Option still refuses — the JS arms would collide —
     // and a nested Result has no throw to ride; both refuse through the
     // closure walk's own voice now (the fully-INLINE spelling keeps refusing
-    // first with the inline-enum law (E0217), pinned right below).
+    // first with the inline-enum law (E0222), pinned right below).
     expectExportError(
       "pub fn o(o0: Option[Option[string]]) -> i32 { 0 }",
       "exported function 'o' takes a 'Option[Option[string]]' whose export closure carries a member that cannot cross the host boundary: Option[Option[string]] — an Option nested inside an Option collapses — both None and Some(None) read as null in JavaScript and the arms would collide; wrap the inner in a plain struct, or flatten the shape",
       9,
       11,
-      "E0234",
+      "E0241",
     );
     expectExportError(
       "pub fn r(r0: Option[Result[i32, string]]) -> i32 { 0 }",
       "exported function 'r' takes a 'Option[Result[i32, string]]' whose export closure carries a member that cannot cross the host boundary: Option[Result[i32, string]].Some → Result[i32, string] — a Result nested inside a composite has no throw to ride — the error-throwing mapping only works at a signature's top level; move the Result to the export's own result type, or carry the arms in a plain struct",
       9,
       11,
-      "E0234",
+      "E0241",
     );
   });
 
@@ -253,11 +253,11 @@ describe("export restrictions (E0206)", () => {
       "exported function 'h' returns a 'S' whose export closure carries a member that cannot cross the host boundary: S.items → Array[E] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields",
       65,
       66,
-      "E0234",
+      "E0241",
     );
   });
 
-  it("keeps extern signatures inside the SAME boundary set the exports use (E0207)", () => {
+  it("keeps extern signatures inside the SAME boundary set the exports use (E0237)", () => {
     // The rich kinds and the element-walking collections cross as borrowed
     // parameters now (the decode law in the runtime's composite walk);
     // anything past the shared boundary set still names the offending
@@ -268,7 +268,7 @@ describe("export restrictions (E0206)", () => {
     assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
     const source = "pub struct Pt { x: i32 }\nextern \"env\" fn send(m: Map[Pt, i32]);\nfn main() -> i32 { 0 }";
     const result = check(source);
-    const hit = result.diagnostics.find((d) => d.code === "E0234");
+    const hit = result.diagnostics.find((d) => d.code === "E0241");
     assert.ok(hit !== undefined, "a composite-keyed Map extern parameter refuses through the closure walk");
     assert.equal(
       hit.message,
@@ -291,7 +291,7 @@ describe("export restrictions (E0206)", () => {
       "exported function 'f' takes a 'Node' whose export closure carries a member that cannot cross the host boundary: Node.next → Option[Node].Some → Node — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
       48,
       49,
-      "E0234",
+      "E0241",
     );
     // A direct self-payload enum cycle.
     expectExportError(
@@ -299,7 +299,7 @@ describe("export restrictions (E0206)", () => {
       "exported function 'f' takes a 'Tree' whose export closure carries a member that cannot cross the host boundary: Tree.Node → Tree — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
       50,
       51,
-      "E0234",
+      "E0241",
     );
     // A mutual cycle: the walk must refuse the pair, not loop between them.
     expectExportError(
@@ -307,7 +307,7 @@ describe("export restrictions (E0206)", () => {
       "exported function 'f' takes a 'A' whose export closure carries a member that cannot cross the host boundary: A.b → B.a → Option[A].Some → A — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
       61,
       62,
-      "E0234",
+      "E0241",
     );
     // A cycle in result position names the function, like every result refusal.
     expectExportError(
@@ -315,18 +315,18 @@ describe("export restrictions (E0206)", () => {
       "exported function 'g' returns a 'N' whose export closure carries a member that cannot cross the host boundary: N.next → Option[N].Some → N — the type reaches itself through its members — the section spells every field's and payload's shape inline, so a recursive type has no finite record to carry; break the cycle or restructure the type",
       40,
       41,
-      "E0234",
+      "E0241",
     );
     // The extern boundary holds to the same law with its own wording.
     const externResult = check('struct N { next: Option[N] }\nextern "env" fn h(n: N) -> i32;');
-    const externHit = externResult.diagnostics.find((d) => d.code === "E0233");
+    const externHit = externResult.diagnostics.find((d) => d.code === "E0240");
     assert.ok(externHit !== undefined, "the extern closure's privacy refusal fires at the parameter");
     // The composite kinds ride the extern boundary now, so the recursion
     // meets the closure walk's privacy law first (N is not pub): the walk
     // refuses at the reached type, the parameter's own span.
     assert.equal(
       externHit.code,
-      "E0233",
+      "E0240",
       JSON.stringify(externResult.diagnostics.map((d) => [d.code, d.message])),
     );
     assert.equal(
@@ -336,7 +336,7 @@ describe("export restrictions (E0206)", () => {
     assert.deepEqual([externHit.start, externHit.end], [47, 48]);
     // A pub recursive type keeps the walk's own refusal on this side too.
     const pubResult = check('pub struct N { next: Option[N] }\nextern "env" fn h(n: N) -> i32;');
-    const pubHit = pubResult.diagnostics.find((d) => d.code === "E0234");
+    const pubHit = pubResult.diagnostics.find((d) => d.code === "E0241");
     assert.ok(pubHit !== undefined, JSON.stringify(pubResult.diagnostics.map((d) => [d.code, d.message])));
     assert.equal(
       pubHit.message,

@@ -153,7 +153,7 @@ describe("CLI refusal paths", () => {
       // The failing file's first diagnostic prints under the result line,
       // addressed exactly the way `rho check` addresses it.
       assert.match(result.stderr, /expected 'i32', found 'string'/);
-      assert.match(result.stderr, /sick\.test\.rho:2:16: error\[E0205\]/);
+      assert.match(result.stderr, /sick\.test\.rho:2:16: error\[E0207\]/);
       assert.match(result.stdout, /0 passed, 1 failed/);
     }));
 
@@ -454,7 +454,7 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
       assert.equal(sig.status, 1);
       assert.match(
         sig.stderr,
-        /wrong\.rho:1:4: error\[E0205\]: main must take no parameters and return i32, i64, unit or a Result over one of those, found \(i32\) -> i32/,
+        /wrong\.rho:1:4: error\[E0207\]: main must take no parameters and return i32, i64, unit or a Result over one of those, found \(i32\) -> i32/,
       );
       assert.match(sig.stderr, /fn main\(x: i32\)/, "the diagnostic quotes the offending line");
     }));

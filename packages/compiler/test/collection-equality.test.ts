@@ -421,7 +421,7 @@ describe("builtin equality: refusals", () => {
 
   it("refuses enum elements", () => {
     // A payload-less or scalar-payload enum is INLINE now and refuses the
-    // collection slots outright (E0217); the equality refusal keeps a boxed
+    // collection slots outright (E0222); the equality refusal keeps a boxed
     // enum for its pin.
     reject(
       `

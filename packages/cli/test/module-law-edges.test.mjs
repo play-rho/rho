@@ -3,7 +3,7 @@
  * implementing host:
  *
  * - a `[dependencies]` entry whose package root has NEITHER `.rho` sources
- *   NOR a binary module is a missing package: the import refuses E0202
+ *   NOR a binary module is a missing package: the import refuses E0201
  *   naming the shapes tried and the dependency route it searched;
  * - a package root that carries BOTH the built module and rho sources
  *   compiles FROM THE SOURCES (source stays the default — the stale wasm
