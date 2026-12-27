@@ -5,7 +5,7 @@
 // has checked: a tree-walking evaluator runs the wrapped call over the
 // checked state the body pass recorded (`typeOf`, the call-resolution
 // tables, the pattern table), under the build's stated budgets (steps and
-// call depth). The laws it enforces, each refused by name with E0236:
+// call depth). The laws it enforces, each refused by name with E0211:
 //
 // - PURITY. A comptime callee is a function whose body the compiler holds,
 //   and everything it reaches stays inside that world: no extern (the
@@ -28,7 +28,7 @@
 //   recursion whose frames carry deep expression nesting: the live cost is
 //   depth x nesting, and no pair of independent budgets bounds a product),
 //   the host stack can still run out first; the queue drain converts that
-//   RangeError into the same E0236 refusal, so the crash never escapes the
+//   RangeError into the same E0211 refusal, so the crash never escapes the
 //   compiler.
 // - DETERMINISM. Integer arithmetic wraps at the type's width (the same
 //   law const-fold follows, shared helper), float arithmetic runs in IEEE
@@ -109,7 +109,7 @@ import { constFoldCast, constIntLeaf, constScalarInitValue, foldConstInit } from
 import type { ConstFoldCtx } from "./const-fold.js";
 
 /** The comptime family's diagnostic code: every refusal the evaluation law makes. */
-export const COMPTIME_CODE = "E0236";
+export const COMPTIME_CODE = "E0211";
 
 /**
  * The default step budget: the evaluator steps one compile-time evaluation
@@ -212,7 +212,7 @@ return class extends Base {
    * checked by now (checkModule calls this after the body pass and the
    * instance drain), so each wrapped call's callee — and everything it
    * reaches — carries its checked types and resolution records. A refused
-   * evaluation reports its one E0236 and leaves the def value-less: the
+   * evaluation reports its one E0211 and leaves the def value-less: the
    * compile fails on the error, and the def's mentions never lower.
    */
   runComptimeEvals(): void {
@@ -228,7 +228,7 @@ return class extends Base {
       } catch (e) {
         if (e instanceof ComptimeAbort) {
           this.error(
-            `comptime evaluation of '${entry.name}' ${e.reason} (E0236); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets`,
+            `comptime evaluation of '${entry.name}' ${e.reason} (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets`,
             e.span,
             COMPTIME_CODE,
           );
@@ -241,7 +241,7 @@ return class extends Base {
           // the same program on the same host always lands here, and the
           // compile fails by name instead of escaping as an internal crash.
           this.error(
-            `comptime evaluation of '${entry.name}' exceeded the comptime evaluation depth budget — the evaluation's call frames and nested expressions outgrew the host's evaluation stack before a configured budget fired (lower [build.comptime] max-depth, or make the computation iterative) (E0236); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets`,
+            `comptime evaluation of '${entry.name}' exceeded the comptime evaluation depth budget — the evaluation's call frames and nested expressions outgrew the host's evaluation stack before a configured budget fired (lower [build.comptime] max-depth, or make the computation iterative) (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets`,
             entry.call.span,
             COMPTIME_CODE,
           );

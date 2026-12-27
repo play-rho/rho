@@ -46,7 +46,7 @@ export interface LocatedDiagnostic {
   /** The compiler's severity, the lint table's hint voice included. */
   severity: "error" | "warning" | "hint";
   message: string;
-  /** The diagnostic's family code (E0210, W0200, ...), when the compiler assigned one. */
+  /** The diagnostic's family code (E0215, W0200, ...), when the compiler assigned one. */
   code?: string;
   line: number;
   col: number;

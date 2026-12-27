@@ -64,7 +64,7 @@ return class extends Base {
         this.error(
           `method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0225",
+          "E0230",
         );
         return argError();
       }
@@ -80,7 +80,7 @@ return class extends Base {
         this.error(
           `method 'unwrapOr' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0225",
+          "E0230",
         );
         return argError();
       }
@@ -97,14 +97,14 @@ return class extends Base {
       // its Err payload is arbitrary, so the trap could not name what it
       // abandons; unwrapOr/mapErr/isErr are Result's vocabulary.
       if (base !== "Option") {
-        this.error(`type '${typeName(recvEnum)}' has no method 'unwrap'`, fieldSpan, "E0225");
+        this.error(`type '${typeName(recvEnum)}' has no method 'unwrap'`, fieldSpan, "E0230");
         return argError();
       }
       if (expr.args.length !== 0) {
         this.error(
           `method 'unwrap' expects 0 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0225",
+          "E0230",
         );
         return argError();
       }
@@ -119,14 +119,14 @@ return class extends Base {
       // type, so the inference pins F at the argument and the answer is
       // Result[T, F]. Method form only, Option only.
       if (base !== "Option") {
-        this.error(`type '${typeName(recvEnum)}' has no method 'okOr'`, fieldSpan, "E0225");
+        this.error(`type '${typeName(recvEnum)}' has no method 'okOr'`, fieldSpan, "E0230");
         return argError();
       }
       if (expr.args.length !== 1) {
         this.error(
           `method 'okOr' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0225",
+          "E0230",
         );
         return argError();
       }
@@ -148,14 +148,14 @@ return class extends Base {
     if (methodName === "map" || methodName === "mapErr") {
       const isMapErr = methodName === "mapErr";
       if (isMapErr && base === "Option") {
-        this.error(`type '${typeName(recvEnum)}' has no method 'mapErr'`, fieldSpan, "E0225");
+        this.error(`type '${typeName(recvEnum)}' has no method 'mapErr'`, fieldSpan, "E0230");
         return argError();
       }
       if (expr.args.length !== 1) {
         this.error(
           `method '${methodName}' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0225",
+          "E0230",
         );
         return argError();
       }
@@ -171,7 +171,7 @@ return class extends Base {
         this.error(
           `method '${methodName}' takes a function '${typeName(fromType)} -> R' (a closure or a first-class fn), found '${typeName(ft)}'`,
           expr.args[0]!.span,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }
@@ -179,7 +179,7 @@ return class extends Base {
         this.error(
           `method '${methodName}' takes a one-parameter function, found ${ft.params.length} parameter(s)`,
           expr.args[0]!.span,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }
@@ -209,7 +209,7 @@ return class extends Base {
         this.error(
           `method 'andThen' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0225",
+          "E0230",
         );
         return argError();
       }
@@ -223,7 +223,7 @@ return class extends Base {
         this.error(
           `method 'andThen' takes a one-parameter function '${typeName(payloadType)} -> ${wantRet}', found '${typeName(ft)}'`,
           expr.args[0]!.span,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }
@@ -241,7 +241,7 @@ return class extends Base {
         this.error(
           `method 'andThen' takes a function returning ${wantRet}, found a function returning '${typeName(ft.ret)}'`,
           expr.args[0]!.span,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }

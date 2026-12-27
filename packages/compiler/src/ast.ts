@@ -41,7 +41,7 @@ export interface Module {
  * construct), and `#[export("jsName")]` renames the JS-facing export;
  * `#[real_time]` marks a function whose body — and everything it calls —
  * must allocate nothing and grow nothing (the audio-callback law; the
- * checker's transitive proof refuses the first allocating call, E0242). The
+ * checker's transitive proof refuses the first allocating call, E0244). The
  * name inside cfg/requires' parentheses is one of the build's wasm feature
  * names — or, spelled `cfg(target(name))`, one of the build's targets (`wasm`,
  * `browser`, `node`, the manifest's `[host].target` names it); an unknown
@@ -124,7 +124,7 @@ export type Item =
  * pool a string literal already rides, nothing for `rho build --dts` to
  * declare. A constant has no export slot, so the mark is never an ABI row —
  * it marks the module's import surface the same way `pub` on types does
- * (a qualified read across an import answers `pub` constants alone, E0251).
+ * (a qualified read across an import answers `pub` constants alone, E0205).
  */
 export interface ConstDecl {
   kind: "ConstDecl";
@@ -178,7 +178,7 @@ export interface Param {
    * default, every parameter after it must too), and the checker holds the
    * expression to the constant law: literals, `const` items and enum
    * constructors — anything with a side effect or a runtime-only name is
-   * E0205. Defaults are a declaration's own surface: trait requirements and
+   * E0207. Defaults are a declaration's own surface: trait requirements and
    * externs refuse them, and they never take part in overload resolution.
    */
   defaultValue?: Expr;
@@ -596,7 +596,7 @@ export interface ExternDecl {
    * resolves. The section's import row carries the mark with the resolve
    * export's ordinal (chapter 8); the boundary's glue drives the Promise the
    * host function answers. Refused beside `optional` and beside `throws`
-   * (E0246).
+   * (E0248).
    */
   async?: boolean;
   name: string;

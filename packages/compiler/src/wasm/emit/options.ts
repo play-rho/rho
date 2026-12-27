@@ -553,7 +553,7 @@ export interface EmitOptions {
    * type at compile time: an int, float or bool constant takes the matching
    * literal spelling, a string constant takes the text verbatim, and a
    * mismatch is a compile error naming both the constant and the value
-   * (E0235); an override naming a constant the source does not declare is a
+   * (E0210); an override naming a constant the source does not declare is a
    * warning (W0204). The overridden initializer is the synthesized literal —
    * both const families (the source-inlined scalar literal and the folded
    * aggregate/expression family) read it, so every use site sees the build's
@@ -597,7 +597,7 @@ export interface EmitOptions {
    * ceilings one `const NAME: T = comptime f(args);` evaluation may spend —
    * `maxSteps` over the evaluator's statement/expression steps and
    * `maxDepth` over its call frames. The checker enforces them where the
-   * evaluation runs; exceeding either refuses with E0236 naming the budget
+   * evaluation runs; exceeding either refuses with E0211 naming the budget
    * and the raise. Absent: the defaults the checker states (4,000,000
    * steps, 128 frames) — the std range tables build well inside them.
    */

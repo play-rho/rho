@@ -74,7 +74,7 @@ return class extends Base {
       this.error(
         `match scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
         expr.scrutinee.span,
-        "E0210",
+        "E0215",
       );
       for (const arm of expr.arms) {
         this.checkArmLoosely(arm, expected, "the match scrutinee's type is not matchable");
@@ -140,7 +140,7 @@ return class extends Base {
           this.error(
             `match guard must be a bool expression, found '${typeName(guardType)}'`,
             arm.guard.span,
-            "E0210",
+            "E0215",
           );
           sawError = true;
         }
@@ -207,7 +207,7 @@ return class extends Base {
           this.error(
             `match arm types disagree: expected '${typeName(resultType)}', found '${typeName(armType)}'`,
             arm.body.span,
-            "E0210",
+            "E0215",
           );
           sawError = true;
         }
@@ -298,7 +298,7 @@ return class extends Base {
             covering,
           ),
           expr.span,
-          "E0210",
+          "E0215",
         );
         sawError = true;
       }
@@ -325,7 +325,7 @@ return class extends Base {
             covering,
           ),
           expr.span,
-          "E0210",
+          "E0215",
         );
         sawError = true;
       }
@@ -339,7 +339,7 @@ return class extends Base {
             covering,
           ),
           expr.span,
-          "E0210",
+          "E0215",
         );
         sawError = true;
       }
@@ -351,7 +351,7 @@ return class extends Base {
             covering,
           ),
           expr.span,
-          "E0210",
+          "E0215",
         );
         sawError = true;
       }
@@ -606,13 +606,13 @@ return class extends Base {
           this.error(
             `or-pattern alternatives must bind the same names: '${name}' is not bound by alternative ${i + 1}`,
             pattern.alts[i]!.span,
-            "E0210",
+            "E0215",
           );
         } else if (!typesEqual(type, other.get(name)!)) {
           this.error(
             `or-pattern binds '${name}' with type '${typeName(type)}' in alternative 1, but '${typeName(other.get(name)!)}' in alternative ${i + 1}`,
             pattern.alts[i]!.span,
-            "E0210",
+            "E0215",
           );
         }
       }
@@ -621,7 +621,7 @@ return class extends Base {
           this.error(
             `or-pattern alternatives must bind the same names: '${name}' is only bound by alternative ${i + 1}`,
             pattern.alts[i]!.span,
-            "E0210",
+            "E0215",
           );
         }
       }
@@ -646,7 +646,7 @@ return class extends Base {
     if (expected.kind === "error") return { kind: "wildcard" };
 
     const reject = (why: string): PatternInfo => {
-      this.error(why, pattern.span, "E0210");
+      this.error(why, pattern.span, "E0215");
       return { kind: "wildcard", recovery: true };
     };
 
@@ -715,7 +715,7 @@ return class extends Base {
       this.error(
         `struct pattern '${pattern.name}' requires a struct scrutinee, found '${typeName(expected)}'`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
       return { kind: "wildcard", recovery: true };
     }
@@ -723,13 +723,13 @@ return class extends Base {
     if (pattern.name !== def.name && pattern.name !== def.genericBase) {
       const named = this.ctx.lookup(pattern.name);
       if (named === undefined || named.kind !== "struct") {
-        this.error(this.notAStructNameRow(pattern.name), pattern.span, "E0210");
+        this.error(this.notAStructNameRow(pattern.name), pattern.span, "E0215");
         return { kind: "wildcard", recovery: true };
       }
       this.error(
         `pattern refers to struct '${pattern.name}' but scrutinee is '${def.name}'`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
     }
 
@@ -739,7 +739,7 @@ return class extends Base {
         this.error(
           `duplicate field '${field.name}' in struct pattern '${def.name}'`,
           field.nameSpan,
-          "E0210",
+          "E0215",
         );
       }
       written.set(field.name, field);
@@ -754,7 +754,7 @@ return class extends Base {
       this.error(
         `struct '${def.name}' has no field(s) ${unknown.map((n) => `'${n}'`).join(", ")}`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
     }
     const missing = def.fields.filter((f) => !written.has(f.name)).map((f) => `'${f.name}'`);
@@ -762,7 +762,7 @@ return class extends Base {
       this.error(
         `struct pattern is missing field(s) ${missing.join(", ")} of '${def.name}' (list every field, or absorb the rest with '..')`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
     }
 
@@ -792,7 +792,7 @@ return class extends Base {
       this.error(
         `tuple pattern requires a tuple scrutinee, found '${typeName(expected)}'`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
       return { kind: "wildcard", recovery: true };
     }
@@ -801,7 +801,7 @@ return class extends Base {
       this.error(
         `tuple pattern has ${pattern.elems.length} element(s), but tuple '${typeName(expected)}' has ${def.fields.length}`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
     }
     const fields: PatternInfo[] = [];
@@ -821,7 +821,7 @@ return class extends Base {
     if (expected.kind === "error") return { kind: "wildcard" };
 
     const rejected = (why: string): PatternInfo => {
-      this.error(why, pattern.span, "E0210");
+      this.error(why, pattern.span, "E0215");
       return { kind: "range", type: expected, lo: 0, hi: 0, inclusive: true, key: "<error>" };
     };
 
@@ -883,7 +883,7 @@ return class extends Base {
       expected.name !== "i64" && !intFits(lit.value, expected.name);
     for (const lit of [start, end]) {
       if (outOfRange(lit)) {
-        this.error(intRangeMessage(lit.raw, expected.name), lit.span, "E0210");
+        this.error(intRangeMessage(lit.raw, expected.name), lit.span, "E0215");
       }
     }
     const lo = wide64 ? start.value : Number(start.value);
@@ -903,7 +903,7 @@ return class extends Base {
     if (expected.kind === "error") return { kind: "wildcard" };
 
     const invalid = (why: string): PatternInfo => {
-      this.error(why, pattern.span, "E0210");
+      this.error(why, pattern.span, "E0215");
       return { kind: "lit", type: expected, lit, key: "<error>" };
     };
 
@@ -921,7 +921,7 @@ return class extends Base {
           expected.name === "u16" || expected.name === "i8" || expected.name === "i16"
         ) {
           if (expected.name !== "i64" && expected.name !== "u64" && !intFits(lit.value, expected.name)) {
-            this.error(intRangeMessage(lit.raw, expected.name), lit.span, "E0210");
+            this.error(intRangeMessage(lit.raw, expected.name), lit.span, "E0215");
           }
           return { kind: "lit", type: expected, lit, key: `${expected.name}:${lit.value}` };
         }
@@ -939,7 +939,7 @@ return class extends Base {
           this.error(
             `float literal ${lit.raw} has suffix '${lit.suffix}' but the scrutinee is '${expected.name}'`,
             lit.span,
-            "E0210",
+            "E0215",
           );
         }
         // The fit law at the scrutinee's width: a pattern arm spelling a
@@ -989,7 +989,7 @@ return class extends Base {
           this.error(
             `variant '${def.name}.${variant.name}' has a payload; use '${variant.name}(binding)'`,
             pattern.span,
-            "E0210",
+            "E0215",
           );
           return {
             kind: "variant",
@@ -1010,14 +1010,14 @@ return class extends Base {
           this.error(
             `variant '${variant.name}' belongs to enum '${match.def.name}', not '${def.name}'`,
             pattern.span,
-            "E0210",
+            "E0215",
           );
         }
         if (variant.payloads.length > 0) {
           this.error(
             `variant '${match.def.name}.${variant.name}' has a payload; use '${variant.name}(binding)'`,
             pattern.span,
-            "E0210",
+            "E0215",
           );
           return {
             kind: "variant",
@@ -1035,7 +1035,7 @@ return class extends Base {
       this.error(
         `unknown variant '${pattern.name}' in pattern; use 'Enum.Variant', 'Variant(binding)', or '_'${this.didYouMean(pattern.name, this.variantIndex.keys())}`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
       return { kind: "wildcard", recovery: true };
     }
@@ -1074,7 +1074,7 @@ return class extends Base {
     if (expected.kind !== "dyn") {
       return reject(
         `a typed pattern '${pattern.name}: ${patternTypeName(pattern.ty)}' is the trait-object downcast form — its scrutinee must be a 'dyn' value, found '${typeName(expected)}'`,
-        "E0210",
+        "E0215",
         written,
       );
     }
@@ -1082,19 +1082,19 @@ return class extends Base {
     if (written.kind === "dyn") {
       return reject(
         `a typed pattern downcasts to a concrete type — '${typeName(written)}' is still a trait object; write the impl type the box carries`,
-        "E0210",
+        "E0215",
       );
     }
     if (!isHeap(written) || (written.kind !== "struct" && written.kind !== "enum")) {
       return reject(
         `a typed pattern's type must be a heap struct or enum — a '${typeName(written)}' is never the value inside a 'dyn ${traitName}' box (only impl receivers are boxed)`,
-        "E0210",
+        "E0215",
       );
     }
     if (!this.hasTraitImpl(traitName, written)) {
       return reject(
         `cannot downcast 'dyn ${traitName}' to '${typeName(written)}': '${typeName(written)}' does not implement '${traitName}' — a 'dyn ${traitName}' box only ever holds an impl receiver`,
-        "E0225",
+        "E0230",
         written,
       );
     }
@@ -1118,7 +1118,7 @@ return class extends Base {
         this.error(
           `variant pattern '${name}' requires an enum scrutinee, found '${typeName(expected)}'`,
           pattern.span,
-          "E0210",
+          "E0215",
         );
       }
       return { kind: "wildcard", ...(expected.kind !== "error" ? { recovery: true as const } : {}) };
@@ -1162,7 +1162,7 @@ return class extends Base {
           this.error(
             message,
             headSegmentSpan(pattern.span, pattern.enumName),
-            "E0210",
+            "E0215",
             message.startsWith("unknown ")
               ? { data: { fix: "rename", name: pattern.enumName } }
               : undefined,
@@ -1173,7 +1173,7 @@ return class extends Base {
           this.error(
             `pattern refers to enum '${pattern.enumName}' but scrutinee is '${targetDef.name}'`,
             pattern.span,
-            "E0210",
+            "E0215",
           );
         }
         targetDef = named.def;
@@ -1184,7 +1184,7 @@ return class extends Base {
       this.error(
         this.noVariantMessage(targetDef.name, pattern.variantName, targetDef.variants),
         pattern.span,
-        "E0210",
+        "E0215",
       );
       return { kind: "wildcard", recovery: true };
     }
@@ -1196,7 +1196,7 @@ return class extends Base {
         this.error(
           `variant '${targetDef.name}.${variant.name}' has no payload`,
           pattern.span,
-          "E0210",
+          "E0215",
         );
       }
       return { kind: "variant", def: targetDef, variantIndex: index, fields: [] };
@@ -1206,7 +1206,7 @@ return class extends Base {
       this.error(
         `variant '${targetDef.name}.${variant.name}' expects ${payloads.length} pattern(s), found ${pattern.fields.length}`,
         pattern.span,
-        "E0210",
+        "E0215",
       );
     }
     const fields: PatternInfo[] = [];

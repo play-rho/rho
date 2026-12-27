@@ -125,7 +125,7 @@ export function exprDiverges(expr: Expr): boolean {
  * string literal with no interpolations. (An interpolation always carries at
  * least one embedded expression by construction, so an InterpStringExpr never
  * counts — it takes the template path the assertion-builtin cases of
- * tryCheckBuiltinFn record; any other expression is the E0205 refusal.)
+ * tryCheckBuiltinFn record; any other expression is the E0207 refusal.)
  */
 export function staticStringLiteral(expr: Expr): string | undefined {
   return expr.kind === "StringLitExpr" ? expr.value : undefined;

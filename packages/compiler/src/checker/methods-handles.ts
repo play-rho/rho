@@ -30,7 +30,7 @@ return class extends Base {
           ? `class '${cls.name}' declares no constructor — its companion surface is: ${surface || "(none)"}`
           : `class '${cls.name}' has no static '${callee.field}' — its companion surface is: ${surface || "(none)"}`,
         callee.fieldSpan,
-        "E0225",
+        "E0230",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -41,7 +41,7 @@ return class extends Base {
       this.error(
         `class '${cls.name}' member '${callee.field}' takes ${arities} argument(s), found ${expr.args.length} — overloads resolve by arity`,
         expr.span,
-        "E0225",
+        "E0230",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -88,7 +88,7 @@ return class extends Base {
         this.error(
           `'${cls.name}.${callee.field}' is a getter — read it as a property ('el.${callee.field}'), not a call`,
           callee.fieldSpan,
-          "E0225",
+          "E0230",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
@@ -100,7 +100,7 @@ return class extends Base {
       this.error(
         `type '${typeName(recvType)}' has no method '${callee.field}' — the declared surface is: ${surface || "(none)"}`,
         callee.fieldSpan,
-        "E0225",
+        "E0230",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -111,7 +111,7 @@ return class extends Base {
       this.error(
         `class '${cls.name}' method '${callee.field}' takes ${arities} argument(s) beside the receiver, found ${expr.args.length} — overloads resolve by arity`,
         expr.span,
-        "E0225",
+        "E0230",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -142,7 +142,7 @@ return class extends Base {
       this.error(
         `type 'dynamic' has no property '${expr.field}' — the value is held opaque; read through the surface ('d.get("${expr.field}")')`,
         expr.fieldSpan,
-        "E0205",
+        "E0207",
       );
       return { kind: "error" };
     }
@@ -158,7 +158,7 @@ return class extends Base {
       this.error(
         `method values are not supported for extern class members: '${expr.field}' must be called, not referenced`,
         expr.fieldSpan,
-        "E0225",
+        "E0230",
       );
       return { kind: "error" };
     }
@@ -169,7 +169,7 @@ return class extends Base {
     this.error(
       `type '${typeName(recvType)}' has no property '${expr.field}' — the declared surface is: ${surface || "(none)"}`,
       expr.fieldSpan,
-      "E0205",
+      "E0207",
     );
     return { kind: "error" };
   }
@@ -192,7 +192,7 @@ return class extends Base {
         this.error(
           `'${cls.name}.${fieldTarget.field}' declares no setter — the property is read-only (the getter '${getter.mangled}' answers reads only)`,
           fieldTarget.fieldSpan,
-          "E0249",
+          "E0251",
         );
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
@@ -204,7 +204,7 @@ return class extends Base {
       this.error(
         `type '${typeName(recvType)}' has no property '${fieldTarget.field}' to write — the declared surface is: ${surface || "(none)"}`,
         fieldTarget.fieldSpan,
-        "E0205",
+        "E0207",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
@@ -213,7 +213,7 @@ return class extends Base {
       this.error(
         `cannot '${stmt.op}' a property of '${cls.name}': the setter door writes whole values — read the property into a local first, then write it back`,
         fieldTarget.fieldSpan,
-        "E0249",
+        "E0251",
       );
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;

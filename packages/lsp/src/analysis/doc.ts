@@ -816,7 +816,7 @@ export function isIdentCharCode(ch: number): boolean {
  * The text of a default parameter value, `= expr`'s expression, for the
  * hover/completion lines that mirror a written declaration. Defaults are
  * constant expressions (literals, `const` names, enum constructors — the
- * checker's E0205 law), and each of those forms renders from its own node
+ * checker's E0207 law), and each of those forms renders from its own node
  * fields, so this local renderer spells exactly what the compiler's
  * formatter (`formatConstDefault` in the compiler's format.js) would — kept
  * local because this module references no compiler value at run time (see

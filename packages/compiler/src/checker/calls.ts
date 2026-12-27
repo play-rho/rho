@@ -261,7 +261,7 @@ return class extends Base {
         this.error(
           `value of type '${typeName(calleeType)}' is not callable`,
           expr.callee.span,
-          "E0218",
+          "E0224",
         );
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
@@ -293,13 +293,13 @@ return class extends Base {
           this.error(
             `value of type '${typeName(local.type)}' is not callable`,
             expr.callee.span,
-            "E0218",
+            "E0224",
           );
         } else if (this.consts.get(name) !== undefined) {
           this.error(
             `'${name}' is a constant, not a function — a constant is an inlined value and cannot be called`,
             expr.callee.span,
-            "E0218",
+            "E0224",
           );
         } else {
           // A typo one edit from a callable name earns the did-you-mean
@@ -330,7 +330,7 @@ return class extends Base {
               this.error(
                 `'${item}' is a generic item of the binary dependency '${head}', and no listed instantiation answers this call — a binary package offers only the instantiations its [lib.instantiate] lists, each under its own mangled door name. Fix one of two ways: depend on the package's sources (a source dependency compiles the instantiation into your program), or ask its owner to list it under [lib.instantiate] in its rho.toml and rebuild`,
                 expr.callee.span,
-                "E0239",
+                "E0204",
               );
               for (const arg of expr.args) this.checkExpr(arg, undefined);
               return { kind: "error" };
@@ -339,14 +339,14 @@ return class extends Base {
           this.error(
             `undefined function '${name}'${this.cfgClause(name)}${suggestion !== undefined ? ` — did you mean '${suggestion}'?` : ""}`,
             expr.callee.span,
-            "E0218",
+            "E0224",
             suggestion !== undefined
               ? { suggestion, data: { fix: "rename", name } }
               : { data: { fix: "rename", name } },
           );
         }
       } else {
-        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0218");
+        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0224");
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
@@ -403,7 +403,7 @@ return class extends Base {
         ? Checker.requiredArgCount(decl.params)
         : sig.params.length;
     if (expr.args.length < required || expr.args.length > sig.params.length) {
-      this.error(this.plainCallArityMessage(name, sig, expr.args.length), expr.span, "E0218");
+      this.error(this.plainCallArityMessage(name, sig, expr.args.length), expr.span, "E0224");
     }
     let fills: Expr[] | undefined;
     if (
@@ -452,7 +452,7 @@ return class extends Base {
       this.error(
         `the FromJson conversion takes exactly one argument — write '${head}::fromJson(tree)' with the parsed Json value`,
         expr.span,
-        "E0218",
+        "E0224",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -465,7 +465,7 @@ return class extends Base {
       this.error(
         `'${typeName(concrete)}' has no FromJson impl to call: write 'impl ${prop.name} for ${typeName(concrete)}' or take the compiler-provided form (every member type must decode)`,
         expr.callee.span,
-        "E0225",
+        "E0230",
       );
       this.checkExpr(expr.args[0]!, undefined);
       return { kind: "error" };

@@ -154,14 +154,14 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
     category: "builtin",
     detail: "builtin type",
     documentation:
-      "Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0215) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).",
+      "Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0220) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).",
   },
   {
     name: "Slice",
     category: "builtin",
     detail: "builtin type",
     documentation:
-      "Borrowing view `Slice[T]` over an Array[T] or Bytes region — three scalar words (owner, start, len), no allocation; built by slicing `xs[start..end]`, element access `s[i]` traps out of range, `for v in s` iterates the window. A view never outlives the owner binding it borrows (E0216).",
+      "Borrowing view `Slice[T]` over an Array[T] or Bytes region — three scalar words (owner, start, len), no allocation; built by slicing `xs[start..end]`, element access `s[i]` traps out of range, `for v in s` iterates the window. A view never outlives the owner binding it borrows (E0221).",
   },
   {
     name: "Map",

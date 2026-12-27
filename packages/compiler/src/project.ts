@@ -727,7 +727,7 @@ function errorAt(
   diags: Diagnostic[],
   message: string,
   span: Span,
-  code = "E0201",
+  code = "E0200",
   extra?: DiagnosticExtra,
 ): void {
   const diag = makeError(message, span, code);
@@ -763,7 +763,7 @@ interface LoaderState {
   moduleOf: Map<ProjectModuleInfo, ModuleRecord>;
   /**
    * The names a file declared that an EARLIER file of the same module
-   * already declared (the cross-file duplicate law's drops): the E0205 is
+   * already declared (the cross-file duplicate law's drops): the E0207 is
    * the loader's, and the later declaration never reaches the merge.
    */
   duplicateNames: Map<ProjectModuleInfo, Set<string>>;
@@ -785,7 +785,7 @@ interface LoaderState {
   /**
    * The generic items each link dependency offers over the link, by the
    * VIRTUAL MODULE's internal name — the inventory the checker's
-   * unknown-name diagnostics consult for the E0239 refusal (an unlisted
+   * unknown-name diagnostics consult for the E0204 refusal (an unlisted
    * instantiation names the two fixes instead of a plain undefined name).
    */
   linkDepGenericItems: Map<string, string[]>;
@@ -841,7 +841,7 @@ interface ModuleRecord {
   /**
    * The first declaration of each top-level name across the module's files,
    * for the cross-file duplicate law: a second file declaring the name is
-   * E0205 naming both files, and its declaration drops.
+   * E0207 naming both files, and its declaration drops.
    */
   firstDecl: Map<string, { file: ProjectModuleInfo; kind: string; nameSpan: Span }>;
 }
@@ -978,7 +978,7 @@ function internalNameFor(state: LoaderState, stem: string): string {
  * a circular import. Every file parses into its own ProjectModuleInfo (its
  * own composite base, its own per-file diagnostics), and the files share one
  * namespace: the top-level names all land in the module's scope, and a name
- * a LATER file declares again is E0205 naming both files, its declaration
+ * a LATER file declares again is E0207 naming both files, its declaration
  * dropped.
  *
  * Returns the module's record — the existing one for a repeat load — or
@@ -1236,7 +1236,7 @@ function loadModuleFile(
   // This file's top-level names join the MODULE's shared namespace, for the
   // reference rewriter — a sibling file's bare call site resolves the same
   // name without an import (a split is cut and paste). A name a LATER file
-  // declares again is the cross-file duplicate law: E0205 naming both files
+  // declares again is the cross-file duplicate law: E0207 naming both files
   // with their per-file positions, the later declaration dropped so the
   // checker sees one definition — the law reading only what this build
   // keeps, so opposite cfg variants across the files are one definition
@@ -1266,7 +1266,7 @@ function loadModuleFile(
       else if (item.kind === "TraitDecl") scope.traits.add(name);
       // The pub registration rides the namespace registration (both run
       // pre-selection): a use of a dropped variant's name must reach the
-      // checker's dropped-variant voice (E0218), not the boundary's.
+      // checker's dropped-variant voice (E0224), not the boundary's.
       if (topLevelIsPub(item)) scope.pubItems.add(name);
       continue;
     }
@@ -1285,7 +1285,7 @@ function loadModuleFile(
         state.diagnostics,
         `duplicate name '${name}' in module '${record.stem}': '${displayPath}:${here}' and '${earlier.file.path}:${there}' both declare it — the files of a directory module share one namespace; rename one or move the item`,
         nameSpan,
-        "E0205",
+        "E0207",
       );
       let drops = state.duplicateNames.get(info);
       if (drops === undefined) {
@@ -1298,7 +1298,7 @@ function loadModuleFile(
     if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(name);
     else if (item.kind === "FnDecl") {
       // An overload set publishes its name: the set is one name the module
-      // offers, and the export law (E0206) keeps a `pub fn` name unique — an
+      // offers, and the export law (E0236) keeps a `pub fn` name unique — an
       // export is one ABI row — so a set can carry no `pub` mark of its own.
       // The repeated name is the surface registration; the set resolution
       // picks the member per call site.
@@ -1409,7 +1409,7 @@ function loadModuleFile(
     // The link dependencies: an import whose path names a binary dependency
     // binds the dependency's synthesized surface module — no candidates, no
     // resolver. The surface is built once from the dep's own section; its
-    // generic items join the checker's E0239 inventory.
+    // generic items join the checker's E0204 inventory.
     const linkDep = state.options.linkDeps?.find((d) => d.name === decl.path);
     if (linkDep !== undefined) {
       let surface = state.linkDepSurfaces.get(linkDep.name);
@@ -1426,7 +1426,7 @@ function loadModuleFile(
             state.diagnostics,
             `the binary dependency '${linkDep.name}' carries no readable rho_abi section (or no link record) — a linked package always ships both; rebuild the package with 'rho build --lib'`,
             decl.span,
-            "E0239",
+            "E0204",
           );
           fileScope.failedImports.add(localName);
           continue;
@@ -1472,7 +1472,7 @@ function loadModuleFile(
         state.diagnostics,
         `an import names a module, not a file: write '${decl.path.slice(0, -MODULE_EXT.length)}'`,
         decl.span,
-        "E0204",
+        "E0203",
       );
       fileScope.failedImports.add(localName);
       continue;
@@ -1647,7 +1647,7 @@ function loadModuleFile(
             state.diagnostics,
             `the files of '${parent}' are not modules; import '${parent}'`,
             decl.span,
-            "E0202",
+            "E0201",
           );
           fileScope.failedImports.add(localName);
           break;
@@ -1707,7 +1707,7 @@ function loadModuleFile(
         state.diagnostics,
         `import '${decl.path}' is ambiguous: it resolves to ${named}; a module binding must resolve to exactly one module`,
         decl.span,
-        "E0203",
+        "E0202",
       );
       fileScope.failedImports.add(localName);
       continue;
@@ -1751,7 +1751,7 @@ function loadModuleFile(
           "', '",
         )}': ${where}`,
         decl.span,
-        "E0202",
+        "E0201",
         { data: { fix: "unresolved-import", path: decl.path } },
       );
       fileScope.failedImports.add(localName);
@@ -1923,7 +1923,7 @@ interface ModuleScope {
    * The module's pub surface: every top-level name declared `pub` across
    * the module's files. The import boundary's law reads it: a qualified reference through
    * another module's import reaches the module's `pub` declarations only —
-   * anything else refuses (E0251) naming the declaring module and the fix.
+   * anything else refuses (E0205) naming the declaring module and the fix.
    * A module's own files read every name bare, so the table governs the
    * qualified heads the rewriter resolves through an import map and the
    * method-sugar lookups over an imported unit — never the module's own
@@ -1982,7 +1982,7 @@ interface RewriteContext {
   /**
    * The project's pub surfaces, keyed by module internal name: the import
    * boundary's law reads the target module's table at every qualified head
-   * an import map resolves (E0251). Filled once the whole project loaded —
+   * an import map resolves (E0205). Filled once the whole project loaded —
    * the rewrite phase runs after every file's namespace registered.
    */
   pubSurfaces: Map<string, ModuleScope>;
@@ -2163,11 +2163,11 @@ function rewriteQualifiedHead(name: string, ctx: RewriteContext, span: Span): st
  * The import boundary's law at one qualified head: `bound` is the internal
  * name of a module the file imports, and `item` names a top-level
  * declaration of that module the head reaches. The module's import surface
- * is its `pub` declarations — anything else refuses (E0251) naming the
+ * is its `pub` declarations — anything else refuses (E0205) naming the
  * declaring module, the declaration and the fix; the name still rewrites,
  * so the merged checker resolves it and the report stays one line. A name
  * the module declares nowhere keeps its own diagnostic (the checker's
- * unknown-member voice, E0218) — the boundary speaks only about names the
+ * unknown-member voice, E0224) — the boundary speaks only about names the
  * module declares without the mark. A module's own files read every name
  * bare (the prefix path never routes through an import map), so the law
  * never fires inside the declaring module.
@@ -2197,7 +2197,7 @@ function refuseNonPubUse(bound: string, item: string, ctx: RewriteContext, span:
     ctx.diagnostics,
     `'${bound}.${item}' is not pub — a module's import surface is its 'pub' declarations: ${modName} declares the ${kind} without the mark, so spell 'pub' on it in ${modName}, or keep the use inside ${modName} (a module's own files read every name bare)`,
     span,
-    "E0251",
+    "E0205",
     { data: { fix: "make-pub", name: item } },
   );
 }
@@ -2558,7 +2558,7 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // The await's operand is an ordinary call position (`await sleepMs(ms)`
       // — the async extern's completion-form read): the callee rewrites like
       // any other call's, or a prefixed module's own async extern is
-      // invisible to its own await (the E0218 names the unrewritten name).
+      // invisible to its own await (the E0224 names the unrewritten name).
       rewriteExpr(expr.expr, ctx, shadowed);
       return;
     case "StructLitExpr":
@@ -2718,7 +2718,7 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
             Object.assign(pattern, { kind: "ErrorPat" });
             return;
           } else if (ctx.file.failedImports.has(head)) {
-            // The import failed at its declaration (E0202/E0203 named it); the
+            // The import failed at its declaration (E0201/E0202 named it); the
             // pattern through its name is derivative — blank it for the checker.
             Object.assign(pattern, { kind: "ErrorPat" });
             return;
@@ -2884,7 +2884,7 @@ function rewritePathExpr(
   }
 
   if (ctx.file.failedImports.has(head)) {
-    // The import itself failed (E0202/E0203 named it at the declaration), so
+    // The import itself failed (E0201/E0202 named it at the declaration), so
     // the qualified use through its name is derivative of that one failure:
     // blank the reference the same way the not-imported case does, and the
     // checker never re-reports the name the import diagnostic already named.
@@ -2925,7 +2925,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
    * The target-arm bookkeeping, per module: the names whose declarations
    * carry a `cfg(target(…))` selection (the arm groups the fallback law
    * checks), whether any declaration of the name SURVIVED selection, and
-   * whether the load-time duplicate law already dropped the name (E0205
+   * whether the load-time duplicate law already dropped the name (E0207
    * refused the build; the coverage refusal would only cascade). One entry
    * per module record.
    */
@@ -2988,7 +2988,7 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
     const drops = state.duplicateNames.get(info);
     const arms = armGroupOf(record);
     for (const item of info.ast.items) {
-      // A cross-file duplicate (E0205 named both files at load time) never
+      // A cross-file duplicate (E0207 named both files at load time) never
       // reaches the merge: the earlier file's declaration is the namespace's.
       if (drops !== undefined) {
         const name = selectionItemName(item);

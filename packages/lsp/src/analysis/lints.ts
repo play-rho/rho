@@ -40,7 +40,7 @@ import { validateRenameName } from "./rename.js";
  * anywhere (W0201's own warning — reporting the same span twice would
  * double-squiggle one declaration), `extern` names (they mirror the host
  * ABI's own spellings, WASI's included), file and module names (the project
- * driver owns module names under E0201), and type parameters (`T`, `K` —
+ * driver owns module names under E0200), and type parameters (`T`, `K` —
  * PascalCase is their own convention, and they are not values).
  *
  * The allowlist, documented in spec/style.md beside the law it serves:

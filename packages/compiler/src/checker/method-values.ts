@@ -37,7 +37,7 @@ return class extends Base {
         this.error(
           `cannot use '${this.fieldPathSpelling(expr)}': a slice view is live over this region — the owning reference cannot leave the field while the view lives; read it in place ('.len()', 'p[i]') or slice it ('p[a..b]')`,
           expr.span,
-          "E0216",
+          "E0221",
         );
         return { kind: "error" };
       }
@@ -52,13 +52,13 @@ return class extends Base {
         this.error(
           `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
           expr.fieldSpan,
-          "E0225",
+          "E0230",
         );
       } else {
         this.error(
           `a slice exposes no fields: the view's surface is 's.len()', the element spellings 's[i]' / 's[i] = v', a re-slice 's[a..b]', and 'for v in s'`,
           expr.fieldSpan,
-          "E0205",
+          "E0207",
         );
       }
       return { kind: "error" };
@@ -76,7 +76,7 @@ return class extends Base {
         this.error(
           `a '${typeName(objectType)}' view exposes the '${typeName(elem)}' fields only${elem.def.fields.length > 0 ? ` (its fields are ${elem.def.fields.map((f) => `'${f.name}'`).join(", ")})` : ""} — the view's own words are the representation, never surface`,
           expr.fieldSpan,
-          "E0216",
+          "E0221",
         );
         return { kind: "error" };
       }
@@ -118,7 +118,7 @@ return class extends Base {
         this.error(
           `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
           expr.fieldSpan,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }
@@ -143,7 +143,7 @@ return class extends Base {
         this.error(
           `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
           expr.fieldSpan,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }
@@ -160,7 +160,7 @@ return class extends Base {
       this.error(
         `a future exposes no fields — the frame's words are the state machine's own: await it ('await f', or 'await f?' across a Result answer), or read its state with 'cancelled(f)'`,
         expr.fieldSpan,
-        "E0205",
+        "E0207",
       );
       return { kind: "error" };
     }
@@ -212,7 +212,7 @@ return class extends Base {
         this.error(
           `a method value of a mut method needs a heap receiver: '${expr.field}' mutates 'mut self', and a group receiver's members have no cell to capture — a closure over the members' copy would lose the write — call '${expr.field}' directly on the 'let mut' binding instead`,
           expr.fieldSpan,
-          "E0212",
+          "E0216",
         );
         return { kind: "error" };
       }
@@ -222,7 +222,7 @@ return class extends Base {
         this.error(
           `receiver of a mut method value must be a mutable place: the receiver's root is not a binding, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>;' and take '${expr.field}' from the binding`,
           expr.fieldSpan,
-          "E0212",
+          "E0216",
         );
         return { kind: "error" };
       }
@@ -230,7 +230,7 @@ return class extends Base {
         this.error(
           `receiver of a mut method value must be a mutable place: '${rootName}' is immutable, and '${expr.field}' writes through the receiver — ${this.mutableBindingHint(rootName!, root)}`,
           expr.fieldSpan,
-          "E0212",
+          "E0216",
         );
         return { kind: "error" };
       }
@@ -238,7 +238,7 @@ return class extends Base {
         this.error(
           `receiver of a mut method value must be a mutable place: '${rootName}' is a parameter, and a closure cannot hold a parameter's cell — bind it first: 'let mut c = ${rootName};' and take '${expr.field}' from the binding`,
           expr.fieldSpan,
-          "E0212",
+          "E0216",
         );
         return { kind: "error" };
       }
@@ -292,7 +292,7 @@ return class extends Base {
       this.error(
         `method '${methodName}' declares its own type parameters, so it has no value form until they are named — call it ('recv.${methodName}[${template.ownParams.join(", ")}](...)') or bind it at a call site`,
         span,
-        "E0220",
+        "E0226",
       );
       return null;
     }
@@ -313,7 +313,7 @@ return class extends Base {
     const name = object.name;
     const binding = this.lookupLocal(name);
     if (binding === undefined) return; // a function/type name or an error already reported
-    // A slice view never rides a method value's env (E0216): the closure
+    // A slice view never rides a method value's env (E0221): the closure
     // object may outlive the owner's scope, so the captured view would
     // dangle. An INLINE GROUP receiver (a value struct, or an inline enum)
     // rides the env — the group-capture layout packs
@@ -335,7 +335,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
           object.span,
-          "E0223",
+          "E0229",
         );
       }
       return;
@@ -345,7 +345,7 @@ return class extends Base {
       this.error(
         `cannot use '${name}': it was moved into a closure and is no longer usable here`,
         object.span,
-        "E0223",
+        "E0229",
       );
       return;
     }
@@ -355,7 +355,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
           object.span,
-          "E0223",
+          "E0229",
         );
         return;
       }
@@ -369,7 +369,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a method value inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
           object.span,
-          "E0223",
+          "E0229",
         );
       }
     }

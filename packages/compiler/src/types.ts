@@ -143,7 +143,7 @@ export interface StructDef {
    * fields — and the dead-code walk roots the hook at every reachable
    * `allocStruct` of the struct (the hook is dispatched by the runtime, so
    * no IR call edge can vouch for it). Value structs, enums and the
-   * compiler's cells never carry one (E0227 refuses the impls).
+   * compiler's cells never carry one (E0232 refuses the impls).
    */
   dropFunc?: string;
   /**
@@ -586,7 +586,7 @@ export function simdFamilyOf(type: RhoType): SimdLanes | undefined {
  * Whether this is a SIMD vector value of either surface: the raw `V128` or
  * one of the six lane-typed family primitives. Both are pure value types
  * like f64 — never heap-allocated, never reference-counted — and the
- * placement law (the E0214 family) refuses both at every carrier that
+ * placement law (the E0219 family) refuses both at every carrier that
  * boxes one or points at one (a dyn box, a Map/Set slot, a weak inner, a
  * packed span, the host boundary). Field layout admits the 16-byte slot:
  * struct fields, tuples, fixed arrays, group-array elements at stride 16,
@@ -843,7 +843,7 @@ export function isFixArray(type: RhoType): type is FixArrayType {
  * has no address, so a runtime index over one must either dispatch member by
  * member — compact while the member count is small — or ride a memory-backed
  * receiver (a heap struct's inline field). Past this length a group-valued
- * receiver refuses with E0215 naming the workarounds; a memory-backed
+ * receiver refuses with E0220 naming the workarounds; a memory-backed
  * receiver of any length addresses by arithmetic through the `rho_fix_getg`/
  * `rho_fix_setg` family, whose per-element cost does not grow with N.
  */
@@ -1287,7 +1287,7 @@ export interface ValueStructMember {
  * once it is laid out (collection or one instantiation per mangled key), so
  * the memo never goes stale. The map entry is installed BEFORE computing —
  * as an in-progress marker — so a cyclic membership walk re-enters to `[]`
- * and terminates: the checker refuses self-containment (E0214), but error
+ * and terminates: the checker refuses self-containment (E0219), but error
  * recovery still lays out the refused declaration, and a mutually recursive
  * pair is complete by the time a third definition's layout walks it. The
  * map is weak for the same law the def obeys: a def's layout is fixed once
@@ -2583,9 +2583,9 @@ export class TypeContext {
  * `rho_abi` section spells so the generated glue can fill an omitted JS
  * argument with the same constant the rho source's call sites evaluate.
  * Scalars and strings only — a const item's initializer is itself a scalar
- * or string literal (E0211's law), so every constant a default can name
+ * or string literal (E0209's law), so every constant a default can name
  * folds to one of these rows; an enum-constructor default is a legal
- * non-export default but has no boundary spelling (E0206 refuses it on an
+ * non-export default but has no boundary spelling (E0236 refuses it on an
  * export).
  */
 export type ParamDefault =
@@ -2672,7 +2672,7 @@ export interface FnSignature {
    * method-sugar eligibility reads it per name — a unit fn whose
    * declaration is not pub is not on the module's surface, and no sugar
    * resolves to it (the boundary refusal names the qualified spelling,
-   * E0251). Set by the top-level signature collection; impl methods and
+   * E0205). Set by the top-level signature collection; impl methods and
    * instances carry whatever their declarations spell, but no sugar reads
    * them (their names are method names, never module-qualified).
    */
@@ -2712,7 +2712,7 @@ export interface FnSignature {
    * the generated glue answers the export's call with a `Promise` — the call
    * runs on a worker instance of the same module (its own memory, its own
    * heap), the result crossing by value. Refused at the module level when
-   * any REQUIRED extern is declared (E0248): a worker instance binds no host
+   * any REQUIRED extern is declared (E0250): a worker instance binds no host
    * function, and a JS function cannot cross postMessage.
    */
   workerExport?: boolean;
@@ -2731,7 +2731,7 @@ export interface FnSignature {
    * slot state instead of `"owned"`), and the body's `self` is a mutable,
    * never-moveable binding (every mention is a read; `return self` dups).
    * Refused on the carriers the mut-self design reserves: trait requirements
-   * and impls, operator-trait impls, enums, and value structs (E0211).
+   * and impls, operator-trait impls, enums, and value structs (E0209).
    */
   mutSelf?: boolean;
   /**

@@ -80,7 +80,7 @@ export function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModul
  * The code notes a `rho check` report closes with, pretty mode only: one
  * line per distinct registry code the report carries, in first-appearance
  * order — the code's short name and the anchor of the generated errors page
- * that explains it (`docs/errors.md#E0205`), with `rho --explain E0205`
+ * that explains it (`docs/errors.md#E0207`), with `rho --explain E0207`
  * named as the offline route to the same text. Stderr, so stdout stays the
  * diagnostics' channel; `--diagnostics json` output is untouched.
  */
@@ -369,7 +369,7 @@ export function isTestSource(path: string): boolean {
 /**
  * The import spelling that names this file as a module: the base name
  * without the `.rho` extension — an import names a module, never a file,
- * so the extension spelling is refused (E0204). `undefined` when the stem
+ * so the extension spelling is refused (E0203). `undefined` when the stem
  * cannot spell an import path segment.
  */
 export function importableImport(path: string): string | undefined {

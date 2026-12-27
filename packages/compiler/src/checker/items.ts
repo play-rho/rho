@@ -136,7 +136,7 @@ return class extends Base {
         this.error(
           `trait 'From' is the compiler's conversion trait — the '?' operator consults 'impl From[E] for F' headers; it cannot be re-declared`,
           item.nameSpan,
-          "E0225",
+          "E0230",
         );
         continue;
       }
@@ -147,7 +147,7 @@ return class extends Base {
         this.error(
           `trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared`,
           item.nameSpan,
-          "E0225",
+          "E0230",
         );
         continue;
       }
@@ -158,7 +158,7 @@ return class extends Base {
         this.error(
           `trait 'Index' is the compiler's indexing trait — write 'impl Index for T { type Item = ...; fn get(self, i: i32) -> Item; fn set(mut self, i: i32, v: Item); }' to make 't[i]' and 't[i] = v' legal; the trait itself cannot be re-declared`,
           item.nameSpan,
-          "E0225",
+          "E0230",
         );
         continue;
       }
@@ -169,12 +169,12 @@ return class extends Base {
         this.error(
           `trait 'TryFrom' is the compiler's fallible conversion trait — write 'impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }' to make 's as? T' legal; the trait itself cannot be re-declared`,
           item.nameSpan,
-          "E0225",
+          "E0230",
         );
         continue;
       }
       if (this.traits.has(item.name)) {
-        this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0225");
+        this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0230");
         continue;
       }
       for (const method of item.methods) {
@@ -195,13 +195,13 @@ return class extends Base {
           this.error(
             `trait method '${method.name}' must take 'self' as its first parameter`,
             method.nameSpan,
-            "E0225",
+            "E0230",
           );
         }
         // A requirement dispatches through one fixed signature (static and
         // dyn alike); the variadic parameter is the free function's trailing
         // shape only.
-        this.refuseVariadicCarrier(method.params, "a trait requirement", method.nameSpan, "E0225");
+        this.refuseVariadicCarrier(method.params, "a trait requirement", method.nameSpan, "E0230");
         // A requirement may spell `mut self`: static dispatch passes the
         // bound receiver as the borrowed place, and the dyn path dispatches
         // through the box as a borrowed view (the thunk reads the payload
@@ -327,7 +327,7 @@ return class extends Base {
         this.error(
           "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
           item.span,
-          "E0200",
+          "E0206",
         );
       }
     }
@@ -500,14 +500,14 @@ return class extends Base {
     const seen = new Set<string>();
     for (const param of typeParams) {
       if (seen.has(param)) {
-        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0221");
+        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0227");
         return false;
       }
       if (Checker.RESERVED_TYPE_NAMES.has(param)) {
         this.error(
           `type parameter '${param}' shadows a known type name; choose another name`,
           nameSpan,
-          "E0221",
+          "E0227",
         );
         return false;
       }
@@ -544,7 +544,7 @@ return class extends Base {
     }
     if (te.kind === "DynTypeExpr") {
       if (!this.traits.has(te.name)) {
-        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0225");
+        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0230");
       }
       return;
     }
@@ -556,15 +556,15 @@ return class extends Base {
     if (te.name === "Self" && this.currentSelfType !== undefined) return;
     if (params.includes(te.name)) {
       if (te.typeArgs.length > 0) {
-        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0220");
+        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0226");
       }
       // A bare CONST parameter in a type slot: it names a value, not a type
       // — its slots are the const-argument positions.
       if (constParams?.includes(te.name) === true && te.typeArgs.length === 0) {
         this.error(
-          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0237)`,
+          `'${te.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${te.name}]', '[f64; ${te.name}]') (E0212)`,
           te.span,
-          "E0237",
+          "E0212",
         );
       }
       return;
@@ -589,7 +589,7 @@ return class extends Base {
               ? `the projection '${te.name}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to '${head}' on the declaration`
               : `no bound of '${head}' declares an associated type '${member}' — the bound traits (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`,
             te.span,
-            "E0205",
+            "E0207",
           );
         }
         return;
@@ -611,7 +611,7 @@ return class extends Base {
           this.error(
             `type '${te.name}' expects ${decl.typeParams!.length} type argument(s), found ${te.typeArgs.length}`,
             te.span,
-            "E0220",
+            "E0226",
           );
         }
         // The argument list maps onto the parameters IN WRITTEN ORDER: a
@@ -637,17 +637,17 @@ return class extends Base {
                 // type — the declaration spells the const head.
                 const owner = where.includes("of function") ? "the function" : "the declaration";
                 this.error(
-                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0237)`,
+                  `'${arg.name}' fills a const slot of '${te.name}' but is an ordinary type parameter of ${owner} — a dimension is a value, not a type: declare it 'const ${arg.name}: i32' on ${owner} to take the constant (E0212)`,
                   arg.span,
-                  "E0237",
+                  "E0212",
                 );
                 continue;
               }
             }
             this.error(
-              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0237)`,
+              `the slot fills '${decl.typeParams![i]}', a const parameter of '${te.name}', and takes a constant expression — a literal, a const item, or arithmetic over those (E0212)`,
               arg.span,
-              "E0237",
+              "E0212",
             );
             continue;
           }
@@ -660,7 +660,7 @@ return class extends Base {
         this.error(
           `type '${te.name}' expects ${arity} type argument(s), found ${te.typeArgs.length}`,
           te.span,
-          "E0220",
+          "E0226",
         );
       }
       for (const arg of te.typeArgs) {
@@ -672,7 +672,7 @@ return class extends Base {
     this.error(
       notATypeName(this.traits, te.name, ` in ${where}`, this.typeNameCandidates()),
       te.span,
-      "E0205",
+      "E0207",
       { data: { fix: "rename", name: te.name } },
     );
   }
@@ -715,26 +715,26 @@ return class extends Base {
       case "IdentExpr":
         if (params.includes(expr.name) || this.consts.has(expr.name)) return;
         this.error(
-          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0237)`,
+          `'${expr.name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0212)`,
           expr.span,
-          "E0237",
+          "E0212",
         );
         return;
       case "PathExpr": {
         const name = expr.segments.join(".");
         if (this.consts.has(name)) return;
         this.error(
-          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0237)`,
+          `'${name}' names no constant in ${where} — a constant expression in a type position reads a const parameter of the declaration or a registered const item (E0212)`,
           expr.span,
-          "E0237",
+          "E0212",
         );
         return;
       }
       default:
         this.error(
-          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0237)`,
+          `this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0212)`,
           expr.span,
-          "E0237",
+          "E0212",
         );
     }
   }
@@ -756,7 +756,7 @@ return class extends Base {
         this.error(
           `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
           nameSpan,
-          "E0219",
+          "E0225",
         );
       }
     }
@@ -772,14 +772,14 @@ return class extends Base {
       const seen = new Set<string>();
       for (const trait of bound.traits) {
         if (!this.traits.has(trait.name)) {
-          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan, "E0225");
+          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan, "E0230");
           continue;
         }
         if (seen.has(trait.name)) {
           this.error(
             `duplicate trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`,
             trait.nameSpan,
-            "E0225",
+            "E0230",
           );
           continue;
         }
@@ -833,7 +833,7 @@ return class extends Base {
           this.error(
             `a supertrait names a trait — this position reads a trait's name, so write it plainly ('trait ${item.name}: Show')`,
             span,
-            "E0225",
+            "E0230",
           );
           continue;
         }
@@ -842,7 +842,7 @@ return class extends Base {
           this.error(
             `unknown trait '${te.name}' in the supertrait list of '${item.name}' — a supertrait must name a declared trait`,
             span,
-            "E0225",
+            "E0230",
           );
           continue;
         }
@@ -850,7 +850,7 @@ return class extends Base {
           this.error(
             `trait '${item.name}' cannot require itself as a supertrait`,
             span,
-            "E0225",
+            "E0230",
           );
           continue;
         }
@@ -858,7 +858,7 @@ return class extends Base {
           this.error(
             `trait '${item.name}' names supertrait '${te.name}' twice — one requirement per name`,
             span,
-            "E0225",
+            "E0230",
           );
           continue;
         }
@@ -885,7 +885,7 @@ return class extends Base {
         this.error(
           `the supertrait requirement of '${item.name}' closes a cycle through '${cycle.name}' — no type could implement either trait; break the chain by dropping one of the requirements`,
           cycle.span,
-          "E0225",
+          "E0230",
         );
       }
     }
@@ -932,7 +932,7 @@ return class extends Base {
           this.error(
             `the impl of '${pending.traitName}' for '${tName}' requires an impl of '${superName}' for the same type — the trait declares '${superName}' as a supertrait, so the impl comes with it; write 'impl ${superName} for ${tName}'`,
             pending.span,
-            "E0225",
+            "E0230",
           );
         } else if (pending.base !== undefined) {
           if (this.genericTraitImpls.get(pending.base)?.has(superName)) continue;
@@ -943,7 +943,7 @@ return class extends Base {
           this.error(
             `the impl of '${pending.traitName}' for '${pending.base}[${paramList}]' requires an impl of '${superName}' for the same parameterized form — the trait declares '${superName}' as a supertrait; write 'impl ${superName} for ${pending.base}[${paramList}]'`,
             pending.span,
-            "E0225",
+            "E0230",
           );
         }
       }
@@ -1041,7 +1041,7 @@ return class extends Base {
           this.error(
             `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
             span,
-            "E0225",
+            "E0230",
           );
         }
       }
@@ -1107,7 +1107,7 @@ return class extends Base {
       // A tuple is a heap struct in every pass that follows, so its element
       // law is the struct-field law: the field layout carries a SIMD vector
       // element (the 16-byte slot), and a slice view cannot ride a field
-      // that outlives one scope (E0216).
+      // that outlives one scope (E0221).
       for (let i = 0; i < elems.length; i++) {
         if (!this.refuseSlicePlacement(elems[i]!, typeExpr.span, "struct field")) {
           return { kind: "error" };
@@ -1121,7 +1121,7 @@ return class extends Base {
       if (params.some((p) => p.kind === "error") || ret.kind === "error") {
         return { kind: "error" };
       }
-      // A fn value returning a slice would dangle (E0216): a returned view
+      // A fn value returning a slice would dangle (E0221): a returned view
       // outlives the owner the callee frame protected. A value struct (or a
       // fixed array) return is legal — the call_indirect ABI flattens the
       // group into one wasm result per member, like any rho function's.
@@ -1171,9 +1171,9 @@ return class extends Base {
         const n = Number(folded.value);
         if (!(n >= 1)) {
           this.error(
-            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0237)`,
+            `the fixed-array length folds to ${constArgText(folded)} — a fixed array holds at least one element (E0212)`,
             typeExpr.lengthExpr.span,
-            "E0237",
+            "E0212",
           );
           return { kind: "error" };
         }
@@ -1184,7 +1184,7 @@ return class extends Base {
         this.error(
           `'[T; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or declare at least one element`,
           typeExpr.span,
-          "E0214",
+          "E0219",
         );
         return { kind: "error" };
       }
@@ -1194,11 +1194,11 @@ return class extends Base {
         this.error(
           `'[${typeName(elem)}; ${typeExpr.length}]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a SIMD vector, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array[${typeName(elem)}]' for heap-typed elements`,
           typeExpr.span,
-          "E0214",
+          "E0219",
         );
         return { kind: "error" };
       }
-      // A view never rides the fixed-array element position (E0216): the
+      // A view never rides the fixed-array element position (E0221): the
       // array is an inline VALUE that copies by assignment, so the carriers
       // the view laws refuse one hop out would carry it past its owner's
       // scope. (The audit found the hole: `[Slice[i32]; 1]` compiled, and a
@@ -1214,9 +1214,9 @@ return class extends Base {
       // the const slots are the ones that take constants (`Mat[3, 4]`, the
       // fixed-array length), and this is not one.
       this.error(
-        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0237)`,
+        `a constant expression names a value, not a type — this slot takes a type; the constant belongs at a const-argument position ('Mat[3, 4]', '[f64; N]') (E0212)`,
         typeExpr.span,
-        "E0237",
+        "E0212",
       );
       return { kind: "error" };
     }
@@ -1232,9 +1232,9 @@ return class extends Base {
       // refusal says so instead of the plain unknown-type voice.
       if (this.constBindings?.has(typeExpr.name) === true) {
         this.error(
-          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0237)`,
+          `'${typeExpr.name}' is a const parameter — it names a value, not a type; its slots are the const-argument positions ('Mat[${typeExpr.name}]', '[f64; ${typeExpr.name}]') (E0212)`,
           typeExpr.span,
-          "E0237",
+          "E0212",
         );
         return { kind: "error" };
       }
@@ -1262,7 +1262,7 @@ return class extends Base {
     if (typeExpr.typeArgs.length > 0) {
       if (typeExpr.name === "Option") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
+          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1271,7 +1271,7 @@ return class extends Base {
         // welcome: an Option that qualifies for the inline layout carries it
         // as group words beside the tag, and a boxed one embeds the group's
         // members in the payload slot's span — the slot model is group-aware.
-        // A SLICE still refuses (E0216): a view cannot ride a payload slot.
+        // A SLICE still refuses (E0221): a view cannot ride a payload slot.
         if (!this.refuseSlicePlacement(inner, typeExpr.span, "enum payload")) {
           return { kind: "error" };
         }
@@ -1279,7 +1279,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Result") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
+          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1287,7 +1287,7 @@ return class extends Base {
         if (okT.kind === "error" || errT.kind === "error") return { kind: "error" };
         // The same group-aware slot law: a qualifying Result flattens its
         // non-heap payloads beside the tag; a boxed one embeds them in the
-        // slots' spans. Slices refuse (E0216) as everywhere above.
+        // slots' spans. Slices refuse (E0221) as everywhere above.
         if (
           !this.refuseSlicePlacement(okT, typeExpr.typeArgs[0]!.span, "enum payload") ||
           !this.refuseSlicePlacement(errT, typeExpr.typeArgs[1]!.span, "enum payload")
@@ -1298,18 +1298,18 @@ return class extends Base {
       }
       if (typeExpr.name === "Weak") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
+          this.error(`type 'Weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (inner.kind === "error") return inner;
-        // A value struct is refused with its own wording (E0214) — a weak
+        // A value struct is refused with its own wording (E0219) — a weak
         // reference points at a heap object and an inline group is not one.
         if (!this.refuseValueStructPlacement(inner, typeExpr.span, "weak")) {
           return { kind: "error" };
         }
         if (!isHeap(inner)) {
-          this.error(`Weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0220");
+          this.error(`Weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         return { kind: "weak", inner };
@@ -1324,13 +1324,13 @@ return class extends Base {
         this.error(
           `unknown type 'weak' — the weak-reference type is spelled 'Weak[T]'; write 'Weak[${innerName}]'`,
           typeExpr.span,
-          "E0220",
+          "E0226",
         );
         return { kind: "error" };
       }
       if (typeExpr.name === "Array") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
+          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1355,7 +1355,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Map") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
+          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1379,7 +1379,7 @@ return class extends Base {
       }
       if (typeExpr.name === "Set") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
+          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1393,12 +1393,12 @@ return class extends Base {
         return { kind: "set", elem };
       }
       if (typeExpr.name === "TrapInfo") {
-        this.error(`type 'TrapInfo' takes no type arguments`, typeExpr.span, "E0220");
+        this.error(`type 'TrapInfo' takes no type arguments`, typeExpr.span, "E0226");
         return { kind: "error" };
       }
       if (typeExpr.name === "Slice") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Slice' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0220");
+          this.error(`type 'Slice' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0226");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1407,7 +1407,7 @@ return class extends Base {
         // exists only over an `Array[elem]` (or `Bytes` at `Slice[byte]`), so
         // every element an Array[T] cannot hold is refused here too, with
         // the array's own wording. One extra row: a slice of slices has no
-        // creator (an Array[Slice[T]] is refused above), so E0216 names it.
+        // creator (an Array[Slice[T]] is refused above), so E0221 names it.
         // The slice-element row fires first: Slice[Slice[...]] names its own
         // law (no creator) before the shared collection-element dispatch.
         if (!this.refuseSlicePlacement(elem, typeExpr.span, "slice element")) return { kind: "error" };
@@ -1429,7 +1429,7 @@ return class extends Base {
           this.error(
             `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${typeExpr.typeArgs.length}`,
             typeExpr.span,
-            "E0220",
+            "E0226",
           );
           return { kind: "error" };
         }
@@ -1456,7 +1456,7 @@ return class extends Base {
       this.error(
         `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${slots}]' with concrete types (and constants at its const positions)`,
         typeExpr.span,
-        "E0220",
+        "E0226",
       );
       return { kind: "error" };
     }
@@ -1482,7 +1482,7 @@ return class extends Base {
     this.error(
       message,
       typeExpr.span,
-      "E0205",
+      "E0207",
       message.startsWith("unknown type ")
         ? { data: { fix: "rename", name: typeExpr.name } }
         : undefined,
@@ -1562,7 +1562,7 @@ return class extends Base {
   resolveDynType(typeExpr: DynTypeExpr): RhoType {
     const traitDecl = this.traits.get(typeExpr.name);
     if (traitDecl === undefined) {
-      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span, "E0225");
+      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span, "E0230");
       return { kind: "error" };
     }
     if (!canBeTraitObject(traitDecl)) {
@@ -1578,7 +1578,7 @@ return class extends Base {
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,
-        "E0225",
+        "E0230",
       );
       return { kind: "error" };
     }
@@ -1611,7 +1611,7 @@ return class extends Base {
       this.ensureKeyHelpers(t);
       return true;
     }
-    this.error(`${what}: ${why}`, span, "E0213");
+    this.error(`${what}: ${why}`, span, "E0218");
     return false;
   }
 
@@ -1726,7 +1726,7 @@ return class extends Base {
       this.error(
         `${what} cannot hold ${typeName(t)}: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, a return, a struct field, or an Array element`,
         span,
-        "E0214",
+        "E0219",
       );
       return false;
     }
@@ -1734,7 +1734,7 @@ return class extends Base {
   }
 
   /**
-   * The E0214 refusal set: the placements a `value struct` cannot travel to.
+   * The E0219 refusal set: the placements a `value struct` cannot travel to.
    * A value struct is an inline group of wasm locals — one per scalar member
    * — so every carrier that would box it or embed it in an RC-managed slot is
    * refused here, each diagnostic naming its carrier and the workaround.
@@ -1745,7 +1745,7 @@ return class extends Base {
    * host ABI). The slice's allowed placements (locals, `let mut` field
    * writes, inline fields of containing objects, rho function parameters,
    * method receivers) never call this — and the slice's REFUSED placements
-   * still include the function return (E0216, the slice-return lifetime law),
+   * still include the function return (E0221, the slice-return lifetime law),
    * which routes through `refuseSliceReturnType` at the paired call sites.
    * Public because the export/extern boundary diagnostics are module-level
    * functions that receive the checker.
@@ -1753,7 +1753,7 @@ return class extends Base {
   refuseValueStructPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
     // A slice is a value struct only in REPRESENTATION (the anonymous
     // three-word group); in LAW it is the view family, so its refusal speaks
-    // E0216's own wording through the same call sites — the carriers' laws
+    // E0221's own wording through the same call sites — the carriers' laws
     // are the same (nothing that boxes or embeds a group can hold a view
     // either), only the code, the message and the allowed placements differ.
     if (isSlice(t)) return this.refuseSlicePlacement(t, span, carrier);
@@ -1808,7 +1808,7 @@ return class extends Base {
       "link door boundary":
         `link doors cannot take or return '${name}': ${inline} and a door's crossing carries single values and heap pointers — narrow the door to a plain struct's shape (the flat expansion serves the host boundary's own wire; a door between two modules spells no member list the caller's plain call could speak)`,
     };
-    this.error(messages[carrier], span, "E0214");
+    this.error(messages[carrier], span, "E0219");
     return false;
   }
 
@@ -1835,12 +1835,12 @@ return class extends Base {
     // since the field layout admits the 16-byte slot.
     // A packed-struct view is a borrowed (region, offset) pair — an array
     // slot outlives one scope, so the copy would read and write a dropped
-    // region once the Bytes binding dies (E0216, the capture law's voice).
+    // region once the Bytes binding dies (E0221, the capture law's voice).
     if (isPackedView(t)) {
       this.error(
         `arrays cannot hold '${typeName(t)}': the view's words are a borrowed address over the Bytes it was created from, and an array slot outlives one scope — copy the fields out ('let x = view.field;') and store those`,
         span,
-        "E0216",
+        "E0221",
       );
       return false;
     }
@@ -1848,7 +1848,7 @@ return class extends Base {
   }
 
   /**
-   * The E0217 refusal set: the placements an INLINE enum cannot travel to.
+   * The E0222 refusal set: the placements an INLINE enum cannot travel to.
    * An inline enum is a group of scalar wasm locals — a tag word plus payload
    * words — so every carrier that would box it or embed it in an RC-managed
    * slot is refused here, each diagnostic naming the carrier and the boxing
@@ -1883,21 +1883,21 @@ return class extends Base {
         this.error(
           `cannot capture a '${name}' value in a closure: ${inline}, and the closure environment stores reference-sized slots — pass the value as a closure parameter instead, or hold it in a plain struct and capture that`,
           span,
-          "E0217",
+          "E0222",
         );
         return false;
       case "dyn box":
         this.error(
           `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
           span,
-          "E0217",
+          "E0222",
         );
         return false;
       case "collection element":
         this.error(
           `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: ${name} }'; an Array slot rides the inline element layout)`,
           span,
-          "E0217",
+          "E0222",
         );
         return false;
       case "enum payload":
@@ -1908,34 +1908,34 @@ return class extends Base {
         return true;
       case "weak":
         // Reached only through the shared dispatch; the weak[T] type check's
-        // own `isHeap` refusal (E0219) is the message that fits.
+        // own `isHeap` refusal (E0225) is the message that fits.
         return true;
       case "export boundary":
         this.error(
           `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct holding the value, or flatten the variants into scalar parameters, ${flatCure}`,
           span,
-          "E0217",
+          "E0222",
         );
         return false;
       case "extern boundary":
         this.error(
           `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — pass the pieces as scalar parameters instead, ${flatCure}`,
           span,
-          "E0217",
+          "E0222",
         );
         return false;
       case "link door boundary":
         this.error(
           `link doors cannot take or return '${name}': ${inline} and a door's crossing carries single values and heap pointers — narrow the door to a plain struct's shape (the flat expansion serves the host boundary's own wire; a door between two modules spells no member list the caller's plain call could speak)`,
           span,
-          "E0217",
+          "E0222",
         );
         return false;
     }
   }
 
   /**
-   * The E0216 refusal set: the laws a slice view cannot satisfy. A slice is
+   * The E0221 refusal set: the laws a slice view cannot satisfy. A slice is
    * a borrowing three-i32 view — (owner, start, len) — that never lives on
    * the heap and holds no reference of its own, so every carrier that would
    * box it, embed it in an RC-managed slot, hand it across a single-value
@@ -1976,7 +1976,7 @@ return class extends Base {
       "fixed array element":
         `fixed arrays cannot hold '${name}': ${view} and a fixed array is an inline value that copies by assignment — a return, a capture or a struct embedding carries the view past the owner's scope and the view dangles — store the owner array instead and slice it where it is used`,
       "slice element":
-        `Slice[${name}] is refused: a slice's elements are the owner array's elements, and an Array of slices cannot exist (E0216, the collection-element law) — so this slice type has no creator; slice to the element's own depth instead`,
+        `Slice[${name}] is refused: a slice's elements are the owner array's elements, and an Array of slices cannot exist (E0221, the collection-element law) — so this slice type has no creator; slice to the element's own depth instead`,
       "export boundary":
         `exported functions cannot take or return '${name}': ${view} and the host ABI carries single values and heap pointers — export the array, or flatten the bounds into scalar parameters`,
       "extern boundary":
@@ -1985,12 +1985,12 @@ return class extends Base {
         `link doors cannot take or return '${name}': ${view} and a door's crossing carries single values and heap pointers — pass the bounds as scalar parameters instead`,
       construction: `a slice has no literal or constructor: ${view} built by slicing — write 'xs[start..end]' over an Array[T]/Bytes binding`,
     };
-    this.error(messages[carrier], span, "E0216");
+    this.error(messages[carrier], span, "E0221");
     return false;
   }
 
   /**
-   * The signature positions that keep the slice-return refusal (E0216): the
+   * The signature positions that keep the slice-return refusal (E0221): the
    * spellings with no parameter discipline — fn values, closures, trait
    * requirements and their impl methods, the From/FromJson contract
    * methods. The law covers the ordinary fn and inherent-method
@@ -2068,7 +2068,7 @@ return class extends Base {
    * function: the caller's argument owns the region, so the view lives as
    * long as that argument's scope back at the call site. A view over a
    * LOCAL refuses — the local's frame ends at return and the view would
-   * dangle (E0216, the message stating the parameter law). An unresolvable
+   * dangle (E0221, the message stating the parameter law). An unresolvable
    * chain refuses too: the checker names what it could not prove.
    *
    * Every legal site registers its root-owner parameter indices into
@@ -2085,7 +2085,7 @@ return class extends Base {
       this.error(
         `cannot return '${name}' from here: the checker cannot prove the view's root owner — a returned view is legal only over one of this function's PARAMETERS (the caller's argument owns the region); take the region as a parameter and return a view of it`,
         span,
-        "E0216",
+        "E0221",
       );
       return;
     }
@@ -2095,7 +2095,7 @@ return class extends Base {
       this.error(
         `cannot return '${name}' over the local ${who}: the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here`,
         span,
-        "E0216",
+        "E0221",
       );
       return;
     }
@@ -2132,7 +2132,7 @@ return class extends Base {
    *   its root was frozen when the root view was created, and slice values
    *   are three scalar words, freely copied.
    * - a TEMPORARY argument (a call result, a literal, an index read)
-   *   refuses outright (E0216): the region a temporary owns is dropped when
+   *   refuses outright (E0221): the region a temporary owns is dropped when
    *   the call returns — the RC pass releases a temp at its last mention,
    *   which is this call — so the returned view would dangle before the
    *   statement even ends. The cure is the owning snapshot: `let xs =
@@ -2188,7 +2188,7 @@ return class extends Base {
           this.error(
             `cannot pass a temporary as parameter ${i + 1} of '${displayName ?? sig.name}': the returned view borrows this argument's region, and a temporary's region is dropped when the call returns — the view would dangle at once. Bind the region to a name first ('let xs = ...;') and pass the binding`,
             arg.span,
-            "E0216",
+            "E0221",
           );
           sawOwner = true;
         } else if (isSlice(root.type)) {
@@ -2274,7 +2274,7 @@ return class extends Base {
   /**
    * The eligibility law for one field of a `value struct`: the field's type
    * must itself be non-heap — a scalar, or another value struct. Refused,
-   * each naming the field (E0214):
+   * each naming the field (E0219):
    * - a self-referential field (directly, or through other value structs) —
    *   an inline group needs a finite layout, checked BEFORE layout runs;
    * - a heap-typed field (string, arrays, plain structs, ...) — the whole
@@ -2294,7 +2294,7 @@ return class extends Base {
       this.error(
         `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': a value struct cannot contain itself (directly or through another value struct) — an inline group needs a finite layout; hold the cycle through a plain struct or a collection instead`,
         field.type.span,
-        "E0214",
+        "E0219",
       );
       return false;
     }
@@ -2302,12 +2302,12 @@ return class extends Base {
       this.error(
         `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': every field of a value struct must be non-heap — i32, i64, f32, f64, bool, byte, char, a SIMD vector, or another value struct — because the whole struct is stored inline without a heap object; use a plain struct for heap-typed fields`,
         field.type.span,
-        "E0214",
+        "E0219",
       );
       return false;
     }
     // A slice field is refused even though the group could carry the three
-    // words (E0216): the view holds no reference of its own, and a field
+    // words (E0221): the view holds no reference of its own, and a field
     // lives as long as its containing object — no one scope protects it.
     if (!this.refuseSlicePlacement(ft, field.type.span, "struct field")) {
       return false;
@@ -2357,7 +2357,7 @@ return class extends Base {
           this.error(
             `#[export(handle)] on '${item.name}' — the handle face is a struct's face: an enum's instances are tagged values with no identity to hold, so an enum always crosses by value; drop the parentheses for the value face`,
             item.nameSpan,
-            "E0231",
+            "E0238",
           );
         }
         return "value";
@@ -2367,7 +2367,7 @@ return class extends Base {
           this.error(
             `#[export(handle)] on '${item.name}' — the handle face is a heap struct's face: a value struct's instances are inline member groups with no pointer to hold; drop the parentheses for the flat-wire value face`,
             item.nameSpan,
-            "E0231",
+            "E0238",
           );
         }
         return "value";
@@ -2389,7 +2389,7 @@ return class extends Base {
    * bodies resolve: an annotated struct or enum is itself a host-surface
    * export (JavaScript constructs it), so its every field and payload walks
    * the same boundary the exported signatures walk — the privacy law
-   * (E0233) and the member law (E0234/E0214), with the path rooted at the
+   * (E0240) and the member law (E0241/E0219), with the path rooted at the
    * type (`Image.pixels → Slice[byte]`). Runs for every validly annotated
    * root type, default mode included: the mark exports the type in both.
    */
@@ -2442,7 +2442,7 @@ return class extends Base {
           // struct runs the tightened law (every field packed-legal; a
           // vector keeps its refusal — the packed law has no 16-byte width).
           // All three refuse
-          // a slice field (E0216): a field lives as long as its object.
+          // a slice field (E0221): a field lives as long as its object.
           if (isPacked) {
             this.checkPackedStructFieldType(field, ft, item.name);
           } else if (isValue) {
@@ -2486,7 +2486,7 @@ return class extends Base {
           } else {
             const pts = variant.payload.map((t) => this.resolveTypeExpr(t));
             pts.forEach((pt, i) => {
-              // A slice payload refuses (E0216): the view cannot ride a
+              // A slice payload refuses (E0221): the view cannot ride a
               // slot that outlives one scope. Non-heap groups are welcome
               // (the slot model is group-aware); heap types stay legal, and
               // a SIMD vector payload rides the slot (the 16-byte member the

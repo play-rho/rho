@@ -79,19 +79,19 @@ return class extends Base {
         this.error(
           `operator '${op}' is not defined for '${famName}': the wasm SIMD set has no lane ${op === "%" ? "remainder" : "division"} — extract the lanes, divide as scalars, and re-pack with withLane, or work in a wider family`,
           span,
-          "E0225",
+          "E0230",
         );
       } else if (op === "&" || op === "|" || op === "^") {
         this.error(
           `operator '${op}' is not defined for '${famName}': the lane-blind bit instructions are the wide integer families' spellings (i32x4/i64x2) — work in I32x4, or blend lane values with 'a.select(b, mask)'`,
           span,
-          "E0225",
+          "E0230",
         );
       } else {
         this.error(
           `operator '${op}' is not defined for '${famName}': the float families carry '+ - * /' and the integer families '+ - *' with '<< >>' on every family and '& | ^' on the wide ones`,
           span,
-          "E0225",
+          "E0230",
         );
       }
       return false;
@@ -289,7 +289,7 @@ return class extends Base {
         this.error(
           `type '${tName}' has no impl of '${dispatch.trait}'; 'x ${op} y' needs one`,
           stmt.span,
-          "E0225",
+          "E0230",
         );
         return;
       }
@@ -386,7 +386,7 @@ return class extends Base {
       sig = dispatch.trait === "Eq" ? this.ensureEqDefault(r, expr.span) : this.ensureCmpDefault(r, expr.span);
     }
     if (sig === undefined) {
-      this.error(this.operatorRefusal(op, dispatch.trait, tName, leftType, expr.span), expr.span, "E0225");
+      this.error(this.operatorRefusal(op, dispatch.trait, tName, leftType, expr.span), expr.span, "E0230");
       this.checkExpr(expr.right, undefined);
       return { kind: "error" };
     }
@@ -464,7 +464,7 @@ return class extends Base {
           this.error(
             `cannot negate '${tName}'; write 'impl Neg for ${tName}' to use unary '-'`,
             expr.span,
-            "E0225",
+            "E0230",
           );
           return { kind: "error" };
         }
@@ -495,7 +495,7 @@ return class extends Base {
           this.error(
             `cannot negate '${typeName(operandType)}': the wasm SIMD set has no integer lane neg — spell '${surface}.splat(0).sub(v)'`,
             expr.span,
-            "E0225",
+            "E0230",
           );
           return { kind: "error" };
         }
@@ -544,7 +544,7 @@ return class extends Base {
         this.error(
           `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}': a SIMD compare answers the family's lane mask, not bool — the masks are the methods ('a.eq(b)', 'a.lt(b)', ...), and 'a.select(b, mask)' blends through one`,
           resultSpan,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }
@@ -666,7 +666,7 @@ return class extends Base {
         this.error(
           `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}': a SIMD compare answers the family's lane mask, not bool — the ordering masks are the methods ('a.ltS(b)'/'a.ltU(b)' on the integer families, 'a.lt(b)' on the floats)`,
           resultSpan,
-          "E0225",
+          "E0230",
         );
         return { kind: "error" };
       }
