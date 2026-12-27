@@ -18,6 +18,7 @@ import {
   FieldTarget,
   FloatLitExpr,
   FnDecl,
+  ForIterable,
   ForStmt,
   IdentExpr,
   IfExpr,
@@ -79,10 +80,11 @@ return class extends Base {
   readonly assignedFlowJournals: { entry: Set<number>; ids: number[] }[] = [];
 
   /**
-   * The write-target spans the unboxed-twin refusal (E0252) already raised,
-   * keyed by span start like the float-fit law's set: the checker's replays
-   * (the method-sugar receiver replay re-running a closure body) stay
-   * single-report while a genuine second site still speaks.
+   * The spans the unboxed-twin refusal (E0252) already raised — write
+   * targets and mut-method call sites alike, keyed by span start like the
+   * float-fit law's set: the checker's replays (the method-sugar receiver
+   * replay re-running a closure body) stay single-report while a genuine
+   * second site still speaks.
    */
   readonly twinWriteRefused = new Set<number>();
 
@@ -282,12 +284,13 @@ return class extends Base {
     // The unboxed-twin mark: an initializer that is an index read over an
     // array whose elements store inline handed the binding a fresh boxed
     // twin (the `s` get's own allocation), so every field/place write through
-    // the binding is the lost write E0252 refuses. The read's spelling rides
-    // the mark — the refusal's message and its round-trip fix name it.
+    // the binding — and every mut-method call on it — is the lost write E0252
+    // refuses. The read's spelling rides the mark — the refusal's message and
+    // its round-trip fix name it.
     const declaredLet = this.lookupLocalInCurrentScope(stmt.name);
     if (declaredLet !== undefined) {
       const twinFrom = this.unboxedTwinReadSpell(stmt.init);
-      if (twinFrom !== undefined) declaredLet.unboxedTwinFrom = twinFrom;
+      if (twinFrom !== undefined) this.markUnboxedTwin(declaredLet, twinFrom, "indexRead");
     }
     // A slice binding inherits the view's owner scope, so every later
     // re-slice or copy through it compares against the ROOT owner's scope
@@ -645,7 +648,10 @@ return class extends Base {
    * every other initializer: a boxed-array read hands out the shared element
    * object the slot points at (a write through it is real), a value-struct
    * array read hands out the group copy the value law keeps (the copy is the
-   * honest value semantic), and any other source is no twin.
+   * honest value semantic), a pop hands out the retired element's OWN boxed
+   * value — its slot is beyond the new length, unreachable, so the binding
+   * is the value's only home and a write through it is the ordinary
+   * owned-object write — and any other source is no twin.
    */
   unboxedTwinReadSpell(init: Expr): string | undefined {
     let recv: Expr;
@@ -698,30 +704,55 @@ return class extends Base {
   }
 
   /**
-   * The lost-write refusal for a field or place write through a twin local
-   * (a binding whose value is an unboxed-element array's fresh boxed twin —
-   * see `unboxedTwinReadSpell`), or undefined when the write is honest. The
-   * chain from the local to the written place decides, walked inward from
-   * the local's type:
-   *
-   * - every step must stay inside the twin's OWN words — a scalar or
-   *   half-width field, a value-struct field's members, an inline enum's
-   *   slot words, a fixed-array field's members — for the write to be lost
-   *   (the element's copy of those words never changes);
-   * - a descent THROUGH a heap-typed field shares the pointee instead: the
-   *   twin's handle word is a dup'd reference to the same object the
-   *   element's slot names, so a deeper write (`x.h.g = v`, `x.arr[i] = v`)
-   *   is real and visible through the array — the refusal never fires
-   *   there, and an unjudgeable chain (a shape the walk cannot type) stays
-   *   silent too. Zero false positives is the law: fire only where the
-   *   write provably lands in the twin alone.
+   * Set the twin mark a qualifying source just handed `local`: the origin
+   * place's spelling (`"a[0]"` for a read, the iterable `"a"` for a loop
+   * bind) plus which shape set it. The loop-index field resets — only a
+   * `"forBind"` mark carries one, set right after by the bind's own marker.
    */
-  unboxedTwinWriteRefusal(
+  markUnboxedTwin(local: LocalVar, from: string, origin: "indexRead" | "forBind"): void {
+    local.unboxedTwinFrom = from;
+    local.unboxedTwinOrigin = origin;
+    delete local.unboxedTwinLoopIndex;
+  }
+
+  /** Clear the twin mark: a whole-binding assignment of any other value. */
+  clearUnboxedTwin(local: LocalVar): void {
+    delete local.unboxedTwinFrom;
+    delete local.unboxedTwinOrigin;
+    delete local.unboxedTwinLoopIndex;
+  }
+
+  /**
+   * The `for` loop's element-bind mark: over an unboxed-element ARRAY the
+   * loop's per-iteration read is the same boxing read `a[i]` is (the same
+   * `s` get, the bind owning a fresh struct each round), so the bind is a
+   * twin like the spelled read's. Only the Array iterable marks — a slice
+   * view's element read boxes too, but the view's element is no place, and
+   * the in-place fix the refusal names has no spelling there, so the slice
+   * bind stays silent (zero false positives first). A non-array element
+   * type, a range header, any unjudgeable iterable: no mark.
+   */
+  markUnboxedTwinForBind(
     local: LocalVar,
-    target: FieldTarget | IndexTarget,
-  ): { message: string; downstream: false; code: string } | undefined {
-    if (local.unboxedTwinFrom === undefined) return undefined;
-    const chain = target.object;
+    elemType: RhoType,
+    iterable: ForIterable,
+    indexName: string | undefined,
+  ): void {
+    if (iterable.kind !== "expr") return;
+    const t = this.chainTypeOf(iterable.expr);
+    if (t === undefined || t.kind !== "array" || t.elem.kind !== "struct") return;
+    if (t.elem.def.unboxedArrayTag === undefined) return;
+    if (elemType.kind !== "struct" || elemType.def.unboxedArrayTag === undefined) return;
+    this.markUnboxedTwin(local, this.spellPlaceForMessage(iterable.expr), "forBind");
+    if (indexName !== undefined) local.unboxedTwinLoopIndex = indexName;
+  }
+
+  /**
+   * The chain of field/index steps from a write target or a method-call
+   * receiver down to its root binding, or undefined when the head is no
+   * binding (a call result, a literal — never the twin's own words).
+   */
+  twinChainRoot(chain: Expr): { root: IdentExpr; steps: Expr[] } | undefined {
     const steps: Expr[] = [];
     let cursor: Expr = chain;
     while (cursor.kind === "FieldExpr" || cursor.kind === "IndexExpr") {
@@ -729,18 +760,40 @@ return class extends Base {
       cursor = cursor.object;
     }
     if (cursor.kind !== "IdentExpr") return undefined;
+    return { root: cursor as IdentExpr, steps };
+  }
+
+  /**
+   * Whether the chain `steps` (outermost first, from `twinChainRoot`) stays
+   * inside the twin's OWN words, walked inward from the local's type:
+   *
+   * - every step must stay inside the twin's OWN words — a scalar or
+   *   half-width field, a value-struct field's members, an inline enum's
+   *   slot words, a fixed-array field's members — for the write or the
+   *   mut-method call to be lost (the element's copy of those words never
+   *   changes);
+   * - a descent THROUGH a heap-typed field shares the pointee instead: the
+   *   twin's handle word is a dup'd reference to the same object the
+   *   element's slot names, so a deeper write (`x.h.g = v`, `x.arr[i] = v`)
+   *   or a mut call on the pointee (`x.h.grow()`) is real and visible
+   *   through the array — the refusal never fires there;
+   * - an unjudgeable chain (a shape the walk cannot type) stays silent
+   *   too. Zero false positives is the law: fire only where the mutation
+   *   provably lands in the twin alone.
+   */
+  twinChainIsOwnWords(local: LocalVar, steps: Expr[]): boolean {
     let addressed: RhoType = local.type;
     for (let k = steps.length - 1; k >= 0; k--) {
       const step = steps[k]!;
       if (step.kind === "FieldExpr") {
-        if (addressed.kind !== "struct") return undefined;
+        if (addressed.kind !== "struct") return false;
         const field = addressed.def.fields.find((f) => f.name === step.field);
-        if (field === undefined) return undefined;
+        if (field === undefined) return false;
         // Every chain step is an intermediate descent: a heap-typed one
         // reaches shared storage (the write's own field may be the twin's
         // word, but only when NO step before it is heap — a whole-field
         // write replaces the twin's copy, a handle word included).
-        if (isHeap(field.type)) return undefined;
+        if (isHeap(field.type)) return false;
         addressed = field.type;
         continue;
       }
@@ -751,19 +804,100 @@ return class extends Base {
         addressed = addressed.def.fixArray!.elem;
         continue;
       }
-      return undefined;
+      return false;
     }
+    return true;
+  }
+
+  /**
+   * The in-place fix's indexed assignment for a `"forBind"` twin: with the
+   * loop's index bind the place spells itself (`'a[i].x = v'`); without it
+   * the fix also names the re-spelled header (`for mut i, v in a`) the
+   * index bind rides.
+   */
+  twinForBindFix(local: LocalVar, tail: string, bindName: string): string {
+    const from = local.unboxedTwinFrom!;
+    const idx = local.unboxedTwinLoopIndex ?? "i";
+    const assign = `${from}[${idx}]${tail} = v`;
+    return local.unboxedTwinLoopIndex !== undefined
+      ? `'${assign}'`
+      : `'${assign}' — take the loop's index bind ('for mut i, ${bindName} in ${from}')`;
+  }
+
+  /**
+   * The lost-write refusal for a field or place write through a twin local
+   * (a binding whose value is an unboxed-element array's fresh boxed twin —
+   * an index read's or a `for` bind's; see `unboxedTwinFrom`), or undefined
+   * when the write is honest. The chain from the local to the written place
+   * decides (`twinChainIsOwnWords`); the message names the twin's origin —
+   * the index read with its round-trip place and explicit-copy escapes, the
+   * loop bind with the in-loop indexed place and the clone escape.
+   */
+  unboxedTwinWriteRefusal(
+    local: LocalVar,
+    target: FieldTarget | IndexTarget,
+  ): { message: string; downstream: false; code: string } | undefined {
+    if (local.unboxedTwinFrom === undefined) return undefined;
+    const chain = this.twinChainRoot(target.object);
+    if (chain === undefined) return undefined;
+    if (!this.twinChainIsOwnWords(local, chain.steps)) return undefined;
     const key = target.span.start;
     if (this.twinWriteRefused.has(key)) return undefined;
     this.twinWriteRefused.add(key);
-    const name = (cursor as IdentExpr).name;
+    const name = chain.root.name;
     const from = local.unboxedTwinFrom;
     const tail = this.spellTargetTail(target);
+    if (local.unboxedTwinOrigin === "forBind") {
+      return {
+        message:
+          `cannot assign to '${name}${tail}': '${name}' is the loop bind over '${from}' — iterating an array whose element type stores inline boxes a fresh twin of each element (the same read '${from}[i]' is), so this write mutates the twin and the array's element never sees it — write the element in place (${this.twinForBindFix(local, tail, name)}), or mutate a clone ('let mut c = ${name}.clone();') when a scratch value is what you meant`,
+        downstream: false,
+        code: "E0252",
+      };
+    }
     return {
       message:
         `cannot assign to '${name}${tail}': '${name}' holds the boxed twin the index read '${from}' handed out — an array whose element type stores inline boxes a fresh element per read, so this write mutates the twin and the array's element never sees it — write the element in place ('${from}${tail} = v'), or bind an explicit copy ('let mut ${name} = ${from}.clone();') when a scratch value is what you meant`,
       downstream: false,
       code: "E0252",
+    };
+  }
+
+  /**
+   * The lost-write refusal for a MUT-METHOD call whose receiver resolves to
+   * a twin local (or to a chain of the twin's own inline words — the same
+   * walk the write law runs): the borrowed receiver is the twin's object and
+   * a value receiver's write-back routes through the twin's own words, so
+   * the callee's mutations die with the twin and the element never sees
+   * them. The call site's mut-receiver place law (`mutReceiverPlaceError`)
+   * has already passed — the receiver IS a mutable place; this law refuses
+   * the place the mutation provably cannot outlive. The replay dedup rides
+   * the write law's own set (the call's span start keys it, the same site
+   * the replay re-runs).
+   */
+  unboxedTwinReceiverRefusal(recv: Expr, methodName: string, site: number): { message: string } | undefined {
+    const chain = this.twinChainRoot(recv);
+    if (chain === undefined) return undefined;
+    const local = this.lookupLocal(chain.root.name);
+    if (local === undefined) return undefined;
+    if (local.unboxedTwinFrom === undefined) return undefined;
+    if (local.moved) return undefined; // E0223 fired at the receiver read
+    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0209 fired at the read
+    if (!this.twinChainIsOwnWords(local, chain.steps)) return undefined;
+    if (this.twinWriteRefused.has(site)) return undefined;
+    this.twinWriteRefused.add(site);
+    const name = chain.root.name;
+    const from = local.unboxedTwinFrom;
+    if (local.unboxedTwinOrigin === "forBind") {
+      const fix = this.twinForBindFix(local, ".x", name);
+      return {
+        message:
+          `cannot call mut method '${methodName}()' on '${name}': '${name}' is the loop bind over '${from}' — iterating an array whose element type stores inline boxes a fresh twin of each element (the same read '${from}[i]' is), so the call's writes mutate the twin and the array's element never sees it — write the element in place (${fix}), or mutate a clone ('let mut c = ${name}.clone(); c.${methodName}();') when a scratch value is what you meant`,
+      };
+    }
+    return {
+      message:
+        `cannot call mut method '${methodName}()' on '${name}': '${name}' holds the boxed twin the index read '${from}' handed out — an array whose element type stores inline boxes a fresh element per read, so the call's writes mutate the twin and the array's element never sees it — write the element in place ('${from}.x = v'), or mutate an explicit copy and store it back ('let mut c = ${from}.clone(); c.${methodName}(); ${from} = c;')`,
     };
   }
 
@@ -1222,8 +1356,8 @@ return class extends Base {
         // — a place the write could reach, a clone, anything unjudgeable —
         // clears it, so the write law never fires past its proof.
         const twinFrom = this.unboxedTwinReadSpell(stmt.value);
-        if (twinFrom !== undefined) local.unboxedTwinFrom = twinFrom;
-        else delete local.unboxedTwinFrom;
+        if (twinFrom !== undefined) this.markUnboxedTwin(local, twinFrom, "indexRead");
+        else this.clearUnboxedTwin(local);
         // A view value never flows UP into an outer-scope binding (E0216):
         // the view's life is its creating scope — the scope that ends the
         // bytes binding's silence — and a binding declared outside this
@@ -1944,6 +2078,26 @@ return class extends Base {
     this.pushScope();
     this.pushLoopLabel(stmt);
     this.declareForBindings(stmt, varType);
+    // The unboxed-twin mark on the loop bind: the loop's per-iteration read
+    // is the same boxing element read `a[i]` is (the lowerer calls the same
+    // `s` get, the variable owning a fresh struct each round), so a
+    // `for mut v` bind over an unboxed-element ARRAY is a twin like the
+    // spelled read's — a field write or a mut-method call through it mutates
+    // the round's twin alone. Only the plain-name bind marks (a destructured
+    // pair binds the tuple's fields, a shape this walk does not judge), and
+    // only the Array iterable (a slice view's element read boxes too, but
+    // the view's element is no place — the in-place fix the refusal names
+    // has no spelling there — so the slice bind stays silent).
+    if (stmt.destructure === undefined) {
+      const loopLocal = this.lookupLocalInCurrentScope(stmt.name);
+      if (loopLocal !== undefined) this.markUnboxedTwinForBind(loopLocal, varType, stmt.iterable, stmt.indexName);
+    }
+    if (stmt.second !== undefined) {
+      const secondLocal = this.lookupLocalInCurrentScope(stmt.second.name);
+      if (secondLocal !== undefined) {
+        this.markUnboxedTwinForBind(secondLocal, secondType ?? { kind: "error" }, stmt.second.iterable, undefined);
+      }
+    }
     // Definite assignment: same law as the while loop — assignments inside
     // the body never count as definite at the loop's exit. The restore
     // journal retracts the body's own additions at the exit instead of

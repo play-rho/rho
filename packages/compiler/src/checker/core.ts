@@ -197,24 +197,46 @@ export interface LocalVar {
    */
   sliceFrozenPaths?: Map<string, number>;
   /**
-   * The spelled index read this binding's value came from, when that read is
+   * The spelled place this binding's boxed twin came from, when the twin is
    * an unboxed-element array's (`Array[S]` over a plain struct whose elements
-   * ride the inline strided storage — the minted `def.unboxedArrayTag`): every
-   * index read over such an array boxes a FRESH twin (a new heap object whose
-   * member words are copied out of the element's slot, its heap-field handles
-   * dup'd), so the binding is a private copy the array's element never
-   * aliases — and a field or place write through the binding mutates the twin
-   * alone. That is the silent lost write the checker refuses (E0252, the
-   * unboxed-twin-write family); the string names the twin's origin in the
-   * refusal's message and its round-trip fix (`"a[0]"`, `"grid.rows[i]"`).
-   * A whole-binding plain assignment clears it (the new value may be anything,
-   * a place the write could reach included) or re-sets it (another index read
-   * over a qualifying array is another twin). The twin-from-any-other-source
+   * ride the inline strided storage — the minted `def.unboxedArrayTag`): two
+   * shapes hand out such a twin. The index read (`a[i]`, and its exact
+   * `.get(i)` / `.getUnchecked(i)` spellings) boxes a FRESH twin per read —
+   * a new heap object whose member words are copied out of the element's
+   * slot, its heap-field handles dup'd; the `for` loop's element bind boxes
+   * the same read once per iteration (the loop variable owns a fresh struct
+   * each round). In both shapes the binding is a private copy the array's
+   * element never aliases — and a field or place write through the binding,
+   * or a mut-method call on it, mutates the twin alone. That is the silent
+   * lost write the checker refuses (E0252, the unboxed-twin-write family);
+   * the string names the twin's origin in the refusal's message and its
+   * round-trip fix (`"a[0]"` for a read, the iterable `"a"` for a loop
+   * bind). A whole-binding plain assignment clears it (the new value may be
+   * anything, a place the write could reach included) or re-sets it (another
+   * qualifying source is another twin). The twin-from-any-other-source
    * shapes never set it: a boxed-array read hands out the shared element
    * object the slot points at, a value-struct array read hands out the group
-   * copy the value law keeps, and `x.clone()` is the explicit copy.
+   * copy the value law keeps, `x.clone()` is the explicit copy, and a pop
+   * hands out the retired element's OWN boxed value — its slot is beyond
+   * the new length, unreachable, so the popped binding is the value's only
+   * home and a write through it is the ordinary owned-object write.
    */
   unboxedTwinFrom?: string;
+  /**
+   * Which of the two twin-handing shapes set `unboxedTwinFrom`: `"indexRead"`
+   * for the spelled index read (the round-trip fix quotes the read's own
+   * place), `"forBind"` for the `for` loop's element bind (the fixes are the
+   * loop's index bind and the in-loop indexed place, or an explicit clone).
+   * Cleared and re-set together with `unboxedTwinFrom`.
+   */
+  unboxedTwinOrigin?: "indexRead" | "forBind";
+  /**
+   * For a `"forBind"` twin: the loop header's index bind name (`for i, v in
+   * a`), when the header binds one. The refusal's in-place fix quotes the
+   * indexed place with this name (`a[i].x = v`); without it the fix names
+   * the re-spelled header (`for mut i, v in a`).
+   */
+  unboxedTwinLoopIndex?: string;
   /**
    * True once a closure captured this `let mut` variable MUTABLY: the variable
    * is boxed into a heap cell shared by the enclosing function and every
@@ -2031,6 +2053,7 @@ export interface Checker {
   mutReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
   mutValueReceiverPlaceError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
   mutatorReceiverError(recv: Expr, methodName: string): { message: string; span?: Span } | undefined;
+  unboxedTwinReceiverRefusal(recv: Expr, methodName: string, site: number): { message: string } | undefined;
   mutableBindingHint(name: string, local: LocalVar): string;
   checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType;
   checkEnumMethodCall(

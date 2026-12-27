@@ -1679,6 +1679,17 @@ return class extends Base {
         this.error(placeError.message, placeError.span ?? callee.fieldSpan, "E0212");
         return sig.returnType;
       }
+      // The unboxed-twin law (E0252), receiver shape: the place law passed —
+      // the receiver resolves to a mutable place — but when that place is an
+      // unboxed-element array's boxed twin (or a chain of the twin's own
+      // inline words), the callee's mutations land in the twin alone. Either
+      // ABI loses the write: the borrowed receiver IS the twin's object, and
+      // the group ABI's write-back routes through the twin's own words.
+      const twinCall = this.unboxedTwinReceiverRefusal(callee.object, methodName, expr.span.start);
+      if (twinCall !== undefined) {
+        this.error(twinCall.message, expr.span, "E0252");
+        return sig.returnType;
+      }
       this.mutMethodCalls.add(expr);
     }
     this.methodCalls.set(expr, sig.name);
