@@ -132,13 +132,11 @@ pub struct Lazy[T, U] {
 ///   let doubled = iter.lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
 ///     .map(fn(v: i32) -> i32 { v * 2 }).collect();
 ///   let mut line = "";
-///   let mut i = 0;
-///   while i < doubled.len() {
+///   for i, v in doubled {
 ///     if i > 0 {
 ///       line += " ";
 ///     }
-///     line += "${doubled[i]}";
-///     i += 1;
+///     line += "${v}";
 ///   }
 ///   println(line);
 ///   // take bounds the SURVIVORS: the first two evens, not the first two
@@ -512,13 +510,11 @@ impl View for Lazy[T, U] {
   ///
   /// fn show(a: Array[i32]) -> string {
   ///   let mut out = "";
-  ///   let mut i = 0;
-  ///   while i < a.len() {
+  ///   for i, v in a {
   ///     if i > 0 {
   ///       out += " ";
   ///     }
-  ///     out += "${a[i]}";
-  ///     i += 1;
+  ///     out += "${v}";
   ///   }
   ///   out
   /// }
@@ -590,13 +586,11 @@ impl View for Lazy[T, U] {
   ///
   /// fn show(a: Array[i32]) -> string {
   ///   let mut out = "";
-  ///   let mut i = 0;
-  ///   while i < a.len() {
+  ///   for i, v in a {
   ///     if i > 0 {
   ///       out += " ";
   ///     }
-  ///     out += "${a[i]}";
-  ///     i += 1;
+  ///     out += "${v}";
   ///   }
   ///   out
   /// }
@@ -670,13 +664,11 @@ impl View for Lazy[T, U] {
   ///   let out = iter.lazy([1, 2, 3, 4])
   ///     .filter(fn(v: i32) -> bool { v % 2 == 0 }).take(1).chain([9, 7]);
   ///   let mut line = "";
-  ///   let mut i = 0;
-  ///   while i < out.len() {
+  ///   for i, v in out {
   ///     if i > 0 {
   ///       line += " ";
   ///     }
-  ///     line += "${out[i]}";
-  ///     i += 1;
+  ///     line += "${v}";
   ///   }
   ///   println(line);
   ///   0
@@ -701,11 +693,8 @@ impl View for Lazy[T, U] {
       }
       i += 1;
     }
-    let m = more.len();
-    let mut j = 0;
-    while j < m {
-      out.push(more[j]);
-      j += 1;
+    for w in more {
+      out.push(w);
     }
     out
   }

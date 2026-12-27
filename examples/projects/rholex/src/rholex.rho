@@ -52,7 +52,6 @@
 
 import "srcin";
 import "std/bytesio";
-import "std/hex";
 import "std/json";
 import "std/text";
 
@@ -314,7 +313,7 @@ fn noteMsg(m: string, msg: string) -> string {
 
 // Source bytes as a printable diagnostic fragment: printable ASCII as
 // itself, everything else as \u{XX} escapes, two hex digits per byte
-// (std/hex.digitChar, lower case — the diagnostic spelling).
+// (the format spec's lower-case `:02x` — the diagnostic spelling).
 fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
   let mut out = "";
   let mut i = start;
@@ -327,11 +326,7 @@ fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
       if b < 0 {
         out = out + "\\u{EOF}";
       } else {
-        let hi = b >> 4 & 0xF;
-        let lo = b & 0xF;
-        out = out + "\\u{" + "${hex.digitChar(hi, false) as byte as char}" +
-          "${hex.digitChar(lo, false) as byte as char}" +
-          "}";
+        out = out + "\\u{${b:02x}}";
       }
     }
     i += 1;

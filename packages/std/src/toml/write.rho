@@ -282,33 +282,37 @@ fn writeDocTable(entries: Array[Entry], path: Array[Bytes], mut out: Bytes) {
   stack.push(DTask { path: pathCopy(path), entries, idx: 0, isElem: 0 });
   while stack.len() > 0 {
     let mut t = stack[stack.len() - 1];
+    // The frame's cursor is a scalar: the copy an index read hands out is a
+    // twin the element never sees (a write through it is refused), so the
+    // run advances `cur` and every store-back below carries it home.
+    let mut cur = t.idx;
     // An array-of-tables element opens with its own [[header]].
-    if t.isElem == 1 && t.idx == 0 {
+    if t.isElem == 1 && cur == 0 {
       writeHeader(t.path, true, out);
     }
     // The scalar run: every non-section entry from the cursor.
     let mut advanced = false;
-    while t.idx < t.entries.len() && !entryIsSection(t.entries[t.idx]) {
-      let e = t.entries[t.idx];
+    while cur < t.entries.len() && !entryIsSection(t.entries[cur]) {
+      let e = t.entries[cur];
       writeKey(e.key, out);
       appendText(out, " = ");
       writeValue(e.val, out);
       out.push(0x0A);
-      t.idx += 1;
+      cur += 1;
       advanced = true;
     }
     if advanced {
       let mut t2 = stack.pop();
-      t2.idx = t.idx;
+      t2.idx = cur;
       stack.push(t2);
       continue;
     }
-    if t.idx >= t.entries.len() {
+    if cur >= t.entries.len() {
       stack.pop();
       continue;
     }
     // The section at the cursor: its header, then its body as a task.
-    let e = t.entries[t.idx];
+    let e = t.entries[cur];
     let mut childPath: Array[Bytes] = pathCopy(t.path);
     childPath.push(e.key);
     match e.val {
@@ -316,7 +320,7 @@ fn writeDocTable(entries: Array[Entry], path: Array[Bytes], mut out: Bytes) {
         // The parent resumes UNDER the child: a table's whole subtree
         // precedes its next sibling (the document layout's law).
         let mut t2 = stack.pop();
-        t2.idx = t.idx + 1;
+        t2.idx = cur + 1;
         writeHeader(childPath, false, out);
         stack.push(t2);
         stack.push(DTask { path: childPath, entries: childEntries, idx: 0, isElem: 0 });
@@ -326,7 +330,7 @@ fn writeDocTable(entries: Array[Entry], path: Array[Bytes], mut out: Bytes) {
         // header. The parent resumes under the whole run, and the tasks
         // push in reverse so the elements come out in order.
         let mut t2 = stack.pop();
-        t2.idx = t.idx + 1;
+        t2.idx = cur + 1;
         stack.push(t2);
         let n = items.len();
         let mut i = n;
@@ -343,7 +347,7 @@ fn writeDocTable(entries: Array[Entry], path: Array[Bytes], mut out: Bytes) {
       },
       _ => {
         let mut t2 = stack.pop();
-        t2.idx = t.idx + 1;
+        t2.idx = cur + 1;
         stack.push(t2);
       },
     }
