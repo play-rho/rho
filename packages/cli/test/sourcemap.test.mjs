@@ -14,7 +14,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
@@ -33,6 +33,147 @@ async function inScratch(body) {
     return await body(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The scratch dir's mutation journal: every filesystem event the dir sees
+ * between `arm()` and `stop()`, named — a build writes its artifacts into
+ * this dir and nothing else should touch it, so an artifact that reads
+ * missing right after a status-0 build must leave a trace here (an unlink
+ * surfaces as a `rename` event on Linux, a `change` on macOS; the journal
+ * records both spellings). A platform that cannot watch the dir is named
+ * in the journal itself — the evidence never lies by silence.
+ */
+function journalScratch(dir) {
+  const events = [];
+  let watcher;
+  try {
+    watcher = watch(dir, { persistent: false });
+    const record = (eventName) => (_eventType, filename) => {
+      events.push(`${eventName}:${filename ?? "?"}`);
+    };
+    watcher.on("rename", record("rename"));
+    watcher.on("change", record("change"));
+    watcher.on("error", (err) => events.push(`error:${err?.message ?? err}`));
+  } catch (err) {
+    events.push(`unavailable:${err?.code ?? err?.message ?? err}`);
+  }
+  return {
+    events,
+    stop() {
+      try {
+        watcher?.close();
+      } catch {
+        // The journal already holds what the watcher saw; a close error
+        // costs nothing.
+      }
+    },
+  };
+}
+
+/** One recursive relative listing of `root`: `path/` per dir, `path (N bytes)` per file. */
+function listTree(root) {
+  const rows = [];
+  const walk = (rel) => {
+    let entries;
+    try {
+      entries = readdirSync(join(root, rel), { withFileTypes: true });
+    } catch (err) {
+      rows.push(`${rel || "."} (unreadable: ${err.code})`);
+      return;
+    }
+    for (const entry of entries) {
+      const child = rel ? join(rel, entry.name) : entry.name;
+      if (entry.isDirectory()) {
+        rows.push(`${child}/`);
+        walk(child);
+      } else {
+        let size = "?";
+        try {
+          size = statSync(join(root, child)).size;
+        } catch {
+          // The entry vanished between the listing and the stat — the row
+          // keeps the name with an honest `?`.
+        }
+        rows.push(`${child} (${size} bytes)`);
+      }
+    }
+  };
+  walk("");
+  return rows;
+}
+
+/**
+ * The `.rho-cache` contents beside a project build, read for the evidence:
+ * the dir's file names, and the entry record's shape — its `map` flag names
+ * whether the compile produced a map and cached it, which splits a missing
+ * output map into the two possible worlds (the compile answered none, or
+ * the write landed and something removed it). The record is summarized, not
+ * dumped: its unit rows carry source texts.
+ */
+function cacheEvidence(dir) {
+  const cacheDir = join(dir, ".rho-cache");
+  if (!existsSync(cacheDir)) return "(no .rho-cache — the build recorded no entry)";
+  const files = readdirSync(cacheDir).sort();
+  const recordName = files.find((name) => name.endsWith(".json"));
+  let record = null;
+  if (recordName !== undefined) {
+    try {
+      const parsed = JSON.parse(readFileSync(join(cacheDir, recordName), "utf8"));
+      record = {
+        key: parsed.key,
+        map: parsed.map,
+        wasmSha: parsed.wasmSha,
+        units: Array.isArray(parsed.units)
+          ? parsed.units.map((unit) => ({ path: unit.path, sha: unit.sha, hasSource: unit.source !== undefined, stat: unit.stat !== undefined }))
+          : parsed.units,
+      };
+    } catch (err) {
+      record = `(unreadable: ${err.code})`;
+    }
+  }
+  return { files, record };
+}
+
+/**
+ * The map read with the failure's evidence: a status-0 build wrote every
+ * artifact the emission made — the plain path writes the module and the map
+ * synchronously and exits non-zero on any write error — so an ENOENT here
+ * contradicts the build's own contract, and the error must carry the scene:
+ * what the dir holds now, what the build printed, what the cache recorded,
+ * what the watcher saw, and who else lives in the scratch root. A passing
+ * read costs nothing beyond the read itself.
+ */
+async function readMapOrEvidence(dir, build, label, journal) {
+  try {
+    return readFileSync(join(dir, "out.wasm.map"), "utf8");
+  } catch (err) {
+    // The fs events the dir queued while the build ran deliver on the event
+    // loop, which this synchronous body raced — a short bounded drain (the
+    // failure path only) lets them land before the journal is read.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const evidence = {
+      label,
+      node: process.version,
+      platform: `${process.platform} ${process.arch}`,
+      scratchDir: dir,
+      scratchDirExists: existsSync(dir),
+      scratchListing: existsSync(dir) ? listTree(dir) : "(the dir is gone)",
+      outWasm: (() => {
+        try {
+          return `${statSync(join(dir, "out.wasm")).size} bytes`;
+        } catch (statErr) {
+          return `absent (${statErr.code})`;
+        }
+      })(),
+      build: { status: build.status, stdout: build.stdout, stderr: build.stderr },
+      cache: cacheEvidence(dir),
+      watcherJournal: [...journal],
+      scratchRoot: existsSync(SCRATCH_ROOT) ? readdirSync(SCRATCH_ROOT).sort() : "(gone)",
+    };
+    throw new Error(`the map read failed — ${label}; the scene:\n${JSON.stringify(evidence, null, 2)}`, { cause: err });
   }
 }
 
@@ -244,26 +385,36 @@ describe("rho build — [build] sourcemap and sourcemap-sources", () => {
   it("sourcemap-sources = \"paths\" publishes package-relative sources and no sourcesContent", () =>
     inScratch(async (dir) => {
       writeProject(dir, ['sourcemap = "external"', 'sourcemap-sources = "paths"']);
-      const build = rhoIn(dir, "build", "-o", "out.wasm");
-      assert.equal(build.status, 0, build.stderr);
-      const parsed = JSON.parse(readFileSync(join(dir, "out.wasm.map"), "utf8"));
-      // Every source is the path relative to the package root — the shape
-      // a shipped map names, never an absolute or machine-shaped one.
-      assert.deepEqual(parsed.sources, ["src/main.rho", "src/util.rho"]);
-      assert.ok(!("sourcesContent" in parsed), "the publishable spelling omits the field entirely");
-      // The mappings still resolve: the original sides name real lines.
-      assert.match(parsed.mappings, /^[A-Za-z0-9+/]+$/, "the mappings string rides");
+      const journal = journalScratch(dir);
+      try {
+        const build = rhoIn(dir, "build", "-o", "out.wasm");
+        assert.equal(build.status, 0, build.stderr);
+        const parsed = JSON.parse(await readMapOrEvidence(dir, build, "the first build's map", journal.events));
+        // Every source is the path relative to the package root — the shape
+        // a shipped map names, never an absolute or machine-shaped one.
+        assert.deepEqual(parsed.sources, ["src/main.rho", "src/util.rho"]);
+        assert.ok(!("sourcesContent" in parsed), "the publishable spelling omits the field entirely");
+        // The mappings still resolve: the original sides name real lines.
+        assert.match(parsed.mappings, /^[A-Za-z0-9+/]+$/, "the mappings string rides");
+      } finally {
+        journal.stop();
+      }
     }));
 
   it("the sources mode rides the cache: a rebuilt paths map is the same document", () =>
     inScratch(async (dir) => {
       writeProject(dir, ['sourcemap = "external"', 'sourcemap-sources = "paths"']);
-      const first = rhoIn(dir, "build", "-o", "out.wasm");
-      assert.equal(first.status, 0, first.stderr);
-      const map1 = readFileSync(join(dir, "out.wasm.map"), "utf8");
-      const second = rhoIn(dir, "build", "-o", "out.wasm");
-      assert.equal(second.status, 0, second.stderr);
-      assert.equal(readFileSync(join(dir, "out.wasm.map"), "utf8"), map1, "the cached map is the same document");
+      const journal = journalScratch(dir);
+      try {
+        const first = rhoIn(dir, "build", "-o", "out.wasm");
+        assert.equal(first.status, 0, first.stderr);
+        const map1 = await readMapOrEvidence(dir, first, "the first build's map", journal.events);
+        const second = rhoIn(dir, "build", "-o", "out.wasm");
+        assert.equal(second.status, 0, second.stderr);
+        assert.equal(await readMapOrEvidence(dir, second, "the rebuilt build's map", journal.events), map1, "the cached map is the same document");
+      } finally {
+        journal.stop();
+      }
     }));
 
   it("a single-file build under a manifest spells the paths relative to the package root", () =>
