@@ -3,7 +3,7 @@
  * that classifies each hit (read, write, declaration...).
  */
 
-import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, EnumDecl, Expr, ExprStmt, FnDecl, ForStmt, IfExpr, ImplDecl, LetStmt, Pattern, Stmt, StructDecl, TraitDecl, VariantPat } from "./compiler-types.js";
+import type { BlockExpr, Expr, FnDecl, Pattern, Stmt } from "./compiler-types.js";
 import { spanToRange, type AnalysisDoc, type LspPosition, type LspRange } from "./doc.js";
 import { collectReferences, resolveRenameTargetAt } from "./rename.js";
 

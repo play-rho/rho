@@ -43,7 +43,6 @@ import {
   linkImportModule,
   readRhoAbi,
   type Diagnostic,
-  type ProjectOptions,
   type ProjectScope,
   type RhoAbiExport,
   type RhoAbiValueType,

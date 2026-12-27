@@ -110,7 +110,6 @@ import {
   INLAY_HINT_KIND_PARAMETER,
   inlayHintToWire,
   inlayHintsOf,
-  isLintDiagnostic,
   interpIdentSpanAt,
   methodTargetOfFieldAccess,
   plainPathSegments,
@@ -142,7 +141,6 @@ import {
   type DotRepairHook,
   type DocumentHighlight,
   type DocumentSymbol,
-  type ExtractVariableEdit,
   type FoldingRange,
   type Hover,
   type ImportAddition,
@@ -4416,12 +4414,6 @@ export class LspServer {
    * a qualified target, else the open document itself. Null when the document
    * is not a real file.
    */
-  /** The scopes the open document's analysis compiles with (null path: none). */
-  private docScopesFor(doc: DocumentState): ProjectScope[] | undefined {
-    const filePath = uriToFilePath(doc.uri);
-    return filePath !== null ? projectScopesFor(filePath) : undefined;
-  }
-
   private declaringFilePath(doc: DocumentState, target: RenameTarget): string | null {
     if (target.qualifiedName !== undefined && target.moduleIndex !== undefined) {
       const module = doc.project?.modules[target.moduleIndex];
@@ -6988,56 +6980,6 @@ function autoImportIndexBuild(deps: readonly ProjectDependency[]): AutoImportInd
   };
   for (const dep of deps) walk(dep, dep.root);
   return { dirs, files, byName };
-}
-
-/**
- * The directory module one entry path names: the entry first, then its
- * sibling units sorted, then each sub-module's tree (a subdirectory holding
- * its own `mod.rho` recurses) — the whole merged namespace, the `*.test.rho`
- * drivers excluded, the enclosing entries above the probe's own directory
- * left out (a sub-module import answers the enclosing namespace minus the
- * entries above it). `undefined` when the entry cannot be read. Reads go
- * through the mtime-keyed project file cache, exactly like the resolver.
- */
-function directoryModuleFiles(
-  entryPath: string,
-  onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
-): Array<{ path: string; source: string }> | undefined {
-  const entry = readProjectFile(entryPath, onServe);
-  if (entry === undefined) return undefined;
-  const files: Array<{ path: string; source: string }> = [
-    { path: entryPath.split(sep).join("/"), source: entry.text },
-  ];
-  const probeDir = dirname(entryPath);
-  let top = probeDir;
-  for (;;) {
-    const parent = dirname(top);
-    if (parent === top || !existsSync(resolvePath(parent, "mod.rho"))) break;
-    top = parent;
-  }
-  const walk = (dir: string): void => {
-    let entries: Dirent[];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    entries.sort((a, b) => a.name.localeCompare(b.name));
-    for (const item of entries) {
-      const child = resolvePath(dir, item.name);
-      if (item.isFile() && item.name.endsWith(".rho") && !item.name.endsWith(".test.rho")) {
-        if (item.name === "mod.rho" && (dir === top || child === entryPath)) continue;
-        const sibling = readProjectFile(child, onServe);
-        if (sibling !== undefined) {
-          files.push({ path: child.split(sep).join("/"), source: sibling.text });
-        }
-      } else if (item.isDirectory() && existsSync(resolvePath(child, "mod.rho"))) {
-        walk(child);
-      }
-    }
-  };
-  walk(top);
-  return files;
 }
 
 /** One parsed pub export of a project file, as completions name it. */

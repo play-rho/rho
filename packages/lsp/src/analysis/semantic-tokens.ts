@@ -3,7 +3,7 @@
  * checker's tables (`semanticTokensOf`) with the token/modifier legends.
  */
 
-import type { ConstDecl, EnumDecl, ExternDecl, FnDecl, Module, StructDecl, Token, TraitDecl } from "./compiler-types.js";
+import type { Module, Token } from "./compiler-types.js";
 import { builtinTypeOf, type AnalysisDoc } from "./doc.js";
 import { findEnumDecl, findStructDecl, findTraitDecl } from "./locals.js";
 import {

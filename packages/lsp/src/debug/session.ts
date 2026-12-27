@@ -43,7 +43,6 @@ import {
   decodeLocalScalar,
   decodeLocalValue,
   encodeScalarBytes,
-  lineSpan,
   offsetToPosition,
   readDebugSection,
   stepCoversLine,
@@ -51,7 +50,7 @@ import {
   type DebugSectionFrame,
   type DebugSectionLocal,
 } from "./section.js";
-import { SourceTable, type DebugSourceFile, type SourceLocation } from "./sources.js";
+import { SourceTable, type DebugSourceFile } from "./sources.js";
 
 export { isSyntheticSourcePath, SourceTable } from "./sources.js";
 export type { DebugSourceFile, SourceLocation } from "./sources.js";

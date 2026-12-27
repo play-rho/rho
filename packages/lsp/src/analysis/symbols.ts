@@ -3,7 +3,7 @@
  * ranges and the workspace symbol query.
  */
 
-import type { BlockExpr, ConstDecl, EnumDecl, ExternDecl, FnDecl, ImplDecl, Span, StructDecl, TraitDecl } from "./compiler-types.js";
+import type { BlockExpr, EnumDecl, FnDecl, ImplDecl, Span, StructDecl, TraitDecl } from "./compiler-types.js";
 import {
   ensureSelectionInsideRange,
   formatExternSignature,

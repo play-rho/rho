@@ -4,7 +4,7 @@
  * bindings included) and the AST-context walk.
  */
 
-import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, CheckResult, ConstDecl, EnumDecl, EnumVariant, Expr, ExprStmt, ExternDecl, FnDecl, FnSignature, ForStmt, IdentExpr, IfExpr, ImplDecl, LetStmt, Module, Param, PathExpr, Pattern, RhoType, Span, Stmt, StructDecl, StructField, Token, TraitDecl, TypeExpr, TypeParamBound, VariantPat } from "./compiler-types.js";
+import type { BlockExpr, CheckResult, ConstDecl, EnumDecl, EnumVariant, Expr, ExternDecl, FnDecl, FnSignature, ForStmt, LetStmt, Module, Param, PathExpr, Pattern, RhoType, Span, Stmt, StructDecl, StructField, Token, TraitDecl, TypeExpr, TypeParamBound, VariantPat } from "./compiler-types.js";
 import {
   formatRhoType,
   formatTypeExpr,

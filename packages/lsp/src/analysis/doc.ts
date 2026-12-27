@@ -8,31 +8,13 @@ import type * as Compiler from "@play-rho/compiler";
 import { errorsUrl, registryEntry } from "@play-rho/compiler/diagnostics";
 import { renderDocMarkdown } from "@play-rho/compiler/doc-text";
 import {
-  ARRAY_METHODS,
-  builtinConstructorsOf,
-  BYTES_METHODS,
-  F32_METHODS,
-  F64_METHODS,
-  FIXARRAY_METHODS,
-  hasConstructorSugar,
-  I32_METHODS,
-  I64_METHODS,
-  MAP_METHODS,
-  OPTION_METHODS,
-  resolveMethodDocumentation,
-  RESULT_METHODS,
   RHO_BUILTIN_FUNCTIONS,
   RHO_BUILTIN_TYPES,
-  SET_METHODS,
-  SLICE_METHODS,
-  STRING_METHODS,
-  WEAK_METHODS,
   type BuiltinFunctionInfo,
-  type BuiltinMethodSpec,
   type BuiltinTypeInfo,
   type ResolvedBuiltinConstructor,
 } from "@play-rho/compiler/builtins-doc";
-import type { AnalysisCompiler, CallExpr, CheckResult, CommentToken, Diagnostic, DiagnosticData, EnumDecl, EnumDef, EnumVariant, Expr, ExternDecl, FnDecl, FnSignature, IdentExpr, Module, PathExpr, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TypeExpr, TypeParamBound } from "./compiler-types.js";
+import type { AnalysisCompiler, CheckResult, CommentToken, Diagnostic, DiagnosticData, EnumDecl, EnumDef, EnumVariant, Expr, ExternDecl, FnDecl, FnSignature, Module, RhoType, Span, StructDecl, StructDef, Token, TypeExpr, TypeParamBound } from "./compiler-types.js";
 import { lintWarnings } from "./lints.js";
 
 /** Multi-file tables the server attaches when the document's imports resolved from disk. */

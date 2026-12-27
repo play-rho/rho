@@ -23,7 +23,7 @@ import {
   STRING_METHODS,
   type BuiltinMethodSpec,
 } from "@play-rho/compiler/builtins-doc";
-import type { BlockExpr, CheckResult, ConstDecl, EnumDecl, FnDecl, ForStmt, IdentExpr, ImplDecl, LetStmt, RhoType, StructDecl, TraitDecl, TypeExpr } from "./compiler-types.js";
+import type { BlockExpr, CheckResult, FnDecl, RhoType, TypeExpr } from "./compiler-types.js";
 import {
   CompletionItemKind,
   constructorCompletionItems,
