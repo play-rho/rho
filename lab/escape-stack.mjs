@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Escape-promotion A/B (lab/results/escape-stack.json, and the enum
- * widening's re-take lab/results/escape-stack-enum.json) — item 20's
- * Allocation-and-RC row, the stack-allocation half. The pass
+ * widening's re-take lab/results/escape-stack-enum.json) — the
+ * allocation-and-RC row, the stack-allocation half. The pass
  * (packages/compiler/src/escape.ts) dissolves every non-escaping struct
  * constructor — and, since the widening, every non-escaping boxed enum —
  * into plain frame slots; this script measures what that buys on the
@@ -500,7 +500,7 @@ const load2 = osMod.loadavg();
 
 const record = {
   date: new Date().toISOString().slice(0, 10),
-  lever: "item 20's widening: boxed-enum scalar replacement — escape promotion dissolves non-escaping boxed enums into a tag slot plus per-variant payload slots (packages/compiler/src/escape.ts's enum widening, the widen99 landing); this re-take measures the enum-churn kernel through this harness and answers the counters leg",
+  lever: "the escape widening: boxed-enum scalar replacement — escape promotion dissolves non-escaping boxed enums into a tag slot plus per-variant payload slots (packages/compiler/src/escape.ts's enum widening, the widen99 landing); this re-take measures the enum-churn kernel through this harness and answers the counters leg",
   base: "master 4ccd41a0d (the widening's parent — the vec widenings, no enum widening), built at /tmp/enum-base",
   post: "the widening's landing tree, master's widen99 commit 2883099fc, built at /tmp/enum-widen99",
   machine: {

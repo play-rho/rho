@@ -604,7 +604,7 @@ describe("rho add / rho remove — one dependency authority", () => {
     });
   });
 
-  it("a registry the package manager cannot answer names the explicit-range spell", () => {
+  it("a registry the package manager cannot answer names the pm's own reason and the explicit-range spell", () => {
     return inScratch(async (dir) => {
       const env = pmEnv(pm, dir);
       writeApp(dir, "testpkg");
@@ -612,7 +612,11 @@ describe("rho add / rho remove — one dependency authority", () => {
       const added = rhoIn(dir, { ...env, FAKE_PM_VIEW_FAIL: "1" }, "add", "testpkg");
       assert.equal(added.status, 1);
       assert.match(added.stderr, /cannot read the registry's latest version for 'testpkg'/);
-      assert.match(added.stderr, /spell the range explicitly: 'rho add testpkg@<range>'/);
+      // The package manager's own first error line rides the refusal: a 404
+      // reads as npm's E404, an offline registry names its network failure —
+      // the user sees which of the two it was.
+      assert.match(added.stderr, /\(npm view: fake pm: the registry lookup refused\)/);
+      assert.match(added.stderr, /check the package name and the network, or spell the range explicitly: 'rho add testpkg@<range>'/);
       assert.equal(readFileSync(join(dir, "rho.toml"), "utf8"), text);
     });
   });

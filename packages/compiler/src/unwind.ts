@@ -9,8 +9,8 @@
  * runs the cleanup and `throw_ref`s the SAME exception to the next
  * enclosing handler. There is no user-visible catch anywhere: the only pads
  * that terminate the unwinding are the export boundary's, and the host sees
- * today's trap (the boundary writes the record from the caught payload and
- * executes `unreachable`, the ordinary trap path).
+ * the ordinary trap (the boundary writes the record from the caught payload
+ * and executes `unreachable`).
  *
  * The pad's CONTENT, per function (composed here, from the facts the
  * lowering and rc-insert recorded on the IrFunc):
@@ -65,7 +65,7 @@ export interface UnwindPadResult {
  * Runs after `insertRc` + `verifyRcBalance` (the pad's facts exist only
  * after insertion) and before `emitWasm`; only an unwind build calls it.
  * Abort builds never see this pass — their functions carry no pad fields
- * and their bytes are today's.
+ * and their bytes are unchanged.
  */
 export function buildUnwindPads(module: IrModule): UnwindPadResult {
   const diagnostics: { func: string; message: string }[] = [];

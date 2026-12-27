@@ -6,7 +6,7 @@
  * module under src/commands/ starts here.
  */
 
-import { writeSync } from "node:fs";
+import { readdirSync, writeSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { ComponentError } from "../component.js";
 import { ManifestError } from "../manifest.js";
@@ -112,6 +112,43 @@ export function closestMatch(token: string, candidates: string[]): string | unde
 export function displayPath(path: string): string {
   const rel = relative(process.cwd(), path);
   return rel.length > 0 && !rel.startsWith("..") ? rel : path;
+}
+
+/**
+ * The real path a mistyped input path most plausibly named, or undefined
+ * when nothing sits close enough: the missing path's own directory is read
+ * (when it exists) and the basename matched against its entries with the
+ * same `closestMatch` law the flags and commands use. A token that starts
+ * with `-` is never matched — a flag-like path is a misparsed flag, and
+ * suggesting a file for it would dress the real refusal up as a typo.
+ */
+export function didYouMeanPath(input: string): string | undefined {
+  if (input.startsWith("-")) return undefined;
+  const sep = input.lastIndexOf("/");
+  const dir = sep >= 0 ? input.slice(0, sep) : ".";
+  const base = sep >= 0 ? input.slice(sep + 1) : input;
+  if (base.length === 0) return undefined;
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return undefined;
+  }
+  const near = closestMatch(base, entries);
+  return near !== undefined ? (dir === "." ? near : `${dir}/${near}`) : undefined;
+}
+
+/**
+ * The one refusal a missing input path prints, every command the same
+ * words: the path as spelled, the reason, and a near-miss sibling's
+ * spelling when the directory holds one (`didYouMeanPath`) — a typo's cure
+ * is the real name beside it, the same did-you-mean law the flags and
+ * commands speak. Exits with the usage code, a usage refusal.
+ */
+export function missingInputRefusal(input: string): never {
+  const near = didYouMeanPath(input);
+  console.error(`error: '${input}' does not exist${near !== undefined ? ` — did you mean '${near}'?` : ""}`);
+  process.exit(USAGE_EXIT);
 }
 
 /** One command's arguments, parsed strictly. */

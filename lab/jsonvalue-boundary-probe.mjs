@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The JsonValue boundary evaluation (todo item 132, slice 1)
+ * The JsonValue boundary evaluation
  * (lab/results/jsonvalue-boundary.json) — the cheaper answer's record: a
  * JSON-shaped host value converted into `std/json`'s `Json` with NO new
  * type, tried over the boundary's landed machinery, and the verdict of what
@@ -383,7 +383,7 @@ function osLoad1m() {
 
 const out = {
   record:
-    "jsonvalue-boundary: todo item 132's slice 1 — the cheaper answer's record. A JSON-shaped host value converted into std/json's Json with no new type, tried over the boundary's landed machinery (the element-walking kinds, the flat text route), with the verdict of what it answers and what it cannot.",
+    "jsonvalue-boundary: the cheaper answer's record. A JSON-shaped host value converted into std/json's Json with no new type, tried over the boundary's landed machinery (the element-walking kinds, the flat text route), with the verdict of what it answers and what it cannot.",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,

@@ -1,4 +1,4 @@
-// Lab kernel (lane-selfhost, the 2026-12-24 re-measurement): a rho-written
+// Lab kernel (self-hosting readiness, the 2026-12-24 re-measurement): a rho-written
 // lexer SHAPE over the same bytes the TypeScript lexer lexes — the
 // self-hosting readiness question's language-processing leg, re-measured on
 // today's compiler. The kernel mirrors the decisions of

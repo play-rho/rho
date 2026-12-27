@@ -315,6 +315,8 @@ tree):
 18. **`extern "ns" class` (host-door classes, E0254)** — no example and no
     project; only `demo/interop/npm-interop` (extern fns), the vite fixture
     and the prettier fixtures spell the surface.
+    [corrected 2026-12-27: the code cited was wrong — E0254 never existed;
+    the extern-class-member family is E0251. The gap finding itself stands.]
 19. **Typed SIMD element views** (`Slice[f32]` windows over V128 memory,
     types.md's element/byte view law) — `simd-lanes.rho` covers splat/lane arithmetic only.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The vectorizer coverage A/B (lab/results/vec-coverage.json) — todo 148
- * slice 1's perf-lever record: the coverage the vectorizer gained (slice
+ * The vectorizer coverage A/B (lab/results/vec-coverage.json) — the
+ * coverage perf-lever record: the coverage the vectorizer gained (slice
  * windows, the byte-packed Array[byte] carrier, the exact-order reduction
  * families beyond f32/i32 add) measured on representative kernels, SIMD on.
  *
@@ -539,7 +539,7 @@ const record = {
   kernel: "vec-coverage",
   date: new Date().toISOString().slice(0, 10),
   machine: `${osMod.cpus()[0]?.model ?? "unknown"} x ${osMod.cpus().length}`,
-  method: `lab/vec-coverage-ab.mjs — the vec-autovec A/B over todo 148 slice 1's coverage: the same kernel compiled twice by this compiler (the len-bound spelling the pass fires on against the computed-count spelling it refuses), ${ROUNDS} interleaved rounds per config with the side order alternating and the fixed-kernel calibration read per round (the machine runs many agent lanes concurrently — only within-record min-of-rounds ratios are claims, absolute walls are floors); the zero-rep base (fill + checksum + loop entry) rides as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; every kernel's SIMD-off build compiles clean with no window call`,
+  method: `lab/vec-coverage-ab.mjs — the vec-autovec A/B over the vectorizer's coverage: the same kernel compiled twice by this compiler (the len-bound spelling the pass fires on against the computed-count spelling it refuses), ${ROUNDS} interleaved rounds per config with the side order alternating and the fixed-kernel calibration read per round (the machine runs many agent lanes concurrently — only within-record min-of-rounds ratios are claims, absolute walls are floors); the zero-rep base (fill + checksum + loop entry) rides as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; every kernel's SIMD-off build compiles clean with no window call`,
   calibration: {
     before: calibrationBefore,
     after: calibrationAfter,

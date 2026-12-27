@@ -1461,11 +1461,22 @@ return class extends Base {
       }
     }
     if (sig === undefined) {
+      // The operator traits' primitive half: `x.add(y)` on an i32 resolves
+      // to the compiler-provided impl, synthesized on demand (a body of one
+      // operator expression — the machine op the operator spelling emits).
+      // The support table refuses first where the primitive has no such
+      // operator (`f32.rem()`), falling to the no-method diagnostic below
+      // with the operator note. The operator spelling never routes here:
+      // `a + b` on a primitive keeps its builtin machine op.
+      if (recvType.kind === "prim") {
+        sig = this.ensurePrimOperatorImpl(recvType, methodName, callee.fieldSpan);
+      }
       // `v.show()` on a type with no user impl materializes the
       // compiler-provided printer on demand (the reachability set a print
       // site belongs to). Only struct/enum shapes carry one; every other
       // receiver stays on the no-method diagnostic below.
       if (
+        sig === undefined &&
         methodName === "show" &&
         (recvType.kind === "struct" ||
           recvType.kind === "enum" ||
@@ -1560,8 +1571,9 @@ return class extends Base {
         }
       }
       const droppedNote = this.cfgClause(`${tName}.${methodName}`);
+      const primOpNote = this.primOperatorMethodNote(recvType, methodName) ?? "";
       this.error(
-        `type '${tName}' has no method '${methodName}'${droppedNote}${this.suggestMethodName(recvType, tName, methodName)}`,
+        `type '${tName}' has no method '${methodName}'${primOpNote}${droppedNote}${this.suggestMethodName(recvType, tName, methodName)}`,
         callee.fieldSpan,
         "E0230",
       );

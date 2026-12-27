@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Compute-kernel lane runner (todo 20's Measurement row): measures the three
+ * Compute-kernel lane runner (the compute-kernel measurement row): measures the three
  * compute kernels — fft, resize, json — in the two implementations and
  * writes the record to `lab/results/compute-baseline.json`, printing a
  * human table on stdout. The four-kernel baseline (`lab/run.mjs` and

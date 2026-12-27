@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Vectorization prize probe (lab/results/vec-prize.json) — item 20's Codegen
- * row, prototype-first: what does an auto-vectorizer for element-wise loops
+ * Vectorization prize probe (lab/results/vec-prize.json) — the codegen
+ * row's prize probe, prototype-first: what does an auto-vectorizer for element-wise loops
  * stand to win over the scalar spelling today, given the compiler's existing
  * machinery (bounds elision, address strength reduction, loop unrolling) and
  * the engines' own codegen? No compiler change rides this probe: the

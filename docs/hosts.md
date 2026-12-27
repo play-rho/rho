@@ -73,9 +73,6 @@ against the shipped `.d.ts` and refuses a mis-typed call; the exact program
 tsc accepts is the program Node runs; every call leaves
 `liveObjects() === 0`.
 
-The bundlers consume the installed package by bare specifier, each
-answering the flavor the package ships:
-
 Every bundler consumes the installed package as a plain ESM dependency —
 no marker, no redirect: the import resolves through the package's ordinary
 `exports`, and the shipped entry IS the served flavor.

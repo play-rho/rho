@@ -5,7 +5,7 @@
  * parse + resolve + check), the path every playground keystroke and every
  * one-shot CLI compile walks.
  *
- *   node lab/lexparse-ab.mjs --ref master --ref <lane-commit> [--dist <dir>] [--rounds N]
+ *   node lab/lexparse-ab.mjs --ref master --ref <branch> [--dist <dir>] [--rounds N]
  *   node lab/lexparse-ab.mjs --dist packages/compiler/dist          # one arm: readings only
  *
  * Arms: each --ref materializes a worktree at that commit (the shared object

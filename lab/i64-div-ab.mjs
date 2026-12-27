@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * i64-division A/B (lab/results/i64-div-strength.json) — item 100's i64
+ * i64-division A/B (lab/results/i64-div-strength.json) — the i64
  * strength-reduction row, the record the verdict rode. One compiler, the
  * reduction's own off switch (`strengthDivRemOpt: false`), so both sides of
  * every ratio ride the same build.

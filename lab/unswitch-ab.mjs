@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Loop unswitching A/B (lab/results/unswitch.json) — item 20's codegen
- * lever, measured before it ships. The pass (packages/compiler/src/
+ * Loop unswitching A/B (lab/results/unswitch.json) — the unswitching
+ * codegen lever, measured before it ships. The pass (packages/compiler/src/
  * unswitch.ts) hoists a loop-invariant branch out of a counting loop by
  * emitting two specialized copies of the loop, one per arm; this script
  * measures what that buys on the guard-from-data kernel shape: a

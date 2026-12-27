@@ -894,6 +894,20 @@ function twinOf(wasm: WasmVal): WasmVal {
  *    adjusted by every own write; the cap-clear itself forgets the base
  *    and everything own, in O(1), exactly where the flat-table walk
  *    cleared its over-cap table.
+ *
+ * 5. Two absence proofs never need a walk. A local that never carried a
+ *    value number anywhere in the function (`everBound` lacks it —
+ *    `set`/`mint` record every first binding, and every kill names a
+ *    held local) is bound on no layer and killed on none, so
+ *    `resolveLocal` answers undefined in O(1). A numeric vnum (a fresh
+ *    token or a computation identity) names a constant on no layer, be-
+ *    cause constants register only under a const identity's canonical
+ *    string key and every consts writer carries that key (see
+ *    `constGet`), so `constGet` answers undefined in O(1). Without the
+ *    two guards each first query of a per-arm temp or token walked the
+ *    whole chain, and a lowered match's chain depth is its arm index —
+ *    the pass's quadratic term. Both guards answer what the walk would
+ *    have answered, so the bytes are the walk's bytes.
  */
 class Layer {
   /** The tables this layer reads through, or null at a fresh root. */
@@ -916,8 +930,16 @@ class Layer {
   ccache: Map<VNum, ConstVal | null> | null;
   /** The exact count of effectively-bound locals (see law 4). */
   size: number;
+  /**
+   * The function-wide set of locals that have ever carried a value number
+   * (propagateFunc's `everBound`), shared by every layer of one function's
+   * chain. `set`/`mint` record every first binding there, so a local the
+   * set lacks is bound on NO layer anywhere — the O(1) absence proof
+   * `resolveLocal`'s guard reads (law 5).
+   */
+  boundLocals: Set<number> | null;
 
-  private constructor(base: Layer | null) {
+  private constructor(base: Layer | null, boundLocals: Set<number> | null) {
     this.base = base;
     this.binding = null;
     this.killed = null;
@@ -926,12 +948,14 @@ class Layer {
     this.vcache = null;
     this.ccache = null;
     this.size = base !== null ? base.size : 0;
+    this.boundLocals = boundLocals;
   }
 
   /** A fresh root: nothing bound, nothing inherited (a `while` region, a
-   * cleared layer, the walk's entry frame). */
-  static root(): Layer {
-    return new Layer(null);
+   * cleared layer, the walk's entry frame). The root carries the
+   * function's ever-bound set; every descendant inherits it unchanged. */
+  static root(boundLocals: Set<number>): Layer {
+    return new Layer(null, boundLocals);
   }
 
   /**
@@ -941,7 +965,7 @@ class Layer {
    * frozen for exactly as long as the child can read them.
    */
   child(): Layer {
-    return new Layer(this);
+    return new Layer(this, this.boundLocals);
   }
 
   /**
@@ -961,7 +985,7 @@ class Layer {
    * and copies nothing; this snapshot is the walk's one deliberate copy).
    */
   childFrozen(count: { clonedEntries: number }): Layer {
-    const snap = new Layer(this.base);
+    const snap = new Layer(this.base, this.boundLocals);
     if (this.binding !== null) {
       snap.binding = new Map(this.binding);
       count.clonedEntries += this.binding.size;
@@ -975,7 +999,7 @@ class Layer {
       count.clonedEntries += this.consts.size;
     }
     snap.size = this.size;
-    return new Layer(snap);
+    return new Layer(snap, this.boundLocals);
   }
 
   /**
@@ -1002,6 +1026,19 @@ class Layer {
   /** Resolve through the base chain, pinning the answer at the nearest
    * layers passed (law 3, bounded by RESOLUTION_PIN_LAYERS). */
   private resolveLocal(local: number): VNum | undefined {
+    // Law 5: a local that never carried a value number anywhere in the
+    // function is bound on no layer and killed on none (kills only ever
+    // name held locals), so the walk below would prove absence the long
+    // way — down the whole chain — for the same undefined. The vnumOf
+    // mint path's first touch of a fresh temp is that query; the guard
+    // gives it O(1). (The lowered match's never-find walks for
+    // already-minted temps are a different absence — bound somewhere once,
+    // gone now — and still walk; see the everBound-only bound this guard
+    // can prove. perfcure3's record carries the numbers.) The set's
+    // answer is exact, so the walk is skipped, and with it the pins (a
+    // pure memo — law 3).
+    const boundLocals = this.boundLocals;
+    if (boundLocals !== null && !boundLocals.has(local)) return undefined;
     const passed = scratchLayers();
     let layer = this.base;
     while (layer !== null) {
@@ -1101,6 +1138,19 @@ class Layer {
 
   /** The constant a value number carries, or undefined. */
   constGet(vnum: VNum): ConstVal | undefined {
+    // Constants register only under a const identity's canonical string
+    // key: the `const` bind passes `constKey(c)`, and every other writer
+    // (a copy's re-bind, the joins' refreshes) carries that same key
+    // because it reads the value through `constGet` — by induction the
+    // consts maps hold string keys only. A numeric vnum (a fresh token or
+    // a computation identity) can therefore never name a constant on any
+    // layer, and the walk below would prove absence the long way — down
+    // the whole chain — for the same undefined. On a lowered match that
+    // walk is quadratic: each arm's fresh tokens are queried once, at a
+    // chain depth that grows with the arm index (a 20000-arm compile
+    // measured first-query walks of ~3400 layers apiece riding ~2% of the
+    // arms — the pass's single largest cost). Answer directly.
+    if (typeof vnum === "number") return undefined;
     const consts = this.consts;
     if (consts !== null) {
       const own = consts.get(vnum);
@@ -1680,7 +1730,7 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     lastKey: undefined,
   });
 
-  const root = makeFrame(fn.body, Layer.root());
+  const root = makeFrame(fn.body, Layer.root(everBound));
   const stack: Job[] = [root];
   while (stack.length > 0) {
     const job = stack[stack.length - 1]!;
@@ -1911,7 +1961,13 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
     if (instr.k === "while") {
       // Fresh tables for both regions: an iteration enters the condition
       // after the previous body ran, so entry knowledge does not survive.
-      stack.push(makeFrame(instr.condInstrs, Layer.root()), makeFrame(instr.body, Layer.root()));
+      // The roots share the function's ever-bound set: a local bound
+      // before the loop is still a bound local, whatever the region's
+      // tables forgot.
+      stack.push(
+        makeFrame(instr.condInstrs, Layer.root(everBound)),
+        makeFrame(instr.body, Layer.root(everBound)),
+      );
       // Everything the loop wrote turns opaque after it.
       const written = new Set<number>();
       collectWrites(instr.condInstrs, written);

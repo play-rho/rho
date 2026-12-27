@@ -207,7 +207,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     options: [
       {
         flag: "--project <dir>|<rho.toml>",
-        text: "the project to walk (default: the enclosing one — rho.toml at or above the working directory); a directory with no manifest at or above it is refused",
+        text: "the project to walk (default: the enclosing one — rho.toml at or above the working directory; with none, the working directory itself, a plain directory of standalone files); a directory spelled with --project and no manifest at or above it is refused",
       },
     ],
     notes: [
@@ -283,7 +283,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
       { line: "rho run --workers 2 app.rho", comment: "run the threads tier's two-worker pool" },
     ],
-    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 a leaking, trapped or otherwise failed run; 2 a usage refusal — an unknown flag, a bad flag value, a flag pair that refuses each other; --wasmtime hands wasmtime's status through (its runs cannot read the live counter, so the leak check is skipped there).",
+    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 a leaking, trapped or otherwise failed run; 2 a usage refusal — an unknown flag, a bad flag value, a flag pair that refuses each other, an input or project that does not resolve; --wasmtime hands wasmtime's status through (its runs cannot read the live counter, so the leak check is skipped there).",
   },
   {
     name: "watch",
@@ -366,7 +366,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho test --filter json", comment: "only tests matching 'json'" },
       { line: "rho test --coverage --lcov lcov.info", comment: "coverage on the console and as LCOV" },
     ],
-    exit: "Exit status: 0 every file passed; 1 a file failed or timed out; 2 a usage refusal — a filter matching nothing, an unknown reporter, an unknown flag.",
+    exit: "Exit status: 0 every file passed; 1 a file failed or timed out; 2 a usage refusal — a search or a filter matching nothing, an input that does not resolve, an unknown reporter, an unknown flag.",
   },
   {
     name: "bench",
@@ -381,7 +381,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--list", text: "name the bench files and exit" },
       {
         flag: "--baseline <record>",
-        text: "compare today's best readings against a results record — rho bench's own --json shape, or a lab record's kernels.<name>.rho_ms — and exit 1 when a kernel regresses beyond the noise bar (the record's noise_bar, else the recipe's 1.50x)",
+        text: "compare the current run's best readings against a results record — rho bench's own --json shape, or a lab record's kernels.<name>.rho_ms — and exit 1 when a kernel regresses beyond the noise bar (the record's noise_bar, else the recipe's 1.50x)",
       },
       { flag: "--json <file>", text: "write the run's record ('-' means stdout) — the shape --baseline reads back" },
       {
@@ -396,17 +396,17 @@ const COMMAND_MANUALS: CommandManual[] = [
       "A bench file is a rho program: its main runs std/bench's bench() per kernel and prints one summarize line per kernel — 'name: batches=N iters=M min=Xms median=Yms' — the protocol the runner parses; the timing is std/bench's, over the host clock, one pair per batch.",
       "The runner compiles each file once, runs one untimed warm-up (the heap must come back clean, and every timed round must repeat the warm-up's protocol), then five timed rounds, and reports per kernel the best, the median and the round spread; every number's line names the calibration and the load it rode.",
       "The quiet gate refuses to report numbers on a loaded or slowed machine — the compiler's calibration kernel inside its band and load < 1.5 (notes/wall-measurement-recipe.md); --force overrides, loudly.",
-      "A baseline's kernels must match today's bench set by name, and a record without its .quiet.json sidecar is refused without --allow-loaded; the numbers are comparable only when the bench file measures the record's timed unit.",
+      "A baseline's kernels must match the current bench set by name, and a record without its .quiet.json sidecar is refused without --allow-loaded; the numbers are comparable only when the bench file measures the record's timed unit.",
       "bench defaults to the release profile when the manifest defines [profiles.release] (the mode and the selection log one INFO line); files run one at a time, in discovery order — a bench file's main must terminate.",
       "'rho help build' owns the [build] keys the override flags spell.",
     ],
     examples: [
       { line: "rho bench", comment: "measure every bench file under the working directory" },
-      { line: "rho bench --json lab/results/my.json", comment: "write today's record" },
+      { line: "rho bench --json lab/results/my.json", comment: "write the run's record" },
       { line: "rho bench --baseline lab/results/my.json", comment: "the per-commit regression gate" },
     ],
     exit:
-      "Exit status: 0 measured (with --baseline: no kernel regressed); 1 a protocol failure, an unreadable baseline, or a regression beyond the noise bar; 2 a usage refusal, or the quiet gate's own refusal (the gate's verdict is the measurement's, not the invocation's).",
+      "Exit status: 0 measured (with --baseline: no kernel regressed); 1 a protocol failure, an unreadable baseline, or a regression beyond the noise bar; 2 a usage refusal (an input or project that does not resolve among them), or the quiet gate's own refusal (the gate's verdict is the measurement's, not the invocation's).",
   },
   {
     name: "fmt",
@@ -433,7 +433,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho fmt --check --diff", comment: "verify, and show what would change" },
       { line: "rho fmt src/geom", comment: "format one directory" },
     ],
-    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too); 2 a usage refusal (--format json beside --diff among them).",
+    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too); 2 a usage refusal (an input that does not exist, a search finding no *.rho files, --format json beside --diff among them).",
   },
   {
     name: "lint",
@@ -473,7 +473,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho lint --fix src", comment: "apply the mechanical fixes in place" },
       { line: "rho lint --list", comment: "every lint, its rule and its fix" },
     ],
-    exit: "Exit status: 0 no warning stands (an all-fixed --fix run included; standing hints do not fail the run); 1 warnings stand or a file failed to compile; 2 a usage refusal (an unknown format, an unknown flag).",
+    exit: "Exit status: 0 no warning stands (an all-fixed --fix run included; standing hints do not fail the run); 1 warnings stand or a file failed to compile; 2 a usage refusal (an input that does not exist, a search finding no *.rho files, an unknown format, an unknown flag).",
   },
   {
     name: "doc",

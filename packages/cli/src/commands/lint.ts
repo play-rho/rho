@@ -21,7 +21,7 @@ import { renderLintJson, renderLintSarif } from "../reporters.js";
 import type { LintFindingRow } from "../reporters.js";
 import { blockedNote, discoverRhoFiles, expandLibraryRoots, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolverFor, importableImport, isTestSource, singleFileScopes, topmostModuleDirOf } from "./project.js";
-import { LOG, USAGE_EXIT, checkProject, displayPath, formatResult, loadCompiler, logStep, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
+import { LOG, USAGE_EXIT, checkProject, displayPath, formatResult, loadCompiler, logStep, missingInputRefusal, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
 import { isWasmPath, refuseWasmInput } from "./wasm.js";
 import type { CommandContext } from "./context.js";
 
@@ -221,8 +221,7 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
     try {
       stats = statSync(root);
     } catch {
-      console.error(`error: '${root}' does not exist`);
-      process.exit(USAGE_EXIT);
+      missingInputRefusal(root);
     }
     let base: string;
     try {

@@ -77,8 +77,21 @@ impl Add for Vec2 {
   to user structs and enums, including generic trait impls (`impl Add for Box[T]`)
   materialized per instantiation, and operators inside a generic body are re-checked
   per instantiation, so a `T: Add` bound admits `a + b` on the parameter (and `T: Cmp`
-  admits `a < b`). Primitive types keep their built-in operators: an operator-trait
-  impl targeting a primitive is rejected, so nothing can shadow the built-ins.
+  admits `a < b`). The compiler itself is the impl for the primitive types: an
+  operator-trait bound holds for a primitive exactly where the operator it carries is
+  defined by the builtin operand rules — `Add`/`Sub`/`Mul`/`Div` on the numeric widths
+  (and `Add` on string, whose `+` is the concatenation), `Rem` and the bitwise/shift
+  traits on the integer widths, `Neg` on the numerics, `Eq` on every primitive but
+  `unit` and the v128 shapes, `Cmp` on the numerics and `char` — so a generic
+  algorithm bounded by the traits runs on numbers as-is (`sum[T: Add]`,
+  `maximum[T: Cmp]`). The bound's body keeps the machine ops: an operator on a
+  primitive never lowers to a call. The trait-method spelling materializes the
+  compiler-provided impl on demand (`x.add(y)` on an i32 synthesizes a body of the one
+  operator expression, registered exactly where a user impl registers — a `.rem()` on
+  a float refuses, naming the operator the trait rides), and the operator spelling
+  never routes through it. An operator-trait impl targeting a primitive is still
+  rejected, so nothing can shadow the built-ins, and the traits keep their static-only
+  form (`dyn Add` refuses).
 - Compound assignment rides the same traits: when the place's type has the matching
   impl, `x += y`, `x -= y`, `x *= y`, `x /= y`, `x %= y`, `x &= y`, `x |= y`, `x ^= y`,
   `x <<= y` and `x >>= y` lower to the binary operator's impl call with the result

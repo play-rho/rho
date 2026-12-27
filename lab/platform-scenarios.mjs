@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The platform scenarios (todo item 107's remainder): the three measured
+ * The platform scenarios (the platform libraries' acceptance remainder): the three measured
  * budgets the platform libraries' acceptance owes, taken once through the
  * real hosts and recorded beside the libraries in `lab/results/`.
  *

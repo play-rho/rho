@@ -2934,12 +2934,14 @@ function cliCommandSections() {
         `              <pre class="code"><code>rho ${esc(manual.usage)}</code></pre>\n` +
         `            </figure>\n` +
         `          </div>\n` +
+        `          <div class="table-scroll">\n` +
         `          <table class="cheat-table">\n` +
         `            <thead>\n` +
         `              <tr><th data-i18n="cli.th.flag">${esc(CLI_COPY.en["cli.th.flag"])}</th><th data-i18n="cli.th.text">${esc(CLI_COPY.en["cli.th.text"])}</th></tr>\n` +
         `            </thead>\n` +
         `            <tbody>\n${options}\n            </tbody>\n` +
         `          </table>\n` +
+        `          </div>\n` +
         notes +
         `          <div class="guide-cards">\n` +
         `            <figure class="code-card" data-static="worked examples from the command's manual">\n` +
