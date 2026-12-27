@@ -361,7 +361,7 @@ describe("audit: the const-argument grammar's edges", () => {
     // The un-annotated `[0, 1, ...]` spelling once lowered one push pair of
     // IR temps per element, and at the wide widths the engine's own local
     // budget answered at instantiate — this pin held that refusal as the
-    // boundary AS IT WAS. The hoisted receiver/element pair (item 166)
+    // boundary AS IT WAS. The hoisted receiver/element pair from the cure
     // makes the spelling's declared local count width-independent, so the
     // boundary is GONE here: a 30,000-element literal compiles, runs exact
     // and ends leak-free, inside the harness's normal memory budget (the

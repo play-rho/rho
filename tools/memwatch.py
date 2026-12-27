@@ -399,6 +399,7 @@ def run_command(args) -> int:
     peak_process = 0
     peak_tree = 0
     unobservable_since: float | None = None
+    tolerated_reported: set[int] = set()
     timeout_text = f"{timeout:g}s" if timeout > 0 else "none"
     shown_command = " ".join(" ".join(argv).split())[:240]
     log(
@@ -513,8 +514,35 @@ def run_command(args) -> int:
 
             # Fail closed on an unobservable tree: alive but unmeasurable is
             # how an unbounded process hides, so it dies after the grace.
+            # The named --tolerate-unobservable exemption keeps every
+            # observable pid budget-bounded and the wall clock over the
+            # whole tree, and lets the tree ride instead: the hosted Linux
+            # runners' Chrome keeps one helper the /proc sampler cannot
+            # read (runs 52073202576 pid 11118 and 52074289977 pid 10874
+            # both died mid-suite on it), and the browser chain names the
+            # exemption at the call site because a process the host shows
+            # you opaquely is the host's guest, not a rogue workload.
             if broken or not discovery_ok or (root_rc is None and root not in memory):
-                if unobservable_since is None:
+                if args.tolerate_unobservable:
+                    fresh = {p for p in broken if p not in tolerated_reported}
+                    if fresh:
+                        names = []
+                        for pid in sorted(fresh):
+                            label = str(pid)
+                            try:
+                                with open(f"/proc/{pid}/comm", "rb") as fh:
+                                    label = f"{pid}={fh.read().decode('utf-8', 'replace').strip()}"
+                            except OSError:
+                                pass
+                            names.append(label)
+                        log(
+                            f"unobservable pids={','.join(names) or str(root)} grace={grace:g}s "
+                            f"tolerated by name at the call site",
+                            always=True,
+                        )
+                        tolerated_reported |= fresh
+                    unobservable_since = None
+                elif unobservable_since is None:
                     unobservable_since = time.monotonic()
                 elif time.monotonic() - unobservable_since >= grace:
                     return finish_killed(
@@ -526,6 +554,7 @@ def run_command(args) -> int:
                     )
             else:
                 unobservable_since = None
+                tolerated_reported.clear()
 
             if memory:
                 worst_pid, worst = max(memory.items(), key=lambda item: item[1])
@@ -814,6 +843,7 @@ def main(argv: list[str] | None = None) -> int:
     runner.add_argument("--tree-mib", type=_positive_int, default=DEFAULT_TREE_MIB, help="whole command tree ceiling (default %(default)s MiB)")
     runner.add_argument("--interval", type=_positive_float, default=DEFAULT_INTERVAL, help="sampling interval in seconds (default %(default)s)")
     runner.add_argument("--observe-grace", type=_nonnegative_float, default=DEFAULT_OBSERVE_GRACE, help="how long a live-but-unobservable command tree is tolerated before the watchdog kills it and exits 125 (default %(default)s)")
+    runner.add_argument("--tolerate-unobservable", action="store_true", help="named call-site exemption: log unobservable pids (budget and wall ceilings still enforced on everything observable) instead of killing the tree after the grace — for hosts whose browser keeps a helper /proc cannot read")
     runner.add_argument("--timeout", type=_nonnegative_float, default=0.0, help="wall-clock ceiling in seconds; 0 means none")
     runner.add_argument("--log", help="also append watchdog events to this file")
     runner.add_argument("--quiet", action="store_true", help="suppress start/normal-exit lines; breaches still print")

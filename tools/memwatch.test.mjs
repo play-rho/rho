@@ -149,6 +149,31 @@ describe("memwatch run: bounds one command tree", () => {
     assert.doesNotMatch(r.stderr, /KILLED/);
   });
 
+  test("the named tolerate-unobservable exemption rides an unmeasurable tree; the default still fails closed", () => {
+    // MEMWATCH_FAULT_UNOBSERVABLE is the tool's own host-fault hook: every
+    // footprint reads as nothing, the whole tree is alive-but-unmeasurable.
+    // With the flag named at the call site the command rides (logged by
+    // name, budgets and the wall clock still enforced); without it the
+    // fail-closed law kills after the grace exactly as before.
+    const common = [
+      "--quiet", "--process-mib", "128", "--tree-mib", "256", "--observe-grace", "1", "--timeout", "10", "--",
+      python, "-c", "import time; time.sleep(1.5); print('rode-it-out')",
+    ];
+    const ridden = guarded(["--tolerate-unobservable", ...common], {
+      env: { ...process.env, MEMWATCH_FAULT_UNOBSERVABLE: "1" },
+    });
+    assert.equal(ridden.status, 0, ridden.stderr);
+    assert.equal(ridden.stdout, "rode-it-out\n");
+    assert.match(ridden.stderr, /tolerated by name at the call site/);
+    assert.doesNotMatch(ridden.stderr, /KILLED/);
+
+    const strict = guarded(common, {
+      env: { ...process.env, MEMWATCH_FAULT_UNOBSERVABLE: "1" },
+    });
+    assert.equal(strict.status, 125, strict.stderr);
+    assert.match(strict.stderr, /KILLED reason=unobservable/);
+  });
+
   test("kills native memory growth that no JavaScript heap flag bounds", () => {
     // Buffer.alloc is native memory outside the V8 old space; the 32 MiB
     // max-old-space-size is deliberately irrelevant to the watchdog.

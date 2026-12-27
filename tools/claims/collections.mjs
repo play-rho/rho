@@ -274,7 +274,7 @@ export const collections = [
   // sequence the builtin calls spell, so the two spellings must behave
   // identically — the map one near-byte-identically (CODE-EQ; the residual
   // diff is the spans the staged records carry, never the insert logic).
-  // Since item 166's hoisted receiver/key/value slots the literal also
+  // Since the wide-literal cure's hoisted receiver/key/value slots the literal also
   // declares three fewer locals than the twin (the twin spells a fresh
   // receiver read per call), so the residual additionally carries the
   // re-encoded local indices after the declaration — measured 885 differing
