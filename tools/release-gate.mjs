@@ -35,12 +35,33 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 /** The perf law of docs/release-gates.md: the kernel suite within 1.5x of Rust on V8. */
 const PERF_LAW_RATIO = 1.5;
+
+/**
+ * The named-guard law over a gate's output: the run may not lose legs to
+ * skips silently. The test runner's per-process skip summaries
+ * (`skipped N`) total here; zero is the only clean answer — a release run
+ * judged over absent legs is not a release run. Anything over zero comes
+ * back as this gate's failure text enumerating every skip line the run
+ * printed (the summary and each skipped leg's own named reason), so the
+ * engineer reads exactly which legs vanished and re-runs them under the
+ * conditions they name — a browser installed, a machine quiet — never a
+ * pass counted over a corpus that shrank.
+ */
+export function verifyNoSkippedLegs(out) {
+  const total = [...out.matchAll(/ℹ skipped (\d+)/g)].reduce((sum, m) => sum + Number(m[1]), 0);
+  if (total === 0) return undefined;
+  const lines = out
+    .split("\n")
+    .filter((line) => /^\s*[-﹣].*#\s/.test(line) || /^ℹ skipped \d+$/.test(line.trim()))
+    .slice(0, 60);
+  return `${total} leg(s) skipped — a release run tolerates zero named-guard skips; the run's own skip lines:\n${lines.join("\n")}`;
+}
 
 /**
  * The gates, in the order the runner executes them. `slow` gates are skipped
@@ -114,6 +135,9 @@ const GATES = [
     cmd: "pnpm test:all",
     slow: true,
     record: false,
+    // The named-guard law: a run whose legs skipped does not pass — the
+    // failure text enumerates every skip, so nothing vanishes silently.
+    verify: verifyNoSkippedLegs,
   },
   {
     id: "pack",
@@ -135,6 +159,10 @@ const GATES = [
     cmd: "node --test tools/isolated-consumer.test.mjs",
     slow: false,
     record: false,
+    // The same named-guard law: this gate's npm spawn legs skip with a
+    // named line on a saturated machine, and a release run must see them
+    // enumerated, never absent.
+    verify: verifyNoSkippedLegs,
   },
   {
     id: "site",
@@ -361,4 +389,12 @@ function tail(out, lines = 30) {
   return slice.length < all.length ? `[... ${all.length - slice.length} earlier lines in the log]\n${slice.join("\n")}` : slice.join("\n");
 }
 
-main();
+/** The gates table, exported for the lockstep suite's law pins. */
+export { GATES };
+
+// The runner runs when executed as the entry script; an import (the
+// lockstep suite's law pins read the table and the verify directly) sees
+// only the exports.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main();
+}
