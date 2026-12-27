@@ -428,10 +428,6 @@ pub fn writeI64BE(buf: Bytes, v: i64) {
   writeU64BE(buf, v);
 }
 
-/// Append every byte of `src` to the end of `dst`, copying: the buffers
-/// stay independent, and later writes to either never affect the other.
-/// An empty `src` appends nothing; an empty `dst` ends holding a copy of
-/// `src`; both empty appends nothing. Aliasing is defined — `dst` and
 /// A fresh buffer of `count` bytes, every one holding `value`'s low 8 bits
 /// (`value & 0xFF`, the writers' own masking law — writeU8(buf, v) is the
 /// one-byte twin of repeat(v, 1)). THE WHY: plane fills and record paddings
