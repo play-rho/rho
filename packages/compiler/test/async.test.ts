@@ -76,7 +76,7 @@ async function instantiateAsync(wasm: Uint8Array, namespace: string) {
 
 const OK = (ptr: number, len = 0): unknown[] => [ptr, len];
 
-describe("async: the callback form (slice 1)", () => {
+describe("async: the callback form", () => {
   it("an async extern's call returns at once and its completion receives the Ok value on a later turn", async () => {
     const source = [
       'extern "host" async fn fetch(url: string) -> string;',
@@ -206,7 +206,7 @@ describe("async: the callback form (slice 1)", () => {
   });
 });
 
-describe("async: the await state machine (slices 2-3)", () => {
+describe("async: the await state machine", () => {
   /** Instantiate a compiled async program and return the resolve pump. */
   async function runAsync(source: string) {
     const result = compile(source);
@@ -514,7 +514,7 @@ describe("async: the await state machine (slices 2-3)", () => {
   });
 });
 
-describe("async: the checked laws (slice 2)", () => {
+describe("async: the checked laws", () => {
   it("an await outside an async fn is one error naming the enclosing function", () => {
     const source = 'extern "host" async fn fetch(url: string) -> string;\nfn main() -> i32 { let x = await fetch("u"); 0 }';
     const result = check(source);
@@ -1070,7 +1070,7 @@ describe("async: the registry's defensive laws", () => {
   });
 });
 
-describe("async: the exported Promise face (slice 4)", () => {
+describe("async: the exported Promise face", () => {
   /** Instantiate a compiled exported-async program: the done imports recorded, the pump armed. */
   async function runExportedAsync(source: string) {
     const result = compile(source);
