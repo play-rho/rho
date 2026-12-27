@@ -173,10 +173,8 @@ pub trait Reader {
 /// is built by pushing `n` zeros).
 pub fn buffer(n: i32) -> Bytes {
   let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     out.push(0);
-    i += 1;
   }
   out
 }
@@ -427,10 +425,8 @@ impl Reader for BytesCursor {
       return Ok(0);
     }
     let take = if buf.len() < left { buf.len() } else { left };
-    let mut i = 0;
-    while i < take {
-      buf.set(i, self.src[self.pos + i]);
-      i += 1;
+    for i, v in self.src[self.pos..self.pos + take] {
+      buf.set(i, v);
     }
     self.pos += take;
     Ok(take)
@@ -499,10 +495,8 @@ impl Reader for BufReader {
     }
     let left = self.fill - self.pos;
     let take = if out.len() < left { out.len() } else { left };
-    let mut i = 0;
-    while i < take {
-      out.set(i, self.buf[self.pos + i]);
-      i += 1;
+    for i, v in self.buf[self.pos..self.pos + take] {
+      out.set(i, v);
     }
     self.pos += take;
     Ok(take)
