@@ -48,7 +48,7 @@ import {
   featuresFlagValue,
   resolveBuildOptions,
 } from "./buildopts.js";
-import { discoverBenchFiles } from "./discover.js";
+import { blockedNote, discoverBenchFiles, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolver, diskResolverFor, printProjectDiagnostics, readSource, resolverGuard, singleFileScopes } from "./project.js";
 import { USAGE_EXIT, compileProject, displayPath, loadCompiler, parseArgs, withManifestErrors } from "./shared.js";
 import { isWasmPath } from "./wasm.js";
@@ -120,6 +120,10 @@ export async function runBench({ args, cmd }: CommandContext): Promise<void> {
     }
   }
   const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string>; unitFeatures?: { declared: string[]; enabled: string[] } }[] = [];
+  // The directories the searches could not read: the nothing-found refusal
+  // below names every one of them — a skip is a named line, never a silent
+  // one.
+  const blocked: UnreadableDir[] = [];
   for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
     let stats;
     try {
@@ -167,7 +171,9 @@ export async function runBench({ args, cmd }: CommandContext): Promise<void> {
       manifest?.host.wasi !== undefined ? { ...resolvedBenchBuild, host: manifest.host } : resolvedBenchBuild;
     const files = new Set<string>();
     if (stats.isDirectory()) {
-      for (const file of discoverBenchFiles(base)) files.add(resolve(file));
+      const walk = discoverBenchFiles(base);
+      for (const file of walk.files) files.add(resolve(file));
+      blocked.push(...walk.blocked);
     } else {
       files.add(resolve(base));
     }
@@ -185,11 +191,11 @@ export async function runBench({ args, cmd }: CommandContext): Promise<void> {
   }
   if (ordered.length === 0) {
     console.error(
-      inputs.length > 0
+      (inputs.length > 0
         ? `error: no '*.bench.rho' bench files found under ${inputs.join(", ")}`
         : defaultRoot !== process.cwd()
           ? `error: no '*.bench.rho' bench files found under the project at ${displayPath(defaultRoot)}`
-          : "error: no '*.bench.rho' bench files found under the current directory",
+          : "error: no '*.bench.rho' bench files found under the current directory") + blockedNote(blocked),
     );
     process.exit(USAGE_EXIT);
   }

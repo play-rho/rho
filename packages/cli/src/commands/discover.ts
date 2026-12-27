@@ -6,6 +6,7 @@
 
 import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { displayPath } from "./shared.js";
 
 /** Directories a `rho test` / `rho fmt` search never enters. */
 const SKIPPED_SEARCH_DIRS = new Set(["node_modules", "build", "dist", "target"]);
@@ -58,21 +59,49 @@ export function expandLibraryRoots(base: string): string[] {
 }
 
 /**
- * Every file under `root` whose name ends with `suffix`, recursively — the
- * one search `rho test` (for `*.test.rho`) and `rho fmt` (for `*.rho`) share.
- * The search skips `node_modules`, the build output directories `build`,
- * `dist` and `target`, and hidden entries (a leading dot), and it never
- * follows symlinks, so a cycle cannot loop the walk. The result is sorted, so
- * a run reports its files in the same order every time.
+ * One directory the search could not read: its path and readdir's errno
+ * code (`EACCES` on a locked directory, `EPERM` on some hosts and mounts).
  */
-export function discoverRhoFiles(root: string, suffix: string): string[] {
+export interface UnreadableDir {
+  dir: string;
+  code: string;
+}
+
+/**
+ * A `*.rho` search's answer: the files it found, and the directories the
+ * walk could not read. A permission-refused directory is NOT silently
+ * empty — it may well hold files the search was asked for — so the walk
+ * records it and the caller's nothing-found refusal names it: a skip is a
+ * named line, never a silent one. Any other readdir failure (an ENOENT
+ * race with a directory deleted mid-walk) still counts as empty: the walk
+ * can say nothing about what it never saw.
+ */
+export interface RhoFileWalk {
+  files: string[];
+  blocked: UnreadableDir[];
+}
+
+/**
+ * Every file under `root` whose name ends with `suffix`, recursively — the
+ * one search `rho test` (for `*.test.rho`), `rho bench` (for
+ * `*.bench.rho`) and `rho fmt`/`rho lint` (for `*.rho`) share. The search
+ * skips `node_modules`, the build output directories `build`, `dist` and
+ * `target`, and hidden entries (a leading dot), and it never follows
+ * symlinks, so a cycle cannot loop the walk. Both answers are sorted, so a
+ * run reports them in the same order every time.
+ */
+export function discoverRhoFiles(root: string, suffix: string): RhoFileWalk {
   const found: string[] = [];
+  const blocked: UnreadableDir[] = [];
   const walk = (dir: string): void => {
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      // A directory that cannot be read simply holds nothing to run.
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EACCES" || code === "EPERM") {
+        blocked.push({ dir, code });
+      }
       return;
     }
     for (const entry of entries) {
@@ -86,15 +115,32 @@ export function discoverRhoFiles(root: string, suffix: string): string[] {
     }
   };
   walk(root);
-  return found.sort();
+  return { files: found.sort(), blocked };
 }
 
 /** Every `*.test.rho` under `root`, recursively — see `discoverRhoFiles`. */
-export function discoverTests(root: string): string[] {
+export function discoverTests(root: string): RhoFileWalk {
   return discoverRhoFiles(root, ".test.rho");
 }
 
 /** Every `*.bench.rho` under `root`, recursively — the convention `rho bench` searches by. */
-export function discoverBenchFiles(root: string): string[] {
+export function discoverBenchFiles(root: string): RhoFileWalk {
   return discoverRhoFiles(root, ".bench.rho");
+}
+
+/**
+ * The nothing-found refusal's clause for a walk's blocked directories:
+ * `; unreadable directories skipped: locked (EACCES), other (EPERM)` —
+ * each directory displayed the project commands' way (relative to the
+ * working directory when shorter), the whole clause sorted and
+ * deduplicated for a stable line. Empty when nothing was blocked.
+ */
+export function blockedNote(blocked: UnreadableDir[]): string {
+  if (blocked.length === 0) return "";
+  const named = [
+    ...new Set(blocked.map((b) => `${displayPath(b.dir)} (${b.code})`)),
+  ]
+    .sort()
+    .join(", ");
+  return `; unreadable directories skipped: ${named}`;
 }
