@@ -88,9 +88,6 @@ const SKIP_FILES = new Set([
   // scan by construction for the same reason.
   join(REPO, "docs", "RELEASE-READINESS.md"),
   join(REPO, "lab", "notes", "item139-acceptance-ledger.md"),
-  // The docs-redesign plan is the merger's execution record for the cut:
-  // its steps name the branches they sequence behind as identifiers.
-  join(REPO, "lab", "notes", "docs-redesign-2026-12.md"),
   // The examples-audit census is the renumber lane's read-only decision
   // record: it names the branch and master commit it audited and cites
   // working-list items as evidence for its proposals.
