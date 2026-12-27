@@ -1,0 +1,94 @@
+// title: The struct array — every element rides the buffer inline
+
+// An `Array[S]` over a qualifying plain struct — every field flat or a
+// handle word, no `impl Drop`, no `weak` fields — stores its elements
+// INLINE in the array's own buffer, one strided member group per element:
+// no boxed object, no reference-count word per element. `push` decomposes
+// the struct member-wise into its slot; the array's header stays the only
+// bookkeeping the storage carries.
+//
+// The read is where the lever shows. `pts[i]` hands out a FRESH boxed
+// twin — a new heap object holding the element's member words copied out —
+// so a write through a twin binding (`let mut p = pts[0]; p.vx = 9.0;`)
+// would mutate the copy alone and die unseen; the checker refuses it
+// (E0252) and names the two ways out. The round-trip place `pts[i].vx = 9.0`
+// is the way a write lands, and the indexed for-in `for i, p in pts` gives
+// the body both halves: the twin `p` reads the fields, the counter `i`
+// writes through the indexed place. A plain `for p in pts` binds the same
+// twin each round — reads ride it for free.
+//
+// The physics keeps the demonstration honest: every pair exchanges one
+// equal-and-opposite impulse (the same number added to one particle and
+// subtracted from the other, both landing in the buffer through the
+// round-trip places), so the total momentum is conserved however the
+// steps unfold — and the inline slots are the only home the numbers have.
+
+struct Particle {
+  x: f64,
+  y: f64,
+  vx: f64,
+  vy: f64,
+}
+
+// One attraction pass: for each pair the same impulse magnitude lands + on
+// i and - on j. The twin `pi` reads its particle's position; the writes go
+// through the indexed places.
+fn attract(mut pts: Array[Particle], dt: f64) {
+  for i, pi in pts {
+    for j in i + 1..pts.len() {
+      let dx = pts[j].x - pi.x;
+      let dy = pts[j].y - pi.y;
+      pts[i].vx += dx * dt;
+      pts[i].vy += dy * dt;
+      pts[j].vx -= dx * dt;
+      pts[j].vy -= dy * dt;
+    }
+  }
+}
+
+// One free-flight step: each position integrates its own velocity.
+fn drift(mut pts: Array[Particle], dt: f64) {
+  for i, p in pts {
+    pts[i].x += p.vx * dt;
+    pts[i].y += p.vy * dt;
+  }
+}
+
+// Total momentum: a plain for-in, the twin's reads and nothing else.
+fn momentum(pts: Array[Particle]) -> (f64, f64) {
+  let mut px = 0.0;
+  let mut py = 0.0;
+  for p in pts {
+    px += p.vx;
+    py += p.vy;
+  }
+  (px, py)
+}
+
+fn main() {
+  let mut pts: Array[Particle] = Array.new();
+  pts.push(Particle { x: 2.0, y: 0.0, vx: 0.0, vy: 1.0 });
+  pts.push(Particle { x: 0.0, y: 2.0, vx: -1.0, vy: 0.0 });
+  pts.push(Particle { x: -2.0, y: 0.0, vx: 0.0, vy: -1.0 });
+  pts.push(Particle { x: 0.0, y: -2.0, vx: 1.0, vy: 0.0 });
+  pts.push(Particle { x: 1.0, y: 1.0, vx: 0.5, vy: 0.5 });
+
+  let (px0, py0) = momentum(pts);
+  println("particles: ${pts.len()}, total momentum: (${px0:.3}, ${py0:.3})");
+
+  let steps = 60;
+  let dt = 0.05;
+  let mut k = 0;
+  while k < steps {
+    attract(pts, dt);
+    drift(pts, dt);
+    k += 1;
+  }
+
+  let (px, py) = momentum(pts);
+  println("after ${steps} steps: (${px:.3}, ${py:.3}) — the same total");
+
+  // The slots read and write straight where they lie.
+  pts[0].vy = pts[0].vy * 0.5;
+  println("first particle: (${pts[0].x:.3}, ${pts[0].y:.3}) v=(${pts[0].vx:.3}, ${pts[0].vy:.3})");
+}

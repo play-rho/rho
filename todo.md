@@ -64,51 +64,6 @@ Working rules for every item:
 
 ## Toolchain, libraries and distribution
 
-### 161. Npm-first installation and end-user documentation
-
-**Why.** A new user cannot install rho from the instructions as the tree
-stands. The registry answers E404 for `@play-rho/cli`, `@play-rho/std` and
-`@rho-libs/ndarray`; the README discloses that 0.1.0 is unpublished and
-sends the reader to a source-build path in CONTRIBUTING that packs a long
-list of tarballs with pnpm. The root README is a long language tour,
-library-publishing tutorial and maintainer index in one, with
-`mkdir ../consumer` and `npm install ../sample/dist/...tgz` in its main
-library walkthrough. Deep parent-relative paths are concentrated in site
-imports and tooling rather than tracked Markdown, but they show the same
-problem: user guidance is organized around a checkout tree instead of
-`npm install`. Several public package READMEs are stubs, while others mix
-ordinary usage with design essays and maintainer commands.
-
-**Change.** Make npm the primary supported installation: publish the CLI
-and required toolchain packages, then the std and extension libraries, so
-`npm install -g @play-rho/cli` and `npm install @play-rho/std` work without
-a checkout. Treat the publication action as owner-blocked, but prepare and
-verify every package and its README first. Rewrite the root README for
-someone who has never seen the repository: what rho is, one install
-command, one hello-world run, `rho init`, and links to deeper learning;
-move type-system detail, repo layout, benchmarks and contribution rules to
-CONTRIBUTING or dedicated guides. Remove every `../` path from
-new-user-facing instructions; local-tarball recipes belong only in a
-maintainer release runbook. Give every public package README the same
-short shape: install command, minimal working example, essential API
-links and compatibility note, with normal links that work on npm and
-GitHub rather than relative escapes out of the package.
-Keep the two audiences distinct in every install instruction: a plain
-JS/TS project consuming a rho-built package uses npm only and has no
-`rho.toml`; a project authoring rho source manages its rho imports through
-`rho.toml` and `rho add`, never through a second hand-written dependency
-entry after npm install.
-
-**Acceptance.** On a clean machine with only Node and npm, a fresh user
-can install the released CLI from the registry, run `rho --version` and
-the README's first program, scaffold a project, install a library by
-package name and import it without rho sources. Automated checks pin that
-the root and every public package README's install commands use the
-registry package names, that no new-user instruction contains a
-parent-relative filesystem path or source-build workaround, and that
-documented snippets compile and run. Source-checkout instructions remain
-tested in CONTRIBUTING, not in the user path.
-
 ### 163. One rho dependency authority: `rho add` in rho projects, npm-only for JS consumers
 
 **Why.** A rho project currently has no first-class way to add a

@@ -1,0 +1,109 @@
+// title: Reading the season — shorthand patterns, indexed for-ins, one view over the table
+
+// Three reads over one table of games, each carried by one of the newer
+// surface spellings.
+//
+// Struct patterns keep their own shorthand: a bare field (`scored`) binds
+// a NEW local named after the field, so an arm names only what it answers
+// on — `Game { scored, conceded, .. } if scored > conceded` reads in the
+// table's own words. (This is the literal pun's mirror, kept apart: inside
+// a struct literal a bare identifier puns to the in-scope value; inside a
+// pattern it binds.)
+//
+// The indexed for-in `for i, g in season` hands the loop the counter
+// beside the element — the streak walk needs both, the position to report
+// and the fields to judge. The counter stays an immutable `i32`, and the
+// element binding follows the plain for-in's law.
+//
+// One root view borrows the table (`season[0..season.len()]` — three
+// scalar words copied out, no heap object, nothing for the leak counter to
+// see) and re-slices into the season's two halves; the helper takes the
+// window as a `Slice[Game]` parameter, the free crossing — the caller's
+// owner outlives the call, so the borrow moves no data.
+
+struct Game {
+  day: i32,
+  scored: i32,
+  conceded: i32,
+  home: bool,
+}
+
+// Points for one game: the shorthand arms bind what the guard reads and
+// the arm answers.
+fn pointsFor(g: Game) -> i32 {
+  match g {
+    Game { scored, conceded, .. } if scored > conceded => 3,
+    Game { scored, conceded, .. } if scored == conceded => 1,
+    _ => 0,
+  }
+}
+
+// The longest run of wins: the indexed for-in carries the counter the
+// answer needs, the shorthand arm judges the fields.
+fn longestStreak(games: Array[Game]) -> (i32, i32) {
+  let mut best = 0;
+  let mut start = 0;
+  let mut run = 0;
+  for i, g in games {
+    match g {
+      Game { scored, conceded, .. } if scored > conceded => {
+        run += 1;
+        if run > best {
+          best = run;
+          start = i + 1 - run;
+        }
+      },
+      _ => {
+        run = 0;
+      },
+    }
+  }
+  (best, start)
+}
+
+// Wins in one window: the borrowed parameter crosses for free.
+fn winsIn(games: Slice[Game]) -> i32 {
+  let mut wins = 0;
+  for g in games {
+    match g {
+      Game { scored, conceded, .. } if scored > conceded => {
+        wins += 1;
+      },
+      _ => {},
+    }
+  }
+  wins
+}
+
+fn main() {
+  let season: Array[Game] = [
+    Game { day: 1, scored: 1, conceded: 1, home: false },
+    Game { day: 2, scored: 2, conceded: 0, home: true },
+    Game { day: 3, scored: 3, conceded: 1, home: true },
+    Game { day: 4, scored: 0, conceded: 2, home: false },
+    Game { day: 5, scored: 2, conceded: 1, home: true },
+    Game { day: 6, scored: 2, conceded: 1, home: false },
+    Game { day: 7, scored: 4, conceded: 2, home: true },
+    Game { day: 8, scored: 2, conceded: 2, home: false },
+    Game { day: 9, scored: 3, conceded: 0, home: true },
+    Game { day: 10, scored: 1, conceded: 2, home: true },
+  ];
+
+  let mut points = 0;
+  for g in season {
+    points += pointsFor(g);
+  }
+  println("points: ${points} over ${season.len()} games");
+
+  let (best, start) = longestStreak(season);
+  println("longest streak: ${best} wins, opening on day ${season[start].day}");
+
+  let half = season.len() / 2;
+  let (firstWins, secondWins) = {
+    let all = season[0..season.len()];
+    let first = all[0..half];
+    let second = all[half..all.len()];
+    (winsIn(first), winsIn(second))
+  };
+  println("wins by half: ${firstWins} then ${secondWins}");
+}
