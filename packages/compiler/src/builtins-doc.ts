@@ -857,6 +857,148 @@ export const SLICE_METHODS: readonly BuiltinMethodSpec[] = [
   },
 ];
 
+/**
+ * The typed scalar loads and stores over byte storage, spelled per carrier.
+ * The offset is a BYTE offset on every carrier, the whole width must fit the
+ * byte length (the index-out-of-bounds record names the offset and the
+ * length), the bytes are little-endian by the wasm memory law, and every
+ * access lowers to exactly one wasm load/store instruction — any byte
+ * offset is legal (a buffer's data starts 8-aligned; the scalar access never
+ * demands more). The narrow forms widen exactly as their names say; the
+ * `*Unchecked` twins run the same one instruction with no check.
+ */
+const SCALAR_MEM_DOCS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "loadI8",
+    signature: "fn loadI8(offset: i32) -> i8",
+    documentation:
+      "Read the sign-extended i8 at the byte `offset` — one wasm load, little-endian (a single byte). The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadU8",
+    signature: "fn loadU8(offset: i32) -> byte",
+    documentation:
+      "Read the zero-extended byte at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadI16",
+    signature: "fn loadI16(offset: i32) -> i16",
+    documentation:
+      "Read the sign-extended little-endian i16 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadU16",
+    signature: "fn loadU16(offset: i32) -> u16",
+    documentation:
+      "Read the zero-extended little-endian u16 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadI32",
+    signature: "fn loadI32(offset: i32) -> i32",
+    documentation:
+      "Read the little-endian i32 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadU32",
+    signature: "fn loadU32(offset: i32) -> u32",
+    documentation:
+      "Read the little-endian u32 at the byte `offset` — the same one wasm load `loadI32` is, read as unsigned. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadI64",
+    signature: "fn loadI64(offset: i32) -> i64",
+    documentation:
+      "Read the little-endian i64 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadF32",
+    signature: "fn loadF32(offset: i32) -> f32",
+    documentation:
+      "Read the little-endian f32 at the byte `offset` — one wasm load (the raw bits, no conversion). The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "loadF64",
+    signature: "fn loadF64(offset: i32) -> f64",
+    documentation:
+      "Read the little-endian f64 at the byte `offset` — one wasm load (the raw bits, no conversion). The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeI8",
+    signature: "fn storeI8(offset: i32, value: i8) -> unit",
+    documentation:
+      "Write `value`'s low 8 bits at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeU8",
+    signature: "fn storeU8(offset: i32, value: byte) -> unit",
+    documentation:
+      "Write the byte at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeI16",
+    signature: "fn storeI16(offset: i32, value: i16) -> unit",
+    documentation:
+      "Write the little-endian i16 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeU16",
+    signature: "fn storeU16(offset: i32, value: u16) -> unit",
+    documentation:
+      "Write the little-endian u16 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeI32",
+    signature: "fn storeI32(offset: i32, value: i32) -> unit",
+    documentation:
+      "Write the little-endian i32 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeU32",
+    signature: "fn storeU32(offset: i32, value: u32) -> unit",
+    documentation:
+      "Write the little-endian u32 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeI64",
+    signature: "fn storeI64(offset: i32, value: i64) -> unit",
+    documentation:
+      "Write the little-endian i64 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeF32",
+    signature: "fn storeF32(offset: i32, value: f32) -> unit",
+    documentation:
+      "Write the little-endian f32 at the byte `offset` — one wasm store (the raw bits, no conversion). The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+  {
+    name: "storeF64",
+    signature: "fn storeF64(offset: i32, value: f64) -> unit",
+    documentation:
+      "Write the little-endian f64 at the byte `offset` — one wasm store (the raw bits, no conversion). The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.",
+  },
+];
+
+/** The Unchecked twins: the same one instruction with no check emitted. */
+const SCALAR_MEM_UNCHECKED_DOCS: readonly BuiltinMethodSpec[] = SCALAR_MEM_DOCS.map((method) => ({
+  name: `${method.name}Unchecked`,
+  signature: method.signature
+    .replace("-> i8", "-> i8")
+    .replace("fn load", "fn load")
+    .replace("fn store", "fn store")
+    .replace("(", "Unchecked("),
+  documentation:
+    "The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.",
+}));
+/**
+ * The byte view's scalar surface: the Bytes twins' law over the view's
+ * window — the offset names the first byte INSIDE the view, the view's own
+ * length is the bound (the record names the offset and the view's length),
+ * and the owner array's header stays the truth about the region's life. An
+ * element view (`Slice[i32]` and friends) answers only its own element's
+ * windows: byte offsets are the byte storage's surface alone.
+ */
+export const SLICE_BYTE_METHODS: readonly BuiltinMethodSpec[] = [...SCALAR_MEM_DOCS, ...SCALAR_MEM_UNCHECKED_DOCS];
+
 export const BYTES_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "push", signature: "fn push(value: i32) -> unit", builtin: "bytes_push" },
   { name: "get", signature: "fn get(index: i32) -> i32", builtin: "bytes_get" },
@@ -874,7 +1016,19 @@ export const BYTES_METHODS: readonly BuiltinMethodSpec[] = [
       "Overwrite the byte at `index` with `value`'s low 8 bits, no bounds check emitted. Out of range the write is undefined within the sandbox — it may corrupt the heap or trap; use it only where a proof the analysis cannot see holds.",
   },
   { name: "len", signature: "fn len() -> i32", builtin: "bytes_len" },
+  ...SCALAR_MEM_DOCS,
+  ...SCALAR_MEM_UNCHECKED_DOCS,
 ];
+
+/**
+ * The byte-array carrier's scalar surface: the Bytes twins' law over the
+ * array's own byte payload (the same +12 length / +20 data-pointer header
+ * both carriers keep). A word-wide array's element slots are its element's
+ * own — `Array[i32]` does not answer byte offsets, and `Array[i8]` /
+ * `Array[i16]` / `Array[u16]` stay word-wide (the numeric stack does not use
+ * them for storage; it stores those dtypes as bytes here).
+ */
+export const ARRAY_BYTE_METHODS: readonly BuiltinMethodSpec[] = [...SCALAR_MEM_DOCS, ...SCALAR_MEM_UNCHECKED_DOCS];
 
 export const MAP_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "set", signature: "fn set(key: K, value: V) -> unit", builtin: "map_set" },
@@ -1364,8 +1518,10 @@ function resolveMethodDocs(spec: BuiltinMethodSpec): ResolvedBuiltinMethod {
 export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
   { type: "string", typeParams: [], methods: STRING_METHODS.map(resolveMethodDocs) },
   { type: "Array[T]", typeParams: ["T"], methods: ARRAY_METHODS.map(resolveMethodDocs) },
+  { type: "Array[byte]", typeParams: [], methods: ARRAY_BYTE_METHODS.map(resolveMethodDocs) },
   { type: "[T; N]", typeParams: ["T"], methods: FIXARRAY_METHODS.map(resolveMethodDocs) },
   { type: "Slice[T]", typeParams: ["T"], methods: SLICE_METHODS.map(resolveMethodDocs) },
+  { type: "Slice[byte]", typeParams: [], methods: SLICE_BYTE_METHODS.map(resolveMethodDocs) },
   { type: "Bytes", typeParams: [], methods: BYTES_METHODS.map(resolveMethodDocs) },
   { type: "Map[K, V]", typeParams: ["K", "V"], methods: MAP_METHODS.map(resolveMethodDocs) },
   { type: "Set[T]", typeParams: ["T"], methods: SET_METHODS.map(resolveMethodDocs) },

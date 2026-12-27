@@ -40,7 +40,7 @@ import {
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 import { emitHalfToF32, emitHalfFromF32 } from "./halffloat.js";
-import { SIMD_V128_METHODS, SimdOp } from "../checker/surfaces.js";
+import { SIMD_V128_METHODS, SimdOp, scalarMemFormWidth } from "../checker/surfaces.js";
 
 /**
  * The surface's camelCase SimdOp names and the IR's snake_case binop names
@@ -880,6 +880,61 @@ return class extends Base {
           over === "bytes"
             ? `rho_simd_bytes_store_${info.simdLanes}${unchecked ? "_unchecked" : ""}`
             : `rho_simd_store_${info.simdLanes}${unchecked ? "_unchecked" : ""}`,
+          [args[0]!.index, args[1]!.index, args[2]!.index],
+          undefined,
+          undefined,
+          expr.span,
+        );
+        return;
+      }
+      // Typed scalar loads/stores over byte storage: runtime helper CALLS in
+      // the IR (the window shapes' own law), so every downstream pass —
+      // bounds elision, receiver borrowing, loop hoisting, address strength
+      // reduction — sees them through the ordinary call law. The emitter
+      // expands each site in place (the width's check + ONE wasm load/store),
+      // so no runtime body ever ships. All three carriers share the one
+      // helper family — the +12 length / +20 data-pointer header law Bytes,
+      // Array[byte] and a slice view's owner word all keep — and the slice
+      // site's own view check (`emitSliceWindowParts`, the view's length and
+      // the form's width) precedes the UNCHECKED helper over (owner,
+      // start + off) with a borrowed receiver, the element access's own law.
+      // Offsets stay BYTE offsets on every carrier: no stride multiplies —
+      // the access is the same one instruction wherever the width lands.
+      case "scalar_load": {
+        const args = evalArgs();
+        const form = info.scalarForm!;
+        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
+        if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
+          const width = scalarMemFormWidth(form);
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, width, !unchecked);
+          const call: IrInstr =
+            dst !== undefined && dst.wasm !== "none"
+              ? { k: "call", dst: dst.index, func: `rho_bytes_load_${form}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, span: expr.span }
+              : { k: "call", func: `rho_bytes_load_${form}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, span: expr.span };
+          this.emit(call);
+          return;
+        }
+        emitCall(
+          `rho_bytes_load_${form}${unchecked ? "_unchecked" : ""}`,
+          [args[0]!.index, args[1]!.index],
+          undefined,
+          undefined,
+          expr.span,
+        );
+        return;
+      }
+      case "scalar_store": {
+        const args = evalArgs();
+        const form = info.scalarForm!;
+        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked" || info.simdOver === "slice_unchecked";
+        if (info.simdOver === "slice" || info.simdOver === "slice_unchecked") {
+          const width = scalarMemFormWidth(form);
+          const { owner, addr } = this.emitSliceWindowParts(args[0]!, args[1]!, expr.span, width, !unchecked);
+          this.emit({ k: "call", func: `rho_bytes_store_${form}_unchecked`, args: [owner.index, addr.index, args[2]!.index], borrowRecv: true, span: expr.span });
+          return;
+        }
+        emitCall(
+          `rho_bytes_store_${form}${unchecked ? "_unchecked" : ""}`,
           [args[0]!.index, args[1]!.index, args[2]!.index],
           undefined,
           undefined,

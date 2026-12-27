@@ -113,6 +113,7 @@ any of the three surfaces.
 | constructor sugar — Type.new() beside the capacity and type-argument forms | `Array.new()` `Map.new[string, i32]()` `Bytes.new(n)` | `tests/syntax/constructor-sugar.rho` |
 | indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along, impl Index joins | `a[i]` `a[i] = v` `impl Index for Grid` | `tests/syntax/indexing.rho` |
 | getUnchecked and setUnchecked — the explicit escape hatch | `xs.getUnchecked(i)` | `tests/syntax/get-unchecked.rho` |
+| Typed scalar loads and stores over byte storage | `b.loadI32(off)` `b.storeI32(off, v)` `b.loadI32Unchecked(k)` | `tests/syntax/scalar-byte-loads.rho` |
 
 ## Option, Result, errors
 

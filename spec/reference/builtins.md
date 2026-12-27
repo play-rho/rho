@@ -1293,6 +1293,294 @@ fn len() -> i32
 
 Return the number of bytes in a buffer. User surface: `b.len()`.
 
+#### `loadI8`
+
+```rho
+fn loadI8(offset: i32) -> i8
+```
+
+Read the sign-extended i8 at the byte `offset` — one wasm load, little-endian (a single byte). The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadU8`
+
+```rho
+fn loadU8(offset: i32) -> byte
+```
+
+Read the zero-extended byte at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadI16`
+
+```rho
+fn loadI16(offset: i32) -> i16
+```
+
+Read the sign-extended little-endian i16 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadU16`
+
+```rho
+fn loadU16(offset: i32) -> u16
+```
+
+Read the zero-extended little-endian u16 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadI32`
+
+```rho
+fn loadI32(offset: i32) -> i32
+```
+
+Read the little-endian i32 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadU32`
+
+```rho
+fn loadU32(offset: i32) -> u32
+```
+
+Read the little-endian u32 at the byte `offset` — the same one wasm load `loadI32` is, read as unsigned. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadI64`
+
+```rho
+fn loadI64(offset: i32) -> i64
+```
+
+Read the little-endian i64 at the byte `offset` — one wasm load. The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadF32`
+
+```rho
+fn loadF32(offset: i32) -> f32
+```
+
+Read the little-endian f32 at the byte `offset` — one wasm load (the raw bits, no conversion). The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadF64`
+
+```rho
+fn loadF64(offset: i32) -> f64
+```
+
+Read the little-endian f64 at the byte `offset` — one wasm load (the raw bits, no conversion). The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeI8`
+
+```rho
+fn storeI8(offset: i32, value: i8) -> unit
+```
+
+Write `value`'s low 8 bits at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeU8`
+
+```rho
+fn storeU8(offset: i32, value: byte) -> unit
+```
+
+Write the byte at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 1 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeI16`
+
+```rho
+fn storeI16(offset: i32, value: i16) -> unit
+```
+
+Write the little-endian i16 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeU16`
+
+```rho
+fn storeU16(offset: i32, value: u16) -> unit
+```
+
+Write the little-endian u16 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 2 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeI32`
+
+```rho
+fn storeI32(offset: i32, value: i32) -> unit
+```
+
+Write the little-endian i32 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeU32`
+
+```rho
+fn storeU32(offset: i32, value: u32) -> unit
+```
+
+Write the little-endian u32 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeI64`
+
+```rho
+fn storeI64(offset: i32, value: i64) -> unit
+```
+
+Write the little-endian i64 at the byte `offset` — one wasm store. The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeF32`
+
+```rho
+fn storeF32(offset: i32, value: f32) -> unit
+```
+
+Write the little-endian f32 at the byte `offset` — one wasm store (the raw bits, no conversion). The whole width must fit the buffer: `offset + 4 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `storeF64`
+
+```rho
+fn storeF64(offset: i32, value: f64) -> unit
+```
+
+Write the little-endian f64 at the byte `offset` — one wasm store (the raw bits, no conversion). The whole width must fit the buffer: `offset + 8 <= len`, else the access traps with the index-out-of-bounds record naming the offset and the length.
+
+#### `loadI8Unchecked`
+
+```rho
+fn loadI8Unchecked(offset: i32) -> i8
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadU8Unchecked`
+
+```rho
+fn loadU8Unchecked(offset: i32) -> byte
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadI16Unchecked`
+
+```rho
+fn loadI16Unchecked(offset: i32) -> i16
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadU16Unchecked`
+
+```rho
+fn loadU16Unchecked(offset: i32) -> u16
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadI32Unchecked`
+
+```rho
+fn loadI32Unchecked(offset: i32) -> i32
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadU32Unchecked`
+
+```rho
+fn loadU32Unchecked(offset: i32) -> u32
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadI64Unchecked`
+
+```rho
+fn loadI64Unchecked(offset: i32) -> i64
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadF32Unchecked`
+
+```rho
+fn loadF32Unchecked(offset: i32) -> f32
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `loadF64Unchecked`
+
+```rho
+fn loadF64Unchecked(offset: i32) -> f64
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeI8Unchecked`
+
+```rho
+fn storeI8Unchecked(offset: i32, value: i8) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeU8Unchecked`
+
+```rho
+fn storeU8Unchecked(offset: i32, value: byte) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeI16Unchecked`
+
+```rho
+fn storeI16Unchecked(offset: i32, value: i16) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeU16Unchecked`
+
+```rho
+fn storeU16Unchecked(offset: i32, value: u16) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeI32Unchecked`
+
+```rho
+fn storeI32Unchecked(offset: i32, value: i32) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeU32Unchecked`
+
+```rho
+fn storeU32Unchecked(offset: i32, value: u32) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeI64Unchecked`
+
+```rho
+fn storeI64Unchecked(offset: i32, value: i64) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeF32Unchecked`
+
+```rho
+fn storeF32Unchecked(offset: i32, value: f32) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
+#### `storeF64Unchecked`
+
+```rho
+fn storeF64Unchecked(offset: i32, value: f64) -> unit
+```
+
+The same one wasm instruction the checked twin lowers to, with no bounds check emitted. Out of range the access is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.
+
 ### `Weak`
 
 Non-owning weak reference `Weak[T]` for breaking reference cycles.

@@ -117,8 +117,41 @@ const SIMD_WINDOWS: ReadonlySet<string> = new Set(
   ],
 );
 
+/**
+ * The typed scalar loads/stores over byte storage (`rho_bytes_load_<form>` /
+ * `rho_bytes_store_<form>`): length-preserving safe accesses whose window is
+ * the form's own width — the counting-loop proof cannot bound
+ * `counter < len` against a width past one, so they join the
+ * interval-analysis set (exact at every width) and never the ELIDABLE set.
+ */
+const SCALAR_MEM_HELPERS: ReadonlySet<string> = new Set(
+  ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "f32", "f64"].flatMap((f) => [`rho_bytes_load_${f}`, `rho_bytes_store_${f}`]),
+);
+
+/** The access width of a typed scalar helper, in bytes (undefined = not one). */
+function scalarMemWidth(func: string): number | undefined {
+  const base = baseNameSuffix(func);
+  if (!SCALAR_MEM_HELPERS.has(base)) return undefined;
+  switch (base.slice(base.lastIndexOf("_") + 1)) {
+    case "i8":
+    case "u8":
+      return 1;
+    case "i16":
+    case "u16":
+      return 2;
+    case "i32":
+    case "u32":
+    case "f32":
+      return 4;
+    default:
+      return 8; // i64, f64
+  }
+}
+
 /** The bounds window of a SIMD access, in the length's own units. */
 function simdWindowWidth(func: string): number | undefined {
+  const scalar = scalarMemWidth(func);
+  if (scalar !== undefined) return scalar;
   const base = baseNameSuffix(func);
   if (!SIMD_WINDOWS.has(base)) return undefined;
   // The extended loads cover 8 bytes; the byte-indexed windows 16; the
@@ -155,6 +188,7 @@ function baseNameSuffix(func: string): string {
 const SAFE_CALLS: ReadonlySet<string> = new Set([
   ...ELIDABLE,
   ...SIMD_WINDOWS,
+  ...SCALAR_MEM_HELPERS,
   "rho_array_len",
   "rho_bytes_len",
 ]);
@@ -3261,7 +3295,7 @@ function analyzeLoopInterval(
           unsafe = true; // a safe read whose receiver is not tracked: foreign list, refuse the loop
           break drive;
         }
-        if (elidable(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func))) {
+        if (elidable(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func)) || SCALAR_MEM_HELPERS.has(baseNameSuffix(instr.func))) {
           if (instr.args.length >= 2) {
             sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, list: fr.instrs, pos });
           }
