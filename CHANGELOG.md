@@ -55,7 +55,7 @@ proving the installed flow end to end.
 
 ### Std and libraries
 
-- **The catalog** — `@play-rho/std` ships the default pure units and the system services; the thirteen `@rho-libs/*` packages install only when a program needs them, each naming exactly the catalog's dependencies; no builtin injection — an undeclared `std/...` import refuses with the `npm install` spelling.
+- **The catalog** — `@play-rho/std` ships the default pure units and the system services; the thirteen `@rho-libs/*` packages install only when a program needs them, each naming exactly the catalog's dependencies; no builtin injection — an undeclared `std/...` import refuses naming `rho add @play-rho/std` (the hand entry plus `npm install` stays the fallback spelling).
 - **Data formats** — `std/json` (a byte-cursor parser, a canonical writer, rho values carried both ways, non-finite floats serializing as `1e999` / `-1e999` — a constructed `NaN` included, never a plausible wrong number), `std/toml`, `@rho-libs/csv`, `@rho-libs/ini`, `@rho-libs/xml` (a lenient tokenizer), `std/base64`, `std/hex`.
 - **Regular expressions** — `std/regex`, a linear-time engine (no backtracking, no catastrophic cases) with character classes.
 - **Cryptography** — `@rho-libs/crypto`: SHA-256 and SHA-512 with their HMACs and a constant-time comparison; `std/securerandom` for the host's secure byte source.
@@ -74,7 +74,8 @@ proving the installed flow end to end.
 
 ### Toolchain and CLI
 
-- **The commands** — `rho build`, `check`, `run` (on Node.js, or on wasmtime with `--wasmtime`), `fmt`, `test`, `bench`, `doc`, `lint`, `pack`, `sync`, `init`/`new`, `watch`, and `externs from`; sources and projects run without naming a `.wasm`, and every command's manual is in `rho help`.
+- **The commands** — `rho build`, `check`, `run` (on Node.js, or on wasmtime with `--wasmtime`), `fmt`, `test`, `bench`, `doc`, `lint`, `pack`, `sync`, `init`/`new`, `add`/`remove`, `deps`, `watch`, and `externs from`; sources and projects run without naming a `.wasm`, and every command's manual is in `rho help`.
+- **The dependency authority** — `rho.toml`'s `[dependencies]` table is the one authored list, and `rho add <package>[@<range>] --as <route>` keeps it true: one command declares the import route and installs the npm package (`rho remove <route>` undoes it); `rho deps` prints the project's dependency table and `rho deps --check` fails when `package.json` disagrees with the manifest — a missing package, a moved range or a link spelling, each failure naming the command that fixes it; a package-shaped import under no `rho.toml` at all refuses naming `rho init` then `rho add`.
 - **The dev loop** — `rho watch` re-runs on each edit; `rho test` discovers `*.test.rho`, runs files in parallel on worker threads with a per-file timeout, reports skips as named lines, and fails on a leaked object; a discovery walk that finds nothing names the directories it could not read (with their errno codes) instead of answering a bare no-files refusal.
 - **The formatter** — canonical formatting at a 100-column print width that never drops a comment (a file it cannot place a comment in is left untouched with a warning), `--check` mode, and a prettier plugin that outputs `rho fmt`'s bytes exactly.
 - **The linter** — `rho lint` with a documented warning family, did-you-mean suggestions across every name surface, one report per root cause instead of cascade walls, and a sound `--fix` that leaves canonical text; one rule table backs the lint ids, quick-fix families and titles on every surface, so the editor's code action applies the same edits `rho lint --fix` does (parity-tested over real fixtures).
