@@ -253,6 +253,7 @@ for (const [side, dist] of SIDES) {
     maxRssMib: Math.round(maxRss / 1024),
   };
   console.log(`capabilities-suite: pass=${results["capabilities-suite"].pass} maxRSS=${results["capabilities-suite"].maxRssMib}MiB`);
+  fs.writeFileSync(outPath, JSON.stringify({ ...record(results, corpus), date: new Date().toISOString() }, null, 1) + "\n");
 }
 
 function record(results, corpus) {
@@ -266,6 +267,7 @@ function record(results, corpus) {
       law: "the match chain's per-arm temps share slots instead of one local per arm; the engine's Liftoff compiler keeps a cache-state snapshot per control merge sized to the function's whole local list, so (merge points x locals) zone memory turns linear in the arm count. The literal side is master's widelit cure (the hoisted receiver/value pair), already merged when this lever landed — the literal fixtures are its control rows, identical across the sides",
     },
     sides: results,
+    corpusByteIdentity: corpus,
     ndarrayBudgetShrink: {
       note: "the root test script's ndarray leg rode a 6144 MiB wrapper named over the 4131-4207 MiB runner kills (runs 52071814448, 52073188676) whose shape the wide-literal cure removed — the quadratic engine-zone demand was the killing class and the cure is machine-independent; this lane measured the leg at 1.0-1.3 GiB locally on both sides of the match-chain pool (the pool neither helps nor hurts the ndarray leg) and shrank the wrapper to the default 2048/4096 (AGENTS.md carries the sizing)",
       verification: "the runners' first post-cure ndarray run verifies the shrink; a re-named heavier ceiling with the run cited is the law's own response if the elastic class re-asserts there",

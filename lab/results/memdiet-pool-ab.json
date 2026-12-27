@@ -1,6 +1,6 @@
 {
  "record": "the reusable-scalar-temp pool lever's A/B: the four kill-prone fixtures' compile+instantiate occupancy through the pre-pool and pooled compilers, one fresh child per (side, fixture); the ungated control's wasm sha256 and the 24-entry corpus's per-entry sha256s are the byte-identity witnesses (the pool never opens under the gates)",
- "date": "2026-12-27T08:22:16.443Z",
+ "date": "2026-12-27T08:28:09.979Z",
  "lever": {
   "name": "scalar temp pool (lowerer: beginScalarTempPool/scalarPoolMark/scalarPoolRelease in lower/core.ts)",
   "gates": {
@@ -17,26 +17,26 @@
     "exit": 0,
     "fixture": "chain-1000",
     "ok": true,
-    "compileMs": 113,
+    "compileMs": 115,
     "wasmBytes": 53271,
     "sha": "75229400717cb2f9",
     "rcOk": true,
-    "instantiateMs": 1,
+    "instantiateMs": 2,
     "mainMs": 67,
     "mainRet": 4,
     "live": 0,
-    "maxRssMib": 727
+    "maxRssMib": 728
    },
    "chain-1500": {
     "exit": 0,
     "fixture": "chain-1500",
     "ok": true,
-    "compileMs": 149,
+    "compileMs": 151,
     "wasmBytes": 79271,
     "sha": "eb3f3e9f215e4995",
     "rcOk": true,
     "instantiateMs": 2,
-    "mainMs": 144,
+    "mainMs": 143,
     "mainRet": 4,
     "live": 0,
     "maxRssMib": 1397
@@ -45,7 +45,7 @@
     "exit": 0,
     "fixture": "literal-2000",
     "ok": true,
-    "compileMs": 67,
+    "compileMs": 66,
     "wasmBytes": 120360,
     "sha": "c51331ac873281ec",
     "rcOk": true,
@@ -53,18 +53,18 @@
     "mainMs": 2,
     "mainRet": 94890,
     "live": 0,
-    "maxRssMib": 128
+    "maxRssMib": 127
    },
    "literal-4000": {
     "exit": 0,
     "fixture": "literal-4000",
     "ok": true,
-    "compileMs": 86,
+    "compileMs": 88,
     "wasmBytes": 235053,
     "sha": "9ab1d83d560ce3c6",
     "rcOk": true,
     "instantiateMs": 2,
-    "mainMs": 5,
+    "mainMs": 4,
     "mainRet": 191149,
     "live": 0,
     "maxRssMib": 137
@@ -87,7 +87,7 @@
    "control-program": {
     "fixture": "control-program",
     "ok": true,
-    "compileMs": 30,
+    "compileMs": 31,
     "wasmBytes": 6146,
     "sha": "e924e31238795eb3",
     "rcOk": true,
@@ -100,7 +100,7 @@
     "exit": 0,
     "pass": 11,
     "fail": 0,
-    "maxRssMib": 1587
+    "maxRssMib": 1495
    }
   },
   "after": {
@@ -108,7 +108,7 @@
     "exit": 0,
     "fixture": "chain-1000",
     "ok": true,
-    "compileMs": 101,
+    "compileMs": 102,
     "wasmBytes": 77271,
     "sha": "a2004759cc9eba64",
     "rcOk": true,
@@ -116,13 +116,13 @@
     "mainMs": 1,
     "mainRet": 4,
     "live": 0,
-    "maxRssMib": 124
+    "maxRssMib": 127
    },
    "chain-1500": {
     "exit": 0,
     "fixture": "chain-1500",
     "ok": true,
-    "compileMs": 133,
+    "compileMs": 131,
     "wasmBytes": 115271,
     "sha": "042c53276de177d7",
     "rcOk": true,
@@ -144,27 +144,27 @@
     "mainMs": 2,
     "mainRet": 94890,
     "live": 0,
-    "maxRssMib": 128
+    "maxRssMib": 127
    },
    "literal-4000": {
     "exit": 0,
     "fixture": "literal-4000",
     "ok": true,
-    "compileMs": 86,
+    "compileMs": 88,
     "wasmBytes": 235053,
     "sha": "9ab1d83d560ce3c6",
     "rcOk": true,
     "instantiateMs": 2,
-    "mainMs": 5,
+    "mainMs": 4,
     "mainRet": 191149,
     "live": 0,
-    "maxRssMib": 136
+    "maxRssMib": 137
    },
    "loopmatch-3000": {
     "exit": 0,
     "fixture": "loopmatch-3000",
     "ok": true,
-    "compileMs": 258,
+    "compileMs": 255,
     "wasmBytes": 162794,
     "sha": "c929d4d75366cbbb",
     "rcOk": true,
@@ -172,13 +172,13 @@
     "mainMs": 5,
     "mainRet": 7,
     "live": 0,
-    "maxRssMib": 211
+    "maxRssMib": 210
    },
    "scale-2500": {
     "exit": 0,
     "fixture": "scale-2500",
     "ok": true,
-    "compileMs": 263,
+    "compileMs": 255,
     "wasmBytes": 161039,
     "sha": "41e5ee9155fb9548",
     "rcOk": true,
@@ -206,7 +206,7 @@
     "exit": 0,
     "fixture": "literal-20000",
     "ok": true,
-    "compileMs": 218,
+    "compileMs": 210,
     "wasmBytes": 1152498,
     "sha": "1603b0adcbcac208",
     "rcOk": true,
@@ -214,21 +214,21 @@
     "mainMs": 21,
     "mainRet": 959289,
     "live": 0,
-    "maxRssMib": 271
+    "maxRssMib": 270
    },
    "literal-30000": {
     "exit": 0,
     "fixture": "literal-30000",
     "ok": true,
-    "compileMs": 277,
+    "compileMs": 270,
     "wasmBytes": 1725897,
     "sha": "fe79ef492e11ba41",
     "rcOk": true,
     "instantiateMs": 6,
-    "mainMs": 31,
+    "mainMs": 32,
     "mainRet": 1439055,
     "live": 0,
-    "maxRssMib": 335
+    "maxRssMib": 334
    },
    "control-program": {
     "fixture": "control-program",
@@ -246,7 +246,172 @@
     "exit": 0,
     "pass": 11,
     "fail": 0,
-    "maxRssMib": 1380
+    "maxRssMib": 1533
+   }
+  },
+  "fastSuiteFiles": {
+   "match.test.js": {
+    "exit": 0,
+    "pass": 154,
+    "fail": 0,
+    "maxRssMib": 323,
+    "note": "the pre-pool file-level peaks are the suite's own observed kills: every one of the four died at the 2048 MiB per-process budget (external SIGKILL, stochastic under load) before the pool landed"
+   },
+   "scale-tier.test.js": {
+    "exit": 0,
+    "pass": 6,
+    "fail": 0,
+    "maxRssMib": 208,
+    "note": "the pre-pool file-level peaks are the suite's own observed kills: every one of the four died at the 2048 MiB per-process budget (external SIGKILL, stochastic under load) before the pool landed"
+   },
+   "constprop.test.js": {
+    "exit": 0,
+    "pass": 34,
+    "fail": 0,
+    "maxRssMib": 257,
+    "note": "the pre-pool file-level peaks are the suite's own observed kills: every one of the four died at the 2048 MiB per-process budget (external SIGKILL, stochastic under load) before the pool landed"
+   },
+   "feature-edges-audit.test.js": {
+    "exit": 0,
+    "pass": 27,
+    "fail": 0,
+    "maxRssMib": 435,
+    "note": "the pre-pool file-level peaks are the suite's own observed kills: every one of the four died at the 2048 MiB per-process budget (external SIGKILL, stochastic under load) before the pool landed"
+   }
+  },
+  "capabilities-suite": {
+   "note": "the nn/nn identical-results twin compile leg, measured isolated on this machine (the CI kills rode concurrency pressure, not the leg's own footprint); maxRssMib is the largest process maxRSS in the tree",
+   "pass": 33,
+   "fail": 0,
+   "maxRssMib": 562
+  }
+ },
+ "corpusByteIdentity": {
+  "entries": 24,
+  "byteIdentical": 23,
+  "changed": [
+   "gen/match-20000"
+  ],
+  "rows": {
+   "showcase/logsum": {
+    "verdict": "same",
+    "before": "6d7abf90813beb43",
+    "after": "6d7abf90813beb43"
+   },
+   "showcase/mathpaper": {
+    "verdict": "same",
+    "before": "cac1195e0701525b",
+    "after": "cac1195e0701525b"
+   },
+   "showcase/imgkit": {
+    "verdict": "same",
+    "before": "65b2c5ea687c8c61",
+    "after": "65b2c5ea687c8c61"
+   },
+   "unit/json": {
+    "verdict": "same",
+    "before": "5bf0e992d90b2e85",
+    "after": "5bf0e992d90b2e85"
+   },
+   "unit/inflate": {
+    "verdict": "same",
+    "before": "2326ee29f8454514",
+    "after": "2326ee29f8454514"
+   },
+   "unit/regex": {
+    "verdict": "same",
+    "before": "a85050d7be0d46e0",
+    "after": "a85050d7be0d46e0"
+   },
+   "unit/math": {
+    "verdict": "same",
+    "before": "54e95444f65dab98",
+    "after": "54e95444f65dab98"
+   },
+   "unit/text": {
+    "verdict": "same",
+    "before": "548bdba7401192c8",
+    "after": "548bdba7401192c8"
+   },
+   "unit/geom": {
+    "verdict": "same",
+    "before": "7cdd31ef8d7837d9",
+    "after": "7cdd31ef8d7837d9"
+   },
+   "unit/image": {
+    "verdict": "same",
+    "before": "f56cdcc4bacc4c5f",
+    "after": "f56cdcc4bacc4c5f"
+   },
+   "unit/nn": {
+    "verdict": "same",
+    "before": "a96ebac5987448b4",
+    "after": "a96ebac5987448b4"
+   },
+   "unit/csv": {
+    "verdict": "same",
+    "before": "a474a65bafebc697",
+    "after": "a474a65bafebc697"
+   },
+   "unit/decimal": {
+    "verdict": "same",
+    "before": "46a300badb843e26",
+    "after": "46a300badb843e26"
+   },
+   "examples/arc-dial": {
+    "verdict": "same",
+    "before": "dbf39f59f79a7602",
+    "after": "dbf39f59f79a7602"
+   },
+   "examples/bytesio-format": {
+    "verdict": "same",
+    "before": "588f922b6c15b6c6",
+    "after": "588f922b6c15b6c6"
+   },
+   "examples/text-encodings": {
+    "verdict": "same",
+    "before": "569f40cee6e71221",
+    "after": "569f40cee6e71221"
+   },
+   "examples/heart-svg": {
+    "verdict": "same",
+    "before": "f8e2a02e3ca1c1ce",
+    "after": "f8e2a02e3ca1c1ce"
+   },
+   "examples/fixed-arrays": {
+    "verdict": "same",
+    "before": "8f25faa31b0901b6",
+    "after": "8f25faa31b0901b6"
+   },
+   "examples/nn-train": {
+    "verdict": "same",
+    "before": "7439cb86efa964a3",
+    "after": "7439cb86efa964a3"
+   },
+   "examples/video-write": {
+    "verdict": "same",
+    "before": "467d5b8d7c99c13d",
+    "after": "467d5b8d7c99c13d"
+   },
+   "examples/regex-log": {
+    "verdict": "same",
+    "before": "ac00dd5436736aab",
+    "after": "ac00dd5436736aab"
+   },
+   "examples/json-walk": {
+    "verdict": "same",
+    "before": "b9f51fd410e745de",
+    "after": "b9f51fd410e745de"
+   },
+   "examples/word-frequency": {
+    "verdict": "same",
+    "before": "4d776be9d7e3db9d",
+    "after": "4d776be9d7e3db9d"
+   },
+   "gen/match-20000": {
+    "verdict": "changed",
+    "before": "d9ee72fb3d619480",
+    "after": "632b6f3b92df490b"
    }
   }
  },
