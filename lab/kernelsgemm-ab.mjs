@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The kernels-gemm vector-walk A/B (lab/results/kernelsgemm155.json) — the
- * gemm155 lane's measured gate: @rho-libs/kernels' blocked, register-tiled
+ * The kernels-gemm vector-walk A/B (lab/results/kernelsgemm.json) — the
+ * measured gate for @rho-libs/kernels' blocked, register-tiled
  * vector matmul core against the three arms the gate names:
  *
  *   1. nn's existing hand-written F32x4 matmul walk (spelled verbatim from
@@ -37,7 +37,7 @@
  * still answer identical lines.
  *
  * Only within-record ratios are claims; every absolute wall is provisional
- * under its load. Usage: pnpm build && node lab/kernelsgemm155-ab.mjs
+ * under its load. Usage: pnpm build && node lab/kernelsgemm-ab.mjs
  * [--rounds 3] [--skip-wasmtime]
  */
 
@@ -237,7 +237,7 @@ const WALK_GEMM_CALL = [
 // the spawn overhead.
 const CONFIGS = [
   {
-    name: "gemm155-f32-16",
+    name: "gemm-f32-16",
     reason: "small: 16x16x16 f32 — the tile barely fills (four row panels, all-vector columns)",
     elem: "f32",
     suffix: "F32",
@@ -249,7 +249,7 @@ const CONFIGS = [
     repsWt: { gemm: 40000, nn: 40000, plain: 40000 },
   },
   {
-    name: "gemm155-f32-32",
+    name: "gemm-f32-32",
     reason: "small: 32x32x32 f32 — one full row-panel run plus all-vector columns",
     elem: "f32",
     suffix: "F32",
@@ -261,8 +261,8 @@ const CONFIGS = [
     repsWt: { gemm: 12000, nn: 12000, plain: 12000 },
   },
   {
-    name: "gemm155-f32-64",
-    reason: "medium, and the kernelcons nn-matmul-64 shape: 64x64x64 f32 — the measured 6.12x regression the lane closes",
+    name: "gemm-f32-64",
+    reason: "medium, and the kernelcons nn-matmul-64 shape: 64x64x64 f32 — the measured 6.12x regression this core closes",
     elem: "f32",
     suffix: "F32",
     m: 64,
@@ -273,7 +273,7 @@ const CONFIGS = [
     repsWt: { gemm: 2500, nn: 2000, plain: 200 },
   },
   {
-    name: "gemm155-f32-128",
+    name: "gemm-f32-128",
     reason: "medium: 128x128x128 f32 — B (64 KiB) no longer L1-trivial; the 32 KiB column blocks start to matter",
     elem: "f32",
     suffix: "F32",
@@ -285,7 +285,7 @@ const CONFIGS = [
     repsWt: { gemm: 400, nn: 250, plain: 25 },
   },
   {
-    name: "gemm155-f32-256",
+    name: "gemm-f32-256",
     reason: "bulk: 256x256x256 f32 — B is 256 KiB and the column blocks carry the cache law",
     elem: "f32",
     suffix: "F32",
@@ -297,7 +297,7 @@ const CONFIGS = [
     repsWt: { gemm: 30, nn: 15, plain: 6 },
   },
   {
-    name: "gemm155-f32-512",
+    name: "gemm-f32-512",
     reason: "bulk-plus: 512x512x512 f32 — B is 1 MiB and every fetch streams; the blocked walk's cache law is the whole game at this size",
     elem: "f32",
     suffix: "F32",
@@ -309,7 +309,7 @@ const CONFIGS = [
     repsWt: { gemm: 6, nn: 3, plain: 3 },
   },
   {
-    name: "gemm155-f32-tiny-1x1x1",
+    name: "gemm-f32-tiny-1x1x1",
     reason: "tiny: 1x1x1 f32 — the wrapper and the guard are the whole cost; the vector arm must not tax the singleton",
     elem: "f32",
     suffix: "F32",
@@ -321,7 +321,7 @@ const CONFIGS = [
     repsWt: { gemm: 40000, nn: 40000, plain: 40000 },
   },
   {
-    name: "gemm155-f32-tiny-2x3x2",
+    name: "gemm-f32-tiny-2x3x2",
     reason: "tiny: 2x3x2 f32 — the correctness-pin shape the suites hold; wrapper-bound like the singleton",
     elem: "f32",
     suffix: "F32",
@@ -333,7 +333,7 @@ const CONFIGS = [
     repsWt: { gemm: 40000, nn: 40000, plain: 40000 },
   },
   {
-    name: "gemm155-f32-tiny-k1",
+    name: "gemm-f32-tiny-k1",
     reason: "tiny: 5x1x4 f32 — k == 1, the empty-group walk: every column rides the k tail's scalar terms",
     elem: "f32",
     suffix: "F32",
@@ -345,7 +345,7 @@ const CONFIGS = [
     repsWt: { gemm: 40000, nn: 40000, plain: 40000 },
   },
   {
-    name: "gemm155-f32-nonsquare",
+    name: "gemm-f32-nonsquare",
     reason: "non-square: 41x50x23 f32 — row panels split at m % 4 = 1, columns end at n % 4 = 3",
     elem: "f32",
     suffix: "F32",
@@ -357,7 +357,7 @@ const CONFIGS = [
     repsWt: { gemm: 6000, nn: 6000, plain: 600 },
   },
   {
-    name: "gemm155-f32-tail",
+    name: "gemm-f32-tail",
     reason: "tail-unfriendly: 33x17x9 f32 — one row beyond the panels, one vector column plus a 1-wide scalar tail",
     elem: "f32",
     suffix: "F32",
@@ -369,7 +369,7 @@ const CONFIGS = [
     repsWt: { gemm: 40000, nn: 40000, plain: 4000 },
   },
   {
-    name: "gemm155-f64-64",
+    name: "gemm-f64-64",
     reason: "the f64 twin at 64x64x64: F64x2 lanes, the same tile — the plain loop and kernels' own SIMD-off baseline are the arms (nn ships f32 only)",
     elem: "f64",
     suffix: "",
@@ -381,7 +381,7 @@ const CONFIGS = [
     repsWt: { gemm: 1500, plain: 100 },
   },
   {
-    name: "gemm155-f64-128",
+    name: "gemm-f64-128",
     reason: "the f64 twin at 128x128x128: the column blocks at the f64 tile width (4096 cells = 32 KiB)",
     elem: "f64",
     suffix: "",
@@ -393,7 +393,7 @@ const CONFIGS = [
     repsWt: { gemm: 150, plain: 10 },
   },
   {
-    name: "gemm155-f64-256",
+    name: "gemm-f64-256",
     reason: "the f64 twin at bulk: 256x256x256 — the f64 tile is half the lanes wide, so the blocks carry twice the traffic",
     elem: "f64",
     suffix: "",
@@ -446,8 +446,8 @@ function sourceFor(config, side, reps) {
 async function compileDriver(lines, name, build) {
   const source = lines.join("\n");
   const project = compiler.compileProject(source, {
-    path: `/kernelsgemm155/${name}.rho`,
-    scopes: [{ dir: "/kernelsgemm155", dependencies: repoDependencyTable() }],
+    path: `/kernelsgemm/${name}.rho`,
+    scopes: [{ dir: "/kernelsgemm", dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
     ...(build !== undefined ? { build } : {}),
   });
@@ -574,7 +574,7 @@ async function runWasmtimeLeg(bin, config) {
   // Per-arm pass counts (the config's repsWt table): each arm's work is
   // sized to clear the spawn overhead; the checksum is a per-pass value so
   // the arms still answer byte-identical lines.
-  const dir = mkdtempSync(join(tmpdir(), "gemm155-wt-"));
+  const dir = mkdtempSync(join(tmpdir(), "gemm-wt-"));
   try {
     const files = {};
     const tinyFiles = {};
@@ -713,7 +713,7 @@ async function runWasmtimeLeg(bin, config) {
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "kernelsgemm155",
+  lane: "kernelsgemm",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,
@@ -722,7 +722,7 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/kernelsgemm155-ab.mjs — @rho-libs/kernels' blocked register-tiled vector matmul core (gemm.matmulInto / matmulIntoF32 under the default build) against nn's hand-written F32x4 matmul walk (spelled verbatim from nn/product.rho's matmulImpl, its #[cfg(not(simd))] twin beside it as the pair law), the plain optimized triple loop (i-k-j, register accumulation, in-driver), and kernels' own SIMD-off baseline (the same gemm call compiled under features: [], which runs the #[cfg(not(simd))] scalar arm). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, a measured empty-driver spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting with the empty wall recorded beside the numbers). One timed run = one main() call = the fixed fill + the passes + one checksum line; the scaffolding (allocation, guard, checksum) is the same source text on every side — only the hot walk differs; the checksum reads the LAST pass's cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (every arm accumulates k ascending in the exact scalar order — a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
+    "lab/kernelsgemm-ab.mjs — @rho-libs/kernels' blocked register-tiled vector matmul core (gemm.matmulInto / matmulIntoF32 under the default build) against nn's hand-written F32x4 matmul walk (spelled verbatim from nn/product.rho's matmulImpl, its #[cfg(not(simd))] twin beside it as the pair law), the plain optimized triple loop (i-k-j, register accumulation, in-driver), and kernels' own SIMD-off baseline (the same gemm call compiled under features: [], which runs the #[cfg(not(simd))] scalar arm). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, a measured empty-driver spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting with the empty wall recorded beside the numbers). One timed run = one main() call = the fixed fill + the passes + one checksum line; the scaffolding (allocation, guard, checksum) is the same source text on every side — only the hot walk differs; the checksum reads the LAST pass's cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (every arm accumulates k ascending in the exact scalar order — a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
     "the working-day machine shared with sibling lanes; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
@@ -744,7 +744,7 @@ const record = {
     declaredMinimumOverSimdOff: {
       statement:
         "the vector walk answers at least 2.5x over kernels' own SIMD-off baseline (the same call under features: []) at every shape of 64^3 and larger, on both engines; the tiny rows read ~1.0x there (wrapper-bound, the arm is the same walk)",
-      gate: "tools/kernelsgemm155.test.mjs holds the 64^3 f32 V8 leg of this line on the fast suite",
+      gate: "tools/kernelsgemm.test.mjs holds the 64^3 f32 V8 leg of this line on the fast suite",
     },
   },
   v8: { configs: {} },
@@ -848,6 +848,6 @@ for (const config of configs) {
   }
 }
 
-const outPath = join(args.values.outDir, "kernelsgemm155.json");
+const outPath = join(args.values.outDir, "kernelsgemm.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`wrote ${outPath}`);

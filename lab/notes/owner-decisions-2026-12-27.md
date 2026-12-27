@@ -71,7 +71,7 @@ sweep's recommendation and cost per row:
 | `lab/component-lift-recycle.mjs` | the pinned result's only re-take recipe | keep — deleting it orphans the pin's re-take path | zero |
 | `lab/probes-archive/ab-wasmtime.mjs` | archive coherence | keep — pruning inside a cited archive breaks the unit | zero |
 | `docs/website-decision.md` | the site assessment's decision note | keep until the owner review consumes it; archive-with-the-ledger candidate at the cut | zero |
-| `tests/nnmig159/` (3 files) | landed lane's acceptance fixture, run by nothing | the sharpest row: the repo's own law is that a feature is working only when a test runs it, and this fixture runs nowhere. Either wire it into a test glob (one line in a tools test) or delete it and keep the lab record as provenance — the owner's word | one line, or `git rm` |
+| `tests/nnmig/` (3 files) | landed lane's acceptance fixture, run by nothing | the sharpest row: the repo's own law is that a feature is working only when a test runs it, and this fixture runs nowhere. Either wire it into a test glob (one line in a tools test) or delete it and keep the lab record as provenance — the owner's word | one line, or `git rm` |
 | `demo/electron/pnpm-lock.yaml` | standalone-package install pin | keep | zero |
 | `demo/interop/npm-interop/*/package-lock.json` (3) | offline legs' integrity pins, regenerated per install | keep — deletion costs reproducibility | zero |
 
@@ -109,7 +109,7 @@ docs pages, the retired examples). Every hit, triaged:
 
 | Site | What it says | Verdict and cure |
 |---|---|---|
-| `lab/notes/typed-vectors.md:103` | the vectorizer "in flight on lane vec148" | **stale — cure now.** The vectorizer landed 2026-12-26 (the typed-SIMD slice; ledger row I7's record). One-line revoice to the landed fact. The note is alive — three compiler tests cite it. |
+| `lab/notes/typed-vectors.md:103` | the vectorizer "in flight on a work lane" | **stale — cure now.** The vectorizer landed 2026-12-26 (the typed-SIMD slice; ledger row I7's record). One-line revoice to the landed fact. The note is alive — three compiler tests cite it. |
 | `lab/notes/quality-census-2026-12.md:395` | cure pointer names `docs/libraries.md` | **stale — cure now.** That file was deleted by the docs relocation; the sentence's own alternative (the pack README, or the site's publishing page) survives. One-line re-point. The note is a named keeper of the docs-redesign census. |
 | `lab/notes/quality-census-2026-12.md:16` | "In flight, deliberately not audited" | **stale, low value.** The named surfaces landed since. Optional dated parenthetical: "(landed since; audit them in the next census)". |
 | `lab/notes/examples-audit-2026-12.md:12,194,320,325` | `simd-lanes.rho` "in flight (raw-SIMD lane)" | **stale, one line.** The example exists in the catalog now. One status line at the note head; the rest is the before-state record and stays. |
@@ -186,7 +186,7 @@ One recommendation, executable now as a five-minute commit: **delete
 cleanup row's status cell** (§1). Everything else from the sweep is
 either landed (the SAFE-DELETE pair, the two broken references, the
 hygiene cure) or an owner row in §1's table — of which only
-`tests/nnmig159/` (wire it into a runner or delete it) and the two
+`tests/nnmig/` (wire it into a runner or delete it) and the two
 cut-day retirements (the ledger and the release-prep runbook) need a
 decision rather than a habit. Cost: five minutes plus one owner word.
 

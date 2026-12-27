@@ -46,7 +46,7 @@
 /// the capability-pair law the package spells. The measured three-way
 /// records against nn's hand conv walks, audio's hand FIR arm, the naive
 /// scalar loops and the SIMD-off baselines, on both engines and across
-/// the size sweep, live in `lab/results/kernelsconv159.json`.
+/// the size sweep, live in `lab/results/kernelsconv.json`.
 ///
 /// THE SHAPE LAWS. The 2-D dimensions are zero or positive
 /// (`NegativeDim` names an offender); the valid output is
@@ -525,7 +525,7 @@ fn convolveCore(
 ///   accumulators over sixteen output cells per step (the valid core
 ///   pair's comment carries the walk); a `features = []` build answers
 ///   with the scalar walk alone. Identical bits under every build. The
-///   measured records live in `lab/results/kernelsconv159.json`.
+///   measured records live in `lab/results/kernelsconv.json`.
 ///
 /// # Params
 ///
@@ -660,7 +660,7 @@ pub fn conv2dValidF32(
 ///   same core pair's comment carries the partition); a `features = []`
 ///   build answers with the scalar skip-tap walk for every cell. Identical
 ///   bits under every build. The measured records live in
-///   `lab/results/kernelsconv159.json`.
+///   `lab/results/kernelsconv.json`.
 ///
 /// # Params
 ///
@@ -793,7 +793,7 @@ pub fn conv2dSameF32(
 ///   direct skipping walk spelled scalar. Identical bits under every
 ///   build, and bit-identical to the skipping reference — the padded
 ///   ±0.0 terms move no bit of a chain that started at `+0.0`. The
-///   measured records live in `lab/results/kernelsconv159.json`.
+///   measured records live in `lab/results/kernelsconv.json`.
 ///
 /// # Params
 ///

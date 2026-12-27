@@ -50,8 +50,8 @@ answers zero lane-typed tokens), so the migrated table is 8 files /
 (Migrated away: `nn/product.rho`'s `matmulImpl` and `matmulBlockedImpl`
 pair — both matmuls now ride `kernels/gemm.matmulF32`, the shared
 register-tiled core's own capability pair; the consumer record is
-`lab/results/nnmig159.json`, the kernel-side three-way record
-`lab/results/kernelsgemm155.json`. `denseBackward`'s dW/dX legs and
+`lab/results/nnmig.json`, the kernel-side three-way record
+`lab/results/kernelsgemm.json`. `denseBackward`'s dW/dX legs and
 `dense` ride the migrated `matmul` unchanged.)
 
 ## Grouped by the primitive each site needs
@@ -86,7 +86,7 @@ register-tiled core's own capability pair; the consumer record is
   `tools/capabilities.test.mjs`'s both-builds drivers) pass unchanged
   under both builds. The consumer record — migrated paths vs the hand
   arms they replaced, both engines, nn's own shapes — is
-  `lab/results/nnmig159.json`: parity-or-better at the cost-center
+  `lab/results/nnmig.json`: parity-or-better at the cost-center
   shapes (the api-blocked twin, the scale driver's second tile, the
   64^3 bench shape read 2-11.6x better on V8), with the tiny
   correctness-pin shapes' fixed wrapper premium named beside them.
@@ -214,5 +214,5 @@ lane law for `db`-shaped sites, and either a fused momentum-shaped axpy
 pair or the acceptance of two passes there. The whole-array f32 members
 are already expressible today — their adoption is decided by measured
 regressions, recorded per site in `lab/results/kernelcons.json`; the
-gemm adoption's own consumer record is `lab/results/nnmig159.json`
+gemm adoption's own consumer record is `lab/results/nnmig.json`
 (the first migration slice to move).

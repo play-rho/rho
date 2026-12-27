@@ -774,7 +774,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
       const allowedOf = (method) => {
         if (unitKernels[method]) {
           // The kernels' public name rides an explicit private core behind
-          // it now (the kernels155 window arms): the inliner may fold the
+          // it now (the kernels window arms): the inliner may fold the
           // core in or leave it a call — both spellings pass.
           const pub = unitKernels[method];
           return new Set([pub, `${pub}Core`]);

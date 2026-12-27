@@ -14,7 +14,7 @@
 // identical-results pins run under both builds (tools/capabilities.test.mjs
 // and tools/std-tests-nn.test.mjs), and the consumer record that holds the
 // migrated paths against the hand arms they replaced — call boundary,
-// shape checks and all — is lab/results/nnmig159.json.
+// shape checks and all — is lab/results/nnmig.json.
 
 import "kernels/gemm";
 
@@ -37,8 +37,8 @@ impl Matrix {
   /// each, so the answer is one fixed bit pattern for one input pair
   /// under every build, engine and vectorizer. The measured consumer
   /// record against the hand vector walk this call replaced (wrapper,
-  /// shape checks and all) is lab/results/nnmig159.json; the kernel-side
-  /// three-way record is lab/results/kernelsgemm155.json.
+  /// shape checks and all) is lab/results/nnmig.json; the kernel-side
+  /// three-way record is lab/results/kernelsgemm.json.
   ///
   /// # Example
   ///

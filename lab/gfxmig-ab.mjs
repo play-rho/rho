@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The graphics leg's end-to-end A/B (lab/results/gfxmig159.json) — item
- * 159's consumer migration: the PNG row pair and the YUV converts moved
+ * The graphics leg's end-to-end A/B (lab/results/gfxmig.json) — the
+ * consumer migration's end-to-end record: the PNG row pair and the YUV converts moved
  * onto kernels/bytes' byte-window primitives. Measures the END-TO-END
  * shapes (a real PNG decode, a real image convert) of the MIGRATED tree
  * against the SAME shapes compiled from the BASE commit's graphics
@@ -21,7 +21,7 @@
  * within 1.5x of the batch min). Only within-record ratios are claims;
  * every absolute wall is provisional under its load.
  *
- * Usage: pnpm build && node lab/gfxmig159-ab.mjs [--outDir <dir>] [--smoke]
+ * Usage: pnpm build && node lab/gfxmig-ab.mjs [--outDir <dir>] [--smoke]
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -66,7 +66,7 @@ const { repoDependencyTable, stdDependency, libDependency } = await import(
 // package differs between the two sides (the migration touched graphics'
 // png row pair and YUV converts, the graphics manifest's kernels route and
 // nothing else), so std/binary/kernels resolve from the current tree.
-const baseDir = mkdtempSync(join(tmpdir(), "rho-gfxmig159-base-"));
+const baseDir = mkdtempSync(join(tmpdir(), "rho-gfxmig-base-"));
 execSync(`git archive ${BASE_COMMIT} -- packages/rho-libs/graphics | tar -x -C "${baseDir}"`, {
   cwd: REPO,
   stdio: "pipe",
@@ -190,7 +190,7 @@ async function compileFor(tree, driverPath, source, build) {
 }
 
 const record = {
-  lane: "gfxmig159",
+  lane: "gfxmig",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,
@@ -199,7 +199,7 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/gfxmig159-ab.mjs — the graphics leg's end-to-end A/B (item 159): the migrated tree (branch lane-mig159gfx) against the SAME shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with `git archive a904c8f71 -- packages/rho-libs/graphics | tar`; std/binary/kernels shared — only the graphics package differs). Every side compiled by this repo's built compiler from the same driver source; four sides per shape (migrated/master x default build/features:[]) run interleaved in one process. Counting basis: one instance per side (the tier-up room), one timed run = one main() = the driver's fixed fill + reps + one checksum line; the checksum line must be byte-identical across all four sides (the bit-exactness law through the real pipeline) and __rho_live_objects() 0 after every run; 30 interleaved warm calls, min-of-9 interleaved rounds (order rotated per round), a 3-round churn re-check (re-min within 1.5x of the batch min). Taken on the loaded working-day machine shared with sibling lanes; only within-record ratios are claims, every absolute wall is provisional under its load. The adoption decision's primitive-level rows ride lab/results/kernelsbytes155.json; this record adds the end-to-end deltas (the composition's glue overhead) and the chain-core miss the boundary register keeps",
+    "lab/gfxmig-ab.mjs — the graphics leg's end-to-end A/B (item 159): the migrated tree (branch lane-mig159gfx) against the SAME shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with `git archive a904c8f71 -- packages/rho-libs/graphics | tar`; std/binary/kernels shared — only the graphics package differs). Every side compiled by this repo's built compiler from the same driver source; four sides per shape (migrated/master x default build/features:[]) run interleaved in one process. Counting basis: one instance per side (the tier-up room), one timed run = one main() = the driver's fixed fill + reps + one checksum line; the checksum line must be byte-identical across all four sides (the bit-exactness law through the real pipeline) and __rho_live_objects() 0 after every run; 30 interleaved warm calls, min-of-9 interleaved rounds (order rotated per round), a 3-round churn re-check (re-min within 1.5x of the batch min). Taken on the loaded working-day machine shared with sibling lanes; only within-record ratios are claims, every absolute wall is provisional under its load. The adoption decision's primitive-level rows ride lab/results/kernelsbytes.json; this record adds the end-to-end deltas (the composition's glue overhead) and the chain-core miss the boundary register keeps",
   shapes: {},
 };
 
@@ -208,7 +208,7 @@ try {
     const source = config.path ? readFileSync(join(REPO, config.path), "utf8") : config.source;
     const driverPath = config.path
       ? join(REPO, config.path)
-      : join(REPO, "tools", "gfxmig159-decode-probe.rho");
+      : join(REPO, "tools", "gfxmig-decode-probe.rho");
     const sides = {};
     for (const tree of ["migrated", "master"]) {
       for (const build of [undefined, { features: [] }]) {
@@ -279,7 +279,7 @@ try {
   record.loadAverageAtEnd = osMod.loadavg().map((v) => v.toFixed(2)).join(" ");
   record.loadCaveat =
     "the parallel-agent working-day machine; the interleaved min-of-rounds ratios are the reading, never the absolute walls — each shape's four sides share one round window, and the base-sanity ratio (the unchanged per-pixel baselines under both trees) is the noise floor the reading carries beside it";
-  const outPath = join(args.values.outDir, "gfxmig159.json");
+  const outPath = join(args.values.outDir, "gfxmig.json");
   writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
   console.log(`wrote ${outPath}`);
 } finally {

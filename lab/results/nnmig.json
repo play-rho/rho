@@ -1,5 +1,5 @@
 {
-  "lane": "nnmig159",
+  "lane": "nnmig",
   "date": "2026-12-26",
   "machine": {
     "node": "v26.15.0",
@@ -7,16 +7,16 @@
     "cpus": 12,
     "cpu": "Apple M4 Pro"
   },
-  "method": "lab/nnmig159-ab.mjs — the nn-matmul migration's consumer record: the MIGRATED paths (the real @rho-libs/nn public API — Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm's matmulF32 since the migration, shape checks, fresh-output allocation and call boundary inside the timed call) against the OLD hand arms they replaced, spelled verbatim from the pre-migration nn/product.rho capability pairs (the #[cfg(simd)] F32x4 walk and its #[cfg(not(simd))] scalar twin behind matmul, the register-tiled tile walk and its scalar twin behind matmulBlocked) around the same public-call shape. Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads the LAST pass's last cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (both sides accumulate k ascending in the exact scalar order — a divergence is a bug, not a rounding story) and zero live objects after every V8 run. Shapes are nn's own tests', examples' and bench records'. Only within-record ratios are claims, every absolute wall is provisional under its load",
+  "method": "lab/nnmig-ab.mjs — the nn-matmul migration's consumer record: the MIGRATED paths (the real @rho-libs/nn public API — Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm's matmulF32 since the migration, shape checks, fresh-output allocation and call boundary inside the timed call) against the OLD hand arms they replaced, spelled verbatim from the pre-migration nn/product.rho capability pairs (the #[cfg(simd)] F32x4 walk and its #[cfg(not(simd))] scalar twin behind matmul, the register-tiled tile walk and its scalar twin behind matmulBlocked) around the same public-call shape. Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads the LAST pass's last cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (both sides accumulate k ascending in the exact scalar order — a divergence is a bug, not a rounding story) and zero live objects after every V8 run. Shapes are nn's own tests', examples' and bench records'. Only within-record ratios are claims, every absolute wall is provisional under its load",
   "loadAverageAtStart": "41.93 51.73 49.47",
   "loadCaveat": "the working-day machine shared with sibling lanes; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
   "gate": {
-    "statement": "parity-or-better required of the migrated paths against the old hand arms on both engines (migrated/on over hand/on at or under the 1.10 parity bar kernelcons uses for consumer-level wrapper comparisons) at every shape where the product is a measured cost center — the api-blocked, scale-tile and bench-64 configs, the shapes whose drivers and bench records pin the matmul as work — where the kernel already beat the hand walk standalone 2.4-10.7x (lab/results/kernelsgemm155.json); this record proves the call boundary does not eat it. The three one-panel pin shapes (api-sq3, api-ns, api-rowcol) and mlp-dense exist in the tests as correctness pins, not cost centers: there the migrated path pays the shared kernel's fixed per-call boundary (wrapper checks, overwrite fill, core dispatch — measured ~80-100ns absolute against the hand call's ~100-125ns whole cost), and the record names that premium as the measured miss it is instead of tuning it away with a threshold carve-out that would re-add a second walk to the unit",
+    "statement": "parity-or-better required of the migrated paths against the old hand arms on both engines (migrated/on over hand/on at or under the 1.10 parity bar kernelcons uses for consumer-level wrapper comparisons) at every shape where the product is a measured cost center — the api-blocked, scale-tile and bench-64 configs, the shapes whose drivers and bench records pin the matmul as work — where the kernel already beat the hand walk standalone 2.4-10.7x (lab/results/kernelsgemm.json); this record proves the call boundary does not eat it. The three one-panel pin shapes (api-sq3, api-ns, api-rowcol) and mlp-dense exist in the tests as correctness pins, not cost centers: there the migrated path pays the shared kernel's fixed per-call boundary (wrapper checks, overwrite fill, core dispatch — measured ~80-100ns absolute against the hand call's ~100-125ns whole cost), and the record names that premium as the measured miss it is instead of tuning it away with a threshold carve-out that would re-add a second walk to the unit",
     "source": "the kernelcons record's parity bar, applied to the consumer-level cost-center shapes"
   },
   "v8": {
     "configs": {
-      "nnmig159-api-sq3": {
+      "nnmig-api-sq3": {
         "reason": "nn_api.rho's square pin shape: gridM(3,3) x gridM(3,3) — one row panel, one scalar column tail",
         "checksum": "1.875",
         "reps": 6000,
@@ -82,7 +82,7 @@
           "migrated matmul over hand (features=[], v8)": 1.2841
         }
       },
-      "nnmig159-api-ns": {
+      "nnmig-api-ns": {
         "reason": "nn_api.rho's non-square pin shape: gridM(2,3) x gridM(3,4) — a remainder row panel, all-vector columns",
         "checksum": "1.875",
         "reps": 6000,
@@ -148,7 +148,7 @@
           "migrated matmul over hand (features=[], v8)": 1.2115
         }
       },
-      "nnmig159-api-rowcol": {
+      "nnmig-api-rowcol": {
         "reason": "nn_api.rho's single-row pin shape: gridM(1,3) x gridM(3,2) — m % 4 and n % 4 tails both walk",
         "checksum": "1.875",
         "reps": 6000,
@@ -214,7 +214,7 @@
           "migrated matmul over hand (features=[], v8)": 2.7423
         }
       },
-      "nnmig159-api-blocked": {
+      "nnmig-api-blocked": {
         "reason": "nn_api.rho's blocked-twin shape: gridM(5,7) x gridM(7,6) — both pairs timed (the driver pins the twins bit-equal here)",
         "checksum": "4.375",
         "reps": 4000,
@@ -298,7 +298,7 @@
           "migrated matmulBlocked over hand (features=[], v8)": 0.5641
         }
       },
-      "nnmig159-mlp-dense": {
+      "nnmig-mlp-dense": {
         "reason": "mlp-xor.rho's first dense layer: the 4x2 input against the 2x2 layer — the example the site showcases",
         "checksum": "1.25",
         "reps": 6000,
@@ -364,7 +364,7 @@
           "migrated matmul over hand (features=[], v8)": 1.5977
         }
       },
-      "nnmig159-scale-tile": {
+      "nnmig-scale-tile": {
         "reason": "nn_scale_api.rho's second tile: gridM(40,33) x gridM(33,37) — every blocked dimension splits; both pairs timed",
         "checksum": "20.625",
         "reps": 1200,
@@ -448,7 +448,7 @@
           "migrated matmulBlocked over hand (features=[], v8)": 0.2662
         }
       },
-      "nnmig159-bench-64": {
+      "nnmig-bench-64": {
         "reason": "the 64x64x64 consumer shape the kernelcons and ndarray records bench — both pairs timed",
         "checksum": "40.0",
         "reps": 150,
@@ -532,7 +532,7 @@
           "migrated matmulBlocked over hand (features=[], v8)": 0.1441
         }
       },
-      "nnmig159-ew-add-4096": {
+      "nnmig-ew-add-4096": {
         "reason": "elementwise add at the kernelcons nn-add-4096 shape (64x64): the migrated public call (shape guard + vectorf32.add + fresh Matrix) against the pre-migration addImpl pair around the same call shape",
         "checksum": "1.75",
         "reps": 1500,
@@ -598,7 +598,7 @@
           "migrated add over hand (features=[], v8)": 0.2037
         }
       },
-      "nnmig159-ew-add-2050": {
+      "nnmig-ew-add-2050": {
         "reason": "the tail shape the kernelcons nn-add-2050 row holds (41x50 = 2050 = 4*512 + 2): the pre-migration stride-4 walk paid its scalar tail, the kernels call walks one loop",
         "checksum": "1.75",
         "reps": 2000,
@@ -664,7 +664,7 @@
           "migrated add over hand (features=[], v8)": 0.1874
         }
       },
-      "nnmig159-ew-scale-4096": {
+      "nnmig-ew-scale-4096": {
         "reason": "the scale at the kernelcons nn-scale-4096 shape (64x64): the migrated public call (vectorf32.scale) against the pre-migration scaleImpl pair",
         "checksum": "0.9375",
         "reps": 1500,
@@ -730,7 +730,7 @@
           "migrated scale over hand (features=[], v8)": 0.1433
         }
       },
-      "nnmig159-ew-hadamard-4096": {
+      "nnmig-ew-hadamard-4096": {
         "reason": "the Hadamard product (64x64) — sub and hadamard are add's own shape and ride it: the migrated public call (vectorf32.mul) against the pre-migration hadamardImpl pair",
         "checksum": "0.625",
         "reps": 1500,
@@ -796,7 +796,7 @@
           "migrated hadamard over hand (features=[], v8)": 0.1854
         }
       },
-      "nnmig159-opt-sgd-4096": {
+      "nnmig-opt-sgd-4096": {
         "reason": "the plain SGD step (64x64, lr 0.01): the migrated public call (axpy with alpha = -lr) against the pre-migration sgdStepImpl pair",
         "checksum": "0.49875",
         "reps": 1500,
@@ -862,7 +862,7 @@
           "migrated sgdStep over hand (features=[], v8)": 0.1046
         }
       },
-      "nnmig159-opt-momentum-4096": {
+      "nnmig-opt-momentum-4096": {
         "reason": "the momentum step at the kernelcons nn-sgd-momentum-4096 shape (64x64, mu 0.9 lr 0.01): the migrated public call (two chained axpy passes) against the pre-migration fused walk",
         "checksum": "0.4965",
         "reps": 1000,
@@ -928,7 +928,7 @@
           "migrated sgdMomentumStep over hand (features=[], v8)": 0.167
         }
       },
-      "nnmig159-bwd-dense-16": {
+      "nnmig-bwd-dense-16": {
         "reason": "denseBackward at a training batch shape (input 64x32, weights 32x16, upstream 64x16): the migrated three-leg call (db as transpose(dY) x ones) against the pre-migration pair whose dW/dX legs already rode the migrated matmul — the comparison isolates the db leg",
         "checksum": "4.0",
         "reps": 400,
@@ -998,7 +998,7 @@
   },
   "wasmtime": {
     "configs": {
-      "nnmig159-api-sq3": {
+      "nnmig-api-sq3": {
         "reason": "nn_api.rho's square pin shape: gridM(3,3) x gridM(3,3) — one row panel, one scalar column tail",
         "checksum": "1.875",
         "repsWt": {
@@ -1085,7 +1085,7 @@
           "migrated matmul over hand (features=[], wasmtime)": 0.9005
         }
       },
-      "nnmig159-api-ns": {
+      "nnmig-api-ns": {
         "reason": "nn_api.rho's non-square pin shape: gridM(2,3) x gridM(3,4) — a remainder row panel, all-vector columns",
         "checksum": "1.875",
         "repsWt": {
@@ -1172,7 +1172,7 @@
           "migrated matmul over hand (features=[], wasmtime)": 1.1616
         }
       },
-      "nnmig159-api-rowcol": {
+      "nnmig-api-rowcol": {
         "reason": "nn_api.rho's single-row pin shape: gridM(1,3) x gridM(3,2) — m % 4 and n % 4 tails both walk",
         "checksum": "1.875",
         "repsWt": {
@@ -1259,7 +1259,7 @@
           "migrated matmul over hand (features=[], wasmtime)": 2.2572
         }
       },
-      "nnmig159-api-blocked": {
+      "nnmig-api-blocked": {
         "reason": "nn_api.rho's blocked-twin shape: gridM(5,7) x gridM(7,6) — both pairs timed (the driver pins the twins bit-equal here)",
         "checksum": "4.375",
         "repsWt": {
@@ -1376,7 +1376,7 @@
           "migrated matmulBlocked over hand (features=[], wasmtime)": 0.3793
         }
       },
-      "nnmig159-mlp-dense": {
+      "nnmig-mlp-dense": {
         "reason": "mlp-xor.rho's first dense layer: the 4x2 input against the 2x2 layer — the example the site showcases",
         "checksum": "1.25",
         "repsWt": {
@@ -1463,7 +1463,7 @@
           "migrated matmul over hand (features=[], wasmtime)": 1.4854
         }
       },
-      "nnmig159-scale-tile": {
+      "nnmig-scale-tile": {
         "reason": "nn_scale_api.rho's second tile: gridM(40,33) x gridM(33,37) — every blocked dimension splits; both pairs timed",
         "checksum": "20.625",
         "repsWt": {
@@ -1580,7 +1580,7 @@
           "migrated matmulBlocked over hand (features=[], wasmtime)": 0.3054
         }
       },
-      "nnmig159-bench-64": {
+      "nnmig-bench-64": {
         "reason": "the 64x64x64 consumer shape the kernelcons and ndarray records bench — both pairs timed",
         "checksum": "40.0",
         "repsWt": {
@@ -1697,7 +1697,7 @@
           "migrated matmulBlocked over hand (features=[], wasmtime)": 0.0812
         }
       },
-      "nnmig159-ew-add-4096": {
+      "nnmig-ew-add-4096": {
         "reason": "elementwise add at the kernelcons nn-add-4096 shape (64x64): the migrated public call (shape guard + vectorf32.add + fresh Matrix) against the pre-migration addImpl pair around the same call shape",
         "checksum": "1.75",
         "repsWt": {
@@ -1799,7 +1799,7 @@
           "migrated add over hand (features=[], wasmtime)": 0.0508
         }
       },
-      "nnmig159-ew-add-2050": {
+      "nnmig-ew-add-2050": {
         "reason": "the tail shape the kernelcons nn-add-2050 row holds (41x50 = 2050 = 4*512 + 2): the pre-migration stride-4 walk paid its scalar tail, the kernels call walks one loop",
         "checksum": "1.75",
         "repsWt": {
@@ -1886,7 +1886,7 @@
           "migrated add over hand (features=[], wasmtime)": 0.054
         }
       },
-      "nnmig159-ew-scale-4096": {
+      "nnmig-ew-scale-4096": {
         "reason": "the scale at the kernelcons nn-scale-4096 shape (64x64): the migrated public call (vectorf32.scale) against the pre-migration scaleImpl pair",
         "checksum": "0.9375",
         "repsWt": {
@@ -1973,7 +1973,7 @@
           "migrated scale over hand (features=[], wasmtime)": 0.0918
         }
       },
-      "nnmig159-ew-hadamard-4096": {
+      "nnmig-ew-hadamard-4096": {
         "reason": "the Hadamard product (64x64) — sub and hadamard are add's own shape and ride it: the migrated public call (vectorf32.mul) against the pre-migration hadamardImpl pair",
         "checksum": "0.625",
         "repsWt": {
@@ -2060,7 +2060,7 @@
           "migrated hadamard over hand (features=[], wasmtime)": 0.051
         }
       },
-      "nnmig159-opt-sgd-4096": {
+      "nnmig-opt-sgd-4096": {
         "reason": "the plain SGD step (64x64, lr 0.01): the migrated public call (axpy with alpha = -lr) against the pre-migration sgdStepImpl pair",
         "checksum": "0.49875",
         "repsWt": {
@@ -2147,7 +2147,7 @@
           "migrated sgdStep over hand (features=[], wasmtime)": 0.0808
         }
       },
-      "nnmig159-opt-momentum-4096": {
+      "nnmig-opt-momentum-4096": {
         "reason": "the momentum step at the kernelcons nn-sgd-momentum-4096 shape (64x64, mu 0.9 lr 0.01): the migrated public call (two chained axpy passes) against the pre-migration fused walk",
         "checksum": "0.4965",
         "repsWt": {
@@ -2234,7 +2234,7 @@
           "migrated sgdMomentumStep over hand (features=[], wasmtime)": 0.0761
         }
       },
-      "nnmig159-bwd-dense-16": {
+      "nnmig-bwd-dense-16": {
         "reason": "denseBackward at a training batch shape (input 64x32, weights 32x16, upstream 64x16): the migrated three-leg call (db as transpose(dY) x ones) against the pre-migration pair whose dW/dX legs already rode the migrated matmul — the comparison isolates the db leg",
         "checksum": "4.0",
         "repsWt": {
@@ -2326,15 +2326,15 @@
   "retaken": {
     "date": "2026-12-26",
     "rows": [
-      "nnmig159-ew-add-4096",
-      "nnmig159-ew-add-2050",
-      "nnmig159-ew-scale-4096",
-      "nnmig159-ew-hadamard-4096",
-      "nnmig159-opt-sgd-4096",
-      "nnmig159-opt-momentum-4096",
-      "nnmig159-bwd-dense-16"
+      "nnmig-ew-add-4096",
+      "nnmig-ew-add-2050",
+      "nnmig-ew-scale-4096",
+      "nnmig-ew-hadamard-4096",
+      "nnmig-opt-sgd-4096",
+      "nnmig-opt-momentum-4096",
+      "nnmig-bwd-dense-16"
     ],
-    "note": "these rows were re-taken by --only passes of lab/nnmig159-ab.mjs against the current package sources and spliced back — every number in this file remains that harness's own output under its per-config calibration guard; the op rows are the post-migration shape (migrated = the public API riding kernels, hand = the pre-migration pairs verbatim)",
+    "note": "these rows were re-taken by --only passes of lab/nnmig-ab.mjs against the current package sources and spliced back — every number in this file remains that harness's own output under its per-config calibration guard; the op rows are the post-migration shape (migrated = the public API riding kernels, hand = the pre-migration pairs verbatim)",
     "loadAverageAtRetakeStart": "19.23 36.30 32.73",
     "loadAverageAtRetakeEnd": "19.33 35.47 32.50"
   }

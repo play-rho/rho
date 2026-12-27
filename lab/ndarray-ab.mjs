@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The ndarray A/B (lab/results/ndarray155.json) — the lane that answers
+ * The ndarray A/B (lab/results/ndarray.json) — the record that answers
  * whether @rho-libs/ndarray's advertised convenience keeps the kernels'
  * gains: every benchmarked path's LIBRARY spelling (the call a consumer
  * writes, shape gates and the output allocation included) against the
@@ -37,7 +37,7 @@
  * its samples. Only within-engine ratios are claims; every absolute wall
  * is provisional under its load.
  *
- * Usage: pnpm build && node lab/ndarray155-ab.mjs [--rounds 3] [--wasmtimeSpawns 5]
+ * Usage: pnpm build && node lab/ndarray-ab.mjs [--rounds 3] [--wasmtimeSpawns 5]
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -90,8 +90,8 @@ const { calibrationReading } = await import(
 async function compileDriver(lines, name) {
   const source = lines.join("\n");
   const project = compiler.compileProject(source, {
-    path: `/ndarray155-ab/${name}.rho`,
-    scopes: [{ dir: "/ndarray155-ab", dependencies: repoDependencyTable() }],
+    path: `/ndarray-ab/${name}.rho`,
+    scopes: [{ dir: "/ndarray-ab", dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
   });
   if (!project.result.ok) {
@@ -103,7 +103,7 @@ async function compileDriver(lines, name) {
 }
 
 /** One instance PER ARM, held across every timed call (the counting basis
- * lab/kernels149-ab.mjs pinned: a fresh instance per run measures Liftoff
+ * lab/kernels-ab.mjs pinned: a fresh instance per run measures Liftoff
  * alone). The stdout sink accumulates every main() call's line; the
  * checksum law reads the LAST line. */
 async function instantiateArm(wasm) {
@@ -135,7 +135,7 @@ function detectWasmtimeVersion() {
  * (process start included — the constant additive the record's method
  * names) and the checksum line. */
 function spawnWasmtime(wasm, slug) {
-  const dir = mkdtempSync(join(tmpdir(), "ndarray155-"));
+  const dir = mkdtempSync(join(tmpdir(), "ndarray-"));
   const path = join(dir, `${slug}.wasm`);
   try {
     writeFileSync(path, wasm);
@@ -984,7 +984,7 @@ const CONFIGS = [
 // ------------------------------------------------------------- the run --
 
 const record = {
-  lane: "ndarray155",
+  lane: "ndarray",
   item: "155",
   date: new Date().toISOString().slice(0, 10),
   machine: {
@@ -994,7 +994,7 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    `lab/ndarray155-ab.mjs — every benchmarked ndarray path's LIBRARY spelling (the call a consumer writes: the shape gate, the output allocation where the form allocates, the kernels core call) against two NAIVE spellings: a plain rho loop over Array[f32] in the same driver, and — the V8 leg only — a plain Float32Array loop spelled in JavaScript with fround at every f32 rounding step. One timed run = one main() call = the fixed fill + reps passes + one checksum line; a config's sides share the driver byte for byte (fill, checksum, and the output allocation where the form allocates one — the naive twin allocates its own fresh output in the same pass, so the A/B isolates the library's shape/broadcast overhead and its kernel choice, not the allocation), and only the hot walk differs; the library's construction (densef32.from's own copy) sits outside the reps loop on both sides alike. Laws before timing: byte-identical checksum lines across the rho sides of a config (a divergence is a bug, not a rounding story), the JS arm's value equal to the rho line's, live objects == 0 after every run, and the cross-engine bit law — each side compiled at the wasmtime reps prints the same line on V8 and under wasmtime. Timing: 3 warm-ups, then min-of-${ROUNDS} interleaved rounds (order rotated per round) with one calibrationReading() between rounds — the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples; the wasmtime leg is one process per spawn, min of ${WASMTIME_SPAWNS} timed spawns per side, the process start riding every wall equally. Only within-engine ratios are claims, every absolute wall is provisional under its load`,
+    `lab/ndarray-ab.mjs — every benchmarked ndarray path's LIBRARY spelling (the call a consumer writes: the shape gate, the output allocation where the form allocates, the kernels core call) against two NAIVE spellings: a plain rho loop over Array[f32] in the same driver, and — the V8 leg only — a plain Float32Array loop spelled in JavaScript with fround at every f32 rounding step. One timed run = one main() call = the fixed fill + reps passes + one checksum line; a config's sides share the driver byte for byte (fill, checksum, and the output allocation where the form allocates one — the naive twin allocates its own fresh output in the same pass, so the A/B isolates the library's shape/broadcast overhead and its kernel choice, not the allocation), and only the hot walk differs; the library's construction (densef32.from's own copy) sits outside the reps loop on both sides alike. Laws before timing: byte-identical checksum lines across the rho sides of a config (a divergence is a bug, not a rounding story), the JS arm's value equal to the rho line's, live objects == 0 after every run, and the cross-engine bit law — each side compiled at the wasmtime reps prints the same line on V8 and under wasmtime. Timing: 3 warm-ups, then min-of-${ROUNDS} interleaved rounds (order rotated per round) with one calibrationReading() between rounds — the min rides EVERY round's samples (a burst only ever inflates a side's wall, never deflates it), while a calibration ratio past the 1.8x burst bar names that round poisoned in the record beside its samples; the wasmtime leg is one process per spawn, min of ${WASMTIME_SPAWNS} timed spawns per side, the process start riding every wall equally. Only within-engine ratios are claims, every absolute wall is provisional under its load`,
   methodDependency:
     "the numbers are the current build's vectorizer's: the ndarray faces delegate their f32 arithmetic to the kernels cores, so a wider recognizer or a leaner emitted window moves these ratios with no change to either package; the drivers, sizes and rep counts are pinned here so a re-run re-takes the same record",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
@@ -1260,7 +1260,7 @@ record.advertisedGains = {
     })),
 };
 
-const outPath = join(args.values.outDir, "ndarray155.json");
+const outPath = join(args.values.outDir, "ndarray.json");
 mkdirSync(args.values.outDir, { recursive: true });
 writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`wrote ${outPath}`);

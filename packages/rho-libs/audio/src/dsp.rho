@@ -81,7 +81,7 @@
 // pins run under both builds (the driver under std/tests and
 // tools/capabilities.test.mjs's identical-results law), and the consumer
 // record that holds the migrated path against the hand arm it replaced
-// is lab/results/kernelsconv159.json.
+// is lab/results/kernelsconv.json.
 
 import "kernels/conv";
 import "std/math";
@@ -267,7 +267,7 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 /// and pays the padded traffic — the same bits, several times the
 /// scalar's wall (the consumer record's fir-reversed row is the honest
 /// no-go). The measured record against the hand F64x2 arm this call
-/// replaced is lab/results/kernelsconv159.json.
+/// replaced is lab/results/kernelsconv.json.
 ///
 /// # Example
 ///

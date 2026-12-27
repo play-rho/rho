@@ -13,7 +13,7 @@
 // (tools/capabilities.test.mjs and tools/std-tests-nn.test.mjs), and the
 // consumer record that holds the migrated paths against the hand arms they
 // replaced — call boundary, shape checks and all — is
-// lab/results/nnmig159.json.
+// lab/results/nnmig.json.
 
 import "kernels/vectorf32";
 import "std/math";
@@ -38,7 +38,7 @@ impl Matrix {
   /// input pair under every build, engine and vectorizer, NaN payloads and
   /// signed zeros included. The measured consumer record against the hand
   /// walk this call replaced (wrapper, shape checks and all) is
-  /// lab/results/nnmig159.json.
+  /// lab/results/nnmig.json.
   pub fn add(self, b: Matrix) -> Result[Matrix, NnErr] {
     self.addImpl(b)
   }

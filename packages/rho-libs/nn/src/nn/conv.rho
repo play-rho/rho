@@ -18,7 +18,7 @@
 // run under both builds (tools/capabilities.test.mjs and
 // tools/std-tests-nn.test.mjs), and the consumer record that holds the
 // migrated paths against the hand arms they replaced — call boundary,
-// shape checks and all — is lab/results/kernelsconv159.json.
+// shape checks and all — is lab/results/kernelsconv.json.
 
 import "kernels/conv" as kconv;
 
@@ -70,7 +70,7 @@ impl Matrix {
   /// both arms, so the answer is one fixed bit pattern under every
   /// build. The measured consumer record against the hand F32x4 walk
   /// this call replaced (wrapper, shape checks and all) is
-  /// lab/results/kernelsconv159.json.
+  /// lab/results/kernelsconv.json.
   pub fn conv2dValid(self, kernel: Matrix) -> Result[Matrix, NnErr] {
     conv2dValidImpl(self, kernel)
   }
@@ -90,7 +90,7 @@ impl Matrix {
   /// rim stays the scalar skip-tap cell, while `features = []` answers
   /// with the scalar skip-tap walk for every cell. Identical bits under
   /// every build. The measured consumer record is
-  /// lab/results/kernelsconv159.json.
+  /// lab/results/kernelsconv.json.
   pub fn conv2dSame(self, kernel: Matrix) -> Result[Matrix, NnErr] {
     conv2dSameImpl(self, kernel)
   }

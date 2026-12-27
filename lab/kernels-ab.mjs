@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The @rho-libs/kernels A/B (lab/results/kernels149.json) — item 149's
- * record: every kernel's accelerated arm (the plain scalar loop the
+ * The @rho-libs/kernels A/B (lab/results/kernels.json) — the package's
+ * measured record: every kernel's accelerated arm (the plain scalar loop the
  * compiler's element-wise vectorizer widens under the default build)
  * against its own scalar baseline (the SAME driver compiled with the SIMD
  * tier off — `features: []`), interleaved in one Node process so both arms
@@ -60,10 +60,10 @@
  * vectorizer's, and the vectorizer is item 148's moving edge — a wider
  * recognizer (guards, offsets, two-lane reductions) or a leaner emitted
  * window moves these ratios without any change to this package or this
- * harness. The drivers and sizes are pinned here so a re-run after vec148
- * lands is the same record re-taken, not a new one.
+ * harness. The drivers and sizes are pinned here so a re-run on the
+ * current tree is the same record re-taken, not a new one.
  *
- * Usage: pnpm build && node lab/kernels149-ab.mjs [--rounds 3]
+ * Usage: pnpm build && node lab/kernels-ab.mjs [--rounds 3]
  */
 
 import { writeFileSync } from "node:fs";
@@ -614,8 +614,8 @@ const CONFIGS = [
 async function compileDriver(lines, name, build) {
   const source = lines.join("\n");
   const project = compiler.compileProject(source, {
-    path: `/kernels149-ab/${name}.rho`,
-    scopes: [{ dir: "/kernels149-ab", dependencies: repoDependencyTable() }],
+    path: `/kernels-ab/${name}.rho`,
+    scopes: [{ dir: "/kernels-ab", dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
     ...(build !== undefined ? { build } : {}),
   });
@@ -662,11 +662,11 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/kernels149-ab.mjs — every kernel's accelerated arm (the default build; the plain scalar loop the element-wise vectorizer widens) against its own scalar baseline (the SAME driver compiled with features: [], the SIMD tier off), per spelling: the @rho-libs/kernels call (checked wrapper over the bare core), the unguarded in-driver naive loop, and the guard-plus-loop-in-one-body naive-checked helper. One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically everywhere; the bit-exactness law holds first (byte-identical stdout across builds AND spellings — SIMD on/off identical results is the acceptance law's own requirement — and live objects 0 after every run); 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds (the compiler's fixed calibration kernel — the machine's own misbias reading, recorded per round); only within-record ratios are claims, every absolute wall is provisional under its load",
+    "lab/kernels-ab.mjs — every kernel's accelerated arm (the default build; the plain scalar loop the element-wise vectorizer widens) against its own scalar baseline (the SAME driver compiled with features: [], the SIMD tier off), per spelling: the @rho-libs/kernels call (checked wrapper over the bare core), the unguarded in-driver naive loop, and the guard-plus-loop-in-one-body naive-checked helper. One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically everywhere; the bit-exactness law holds first (byte-identical stdout across builds AND spellings — SIMD on/off identical results is the acceptance law's own requirement — and live objects 0 after every run); 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds (the compiler's fixed calibration kernel — the machine's own misbias reading, recorded per round); only within-record ratios are claims, every absolute wall is provisional under its load",
   methodDependency:
-    "the accelerated arm's numbers are the vectorizer's (item 148's moving edge): a wider recognizer — guarded prefixes, strided offsets, two-lane reductions — or a leaner emitted window moves these ratios with no change to the package or this harness; the drivers and sizes are pinned here so a re-run after vec148 lands re-takes the same record",
+    "the accelerated arm's numbers are the vectorizer's (item 148's moving edge): a wider recognizer — guarded prefixes, strided offsets, two-lane reductions — or a leaner emitted window moves these ratios with no change to the package or this harness; the drivers and sizes are pinned here so a re-run on the current tree re-takes the same record",
   residuals:
-    "the guard admission's re-take (the perfopt lane): the checked wrappers' early-return length guards joined the scanned stretch and a proven guard discharges the min-bound conjunct it replaced, so the wrapper spellings widen where the call stays live — axpy-f64 and axpy-f32 are the lever's readings (the callee rides over the inline budget, so main keeps calling the widened function). The rows still reading ~1.00x carry the third suspect kernels149 named, measured: the inliner splices the whole checked wrapper into the caller's hot loop BEFORE the vectorizer runs, so the executed loop is the pre-widening scalar copy and the widened original is dead code the emitter strips (the vectorize report still names the dead original's widening — the rows are add-i32, fill and copy, whose callees fit the inline budget). The closure map keeps its refusal (a call in the body), and the f64 reductions widen today through the exact-order chain's two-lane extract (they refused when the record was first taken) but read ~1x — the wrapper call inlines pre-vec and V8's own scalar chain matches the window at this size. gemm's strided-offset refusal is gone: the offset windows (the perfwin lane) widened matmulInto's inner j walk (see the config's reason)",
+    "the guard admission's re-take (the perfopt lane): the checked wrappers' early-return length guards joined the scanned stretch and a proven guard discharges the min-bound conjunct it replaced, so the wrapper spellings widen where the call stays live — axpy-f64 and axpy-f32 are the lever's readings (the callee rides over the inline budget, so main keeps calling the widened function). The rows still reading ~1.00x carry the third suspect the first take named, measured: the inliner splices the whole checked wrapper into the caller's hot loop BEFORE the vectorizer runs, so the executed loop is the pre-widening scalar copy and the widened original is dead code the emitter strips (the vectorize report still names the dead original's widening — the rows are add-i32, fill and copy, whose callees fit the inline budget). The closure map keeps its refusal (a call in the body), and the f64 reductions widen today through the exact-order chain's two-lane extract (they refused when the record was first taken) but read ~1x — the wrapper call inlines pre-vec and V8's own scalar chain matches the window at this size. gemm's strided-offset refusal is gone: the offset windows (the perfwin lane) widened matmulInto's inner j walk (see the config's reason)",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat: `the machine's own load rides beside the numbers: load average at start ${loadStart
     .map((v) => v.toFixed(2))
@@ -785,6 +785,6 @@ for (const config of CONFIGS) {
 const loadEnd = osMod.loadavg();
 record.loadAverageAtEnd = loadEnd.map((v) => v.toFixed(2)).join(" ");
 
-const outPath = join(args.values.outDir, "kernels149.json");
+const outPath = join(args.values.outDir, "kernels.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`wrote ${outPath}`);

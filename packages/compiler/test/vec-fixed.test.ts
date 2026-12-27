@@ -4,8 +4,8 @@ import { compile, instantiateRho } from "../src/index.js";
 import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
 
 /**
- * The fixed-array windows (the perfopt lane's rank-8 lever, vec148's owed
- * item): a fixed array `[T; N]` is a value struct whose length is IN THE
+ * The fixed-array windows (the perfopt lane's rank-8 lever, the coverage
+ * extension's owed lever): a fixed array `[T; N]` is a value struct whose length is IN THE
  * TYPE, and the one carrier whose loop needs no runtime length proof at
  * all. The constraint is the representation, and the recognizer reads the
  * lowering's two shapes for what they are:
@@ -646,7 +646,7 @@ fn main() -> i32 {
     assert.equal(rem.reason, "bound is not a length");
   });
 
-  // THE HONEST NO-GO (vec148's owed item, recorded not skipped): the two
+  // THE HONEST NO-GO (the coverage extension's owed lever, recorded not skipped): the two
   // memory-backed representations — the N > 16 loop snapshot and the heap
   // struct's inline field — refuse with the call family's reason. There is
   // no length word at +12 for a window check and no contiguous-carrier

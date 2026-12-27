@@ -33,7 +33,7 @@
 /// pair and the pack ride the shuffle/narrow vocabulary. The classes are
 /// pinned beside the rest of the package's laws in the repo's kernels
 /// pins (`tests/kernels/`, wired by the tools test), and the measured
-/// ratios live in the lab record under `lab/results/kernelsbytes155.json`.
+/// ratios live in the lab record under `lab/results/kernelsbytes.json`.
 ///
 /// THE SHAPE LAW. Every checked operation is a thin wrapper — validate,
 /// then call — over a private bare core; the core is where the two arms

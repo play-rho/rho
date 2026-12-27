@@ -1,5 +1,5 @@
 /**
- * The nnmig159 lane's CLI acceptance leg: the three nn api drivers
+ * The nnmig CLI acceptance leg: the three nn api drivers
  * (packages/std/tests/nn_api.rho, nn_scale_api.rho, nn_train.rho — the
  * sources tools/std-tests-nn.test.mjs pins against exact lines and
  * tools/capabilities.test.mjs runs under both builds) run through the
@@ -7,12 +7,12 @@
  * ([profiles.nosimd]), plus the lane's bit-law probe under both builds.
  *
  * The tree commits no driver text of its own: the runner copies the
- * drivers in fresh at every run (tests/nnmig159/run is gitignored), so
+ * drivers in fresh at every run (tests/nnmig/run is gitignored), so
  * nothing can drift from the std tree the pins live in. A driver passes
  * `rho test` when its run exits 0 — leak-checked by the CLI's own law —
  * and the probe passes when every bitwise comparison in it held. Usage:
  *
- *   pnpm build && node tests/nnmig159/drivers.mjs
+ *   pnpm build && node tests/nnmig/drivers.mjs
  */
 
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
@@ -52,7 +52,7 @@ for (const driver of DRIVERS) {
 let ok = true;
 for (const profile of PROFILES) {
   const name = profile === undefined ? "default build" : `features=[] (${profile})`;
-  const out = cli(profile === undefined ? ["test", "tests/nnmig159/run"] : ["test", "tests/nnmig159/run", "--profile", profile]);
+  const out = cli(profile === undefined ? ["test", "tests/nnmig/run"] : ["test", "tests/nnmig/run", "--profile", profile]);
   const passed = (out.match(/✔/g) ?? []).length;
   const failed = (out.match(/✘/g) ?? []).length;
   console.log(`drivers ${name}: ${passed} passed, ${failed} failed`);
@@ -61,7 +61,7 @@ for (const profile of PROFILES) {
 
 for (const profile of PROFILES) {
   const name = profile === undefined ? "default build" : `features=[] (${profile})`;
-  const args = ["test", "tests/nnmig159/probes"];
+  const args = ["test", "tests/nnmig/probes"];
   if (profile !== undefined) args.push("--profile", profile);
   const out = cli(args);
   const failed = (out.match(/✘/g) ?? []).length;
@@ -70,4 +70,4 @@ for (const profile of PROFILES) {
 }
 
 if (!ok) process.exit(1);
-console.log("nnmig159 CLI leg: green under both builds");
+console.log("nnmig CLI leg: green under both builds");

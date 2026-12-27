@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The nn consumers-migration record (lab/results/nnmig159.json) — the
- * nnmig159 lane's consumer A/B: the MIGRATED paths (the real
+ * The nn consumers-migration record (lab/results/nnmig.json) — the
+ * consumer A/B: the MIGRATED paths (the real
  * @rho-libs/nn public API, whose bodies are calls into @rho-libs/kernels'
  * public cores since the migration) against the OLD hand arms they
  * replaced, spelled verbatim from the pre-migration unit sources (the
@@ -34,9 +34,9 @@
  * within-record ratios are claims, every absolute wall is provisional
  * under its load.
  *
- * Usage: pnpm build && node lab/nnmig159-ab.mjs [--rounds 3]
- *   [--skip-wasmtime] [--only nnmig159-ew,nnmig159-opt]
- *   [--merge-into nnmig159.json]
+ * Usage: pnpm build && node lab/nnmig-ab.mjs [--rounds 3]
+ *   [--skip-wasmtime] [--only nnmig-ew,nnmig-opt]
+ *   [--merge-into nnmig.json]
  */
 
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
@@ -59,7 +59,7 @@ const args = parseArgs({
     // The re-take filter: `--only ew,opt` runs a subset of the configs
     // (comma-separated name substrings) so a lane refreshing the rows its
     // work touched can re-take just those, and `--merge-into
-    // nnmig159.json` splices the subset back into the taken record — every
+    // nnmig.json` splices the subset back into the taken record — every
     // number in the merged file stays this harness's own output and the
     // merged record names the re-taken rows.
     only: { type: "string", default: "" },
@@ -694,7 +694,7 @@ const HAND_DENSE_BACKWARD = [
 // sized to clear the spawn overhead.
 const OPS_CONFIGS = [
   {
-    name: "nnmig159-ew-add-4096",
+    name: "nnmig-ew-add-4096",
     reason:
       "elementwise add at the kernelcons nn-add-4096 shape (64x64): the migrated public call (shape guard + vectorf32.add + fresh Matrix) against the pre-migration addImpl pair around the same call shape",
     kind: "op",
@@ -728,7 +728,7 @@ const OPS_CONFIGS = [
     repsWt: { migrated: 150000, hand: 100000 },
   },
   {
-    name: "nnmig159-ew-add-2050",
+    name: "nnmig-ew-add-2050",
     reason:
       "the tail shape the kernelcons nn-add-2050 row holds (41x50 = 2050 = 4*512 + 2): the pre-migration stride-4 walk paid its scalar tail, the kernels call walks one loop",
     kind: "op",
@@ -762,7 +762,7 @@ const OPS_CONFIGS = [
     repsWt: { migrated: 150000, hand: 100000 },
   },
   {
-    name: "nnmig159-ew-scale-4096",
+    name: "nnmig-ew-scale-4096",
     reason:
       "the scale at the kernelcons nn-scale-4096 shape (64x64): the migrated public call (vectorf32.scale) against the pre-migration scaleImpl pair",
     kind: "op",
@@ -780,7 +780,7 @@ const OPS_CONFIGS = [
     repsWt: { migrated: 150000, hand: 100000 },
   },
   {
-    name: "nnmig159-ew-hadamard-4096",
+    name: "nnmig-ew-hadamard-4096",
     reason:
       "the Hadamard product (64x64) — sub and hadamard are add's own shape and ride it: the migrated public call (vectorf32.mul) against the pre-migration hadamardImpl pair",
     kind: "op",
@@ -814,7 +814,7 @@ const OPS_CONFIGS = [
     repsWt: { migrated: 150000, hand: 100000 },
   },
   {
-    name: "nnmig159-opt-sgd-4096",
+    name: "nnmig-opt-sgd-4096",
     reason:
       "the plain SGD step (64x64, lr 0.01): the migrated public call (axpy with alpha = -lr) against the pre-migration sgdStepImpl pair",
     kind: "op",
@@ -848,7 +848,7 @@ const OPS_CONFIGS = [
     repsWt: { migrated: 150000, hand: 100000 },
   },
   {
-    name: "nnmig159-opt-momentum-4096",
+    name: "nnmig-opt-momentum-4096",
     reason:
       "the momentum step at the kernelcons nn-sgd-momentum-4096 shape (64x64, mu 0.9 lr 0.01): the migrated public call (two chained axpy passes) against the pre-migration fused walk",
     kind: "op",
@@ -886,7 +886,7 @@ const OPS_CONFIGS = [
     repsWt: { migrated: 100000, hand: 60000 },
   },
   {
-    name: "nnmig159-bwd-dense-16",
+    name: "nnmig-bwd-dense-16",
     reason:
       "denseBackward at a training batch shape (input 64x32, weights 32x16, upstream 64x16): the migrated three-leg call (db as transpose(dY) x ones) against the pre-migration pair whose dW/dX legs already rode the migrated matmul — the comparison isolates the db leg",
     kind: "op",
@@ -929,7 +929,7 @@ const OPS_CONFIGS = [
 // pair beside the plain one.
 const MATMUL_CONFIGS = [
   {
-    name: "nnmig159-api-sq3",
+    name: "nnmig-api-sq3",
     reason:
       "nn_api.rho's square pin shape: gridM(3,3) x gridM(3,3) — one row panel, one scalar column tail",
     kind: "matmul",
@@ -941,7 +941,7 @@ const MATMUL_CONFIGS = [
     repsWt: { migrated: 100000, hand: 60000 },
   },
   {
-    name: "nnmig159-api-ns",
+    name: "nnmig-api-ns",
     reason:
       "nn_api.rho's non-square pin shape: gridM(2,3) x gridM(3,4) — a remainder row panel, all-vector columns",
     kind: "matmul",
@@ -953,7 +953,7 @@ const MATMUL_CONFIGS = [
     repsWt: { migrated: 100000, hand: 60000 },
   },
   {
-    name: "nnmig159-api-rowcol",
+    name: "nnmig-api-rowcol",
     reason:
       "nn_api.rho's single-row pin shape: gridM(1,3) x gridM(3,2) — m % 4 and n % 4 tails both walk",
     kind: "matmul",
@@ -965,7 +965,7 @@ const MATMUL_CONFIGS = [
     repsWt: { migrated: 100000, hand: 60000 },
   },
   {
-    name: "nnmig159-api-blocked",
+    name: "nnmig-api-blocked",
     reason:
       "nn_api.rho's blocked-twin shape: gridM(5,7) x gridM(7,6) — both pairs timed (the driver pins the twins bit-equal here)",
     kind: "matmul",
@@ -977,7 +977,7 @@ const MATMUL_CONFIGS = [
     repsWt: { migrated: 80000, hand: 40000 },
   },
   {
-    name: "nnmig159-mlp-dense",
+    name: "nnmig-mlp-dense",
     reason:
       "mlp-xor.rho's first dense layer: the 4x2 input against the 2x2 layer — the example the site showcases",
     kind: "matmul",
@@ -989,7 +989,7 @@ const MATMUL_CONFIGS = [
     repsWt: { migrated: 100000, hand: 60000 },
   },
   {
-    name: "nnmig159-scale-tile",
+    name: "nnmig-scale-tile",
     reason:
       "nn_scale_api.rho's second tile: gridM(40,33) x gridM(33,37) — every blocked dimension splits; both pairs timed",
     kind: "matmul",
@@ -1001,7 +1001,7 @@ const MATMUL_CONFIGS = [
     repsWt: { migrated: 24000, hand: 12000 },
   },
   {
-    name: "nnmig159-bench-64",
+    name: "nnmig-bench-64",
     reason:
       "the 64x64x64 consumer shape the kernelcons and ndarray records bench — both pairs timed",
     kind: "matmul",
@@ -1068,8 +1068,8 @@ function sourceFor(config, arm, reps) {
 async function compileDriver(lines, name, build) {
   const source = lines.join("\n");
   const project = compiler.compileProject(source, {
-    path: `/nnmig159/${name}.rho`,
-    scopes: [{ dir: "/nnmig159", dependencies: repoDependencyTable() }],
+    path: `/nnmig/${name}.rho`,
+    scopes: [{ dir: "/nnmig", dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
     ...(build !== undefined ? { build } : {}),
   });
@@ -1205,7 +1205,7 @@ async function runWasmtimeLeg(bin, config) {
   // Per-arm pass counts (the config's repsWt table): each arm's work is
   // sized to clear the spawn overhead; the checksum is a per-pass value so
   // the arms still answer byte-identical lines.
-  const dir = mkdtempSync(join(tmpdir(), "nnmig159-wt-"));
+  const dir = mkdtempSync(join(tmpdir(), "nnmig-wt-"));
   try {
     const files = {};
     const tinyFiles = {};
@@ -1324,7 +1324,7 @@ async function runWasmtimeLeg(bin, config) {
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "nnmig159",
+  lane: "nnmig",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,
@@ -1333,7 +1333,7 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/nnmig159-ab.mjs — the nn consumers-migration lane's consumer record, two halves on one counting basis. The matmul half: the migrated paths (Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm's matmulF32 since that migration) against the OLD hand arms they replaced, spelled verbatim from the pre-migration nn/product.rho capability pairs (the register-tiled vector walk and its scalar twin). The op half (the elementwise/optimizer/backward migration's post-take — the shape the kernelcons nn rows anticipated): the migrated paths (Matrix.add / sub / hadamard / scale, sgdStep, sgdMomentumStep, denseBackward — one call each into kernels' public vectorf32 elementwise cores, axpy with alpha = -lr for the plain step, two chained axpy passes reading the already-written velocity' for the momentum step, and the migrated matmul for all three denseBackward legs, db as transpose(dY) x ones) against the OLD hand arms spelled verbatim from the pre-migration nn/elementwise.rho, nn/optim.rho and nn/backward.rho capability pairs — at the whole public-call level (nn's own shape guards, fresh-output construction and the kernels call boundary inside the timed call, both sides alike). Both engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads the LAST pass's primary answer's last cell (a per-pass value, so the wasmtime leg's per-arm pass counts answer identical lines). Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (a divergence is a bug, not a rounding story — the bit-law probe tests/nnmig159/probes/bitlaw.test.rho holds every equivalence on adversarial inputs: signed zeros, infinities, subnormals, NaNs) and zero live objects after every V8 run. Only within-record ratios are claims, every absolute wall is provisional under its load",
+    "lab/nnmig-ab.mjs — the nn consumers-migration lane's consumer record, two halves on one counting basis. The matmul half: the migrated paths (Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm's matmulF32 since that migration) against the OLD hand arms they replaced, spelled verbatim from the pre-migration nn/product.rho capability pairs (the register-tiled vector walk and its scalar twin). The op half (the elementwise/optimizer/backward migration's post-take — the shape the kernelcons nn rows anticipated): the migrated paths (Matrix.add / sub / hadamard / scale, sgdStep, sgdMomentumStep, denseBackward — one call each into kernels' public vectorf32 elementwise cores, axpy with alpha = -lr for the plain step, two chained axpy passes reading the already-written velocity' for the momentum step, and the migrated matmul for all three denseBackward legs, db as transpose(dY) x ones) against the OLD hand arms spelled verbatim from the pre-migration nn/elementwise.rho, nn/optim.rho and nn/backward.rho capability pairs — at the whole public-call level (nn's own shape guards, fresh-output construction and the kernels call boundary inside the timed call, both sides alike). Both engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads the LAST pass's primary answer's last cell (a per-pass value, so the wasmtime leg's per-arm pass counts answer identical lines). Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (a divergence is a bug, not a rounding story — the bit-law probe tests/nnmig/probes/bitlaw.test.rho holds every equivalence on adversarial inputs: signed zeros, infinities, subnormals, NaNs) and zero live objects after every V8 run. Only within-record ratios are claims, every absolute wall is provisional under its load",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
     "the working-day machine shared with sibling lanes; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
@@ -1466,7 +1466,7 @@ for (const config of runConfigs) {
   }
 }
 
-const outPath = join(args.values.outDir, mergePath ?? "nnmig159.json");
+const outPath = join(args.values.outDir, mergePath ?? "nnmig.json");
 if (mergePath) {
   const old = JSON.parse(readFileSync(join(args.values.outDir, mergePath), "utf8"));
   for (const [name, entry] of Object.entries(record.v8.configs)) {
@@ -1484,7 +1484,7 @@ if (mergePath) {
   old.retaken = {
     date: new Date().toISOString().slice(0, 10),
     rows,
-    note: "these rows were re-taken by --only passes of lab/nnmig159-ab.mjs against the current package sources and spliced back — every number in this file remains that harness's own output under its per-config calibration guard; the op rows are the post-migration shape (migrated = the public API riding kernels, hand = the pre-migration pairs verbatim)",
+    note: "these rows were re-taken by --only passes of lab/nnmig-ab.mjs against the current package sources and spliced back — every number in this file remains that harness's own output under its per-config calibration guard; the op rows are the post-migration shape (migrated = the public API riding kernels, hand = the pre-migration pairs verbatim)",
     loadAverageAtRetakeStart: loadStart.map((v) => v.toFixed(2)).join(" "),
     loadAverageAtRetakeEnd: osMod.loadavg().map((v) => v.toFixed(2)).join(" "),
   };

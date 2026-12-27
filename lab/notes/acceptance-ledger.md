@@ -229,12 +229,12 @@ in the acceptance text distinguishes the two shapes from the outside.
    `lab/results/memreuse-retention.json` — 17.29 → 6.28 MiB retained,
    the same shape as the prior record (18.24 → 7.23).
 8. **`lab/walls-ledger.json`** — two master-level coverage reds cured:
-   the kernels lane's `lab/results/kernels149.json` and the
+   the kernels lane's `lab/results/kernels.json` and the
    suggestion lever's `lab/results/suggest-quadratic-ab.json` carried
    measured timings with no ledger row, so
    `tools/walls-retake.test.mjs`'s coverage law red on a fresh master
    checkout. Two `ab-eras` rows added (the kernels row with a live
-   retake through the committed `lab/kernels149-ab.mjs`; the
+   retake through the committed `lab/kernels-ab.mjs`; the
    suggestion row with the harness-null/reason shape, its producing
    script being session tooling that never landed); the coverage law
    answers uncovered: [], unknown: [], bad: 0 and the test re-runs
