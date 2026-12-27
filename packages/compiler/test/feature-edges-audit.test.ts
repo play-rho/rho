@@ -357,14 +357,19 @@ describe("audit: the const-argument grammar's edges", () => {
     assert.equal(modest.liveObjects, 0);
   });
 
-  it("huge heap literal: the same engine boundary answers at the second spelling's width", async () => {
-    // The un-annotated `[0, 1, ...]` spelling lowers one push pair of IR
-    // temps per element, so it crosses the engine's own local budget at a
-    // far narrower width than the `[T; N]` repeat twin above. The compiler
-    // imposes no budget at either spelling and no rho diagnostic names a
-    // size; the pin is the boundary AS IT IS: a width the engine accepts
-    // runs exact and leak-free, a width past it compiles green and dies at
-    // instantiate in the engine's own voice.
+  it("huge heap literal: no engine boundary answers at any width the spelling reaches", async () => {
+    // The un-annotated `[0, 1, ...]` spelling once lowered one push pair of
+    // IR temps per element, and at the wide widths the engine's own local
+    // budget answered at instantiate — this pin held that refusal as the
+    // boundary AS IT WAS. The hoisted receiver/element pair from the cure
+    // makes the spelling's declared local count width-independent, so the
+    // boundary is GONE here: a 30,000-element literal compiles, runs exact
+    // and ends leak-free, inside the harness's normal memory budget (the
+    // merge-per-element shape stays linear and the baseline compiler holds
+    // it; the sweep behind lab/results/wide-literal-liftoff-ab.json holds
+    // the numbers). The engine's local-budget refusal keeps a pinned home
+    // at the `[T; N]` repeat twin above, whose group still lowers
+    // width-proportional locals.
     const elems = Array.from({ length: 20000 }, (_, i) => i % 97);
     const sum = elems.reduce((s, v) => s + v, 0);
     const ok = await run(`
@@ -377,24 +382,17 @@ describe("audit: the const-argument grammar's edges", () => {
     `);
     assert.equal(ok.ret, sum);
     assert.equal(ok.liveObjects, 0);
-    const wide = Array.from({ length: 30000 }, (_, i) => i % 97);
-    const compiled = compile(
-      `
+    const wideElems = Array.from({ length: 30000 }, (_, i) => i % 97);
+    const wide = await run(`
       fn main() -> i32 {
-        let a = [${wide.join(", ")}];
+        let a = [${wideElems.join(", ")}];
         let mut s = 0;
         for v in a { s += v; }
         return s;
       }
-    `,
-      { path: "wide-literal.rho" },
-    );
-    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
-    assert.ok(compiled.wasm !== undefined);
-    await assert.rejects(
-      () => instantiateRho(compiled.wasm!.slice(), () => {}),
-      /local count too large/,
-    );
+    `);
+    assert.equal(wide.ret, wideElems.reduce((s, v) => s + v, 0));
+    assert.equal(wide.liveObjects, 0);
   });
 });
 

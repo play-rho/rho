@@ -1139,7 +1139,7 @@ export interface ExprStmt {
 
 // Expressions
 
-export type UnaryOp = "-" | "!";
+type UnaryOp = "-" | "!";
 
 export type BinaryOp =
   | "+"

@@ -3104,6 +3104,7 @@ import {runApi} from "./commands/api.js";
 import {runDts} from "./commands/dts.js";
 import {runExterns} from "./commands/externs.js";
 import {runInit} from "./commands/init.js";
+import {runAdd, runRemove} from "./commands/add.js";
 import {runPack} from "./commands/pack.js";
 import {runPackage} from "./commands/package.js";
 import {runSync} from "./commands/sync.js";
@@ -3834,6 +3835,10 @@ async function runCommand(): Promise<void> {
   if (cmd === "lint") return runLint(ctx);
 
   if (cmd === "init" || cmd === "new") return runInit(ctx);
+
+  if (cmd === "add") return runAdd(ctx);
+
+  if (cmd === "remove") return runRemove(ctx);
 
   if (cmd === "package") return runPackage(ctx);
 

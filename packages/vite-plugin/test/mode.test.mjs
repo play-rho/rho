@@ -298,7 +298,7 @@ describe("@play-rho/vite-plugin: the host's mode decides debug", () => {
       const out = await buildApp(dir, join(dir, "index.mjs"), {});
       assert.ok(out.failed, "the build refuses the undeclared std import");
       assert.match(out.failed.message, /imports 'std\/math'/);
-      assert.match(out.failed.message, /declare it in rho\.toml's \[dependencies\]/, "the cure names the entry");
+      assert.match(out.failed.message, /run 'rho add @play-rho\/std'/, "the cure names the add");
       assert.match(out.failed.message, /npm install @play-rho\/std/, "the cure names the install");
       // Declaring the route (and the install) compiles the same project.
       writeFileSync(

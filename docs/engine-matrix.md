@@ -220,7 +220,7 @@ The FEATURE grid above is half the matrix; the program half — every
 example, project, std driver and language pin running bit-for-bit
 identically under every engine — is the parity sweep:
 
-    node tools/wasmparity.mjs        # the whole corpus, Node + wasmtime
+    python3 tools/memwatch.py run --timeout 3600 -- node tools/wasmparity.mjs        # the whole corpus, Node + wasmtime, under the memory-bounded runner
 
 The sweep's exit-status window (wasmtime refuses `proc_exit` codes above
 126) and its skip law (a missing engine skips its leg cleanly) are pinned

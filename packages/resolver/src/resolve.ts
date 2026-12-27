@@ -169,16 +169,23 @@ function resolveRegistryDependency(fromDir: string, dep: ParsedDependency): Reso
   };
 }
 
-/** The cure for a declared-but-uninstalled dependency, in the spelling it declared. */
+/**
+ * The cure for a declared-but-uninstalled dependency, in the spelling it
+ * declared. `rho add <package>` is the one-command cure — it installs
+ * through the project's package manager and leaves the declared entry
+ * standing (an entry that already declares the same package and range is
+ * not a duplicate); the package manager's own install command is the
+ * hand-run fallback. rho never fetches either way.
+ */
 function notInstalledMessage(dep: ParsedDependency, packageName: string): string {
   if (dep.spelling === "npm") {
-    return `dependency '${dep.key}' ({ npm = "${dep.version}" }) is not installed — run 'npm install ${dep.key}' (rho never fetches; installing is npm's job)`;
+    return `dependency '${dep.key}' ({ npm = "${dep.version}" }) is not installed — run 'rho add ${dep.key}' to install it, or 'npm install ${dep.key}' by hand (rho never fetches; installing is the package manager's job)`;
   }
   const table =
     dep.key === packageName
       ? `{ version = "${dep.version}" }`
       : `{ package = "${packageName}", version = "${dep.version}" }`;
-  return `dependency '${dep.key}' (${table}) is not installed — run 'npm install ${packageName}' (rho never fetches; installing is npm's job)`;
+  return `dependency '${dep.key}' (${table}) is not installed — run 'rho add ${packageName}' to install it, or 'npm install ${packageName}' by hand (rho never fetches; installing is the package manager's job)`;
 }
 
 /** How the entry's rho.toml row spells the dependency, as the diagnostics name it. */

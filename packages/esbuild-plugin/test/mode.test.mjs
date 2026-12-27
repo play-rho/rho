@@ -190,7 +190,7 @@ describe("@play-rho/esbuild-plugin: the host's mode decides debug", () => {
         (err) => {
           const text = JSON.stringify(err.errors?.map((e) => e.text) ?? err.message);
           assert.match(text, /imports 'std\/math'/);
-          assert.match(text, /declare it in rho\.toml's \[dependencies\]/);
+          assert.match(text, /run 'rho add @play-rho\/std'/);
           return true;
         },
       );

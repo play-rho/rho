@@ -1731,17 +1731,19 @@ function loadModuleFile(
       // path's first segment is worth mentioning by name — a missing module
       // under a declared dependency root is a common manifest-shaped
       // mistake. When no dependency answers to the leading segment at all,
-      // the hint is the missing-dependency cure: the route must be declared
-      // in rho.toml's [dependencies] — the table spelling naming an npm
-      // package (the install step named beside it; the compiler never
-      // fetches), the string spelling a local path — and nothing resolves
-      // until both steps happened.
+      // the hint is the missing-dependency cure: `rho add` declares the
+      // route in rho.toml's [dependencies] and installs the npm package in
+      // one step (the compiler never fetches, and never guesses which
+      // package ships a route — the user names it), and the hand-written
+      // table spellings — the npm range plus its install, the local path —
+      // are the fallback. Nothing resolves until the entry exists and the
+      // package is installed.
       const head = decl.path.includes("/") ? decl.path.slice(0, decl.path.indexOf("/")) : "";
       const where =
         dep !== undefined
           ? `imports resolve against the importing file's directory, then under dependency '${dep.name}' at '${dep.root}'`
           : head !== ""
-            ? `imports resolve against the importing file's directory; '${head}/...' routes only through [dependencies] — add '${head} = { version = "..." }' (an npm package, then run 'npm install ${head}') or '${head} = "vendor/${head}"' (a local path) to rho.toml's [dependencies]`
+            ? `imports resolve against the importing file's directory; '${head}/...' routes only through [dependencies] — run 'rho add <package>' to declare '${head}' and install the npm package that ships it (rho never guesses the package from node_modules), or add the entry by hand: '${head} = { version = "..." }' (an npm package, then run 'npm install ${head}') or '${head} = "vendor/${head}"' (a local path)`
             : "imports resolve against the importing file's directory";
       errorAt(
         state.diagnostics,

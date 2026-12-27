@@ -25,12 +25,17 @@ manifest entry away.
 
 ## Install and use
 
+In a rho project, add the std by package name: `rho add` records the route
+the imports spell in the manifest's `[dependencies]` and installs the
+package through the project's package manager — installing this package
+at a specific version is how a project pins its std.
+
 ```sh
-npm install @play-rho/std        # pins your project's std version
+rho add @play-rho/std
 ```
 
-A project that wants THIS copy at THIS version declares it in `rho.toml` —
-one dependency entry, the route your imports spell mapped to the package:
+The entry the command writes (the manual fallback is the same entry beside
+`npm install @play-rho/std`):
 
 ```toml
 [dependencies]
@@ -39,11 +44,9 @@ std = { package = "@play-rho/std", version = "^0.1.0" }
 
 `rho` resolves the declared dependency through your project's
 `node_modules`, reads this package's own `rho.toml` for its source root,
-and compiles `import "std/<unit>";` against `src/` — so installing this
-package at a specific version is how a project pins its std. A
-manifest-less single file resolves no dependency at all: an undeclared
-`std/…` import refuses naming both steps (add the dependency to
-`rho.toml`, install it).
+and compiles `import "std/<unit>";` against `src/`. A manifest-less
+single file resolves no dependency at all: an undeclared `std/…` import
+refuses naming both steps (declare the dependency, install it).
 
 Installing is npm's job; the compiler never fetches, and no host injects
 anything. Drop the dependency and its imports refuse — there is no

@@ -54,6 +54,7 @@ export function isTypelessCollectionCtor(expr: Expr): boolean {
 import { formatConstDefault } from "../format.js";
 import { parse } from "../parser.js";
 import { flatDoorValue, boundaryAbiValue } from "../abi.js";
+import { isLinkImportModule } from "../link.js";
 import { Span, makeSpan, mergeSpans } from "../span.js";
 import {
   EnumType,
@@ -93,7 +94,7 @@ import { ConstValue, GenericImplEntry, MethodTemplate, moduleOfName, ExternClass
 import { CONST_INIT_LAW_MESSAGE, foldConstInit } from "./const-fold.js";
 import { DEFINE_MISMATCH_CODE, DEFINE_UNKNOWN_CODE, overrideLiteral } from "./builddefine.js";
 import { COMPTIME_CODE } from "./comptime.js";
-import { exportSignatureDiagnostics, externSignatureDiagnostics, exportClosureWalk, externClosureVoice, fnInvokeDiagnostics, isClosureComposite } from "./signatures.js";
+import { exportSignatureDiagnostics, externSignatureDiagnostics, exportClosureWalk, externClosureVoice, fnInvokeDiagnostics, isClosureComposite, linkDoorSignatureDiagnostics } from "./signatures.js";
 
 /**
  * The `#[export]` attribute a declaration carries, if any — the only form
@@ -191,12 +192,15 @@ return class extends Base {
       });
       if (bad) continue;
       const sig = this.instantiateGenericFn(decl, bindings, 1);
-      // The door boundary: a door's signature carries the flat set only —
-      // the kinds a shared-heap call hands over raw (the scalars, string,
-      // the buffers). A fn value has no door spelling (the callee would
-      // call it through a table the two modules do not share — the handle
-      // wave's business), and the same refusal covers every other
-      // non-boundary shape, naming the type and the fix.
+      // The instantiation seed's own gate: an instantiation door's
+      // signature carries the flat set only — the kinds a shared-heap call
+      // hands over raw (the scalars, string, the buffers). A fn value has
+      // no door spelling (the callee would call it through a table the two
+      // modules do not share — the handle wave's business), and the same
+      // refusal covers every other non-boundary shape, naming the type and
+      // the fix. The package's plain exports' doors are the wider law's —
+      // the export boundary's own set, spelled whole in the section's rows
+      // and read back by the generated surface.
       const doorValues = [...sig.params.map((p) => p.type), sig.returnType];
       for (const value of doorValues) {
         if (flatDoorValue(value) === undefined) {
@@ -1602,14 +1606,21 @@ return class extends Base {
     // what the call site sees, not what the host function itself produces —
     // T stays inside the extern result's flat set (scalars, string, Bytes,
     // Array[byte], unit), and the Err arm rides no host hand at all (the
-    // boundary builds it from the caught exception).
-    externSignatureDiagnostics(
-      this,
-      decl.name,
-      params,
-      declaredReturnType,
-      decl.returnType?.span ?? decl.nameSpan,
-    );
+    // boundary builds it from the caught exception). A LINK-KEY extern (the
+    // `rho.link.<dep>` declarations the generated surface spells) is the
+    // doors' callee side: its signature carries the export boundary's own
+    // set on both positions — the door law, not the host extern's.
+    if (isLinkImportModule(decl.module)) {
+      linkDoorSignatureDiagnostics(this, decl.name, params, declaredReturnType, decl.returnType?.span ?? decl.nameSpan);
+    } else {
+      externSignatureDiagnostics(
+        this,
+        decl.name,
+        params,
+        declaredReturnType,
+        decl.returnType?.span ?? decl.nameSpan,
+      );
+    }
     // An OPTIONAL extern cannot carry an fn parameter: the fn kind crosses
     // the import section as two i32 words the registration machinery
     // serves, while an optional extern dispatches through its one-slot

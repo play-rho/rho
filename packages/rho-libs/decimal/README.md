@@ -10,16 +10,18 @@ fail, and its error names the position in the text.
 
 ## Install
 
-Declare the dependency in your project's `rho.toml` and install the package
-with npm:
+In a rho project, add the package by name: `rho add` records the route the
+imports spell in the manifest's `[dependencies]` and installs the package
+through the project's package manager — the manual fallback is the same
+entry beside `npm install @rho-libs/decimal`:
+
+```sh
+rho add @rho-libs/decimal
+```
 
 ```toml
 [dependencies]
 decimal = { package = "@rho-libs/decimal", version = "^0.1.0" }
-```
-
-```sh
-npm install @rho-libs/decimal
 ```
 
 `import "decimal/decimal";` then resolves under

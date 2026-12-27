@@ -218,6 +218,14 @@ export function lowerModule(
      */
     panic?: boolean;
     /**
+     * The temporaries' labels' lab switch: forces the `$t<count>.<label>`
+     * minting in a release build, so both sides of the memory A/B (the
+     * lane's occupancy records) ride one compiler — the same shape
+     * `strengthDivRem` serves for the i64-division record. Every real
+     * build passes nothing.
+     */
+    tempLabels?: boolean;
+    /**
      * The incremental-lowering session's inputs (`ProjectOptions.reuse`):
      * the host's function-reuse cache, the loaded files' composite layout,
      * and the lowering options the fingerprints bind. Present only when the
@@ -279,6 +287,10 @@ export function lowerModule(
     // unwind): the defer registrations' pad flags and the recorded pad
     // facts. An abort build passes false — no pad flags, no pad bytes.
     opts?.panic === true,
+    // The temporaries' labels' lab switch (`tempLabels`): both sides of the
+    // memory A/B ride one compiler through it. Every real build passes
+    // nothing — a debug build labels through `debugEnabled` alone.
+    opts?.tempLabels === true,
   );
   session?.attach(lowerer);
   const funcs: IrFunc[] = [];

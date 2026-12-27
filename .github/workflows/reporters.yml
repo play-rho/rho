@@ -62,13 +62,13 @@ jobs:
       - name: Structurally check the documents
         run: node tools/reporter-docs.mjs junit.xml test-results.json rho.sarif rho-lint.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rho-test-junit
           path: junit.xml
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rho-lint-sarif
           path: rho.sarif

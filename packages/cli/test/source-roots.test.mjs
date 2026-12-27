@@ -237,7 +237,7 @@ describe("a route mapped to a differently-named package", () => {
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr,
-        `error: rho.toml: dependency 'std' ({ package = "@alice/rho-std", version = "^1.0.0" }) is not installed — run 'npm install @alice/rho-std' (rho never fetches; installing is npm's job)\n`,
+        `error: rho.toml: dependency 'std' ({ package = "@alice/rho-std", version = "^1.0.0" }) is not installed — run 'rho add @alice/rho-std' to install it, or 'npm install @alice/rho-std' by hand (rho never fetches; installing is the package manager's job)\n`,
       );
     }));
 
@@ -284,7 +284,7 @@ describe("the dependency graph a manifest-less file resolves", () => {
       const run = rhoIn(dir, "run", "main.rho");
       assert.equal(run.status, 1);
       assert.match(run.stderr, /imports 'std\/case' — the standard library is an ordinary package/);
-      assert.match(run.stderr, /declare it in rho\.toml's \[dependencies\]/);
+      assert.match(run.stderr, /run 'rho add @play-rho\/std'/);
       assert.match(run.stderr, /npm install @play-rho\/std/);
 
       put(
@@ -296,7 +296,7 @@ describe("the dependency graph a manifest-less file resolves", () => {
       assert.equal(missing.status, 1);
       assert.match(
         missing.stderr,
-        /'geom\/\.\.\.' routes only through \[dependencies\] — add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]/,
+        /'geom\/\.\.\.' routes only through \[dependencies\] — run 'rho add <package>' to declare 'geom' and install the npm package that ships it \(rho never guesses the package from node_modules\), or add the entry by hand: 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\)/,
       );
     }));
 
@@ -312,7 +312,7 @@ describe("the dependency graph a manifest-less file resolves", () => {
       assert.equal(run.status, 1);
       assert.match(
         run.stderr,
-        /add 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\) to rho\.toml's \[dependencies\]/,
+        /run 'rho add <package>' to declare 'geom' and install the npm package that ships it \(rho never guesses the package from node_modules\), or add the entry by hand: 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\)/,
       );
       // The manifest's own package.json — materialized or authored — is not
       // read for the dependency graph: adding one changes nothing.
@@ -339,7 +339,7 @@ describe("the dependency graph a manifest-less file resolves", () => {
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr.split("\n")[0],
-        "main.rho:1:1: error[E0202]: cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — add 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path) to rho.toml's [dependencies]",
+        "main.rho:1:1: error[E0202]: cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — run 'rho add <package>' to declare 'geom' and install the npm package that ships it (rho never guesses the package from node_modules), or add the entry by hand: 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path)",
       );
     }));
 });

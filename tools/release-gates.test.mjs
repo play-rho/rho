@@ -103,7 +103,27 @@ describe("release gate: the doc and the runner stay in lockstep", () => {
   it("every command's targets exist in the repository", () => {
     for (const gate of gates) {
       if (gate.cmd.startsWith("(")) continue; // the computed record
-      const nodeFile = /^(?:node)(?: --test)? ([^\s]+)\b/.exec(gate.cmd);
+      // The memory-bounded runner wraps the heavy gates; validate the
+      // command it launches, after checking the wrapper's own shape.
+      let cmd = gate.cmd;
+      if (cmd.startsWith("python3 tools/memwatch.py run ")) {
+        assert.ok(
+          existsSync(join(ROOT, "tools", "memwatch.py")),
+          `gate '${gate.id}': tools/memwatch.py does not exist`,
+        );
+        const end = cmd.indexOf(" -- ");
+        assert.ok(end > 0, `gate '${gate.id}': the runner command carries no ' -- ' separator`);
+        const options = cmd.slice("python3 tools/memwatch.py run ".length, end).split(" ");
+        for (const option of options) {
+          assert.match(
+            option,
+            /^(--[a-z-]+|[0-9.]+)$/,
+            `gate '${gate.id}': unrecognized runner option '${option}'`,
+          );
+        }
+        cmd = cmd.slice(end + 4);
+      }
+      const nodeFile = /^(?:node)(?: --test)? ([^\s]+)\b/.exec(cmd);
       if (nodeFile) {
         assert.ok(
           existsSync(join(ROOT, nodeFile[1])),
@@ -111,13 +131,13 @@ describe("release gate: the doc and the runner stay in lockstep", () => {
         );
         continue;
       }
-      const pnpmFilter = /^pnpm --filter ([^\s]+) ([a-z:]+)/.exec(gate.cmd);
+      const pnpmFilter = /^pnpm --filter ([^\s]+) ([a-z:]+)/.exec(cmd);
       if (pnpmFilter) {
         const dir = existsSync(join(ROOT, "packages", pnpmFilter[1].split("/")[1], "package.json"));
         assert.ok(dir, `gate '${gate.id}': no package named ${pnpmFilter[1]}`);
         continue;
       }
-      const pnpmScript = /^pnpm ([a-z:-]+)$/.exec(gate.cmd);
+      const pnpmScript = /^pnpm ([a-z:-]+)$/.exec(cmd);
       if (pnpmScript) {
         const scripts = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts ?? {};
         assert.ok(

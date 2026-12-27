@@ -274,11 +274,18 @@ export const collections = [
   // sequence the builtin calls spell, so the two spellings must behave
   // identically — the map one near-byte-identically (CODE-EQ; the residual
   // diff is the spans the staged records carry, never the insert logic).
+  // Since the wide-literal cure's hoisted receiver/key/value slots the literal also
+  // declares three fewer locals than the twin (the twin spells a fresh
+  // receiver read per call), so the residual additionally carries the
+  // re-encoded local indices after the declaration — measured 885 differing
+  // bytes over the shared prefix and an 8-byte length delta on this probe's
+  // two-entry shape; the budgets sit above both with headroom, and the run
+  // law (same result, both leak-free) still pins the insert behavior.
   ["lit/map-literal-eq-builtin",
     'fn main() -> i32 {\n  let m: Map[string, i32] = {"a": 1, "b": 2};\n  return m.len();\n}\n',
     "CODE-EQ",
     { twin: 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  m.set("b", 2);\n  return m.len();\n}\n',
-      maxDiffBytes: 120 }],
+      maxDiffBytes: 1200, maxLenDelta: 32 }],
   ["lit/array-literal-push-law",
     'fn main() -> i32 {\n  let a: Array[i32] = [3, 1, 2];\n  let mut lo = a[0];\n  if a[1] < lo { lo = a[1]; }\n  if a[2] < lo { lo = a[2]; }\n  return a.len() * 10 + lo;\n}\n',
     "", 31],

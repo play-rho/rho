@@ -561,8 +561,9 @@ describe("built website", () => {
       // indexing and for-with-index cards into the guide's collections and
       // loops pages and deleted one more, so the gallery went 102 → 98; the
       // clone and ext-methods showcases joined, so the gallery went
-      // 98 → 100).
-      "docs/examples/index.html": 100,
+      // 98 → 100; season-scan and inline-particles joining the gallery's
+      // two-audience catalog moved it to 102.
+      "docs/examples/index.html": 102,
       "docs/interop/index.html": 3,
     };
 
@@ -1004,9 +1005,11 @@ describe("built website", () => {
     // page carries one door), the multi-file arrivals at 92 (each ?std= door
     // one synthesized main.rho plus the unit's own file; the demo cards ride
     // single-file), and the clone and ext-methods showcases joined as two
-    // single-file ?code= arrivals, the unique total at 622.
+    // single-file ?code= arrivals, the unique total at 622; season-scan and
+    // inline-particles joined the gallery as two more single-file ?code=
+    // arrivals, the unique total at 624.
     assert.equal(stdPayloads, 89, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 622, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 624, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 92, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
@@ -1632,7 +1635,7 @@ describe("built website", () => {
     assert.ok(home.includes("npm install -g @play-rho/cli"), "the landing teaches the published CLI install");
     const start = readFileSync(join(DIST, "docs/start/index.html"), "utf8");
     assert.ok(start.includes("npm install -g @play-rho/cli"), "the getting-started page teaches the published CLI install");
-    assert.ok(start.includes("npm install @play-rho/std"), "the getting-started page teaches the published std install");
+    assert.ok(start.includes("rho add @play-rho/std"), "the getting-started page teaches the std install through rho add");
     assert.ok(!start.includes("not on a registry yet"), "the getting-started page carries pre-registry release narration");
   });
 

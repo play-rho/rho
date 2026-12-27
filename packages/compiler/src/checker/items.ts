@@ -1805,6 +1805,8 @@ return class extends Base {
         `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, ${flatCure}`,
       "extern boundary":
         `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the ${forArray ? "elements" : "fields"} into scalar parameters instead, ${flatCure}`,
+      "link door boundary":
+        `link doors cannot take or return '${name}': ${inline} and a door's crossing carries single values and heap pointers — narrow the door to a plain struct's shape (the flat expansion serves the host boundary's own wire; a door between two modules spells no member list the caller's plain call could speak)`,
     };
     this.error(messages[carrier], span, "E0214");
     return false;
@@ -1922,6 +1924,13 @@ return class extends Base {
           "E0217",
         );
         return false;
+      case "link door boundary":
+        this.error(
+          `link doors cannot take or return '${name}': ${inline} and a door's crossing carries single values and heap pointers — narrow the door to a plain struct's shape (the flat expansion serves the host boundary's own wire; a door between two modules spells no member list the caller's plain call could speak)`,
+          span,
+          "E0217",
+        );
+        return false;
     }
   }
 
@@ -1972,6 +1981,8 @@ return class extends Base {
         `exported functions cannot take or return '${name}': ${view} and the host ABI carries single values and heap pointers — export the array, or flatten the bounds into scalar parameters`,
       "extern boundary":
         `externs cannot take or return '${name}': ${view} and an imported host function receives single values — pass the bounds as scalar parameters instead`,
+      "link door boundary":
+        `link doors cannot take or return '${name}': ${view} and a door's crossing carries single values and heap pointers — pass the bounds as scalar parameters instead`,
       construction: `a slice has no literal or constructor: ${view} built by slicing — write 'xs[start..end]' over an Array[T]/Bytes binding`,
     };
     this.error(messages[carrier], span, "E0216");

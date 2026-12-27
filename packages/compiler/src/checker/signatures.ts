@@ -764,6 +764,124 @@ export function externSignatureDiagnostics(
 }
 
 /**
+ * The link-door face of the extern signature law: the `rho.link.<dep>`
+ * externs the generated link surface spells (and a hand-written one must
+ * keep). The door is the export another rho module calls — the same body,
+ * the same conversion machinery both sides compiled from the rows — so its
+ * signature carries the EXPORT boundary's own set on BOTH positions: a
+ * parameter lifts out exactly like an export's result does, a result
+ * unboxes in exactly like an export's parameter does. The checks are the
+ * export law's, voiced for the door: the value-struct, slice and
+ * inline-enum placements refuse (E0214/E0216/E0217), an fn value refuses
+ * (E0246 — no table the two modules share), the packed-element array's
+ * out-only direction and the table edge the crossing cannot serve refuse,
+ * composites run the closure walk (privacy E0233, members E0234), and
+ * every position must spell as a boundary value (`boundaryAbiValue`) —
+ * the set the section's rows spell whole.
+ */
+export function linkDoorSignatureDiagnostics(
+  checker: Checker,
+  name: string,
+  params: { name: string; type: RhoType; nameSpan: Span }[],
+  returnType: RhoType,
+  returnSpan: Span,
+): void {
+  const refuse = (why: string, span: Span): void => {
+    checker.error(
+      externRestriction(
+        name,
+        `${why} — a link door's signature carries the export boundary's own set on parameters and results alike (the scalars, string, Bytes, the arrays, structs, tuples, enums, Option, Result, Map and Set); narrow the door's shape`,
+      ),
+      span,
+      "E0207",
+    );
+  };
+  for (const param of params) {
+    if (param.type.kind === "error") continue;
+    // An fn PARAMETER refuses with the position law (E0246), the result
+    // side's clause mirrored: no table the two modules share, so no door
+    // carries a callable in either direction (each module's `rho_invoke`
+    // dispatches through its OWN funcref table; the producer side refuses
+    // the kind at every door it can write — the export's E0246 and the
+    // instantiation seed's E0241 — so a hand-written one refuses too).
+    if (param.type.kind === "fn") {
+      checker.error(
+        externRestriction(
+          name,
+          `takes an 'fn' parameter — an fn value crosses between two modules through no shared table (the caller's closures register in the caller's own table); take a boundary kind instead`,
+        ),
+        param.nameSpan,
+        "E0246",
+      );
+      continue;
+    }
+    if (!checker.refuseValueStructPlacement(param.type, param.nameSpan, "link door boundary")) continue;
+    // The packed-element array's direction law, the export side's gate
+    // spelled for the door: the kind crosses OUT only, so a parameter (or
+    // any shape a parameter builds) refuses naming the cure — the closure
+    // walk below would admit the member.
+    const resolvedParam = boundaryAbiValue(param.type);
+    if (resolvedParam !== undefined && valueReachesPackedArray(resolvedParam)) {
+      refuse(
+        `takes a '${typeName(param.type)}' parameter — Array over a '#[repr(packed)]' struct crosses OUT only (a result hands the caller the packed bytes as one value); take 'Bytes' or the element fields as parameters instead`,
+        param.nameSpan,
+      );
+      continue;
+    }
+    // The table edge the boundary conversion cannot serve (the export side's
+    // gate, spelled for the door's parameters — the consumer hands these to
+    // the dependency and the same table-rebuild gap applies).
+    if (boundaryTableValueReachesUnboxed(param.type)) {
+      refuse(
+        `takes a '${typeName(param.type)}' parameter — a Map or Set whose values reach an Array over a struct with unboxed inline storage crosses no door yet (the table's entries cannot be rebuilt at the boundary); gather the rows as an Array of structs, or spell the value as Bytes or the element fields`,
+        param.nameSpan,
+      );
+      continue;
+    }
+    if (isClosureComposite(param.type)) {
+      exportClosureWalk(checker, signatureClosureVoice(checker, name, "takes", param.type, param.nameSpan), param.type);
+      continue;
+    }
+    if (boundaryAbiValue(param.type) === undefined) {
+      refuse(`takes a '${typeName(param.type)}' parameter`, param.nameSpan);
+    }
+  }
+  if (returnType.kind === "error") return;
+  if (!checker.refuseValueStructPlacement(returnType, returnSpan, "link door boundary")) return;
+  // The fn-value position law on the result side (E0246): no table the two
+  // modules share, so no door carries a callable home.
+  if (returnType.kind === "fn") {
+    checker.error(
+      externRestriction(
+        name,
+        `returns an 'fn' value — an fn value crosses between two modules through no shared table (the callee's closures are its own registration surface); return a boundary kind`,
+      ),
+      returnSpan,
+      "E0246",
+    );
+    return;
+  }
+  if (returnType.kind !== "prim" && isClosureComposite(returnType)) {
+    if (boundaryTableValueReachesUnboxed(returnType)) {
+      refuse(
+        `returns '${typeName(returnType)}' — a Map or Set whose values reach an Array over a struct with unboxed inline storage crosses no door yet (the table's entries cannot be rebuilt at the boundary); gather the rows as an Array of structs, or spell the value as Bytes or the element fields`,
+        returnSpan,
+      );
+      return;
+    }
+    exportClosureWalk(checker, signatureClosureVoice(checker, name, "returns", returnType, returnSpan), returnType);
+    return;
+  }
+  const ok =
+    returnType.kind === "prim" && returnType.name === "unit"
+      ? true
+      : boundaryAbiValue(returnType) !== undefined;
+  if (!ok) {
+    refuse(`returns '${typeName(returnType)}'`, returnSpan);
+  }
+}
+
+/**
  * The extern side's voice for the closure walk: the same path-spelled
  * diagnostics the export voice carries, headed by the extern's own noun —
  * the section's import row spells the shape exactly like an export's does,
