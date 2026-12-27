@@ -1,4 +1,4 @@
-// Lab kernel (item 96, f64x2 family): an element-wise f64 mix pass.
+// Lab kernel (f64x2 family): an element-wise f64 mix pass.
 //
 // c[i] = min(a[i]*a[i] + b[i], cap) over 65536 f64 lanes: one multiply, one
 // add, one min per element — the never-trapping float ops the widened

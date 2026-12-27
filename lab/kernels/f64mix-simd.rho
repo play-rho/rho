@@ -1,4 +1,4 @@
-// Lab kernel (item 96, f64x2 family): f64mix.rho's windowed twin.
+// Lab kernel (f64x2 family): f64mix.rho's windowed twin.
 //
 // The two-lane spelling of the element-wise mix: two lanes move per window
 // load/store, and the multiply/add/min are one f64x2 instruction each. The

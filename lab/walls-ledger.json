@@ -951,7 +951,7 @@
           "allocations.argNocap.delta"
         ]
       },
-      "note": "item 20's static-closures lever: the off columns are the era-neutral yardstick (byte-identical to master), the on columns isolate the immortal-pool fold; ARG is the churn prize (2M creations+calls through a barrier), SORT and LOOP name the dispatch-dominated shapes the lever does not touch"
+      "note": "the static-closures lever's record (the immortal-pool fold's A/B): the off columns are the era-neutral yardstick (byte-identical to master), the on columns isolate the immortal-pool fold; ARG is the churn prize (2M creations+calls through a barrier), SORT and LOOP name the dispatch-dominated shapes the lever does not touch"
     },
     {
       "record": "tailcall.json",
@@ -1110,7 +1110,7 @@
           "kernels_wasmtime.i64-div7-chained.ratio"
         ]
       },
-      "note": "item 100 lever 6's verdict record (47bdb395): the power-of-two shift-plus-bias window stays, the multiply-high magic path left the tree after the native div_s measured faster on the built-in engine; the retake re-measures the standing shift paths against the same native baselines"
+      "note": "the division shift-window verdict record (47bdb395): the power-of-two shift-plus-bias window stays, the multiply-high magic path left the tree after the native div_s measured faster on the built-in engine; the retake re-measures the standing shift paths against the same native baselines"
     },
     {
       "record": "vtable-share.json",
@@ -1132,25 +1132,25 @@
           "after_compile_ms_best"
         ]
       },
-      "note": "item 100 lever 5's record (47bdb395): the type-id registry's content-keyed dedup holds a 600-instantiation same-layout fixture at 384024 bytes against the nominal keys' 404391 (5.0% smaller); the retake re-derives both sizes and the compile walls on one compiler"
+      "note": "the type-id registry's layout-dedup record (47bdb395): the content-keyed content-keyed dedup holds a 600-instantiation same-layout fixture at 384024 bytes against the nominal keys' 404391 (5.0% smaller); the retake re-derives both sizes and the compile walls on one compiler"
     },
     {
       "record": "strchar.json",
       "kind": "ab-eras",
-      "reason": "the A/B harness was the landing lane's session tooling and never committed (item 64's merge b788fd8e carried only the record, the pins and the spec text); the before side is master's tip f9d88c92 built in a temp worktree per the record's provenance, so the row keeps the law's coverage without a re-take plan until a harness lands",
-      "note": "item 64's A/B (b788fd8e): the side-index layout against master's walk-from-zero charAt — the 10k-scalar CJK kernel 96.16 -> 0.34 ms median, the 4M-read warm loop ~2100x, the ASCII twin unchanged; the row keeps the coverage law's hand on the record until a committed harness takes it over"
+      "reason": "the A/B harness was the landing lane's session tooling and never committed (the side-index layout's merge b788fd8e carried only the record, the pins and the spec text); the before side is master's tip f9d88c92 built in a temp worktree per the record's provenance, so the row keeps the law's coverage without a re-take plan until a harness lands",
+      "note": "the side-index layout's A/B (b788fd8e): against master's walk-from-zero charAt — the 10k-scalar CJK kernel 96.16 -> 0.34 ms median, the 4M-read warm loop ~2100x, the ASCII twin unchanged; the row keeps the coverage law's hand on the record until a committed harness takes it over"
     },
     {
       "record": "strgrow.json",
       "kind": "ab-eras",
-      "reason": "the string += growth law's A/B harness was session tooling never committed (item 95's landing 57d184f3 carried the record and the grow-to-class law, no lab script); the grow-to-class caps are pinned by free-list tests, the record is the landing's wall evidence",
-      "note": "item 95's A/B (57d184f3): the grow-to-class law measured against the doubling law it replaced — the caps themselves are pinned by the free-list tests, the record is the landing's wall evidence"
+      "reason": "the string += growth law's A/B harness was session tooling never committed (the grow-to-class landing 57d184f3 carried the record and the law, no lab script); the grow-to-class caps are pinned by free-list tests, the record is the landing's wall evidence",
+      "note": "the grow-to-class law's A/B (57d184f3): measured against the doubling law it replaced — the caps themselves are pinned by the free-list tests, the record is the landing's wall evidence"
     },
     {
       "record": "slice-window-ab.json",
       "kind": "ab-eras",
-      "reason": "the slice-window bulk fill/copy A/B ran in the landing lane's session (item 66's 34a6b038 carried the record only; the producing script is not in the tree and not on the archive branch); the window laws themselves are pinned by tests/syntax and the std suites",
-      "note": "item 66's A/B (34a6b038): bulk fill/copy over slice windows and the scope-end un-move measured per driver; the window laws are pinned by tests/syntax and the std suites, the record is the landing's wall evidence"
+      "reason": "the slice-window bulk fill/copy A/B ran in the landing lane's session (landing 34a6b038 carried the record only; the producing script is not in the tree and not on the archive branch); the window laws themselves are pinned by tests/syntax and the std suites",
+      "note": "the slice-window bulk fill/copy A/B (34a6b038): bulk fill/copy over slice windows and the scope-end un-move measured per driver; the window laws are pinned by tests/syntax and the std suites, the record is the landing's wall evidence"
     },
     {
       "record": "scheduling-probe.json",
@@ -1246,7 +1246,7 @@
           "variants.loop:on.bestMs"
         ]
       },
-      "note": "the interprocedural devirtualization lever's evaluation record (item 98): three spellings whose dispatches the specialization proves, each compiled both flag sides through one compiler, interleaved passes with best-of per variant, checksums asserted equal and live == 0 asserted, the callIndirect census showing the proven dispatches gone; the on/off best-of ratios are the claim, absolute walls carry the record's calibration caveat (taken on a loaded machine — the walls-re-take-owed note rides the record)"
+      "note": "the interprocedural devirtualization lever's evaluation record: three spellings whose dispatches the specialization proves, each compiled both flag sides through one compiler, interleaved passes with best-of per variant, checksums asserted equal and live == 0 asserted, the callIndirect census showing the proven dispatches gone; the on/off best-of ratios are the claim, absolute walls carry the record's calibration caveat (taken on a loaded machine — the walls-re-take-owed note rides the record)"
     },
     {
       "record": "threads4-heaps.json",
@@ -1292,7 +1292,7 @@
           "configs.yuv.medianPairedRoundRatio"
         ]
       },
-      "note": "the SIMD-library twins' A/B (item 103's library row): each twin's accelerated arm against its own scalar baseline arm, both compiled from the same driver source on the current tree — era-free, so the quiet re-take re-runs both arms; only within-record ratios are claims, and the record's loadCaveat names the loaded parallel-agent machine it was taken on"
+      "note": "the SIMD-library twins' A/B (the libraries' rows of the SIMD record): each twin's accelerated arm against its own scalar baseline arm, both compiled from the same driver source on the current tree — era-free, so the quiet re-take re-runs both arms; only within-record ratios are claims, and the record's loadCaveat names the loaded parallel-agent machine it was taken on"
     },
     {
       "record": "widenings.json",
@@ -1323,7 +1323,7 @@
           "referenceWalls[0].ratio"
         ]
       },
-      "note": "the pass-widenings A/B (item 99): base = master db3a50ba's compiler dist (the record's own base field names it, so the era side is exact), post = the current master dist; a calibration ratio breaching the load factor names walls re-take owed instead of claiming"
+      "note": "the pass-widenings A/B: base = master db3a50ba's compiler dist (the record's own base field names it, so the era side is exact), post = the current master dist; a calibration ratio breaching the load factor names walls re-take owed instead of claiming"
     },
     {
       "record": "complexity-survey-2026-12-23.json",
@@ -1463,7 +1463,7 @@
           "scenarios.cullFrames.cullMeanMs"
         ]
       },
-      "note": "the platform libraries' three scenarios (item 107's one-time measurement): a minute of audio callbacks with zero overruns on both halves of the audio seam (the offline engine timed per host render call, the shipped worklet processor timed per process() on the audio thread), the target frame rate at 1080p over the recorded WebGL draw (the command stream and the flushed frame — the drawing buffer read back per frame, the only completion a headless OffscreenCanvas can be forced to), and the stable frame rate at 200000 half-float-packed particles on the CPU-side cull path; every budget line rides the browser leg (packages/realhw/test/scenarios.test.mjs), where a red names the regression, and the record's budgetBand names when the wall budgets assert (calibration healthy, load under the band)"
+      "note": "the platform libraries' three scenarios (one-time measurement): a minute of audio callbacks with zero overruns on both halves of the audio seam (the offline engine timed per host render call, the shipped worklet processor timed per process() on the audio thread), the target frame rate at 1080p over the recorded WebGL draw (the command stream and the flushed frame — the drawing buffer read back per frame, the only completion a headless OffscreenCanvas can be forced to), and the stable frame rate at 200000 half-float-packed particles on the CPU-side cull path; every budget line rides the browser leg (packages/realhw/test/scenarios.test.mjs), where a red names the regression, and the record's budgetBand names when the wall budgets assert (calibration healthy, load under the band)"
     },
     {
       "record": "linkbuf-ab.json",
@@ -2439,7 +2439,7 @@
           "walls.score@4M.off.min_of_mins_ms"
         ]
       },
-      "note": "the read-only heap-parameter borrow lever's A/B (rcborrow.ts's elideReadOnlyParamRetains, escape-analysis.md item 1): the score@4M wall's on/off min-of-mins ratio is the headline (0.776 committed, every round on-faster), the static corpus's conversion totals and the final-IR RC-traffic deltas the load-independent channels, the off-build pins riding packages/compiler/test/borrow-params.test.ts"
+      "note": "the read-only heap-parameter borrow lever's A/B (rcborrow.ts's elideReadOnlyParamRetains, escape-analysis.md's first lever): the score@4M wall's on/off min-of-mins ratio is the headline (0.776 committed, every round on-faster), the static corpus's conversion totals and the final-IR RC-traffic deltas the load-independent channels, the off-build pins riding packages/compiler/test/borrow-params.test.ts"
     },
     {
       "record": "vec-offset.json",
@@ -2677,7 +2677,7 @@
           "shapes.png-decode-4097x96-up.ratios.migratedAccelOverMigratedBase"
         ]
       },
-      "note": "the graphics leg's consumer record (item 159: the PNG row pair and the YUV converts moved onto kernels/bytes' byte-window primitives): the yuv shape's migratedOverMasterAccel is the stage composition's glue overhead against the pre-migration hand arm and migratedAccelOverMigratedBase the retained acceleration class (the hand arm's 12.8x over the per-pixel baseline reads 11.0x through the kernel stages); the decode shape's delta reads inside its own base-sanity noise floor on the loaded machine (the decode is inflate+expansion dominated - the row pair's own rows ride kernelsbytes.json), and the graphics-owned chain core (the byte-to-i32 widen and the fixed-point lane chains) stays the recorded exception in tools/consumers-boundary.test.mjs"
+      "note": "the graphics leg's consumer record (the PNG row pair and the YUV converts moved onto kernels/bytes' byte-window primitives): the yuv shape's migratedOverMasterAccel is the stage composition's glue overhead against the pre-migration hand arm and migratedAccelOverMigratedBase the retained acceleration class (the hand arm's 12.8x over the per-pixel baseline reads 11.0x through the kernel stages); the decode shape's delta reads inside its own base-sanity noise floor on the loaded machine (the decode is inflate+expansion dominated - the row pair's own rows ride kernelsbytes.json), and the graphics-owned chain core (the byte-to-i32 widen and the fixed-point lane chains) stays the recorded exception in tools/consumers-boundary.test.mjs"
     },
     {
       "record": "kernelsconv.json",
@@ -2938,7 +2938,7 @@
       "harness": "lab/wide-literal-probe.mjs (the kept minimization probe; the first-call RSS sweep rode the lane's scratch driver under tools/memwatch.py, not kept)",
       "engines": "rho on V8 at the engine's baseline tier (Liftoff), the before side the pre-cure compiler and the after side the cure, each built from its commit era; first-call peak RSS under a 1536 MiB watchdog is the headline, main-call ms and compile ms ride beside it",
       "reason": "the two sides are commit eras of the literal lowering (the per-element temp shape versus the hoisted receiver/value pair) and the A/B's RSS sweep was the lane's scratch driver — the recipe a re-take rebuilds is spelled by the record's own incident/minimization/cure/ab blocks, with the kept probe separating the merge and locals axes; no re-take of its own",
-      "note": "item 166's first-call Liftoff exhaustion record: pre-cure first-call memory grows with merges x declared locals (width squared, the breach threshold between 4096 and 6144 at the fuzz cap), the cure holds every measured width at bounded memory (w12416 peak 196 MiB, w30000 315 MiB past the old engine local-count refusal) while every cured width returns the pre-cure oracle value; packages/compiler/test/wide-literal.test.ts pins the shape"
+      "note": "the wide-literal first-call Liftoff exhaustion record: pre-cure first-call memory grows with merges x declared locals (width squared, the breach threshold between 4096 and 6144 at the fuzz cap), the cure holds every measured width at bounded memory (w12416 peak 196 MiB, w30000 315 MiB past the old engine local-count refusal) while every cured width returns the pre-cure oracle value; packages/compiler/test/wide-literal.test.ts pins the shape"
     },
     {
       "record": "memdiet-pool-ab.json",

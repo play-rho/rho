@@ -1,4 +1,4 @@
-// Lab kernel (item 96, i32x4.dot_i16x8_s): a quantized two-layer dot.
+// Lab kernel (i32x4 dot_i16x8_s shape): a quantized two-layer dot.
 //
 // Two 65536-lane i16 activation vectors (little-endian byte pairs in two
 // Bytes objects) reduce to one dot product: acc += a[i] * b[i], the products

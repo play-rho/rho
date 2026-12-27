@@ -1,4 +1,4 @@
-// Lab kernel (item 96, i8x16 family): a two-plane byte codec's mix stage.
+// Lab kernel (i8x16 family): a two-plane byte codec's mix stage.
 //
 // out[i] = clamp(a[i] + b[i], 0, 255) over 65536 byte pairs — the saturating
 // u8 add the i8x16 family spells with one i8x16.add_sat_u per sixteen bytes.

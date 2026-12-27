@@ -1,6 +1,6 @@
 {
   "date": "2026-12-26",
-  "lever": "item 20's widening: boxed-enum scalar replacement — escape promotion dissolves non-escaping boxed enums into a tag slot plus per-variant payload slots (packages/compiler/src/escape.ts's enum widening, the widen99 landing); this re-take measures the enum-churn kernel through this harness and answers the counters leg",
+  "lever": "the escape promotion's enum widening: boxed-enum scalar replacement — escape promotion dissolves non-escaping boxed enums into a tag slot plus per-variant payload slots (packages/compiler/src/escape.ts's enum widening, the widen99 landing); this re-take measures the enum-churn kernel through this harness and answers the counters leg",
   "base": "master 4ccd41a0d (the widening's parent — the vec widenings, no enum widening), built at /tmp/enum-base",
   "post": "the widening's landing tree, master's widen99 commit 2883099fc, built at /tmp/enum-widen99",
   "machine": {

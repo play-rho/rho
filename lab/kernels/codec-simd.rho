@@ -1,4 +1,4 @@
-// Lab kernel (item 96, i8x16 family): codec.rho's windowed twin.
+// Lab kernel (i8x16 family): codec.rho's windowed twin.
 //
 // Sixteen bytes move per window: the mix is ONE i8x16.add_sat_u per sixteen
 // byte pairs. The checksum matches the scalar kernel bit-identically.

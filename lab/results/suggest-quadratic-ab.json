@@ -1,7 +1,7 @@
 {
   "record": "did-you-mean error-path A/B: the suggestion scan's budget gate, length-window prefilter and direct map iterables measured through a paired pre-fix/post-fix build — one process, one load window, both compilers interleaved",
   "date": "2026-12-25T22:56:06+0800",
-  "survey": "complexity-survey-2026-12-23 item 1 — the did-you-mean error-path quadratic (checker/calls.ts unresolved-call site, checker/env.ts suggestIdentifiers)",
+  "survey": "complexity-survey-2026-12-23's first finding — the did-you-mean error-path quadratic (checker/calls.ts unresolved-call site, checker/env.ts suggestIdentifiers)",
   "base": "master a4091c253",
   "lever": [
     "(a) budget gate — both suggestion sites skip the scan entirely when the diagnostic tape is already at MAX_DIAGNOSTICS (the raise is dropped there, so the walk over every callable spelling was pure waste; the surveyed compute-then-cap shape: 100 of 4000 errors recorded, all 4000 sites scanned)",
