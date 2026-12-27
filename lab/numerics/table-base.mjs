@@ -69,7 +69,7 @@ export const assignStmt = (call, kind) =>
 
 // --------------------------------------------------------- JS checksums --
 const JSDV = new DataView(new ArrayBuffer(8));
-const TWO_32 = 4294967296;
+const TWO_32 = 4294967296n;
 const MASK64 = 0xffffffffffffffffn;
 
 export function bitsSumF64(a) {
@@ -85,7 +85,11 @@ export function bitsSumF32(a) {
   let ck = 0n;
   for (let i = 0; i < a.length; i++) {
     JSDV.setFloat32(0, a[i], true);
-    ck = (ck + BigInt(JSDV.getUint32(0, true))) & MASK64;
+    // Sign-extend the 32-bit pattern into the sum, like the drivers'
+    // `(toBits() as i64)` casts — a negative f32's pattern rides its
+    // signed reading (the closure rows negate; the extension is the
+    // identity for every positive pattern).
+    ck = (ck + BigInt(JSDV.getUint32(0, true) | 0)) & MASK64;
   }
   return BigInt.asIntN(64, ck).toString();
 }

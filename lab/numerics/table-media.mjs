@@ -49,7 +49,15 @@ function bytesFillIntoRow() {
       "the byte-set loop is the language's bulk-store shape — the compiler's deterministic bulk-fill lowering answers it with a memset that beats the splat walk on both engines",
     driver: {
       imports: ['import "kernels/bytes";'],
-      init: ["let n = ${n};", "let mut dst = Bytes.new(n);"],
+      init: [
+        "let n = ${n};",
+        "let mut dst = Bytes.new(n);",
+        "let mut di = 0;",
+        "while di < n {",
+        "  dst.push(0);",
+        "  di += 1;",
+        "}",
+      ],
       libPass: () => ["bytes.fillInto(dst, 7);"],
       plainPass: () => ["let mut i = 0;", "while i < n {", "  dst[i] = 7;", "  i += 1;", "}"],
       sum: () => sumArray("dst", "n", ckByte),
@@ -143,9 +151,15 @@ function bytesAllocRow({ op, call, plainBody, jsRun, cls, bound, reason, sumLine
           "  z.push(0);",
           "  zi += 1;",
           "}",
+          "let srcWin = src[0..n];",
           ...(extraInit ?? []),
         ],
-      libPass: () => (call.kind === "result" ? matchUnit(call.spelling) : [`${call.spelling};`]),
+      libPass: () =>
+        call.kind === "result"
+          ? matchUnit(call.spelling)
+          : call.kind === "plain"
+            ? [`z = ${call.spelling};`]
+            : [`${call.spelling};`],
       plainPass: () => plainBody,
       sum: () => sumLines ?? sumArray("z", "n", ckByte),
     },
@@ -201,7 +215,7 @@ bytesAllocRow({
 
 bytesAllocRow({
   op: "copyInto",
-  call: { spelling: "bytes.copyInto(dst, src[0..n])", kind: "result" },
+  call: { spelling: "bytes.copyInto(dst, srcWin)", kind: "result" },
   cls: "Accelerated",
   bound: "memory",
   smalls: true,
@@ -224,7 +238,7 @@ bytesAllocRow({
 
 bytesAllocRow({
   op: "copy",
-  call: { spelling: "bytes.copy(src[0..n])", kind: "plain" },
+  call: { spelling: "bytes.copy(srcWin)", kind: "plain" },
   cls: "Accelerated",
   bound: "memory",
   plainBody: [
@@ -411,6 +425,7 @@ bytesAllocRow({
   bound: "memory",
   initOverride: INTER_INIT,
   note: "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them",
+  sumLines: sumArray("dst", "3 * n", ckByte),
   plainBody: [
     "let mut i = 0;",
     "while i < n {",
@@ -453,6 +468,7 @@ bytesAllocRow({
   cls: "Accelerated",
   bound: "memory",
   note: "the saturating pack: the i32 pattern carries an over-range and an under-range member so the clamp is exercised",
+  sumLines: sumArray("dst", "n", ckByte),
   plainBody: [
     "let mut i = 0;",
     "while i < n {",

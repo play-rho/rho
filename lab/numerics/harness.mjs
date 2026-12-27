@@ -130,7 +130,9 @@ export function detectWasmtime() {
  * (e.g. ["wasmtime", "run"]). */
 export function runClockedWasmtime(argv, wasmBytes, slug) {
   const dir = mkdtempSync(join(tmpdir(), "numerics-"));
-  const path = join(dir, `${slug}.wasm`);
+  // The slug rides the config name (row ids carry slashes); the file
+  // name stays flat and filesystem-safe.
+  const path = join(dir, `${slug.replace(/[^a-zA-Z0-9._-]+/g, "-")}.wasm`);
   try {
     writeFileSync(path, wasmBytes);
     const proc = spawnSync(argv[0], [...argv.slice(1), path], {

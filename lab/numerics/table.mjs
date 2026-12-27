@@ -126,10 +126,10 @@ function allocatingRow({ module, ty, op, call, kind = "result", plainStep, jsSte
     ...(rust !== undefined ? { rust } : {}),
     driver: {
       imports: [`import "${module}";`],
-      init: [...initStd(ty, { withB, withZ: false }), ...(extraInit ?? [])],
+      init: [...initStd(ty, { withB, withZ: true }), ...(extraInit ?? [])],
       libPass: () => assignStmt(call, kind),
       plainPass: () => [
-        `let mut out: Array[${ty}] = Array.new(n, 0.0);`,
+        `let mut out: Array[${ty}] = Array.new(n, ${ty === I32 ? "0" : "0.0"});`,
         ...plainWalk(plainStep.replace(/z\[/g, "out[")),
         "z = out;",
       ],
@@ -237,11 +237,11 @@ function closureRow({ module, ty, op, call, plainStep, jsStep, helper, smalls })
       helper,
       init: initStd(ty, { withZ: true }),
       libPass: () =>
-        isResult
-          ? [`z = match ${call} { Ok(m) => m, Err(_) => return 1 };`]
-          : op === "mapInto"
-            ? matchUnit(call)
-            : [`z = ${call};`],
+        op === "map"
+          ? [`z = ${call};`]
+          : op === "zipMap"
+            ? [`z = match ${call} { Ok(m) => m, Err(_) => return 1 };`]
+            : matchUnit(call),
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(n, 0.0);`,
         ...plainWalk(plainStep.replace(/z\[/g, "out[")),
@@ -560,6 +560,8 @@ function floatReductions({ module, prefix, ty, smallOps }) {
     op: "countEq",
     accelerated: true,
     smalls: false,
+    scalarVar: "c",
+    resultTy: "i32",
     libAssign: `c = ${prefix}.countEq(a, ${ty === I32 ? "3" : "1.25"});`,
     plainBody: [
       "c = 0;",
@@ -657,6 +659,8 @@ function intReductions({ module, prefix }) {
     ty,
     op: "countEq",
     accelerated: true,
+    scalarVar: "c",
+    resultTy: "i32",
     libAssign: `c = ${prefix}.countEq(a, 3);`,
     plainBody: ["c = 0;", "let mut i = 0;", "while i < n {", "  if a[i] == 3 { c += 1; }", "  i += 1;", "}"],
     jsStep: (a) => {

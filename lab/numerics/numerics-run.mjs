@@ -213,8 +213,10 @@ function repsFor(row, shape, engine) {
 // ------------------------------------------------------------- arms ----
 
 /** The clocked wasmtime spelling of one row's arms (the library and
- * plain twins; the scalar twin is the library source at features:[]). */
-function clockedArms(row, shape, repsWt, plant) {
+ * plain twins; the scalar twin is the library source at features:[]).
+ * The config's own keys fill the drivers' size tokens (the rho
+ * interpolation tokens stay for the language's runtime interpolation). */
+function clockedArms(row, shape, cfgWt, plant) {
   const spell = (passBody) =>
     clockedDriverSource({
       imports: row.driver.imports,
@@ -222,7 +224,7 @@ function clockedArms(row, shape, repsWt, plant) {
       init: row.driver.init,
       passBody,
       sumLines: row.driver.sum(shape),
-    }).replace(/\$\{reps\}/g, String(repsWt));
+    }).replace(/\$\{(\w+)\}/g, (whole, key) => (cfgWt[key] !== undefined ? String(cfgWt[key]) : whole));
   const libBuild =
     plant === "scalar-for-accelerated" ? { features: [] } : plant === "scalar-regression" ? { opt: "none" } : undefined;
   const scalarBuild = plant === "accelerated-for-scalar" ? undefined : plant === "scalar-regression" ? { opt: "none" } : { features: [] };
@@ -341,7 +343,7 @@ async function takeCensus(rows) {
       // the rho arms plus the Rust reference's clocked export.
       if (!SKIP_WASMTIME && wasmtimeBin && shape.leg === "both") {
         const repsWt = repsFor(row, shape, "wasmtime");
-        const prepared = clockedArms(row, shape, repsWt, undefined);
+        const prepared = clockedArms(row, shape, { ...cfg, reps: repsWt }, undefined);
         if (reference.present && row.rust) {
           const rustArgs = row.rust.shape(cfg);
           prepared.rust = {
@@ -634,18 +636,17 @@ async function takeConsumers(record) {
       const repsWt = entry.repsWasmtime;
       for (const side of ["migrated", "hand"]) {
         const spec = entry[side];
-        prepared[side] = {
-          wasm: compileDriver(
-            clockedDriverSource({
-              imports: spec.imports,
-              helper: spec.helper,
-              init: spec.init,
-              passBody: spec.pass,
-              sumLines: spec.sum(cells),
-            }).replace(/\$\{reps\}/g, String(repsWt)),
-            `${entry.name}-wt-${side}`,
-          ),
-        };
+        const clocked = clockedDriverSource({
+          imports: spec.imports,
+          helper: spec.helper,
+          init: spec.init,
+          passBody: spec.pass,
+          sumLines: spec.sum(cells),
+        }).replace(/\$\{(\w+)\}/g, (whole, key) => {
+          const v = { ...cfg, reps: repsWt }[key];
+          return v !== undefined ? String(v) : whole;
+        });
+        prepared[side] = { wasm: compileDriver(clocked, `${entry.name}-wt-${side}`) };
       }
       const wt = await takeWasmtime(cfg, prepared, { rounds: WT_ROUNDS });
       if (parseCk(v8.checksum) !== parseCk(wt.checksum)) {
