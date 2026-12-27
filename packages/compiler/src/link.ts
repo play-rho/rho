@@ -52,6 +52,11 @@ export function linkImportModule(depName: string): string {
   return `rho.link.${depName}`;
 }
 
+/** Whether an extern's import module names a link key (the doors' callee side). */
+export function isLinkImportModule(ns: string): boolean {
+  return ns.startsWith("rho.link.");
+}
+
 /** FNV-1a (64-bit) over a text's UTF-8 bytes — the structural hash. */
 export function fnv1a64(text: string): bigint {
   let hash = 0xcbf29ce484222325n;

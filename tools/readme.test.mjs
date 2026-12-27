@@ -14,7 +14,10 @@ const markdown = readFileSync(README, "utf8");
 /** Every fenced block with its info string, the code and what follows it. */
 function fencedBlocks(text = markdown) {
   const blocks = [];
-  const pattern = /```([a-z]*)\n([\s\S]*?)\n```/g;
+  // Both fence lines allow leading whitespace: the install section nests
+  // its fences in bullet list items, and the front door's blocks must scan
+  // the same way the package READMEs' do.
+  const pattern = /^[ \t]*```([a-z]*)\n([\s\S]*?)\n[ \t]*```/gm;
   for (const match of text.matchAll(pattern)) {
     const rest = markdown.slice(match.index + match[0].length);
     const next = rest.search(/\n```|^## /m);
@@ -189,7 +192,15 @@ describe("README", () => {
     // libraries with npm, then run one file. Repository build instructions
     // belong in CONTRIBUTING.md, not in the product front door.
     assert.match(markdown, /```sh\nnpm install -g @play-rho\/cli\nrho --version\n```/);
-    assert.match(markdown, /```sh\nnpm install @play-rho\/std\nnpm install @rho-libs\/ndarray\n```/);
+    // Writing rho: the dependency change is `rho add` — one command records
+    // the manifest's route and installs the package; the two-step
+    // (npm install plus a hand-written `[dependencies]` entry) is the
+    // spelled-out fallback, never the documented flow. The blocks sit in
+    // bullet list items, so the fence lines carry their indent.
+    assert.match(markdown, /^[ \t]*```sh\n[ \t]*rho add @play-rho\/std\n[ \t]*rho add @rho-libs\/ndarray\n[ \t]*```/m);
+    assert.ok(!/^[ \t]*```sh\n[ \t]*npm install @play-rho\/std\n/m.test(markdown), "the README teaches the two-step dependency edit for a rho project");
+    // Calling a rho-built package: plain npm, no rho manifest, no tool.
+    assert.match(markdown, /^[ \t]*```sh\n[ \t]*npm install <the-package>\n[ \t]*```/m);
     assert.ok(!markdown.includes("pnpm install && pnpm build"), "the README teaches a checkout build instead of the published install");
     assert.ok(!markdown.includes("npm link"), "the README teaches a development link instead of the published install");
     assert.ok(!markdown.includes("not on a registry yet"), "the README carries pre-registry release narration");

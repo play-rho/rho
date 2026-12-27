@@ -1278,7 +1278,6 @@ pub fn loadI64x2(a: Array[i64], index: i32) -> V128 {
 pub fn storeI64x2(mut a: Array[i64], index: i32, v: V128) -> unit {
   a.storeI64x2(index, v.asI64x2())
 }
-
 // The EXTENDED LOADS — `b.load8x8S(i)` and its five twins — read an 8-BYTE
 // window (`byteIndex + 8 <= len` traps like byte access) and widen each byte
 // into an i16 lane (`load8x8S`/`load8x8U`), each i16 pair into an i32 lane

@@ -8,15 +8,16 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "pnpm -r build && node tools/build-tree-clean.mjs",
-    "test": "node --test $(ls tools/*.test.mjs | grep -v browser-contract) tools/tree-sitter/lockstep.test.mjs && pnpm -r test:fast",
-    "test:browser": "node --test tools/browser-contract.test.mjs && node --test tools/security-corpus-chrome.mjs && pnpm --filter @play-rho/site test:browser && pnpm --filter @play-rho/vite-plugin test:browser && pnpm --filter @play-rho/realhw test:browser",
+    "build": "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --quiet -- pnpm -r build && node tools/build-tree-clean.mjs",
+    "test": "python3 tools/memwatch.py run --process-mib 6144 --tree-mib 12288 --quiet -- node --test $(ls tools/*.test.mjs | grep -v -e browser-contract -e ndarray-tests) tools/tree-sitter/lockstep.test.mjs && python3 tools/memwatch.py run --process-mib 6144 --tree-mib 8192 --quiet -- node --test tools/ndarray-tests.test.mjs && python3 tools/memwatch.py run --process-mib 6144 --tree-mib 12288 --quiet -- pnpm -r test:fast",
+    "test:browser": "python3 tools/memwatch.py run --timeout 3600 --quiet -- node --test tools/browser-contract.test.mjs && python3 tools/memwatch.py run --timeout 3600 --quiet -- node --test tools/security-corpus-chrome.mjs && python3 tools/memwatch.py run --timeout 3600 --quiet -- pnpm --filter @play-rho/site test:browser && python3 tools/memwatch.py run --timeout 3600 --quiet -- pnpm --filter @play-rho/vite-plugin test:browser && python3 tools/memwatch.py run --timeout 3600 --quiet -- pnpm --filter @play-rho/realhw test:browser",
     "test:electron": "node demo/electron/test/smoke.mjs",
-    "test:soak": "pnpm --filter @play-rho/compiler test:soak",
+    "test:soak": "python3 tools/memwatch.py run --timeout 600 --quiet -- pnpm --filter @play-rho/compiler test:soak",
     "test:all": "pnpm test && pnpm test:browser && pnpm test:electron && pnpm test:soak",
-    "coverage": "node tools/coverage.mjs",
+    "coverage": "python3 tools/memwatch.py run --timeout 1800 -- node tools/coverage.mjs",
     "typecheck": "pnpm -r typecheck",
-    "bench": "node lab/run.mjs",
+    "bench": "python3 tools/memwatch.py run --timeout 3600 -- node lab/run.mjs",
+    "fuzz": "python3 tools/memwatch.py run --timeout 900 -- node tools/fuzz.mjs",
     "site:preview": "pnpm --filter @play-rho/site preview",
     "site:pictures": "node packages/site/test/browser.mjs --out",
     "clean": "pnpm -r clean"

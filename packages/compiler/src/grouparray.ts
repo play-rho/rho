@@ -783,7 +783,7 @@ export function unboxedStructLayout(elem: RhoType): UnboxedStructLayout | undefi
  */
 type UnboxedArrayHelperKind = "push" | "pop" | "get" | "set";
 
-export interface ParsedUnboxedArrayHelper {
+interface ParsedUnboxedArrayHelper {
   kind: UnboxedArrayHelperKind;
   unchecked: boolean;
   layout: UnboxedStructLayout;

@@ -104,7 +104,7 @@ const GATES = [
   {
     id: "bench-programs",
     title: "every benchmark program in lab/kernels/bench compiles, runs, and leaves zero live objects",
-    cmd: "node lab/bench-run.mjs",
+    cmd: "python3 tools/memwatch.py run --timeout 3600 -- node lab/bench-run.mjs",
     slow: false,
     record: false,
   },
@@ -139,14 +139,14 @@ const GATES = [
   {
     id: "site",
     title: "the website builds from live data; stale or malformed bench data fails the build",
-    cmd: "pnpm --filter @play-rho/site build",
+    cmd: "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 -- pnpm --filter @play-rho/site build",
     slow: true,
     record: false,
   },
   {
     id: "fuzz",
     title: "seeded compiler fuzz plus the formatter invariants (fmt idempotence, never lose a comment)",
-    cmd: "node tools/fuzz.mjs --quiet",
+    cmd: "pnpm fuzz",
     slow: true,
     record: false,
   },

@@ -694,7 +694,7 @@ function emitUnboxedElementLoad(w: ByteWriter, baseL: number, m: UnboxedMember):
 }
 
 /** Emit `rho_array_pushs<sig>(a: i32, ptr: i32)`: the group growth law, then the boxed struct's fields decompose member-wise (handles dup). */
-export function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
+function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
   const n = layout.members.length;
   // params: 0 = a, 1 = ptr; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap,
   // 6 = newData, 7 = i, 8 = base, 9 = dup scratch
@@ -786,7 +786,7 @@ export function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Arra
 }
 
 /** Emit `rho_array_gets<sig>(a: i32, idx: i32, tag: i32) -> i32`: box one element — a fresh struct, the members copied in, handle members DUP'd (the element keeps its own; the fresh copy owns its dups). The receiver rides borrowed (no release). */
-export function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize: number, checked: boolean): Uint8Array {
+function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize: number, checked: boolean): Uint8Array {
   // params: 0 = a, 1 = idx, 2 = tag; locals: 3 = base, 4 = ptr, 5 = dup scratch
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
@@ -819,7 +819,7 @@ export function emitUnboxedArrayGetBody(layout: UnboxedStructLayout, structSize:
 }
 
 /** Emit `rho_array_sets<sig>(a: i32, idx: i32, ptr: i32)`: release the old element's handle words, decompose the new struct member-wise (handles dup), release the struct. The receiver rides borrowed. */
-export function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: boolean): Uint8Array {
+function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: boolean): Uint8Array {
   // params: 0 = a, 1 = idx, 2 = ptr; locals: 3 = base, 4 = dup scratch
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, ValType.I32]));
@@ -856,7 +856,7 @@ export function emitUnboxedArraySetBody(layout: UnboxedStructLayout, checked: bo
 }
 
 /** Emit `rho_array_pops<sig>(a: i32, tag: i32) -> i32`: the staged empty-pop law, then one element boxes member-wise with its handle words MOVED (the element is being retired; its words transfer). The receiver's release closes the body. */
-export function emitUnboxedArrayPopBody(layout: UnboxedStructLayout, structSize: number, checked = true): Uint8Array {
+function emitUnboxedArrayPopBody(layout: UnboxedStructLayout, structSize: number, checked = true): Uint8Array {
   // params: 0 = a, 1 = tag; locals: 2 = newLen, 3 = base, 4 = ptr
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));

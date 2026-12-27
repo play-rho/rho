@@ -55,115 +55,14 @@ Working rules for every item:
   scheduling priority, and Node's `--max-old-space-size` bounds only the
   JavaScript heap; neither bounds native V8 or WebAssembly compiler
   allocations. A breach kills the whole process group, is recorded as a
-  finding with its command and seed, and is never auto-respawned. Until
-  the runner below lands, launch heavy commands only behind an external
-  resident-memory watchdog that enforces the same law.
+  finding with its command and seed, and is never auto-respawned. Launch
+  every heavy command through `tools/memwatch.py run … -- <command>`,
+  which enforces these ceilings, and keep `tools/memwatch.py watch`
+  running as the safety net for commands already started without it.
 
 ## Language
 
 ## Toolchain, libraries and distribution
-
-### 118. The engine matrix's first green composite run
-
-**Why.** The repository's GitHub Actions has never run a workflow — no
-run is registered. The four legs in
-`.github/workflows/engine-matrix.yml` (the Chrome, Firefox and Safari
-contract jobs and the nightly JSC bench) exist, and their local
-equivalents answer where a machine can — the Chrome contract suite
-green, the bench measuring JSC with SpiderMonkey skipping by name, the
-Firefox leg skipping by name without a browser, the Safari leg failing
-loudly with its one-line cure (`safaridriver --enable`) — but no
-composite run has ever answered them, and `docs/engine-matrix.md`'s
-Firefox row publishes its cells from the first green run.
-
-**Change.** The workflows ride the repository's first pushed state and
-the legs answer on the composite: the three browser jobs and the nightly
-bench run green (SpiderMonkey stays out — Mozilla ships no official
-prebuilt `jsshell` for the runners), the bench record uploads as its
-per-commit artifact, and the Firefox cells land in
-`docs/engine-matrix.md` from the green run.
-
-**Acceptance.** The workflow's runs are green on the composite —
-`chrome-contract`, `firefox-contract`, `safari-contract` and the nightly
-`jsc-bench` — with the bench record uploaded as the
-`engine-startup-<commit>` artifact and the Firefox row's cells published
-in `docs/engine-matrix.md` from the green run.
-
-### 161. Npm-first installation and end-user documentation
-
-**Why.** A new user cannot install rho from the instructions as the tree
-stands. The registry answers E404 for `@play-rho/cli`, `@play-rho/std` and
-`@rho-libs/ndarray`; the README discloses that 0.1.0 is unpublished and
-sends the reader to a source-build path in CONTRIBUTING that packs a long
-list of tarballs with pnpm. The root README is a long language tour,
-library-publishing tutorial and maintainer index in one, with
-`mkdir ../consumer` and `npm install ../sample/dist/...tgz` in its main
-library walkthrough. Deep parent-relative paths are concentrated in site
-imports and tooling rather than tracked Markdown, but they show the same
-problem: user guidance is organized around a checkout tree instead of
-`npm install`. Several public package READMEs are stubs, while others mix
-ordinary usage with design essays and maintainer commands.
-
-**Change.** Make npm the primary supported installation: publish the CLI
-and required toolchain packages, then the std and extension libraries, so
-`npm install -g @play-rho/cli` and `npm install @play-rho/std` work without
-a checkout. Treat the publication action as owner-blocked, but prepare and
-verify every package and its README first. Rewrite the root README for
-someone who has never seen the repository: what rho is, one install
-command, one hello-world run, `rho init`, and links to deeper learning;
-move type-system detail, repo layout, benchmarks and contribution rules to
-CONTRIBUTING or dedicated guides. Remove every `../` path from
-new-user-facing instructions; local-tarball recipes belong only in a
-maintainer release runbook. Give every public package README the same
-short shape: install command, minimal working example, essential API
-links and compatibility note, with normal links that work on npm and
-GitHub rather than relative escapes out of the package.
-Keep the two audiences distinct in every install instruction: a plain
-JS/TS project consuming a rho-built package uses npm only and has no
-`rho.toml`; a project authoring rho source manages its rho imports through
-`rho.toml` and `rho add`, never through a second hand-written dependency
-entry after npm install.
-
-**Acceptance.** On a clean machine with only Node and npm, a fresh user
-can install the released CLI from the registry, run `rho --version` and
-the README's first program, scaffold a project, install a library by
-package name and import it without rho sources. Automated checks pin that
-the root and every public package README's install commands use the
-registry package names, that no new-user instruction contains a
-parent-relative filesystem path or source-build workaround, and that
-documented snippets compile and run. Source-checkout instructions remain
-tested in CONTRIBUTING, not in the user path.
-
-### 162. Evaluate whether the website is needed
-
-**Why.** The website is already a private package, separate from what a
-user needs to install and use rho, yet it is woven through the repository.
-It is a React/React Router/Vite application with prerendering, generated
-API and std pages, a browser playground, compiler bundles, search data,
-browser tests and large ignored fixtures. Its preparation script imports
-the compiler, CLI helpers, playground and repository tools; root
-`pnpm build` always builds it, browser and documentation tests depend on
-its assets, and the release ledger and Pages workflow treat it as a gate.
-That makes every compiler, CLI, example or documentation change pay a
-website-maintenance cost before the first npm release has shipped.
-
-**Change.** Evaluate, before removing or moving anything, whether a
-website is needed for 0.1.0 and what it uniquely contributes over the
-npm-first README, package READMEs and plain text reference docs. Weigh
-the user-facing value (discoverability, playground, generated API pages,
-guides) against the maintenance and release cost documented above, and
-compare keeping the full site, reducing it to a minimal static docs home,
-or deferring it entirely. Record a written recommendation for the owner
-with the concrete dependencies and follow-up scope of the chosen option.
-This item is an assessment only: it does not design or change the
-monorepo. When a finished site exists elsewhere later, this repository
-only links to it.
-
-**Acceptance.** An owner-reviewed decision note states whether the
-website is needed for 0.1.0, recommends keep, simplify or defer, and
-names the measurable costs and benefits behind that choice. No code,
-build, workflow, release-gate or external-repository changes are part of
-this evaluation.
 
 ### 163. One rho dependency authority: `rho add` in rho projects, npm-only for JS consumers
 
@@ -274,44 +173,6 @@ a named manifest cure, while a plain npm project is untouched.
 (7) Drift/import/tool tests pin the mode split and docs contain no
 contradictory two-step instruction for rho projects.
 
-### 164. Memory-bounded runner for every spawned command
-
-**Why.** Agent lanes share one machine and invoke `node`, `pnpm`, tests,
-benchmarks and profiling scripts directly, with no ceiling on resident
-memory. On 2026-12-27 a single unbounded child of the resumed fuzz lane
-reached 33.9 GiB physical footprint (38.0 GiB peak) with about 30 GiB
-swapped out; the same child under `nice -n 19` still reached 26.6 GiB.
-Passing `--max-old-space-size=768` did not stop it, because the growth
-was native V8 compiler memory outside the JavaScript heap. The exposure
-is not specific to fuzzing: compiler test shards, profilers, benchmark
-drivers and the memory-occupancy (`perfmem`) measurement lane spawn the
-same kind of processes, and each lane is one forgotten timeout or
-pathological input away from exhausting the machine. A written rule is
-necessary but not sufficient; the ceiling has to be enforced by the
-process that launches the command.
-
-**Change.** Add a memory-bounded command runner under `tools/` and route
-every agent-run heavy command through it. It takes a per-process and a
-per-process-tree resident-memory budget (defaults 2 GiB and 4 GiB), a
-wall-clock budget and the command; it starts the command in its own
-process group, samples the physical footprint of every descendant,
-terminates the whole group with SIGKILL on the first breach, and exits
-with a distinct status that names which budget fired and the observed
-peak. It must measure resident/physical memory, not heap reservations or
-virtual size, and must fail closed on a host where it cannot observe or
-kill a descendant. Every lane's documented fuzz, test, build, bench and
-measurement commands use the runner, and a heavier one-off budget is
-explicit at the call site rather than implicit in the lane.
-
-**Acceptance.** Tests drive a parent, a child and a grandchild that each
-allocate slowly growing native memory past a small configured cap and
-observe the whole group killed, no orphan left behind, the exit status
-distinguishing memory from timeout, and an ordinary below-cap command
-untouched. Running the incident's fuzz command through the runner stops
-it below the configured ceiling instead of growing to tens of gigabytes.
-The agent instructions and package scripts name the runner as the only
-way lanes launch these commands.
-
 ### 165. Fuzz every seed under a memory-bounded child and quarantine the wide-literal seed
 
 **Why.** `tools/fuzz.mjs` runs generated programs in-thread and says
@@ -334,7 +195,8 @@ to preserve, never a window to silently resume.
 
 **Change.** Isolate every executable generated program, starting with
 the `stress`, `inflate`, `async` and generated `gen` families, in a
-child process under the runner of item 164 with a hard memory budget
+child process under the runner (`tools/memwatch.py run`) with a hard
+memory budget
 and wall timeout. A breach fails or quarantines that seed with its
 seed, mode, kind and peak recorded, instead of abandoning it as an
 ordinary trap or legal engine boundary. Log the last started seed
@@ -349,37 +211,3 @@ seed `9000002103` and reports it as a memory failure below the
 configured ceiling, with the process tree gone and no respawn loop.
 Replaying the recorded seed alone reproduces the classification under
 the same cap, and an ordinary full-mix window still runs green.
-
-### 166. Cure the wide array literal whose generated `main` exhausts Liftoff on first call
-
-**Why.** The wide-literal stress draw exists at widths up to 30,000 to
-exercise the per-element temporary lowering, expecting the module to
-compile and then either run cleanly or meet an explicit engine
-validation refusal. At seed `9000002103` the rho compiler succeeds, but
-the emitted baseline-compiled function is so large that V8's native
-Liftoff compiler consumes tens of gigabytes on first call. Profiling
-shows normal check/lower/pipeline/format/instantiate phases well under
-200 MB; the resident growth is native `MALLOC_SMALL`, the main thread
-is in `Builtins_WasmCompileLazy -> Runtime_WasmCompileLazy ->
-ExecuteLiftoffCompilation` and its cache-state merges, and
-`--liftoff-only` still reproduces it. Whether the durable cure is a
-lowering that keeps the array literal's live temporary state bounded,
-a different emitted shape for wide literals, or an engine boundary
-with a safe generator limit must be settled by minimization, not by
-declaring the OOM run clean.
-
-**Change.** Minimize the seed across literal width, element type and
-typed versus inferred annotation to find the threshold and the
-emitted code-size growth driver; compare the lowering before and after
-the recent array/twin changes. Cure the compiler so a source literal
-of the affected width emits a function the host can compile inside a
-normal memory budget, or, if the boundary is the engine's, pin the
-largest safe width with measured evidence and keep the generator on
-the safe side. Add the minimized program as a real compile-and-run
-regression test inside a bounded child.
-
-**Acceptance.** The minimized wide array literal compiles and returns
-the expected sum without the child exceeding its normal memory budget,
-seed `9000002103` no longer produces a memory failure in the isolated
-replay, and the regression test fails on the pre-cure compiler within
-the cap rather than taking down the test host.

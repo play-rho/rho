@@ -872,7 +872,7 @@ export function runPassPipeline(
 }
 
 /** The options `pipelineConfigOf` reads: the compile options' pipeline-relevant slice. */
-export interface PipelineOptions {
+interface PipelineOptions {
   opt?: "none" | "size" | "speed";
   /** The internal A/B bag: the switches' one spelling (see PipelineOverrides). */
   switches?: PipelineOverrides;

@@ -16,7 +16,7 @@ import type { Checker } from "./core.js";
 /** The template one lookup answers: the impl, the trait and method
  * spellings, the generic base's declaration, and the type bindings each
  * caller fills with its own const-parameter split. */
-export interface TraitMethodTemplate {
+interface TraitMethodTemplate {
   base: string;
   impl: ImplDecl;
   traitName: string;
@@ -69,7 +69,7 @@ export function traitMethodTemplateOf(
 /** The materialization slot one lookup answers: `taken` carries the
  * already-materialized signature (the caller returns it as-is), otherwise
  * the requirement signature and the methods table to record into. */
-export type TraitMethodSlot =
+type TraitMethodSlot =
   | { taken: true; mangled: string; existing: FnSignature }
   | { taken: false; mangled: string; req: TraitMethodSig; typeMethods: Map<string, FnSignature> };
 

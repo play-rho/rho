@@ -715,7 +715,7 @@ export function i32LeBytes(value: number): number[] {
 // first `Array[S]` mention registers the shape before any site asks.
 // ---------------------------------------------------------------------------
 
-export interface UnboxedElemInfo {
+interface UnboxedElemInfo {
   layout: UnboxedStructLayout;
   /** The Array[S] object's runtime tag (the walk's per-shape branch key). */
   tag: number;

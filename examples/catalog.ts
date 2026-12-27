@@ -265,6 +265,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: { en: "Struct and slice patterns", zh: "结构体模式与切片模式" },
   },
   {
+    file: "season-scan.rho",
+    group: "patterns",
+    title: {
+      en: "Reading the season — shorthand patterns, indexed for-ins, one view over the table",
+      zh: "读赛季：简写模式、索引 for-in 与同一张表上的一个视图",
+    },
+  },
+  {
     file: "patterns-strings.rho",
     group: "patterns",
     title: {
@@ -371,6 +379,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     title: {
       en: "Deterministic lifetimes with Weak[T]",
       zh: "Weak[T] 与确定的生命周期",
+    },
+  },
+  {
+    file: "inline-particles.rho",
+    group: "memory",
+    title: {
+      en: "The struct array — every element rides the buffer inline",
+      zh: "结构体数组：每个元素都内联在缓冲区里",
     },
   },
   {

@@ -23,9 +23,10 @@ packages are rho source libraries with no JavaScript dependency graph at
 all. The std is a dependency like any other — there is no `stdRoot` option
 anywhere in the toolchain, and no host injects anything: a program's
 `import "std/<unit>"` resolves through the route its rho.toml declares
-(`std = { package = "@play-rho/std", version = "^0.1.0" }`, installed with
-`npm install @play-rho/std`) or a vendored path entry the table spells
-instead. An undeclared std import refuses naming both steps.
+(`std = { package = "@play-rho/std", version = "^0.1.0" }`, recorded and
+installed by `rho add @play-rho/std`, the manual fallback being the same
+entry beside `npm install @play-rho/std`) or a vendored path entry the
+table spells instead. An undeclared std import refuses naming both steps.
 
 ## The @play-rho packages
 
@@ -37,7 +38,7 @@ instead. An undeclared std import refuses naming both steps.
 | `@play-rho/cli` | The `rho` command: build, check, run, test, fmt, doc, lint, init/new/package — manifest-based projects, the shared `.rho-cache/`, the size and why reports, the profiles. | compiler, runtime | one `bin` (`dist/cli.js`), the per-command manuals in its help, the manifest grammar — the tarball carries no library trees; `std` and the `@rho-libs/*` packages install with npm like any dependency | `packages/cli/test` (build, run, test, fmt, package, worker, lib-build legs) and the publish gate packing its tarball end to end |
 | `@play-rho/lsp` | The language server (`rho-lsp`) over JSON-RPC stdio: diagnostics, hover, completions, rename, go-to-definition, references, semantic highlighting, inlay hints, quick fixes, the degraded states — plus the rho-dap debug-adapter adapter and the Node-free analysis the playground shares. | cli, compiler | `dist` server + the analysis worker the extension and the site host | `packages/lsp/test` — the analysis, completion and degraded-state suites |
 | `@play-rho/playground` | Framework-free playground building blocks: program runner, syntax highlighter, code editor, share links, the exports and module-size panels. | compiler, lsp, runtime | `dist` components the site composes; no framework dependency | `packages/playground/test` and the site's page tests running the same components |
-| `@play-rho/std` | The standard library as an ordinary rho source package: the units a program imports after declaring the dependency in its `rho.toml` (`std = { package = "@play-rho/std", version = "^0.1.0" }`) and installing the package with npm — nothing injects it, and an undeclared `std/…` import refuses naming both steps. | nothing (rho sources) | `rho.toml` (the authored authority) beside its declared source root `src/` — `import "std/<unit>"` resolves `node_modules/@play-rho/std/src/<unit>.rho`; the `package.json` beside the manifest is the generated publication projection | `tools/packages.test.mjs` (set-equal with the catalog), `packages/std/test/pack.test.mjs` (the tarball recipe), `tools/package-readmes.test.mjs` (the README's install-and-run session), the unit count checked in `tools/roadmap.test.mjs` |
+| `@play-rho/std` | The standard library as an ordinary rho source package: the units a program imports after `rho add @play-rho/std` records the dependency in its `rho.toml` (`std = { package = "@play-rho/std", version = "^0.1.0" }`) and installs the package — nothing injects it, and an undeclared `std/…` import refuses naming both steps. | nothing (rho sources) | `rho.toml` (the authored authority) beside its declared source root `src/` — `import "std/<unit>"` resolves `node_modules/@play-rho/std/src/<unit>.rho`; the `package.json` beside the manifest is the generated publication projection | `tools/packages.test.mjs` (set-equal with the catalog), `packages/std/test/pack.test.mjs` (the tarball recipe), `tools/package-readmes.test.mjs` (the README's install-and-run session), the unit count checked in `tools/roadmap.test.mjs` |
 | `@play-rho/vite-plugin` | Import `.rho` files directly in a vite app: build-time compilation, the wasm asset, the generated glue, a `.d.ts` beside each source, the dev server compiling through the same path as the build. | cli, compiler, runtime | a vite plugin with its fixture projects and declaration generator | `packages/vite-plugin/test` (the fast suite; `browser.test.mjs` is the Chrome leg of `pnpm test:browser`) |
 | `@play-rho/esbuild-plugin` | The same `.rho` import story for esbuild: build-time compilation served as generated ES-module glue; a Rollup plugin can wrap it. | cli, compiler | an esbuild plugin + fixture projects | `packages/esbuild-plugin/test` (plugin, mode, rollup legs) |
 | `@play-rho/webpack-plugin` | The same `.rho` import story for webpack: a loader + plugin pair compiling each module with the project's `rho.toml` shaping it, the same generated glue, a `.d.ts` beside each source. | cli, compiler | a webpack loader + plugin + fixture projects | `packages/webpack-plugin/test` (plugin, mode, feature legs) |
@@ -58,7 +59,9 @@ rule `tools/versions.test.mjs` checks.
 Rho source libraries a program installs when it needs them; each carries its
 `rho.toml` (the authored authority) beside its declared source root `src/`
 (the same package shape as std), and the CLI ships none of them — a program
-that imports one declares the dependency and installs it like any package.
+that imports one adds the package by name (`rho add @rho-libs/<name>`, which
+records the manifest entry and installs through the project's package
+manager).
 The catalog (`tools/package-catalog.mjs`) is the dependency table in data
 form; every package declares std in its manifest, `graphics` adds a sibling
 dependency (`binary`), and `nn` adds the kernels its exact-order sum shares
@@ -83,3 +86,156 @@ dependency (`binary`), and `nn` adds the kernels its exact-order sum shares
 `tools/packages.test.mjs` holds both tables against the disk set-equality
 both ways — a unit moved, added or removed without its catalog row (or this
 page) fails the suite.
+## The kernels contract
+
+Every one-dimensional kernel in this package carries an **explicit vector
+arm**: a private core declared twice, the `#[cfg(simd)]` walk through the
+builtin vector families (`F64x2`, `F32x4`, `I32x4`) and their unchecked
+array
+windows, and the `#[cfg(not(simd))]` plain scalar loop that the tail of
+every accelerated walk uses too and that a `features = []` build answers
+with alone. The `kernels/gemm` matmul cores run the same pair shape at
+tile grain — a blocked, register-tiled vector walk beside the plain scalar
+spelling (every output cell still takes its k-ascending,
+one-multiply-one-add chain in a register accumulator — the vector walk
+moves no arithmetic). No kernel leans on the compiler's auto-vectorizer to
+honor its speed: the vector operation is the same per-cell IEEE (or wrapping
+integer) operation the scalar loop performs, so **results never move** —
+every answer is one fixed bit pattern under every build, every engine and
+every tail shape, and the package's pins hold every driver's output
+byte-identical under both builds. A kernel's speed is the source's stated
+class, not the recognizer's coverage.
+
+The matmul cores' tile arithmetic (why four rows per register tile, why the
+column blocks, where the remainders go) is stated once on the core pair's
+comment in `src/gemm.rho`; the measured records against the hand-written
+walks, the plain optimized loops and the SIMD-off baselines — on both
+engines and across the small, medium, bulk, non-square and tail-unfriendly
+sizes — live in the repository's
+[measurement records](https://github.com/play-rho/rho/tree/master/lab/results)
+and are held by the calibrated gates in the repository's test suite.
+
+The convolution cores state the same contract at window grain
+(`src/conv.rho`): the 2-D walks cover a block of output cells per step on
+four `F32x4` accumulators (one kernel splat per tap feeds all four), the
+FIR walks a block of output cells per step on four `F64x2` accumulators
+over a zero-padded signal, and the same padding's out-of-range taps stay
+skipped — never added — so every rim cell keeps the `+0.0` a padded
+reimplementation would flip to `-0.0`.
+
+Per operation the contract is:
+
+- **A stated performance class.** Every public operation's doc carries a
+  `# Performance` section: **Accelerated** (the window arm under a simd
+  build, the scalar loop under `features = []`), or **Scalar** with the
+  reason — the float `sum`/`dot` promise the strict left-to-right IEEE
+  chain (a wider walk would reassociate it), the closure `map`/`zipMap`
+  apply a caller function no vector face exists for, and the integer
+  division walks have no lane divide in the wasm SIMD set.
+- **Deterministic order, documented.** Integer operations are bit-identical
+  under any build. Float reductions and dot accumulate strictly
+  left to right (element 0, element 1, …, one multiply then one add per
+  element where the formula says so); gemm accumulates each output cell over
+  `k` ascending. `+Inf`/`-Inf`/`-0.0` and the float `.min()`/`.max()` NaN handling
+  follow the language's own builtin semantics, stated per function.
+- **Allocation-free cores.** Every `*Into` function writes into a
+  caller-provided output array and allocates nothing (the `std/memory`
+  allocation-delta checks in the package's test suite hold this). The
+  allocating convenience forms (`fill`, `copy`, `scale`, `add`, …) are
+  one-call wrappers over the cores.
+- **Typed errors, no traps.** Shape mistakes — a length pair asked to agree,
+  an output without room, a zero integer divisor, a negative dimension —
+  answer `KerErr` variants carrying the numbers; nothing traps on user input.
+- **Aliasing answered per operation.** The one-dimensional cores read only
+  same-index cells and write each output cell after its reads, so the output
+  array may be the same object as any input (in-place `axpyInto(out, a, x,
+  out)` is defined and exact). gemm reads cells other iterations still need:
+  its `out` must be a third array, a documented caller obligation (rho has
+  no identity test, so the check lives in the caller, not in a runtime
+  branch).
+- **Integer overflow, stated.** The i32 vector arithmetic follows the
+  release wrap rule; the vector instruction has no trap face, so a build
+  stamping overflow (`[build] overflow = "trap"` or the debug build) must
+  hunt through the scalar arm — spell `features = []` beside the trap knob.
+  `intvector`'s `sum`/`dot` accumulate in i64, so realistic inputs never
+  wrap at all.
+
+## The ndarray design
+
+- **One canonical order.** Row-major, the layout kernels' gemm spells: the
+  last index varies fastest, dimension `d` steps by the product of the
+  dimensions after it. The array's own flat IS that layout, so `matmul`
+  feeds `gemm.matmul` directly — no input copy.
+- **No hidden copies.** `get`/`set` are direct flat indexing — nothing
+  copies on the accessor path (an allocation walk in the package's test
+  wiring holds this). The operations that DO copy say so in their own
+  docs: `from` (the array owns its cells), `reshape`/`flatten` (a new array,
+  one documented pass), `toArray`, `clone`, and `shape` (the shape is the
+  array's own, so reading it answers a fresh array).
+- **Two elementwise registers.** The convenience forms — `add` through
+  `divScalar`, `map`/`zipMap`, the six mask comparisons — answer a NEW
+  array: readable expressions, one documented allocation per answer. The
+  no-temporary forms — `addInto`/`subInto`/`mulInto`/`divInto` and their
+  scalar twins, the fused `mulAddInto(out, a, b, c)`, and
+  `scaleInPlace(a, k)` — write into the caller's own array and allocate
+  nothing (the compiled test wiring walks the generated IR and pins zero
+  real allocations across the family). `out` may be the same array as any
+  input: every core reads each cell before it writes it, so
+  `mulAddInto(c, a, b, c)` is the exact `c = a * b + c` idiom and
+  `addInto(a, a, b)` is `a += b`.
+- **Scalar reductions, one stated rule each.** `sum`, `product`, `min`,
+  `max` and `countTrue` read the cells in one pass and answer a scalar —
+  nothing copies. Every float fold is the flat row-major order, cell 0
+  through cell n-1, one IEEE operation per cell, so each answer is one
+  fixed bit pattern under every build; a NaN cell poisons the fold; and
+  there is no empty case — the checked shape keeps every array at least
+  one cell, so a fold always has its first cell. The integer widths take the
+  wide faces: i32 `sum`/`product`/`norm`/`norm1`/`normInf` answer i64 or
+  f64 with the cells widened before any product or magnitude forms, and
+  i64's MIN magnitude corner answers the language's own abs wrap, stated
+  in the docs.
+- **The copy is the transpose.** `transpose` answers a NEW array — the
+  shape reversed, the cells transposed, one documented pass. Two
+  ndarrays never share cells and the borrow model carries no strided
+  view, so the copy IS the answer: a transpose hides nothing, and the
+  round trip is exact at every rank. `dot`/`matmul` ride the kernels'
+  own cores entered with the arrays' own flats — the stored row-major
+  layout, no input copy (at the widths the kernels ship none — i64 dot,
+  the integer gemms — the plain loop is the honest answer), and every
+  refuser checks its shape before any work.
+- **A window copies; a broadcast writes its own cells.** The same rule
+  shapes the windows and the broadcasting: a rho slice is a borrowed
+  flat window that cannot live inside a struct or an `Option`, so no
+  array type can carry a view — and a strided view (a sub-matrix, a
+  transposing view) has no representation at all. `window`, `row` and
+  `col` therefore answer NEW arrays in one documented pass, and a set
+  through either side never reaches the other. Broadcasting follows
+  NumPy's rule — ranks align from the right, a dimension of 1 stretches,
+  anything else is a typed shape refusal: `broadcastShape` names the
+  joined shape, `broadcastTo` answers a stretched copy, the four
+  broadcast zips answer joined-shape arrays, and the `*BroadcastInto`
+  twins write the same cells into the caller's own array, allocating
+  nothing. The walks read their sources strided and write their answers
+  in the flat row-major order, cell 0 through cell n-1 — one fixed
+  result under every build.
+- **Typed shape errors, no traps.** Every recoverable mistake — a shape of
+  the wrong length, a zero or negative dimension, an index over its
+  dimension, a cell-count disagreement, an elementwise shape mismatch —
+  answers `NdErr`, matched by variant and payload. Every two-array
+  operation gates the shapes first (same rank, same every dimension —
+  equal cell counts alone refuse `SizeMismatch(want, got)`), every Into
+  form checks before its first write, and nothing a caller can pass traps.
+  A zero integer divisor refuses as `DivZero(cell)` naming the first zero
+  divisor's flat cell (or `-1` for a scalar divisor) before any write —
+  the kernels' own integer-division contract; the language's `MIN / -1`
+  corner keeps the language's own trap, exactly as it does through the
+  kernels. Float division is plain IEEE: a zero divisor answers an
+  infinity or a NaN per cell, never a refusal.
+- **Deterministic everything.** One fixed copy order (cell 0, cell 1, …),
+  one fixed display (nested brackets, outermost first, cells through the
+  language's own number display), per-cell elementwise semantics with no
+  cross-cell order to state, and results bit-identical under every build —
+  the package has no `std/simd` import and no `#[cfg(simd)]` branch: the
+  kernels own the widening, so only speed moves between builds, never a
+  shape, an error or a value.
+
