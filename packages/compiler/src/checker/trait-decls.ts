@@ -58,6 +58,61 @@ export const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" 
 
 export const OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set(OPERATOR_TRAIT_SPECS.map((s) => s.trait));
 
+/**
+ * Whether the compiler itself provides `trait` for the primitive `name` —
+ * the bound-satisfaction law's builtin half. The answer is mechanical: the
+ * trait holds exactly where the operator it carries is defined by the
+ * checker's builtin operand rules (the same tables the operator spelling
+ * is judged by — `checkArithOperands`, the compare paths). `Add` through
+ * `Div` cover the numeric widths, and `Add` also covers string (the
+ * concatenation is the `+` there); `Rem` and the bitwise/shift traits
+ * cover the integer widths; `Neg` the numerics; `Eq` every primitive but
+ * `unit` and the v128 shapes; `Cmp` the numerics and `char`. An
+ * operator-trait impl targeting a primitive is still refused, so a user
+ * impl can never shadow these — the trait holds where the operator works,
+ * nowhere else (a `T: Cmp` bound admits `i32` but refuses `bool`).
+ */
+const PRIM_NUMERIC: ReadonlySet<string> = new Set([
+  "i32", "i64", "f32", "f64", "byte", "u32", "u16", "u64", "i8", "i16",
+]);
+const PRIM_INT_LIKE: ReadonlySet<string> = new Set([
+  "i32", "i64", "byte", "u32", "u16", "u64", "i8", "i16",
+]);
+const SIMD_LANES_SET: ReadonlySet<string> = new Set(["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"]);
+
+export function primOperatorTraitSupport(trait: string, name: string): boolean {
+  switch (trait) {
+    case "Add":
+      // `+` is the one arithmetic operator string carries (concatenation);
+      // the other three hold on the numeric types only.
+      return PRIM_NUMERIC.has(name) || name === "string";
+    case "Sub":
+    case "Mul":
+    case "Div":
+      return PRIM_NUMERIC.has(name);
+    case "Rem":
+    case "BitAnd":
+    case "BitOr":
+    case "BitXor":
+    case "Shl":
+    case "Shr":
+      return PRIM_INT_LIKE.has(name);
+    case "Neg":
+      return PRIM_NUMERIC.has(name);
+    case "Eq":
+      return (
+        name !== "unit" &&
+        name !== "v128" &&
+        !SIMD_LANES_SET.has(name) &&
+        (PRIM_NUMERIC.has(name) || name === "bool" || name === "char" || name === "string")
+      );
+    case "Cmp":
+      return PRIM_NUMERIC.has(name) || name === "char";
+    default:
+      return false;
+  }
+}
+
 /** Binary operator -> the operator trait and its method that provide it. */
 export const BINARY_OPERATOR_TRAITS: Partial<Record<BinaryOp, { trait: string; method: string }>> = {
   "+": { trait: "Add", method: "add" },
@@ -347,12 +402,19 @@ function objectSafeReturnType(method: TraitMethodSig): boolean {
  * parameter cousins). A trait that declares associated types or consts has
  * no object form the same way one step up: the members are per-impl names,
  * so no single vtable can spell the signatures that read them
- * (`Option[Item]`).
+ * (`Option[Item]`). A trait with a requirement method declaring its own
+ * type parameters refuses the same way one more step up — a generic
+ * signature is one vtable slot the box's every caller would have to pin,
+ * and dispatch pins nothing at run time; the trait is reached through a
+ * bound (the same law a generic fn's static-only form follows).
  */
 export function canBeTraitObject(trait: TraitDecl): boolean {
   if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
   return trait.methods.every(
     (method) =>
+      // A requirement method with its own type parameters has no vtable
+      // spelling (see above) — the trait stays bound-only, stated.
+      (method.typeParams?.length ?? 0) === 0 &&
       // Self may appear only in the RECEIVER (the first parameter — the
       // operator traits' `other: Self` is position 1 and refuses here, which
       // is what keeps them static-only, stated).

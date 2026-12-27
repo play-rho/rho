@@ -767,6 +767,20 @@ export class Checker {
    */
   concreteGenericMethods = new Map<string, Map<string, FnDecl>>();
   /**
+   * Trait impl methods with type parameters of their own on a CONCRETE
+   * type's surface (`impl Builder for Widget { fn make[T](self, seed: T) ->
+   * T }`), keyed by the target type's name then the method name, each entry
+   * carrying the trait the method serves. The requirement's own parameters
+   * are the signature variables the impl method serves — the eager methods
+   * table stays for concrete signatures — so these materialize per call
+   * site under the receiver- and call-derived bindings (the instance key
+   * carries the own bindings' spellings), exactly the inherent own-
+   * parameter methods do. The materialized signature carries the trait's
+   * name, so a call through a bound reads the static-dispatch law
+   * unchanged.
+   */
+  traitGenericMethods = new Map<string, Map<string, { decl: FnDecl; traitName: string }>>();
+  /**
    * The ext methods already added to a type, keyed by the target's base
    * name then the method name: the uniqueness law's registry (an ext
    * method that names a method the type's own impls declare refuses, and a
@@ -1891,6 +1905,8 @@ export interface Checker {
   ): { member: string; memberType: RhoType; variant: boolean } | undefined;
   ensureEqDefault(type: RhoType, span: Span): FnSignature | undefined;
   ensureCmpDefault(type: RhoType, span: Span): FnSignature | undefined;
+  ensurePrimOperatorImpl(recvType: RhoType, methodName: string, span: Span): FnSignature | undefined;
+  primOperatorMethodNote(recvType: RhoType, methodName: string): string | undefined;
   canClone(type: RhoType, visiting: Set<string>): boolean;
   firstCloneRefusal(
     type: StructType | EnumType,

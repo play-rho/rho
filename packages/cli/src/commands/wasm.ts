@@ -6,10 +6,10 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR } from "@play-rho/compiler/constants";
 import { RhoAbiMismatch, instantiateRho, readRhoAbi, registerLinkTypes } from "@play-rho/compiler/host";
-import { USAGE_EXIT, compilerCompile, displayPath, loadCompiler } from "./shared.js";
+import { USAGE_EXIT, compilerCompile, displayPath, loadCompiler, missingInputRefusal } from "./shared.js";
 import type { WasiRead } from "@play-rho/compiler";
 
 /**
@@ -33,8 +33,7 @@ export function readModuleBytes(input: string): Uint8Array<ArrayBuffer> {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT") {
-      console.error(`error: '${input}' does not exist`);
-      process.exit(USAGE_EXIT);
+      missingInputRefusal(input);
     } else if (code === "EISDIR") {
       console.error(`error: '${input}' is a directory, not a WebAssembly module`);
       process.exit(USAGE_EXIT);

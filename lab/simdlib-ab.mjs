@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The SIMD-library twins' A/B (lab/results/simd-library.json) — item 103's
+ * The SIMD-library twins' A/B (lab/results/simd-library.json) — the
  * library row: the hot std routines' accelerated arms against their own
  * baseline arms, both compiled by this repo's built compiler from the SAME
  * driver source (the build's features list picks the arm), run interleaved

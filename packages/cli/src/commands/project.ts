@@ -7,12 +7,12 @@
  */
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { errorsAnchor, registryEntry } from "@play-rho/compiler/diagnostics";
 import { formatDiagnostic, locateDiagnostic, offsetToLineCol } from "@play-rho/compiler/host";
 import { RhoEmbedError, resolverWithStdCure, rhoDiskResolver } from "../embed.js";
 import { DependencyScope, Manifest, findManifest, loadDependencyScopes, loadManifest } from "../manifest.js";
-import { USAGE_EXIT, displayPath, withManifestErrors } from "./shared.js";
+import { USAGE_EXIT, displayPath, missingInputRefusal, withManifestErrors } from "./shared.js";
 import type { Diagnostic, ProjectModuleInfo, ProjectOptions, ProjectScope } from "@play-rho/compiler";
 
 /** Print diagnostics each against its own file, with true per-file positions. */
@@ -170,9 +170,9 @@ export function readSource(input: string): string {
     if (code === "ENOENT") {
       // The words the path-searching commands (`rho test`, `rho fmt`) use,
       // so one failure class reads the same everywhere. The path does not
-      // resolve — a usage refusal.
-      console.error(`error: '${input}' does not exist`);
-      process.exit(USAGE_EXIT);
+      // resolve — a usage refusal; the shared refusal names a near-miss
+      // sibling when the directory holds one.
+      missingInputRefusal(input);
     } else if (code === "EISDIR") {
       // The path's kind is known from the name alone — a usage refusal too.
       console.error(`error: '${input}' is a directory, not a rho source file`);

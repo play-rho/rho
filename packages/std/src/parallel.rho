@@ -168,10 +168,8 @@ pub struct Slice {
 pub fn regionPlan(len: i32, workers: i32) -> Array[Slice] {
   let mut plan: Array[Slice] = Array.new();
   let w = if workers < 1 { 0 } else { workers };
-  let mut id = 0;
-  while id < w {
+  for id in 0..w {
     plan.push(Slice { start: sliceStart(len, w, id), len: sliceLen(len, w, id) });
-    id += 1;
   }
   plan
 }
@@ -236,10 +234,8 @@ pub fn dataBase() -> i32 {
 /// allocation; the region addresses are the program's discipline.
 #[cfg(threads)]
 pub fn copyInI32(addr: i32, src: Array[i32], srcStart: i32, count: i32) {
-  let mut i = 0;
-  while i < count {
+  for i in 0..count {
     atomic.storeI32(addr + i * 4, src[srcStart + i]);
-    i += 1;
   }
 }
 
@@ -247,10 +243,8 @@ pub fn copyInI32(addr: i32, src: Array[i32], srcStart: i32, count: i32) {
 /// `dst` (from index `dstStart`). Main thread, after `waitChunk`.
 #[cfg(threads)]
 pub fn copyOutI32(mut dst: Array[i32], dstStart: i32, addr: i32, count: i32) {
-  let mut i = 0;
-  while i < count {
+  for i in 0..count {
     dst[dstStart + i] = atomic.loadI32(addr + i * 4);
-    i += 1;
   }
 }
 
@@ -258,10 +252,8 @@ pub fn copyOutI32(mut dst: Array[i32], dstStart: i32, addr: i32, count: i32) {
 /// pattern (`toBits`), so the bytes that cross are exactly the values.
 #[cfg(threads)]
 pub fn copyInF32(addr: i32, src: Array[f32], srcStart: i32, count: i32) {
-  let mut i = 0;
-  while i < count {
+  for i in 0..count {
     atomic.storeI32(addr + i * 4, src[srcStart + i].toBits());
-    i += 1;
   }
 }
 
@@ -269,10 +261,8 @@ pub fn copyInF32(addr: i32, src: Array[f32], srcStart: i32, count: i32) {
 /// the f32 constructor (`fromBits`) on the way out.
 #[cfg(threads)]
 pub fn copyOutF32(mut dst: Array[f32], dstStart: i32, addr: i32, count: i32) {
-  let mut i = 0;
-  while i < count {
+  for i in 0..count {
     dst[dstStart + i] = f32.fromBits(atomic.loadI32(addr + i * 4));
-    i += 1;
   }
 }
 
@@ -280,20 +270,16 @@ pub fn copyOutF32(mut dst: Array[f32], dstStart: i32, addr: i32, count: i32) {
 /// `addr` must be 8-aligned (the program's layout law).
 #[cfg(threads)]
 pub fn copyInF64(addr: i32, src: Array[f64], srcStart: i32, count: i32) {
-  let mut i = 0;
-  while i < count {
+  for i in 0..count {
     atomic.storeI64(addr + i * 8, src[srcStart + i].toBits());
-    i += 1;
   }
 }
 
 /// The f64 spelling of `copyOutI32` (8-aligned `addr`).
 #[cfg(threads)]
 pub fn copyOutF64(mut dst: Array[f64], dstStart: i32, addr: i32, count: i32) {
-  let mut i = 0;
-  while i < count {
+  for i in 0..count {
     dst[dstStart + i] = f64.fromBits(atomic.loadI64(addr + i * 8));
-    i += 1;
   }
 }
 
@@ -447,10 +433,8 @@ pub fn foldI32(addr: i32, workers: i32, combine: (i32, i32) -> i32) -> i32 {
     return 0;
   }
   let mut acc = atomic.loadI32(addr);
-  let mut w = 1;
-  while w < workers {
+  for w in 1..workers {
     acc = combine(acc, atomic.loadI32(addr + w * 4));
-    w += 1;
   }
   acc
 }
@@ -462,10 +446,8 @@ pub fn foldI64(addr: i32, workers: i32, combine: (i64, i64) -> i64) -> i64 {
     return 0;
   }
   let mut acc = atomic.loadI64(addr);
-  let mut w = 1;
-  while w < workers {
+  for w in 1..workers {
     acc = combine(acc, atomic.loadI64(addr + w * 8));
-    w += 1;
   }
   acc
 }
@@ -481,10 +463,8 @@ pub fn foldF32(addr: i32, workers: i32, combine: (f32, f32) -> f32) -> f32 {
     return 0.0;
   }
   let mut acc = f32.fromBits(atomic.loadI32(addr));
-  let mut w = 1;
-  while w < workers {
+  for w in 1..workers {
     acc = combine(acc, f32.fromBits(atomic.loadI32(addr + w * 4)));
-    w += 1;
   }
   acc
 }
@@ -496,10 +476,8 @@ pub fn foldF64(addr: i32, workers: i32, combine: (f64, f64) -> f64) -> f64 {
     return 0.0;
   }
   let mut acc = f64.fromBits(atomic.loadI64(addr));
-  let mut w = 1;
-  while w < workers {
+  for w in 1..workers {
     acc = combine(acc, f64.fromBits(atomic.loadI64(addr + w * 8)));
-    w += 1;
   }
   acc
 }
@@ -737,10 +715,8 @@ pub fn queueInit(base: i32, cap: i32) {
   atomic.storeI32(base + 0, c);
   atomic.storeI32(base + 4, 0);
   atomic.storeI32(base + 8, 0);
-  let mut i = 0;
-  while i < c {
+  for i in 0..c {
     atomic.storeI32(base + 16 + i * 8, i);
-    i += 1;
   }
   atomic.notifyI32(base + 0, 64);
 }

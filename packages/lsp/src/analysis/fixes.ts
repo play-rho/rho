@@ -11,7 +11,7 @@
 import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
 import { rangeLoopConversionEdits } from "@play-rho/compiler";
 import { lintCarriedFix, lintCode, lintFixFamily, lintRuleFor, missingDocSkeleton } from "@play-rho/compiler/lint-rules";
-import type { BlockExpr, EnumDecl, Expr, ExternDecl, FnDecl, LetStmt, Module, Span, Stmt, StructDecl, TraitDecl } from "./compiler-types.js";
+import type { BlockExpr, Expr, LetStmt, Module, Span, Stmt } from "./compiler-types.js";
 import {
   positionToOffset,
   spanToRange,

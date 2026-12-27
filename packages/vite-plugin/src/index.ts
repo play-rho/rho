@@ -391,16 +391,6 @@ function displayPath(file: string, root: string): string {
 }
 
 /**
- * The display spelling a scope directory or std root rides in: forward
- * slashes, no trailing separator — the compiler's display-path separator,
- * the same shape the CLI's scopes use.
- */
-function displayDir(dir: string): string {
-  const slashed = dir.split(path.sep).join("/");
-  return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
-}
-
-/**
  * The compile diagnostics as one vite-friendly message: every diagnostic
  * formatted with its file, line:col and a source snippet, exactly the way
  * the CLI prints them.

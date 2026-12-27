@@ -144,8 +144,8 @@ The run prints `84 / 2 = 42` and `pi is about 3.14`.
 
 `print` and `println` write through WASI's `fd_write`, so the same binary
 prints under Node and every WASI host; the standard library rides along as
-ordinary rho sources your imports resolve — `import "std/json";` pulls the
-JSON module in one line.
+ordinary rho sources your imports resolve — `rho add @play-rho/std` declares
+it once, and `import "std/json";` pulls the JSON module in.
 
 Control flow is expression-shaped: `for n in 1..5` walks a range, `for x in xs`
 walks arrays, strings and slices, and `if let`, `while let` and `let ... else`
@@ -169,7 +169,7 @@ cd sample
 npm test         # runs rho test: the suite passes before you write a line
 npm run build    # rho build --lib: the artifact set lands in dist/
 npm run pack     # build, then npm pack: dist/sample-0.1.0.tgz
-npm publish dist/sample-0.1.0.tgz   # the manifest's [package] version is the npm version
+npm publish ./dist/sample-0.1.0.tgz   # the manifest's [package] version is the npm version
 ```
 
 The scaffold's public module is the smallest honest surface, and every `pub

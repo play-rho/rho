@@ -4,7 +4,7 @@
  * `W02xx` codes the diagnostics page documents.
  */
 
-import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, DestructurePattern, Diagnostic, Expr, ExprStmt, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, LetStmt, Param, Pattern, RhoType, Span, Stmt, StructDef, Token, TraitDecl, VariantPat } from "./compiler-types.js";
+import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, DestructurePattern, Diagnostic, Expr, ExprStmt, FnDecl, IdentExpr, Param, Pattern, RhoType, Span, Stmt, StructDef, Token } from "./compiler-types.js";
 import { formatRhoType, type AnalysisDoc } from "./doc.js";
 import { lintCode, lintSeverity } from "@play-rho/compiler/lint-rules";
 import { validateRenameName } from "./rename.js";

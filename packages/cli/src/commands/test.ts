@@ -6,14 +6,14 @@
  * worker imports that surface directly.
  */
 
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import type { EmitOptions } from "@play-rho/compiler";
 import { renderTestJson, renderTestJunit } from "../reporters.js";
 import type { TestOutcome } from "../reporters.js";
 import { findManifest, loadManifest } from "../manifest.js";
 import type { Manifest } from "../manifest.js";
-import { dependencyUnitsFor, stdRouteDeclared } from "../embed.js";
+import { stdRouteDeclared } from "../embed.js";
 import {
   BUILD_FLAG_FLAGS,
   BUILD_VALUE_FLAGS,
@@ -26,8 +26,8 @@ import {
 } from "./buildopts.js";
 import { blockedNote, discoverTests, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolverFor } from "./project.js";
-import { USAGE_EXIT, displayPath, loadCompiler, logStep, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
-import { isWasmPath, refuseWasmInput } from "./wasm.js";
+import { USAGE_EXIT, displayPath, logStep, missingInputRefusal, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
+import { isWasmPath } from "./wasm.js";
 import {
   DEFAULT_TEST_TIMEOUT_SEC,
   TestTask,
@@ -217,8 +217,7 @@ export async function runTest({ args, cmd }: CommandContext): Promise<void> {
     try {
       stats = statSync(root);
     } catch {
-      console.error(`error: '${root}' does not exist`);
-      process.exit(USAGE_EXIT);
+      missingInputRefusal(root);
     }
     // Roots are taken through realpath, so a path spelled through a symlink
     // (/tmp for /private/tmp on macOS, say) displays and dedupes as the

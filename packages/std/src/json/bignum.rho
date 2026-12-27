@@ -195,8 +195,8 @@ fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
   let bits = n % limbBits();
   let mut out: Array[i64] = Array.new();
   let alen = a.len();
-  let mut i = 0;
-  while i < alen + limbs + 1 {
+  let bound = alen + limbs + 1;
+  for i in 0..bound {
     let loIdx = i - limbs;
     let mut lo: i64 = 0;
     let mut hi: i64 = 0;
@@ -212,7 +212,6 @@ fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
       lo
     };
     out.push(combined & limbMask());
-    i += 1;
   }
   bigTrim(out);
   out
@@ -221,13 +220,12 @@ fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
 fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
   let mut out: Array[i64] = Array.new();
   let mut carry: i64 = 0;
-  let mut i = 0;
   let n = if a.len() > b.len() {
     a.len()
   } else {
     b.len()
   };
-  while i < n {
+  for i in 0..n {
     let av: i64 = if i < a.len() {
       a[i]
     } else {
@@ -241,7 +239,6 @@ fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
     let acc = av + bv + carry;
     out.push(acc & limbMask());
     carry = acc >> limbBits();
-    i += 1;
   }
   while carry > 0 {
     out.push(carry & limbMask());

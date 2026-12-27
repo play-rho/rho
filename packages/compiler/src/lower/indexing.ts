@@ -2,11 +2,8 @@
 
 import {
   AssignStmt,
-  FieldExpr,
-  IdentExpr,
   IndexExpr,
   IndexTarget,
-  IntLitExpr,
   SliceExpr,
 } from "../ast.js";
 import type { Span } from "../span.js";

@@ -36,6 +36,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BUILD_POLICY_NAMES,
   HOST_GROUP_NAMES,
   WASI_TIERS,
   inferSourceCapabilities,
@@ -75,9 +76,9 @@ export const ENGINE_GRID = [
       threads: true,
       "tail-call": true,
       // The pinned runtime answers yes: CI installs wasmtime v52.0.1 (the
-      // ci.yml digest pin), and its first leg red-ed this cell's stale NO —
-      // the live probe validated where the committed row said false (run
-      // 51924678881). The floor reading stays in
+      // ci.yml digest pin), and the capability test re-answers this cell
+      // against the live probe whenever a wasmtime is on PATH. The floor
+      // reading stays in
       // lab/results/exception-handling.json: plain wasmtime 40 refuses the
       // probe, the landscape floor is 47, and older installs still refuse —
       // which is why the panic default stays abort even with this cell yes.
@@ -186,6 +187,83 @@ function matrixSection(rows) {
 }
 
 /**
+ * The build-policy names the page's section renders, in the compiler's
+ * own `BUILD_POLICY_NAMES` order minus the target trio, each with the
+ * place the decision comes from — the grouping the trailing paragraph
+ * states. THE COUNT LAW: the count word and the grouping are derived
+ * from this table, never a hardcoded number, and the render fails when
+ * this table and the compiler's `BUILD_POLICY_NAMES` disagree — a
+ * policy the compiler adds cannot land without this page naming it,
+ * and a row here cannot outlive the vocabulary that records it.
+ */
+const TARGET_POLICY_NAMES = ["target-wasm", "target-browser", "target-node"];
+const BUILD_POLICIES = [
+  { name: "allow-leaks", from: "manifest" },
+  { name: "overflow-trap", from: "manifest" },
+  { name: "optional-externs", from: "source" },
+  { name: "canonical-flat", from: "abi" },
+  { name: "fn-values", from: "source" },
+  { name: "handles", from: "source" },
+  { name: "component", from: "manifest" },
+  { name: "extern-handles", from: "source" },
+  { name: "dynamic", from: "source" },
+];
+
+/** The phrase the trailing paragraph opens each decision group with. */
+const POLICY_FROM_PHRASES = {
+  manifest: "the manifest's own decisions",
+  abi: "the manifest's `[abi]` table",
+  source: "the source's own shape",
+};
+
+/**
+ * The count spelled as far as the register needs — one through twelve —
+ * beyond it the numeral, so a growing list can never render a stale word.
+ */
+const COUNT_WORDS = [
+  "zero", "one", "two", "three", "four", "five",
+  "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+];
+const countWord = (n) => COUNT_WORDS[n] ?? String(n);
+
+/**
+ * Greedy word wrap at the page's hand-set measure, for the paragraphs
+ * the count law derives (a derived sentence cannot be hand-wrapped).
+ */
+function wrapped(text, width = 78) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line !== "" && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line === "" ? word : `${line} ${word}`;
+    }
+  }
+  if (line !== "") lines.push(line);
+  return lines;
+}
+
+/**
+ * The count law's own check: the page's policy rows must be exactly the
+ * compiler's non-target `BUILD_POLICY_NAMES`, in its order. A mismatch
+ * is a named error at render time — the page cannot state a count the
+ * vocabulary does not carry, nor silently drop one it does.
+ */
+function assertPolicyTableMatchesCompiler() {
+  const page = BUILD_POLICIES.map((p) => p.name);
+  const compiler = BUILD_POLICY_NAMES.filter((n) => !TARGET_POLICY_NAMES.includes(n));
+  if (page.join("|") !== compiler.join("|")) {
+    throw new Error(
+      `tools/capabilities-page.mjs's BUILD_POLICIES (${page.length}: ${page.join(", ")}) ` +
+        `disagrees with the compiler's BUILD_POLICY_NAMES (${compiler.length}: ` +
+        `${compiler.join(", ")}) — add the policy's row and its bullet together`,
+    );
+  }
+}
+
+/**
  * The whole page as one markdown string, deterministic in stem order: the
  * std matrix first, then the @rho-libs packages' rows under their package
  * headings — every library unit of the packages law, each marked as
@@ -193,6 +271,7 @@ function matrixSection(rows) {
  * only; its std picker never lists a unit these rows carry).
  */
 export function renderCapabilitiesPage(units = stdUnits()) {
+  assertPolicyTableMatchesCompiler();
   const rows = units.map((unit) => unitCapabilities(unit));
   const cross = engineCross(rows);
   const lines = [];
@@ -252,7 +331,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("");
   lines.push("The section's capability list also carries the *build-policy names* —");
   lines.push("not needs but decisions stated about the build itself, appended after");
-  lines.push("the host groups. Eight exist today:");
+  lines.push(`the host groups — ${countWord(BUILD_POLICIES.length)} exist today:`);
   lines.push("");
   lines.push("- `allow-leaks` — the build opted out of the hosts' exit-time");
   lines.push("  live-objects check (`[build] allow-leaks = true`); a conforming host");
@@ -340,14 +419,26 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("  `[host].target` stays byte-identical to the shape before the");
   lines.push("  vocabulary existed.");
   lines.push("");
-  lines.push("The first two are the manifest's decisions; the third rides the");
-  lines.push("source's own `optional` spelling on an extern declaration; the");
-  lines.push("fourth is the manifest's `[abi]` table, the fifth the boundary's own");
-  lines.push("shape (an `fn`-typed parameter is the source's word, like");
-  lines.push("`optional-externs`); the target names are the");
-  lines.push("manifest's `[host]` table. The section records all of them so every");
-  lines.push("host that runs the module sees them — which checks it may skip, which");
-  lines.push("wire it must speak, and which arm of every target group compiled.");
+  lines.push("Which of them a build states is who decides it — every policy in the");
+  lines.push("list above, none left out. The groups, derived from the same table");
+  lines.push("that counted them:");
+  lines.push("");
+  for (const from of ["manifest", "abi", "source"]) {
+    const names = BUILD_POLICIES.filter((p) => p.from === from).map((p) => `\`${p.name}\``);
+    const bullet = wrapped(`- ${POLICY_FROM_PHRASES[from]} — ${names.join(", ")}.`);
+    lines.push(bullet[0]);
+    for (const line of bullet.slice(1)) lines.push(`  ${line}`);
+  }
+  const target = wrapped(
+    `- the manifest's \`[host]\` table — ` +
+      `${TARGET_POLICY_NAMES.map((n) => `\`${n}\``).join(", ")}, the record of which ` +
+      "cfg(target(…)) arm built (above).",
+  );
+  lines.push(target[0]);
+  for (const line of target.slice(1)) lines.push(`  ${line}`);
+  lines.push("  The section records all of them so every host that runs the module sees");
+  lines.push("  them — which checks it may skip, which wire it must speak, and which");
+  lines.push("  arm of every target group compiled.");
   lines.push("");
   lines.push("## The engines");
   lines.push("");

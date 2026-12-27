@@ -415,6 +415,12 @@ module.exports = grammar({
       seq(
         "fn",
         field("name", $.identifier),
+        // The requirement method's own type parameters (`fn parse[T: Show](
+        // self, s: string) -> T;`) — the same bracketed list a fn's or
+        // struct's takes. Legality (duplicate names, const parameters,
+        // bound well-formedness) is the compiler's job; the grammar parses
+        // the spelling.
+        optional($.type_parameters),
         $.parameter_list,
         optional(seq("->", field("return_type", $._type_expression))),
         // The default body the impls inherit; a bare `;` keeps the

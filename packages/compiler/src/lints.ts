@@ -34,7 +34,7 @@
  * browser-safe like the rest of the compiler.
  */
 
-import type { BlockExpr, CastExpr, DestructurePattern, Expr, Item, Module, Pattern, Stmt } from "./ast.js";
+import type { BlockExpr, DestructurePattern, Expr, Item, Module, Pattern, Stmt } from "./ast.js";
 import type { RedundantCast, UnwrapOrMatch } from "./checker.js";
 import type { RhoType } from "./types.js";
 import { scanComments, type CommentToken } from "./lexer.js";

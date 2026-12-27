@@ -62,9 +62,7 @@ import {
   IrFunc,
   IrInstr,
   IrLocal,
-  IrModule,
   STRING_POOL_BASE,
-  TRAP_KIND_RESULT_ERR,
 } from "../ir.js";
 import {
   ClosureDef,

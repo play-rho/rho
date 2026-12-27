@@ -16,12 +16,11 @@ import { lintGates, lintRuleFor } from "@play-rho/compiler/lint-rules";
 import { formatDiagnostic, locateDiagnostic, offsetToLineCol } from "@play-rho/compiler/host";
 import { dependencyUnitsFor } from "../embed.js";
 import { findManifest, loadManifest } from "../manifest.js";
-import type { Manifest } from "../manifest.js";
 import { renderLintJson, renderLintSarif } from "../reporters.js";
 import type { LintFindingRow } from "../reporters.js";
 import { blockedNote, discoverRhoFiles, expandLibraryRoots, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolverFor, importableImport, isTestSource, singleFileScopes, topmostModuleDirOf } from "./project.js";
-import { LOG, USAGE_EXIT, checkProject, displayPath, formatResult, loadCompiler, logStep, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
+import { LOG, USAGE_EXIT, checkProject, formatResult, loadCompiler, logStep, missingInputRefusal, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
 import { isWasmPath, refuseWasmInput } from "./wasm.js";
 import type { CommandContext } from "./context.js";
 
@@ -221,8 +220,7 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
     try {
       stats = statSync(root);
     } catch {
-      console.error(`error: '${root}' does not exist`);
-      process.exit(USAGE_EXIT);
+      missingInputRefusal(root);
     }
     let base: string;
     try {
@@ -318,10 +316,9 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
     const found = findManifest(dirname(abs));
     let scopes: ProjectScope[];
     let root: { path: string; source: string };
-    // The linted file's own manifest, when it removed std: the compile
-    // resolver refuses a std import naming the key, like every other
-    // manifest-aware command.
-    let lintedManifest: Manifest | undefined;
+    // The linted file's own manifest, when it defines one: the scopes the
+    // compile resolves through read it (a std import naming the key refuses
+    // exactly like every other manifest-aware command).
     const isProgram = isTestSource(file) || /(^|\n)\s*(pub\s+)?fn\s+main\s*\(/.test(source);
     // The file's module: a file inside a directory module (a `mod.rho` at
     // some ancestor level) is not importable on its own — the files of a
@@ -338,7 +335,6 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
     if (found !== null) {
       const manifest = withManifestErrors(() => loadManifest(found));
       scopes = compilerScopes(manifest);
-      lintedManifest = manifest;
     } else {
       scopes = singleFileScopes(absDisplay);
     }

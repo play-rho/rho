@@ -16,10 +16,10 @@ import {availableParallelism, tmpdir} from "node:os";
 import {parseWasmSourceMap} from "@play-rho/runtime";
 import {isMainThread, Worker} from "node:worker_threads";
 import {basename, dirname, extname, join, relative, resolve, resolve as pathResolve, sep} from "node:path";
-import {fileURLToPath, pathToFileURL} from "node:url";
+import {pathToFileURL} from "node:url";
 import type {EmitOptions, EmitReport, EncoderTranscript, IrModule, MidiTranscript, ProjectCompileResult, ProjectOptions, ProjectScope, RhoEnvSnapshot, SerialTranscript, WasiRead, WebglTranscript, WebgpuTranscript} from "@play-rho/compiler";
 import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, DYNAMIC_POOL_BASE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_EXTERN_BOUND, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_KIND_NEG_LEN, TRAP_KIND_NONE, TRAP_KIND_OOM, TRAP_KIND_OPTION_NONE, TRAP_KIND_RESULT_ERR, TRAP_KIND_STACK, TRAP_RECORD_ADDR} from "@play-rho/compiler/constants";
-import {formatDiagnostic, generateAbiJson, generateDeclarations, instantiateRho, linkImportModule, locateDiagnostic, moduleAtOffset, offsetToLineCol, parseMidiTranscript, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, pruneLinkedModule, readMemoryLimits, readRhoAbi, readSharedMemoryImport, replayContextMaker, replayDeviceMaker, replayDeviceMakerForMidi, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoCanvasGroupFor, rhoClockGroupFor, rhoEnvGroupFor, rhoMidiGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoTsNames, rhoWebAudioGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, RhoExit, RhoOOM, RhoRefused, RHO_CANVAS_NAMESPACE, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, RHO_ENV_NAMESPACE, RHO_MIDI_NAMESPACE, RHO_PROCESS_NAMESPACE, RHO_SERIAL_NAMESPACE, RHO_WEBAUDIO_NAMESPACE, RHO_WEBCODECS_NAMESPACE, RHO_WEBGL_NAMESPACE, RHO_WEBGPU_NAMESPACE} from "@play-rho/compiler/host";
+import {formatDiagnostic, generateAbiJson, generateDeclarations, instantiateRho, linkImportModule, locateDiagnostic, moduleAtOffset, offsetToLineCol, parseMidiTranscript, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, pruneLinkedModule, readRhoAbi, readSharedMemoryImport, replayContextMaker, replayDeviceMaker, replayDeviceMakerForMidi, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoCanvasGroupFor, rhoClockGroupFor, rhoEnvGroupFor, rhoMidiGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoTsNames, rhoWebAudioGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, RhoExit, RhoOOM, RhoRefused, RHO_CANVAS_NAMESPACE, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, RHO_ENV_NAMESPACE, RHO_MIDI_NAMESPACE, RHO_PROCESS_NAMESPACE, RHO_SERIAL_NAMESPACE, RHO_WEBAUDIO_NAMESPACE, RHO_WEBCODECS_NAMESPACE, RHO_WEBGL_NAMESPACE, RHO_WEBGPU_NAMESPACE} from "@play-rho/compiler/host";
 
 import {renderVectorizeReport} from "./report.js";
 import type {VectorizeReport} from "@play-rho/compiler";
@@ -3080,16 +3080,13 @@ export function parseTestTitle(text: string): string | undefined {
 // serialize them (reporters.ts): the human reporter and `--reporter
 // junit|json` read one set of outcomes, collected once.
 export type { TestCoverageFile, TestOutcome, TestFailureLocation } from "./reporters.js";
-import {BUILD_FLAG_FLAGS, BUILD_VALUE_FLAGS, COMPILE_VALUE_FLAGS, activeBuildBase, buildFlagOverrides, enabledUnitFeatures, featuresFlagValue, inlineMaxBytesFlagValue, printModeLines, resolveBuildOptions, timeoutFlagValue, wasmOptPass} from "./commands/buildopts.js";
+import {enabledUnitFeatures} from "./commands/buildopts.js";
 import {runExplain} from "./commands/explain.js";
 import {runHelp} from "./commands/help.js";
-import {compilerScopes, diagnosticsMode, diskResolver, diskResolverFor, enclosingManifest, importableImport, isProjectInput, isTestSource, manifestFromInput, printCheckCodeNotes, printCheckTally, printDiagnostics, printProjectDiagnostics, projectDiagnosticsJson, projectInput, readSource, resolverGuard, sameFile, singleFileScopes, topmostModuleDirOf, unitsToModules} from "./commands/project.js";
-import {LOG, USAGE_EXIT, checkProject, closestMatch, compileProject, displayPath, formatResult, formatTraceLine, loadCompiler, logInfo, logStep, parseArgs, readTraceStack, withComponentErrors, withManifestErrors, withWasmOptErrors, writeStdout} from "./commands/shared.js";
+import {compilerScopes, diskResolverFor, printProjectDiagnostics, projectDiagnosticsJson, readSource, singleFileScopes, unitsToModules} from "./commands/project.js";
+import {USAGE_EXIT, closestMatch, compileProject, displayPath, formatTraceLine, loadCompiler, readTraceStack, withManifestErrors} from "./commands/shared.js";
 import {runVersion} from "./commands/version.js";
-import {gatePrebuiltModule, importsRhoOom, isWasmPath, loadLinkChain, readLinkManifest, readModuleBytes, refuseWasmInput} from "./commands/wasm.js";
-import type {LinkManifest} from "./commands/wasm.js";
 import type {CommandContext} from "./commands/context.js";
-import {discoverBenchFiles, discoverRhoFiles, discoverTests, expandLibraryRoots} from "./commands/discover.js";
 import {runTest} from "./commands/test.js";
 import {runRun} from "./commands/run.js";
 import {runBuild} from "./commands/build.js";

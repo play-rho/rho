@@ -6,7 +6,7 @@
 // depths, the IR bodies and pads (emitList), and the instance-entry
 // boundary's record write, state restore and hook fire.
 
-import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_CALL, OP_DROP, OP_END, OP_GLOBAL_SET, OP_I32_CONST, OP_I32_LOAD, OP_I32_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_THROW_REF, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
+import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_CALL, OP_DROP, OP_END, OP_GLOBAL_SET, OP_I32_CONST, OP_I32_LOAD, OP_I32_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW_REF, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
 import { ByteWriter, valTypeByte, ValType } from "../encoder.js";
 import { IrFunc, IrInstr, TRACE_STACK_COUNT } from "../../ir.js";
 import { flattenWasmResults, groupTypeMembers } from "../../types.js";
@@ -124,7 +124,7 @@ function restoreEntryState(this: FuncEmitterUnwind): void {
  * is the LAST handler: a rho tag thrown there has no next enclosing
  * handler, and an unguarded throw would escape the module as a host-side
  * `WebAssembly.Exception` with no record written and no state restored —
- * today's-trap contract broken at exactly the frame that promises it. The
+ * the trap contract broken at exactly the frame that promises it. The
  * guard routes the two rho tags: a trap tag lands in the nested trap
  * landing, which pops the INNER payload over the scratch (the record's
  * kind stays the trapping operation's own — the abort build's natural
@@ -134,7 +134,7 @@ function restoreEntryState(this: FuncEmitterUnwind): void {
  * exit tag (a deferred `process.exit` firing during the cleanup) lands in
  * the nested exit landing and hands the status to the same host import —
  * the last requested status wins, the record stays clean. A foreign tag
- * (a host import's own exception, none of rho's throws) keeps today's
+ * (a host import's own exception, none of rho's throws) keeps the plain
  * shape: it escapes the boundary to the host that raised it, as an abort
  * build's does. `tail` is the landing's own last work — the trap landing's
  * record write and hook fire, the exit landing's host handoff.
@@ -203,7 +203,7 @@ function emitUnwindWrapperImpl(this: FuncEmitterUnwind, pad: IrInstr[] | undefin
     // The instance-entry boundary: the only landings that terminate the
     // unwinding. The trap landing writes the record from the caught payload
     // (kind last, the record contract) and executes `unreachable` — the
-    // host sees today's trap; the exit landing hands the status to the same
+    // host sees the ordinary trap; the exit landing hands the status to the same
     // host import the source-level call would have; the foreign-tag
     // landing (never fired by rho's own throws) drops and terminates.
     const hasExit = exitTagEmit >= 0 && fnProcExitHost >= 0;

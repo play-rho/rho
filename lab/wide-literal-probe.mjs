@@ -3,7 +3,7 @@
  * repeats the push fast-path shape N times over K cycling locals — per
  * element `i32.const; local.set; load; load; i32.ge_s; if -> call / else ->
  * stores; end` — so the two axes the Liftoff first-call cost sits on can be
- * swept independently of the rho pipeline. The probe answered item 166's
+ * swept independently of the rho pipeline. The probe answered the wide-literal
  * minimization: with K fixed small the first call stays at the noise floor
  * no matter N (12,416 elements: ~15 MiB over baseline); with K scaled to the
  * lowering's 2N+ locals the first call reproduces the incident class

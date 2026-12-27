@@ -10,7 +10,6 @@ import { MatchArm, Pattern } from "./ast.js";
 import { CheckResult } from "./checker.js";
 import {
   IrFunc,
-  IrInstr,
   IrLocal,
   IrModule,
   STRING_POOL_BASE,

@@ -546,7 +546,7 @@ class Parser {
   parseModule(): ParseResult {
     const items: Item[] = [];
     const startSpan = this.peek().span;
-    // The file's `#![...]` attributes — today exactly the module-level
+    // The file's `#![...]` attributes — exactly the module-level
     // contract `#![requires(name)]` — ride before the first item. Anything
     // `#!`-spelled after items have started reports at its own spot inside
     // parseAttribute (the item-position call below passes allowBang=false).
@@ -759,8 +759,8 @@ class Parser {
       };
     }
     // `#[repr(packed)]`: the packed memory-layout mark, structs only. The
-    // parentheses carry one LAYOUT name — `packed` today, the whole set the
-    // message spells — and nothing else. The item-kind check lives in
+    // parentheses carry one LAYOUT name — `packed`, the whole supported set
+    // the message spells — and nothing else. The item-kind check lives in
     // parseItem (the attribute list precedes the item it rides, so the
     // parser cannot know the kind yet); a repr on any non-struct item
     // refuses there, keeping the parsed item so the report stays one line.
@@ -1461,7 +1461,7 @@ class Parser {
     let bounds: TypeParamBound[] | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       if (this.at("Const")) {
-        const kw = this.advance(); // 'const'
+        this.advance(); // 'const'
         const nameTok = this.expect("Ident", "const parameter name");
         if (!nameTok) break;
         const name = nameTok.text;
@@ -1812,6 +1812,14 @@ class Parser {
       const mNameTok = this.expect("Ident", "method name");
       const mName = mNameTok?.text ?? RECOVERY_NAME;
       const mNameSpan = mNameTok?.span ?? this.peek().span;
+      // The requirement method's own type parameters (`fn parse[T: Show](self,
+      // s: string) -> T;`): the same bracketed list a fn's or struct's takes,
+      // bounds included. The parameters are the requirement's own signature
+      // variables — every impl serving the requirement declares the same
+      // count of its own — and the declaration-time laws (duplicates, const
+      // parameters, bounds) live in the checker, the same split the impl
+      // methods' own parameters follow.
+      const typeParams = this.parseTypeParams();
       const params = this.parseParamList();
       let returnType: TypeExpr | undefined;
       if (this.eat("Arrow")) {
@@ -1851,6 +1859,11 @@ class Parser {
           ? { name: mName, nameSpan: mNameSpan, params, returnType, span: mergeSpans(fnTok.span, endSpan) }
           : { name: mName, nameSpan: mNameSpan, params, span: mergeSpans(fnTok.span, endSpan) };
       if (body !== undefined) sig.body = body;
+      if (typeParams !== undefined) {
+        sig.typeParams = typeParams.names;
+        if (typeParams.constParams !== undefined) sig.constParams = typeParams.constParams;
+        if (typeParams.bounds !== undefined) sig.typeParamBounds = typeParams.bounds;
+      }
       methods.push(sig);
       if (this.pos === before) this.advance();
     }
@@ -3432,7 +3445,7 @@ class Parser {
     } else if (this.at("Ident")) {
       const first = this.advance();
       if (this.at("Comma")) {
-        const comma = this.advance();
+        this.advance();
         indexName = first.text;
         indexNameSpan = first.span;
         if (this.at("LParen")) {
@@ -3827,7 +3840,7 @@ class Parser {
         // range check sees the negative value, which is what lets
         // `-2147483648` and `-9223372036854775808i64` spell their types'
         // minima — the i64 minimum has no other literal spelling. A bare
-        // IntLitExpr only: a postfix chain (`-2.abs()`) keeps today's
+        // IntLitExpr only: a postfix chain (`-2.abs()`) keeps the ordinary
         // reading, and an already-negative literal (`- -1`) never folds a
         // second time (the raw text would stop matching the value).
         if (op === "-" && operand.kind === "IntLitExpr" && operand.value >= 0n) {
@@ -4445,7 +4458,7 @@ class Parser {
               "single-element tuples are not supported; '(x)' is just 'x'",
               commaTok.span,
             );
-            const rparen = this.expect("RParen", "')'");
+            this.expect("RParen", "')'");
             return inner;
           }
           const elems: Expr[] = [inner];
@@ -4805,7 +4818,7 @@ class Parser {
     if (kind === "Colon") {
       // Map literal. (A struct-literal-like `x: v` after a bare expression is
       // intentionally not recoverable here: map keys are expressions.)
-      const colon = this.advance();
+      this.advance();
       const firstValue = this.parseExpr(true);
       const entries: MapLitEntry[] = [
         { key: first, value: firstValue, span: mergeSpans(first.span, firstValue.span) },

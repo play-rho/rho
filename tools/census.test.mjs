@@ -14,7 +14,8 @@
  *    compounds (`lane-blind`, `lane-mappable`, `lane-width`,
  *    `lane-immediate`, `lane-index`, `lane-wide`, `lane-literal`,
  *    `lane-type`, `lane-family`, `lane-combining`, `lane-op`, `lane-run`,
- *    `lane-wise`, `lane-typed`, `lane-face`) and any `Xlane-` word the lookbehind already excludes
+ *    `lane-wise`, `lane-typed`, `lane-face`, `lane-extract`,
+ *    `lane-local`, `lane-multiple`) and any `Xlane-` word the lookbehind already excludes
  *    (`plane-index`) name vectors, not work — a new lawful compound goes
  *    on this list in the same change that spells it.
  *  - The law's own words (`legacy`, `backward`, `deprecat`, `fallback`)
@@ -41,7 +42,13 @@
  *
  * Scope: every `packages/<pkg>/src` and `packages/<pkg>/test`, the
  * packages' own `.rho` sources (`packages/std`, `packages/rho-libs`,
- * `packages/core`), `tools/`, `spec/`, `docs/` and `lab/notes/` — text
+ * `packages/core`), `tools/`, `spec/`, `docs/`, `lab/notes/`, and the lab
+ * tree's root-level harness and kernel sources (every `.mjs`/`.rho` file
+ * directly under `lab/` — working code, so the same vocabulary law rides
+ * it; the dated record classes stay governed by their own genres:
+ * `lab/notes/` is the scope above exempting its decision records by name,
+ * and `lab/results/` holds the dated measurement records the harnesses
+ * write — evidence by genre, not sources the census polices) — text
  * files only, `node_modules`/`dist`/`.rho-cache` always skipped.
  */
 
@@ -129,6 +136,9 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-mixed",
   "lane-typed",
   "lane-2",
+  "lane-extract",
+  "lane-local",
+  "lane-multiple",
 ]);
 
 const PATTERNS = [
@@ -182,6 +192,20 @@ function scopeFiles() {
     if (!existsSync(abs)) continue;
     const st = statSync(abs);
     for (const file of st.isDirectory() ? [...walk(abs)] : [abs]) {
+      if (SKIP_FILES.has(file) || seen.has(file)) continue;
+      seen.add(file);
+      files.push(file);
+    }
+  }
+  // The lab tree's root-level harness and kernel sources: every .mjs/.rho
+  // file directly under lab/ (never a walk — the dated record classes stay
+  // out by genre, per the header's scope paragraph).
+  const labDir = join(REPO, "lab");
+  if (existsSync(labDir)) {
+    for (const entry of readdirSync(labDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) continue;
+      if (!entry.name.endsWith(".mjs") && !entry.name.endsWith(".rho")) continue;
+      const file = join(labDir, entry.name);
       if (SKIP_FILES.has(file) || seen.has(file)) continue;
       seen.add(file);
       files.push(file);

@@ -186,15 +186,13 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
   let groups = n / 4;
   // Room for every group fully decoded; padding only shortens the output.
   let mut out: Bytes = Bytes.new(groups * 3);
-  let mut g = 0;
-  while g < groups {
+  for g in 0..groups {
     let base = g * 4;
     let last = g == groups - 1;
     // Data characters up to the padding of the final group.
     let mut vals: Array[i32] = Array.new();
     let mut padAt = 4;
-    let mut k = 0;
-    while k < 4 {
+    for k in 0..4 {
       let c = cs[base + k];
       if c == '=' {
         padAt = k;
@@ -205,7 +203,6 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
         return Err(Base64Err { msg: "invalid character", pos: base + k });
       }
       vals.push(d);
-      k += 1;
     }
     if !last && padAt < 4 {
       // Padding is only legal in the final group.
@@ -219,12 +216,10 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
       if padAt < 2 {
         return Err(Base64Err { msg: "invalid character", pos: base + padAt });
       }
-      let mut k2 = padAt;
-      while k2 < 4 {
+      for k2 in padAt..4 {
         if cs[base + k2] != '=' {
           return Err(Base64Err { msg: "invalid character", pos: base + k2 });
         }
-        k2 += 1;
       }
     }
     // Reassemble bytes from however many data characters survived.
@@ -262,7 +257,6 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
         }
       }
     }
-    g += 1;
   }
   Ok(out)
 }

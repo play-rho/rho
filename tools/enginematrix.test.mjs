@@ -63,9 +63,9 @@ describe("engine matrix: the feature probe grid", () => {
     // wasmtime is the reference runtime the parity sweep names; the same
     // engines that run the corpus carry every probeable tier the toolchain
     // can record — exception-handling included, since the toolchain pin
-    // moved to wasmtime v52.0.1 (the ci.yml digest pin): its first CI leg
-    // red-ed this cell's stale NO by validating where the pin said false
-    // (run 51924678881). The floor record stays honest beside the row:
+    // moved to wasmtime v52.0.1 (the ci.yml digest pin), the version whose
+    // probe answers the grid the docs record. The floor record stays honest
+    // beside the row:
     // plain wasmtime 40 refuses the probe's bytes (the landscape floor is
     // 47, so older installs still refuse), and THAT floor is why the panic
     // mode's default stays abort (lab/results/exception-handling.json

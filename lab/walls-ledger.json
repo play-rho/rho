@@ -2849,6 +2849,22 @@
       "note": "row exists so the coverage law sees the file; the per-lever ratios live in the record's levers block, and the poolmem leg reads as a memory delta (heapUsed across lowerModule + emitWasm), not a wall"
     },
     {
+      "record": "perfcure3-2026-12-27.json",
+      "kind": "ab-eras",
+      "harness": "lever 1's per-pass walls ride lab/compspeed-profile.mjs's per-phase table (min-of-3); lever 2's interleaved A/B was the lane's inline /tmp harness (the lab/lexparse-ab.mjs pattern) and was not kept",
+      "engines": "rho on V8 — lever 1 as min-of-3 per-pass walls on the lowered-match width ladder, lever 2 as after/before min-of-7 interleaved phase ratios in one process with arm order alternating per round; the 24-entry compspeed corpus's wasm sha256 byte identity is the exactness witness",
+      "reason": "1e305a1c6's two levers (the constprop Layer.constGet numeric fast path and the resolveLocal everBound guard ending the lowered-match quadratic; the emit planner's and coalesce's per-function fact tables moving from number-keyed Maps to dense arrays): lever 2's A/B harness was never committed and lever 1's 64000 rows rode load the record itself names as context rather than claim, so the row keeps the coverage law's hand on the record without a re-take plan; the recipe a re-take rebuilds is spelled in the record's method block",
+      "note": "row exists so the coverage law sees the file; the growth-per-doubling ladder, the interleaved phase ratios and the byte-identity witness live in the record's own blocks"
+    },
+    {
+      "record": "perfbounds-2026-12-27.json",
+      "kind": "ab-eras",
+      "harness": "the counting legs rode the lane's scratch instrumented copy of packages/compiler/src/bounds.ts (trace() chain-loop iteration and memo counters) driven by a scratch mirror of lab/compspeed-profile.mjs's phasedCompile — both removed after the record, the perfcure3 lane's pattern; the corpus witness rides lab/compspeed-profile.mjs --json per-entry wasm sha256",
+      "engines": "rho on V8 — the count basis (the claim) is instrumented trace() chain-loop iterations per compile of the lowered-match loop fixture at widths 8000/16000/32000, three in-process compiles per width, totals/3, load-independent; the walls block is min-of-3 same-session context at 1-minute load ~6-75, load-contextualized, never a claim; the 24-entry compspeed corpus's wasm sha256 byte identity is the exactness witness",
+      "reason": "a4e042c16's bounds trace() chain-lookup memo (the perfcure3 follow-up quadratic cure): the counting harness was never committed — the instrumented copy and the ladder driver were lane scratch, removed after the record, their recipe spelled in the record's method block — and the walls rows are the loaded session's context rather than claims, so the row keeps the coverage law's hand on the record without a re-take plan",
+      "note": "row exists so the coverage law sees the file; the engagement analysis (why the per-visited-frame write engages where the reverted start-frame memo never did), the counts ladder with the perfcure3 crosscheck, the load-contextualized walls and the 24/24 byte-identity witness live in the record's own blocks"
+    },
+    {
       "record": "perfmem-compile-rss.json",
       "kind": "absolute",
       "harness": "lab/perfmem-rss.mjs",

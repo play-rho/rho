@@ -51,13 +51,13 @@
  * the scalar arm or the unguarded naive loop at these sizes — V8's own
  * SLP over the plain scalar loop outruns the emitted windowed walk, so
  * several accelerated ratios land at or under 1.0x. That is the compiler's
- * edge (item 148's remark surface names which loops widened and why), not
+ * edge (the vectorizer's remark surface names which loops widened and why), not
  * the package's law: results are identical under both builds, and the
  * package's contract — the checked shape errors, the allocation-free
  * cores — costs nothing measurable.
  *
  * METHOD DEPENDENCY, stated: the accelerated arm's numbers are the
- * vectorizer's, and the vectorizer is item 148's moving edge — a wider
+ * vectorizer's, and the vectorizer is the tree's moving edge — a wider
  * recognizer (guards, offsets, two-lane reductions) or a leaner emitted
  * window moves these ratios without any change to this package or this
  * harness. The drivers and sizes are pinned here so a re-run on the
@@ -664,7 +664,7 @@ const record = {
   method:
     "lab/kernels-ab.mjs — every kernel's accelerated arm (the default build; the plain scalar loop the element-wise vectorizer widens) against its own scalar baseline (the SAME driver compiled with features: [], the SIMD tier off), per spelling: the @rho-libs/kernels call (checked wrapper over the bare core), the unguarded in-driver naive loop, and the guard-plus-loop-in-one-body naive-checked helper. One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically everywhere; the bit-exactness law holds first (byte-identical stdout across builds AND spellings — SIMD on/off identical results is the acceptance law's own requirement — and live objects 0 after every run); 3 warm-ups, then min-of-3 interleaved rounds (order rotated per round) with one calibrationReading() between rounds (the compiler's fixed calibration kernel — the machine's own misbias reading, recorded per round); only within-record ratios are claims, every absolute wall is provisional under its load",
   methodDependency:
-    "the accelerated arm's numbers are the vectorizer's (item 148's moving edge): a wider recognizer — guarded prefixes, strided offsets, two-lane reductions — or a leaner emitted window moves these ratios with no change to the package or this harness; the drivers and sizes are pinned here so a re-run on the current tree re-takes the same record",
+    "the accelerated arm's numbers are the vectorizer's (the moving edge): a wider recognizer — guarded prefixes, strided offsets, two-lane reductions — or a leaner emitted window moves these ratios with no change to the package or this harness; the drivers and sizes are pinned here so a re-run on the current tree re-takes the same record",
   residuals:
     "the guard admission's re-take (the perfopt lane): the checked wrappers' early-return length guards joined the scanned stretch and a proven guard discharges the min-bound conjunct it replaced, so the wrapper spellings widen where the call stays live — axpy-f64 and axpy-f32 are the lever's readings (the callee rides over the inline budget, so main keeps calling the widened function). The rows still reading ~1.00x carry the third suspect the first take named, measured: the inliner splices the whole checked wrapper into the caller's hot loop BEFORE the vectorizer runs, so the executed loop is the pre-widening scalar copy and the widened original is dead code the emitter strips (the vectorize report still names the dead original's widening — the rows are add-i32, fill and copy, whose callees fit the inline budget). The closure map keeps its refusal (a call in the body), and the f64 reductions widen today through the exact-order chain's two-lane extract (they refused when the record was first taken) but read ~1x — the wrapper call inlines pre-vec and V8's own scalar chain matches the window at this size. gemm's strided-offset refusal is gone: the offset windows (the perfwin lane) widened matmulInto's inner j walk (see the config's reason)",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),

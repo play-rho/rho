@@ -23,7 +23,7 @@ import {
   WEAK_METHODS,
   type BuiltinMethodSpec,
 } from "@play-rho/compiler/builtins-doc";
-import type { CallExpr, Expr, FnDecl, FnSignature, RhoType, Span, TypeExpr } from "./compiler-types.js";
+import type { Expr, RhoType, Span, TypeExpr } from "./compiler-types.js";
 import {
   builtinFunctionOf,
   docMarkdown,

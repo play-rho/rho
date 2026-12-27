@@ -1,31 +1,31 @@
 // The emitter's assembly: emitWasm composing the FuncEmitter mixin chain (the definition tables and the fixed body list live as runtimedefs.ts builders, the state writes go through state.ts's setters).
 
-import { ABI_VALUE_KIND_CODES, RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
-import { ByteWriter, encodeLocals, ExportKind, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
-import { BOUNDARY_REGION_SIZE, DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES, STR_CAP, STR_DATA } from "./layout.js";
+import { RhoAbiValueType, boundaryAbiValue } from "../../abi.js";
+import { ByteWriter, encodeLocals, SectionId, ValType, WASM_MAGIC, WASM_VERSION, valTypeByte } from "../encoder.js";
+import { BOUNDARY_REGION_SIZE, DEFAULT_STACK_BUDGET, FRAME_FIXED_OVERHEAD_BYTES, FREE_LIST_CLASSES, SHARED_REGION_BYTES } from "./layout.js";
 import { EmitOptions, EmitReport, ReportDataBlock, ReportFunction } from "./options.js";
 import { FN_RHO_ALLOC, FN_RHO_ALLOCLOG_PUT, FN_RHO_ALLOCLOG_REMOVE, FN_RHO_CLASS_SIZE, FN_RHO_DROP, FN_RHO_GC_DISPOSE_ONE, FN_RHO_RAW_ALLOC, FN_RHO_TRAP, FN_RHO_WEAK_DROP } from "./ordinals.js";
 import { FnPlan, planFunc } from "./plan.js";
 import { FuncEmitter } from "./funcemitter.js";
 import { WithUnwind } from "./fe-unwind.js";
 import { InterpPieceKind, IrFunc, IrInstr, IrModule, STRING_POOL_BASE, TRACE_ENTRY_BYTES, TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY, isOverflowCheckedBinop } from "../../ir.js";
-import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_MUL, OP_I32_NE, OP_I32_STORE, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_CONST, OP_I64_SHR_U, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_RETURN, REFTYPE_FUNCREF } from "./ops.js";
-import { EnumDef, ParamDefault, StructDef, WasmVal, flattenWasmParams, flattenWasmResults, groupTypeMembers, isWeak } from "../../types.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR_IF, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_LOAD, OP_I32_MUL, OP_I32_NE, OP_I32_STORE, OP_I32_WRAP_I64, OP_I32_XOR, OP_I64_CONST, OP_I64_SHR_U, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, OP_RETURN } from "./ops.js";
+import { EnumDef, StructDef, flattenWasmParams, flattenWasmResults, groupTypeMembers } from "../../types.js";
 import { CORE_GLOBAL_NAMES, CORE_PROVIDER_DATA_LIMIT, CORE_REGISTRY_COUNT_ADDR, CORE_REGISTRY_ENTRIES_ADDR, CORE_REGISTRY_ENTRY_BYTES, CORE_REGISTRY_EXPORT, CORE_REGISTRY_MAX_ENTRIES, CORE_TYPE_ID_BASE, CORE_VERSION_EXPORT, DYNAMIC_POOL_BASE, RHO_CORE_MODULE, coreVersionPair, isModuleShapedFixed, packedCoreVersion } from "./dynamiccore.js";
 import { BUMP_PATH_ORDS, RUNTIME_DEPS, STATS_EXPORT_NAMES, buildBorrowDefs, buildFixedBodyEmitters, buildInlineEnumDefs, buildRuntimeDefs, buildTextHelpers, buildWideDefs } from "./runtimedefs.js";
 import { rootHookFamilies } from "./hooksroot.js";
-import { AbiExportEntry, ExportSig, LinkPlan, emitAbiSection } from "./abisection.js";
+import { LinkPlan, emitAbiSection } from "./abisection.js";
 import { COMPONENT_RUNTIME_SEEDS } from "./componentruntime.js";
 import { HANDLE_RUNTIME_SEEDS } from "./boundaryfns.js";
 import { buildLinkPlan } from "./linkplan.js";
 import { TypeTable } from "./typetable.js";
-import { WASM_FEATURES, isWasmFeatureName, recordedWasmFeatures } from "../../features.js";
+import { WASM_FEATURES, isWasmFeatureName } from "../../features.js";
 import { WasmImport, reserveSharedRegion, threadsMaxPages, threadsMemoryImport, writeWasmImport } from "./threads.js";
 import { pushAsyncDoneImports } from "./asyncrt.js";
 import { WasmFuncSig, scanBodyCalls, scanBodyMaxStack } from "../scan.js";
 import { WithAccess } from "./fe-access.js";
 import { WithInstr } from "./fe-instr.js";
-import { allocLogEmit, dropHookIndices, ensureRtMap, exitTagEmit, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setBoundaryRegionEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setExitTagEmit, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnProcExitHost, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setHookEmit, setHookFireName, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setThreadsEmit, setTraceEmit, setTraceNamesEmit, setTrapBlockTypeEmit, setTrapTagEmit, setUnwindBlockTypesEmit, setUnwindEmit, stackEmit, traceEmit, trapBlockTypeEmit, trapTagEmit, u32LebLength, unwindEmit } from "./state.js";
+import { allocLogEmit, dropHookIndices, ensureRtMap, fidx, gcCollectEmit, gcEmit, gcShapesBase, globalGcHead, hookEmit, hookFireName, importedFuncs, oomEmit, overflowChecksEmit, rtMap, setAllocLogEmit, setBoundaryRegionEmit, setClosurePoolEmit, setCovEmitBase, setDebugStepEmit, setDropHookIndices, setExitTagEmit, setFixedMemoryEmit, setFnFdRead, setFnFdWrite, setFnProcExit, setFnProcExitHost, setFnRhoOom, setGcCollectEmit, setGcEmit, setGcRawHeads, setGcShapesBase, setGlobalGcHead, setGlobalGcWorkBase, setGlobalGcWorkCap, setGlobalGcWorkTop, setHeapBase, setHookEmit, setHookFireName, setImportedFuncs, setOomEmit, setOverflowChecksEmit, setPoolBaseEmit, setSegRefEmit, setSharedRegionEmit, setSmEmit, setStackEmit, setTailCallEmit, setTraceEmit, setTraceNamesEmit, setTrapBlockTypeEmit, setTrapTagEmit, setUnwindBlockTypesEmit, setUnwindEmit, stackEmit, traceEmit, trapBlockTypeEmit, trapTagEmit, u32LebLength, unwindEmit } from "./state.js";
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper, buildUnboxedArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, exitHandoffIndex, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
@@ -41,7 +41,6 @@ import { emitStartBody } from "./io.js";
 import { wrapRuntimeBodyWithBoundary } from "./traps.js";
 import { isPlainIntegerDivision } from "./traps.js";
 import { parseFixArrayHelper, parseGroupArrayHelper, parseUnboxedArrayHelper } from "../../grouparray.js";
-import { recordedCapabilities } from "../../capabilities.js";
 import { assignClosurePool, reserveClosurePool } from "./closurepool.js";
 import { planConstPoolSegments } from "./constpool.js";
 
@@ -217,11 +216,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   const sharedBase = reserveSharedRegion(heapStart);
   if (threadsOn) {
-    setThreadsEmit(true);
     setSharedRegionEmit(sharedBase);
     heapStart = sharedBase + (regionBytes ?? SHARED_REGION_BYTES);
   } else {
-    setThreadsEmit(false);
     setSharedRegionEmit(-1);
   }
   // The boundary region (the closures-out slice — layout.ts's constants):
@@ -273,7 +270,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   setTailCallEmit(opts?.features?.includes("tail-call") === true);
   // The panic mode's codegen switch: an unwind build throws the
   // module's tags and wraps its cleanup in try_table landing pads. Abort
-  // (the default, the floor decision's answer) keeps every byte today's.
+  // (the default, the floor decision's answer) keeps every byte unchanged.
   setUnwindEmit(opts?.panic === "unwind");
   // The core provider reserves the dynamic window: its bump heap starts at
   // DYNAMIC_POOL_BASE, leaving [4096, DYNAMIC_POOL_BASE) for its own static
@@ -404,8 +401,6 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   const I = ValType.I32;
   const J = ValType.I64;
-  /** Shorthand for the f64 wide-slot variants below (`8f` suffix). */
-  const F = ValType.F64;
   const runtimeDefs = buildRuntimeDefs();
   const textHelpers = buildTextHelpers();
   const wideDefs = buildWideDefs();
@@ -713,8 +708,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
-  // The static-closures build's pool blocks: assigned over the KEPT sites
-  // now that `slotRemap` fixed the final slot numbers (the reservation above
+  // The static-closures build's pool blocks: assigned over the KEPT sites,
+  // with the final slot numbers fixed by `slotRemap` (the reservation above
   // already sized the pool from every lowered function's pairs — the same
   // pairs at the same strides — so the kept subset always fits). The fold
   // itself reads `closurePoolEmit` in the instruction emitter; the data
@@ -876,7 +871,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // The panic hook's emit mark (the reach walk rooted `panicHookFire` when a
   // registration existed): the variant trap body, the fire path and the
   // export prologues' flag reset all read it. A module without a
-  // registration emits today's trap body, byte for byte.
+  // registration emits the plain trap body, byte for byte.
   setHookEmit(panicHookSite);
   // The n-ary concat helpers allocate their result and consume their pieces,
   // both through fixed runtime calls.
@@ -1263,7 +1258,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
-  // The imports a module can have, decided only now that `called` has closed
+  // The imports a module can have, decided only once `called` closes
   // over every inclusion edge: WASI `fd_write` for a program that writes
   // output, `fd_read` for one that reads input, `proc_exit` for the `_start`
   // wrapper a module with a `main` carries, and — hook OOM mode only — the
@@ -1536,8 +1531,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     runtimeInlineEnumResults.set(helper.name, helper.results.length);
   });
 
-  // Fixed runtime helper bodies, in the included order, now that `rtMap`
-  // carries the final dense indices. The dynamic shape generates none of the
+  // Fixed runtime helper bodies, in the included order, with `rtMap`
+  // carrying the final dense indices. The dynamic shape generates none of the
   // imported helpers — only the module-shaped embedded ones land here.
   for (const ord of definedFixed) {
     runtimeBodyEmitters.push(fixedBodyEmitters[ord]!);
@@ -1720,7 +1715,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
 
   // Generate the runtime bodies, in registration order (fixed, wide,
-  // borrowed, text, concat), now that every index they can name exists.
+  // borrowed, text, concat), once every index they can name exists.
   // An unwind build wraps the host-reachable plumbing — `rho_drop` (the
   // boundary free, whose walk runs user Drop hooks), the boundary
   // allocators and the table doors, the collector and the whole-heap

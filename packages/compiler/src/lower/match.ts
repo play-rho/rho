@@ -1,9 +1,7 @@
 // The lowering pass, match dispatch and the pattern test/bind machinery.
 
 import {
-  BlockExpr,
   Expr,
-  IntLitExpr,
   MatchArm,
   MatchExpr,
 } from "../ast.js";

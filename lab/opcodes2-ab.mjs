@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Item 96's SIMD-families A/B (lab/results/opcodes.json's families block).
+ * The SIMD-families A/B (lab/results/opcodes.json's families block).
  *
  * Four kernel pairs, one per family row: the scalar twin versus the family
  * spelling of the same kernel, both compiled through ONE built compiler in

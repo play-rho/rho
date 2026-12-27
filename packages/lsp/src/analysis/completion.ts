@@ -10,7 +10,7 @@ import {
   RHO_BUILTIN_FUNCTIONS,
   RHO_BUILTIN_TYPES,
 } from "@play-rho/compiler/builtins-doc";
-import type { ConstDecl, EnumDecl, Expr, ExternDecl, FnDecl, ImplDecl, Module, Span, StructDecl, Token, TraitDecl, TraitMethodSig } from "./compiler-types.js";
+import type { EnumDecl, Expr, ImplDecl, Module, Span, StructDecl, Token, TraitDecl, TraitMethodSig } from "./compiler-types.js";
 import {
   builtinTypeOf,
   CompletionItemKind,

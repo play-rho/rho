@@ -143,10 +143,8 @@ impl io.Reader for Socket {
     }
     let left = self.fill - self.pos;
     let take = if buf.len() < left { buf.len() } else { left };
-    let mut i = 0;
-    while i < take {
+    for i in 0..take {
       buf.set(i, self.stage[self.pos + i]);
-      i += 1;
     }
     self.pos += take;
     Ok(take)

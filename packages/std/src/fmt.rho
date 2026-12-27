@@ -312,10 +312,9 @@ fn placePoint(dec: string, p: i32) -> string {
     return dec.substring(0, intLen) + "." + dec.substring(intLen, n);
   }
   let mut out = "0.";
-  let mut zeros = p - n;
-  while zeros > 0 {
+  let zeros = p - n;
+  for _ in 0..zeros {
     out += "0";
-    zeros -= 1;
   }
   out += dec;
   out
@@ -389,14 +388,12 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
     // Every nonzero value carries exactly p+1 digits; zero ("0") pads the
     // fraction with zeros into the same shape.
     let have = digits.len();
-    let mut i = 1;
-    while i < p + 1 {
+    for i in 1..=p {
       if i < have {
         out += digits.substring(i, i + 1);
       } else {
         out += "0";
       }
-      i += 1;
     }
   }
   if s.upper {
@@ -501,11 +498,9 @@ fn roundScaledDigits(m: i64, e2: i32, q: i32) -> string {
     // place, and the round-up decision below needs the pre-division value.
     let twice = bigint.shl(big, 1);
     let mut quo = big;
-    let mut left = d;
-    while left > 0 {
+    for _ in 0..d {
       let qr = bigint.divmodSmall(quo, 5);
       quo = qr.0;
-      left -= 1;
     }
     // Round up iff 2*M >= (2*Q + 1) * 5^d, i.e. the discarded remainder is
     // at least half the divisor (ties go up: away from zero, all positive).
@@ -521,10 +516,8 @@ fn roundScaledDigits(m: i64, e2: i32, q: i32) -> string {
   // rounds to at least 1), so this branch is plain i64 arithmetic.
   let s = 0 - t;
   let mut den: i64 = 1;
-  let mut left = d;
-  while left > 0 {
+  for _ in 0..d {
     den = den * 5;
-    left -= 1;
   }
   den = den << s;
   let quo = m / den;
@@ -931,10 +924,8 @@ fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
     let m = roundRatio(num, den, k - 1074);
     let q = bigToI64(m);
     let mut x = q as f64;
-    let mut steps = 1074;
-    while steps > 0 {
+    for _ in 0..1074 {
       x = x / 2.0;
-      steps -= 1;
     }
     return if neg {
       -x
@@ -961,10 +952,8 @@ fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
     // exact because every intermediate is a grid multiple.
     let q = bigToI64(m);
     let mut x = q as f64;
-    let mut steps = 1074;
-    while steps > 0 {
+    for _ in 0..1074 {
       x = x / 2.0;
-      steps -= 1;
     }
     if neg {
       -x
@@ -1086,10 +1075,8 @@ fn pad(body: string, s: Spec, allowZero: bool) -> string {
   }
   if s.left {
     let mut out = body;
-    let mut left = need;
-    while left > 0 {
+    for _ in 0..need {
       out += " ";
-      left -= 1;
     }
     return out;
   }
@@ -1104,19 +1091,15 @@ fn pad(body: string, s: Spec, allowZero: bool) -> string {
       }
     }
     let mut out = body.substring(0, signEnd);
-    let mut zeros = need;
-    while zeros > 0 {
+    for _ in 0..need {
       out += "0";
-      zeros -= 1;
     }
     out += body.substring(signEnd, n);
     return out;
   }
   let mut out = "";
-  let mut left = need;
-  while left > 0 {
+  for _ in 0..need {
     out += " ";
-    left -= 1;
   }
   out += body;
   out

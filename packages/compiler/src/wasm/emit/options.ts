@@ -19,7 +19,7 @@ export interface EmitOptions {
   vectorizeReport?: boolean;
   /**
    * The wasm feature tiers the build declares, spelled exactly (default
-   * undefined: today's default surface applies — the SIMD tier available,
+   * undefined: the default surface applies — the SIMD tier available,
    * everything else baseline). A spelled list is the law for this build:
    * a tier it omits is refused at its use sites (`"simd"` omitted rejects
    * every SIMD method, splat and window load/store with a pointed E0300
@@ -255,7 +255,7 @@ export interface EmitOptions {
    */
   overflow?: "wrap" | "trap";
   /**
-   * The panic mode: `"abort"` — today's behavior, a trap writes
+   * The panic mode: `"abort"` — a trap writes
    * its record and stops the call with no cleanup (the default, and the
    * floor decision's answer until every target engine carries the
    * exception-handling proposal, `lab/results/exception-handling.json`) —
@@ -265,7 +265,7 @@ export interface EmitOptions {
    * before the host sees the trap. An unwind build emits the
    * `exception-handling` tier's bytes and records the tier (per-byte, like
    * `tail-call`), so every host probes before instantiate and refuses by
-   * name; an abort build is byte-identical to the pre-item emitter.
+   * name; an abort build is byte-identical to the plain shape.
    */
   panic?: "abort" | "unwind";
   /**
@@ -396,8 +396,8 @@ export interface EmitOptions {
    * the blocks ride the deterministic kept-function order, and the emitted
    * dispatch is untouched (the slot word at +12 stays what `callIndirect`
    * loads). Capturing closures and trait objects (`allocDyn` — the payload
-   * capture is real state) never take the pool: their sites keep today's
-   * bytes, so an on build whose program has no non-capturing site is
+   * capture is real state) never take the pool: their sites keep the
+   * plain-shape bytes, so an on build whose program has no non-capturing site is
    * byte-identical to the plain shape. A build without the flag emits no
    * pool, no reservation and no fold — byte-identical to the plain shape,
    * the law `debug`/`allocLog`/`cycleCollector` keep.
@@ -474,7 +474,7 @@ export interface EmitOptions {
    * Emit the standard `name` custom section (default true). The release
    * artifact law for the dynamic library shape strips it — a shipped
    * `<name>.wasm` carries no function names — and `rho build --lib --names`
-   * keeps it for profilers. Every other build keeps today's law: the name
+   * keeps it for profilers. Every other build keeps the same law: the name
    * section is always present.
    */
   names?: boolean;

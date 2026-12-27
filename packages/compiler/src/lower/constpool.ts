@@ -21,7 +21,6 @@ import {
   alignTo,
   groupTypeMembers,
   inlineEnumSlotSpan,
-  isHalfFloat,
   isHeap,
   sizeOfType,
   wasmOf,

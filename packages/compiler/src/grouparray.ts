@@ -150,19 +150,6 @@ export function groupArrayLayout(elem: RhoType): GroupArrayLayout | undefined {
 }
 
 /**
- * The MEMORY byte width one member occupies in a group layout: the slot
- * width for the word-slotted family (4, or 8 for the wide scalars), the
- * packed byte width for the packed family (the member's own `size` — a
- * `u16` two bytes, a `bool` one). Word slots and packed spans share this
- * one fact so the load/store emitters never re-derive it.
- */
-function memberBytes(wasm: WasmVal, packedSize: number | undefined): number {
-  if (packedSize !== undefined) return packedSize;
-  if (wasm === "v128") return 16;
-  return wasm === "i64" || wasm === "f64" ? 8 : 4;
-}
-
-/**
  * One group member plus its narrow sign, derived from the member's rho
  * type: an i8/i16 member's memory reads sign-extend (the B/H letters), a
  * byte/u16 member's zero-extend — the narrow law the member's own locals
@@ -374,8 +361,8 @@ export function boundaryReachesUnboxedArray(type: RhoType, active = new Set<obje
  * signature path reaches an unboxed-element array through any carrier: the
  * one edge the boundary conversion layer cannot serve, because the module
  * would have to rebuild the table entry by entry and the entry protocol
- * (the key modes, the wide-slot layouts) has no spelling at the crossing
- * today. The walk looks for a table THROUGH the carriers (an array's
+ * (the key modes, the wide-slot layouts) has no spelling at the crossing.
+ * The walk looks for a table THROUGH the carriers (an array's
  * heap-struct element, an enum's payload slots, a struct's fields) and —
  * at the table itself — asks the reach predicate on the value edge, whose
  * answer is the table's verdict. The checker's signature law refuses
@@ -596,7 +583,7 @@ export function parseFixArrayHelper(
 // fixed-size flat form stores elements INLINE in the array's own data
 // buffer, one strided member group per element, no header and no RC word
 // per element — the value-struct group law above, extended to the struct
-// types rho boxes today. A field qualifies as:
+// types rho boxes. A field qualifies as:
 //
 // - a non-heap scalar (i32/i64/f32/f64/bool/byte/char/u16/i8/i16/u32/u64
 //   and the SIMD vector values) — one member at the scalar's slot;

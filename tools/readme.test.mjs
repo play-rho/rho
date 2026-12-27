@@ -223,7 +223,7 @@ describe("README", () => {
     // test, build, pack, publish, install by package name, call it.
     assert.match(
       markdown,
-      /```sh\nrho init --lib sample\ncd sample\nnpm test         # runs rho test: the suite passes before you write a line\nnpm run build    # rho build --lib: the artifact set lands in dist\/\nnpm run pack     # build, then npm pack: dist\/sample-0\.1\.0\.tgz\nnpm publish dist\/sample-0\.1\.0\.tgz   # the manifest's \[package\] version is the npm version\n```/,
+      /```sh\nrho init --lib sample\ncd sample\nnpm test         # runs rho test: the suite passes before you write a line\nnpm run build    # rho build --lib: the artifact set lands in dist\/\nnpm run pack     # build, then npm pack: dist\/sample-0\.1\.0\.tgz\nnpm publish \.\/dist\/sample-0\.1\.0\.tgz   # the manifest's \[package\] version is the npm version\n```/,
     );
     assert.match(markdown, /```sh\nnpm install sample\n```/);
     assert.match(markdown, /import sample, \{ loadSample, type SampleRhoModule \} from "sample";/);

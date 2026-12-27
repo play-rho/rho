@@ -24,6 +24,7 @@ import { walkBodyTypeExprs } from "./mono-helpers.js";
 import { moduleOfName } from "./records.js";
 import { tailNameIs } from "./records.js";
 import { OPERATOR_TRAIT_NAMES } from "./trait-decls.js";
+import { genericTraitMethodConformance } from "./trait-shape.js";
 
 export function WithImpls<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
@@ -165,8 +166,11 @@ return class extends Base {
       this.pendingSupertraitChecks.push({ traitName: traitDecl.name, base: baseName, span: decl.span });
       this.synthesizeInheritedDefaults(decl, traitDecl, (name) => name);
       // Completeness against the trait is checked on the template: method
-      // names and parameter counts. Return-type agreement is re-checked with
-      // concrete bindings when a method materializes.
+      // names, parameter counts, and — for a generic requirement — the
+      // method-level shape law (the impl's own parameters against the
+      // requirement's, checker/trait-shape.ts). Return-type agreement for
+      // concrete signatures is re-checked with concrete bindings when a
+      // method materializes.
       for (const req of traitDecl.methods) {
         const impl = decl.methods.find((m) => m.name === req.name);
         if (impl === undefined) {
@@ -175,6 +179,17 @@ return class extends Base {
             decl.span,
             "E0230",
           );
+          continue;
+        }
+        if (this.isGenericDecl(req.typeParams)) {
+          // The requirement declares its own type parameters: the whole
+          // conformance (count, mut agreement, shape, bounds) runs here once
+          // — the materializers re-check the return type with concrete
+          // bindings per instantiation.
+          const verdict = genericTraitMethodConformance(traitDecl.name, req, impl, `${baseName}[${params.join(", ")}]`, decl.assocTypes);
+          if (verdict.kind === "refusal") {
+            this.error(verdict.refusal.message, impl.nameSpan, verdict.refusal.code);
+          }
           continue;
         }
         if (impl.params.length !== req.params.length) {
@@ -213,16 +228,29 @@ return class extends Base {
             "E0233",
           );
         }
-        // A trait impl method conforms to one concrete requirement signature
-        // (traits take no type parameters of their own), so the method
-        // declares none of its own — the own-parameter form stays the
-        // inherent impl's and the ext blocks' (E0227).
-        if (this.isGenericDecl(method.typeParams)) {
+        // A trait impl method conforms to one requirement signature: a
+        // method declaring its own type parameters against a CONCRETE
+        // requirement refuses (E0227) — the signature is fixed and the impl
+        // must match it exactly; against a generic requirement the own
+        // parameters are the conformance's subject (checked above). The
+        // genuinely-wrong spellings keep the generic-declaration law.
+        const reqForMethod = traitDecl.methods.find((r) => r.name === method.name);
+        if (
+          this.isGenericDecl(method.typeParams) &&
+          (reqForMethod === undefined || !this.isGenericDecl(reqForMethod.typeParams))
+        ) {
           this.error(
-            `method '${method.name}' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${baseName}[...]' method or an 'ext' block`,
+            `method '${method.name}' of a trait impl cannot declare its own type parameters — the requirement signature of '${traitDecl.name}.${method.name}' is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${baseName}[...]' method or an 'ext' block`,
             method.nameSpan,
             "E0227",
           );
+        }
+        // The template's own-parameter method validates its annotations
+        // against the owner's parameters jointly (the same
+        // declaration-validates law the inherent templates' methods run), so
+        // a never-called method still reports an unknown type.
+        if (this.isGenericDecl(method.typeParams) && reqForMethod !== undefined && this.isGenericDecl(reqForMethod.typeParams)) {
+          this.validateOwnTypeParams(method, params, "impl");
         }
       }
       // Coherence, template half: a second template of the same trait over
@@ -722,26 +750,77 @@ return class extends Base {
         );
         continue;
       }
-      // A trait impl method conforms to one concrete requirement signature;
-      // the own-parameter form stays the inherent impl's and the ext blocks'
-      // (E0227). An inherent method may declare its own: the declaration
-      // validates against the empty owner scope here (a concrete impl has no
-      // parameters of its own), and the method joins the per-call-site
-      // template table instead of the eager surface.
-      if (this.isGenericDecl(method.typeParams)) {
-        if (traitDecl !== undefined) {
+      // A trait impl method conforms to the trait's requirement signature —
+      // concrete or generic. A generic requirement (`fn make[T](self, seed:
+      // T) -> T;`) is served by the impl method declaring the same count of
+      // its own parameters, bounds at least the requirement's, and the
+      // matching signature shape (checker/trait-shape.ts answers the
+      // structured verdict); the method joins the per-call-site template
+      // table, the trait's name riding every materialized signature so a
+      // call through a bound reads the static-dispatch law unchanged. A
+      // method declaring its own parameters against a CONCRETE requirement
+      // still refuses (E0227) — the requirement's signature is fixed, and
+      // the impl must match it exactly. An inherent method may declare its
+      // own: the declaration validates against the empty owner scope here (a
+      // concrete impl has no parameters of its own), and the method joins
+      // the per-call-site template table instead of the eager surface.
+      const req = traitDecl !== undefined ? traitDecl.methods.find((m) => m.name === method.name) : undefined;
+      const reqGeneric = req !== undefined && this.isGenericDecl(req.typeParams);
+      if (this.isGenericDecl(method.typeParams) || reqGeneric) {
+        if (traitDecl === undefined) {
+          // The inherent impl's own-parameter method: the declaration
+          // validates against the empty owner scope (a concrete impl has no
+          // parameters of its own) and joins the per-call-site template
+          // table — the shape it has had since the generic-method law.
+          this.validateOwnTypeParams(method, [], "impl");
+          const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
+          this.methods.set(tName, typeMethods);
+          const byName = this.concreteGenericMethods.get(tName) ?? new Map<string, FnDecl>();
+          if (byName.has(method.name) || typeMethods.has(method.name) || this.traitGenericMethods.get(tName)?.has(method.name)) {
+            this.error(
+              `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+              method.nameSpan,
+              "E0230",
+            );
+            continue;
+          }
+          byName.set(method.name, method);
+          this.concreteGenericMethods.set(tName, byName);
+          continue;
+        }
+        if (req === undefined) {
+          // The trait itself refused earlier on this tape (unknown name);
+          // an own-parameter spelling keeps its refusal voice.
+          if (this.isGenericDecl(method.typeParams)) {
+            this.error(
+              `method '${method.name}' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${tName}' method or an 'ext' block`,
+              method.nameSpan,
+              "E0227",
+            );
+          }
+          continue;
+        }
+        if (!reqGeneric) {
           this.error(
-            `method '${method.name}' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${tName}' method or an 'ext' block`,
+            `method '${method.name}' of a trait impl cannot declare its own type parameters — the requirement signature of '${traitDecl.name}.${method.name}' is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl ${tName}' method or an 'ext' block`,
             method.nameSpan,
             "E0227",
           );
           continue;
         }
         this.validateOwnTypeParams(method, [], "impl");
+        const verdict = genericTraitMethodConformance(traitDecl.name, req, method, tName, decl.assocTypes);
+        if (verdict.kind === "refusal") {
+          this.error(verdict.refusal.message, method.nameSpan, verdict.refusal.code);
+          continue;
+        }
         const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
         this.methods.set(tName, typeMethods);
-        const byName = this.concreteGenericMethods.get(tName) ?? new Map<string, FnDecl>();
-        if (byName.has(method.name) || typeMethods.has(method.name)) {
+        if (
+          this.concreteGenericMethods.get(tName)?.has(method.name) ||
+          this.traitGenericMethods.get(tName)?.has(method.name) ||
+          typeMethods.has(method.name)
+        ) {
           this.error(
             `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
             method.nameSpan,
@@ -749,8 +828,9 @@ return class extends Base {
           );
           continue;
         }
-        byName.set(method.name, method);
-        this.concreteGenericMethods.set(tName, byName);
+        const byName = this.traitGenericMethods.get(tName) ?? new Map<string, { decl: FnDecl; traitName: string }>();
+        byName.set(method.name, { decl: method, traitName: traitDecl.name });
+        this.traitGenericMethods.set(tName, byName);
         continue;
       }
       // The dispatch model passes the receiver as params[0]; a method without
@@ -784,7 +864,11 @@ return class extends Base {
         // field-wise in and out.
       }
       const mangled = `${tName}__${method.name}`;
-      if (this.functions.has(mangled) || this.concreteGenericMethods.get(tName)?.has(method.name)) {
+      if (
+        this.functions.has(mangled) ||
+        this.concreteGenericMethods.get(tName)?.has(method.name) ||
+        this.traitGenericMethods.get(tName)?.has(method.name)
+      ) {
         this.error(
           `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
           method.nameSpan,
@@ -1086,6 +1170,7 @@ return class extends Base {
         const inherentSpan =
           this.methods.get(baseName)?.get(methodName)?.declSpan ??
           this.concreteGenericMethods.get(baseName)?.get(methodName)?.nameSpan ??
+          this.traitGenericMethods.get(baseName)?.get(methodName)?.decl.nameSpan ??
           this.inherentGenericMethodSpan(baseName, methodName);
         const extOwner = this.extMethodOwners.get(baseName)?.get(methodName);
         if (inherentSpan !== undefined) {
@@ -1160,10 +1245,14 @@ return class extends Base {
     return refused;
   }
 
-  /** The name span of an inherent generic impl method of `baseName`, when any registered template declares it. */
+  /** The name span of an inherent generic impl method of `baseName`, when any registered template declares it. The generic trait impl templates count — a trait impl template covers every instance of the base, so its method names are the type's own. */
   inherentGenericMethodSpan(baseName: string, methodName: string): Span | undefined {
     for (const entry of this.genericImpls.get(baseName) ?? []) {
       const found: FnDecl | undefined = entry.decl.methods.find((m: FnDecl) => m.name === methodName);
+      if (found !== undefined) return found.nameSpan;
+    }
+    for (const template of this.genericTraitImpls.get(baseName)?.values() ?? []) {
+      const found: FnDecl | undefined = template.methods.find((m: FnDecl) => m.name === methodName);
       if (found !== undefined) return found.nameSpan;
     }
     return undefined;

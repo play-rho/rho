@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Shared-vtable A/B (lab/results/vtable-share.json) — item 100's shared-vtable
+ * Shared-vtable A/B (lab/results/vtable-share.json) — the shared-vtable
  * row. The change: the anonymous heap layouts' interning keys (the shared
  * `let mut` cells and the closure/dyn capture layouts) ride the layout
  * CONTENT — alignment, size, heap-ness, weakness per field (the facts

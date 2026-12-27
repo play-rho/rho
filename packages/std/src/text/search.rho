@@ -244,14 +244,13 @@ pub fn padStart(s: string, width: i32, pad: char) -> string {
 pub fn padEnd(s: string, width: i32, pad: char) -> string {
   let n = s.charsCount();
   let mut out = s;
-  let mut need = if width > n {
+  let need = if width > n {
     width - n
   } else {
     0
   };
-  while need > 0 {
+  for _ in 0..need {
     out += "${pad}";
-    need -= 1;
   }
   out
 }

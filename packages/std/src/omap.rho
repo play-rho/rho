@@ -340,13 +340,11 @@ impl Omap[K, V] {
     // Exactly n - 1 entries survive: the reservation covers the copy whole.
     let mut ks: Array[K] = Array.new(n - 1);
     let mut vs: Array[V] = Array.new(n - 1);
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       if i != idx {
         ks.push(self.ks[i]);
         vs.push(self.vs[i]);
       }
-      i += 1;
     }
     Omap { ks, vs, less: self.less }
   }

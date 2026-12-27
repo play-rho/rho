@@ -45,7 +45,7 @@ import {
   TryExpr,
   WhileStmt,
 } from "../ast.js";
-import { RhoType, StructType, WasmVal, isHeap, wasmOf } from "../types.js";
+import { RhoType, WasmVal, isHeap, wasmOf } from "../types.js";
 import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
 import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";

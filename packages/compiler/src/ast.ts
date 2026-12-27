@@ -363,6 +363,19 @@ export interface TraitMethodSig {
   params: Param[];
   returnType?: TypeExpr;
   /**
+   * The requirement method's own type parameters (`fn parse[T](self, s:
+   * string) -> T;`), in written order. The parameters are the requirement's
+   * own signature variables: every impl serving the requirement declares the
+   * same count of its own (local names allowed), the call infers them from
+   * its arguments, and a trait with any generic requirement method has no
+   * trait-object form (a flat vtable cannot spell a generic signature).
+   */
+  typeParams?: string[];
+  /** The requirement method's own const parameters — parsed so the checker can refuse the form (E0212). */
+  constParams?: ConstParamDecl[];
+  /** Trait bounds of the requirement method's type parameters, as written. */
+  typeParamBounds?: TypeParamBound[];
+  /**
    * The method's default body, written in the trait itself (`fn toStr(self)
    * -> string { ... }`). An impl that omits the method inherits it: the
    * checker synthesizes the impl-side method from this signature and body,

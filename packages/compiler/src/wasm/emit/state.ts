@@ -298,20 +298,6 @@ export let globalGcWorkTop = -1;
 export let globalGcWorkCap = -1;
 
 /**
- * Whether the module currently being emitted is a threads build
- * (`[build].features` includes `"threads"`): the memory is an IMPORTED
- * shared memory (module `rho`, field `memory` — the host creates one
- * `WebAssembly.Memory({ initial, maximum, shared: true })` and hands the
- * same object to every instance, which is the only way two instances see
- * one buffer), the shared region is reserved below the heap, and the
- * atomic inlines (`rho_atomic_*`, see plan.ts) may expand. Every other
- * build keeps the defined memory and the plain sections — byte-identical
- * to the pre-threads shapes. `emitWasm` sets it (with `sharedRegionEmit`)
- * before emitting anything; it runs to completion before another emit
- * starts.
- */
-let threadsEmit = false;
-/**
  * Whether the module currently being emitted declares the `tail-call` tier
  * (`[build].features` includes `"tail-call"`): a lowered `return f(...)` /
  * trailing-call shape the RC pass left as an adjacent `call` + `return`
@@ -327,7 +313,14 @@ export let tailCallEmit = false;
 /**
  * The threads build's shared-region base address (see SHARED_REGION_BYTES):
  * the `i32.const` the `rho_atomic_region_base` inline expands to. Negative
- * on every non-threads build, which never meets the inline.
+ * on every non-threads build, which never meets the inline — the sign is
+ * the threads gate the atomic inlines read (`sharedRegionEmit >= 0` means
+ * the build declared the `threads` feature: the memory is an IMPORTED
+ * shared memory, module `rho` field `memory`, and the region is reserved
+ * below the heap; every other build keeps the defined memory and the
+ * plain sections, byte-identical to the pre-threads shapes). `emitWasm`
+ * sets it before emitting anything; it runs to completion before another
+ * emit starts.
  */
 export let sharedRegionEmit = -1;
 /**
@@ -439,7 +432,6 @@ export function setGlobalGcHead(v: number): void { globalGcHead = v; }
 export function setGlobalGcWorkBase(v: number): void { globalGcWorkBase = v; }
 export function setGlobalGcWorkTop(v: number): void { globalGcWorkTop = v; }
 export function setGlobalGcWorkCap(v: number): void { globalGcWorkCap = v; }
-export function setThreadsEmit(v: boolean): void { threadsEmit = v; }
 export function setSharedRegionEmit(v: number): void { sharedRegionEmit = v; }
 export function setBoundaryRegionEmit(v: number): void { boundaryRegionEmit = v; }
 export function setClosurePoolEmit(v: Map<IrInstr, number> | undefined): void { closurePoolEmit = v; }

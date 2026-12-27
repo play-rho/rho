@@ -1,4 +1,4 @@
-// Lab kernel (lane-selfhost, the stack-depth leg): the ten-local frame the
+// Lab kernel (self-hosting readiness, the stack-depth leg): the ten-local frame the
 // compiler's stack-budget calibration names — packages/compiler/src/wasm/
 // emit/layout.ts records "Node's wasm stack fits roughly 1,900 ten-local
 // frames (about 531 bytes each)" as the measurement behind the 448-byte

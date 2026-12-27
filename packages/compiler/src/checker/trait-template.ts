@@ -55,6 +55,12 @@ export function traitMethodTemplateOf(
     }
   }
   if (impl === undefined || traitName === undefined || method === undefined) return undefined;
+  // A requirement method with its own type parameters materializes per call
+  // site through the generic-method probe (`findMethodTemplate`), never
+  // through this eager per-instance path — the own bindings come from the
+  // call, not the receiver — so the miss sends the caller on (the ext
+  // probe) or lands on the call site's ordinary no-method voice.
+  if ((method.typeParams?.length ?? 0) > 0) return undefined;
 
   const genericDecl = chk.genericStructs.get(base) ?? chk.genericEnums.get(base);
   // A template is recorded only over a collected generic base, so the miss

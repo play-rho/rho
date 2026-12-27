@@ -3,7 +3,6 @@
 // ceiling holds.
 
 import { IrFunc, IrInstr, IrModule } from "../../ir.js";
-import { setHookFireName } from "./state.js";
 
 /** The keptVia edge kinds the rooting records. */
 type HookVia = { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" | "drop hook" | "externbound probe" | "panic hook" };
