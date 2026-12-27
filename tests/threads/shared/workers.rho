@@ -38,14 +38,17 @@
 // sequentially consistent flag pair. Main's spins ride std/atomic's
 // WATCHDOG, so a lost wake or a pool that never boots ends the run as a
 // named trap on stderr instead of hanging the suite.
-import "std/atomic";
-import "std/parallel";
 import "kernels/shared";
 import "kernels/vector";
+import "std/atomic";
+import "std/parallel";
 
 const REGION_BYTES: i32 = 16384;
+
 const ARENA_BASE: i32 = 64;
+
 const N: i32 = 512;
+
 const SPINS: i32 = 2000000000;
 
 // Wait until the arrival cell holds at least `target` (both workers of
@@ -120,11 +123,15 @@ fn main() -> i32 {
   // The spans: one arena, two hand-outs, x then y — disjoint ranges of
   // one arena buffer.
   match arena.alloc(N * 4) {
-    Ok(s) => { xbase = s.base; }
+    Ok(s) => {
+      xbase = s.base;
+    },
     Err(e) => unreachable("the arena holds x: ${vector.errMsg(e)}"),
   }
   match arena.alloc(N * 4) {
-    Ok(s) => { ybase = s.base; }
+    Ok(s) => {
+      ybase = s.base;
+    },
     Err(e) => unreachable("the arena holds y: ${vector.errMsg(e)}"),
   }
   if ybase != xbase + N * 4 { bad += 1; print("FAIL the spans land adjacent"); }
@@ -195,7 +202,7 @@ fn main() -> i32 {
   match arena.alloc(16) {
     Ok(s) => {
       if shared.spanView(s) != s.base { bad += 1; print("FAIL spanView answered a stale base"); }
-    }
+    },
     Err(e) => unreachable("the arena holds a door span: ${vector.errMsg(e)}"),
   }
 

@@ -115,6 +115,8 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-face",
   "lane-mappable",
   "lane-width",
+  "lane-window",
+  "lane-sequence",
   "lane-immediate",
   "lane-index",
   "lane-wide",

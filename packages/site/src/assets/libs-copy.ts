@@ -116,7 +116,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/conv":
       "the convolution kernels: the 2-D valid and same convolutions over f32 matrices and the FIR full convolution over f64, written in rho.",
     "lib.tagline.kernels/shared":
-      "the shared numeric buffers: the threads build's bulk-data arena over the shared memory region — frame-reset lifetime, generation-counted 16-aligned hand-outs, the typed scalar loads/stores and 16-byte lane windows over raw addresses, the checked span doors, and `spanView`, the host's view of a span.",
+      "the shared numeric buffers: the threads build's bulk-data arena over the shared memory region — frame-reset lifetime, generation-counted 16-aligned hand-outs, the typed scalar loads/stores and 16-byte lane windows over raw addresses, the checked span refusals, and `spanView`, the host's view of a span.",
     "lib.tagline.ndarray/core":
       "the ndarray package's shared spine: the shape rules, the flat index gates and the row-major walks, written once over shapes and generic cells.",
     "lib.tagline.ndarray/dense":

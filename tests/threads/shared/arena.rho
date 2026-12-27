@@ -28,9 +28,9 @@
 // stdout and the run answers nonzero. The CLI's leak check holds the
 // ordinary RC law over the span values (the region's bytes are immortal
 // and answer to no counter).
-import "std/atomic";
 import "kernels/shared";
 import "kernels/vector";
+import "std/atomic";
 
 // The arena rides the region's tail: 64 bytes of program head (the flag
 // cells std/parallel's block would want and this proof's own markers),
@@ -59,7 +59,7 @@ fn main() -> i32 {
       if s.generation != 1 { fail("first hand-out answers generation 1"); bad += 1; }
       if s.base % 16 != 0 { fail("hand-outs are 16-aligned"); bad += 1; }
       if s.byteLen != 64 { fail("the span carries the asked byte length"); bad += 1; }
-    }
+    },
     Err(e) => unreachable("the fresh arena holds 64: ${vector.errMsg(e)}"),
   }
   match arena.alloc(64) {
@@ -67,7 +67,7 @@ fn main() -> i32 {
       s1base = s.base;
       if s.generation != 2 { fail("the counter rises one per hand-out"); bad += 1; }
       if s.base != s0base + 64 { fail("adjacent requests land adjacent (the bump)"); bad += 1; }
-    }
+    },
     Err(e) => unreachable("the fresh arena holds 128: ${vector.errMsg(e)}"),
   }
 
@@ -81,7 +81,7 @@ fn main() -> i32 {
       s2base = s.base;
       if s.generation != 3 { fail("the counter never reuses a value across a reset"); bad += 1; }
       if s.base != arena.dataStart() { fail("reset reclaims the whole frame at once"); bad += 1; }
-    }
+    },
     Err(e) => unreachable("the reset arena holds 128: ${vector.errMsg(e)}"),
   }
   match arena.alloc(16) {
@@ -92,36 +92,60 @@ fn main() -> i32 {
       if shared.spanIsLive(s4) != true { fail("a live span answers live"); bad += 1; }
       if shared.spanView(s4) != s4.base { fail("spanView answers a live span's base"); bad += 1; }
       match s4.loadLane16(0) {
-        Ok(_) => {}
-        Err(_) => { fail("a live span's checked window answers"); bad += 1; }
+        Ok(_) => {},
+        Err(_) => {
+          fail("a live span's checked window answers");
+          bad += 1;
+        },
       }
-    }
+    },
     Err(e) => unreachable("the reset arena holds a 16-byte span: ${vector.errMsg(e)}"),
   }
 
   // The stale span's doors — one arena state, two generations, the same
   // bytes: s0's generation (1) is not the counter's (4 now).
-  if shared.spanIsLive(staleSpanOf(s0base)) { fail("a reclaimed frame's span reads stale"); bad += 1; }
-  if shared.spanView(staleSpanOf(s0base)) != 0 { fail("spanView answers 0 for a stale span"); bad += 1; }
+  if shared.spanIsLive(staleSpanOf(s0base)) {
+    fail("a reclaimed frame's span reads stale");
+    bad += 1;
+  }
+  if shared.spanView(staleSpanOf(s0base)) != 0 {
+    fail("spanView answers 0 for a stale span");
+    bad += 1;
+  }
   match staleSpanOf(s0base).loadLane16(0) {
-    Ok(_) => { fail("a stale span's checked window refuses"); bad += 1; }
-    Err(vector.KerErr.SpanStale) => {}
-    Err(_) => { fail("the stale door names SpanStale"); bad += 1; }
+    Ok(_) => {
+      fail("a stale span's checked window refuses");
+      bad += 1;
+    },
+    Err(vector.KerErr.SpanStale) => {},
+    Err(_) => {
+      fail("the stale door names SpanStale");
+      bad += 1;
+    },
   }
 
   // The range door: a window past a 16-byte span's byte length.
   match arena.alloc(16) {
     Ok(small) => {
       match small.loadLane16(1) {
-        Ok(_) => { fail("a window past the byte length refuses"); bad += 1; }
-        Err(vector.KerErr.BufferTooSmall(16, 15)) => {}
-        Err(_) => { fail("the range door names BufferTooSmall(16, 15)"); bad += 1; }
+        Ok(_) => {
+          fail("a window past the byte length refuses");
+          bad += 1;
+        },
+        Err(vector.KerErr.BufferTooSmall(16, 15)) => {},
+        Err(_) => {
+          fail("the range door names BufferTooSmall(16, 15)");
+          bad += 1;
+        },
       }
       match small.loadLane16(0) {
-        Ok(_) => {}
-        Err(_) => { fail("a window at the byte length's edge answers"); bad += 1; }
+        Ok(_) => {},
+        Err(_) => {
+          fail("a window at the byte length's edge answers");
+          bad += 1;
+        },
       }
-    }
+    },
     Err(e) => unreachable("the arena holds a 16-byte span: ${vector.errMsg(e)}"),
   }
 
@@ -129,14 +153,23 @@ fn main() -> i32 {
   // refusal spends nothing.
   let before = arena.remaining();
   match arena.alloc(before + 16) {
-    Ok(_) => { fail("a request past the data area refuses"); bad += 1; }
-    Err(vector.KerErr.ArenaFull) => {}
-    Err(_) => { fail("the full arena names ArenaFull"); bad += 1; }
+    Ok(_) => {
+      fail("a request past the data area refuses");
+      bad += 1;
+    },
+    Err(vector.KerErr.ArenaFull) => {},
+    Err(_) => {
+      fail("the full arena names ArenaFull");
+      bad += 1;
+    },
   }
   if arena.remaining() != before { fail("a refused alloc spends nothing"); bad += 1; }
   match arena.alloc(before) {
-    Ok(_) => {}
-    Err(_) => { fail("a smaller request still answers after a refusal"); bad += 1; }
+    Ok(_) => {},
+    Err(_) => {
+      fail("a smaller request still answers after a refusal");
+      bad += 1;
+    },
   }
 
   // The wrap law: the counter at its wrap point refuses every further
@@ -144,9 +177,15 @@ fn main() -> i32 {
   // reach — the state cell is the unit's documented +4).
   atomic.storeI32(arena.address() + 4, 2147483647);
   match arena.alloc(16) {
-    Ok(_) => { fail("the wrapped counter refuses every further hand-out"); bad += 1; }
-    Err(vector.KerErr.ArenaFull) => {}
-    Err(_) => { fail("the wrap refusal names ArenaFull"); bad += 1; }
+    Ok(_) => {
+      fail("the wrapped counter refuses every further hand-out");
+      bad += 1;
+    },
+    Err(vector.KerErr.ArenaFull) => {},
+    Err(_) => {
+      fail("the wrap refusal names ArenaFull");
+      bad += 1;
+    },
   }
 
   if bad == 0 {
@@ -163,10 +202,5 @@ fn main() -> i32 {
 // the words it was handed), and the doors read them exactly as a caller
 // that kept the value would.
 fn staleSpanOf(base: i32) -> shared.NdSpan {
-  shared.NdSpan {
-    base: base,
-    byteLen: 64,
-    generation: 1,
-    arena: atomic.regionBase() + ARENA_BASE,
-  }
+  shared.NdSpan { base: base, byteLen: 64, generation: 1, arena: atomic.regionBase() + ARENA_BASE }
 }

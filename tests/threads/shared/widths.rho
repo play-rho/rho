@@ -10,9 +10,9 @@
 // Pool-free (plain `rho run`); the checks fold into one accumulator and
 // the run answers nonzero when any failed. The manifest keeps the SIMD
 // tier on beside the threads tier (both named in the features list).
-import "std/atomic";
 import "kernels/shared";
 import "kernels/vector";
+import "std/atomic";
 
 const ARENA_BASE: i32 = 64;
 
@@ -30,7 +30,7 @@ fn main() -> i32 {
   match arena.alloc(64) {
     Ok(s) => {
       sp = s.base;
-    }
+    },
     Err(e) => unreachable("the fresh arena holds 64: ${vector.errMsg(e)}"),
   }
 
@@ -85,27 +85,45 @@ fn main() -> i32 {
   match arena.alloc(16) {
     Ok(small) => {
       match small.storeLane16(0, F32x4.splat(3.25).bits()) {
-        Ok(_) => {}
-        Err(_) => { fail("the checked store answers on a live span"); bad += 1; }
+        Ok(_) => {},
+        Err(_) => {
+          fail("the checked store answers on a live span");
+          bad += 1;
+        },
       }
       match small.loadLane16(0) {
         Ok(v) => {
           let fv = v.asF32x4();
           if fv.lane(0) != 3.25 { fail("the checked window answers the stored lanes"); bad += 1; }
-        }
-        Err(_) => { fail("the edge window of a 16-byte span answers"); bad += 1; }
+        },
+        Err(_) => {
+          fail("the edge window of a 16-byte span answers");
+          bad += 1;
+        },
       }
       match small.loadLane16(1) {
-        Ok(_) => { fail("a window past the byte length refuses"); bad += 1; }
-        Err(vector.KerErr.BufferTooSmall(16, 15)) => {}
-        Err(_) => { fail("the range door names BufferTooSmall(16, 15)"); bad += 1; }
+        Ok(_) => {
+          fail("a window past the byte length refuses");
+          bad += 1;
+        },
+        Err(vector.KerErr.BufferTooSmall(16, 15)) => {},
+        Err(_) => {
+          fail("the range door names BufferTooSmall(16, 15)");
+          bad += 1;
+        },
       }
       match small.storeLane16(1, F32x4.splat(0.0).bits()) {
-        Ok(_) => { fail("the checked store refuses past the byte length too"); bad += 1; }
-        Err(vector.KerErr.BufferTooSmall(16, 15)) => {}
-        Err(_) => { fail("the store door names BufferTooSmall(16, 15)"); bad += 1; }
+        Ok(_) => {
+          fail("the checked store refuses past the byte length too");
+          bad += 1;
+        },
+        Err(vector.KerErr.BufferTooSmall(16, 15)) => {},
+        Err(_) => {
+          fail("the store door names BufferTooSmall(16, 15)");
+          bad += 1;
+        },
       }
-    }
+    },
     Err(e) => unreachable("the arena holds a 16-byte span: ${vector.errMsg(e)}"),
   }
 

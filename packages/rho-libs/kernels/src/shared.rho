@@ -188,8 +188,8 @@
 /// Answers 0 either way: 1.5 * 10 + 4 = 19 under the
 /// threads arm, the same 19 by construction under the baseline.
 
-import "std/atomic";
 import "core/raw";
+import "std/atomic";
 import "vector";
 
 // ------------------------------------------------------------- spans --
@@ -268,7 +268,7 @@ pub struct SharedArena {
 /// area: every alloc answers `KerErr.ArenaFull`.
 #[cfg(threads)]
 pub fn arenaInit(base: i32, capacity: i32) -> SharedArena {
-  let dataStart = (base + STATE_BYTES + 15) & -16;
+  let dataStart = base + STATE_BYTES + 15 & -16;
   let rawEnd = base + capacity - dataStart;
   let end = if rawEnd < 0 { 0 } else { rawEnd };
   atomic.storeI32(base + 0, 0);
@@ -293,6 +293,12 @@ const STATE_BYTES: i32 = 32;
 /// budget.
 const GEN_MAX: i32 = 2147483647;
 
+/// The arena handle's method surface: the owning thread's calls —
+/// `alloc` (the hand-out), `reset` (the frame reclaim), and the state
+/// readers (`generation`, `remaining`, `capacity`, `dataStart`,
+/// `address`). Each is one line over the state cells the layout law
+/// spells; the workers' surface is the free operations over the raw
+/// addresses, never a handle.
 impl SharedArena {
   /// The state block's base address — the form the region's own layout
   /// spells (a program that lays its protocol cells relative to the arena
@@ -315,7 +321,7 @@ impl SharedArena {
   #[cfg(threads)]
   pub fn alloc(self, byteLen: i32) -> Result[NdSpan, vector.KerErr] {
     let want0 = if byteLen < 0 { 0 } else { byteLen };
-    let want = (want0 + 15) & -16;
+    let want = want0 + 15 & -16;
     let cursor = atomic.loadI32(self.base + 0);
     let end = atomic.loadI32(self.base + 8);
     let gen = atomic.loadI32(self.base + 4);
@@ -328,12 +334,7 @@ impl SharedArena {
     let dataStart = atomic.loadI32(self.base + 12);
     atomic.storeI32(self.base + 0, cursor + want);
     atomic.storeI32(self.base + 4, gen + 1);
-    Ok(NdSpan {
-      base: dataStart + cursor,
-      byteLen: want0,
-      generation: gen + 1,
-      arena: self.base,
-    })
+    Ok(NdSpan { base: dataStart + cursor, byteLen: want0, generation: gen + 1, arena: self.base })
   }
 
   /// Reclaim every span at once: the cursor returns to the data area's
@@ -574,6 +575,12 @@ pub fn storeI8x16(addr: i32, v: I8x16) {
 // generation is stale, `KerErr.BufferTooSmall` when the window runs past
 // the span's byte length.
 
+/// The span's checked doors: the two lane-window calls that read the
+/// span's generation against its arena's frame base and the window's
+/// bytes against the span's byte length before they touch anything,
+/// answering the typed refusal (`KerErr.SpanStale`,
+/// `KerErr.BufferTooSmall`) instead. The unchecked family above is the
+/// hot path's face; these are the doors.
 impl NdSpan {
   /// Checked-load the 16-byte lane window at byte offset `off` of the
   /// span: the span must be live (its generation equals the arena's

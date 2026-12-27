@@ -46,9 +46,9 @@
 // exactly these two-line shapes per measured variant (the probe's
 // convention).
 
-import "std/atomic";
 import "kernels/shared";
 import "kernels/vector";
+import "std/atomic";
 
 fn niter() -> i32 {
   1
@@ -130,13 +130,13 @@ fn main() -> i32 {
   match arena.alloc(N * 4) {
     Ok(s) => {
       xb = s.base;
-    }
+    },
     Err(e) => unreachable("the arena holds x: ${vector.errMsg(e)}"),
   }
   match arena.alloc(N * 4) {
     Ok(s) => {
       yb = s.base;
-    }
+    },
     Err(e) => unreachable("the arena holds y: ${vector.errMsg(e)}"),
   }
   // The fill: x from the LCG seeded 123456789, y from the stream seeded
