@@ -175,9 +175,8 @@ fn parseIntIn(s: string, radix: i32, maxNeg: i64, minNeg: i64) -> Result[i64, Pa
 fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i64, ParseErr] {
   let multmin = limit / radix;
   let mut result: i64 = 0;
-  let mut i = from;
   let mut digits = 0;
-  while i < cs.len() {
+  for i in from..cs.len() {
     let d = digitVal(cs[i], radix);
     if d < 0 {
       return failI("invalid digit", i);
@@ -191,7 +190,6 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
     }
     result = result - d;
     digits += 1;
-    i += 1;
   }
   if digits == 0 {
     return failI("no digits", from);
@@ -390,8 +388,7 @@ fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
   if limbShift >= a.len() {
     return (out, sticky);
   }
-  let mut j = limbShift;
-  while j < a.len() {
+  for j in limbShift..a.len() {
     // Every output limb is a full 30-bit limb of the shifted value: high
     // bits of limb j shifted down, low bits borrowed from limb j+1.
     let mut cur = a[j] >> bitShift;
@@ -399,7 +396,6 @@ fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
       cur = cur | a[j + 1] << 30 - bitShift;
     }
     out.push(cur & limbMask());
-    j += 1;
   }
   bigTrim(out);
   (out, sticky)
@@ -497,16 +493,14 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
     // Accumulate with a clamp: exponents beyond a million are far outside
     // the double range, and the decExp shortcut only needs the sign and
     // rough size of the value, so the clamp cannot change any result.
-    let mut k = expStart;
     let mut huge = false;
-    while k < i {
+    for k in expStart..i {
       if exp10 > 1000000 {
         huge = true;
       }
       if !huge {
         exp10 = exp10 * 10 + digitVal(cs[k], 10);
       }
-      k += 1;
     }
     if huge {
       exp10 = 1000001;
