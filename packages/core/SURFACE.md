@@ -88,10 +88,10 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 11 | `rho_str_eq_borrow` | (i32, i32) -> i32 | — |
 | 12 | `rho_str_len` | (i32) -> i32 | `rho_drop` |
 | 13 | `rho_array_new` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
-| 14 | `rho_array_push` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_index` |
+| 14 | `rho_array_push` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | 15 | `rho_array_pop` | (i32) -> i32 | `rho_drop`, `__rho_trap` |
 | 16 | `rho_bytes_new` | () -> i32 | `rho_alloc`, `rho_raw_alloc` |
-| 17 | `rho_bytes_push` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_index` |
+| 17 | `rho_bytes_push` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | 18 | `rho_bytes_get` | (i32, i32) -> i32 | `rho_drop`, `__rho_trap` |
 | 19 | `rho_bytes_len` | (i32) -> i32 | `rho_drop` |
 | 20 | `rho_map_new` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
@@ -265,16 +265,16 @@ The `calls` columns are the declared edges that close each family's set.
 | Function | Signature | Calls |
 | --- | --- | --- |
 | `rho_array_new1` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
-| `rho_array_push1` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc` |
+| `rho_array_push1` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_array_pop1` | (i32) -> i32 | `rho_drop`, `__rho_trap` |
 | `rho_array_new8` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_new2` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
-| `rho_array_push2` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc` |
+| `rho_array_push2` | (i32, i32) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_array_pop2` | (i32) -> i32 | `rho_drop`, `__rho_trap` |
-| `rho_array_push8` | (i32, i64) -> () | `rho_drop`, `rho_raw_alloc` |
+| `rho_array_push8` | (i32, i64) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_array_pop8` | (i32) -> i64 | `rho_drop`, `__rho_trap` |
 | `rho_array_new8f` | (i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
-| `rho_array_push8f` | (i32, f64) -> () | `rho_drop`, `rho_raw_alloc` |
+| `rho_array_push8f` | (i32, f64) -> () | `rho_drop`, `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_array_pop8f` | (i32) -> f64 | `rho_drop`, `__rho_trap` |
 | `rho_array_new_cap1` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | `rho_array_new_cap2` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
@@ -307,11 +307,11 @@ The `calls` columns are the declared edges that close each family's set.
 | `rho_ht_val` | (i32, i32, i32) -> i32 | `rho_dup`, `rho_drop` |
 | `rho_ht_val8` | (i32, i32) -> i64 | `rho_drop` |
 | `rho_ht_val8f` | (i32, i32) -> f64 | `rho_drop` |
-| `rho_array_push1_b` | (i32, i32) -> () | `rho_raw_alloc` |
+| `rho_array_push1_b` | (i32, i32) -> () | `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_array_pop1_b` | (i32) -> i32 | `__rho_trap` |
-| `rho_array_push8_b` | (i32, i64) -> () | `rho_raw_alloc` |
+| `rho_array_push8_b` | (i32, i64) -> () | `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_array_pop8_b` | (i32) -> i64 | `__rho_trap` |
-| `rho_array_push8f_b` | (i32, f64) -> () | `rho_raw_alloc` |
+| `rho_array_push8f_b` | (i32, f64) -> () | `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_array_pop8f_b` | (i32) -> f64 | `__rho_trap` |
 | `rho_map_set8_b` | (i32, i32, i32, i64, i32, i32, i32) -> () | `rho_drop`, `rho_hash`, `rho_raw_alloc`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
 | `rho_map_get8_b` | (i32, i32, i32, i32, i32, i32, i32, i32) -> i32 | `rho_alloc`, `rho_hash`, `rho_str_eq_borrow`, `rho_bytes_eq_borrow` |
@@ -333,7 +333,7 @@ The `calls` columns are the declared edges that close each family's set.
 | `rho_array_push_b` | (i32, i32) -> () | `rho_raw_alloc` |
 | `rho_array_pop_b` | (i32) -> i32 | `__rho_trap` |
 | `rho_str_len_b` | (i32) -> i32 | — |
-| `rho_bytes_push_b` | (i32, i32) -> () | `rho_raw_alloc` |
+| `rho_bytes_push_b` | (i32, i32) -> () | `rho_raw_alloc`, `__rho_class_size`, `__rho_class_index` |
 | `rho_bytes_get_b` | (i32, i32) -> i32 | `__rho_trap` |
 | `rho_bytes_set_b` | (i32, i32, i32) -> () | `__rho_trap` |
 | `rho_bytes_get_unchecked_b` | (i32, i32) -> i32 | — |
