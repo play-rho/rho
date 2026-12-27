@@ -19,7 +19,7 @@ import {
 import type { Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, STRING_TYPE, unboxedArrayElem } from "./shared.js";
+import { BOOL_TYPE, STRING_TYPE, boundaryReachesUnboxedArray } from "./shared.js";
 import {
   fnInvokeLayout,
   invokeSetValue,
@@ -108,6 +108,26 @@ return class extends Base {
       }
       params.push(local);
       this.declareInScope(param.name, local);
+    }
+
+    // The boundary's IN conversion: an exported fn's parameters arrive in
+    // the shapes the ABI rows spell — the host's walk built every
+    // unboxed-array edge as the boxed word-slot twin — while the body's own
+    // reads expect the module's s-family storage. Each parameter whose shape
+    // reaches such an edge unboxes at entry (the mirror of the answer
+    // conversion at the return; see `unboxBoundaryParamLocal` in
+    // lower/returns.ts), the host-built source releasing explicitly. The
+    // machine's own callers keep handing their s-family arrays raw — only
+    // this crossing converts.
+    if (sig.isExport === true) {
+      for (let i = 0; i < params.length; i++) {
+        const paramType = sig.params[i]!.type;
+        if (!boundaryReachesUnboxedArray(paramType)) continue;
+        const twin = this.unboxBoundaryParamLocal(params[i]!, paramType, `param${i}`);
+        if (twin.index !== params[i]!.index) {
+          this.emit({ k: "storeLocal", dst: params[i]!.index, src: twin.index, wasm: "i32" });
+        }
+      }
     }
 
     this.lowerFnBody(decl.body);
@@ -1381,15 +1401,14 @@ return class extends Base {
         this.evalExpr(t, undefined);
         after();
       } else {
-        // A boundary crossing whose answer is an unboxed-element array: the
-        // tail expression boxes into the twin the ABI row spells (see
-        // `evalBoundaryBoxedArray` in lower/returns.ts) — the fn IS the
-        // boundary, and the implicit tail return crosses like a spelled one.
+        // A boundary crossing whose answer reaches an unboxed-element array
+        // at some edge: the tail expression converts into the boxed form the
+        // ABI rows spell (see `evalBoundaryAnswer` in lower/returns.ts) — the
+        // fn IS the boundary, and the implicit tail return crosses like a
+        // spelled one.
         const temp =
-          this.currentSig?.isExport === true &&
-          ret.kind === "array" &&
-          unboxedArrayElem(ret.elem) !== undefined
-            ? this.evalBoundaryBoxedArray(t, ret.elem, "fnTail")
+          this.currentSig?.isExport === true && boundaryReachesUnboxedArray(ret)
+            ? this.evalBoundaryAnswer(t, ret, "fnTail")
             : this.evalToTemp(t, "fnTail", true);
         after();
         if (temp !== undefined) {

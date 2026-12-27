@@ -17,11 +17,14 @@ import {
   sizeOfType,
   wasmOf,
 } from "../types.js";
-import { unboxedArrayElem, unboxedHelperName, 
+import {
+  unboxedArrayElem,
+  unboxedHelperName,
   BOOL_TYPE,
   I32_TYPE,
   arrayElemSuffix,
   arrayElemTag,
+  boundaryReachesUnboxedArray,
   isByteType,
   richExternResult,
 } from "./shared.js";
@@ -542,6 +545,25 @@ return class extends Base {
     // never return a slice — the boundary refuses — so the two flags below
     // never combine).
     const borrowedArgs = this.sliceReturnBorrowedArgs(sig, false);
+    // The crossing's OUT conversion: an extern's parameters cross in the
+    // shapes the ABI rows spell — the host's walk reads every unboxed-array
+    // edge as the boxed word-slot twin — while the module's own values ride
+    // the s-family storage. Each argument whose shape reaches such an edge
+    // converts into the boxed form (the mirror of an export's answer
+    // conversion; see `liftBoundaryAnswerLocal` in lower/returns.ts); the
+    // twin rides the call as the borrowed object it is (the host reads it
+    // for the call's duration, the frame releases it afterwards) and the
+    // module's own value stays put.
+    if (isExtern) {
+      for (let i = 0; i < args.length; i++) {
+        const paramType = sig.params[i]!.type;
+        if (!boundaryReachesUnboxedArray(paramType)) continue;
+        const argLocal = this.locals[args[i]!];
+        if (argLocal === undefined) continue;
+        const twin = this.liftBoundaryAnswerLocal(argLocal, paramType, `externArg${i}`);
+        args[i] = twin.index;
+      }
+    }
     const target =
       isExtern && dst === undefined && richExternResult(sig.returnType)
         ? this.newTemp(sig.returnType, "externDiscard")
@@ -567,6 +589,19 @@ return class extends Base {
         ...(borrowedArgs !== undefined ? { resultBorrowsArg: borrowedArgs } : {}),
         span: expr.span,
       });
+    }
+    // The crossing's IN conversion: the extern's result arrived host-built —
+    // the word-slot twins the rows spell — and the body reads the module's
+    // own s-family storage, so a shape that reaches an unboxed-array edge
+    // unboxes into it (the mirror of an export's parameter conversion). The
+    // host-built source releases explicitly; the twin lands in the call's
+    // own destination.
+    if (isExtern && target !== undefined && boundaryReachesUnboxedArray(sig.returnType)) {
+      const twin = this.unboxBoundaryParamLocal(target, sig.returnType, "externRes");
+      const into = dst ?? target;
+      if (into.index !== twin.index) {
+        this.emit({ k: "storeLocal", dst: into.index, src: twin.index, wasm: "i32" });
+      }
     }
   }
 
@@ -819,6 +854,19 @@ return class extends Base {
       }
     }
     args.push(...argTemps);
+    // The crossing's OUT conversion — the same law the free extern path
+    // keeps: a parameter whose shape reaches an unboxed-array edge crosses
+    // as the boxed form the rows spell, the twin riding the call borrowed.
+    if (sig.extern !== undefined) {
+      for (let i = argOffset; i < args.length; i++) {
+        const paramType = sig.params[i]!.type;
+        if (!boundaryReachesUnboxedArray(paramType)) continue;
+        const argLocal = this.locals[args[i]!];
+        if (argLocal === undefined) continue;
+        const twin = this.liftBoundaryAnswerLocal(argLocal, paramType, `externArg${i}`);
+        args[i] = twin.index;
+      }
+    }
     if (dst !== undefined && dst.wasm !== "none") {
       this.emit({
         k: "call",
@@ -838,6 +886,16 @@ return class extends Base {
         ...(fnSlots !== undefined ? { fnSlots } : {}),
         span: expr.span,
       });
+    }
+    // The crossing's IN conversion on the answer — the same law the free
+    // extern path keeps: a result whose shape reaches an unboxed-array edge
+    // unboxes into the module's own storage, the host-built source
+    // releasing explicitly.
+    if (sig.extern !== undefined && dst !== undefined && dst.wasm !== "none" && boundaryReachesUnboxedArray(sig.returnType)) {
+      const twin = this.unboxBoundaryParamLocal(dst, sig.returnType, "externRes");
+      if (twin.index !== dst.index) {
+        this.emit({ k: "storeLocal", dst: dst.index, src: twin.index, wasm: "i32" });
+      }
     }
   }
 

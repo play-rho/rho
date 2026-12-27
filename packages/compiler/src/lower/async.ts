@@ -47,7 +47,7 @@ import {
 } from "../ast.js";
 import { RhoType, StructType, WasmVal, isHeap, wasmOf } from "../types.js";
 import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, unboxedArrayElem, unboxedHelperName } from "./shared.js";
+import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";
 import { subtreeHasAwait } from "../checker/async.js";
 import type { AsyncFramePlan, AwaitSitePlan } from "../checker/async.js";
@@ -532,18 +532,19 @@ return class extends Base {
     const okC = this.emitConstI32(1, "ok");
     const words: number[] = [];
     if (wasmOf(plan.resultType) !== "none") {
-      // The boundary's boxed twin: an unboxed-element array answer crosses
-      // the done import as the ABI row's `array-ref` word — one heap element
-      // per word-pointer slot — so the answer boxes here, at the one hand-off
-      // the module makes to the host's Promise walk. The machine's own
-      // completions stay unboxed (rho-to-rho, both sides ride the s-family);
-      // only this crossing sees the boxed twin (see lower/returns.ts).
-      const arrayElem =
-        plan.resultType.kind === "array" ? plan.resultType.elem : undefined;
-      const answer =
-        arrayElem !== undefined && unboxedArrayElem(arrayElem) !== undefined
-          ? this.boxUnboxedArrayLocal(value, arrayElem, "done")
-          : value;
+      // The boundary's boxed twin: an answer that reaches an unboxed-element
+      // array at some edge crosses the done import as the ABI rows spell it —
+      // one boxed element per word-pointer slot, the carriers rebuilt around
+      // the converted edges — so the answer converts here, at the one
+      // hand-off the module makes to the host's Promise walk. The machine's
+      // own completions stay unboxed (rho-to-rho, both sides ride the
+      // s-family); only this crossing sees the boxed form (see
+      // lower/returns.ts). Today's Promise face admits the word-sized answers
+      // alone (the checker's E0250), so the branch guards the law for the
+      // day the face widens.
+      const answer = boundaryReachesUnboxedArray(plan.resultType)
+        ? this.liftBoundaryAnswerLocal(value, plan.resultType, "done")
+        : value;
       words.push(answer.index);
     }
     this.emit({ k: "call", func: `rho_async_done$${ordinal}`, args: [ordinalC.index, ticket.index, okC.index, ...words] });

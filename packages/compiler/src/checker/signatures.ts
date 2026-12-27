@@ -13,6 +13,7 @@ import {
   type RhoAbiValueType,
 } from "../abi.js";
 import { RECOVERY_NAME } from "../ast.js";
+import { boundaryTableValueReachesUnboxed } from "../grouparray.js";
 import { Span } from "../span.js";
 import { RhoType, isGroupType, isSlice, isVecValue, typeName } from "../types.js";
 import { Checker } from "./core.js";
@@ -495,6 +496,23 @@ export function exportSignatureDiagnostics(
       );
       continue;
     }
+    // The table edge the boundary conversion cannot serve: a Map (or Set)
+    // whose value edge reaches an unboxed-element array — the module would
+    // have to rebuild the table entry by entry at the crossing and the
+    // entry protocol has no spelling there — refuses naming the cure, the
+    // same move the packed gate above makes, so a shape the boundary admits
+    // always crosses exactly as the rows spell.
+    if (boundaryTableValueReachesUnboxed(param.type)) {
+      checker.error(
+        exportRestriction(
+          name,
+          `takes a '${typeName(param.type)}' parameter — a Map or Set whose values reach an Array over a struct with unboxed inline storage crosses no door yet (the table's entries cannot be rebuilt at the boundary); gather the rows as an Array of structs, or spell the value as Bytes or the element fields`,
+        ),
+        param.nameSpan,
+        "E0206",
+      );
+      continue;
+    }
     // The export closure: a composite parameter walks member by member —
     // the privacy law (E0233) and the boundary member law (E0234/E0214,
     // the path spelled out). A composite the walk judged — refused OR clean
@@ -544,6 +562,19 @@ export function exportSignatureDiagnostics(
       return;
     }
     if (returnType.kind !== "prim" && isClosureComposite(returnType)) {
+      // The table edge the boundary conversion cannot serve (the parameter
+      // gate's law, spelled for the result side before the closure walk).
+      if (boundaryTableValueReachesUnboxed(returnType)) {
+        checker.error(
+          exportRestriction(
+            name,
+            `returns '${typeName(returnType)}' — a Map or Set whose values reach an Array over a struct with unboxed inline storage crosses no door yet (the table's entries cannot be rebuilt at the boundary); gather the rows as an Array of structs, or spell the value as Bytes or the element fields`,
+          ),
+          nameSpan,
+          "E0206",
+        );
+        return;
+      }
       exportClosureWalk(
         checker,
         signatureClosureVoice(checker, name, "returns", returnType, nameSpan),
@@ -635,6 +666,21 @@ export function externSignatureDiagnostics(
         externRestriction(
           name,
           `takes a '${typeName(param.type)}' parameter ('${param.name}') — a Result has no receiving mapping on the extern side: the error-throwing mapping only answers a module export's own result, so the host cannot read an Err arm here; pass the Ok type directly, or carry the arms in a plain struct`,
+        ),
+        param.nameSpan,
+        "E0207",
+      );
+      continue;
+    }
+    // The table edge the boundary conversion cannot serve (the export side's
+    // gate, spelled for the extern's parameters — the module hands these to
+    // the host and the same table-rebuild gap applies): a Map or Set whose
+    // value edge reaches an unboxed-element array refuses naming the cure.
+    if (boundaryTableValueReachesUnboxed(param.type)) {
+      checker.error(
+        externRestriction(
+          name,
+          `takes a '${typeName(param.type)}' parameter ('${param.name}') — a Map or Set whose values reach an Array over a struct with unboxed inline storage crosses no door yet (the table's entries cannot be rebuilt at the boundary); gather the rows as an Array of structs, or spell the value as Bytes or the element fields`,
         ),
         param.nameSpan,
         "E0207",

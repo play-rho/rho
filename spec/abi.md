@@ -316,7 +316,7 @@ An **EDGE** is one inline leaf or one pool reference:
 | 14 | type-ref | `u32 node id` — the referenced pool node's shape |
 | 15 | tuple | `name`, `size:u32`, `tag:u32`, `count:u32`, then `count` × (`offset:u32` EDGE) — the anonymous positional struct, its layout spelled like a struct's (chapter 4), elements named `"0"`, `"1"`, ... |
 | 16 | array-string | nothing — `Array[string]`, the heap-element array over string objects |
-| 17 | array-ref | EDGE — the element type: a `type-ref` into the pool for a named struct, or an inline `tuple` |
+| 17 | array-ref | EDGE — the element type: a `type-ref` into the pool for a named struct, or an inline `tuple` (the storage the producer keeps for such an array, and the crossing's conversion law, are chapter 5's storage law) |
 | 18 | map | EDGE EDGE — the key type, then the value type (the key law, chapter 5) |
 | 19 | set | EDGE — the element type (the map key law) |
 | 20 | fn | `area:u32`, `count:u32`, then `count` × (`offset:u32` EDGE), then a result flag byte (`1` = result present: EDGE, `resultOffset:u32`; `0` = unit) — the closures-out crossing (chapter 5's fn kind): the invoke area's absolute address, the packed argument slots and the optional answer slot. The slots carry the invoke set's leaf kinds only (no composites, no collections, no nested edges to resolve), so the payload parses inline in signature position and the kind never joins the pool |
@@ -959,6 +959,31 @@ before the first allocation (reading law 1), and a wrong element is
 NAMED at its position — an array's `[j]`, a tuple's `.j`, a table
 entry's `#N` with the key spelled `#N.key` before its value — so a
 wrong tree costs one `TypeError`, never a half-built table.
+
+**The storage law** (the `array-ref` edges' module side): an
+`Array[S]` over a struct with unboxed inline storage — the lever that
+packs elements into the array's own buffer, one strided member group
+per element — keeps that storage for every machine-internal caller,
+and converts at the crossing, so the wire hands exactly the word-slot
+twin the row spells at EVERY edge the shape reaches: the exported
+answer's top-level array, the same array behind an `Option`/`Result`
+payload or a struct field (each carrier rebuilt fresh around the
+converted edges — an async export converts at its one done hand-off,
+the machine's own completions staying unboxed), a link door's answer
+and parameters (the same bodies the `$name` doors name — a consumer's
+call crosses the rows exactly like a host's), an export's parameter
+(the host-built twin unboxes into the module's own storage at entry),
+an extern's parameter (the call site boxes the twin it hands the
+host's walk), and an extern's answer (the host-built twin unboxes
+into the module's own storage before the body reads it). A table
+whose VALUES reach such an array is the one edge the crossing cannot
+serve — the module would have to rebuild the table entry by entry and
+the entry protocol has no spelling there — so the signature refuses
+at compile time (E0206 on an export, E0207 on an extern, the cure
+named), the same move the `array-packed` kind's OUT-only law makes:
+a shape the boundary admits always crosses exactly as the rows spell,
+in both directions, and a broken shape never compiles to silent
+corruption.
 
 **The key law.** A Map's keys and a Set's elements ride the module's
 hash-table insert, so they must be kinds the table can hash and

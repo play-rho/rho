@@ -735,6 +735,11 @@ export function unboxedArrayElem(elem: RhoType | undefined): UnboxedElemInfo | u
   return { layout, tag, structTypeId: elem.def.typeId, structSize: elem.def.size };
 }
 
+// The boundary reach predicates live in ../grouparray.ts (the one shared
+// law the checker's signature refusals and the lowering's conversion layer
+// both read); this re-export keeps the lowering call sites' one import.
+export { boundaryReachesUnboxedArray } from "../grouparray.js";
+
 /** The `s`-family helper name one operation and layout spell. */
 export function unboxedHelperName(kind: "push" | "pop" | "get" | "set", layout: UnboxedStructLayout, unchecked: boolean): string {
   const op = kind === "push" ? "pushs" : kind === "pop" ? "pops" : kind === "get" ? "gets" : "sets";
