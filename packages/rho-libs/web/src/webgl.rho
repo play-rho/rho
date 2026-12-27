@@ -75,11 +75,11 @@
 /// an answer.
 ///
 /// THE STATED LAYOUTS. The uploads and reads cross as the module's own
-/// bytes, and the layouts are the law: `bufferData` and
-/// `bufferDataF32`/`bufferDataI32` carry the buffer's whole store, the
-/// typed spellings encoding each f32 as its four little-endian bit bytes
-/// and each i32 likewise (`f32Bytes`/`i32Bytes` are the encoders, the same
-/// bytes a fixture records); `texImage2D` uploads RGBA8, level 0, the
+/// bytes, and the layouts are the law: `bufferData` and its
+/// `bufferDataF32` spelling carry the buffer's whole store, the typed
+/// spelling encoding each f32 as its four little-endian bit bytes
+/// (`f32Bytes` is the encoder, the same bytes a fixture records);
+/// `texImage2D` uploads RGBA8, level 0, the
 /// whole image, row-major top to bottom, four bytes per pixel, the stride
 /// exactly `w*4` — the upload's length must equal `w*h*4`, the `InvalidArgument`
 /// refusal otherwise; `readPixels` fills the same layout, GL's
@@ -376,26 +376,17 @@ pub const UNSIGNED_BYTE: i32 = 5121;
 /// 5123).
 pub const UNSIGNED_SHORT: i32 = 5123;
 
-/// The CULL_FACE enable cap (the GL spec's 2884).
-pub const CULL_FACE: i32 = 2884;
-
 /// The DEPTH_TEST enable cap (the GL spec's 2929).
 pub const DEPTH_TEST: i32 = 2929;
 
 /// The BLEND enable cap (the GL spec's 3042).
 pub const BLEND: i32 = 3042;
 
-/// The SCISSOR_TEST enable cap (the GL spec's 3089).
-pub const SCISSOR_TEST: i32 = 3089;
-
 /// The COLOR_BUFFER_BIT clear mask (the GL spec's 16384).
 pub const COLOR_BUFFER_BIT: i32 = 16384;
 
 /// The DEPTH_BUFFER_BIT clear mask (the GL spec's 256).
 pub const DEPTH_BUFFER_BIT: i32 = 256;
-
-/// The STENCIL_BUFFER_BIT clear mask (the GL spec's 1024).
-pub const STENCIL_BUFFER_BIT: i32 = 1024;
 
 /// The COLOR_CLEAR_VALUE state name `getFloats` reads (the GL spec's
 /// 3106) — the recorded clear color, four f32 components.
@@ -692,7 +683,7 @@ pub fn pixelA(frame: Bytes, index: i32) -> i32 {
 /// host issued. Build one with `createShader`; copies share the ONE
 /// shader, and the host releases it when the value's strong count reaches
 /// zero. The fields are private by convention.
-pub struct Shader {
+struct Shader {
   ctx: i32,
   id: i32,
 }
@@ -741,7 +732,7 @@ impl Drop for Buffer {
 /// One texture: the value form of the id the host issued. Build one with
 /// `createTexture`; copies share the ONE texture, and the host releases it
 /// when the value's strong count reaches zero.
-pub struct Texture {
+struct Texture {
   ctx: i32,
   id: i32,
 }
@@ -945,13 +936,6 @@ impl Ctx {
   /// encoder). The answer is the byte count committed.
   pub fn bufferDataF32(self, target: i32, data: Array[f32]) -> Result[i32, WebglErr] {
     countResult(self.h, webglBufferDataHost(self.h, target, f32Bytes(data)))
-  }
-
-  /// Upload `data` as i32 words — each element's four little-endian
-  /// bytes — the typed spelling `bufferData` rides (`i32Bytes` is the
-  /// encoder). The answer is the byte count committed.
-  pub fn bufferDataI32(self, target: i32, data: Array[i32]) -> Result[i32, WebglErr] {
-    countResult(self.h, webglBufferDataHost(self.h, target, i32Bytes(data)))
   }
 
   /// Enable the capability `cap`: the recorded session's next command

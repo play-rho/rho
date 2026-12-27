@@ -645,7 +645,7 @@ pub fn stop(t: f64, c: color.Rgba) -> GradStop {
 /// carrier: the gradient constructors build one, `fillRegion`,
 /// `fillPolyShader` and `maskOntoShader` consume one. Call the field
 /// like a method: `sh.sample(px, py)`.
-pub struct Shader {
+struct Shader {
   sample: (f64, f64) -> color.Rgba,
 }
 
@@ -1078,7 +1078,7 @@ pub fn fillPolyOnto(
 /// which a miter bevels — geom's THE STROKE law), and the flattening
 /// `tol` in device pixels (0.25 is the screen-quality default this
 /// repo's showcases run). `penNew` fills those defaults.
-pub struct Pen {
+struct Pen {
   width: f64,
   cap: geom.LineCap,
   join: geom.LineJoin,
@@ -1121,7 +1121,7 @@ pub fn strokeOnto(
 /// on the surface, the `size` in pixels per em, and the `tol` device
 /// pixels of flattening tolerance. Built literally or with
 /// `textLayout`; the fields are public and read like `Pen`'s.
-pub struct TextLayout {
+struct TextLayout {
   x: f64,
   y: f64,
   size: f64,

@@ -74,7 +74,7 @@ import "std/math";
 
 /// A block stream: the chunk-to-block adapter. Build one with `newStream`;
 /// copies share the ONE stream (rho values are references).
-pub struct BlockStream {
+struct BlockStream {
   size: i32,
   buf: Array[f32],
 }
@@ -149,7 +149,7 @@ impl BlockStream {
 
 /// A gain block: `gain` scales every frame, clamped into [-1, 1] with the
 /// sample it rides (the audio-domain clip law). Build with `gainBlock`.
-pub struct GainBlock {
+struct GainBlock {
   gain: f64,
 }
 
@@ -185,7 +185,7 @@ impl GainBlock {
 /// into blocks answers bit for bit what one whole-block application
 /// answers (the streaming law: one whole-clip `dsp.Biquad` `apply` over
 /// the joined signal). Build with `biquadBlock`.
-pub struct BiquadBlock {
+struct BiquadBlock {
   f: dsp.Biquad,
   x1: f64,
   x2: f64,
@@ -278,7 +278,7 @@ fn clamp1f(v: f64) -> f32 {
 /// restarts the attack FROM THE LEVEL the voice sits at (a retrigger
 /// never clicks), `noteOff` enters the release from wherever the curve
 /// stands. Build with `envelope`.
-pub struct Envelope {
+struct Envelope {
   rate: i32,
   attackFrames: i32,
   decayFrames: i32,
