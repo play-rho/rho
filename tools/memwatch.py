@@ -20,7 +20,12 @@ memory ceiling is killed with SIGKILL immediately.
       for the command's lifetime, and the daemon defers to a registered
       tree — the run's own watchdog stays the only enforcer — falling
       back to these defaults for unregistered processes, stale records
-      and unreadable registries.
+      and unreadable registries.  Unregistered prey is judged only after
+      it has been seen for the settle (--settle, one second): a run's
+      wrapper is observable for the moments its interpreter takes to reach
+      its record, and judged inside that window it is an unregistered
+      member of its process group — the group's other unregistered
+      members die with it.
 
 Memory is physical footprint on macOS (proc_pid_rusage's
 ri_phys_footprint), resident set size on Linux.  It is deliberately not
@@ -54,6 +59,7 @@ DEFAULT_PROCESS_MIB = 2048
 DEFAULT_TREE_MIB = 4096
 DEFAULT_INTERVAL = 0.1
 DEFAULT_OBSERVE_GRACE = 1.0
+DEFAULT_SETTLE_S = 1.0
 
 EXIT_MEMORY = 137
 EXIT_TIMEOUT = 124
@@ -105,6 +111,31 @@ class Logger:
 
 
 # --------------------------------------------------------------- samplers --
+
+def _proc_status_footprint(status: str) -> int | None:
+    """The footprint a Linux /proc/<pid>/status text answers, in bytes.
+
+    VmRSS is the resident set. A task with no VmRSS line has no mm: a zombie
+    (State Z — exited, waiting for its parent's reap) or a dead task (State
+    X/x, on the kernels that still show one) is a readable process with an
+    empty footprint, and the answer is zero — the answer proc_pid_rusage
+    gives a zombie on macOS — never a missing observation. A reader that
+    believes only VmRSS calls the zombie class unmeasurable, and the
+    fail-closed law then kills the whole command tree after the grace (CI
+    run 52087455417, both nodes: the outer watchdog killed the whole test
+    batch on the zombie tools/memwatch.test.mjs spawns). Any other task
+    without a VmRSS line (a kernel thread, a task caught between its exit
+    and its status line's removal) stays None. A pure function of the
+    status text, so its law is pinned on every host.
+    """
+    state = None
+    for line in status.splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1]) * 1024
+        if line.startswith("State:"):
+            state = line.split()[1]
+    return 0 if state in ("Z", "X", "x") else None
+
 
 if sys.platform == "darwin":
 
@@ -234,21 +265,17 @@ else:
             return [int(x) for x in text.split()] if text else []
 
         def footprint(self, pid: int) -> int | None:
+            # Zero is a real answer (a readable task with an empty footprint
+            # — a zombie between exit and reap), not a missing one; only
+            # None means the sampler could not see the pid.
             try:
-                for line in Path(f"/proc/{pid}/status").read_text().splitlines():
-                    if line.startswith("VmRSS:"):
-                        # Zero is a real answer (a readable process with an
-                        # empty footprint — a zombie between exit and reap),
-                        # not a missing one; only None means the sampler
-                        # could not see the pid.
-                        return int(line.split()[1]) * 1024
+                return _proc_status_footprint(Path(f"/proc/{pid}/status").read_text())
             except FileNotFoundError:
                 return None  # the process is gone
             except (ValueError, IndexError):
                 return None  # a kernel thread or a just-exited race
             except OSError as exc:
                 raise SamplerError(f"cannot read /proc/{pid}/status: {exc}") from exc
-            return None
 
         def path(self, pid: int) -> str | None:
             try:
@@ -877,6 +904,7 @@ def watch(args) -> int:
     process_limit = args.process_mib * MIB
     tree_limit = args.tree_mib * MIB
     interval = args.interval
+    settle = args.settle
     roots = [os.path.realpath(str(p)) for p in args.root] if args.root else _default_roots()
     if not roots:
         print("memwatch: no existing roots to watch", file=sys.stderr)
@@ -899,10 +927,12 @@ def watch(args) -> int:
         protected_groups = {os.getpgid(0)}
     log(
         f"watching roots={','.join(roots)} processLimit={_mib(process_limit)} treeLimit={_mib(tree_limit)} "
-        f"interval={interval:g}s self={os.getpid()} registries={','.join(_registry_dirs(roots)) or 'none'}"
+        f"interval={interval:g}s settle={settle:g}s self={os.getpid()} registries={','.join(_registry_dirs(roots)) or 'none'}"
     )
     recent: dict[int, float] = {}
     deferred: dict[str, float] = {}
+    # When each pid was first seen as prey (eligible and unregistered).
+    unmet: dict[int, float] = {}
     broken_sweeps = 0
     while _stop_signal is None:
         started = time.monotonic()
@@ -937,6 +967,7 @@ def watch(args) -> int:
             except OSError:
                 continue
             eligible[pid] = {"bytes": used, "pgid": pgid, "exe": exe, "cwd": cwd}
+        unmet = {pid: seen for pid, seen in unmet.items() if pid in eligible}
         if eligible:
             # Registered runs are held to their own budgets: map every pid
             # that descends from a live record's root to that root.  The
@@ -952,6 +983,21 @@ def watch(args) -> int:
                     descendants = {root_pid}
                 for pid in descendants:
                     shield.setdefault(pid, root_pid)
+
+            # Prey the daemon has only just met is not judged yet: a run's
+            # wrapper is observable for the moments its interpreter takes to
+            # reach its record, and judged inside that window it is an
+            # unregistered member of its process group — every other
+            # unregistered member dies with it (CI run 52087455417 lost the
+            # whole test batch to this very file's coordination test that
+            # way). Prey must be seen unregistered for the settle before it
+            # counts; a registered tree never waits.
+            now = time.monotonic()
+            prey = {pid for pid in eligible if pid not in shield}
+            unmet = {pid: seen for pid, seen in unmet.items() if pid in prey}
+            for pid in prey:
+                unmet.setdefault(pid, now)
+            settled = {pid for pid in prey if now - unmet[pid] >= settle}
 
             group_ids = {info["pgid"] for info in eligible.values()}
             group_total: dict[int, int] = {}
@@ -972,6 +1018,8 @@ def watch(args) -> int:
                     if pid in shield:
                         _log_deferred(log, deferred, pid, "process-footprint", info["bytes"], shield, runs, process_limit)
                         continue
+                    if pid not in settled:
+                        continue
                     events.append(("process-footprint", pid, info["pgid"], info["bytes"], set()))
             for pgid, total in group_total.items():
                 if total > tree_limit and not any(pid in recent for pid in group_members.get(pgid, [])):
@@ -979,7 +1027,7 @@ def watch(args) -> int:
                     unregistered = [p for p in members if p not in shield]
                     unregistered_total = sum(footprints.get(p, 0) for p in unregistered)
                     if unregistered_total > tree_limit:
-                        representative = next((p for p in unregistered if p in eligible), None)
+                        representative = next((p for p in unregistered if p in settled), None)
                         if representative is not None:
                             events.append(
                                 ("tree-footprint", representative, pgid, unregistered_total, set(unregistered))
@@ -1134,6 +1182,7 @@ def main(argv: list[str] | None = None) -> int:
     daemon.add_argument("--process-mib", type=_positive_int, default=DEFAULT_PROCESS_MIB, help="per-process ceiling (default %(default)s MiB)")
     daemon.add_argument("--tree-mib", type=_positive_int, default=DEFAULT_TREE_MIB, help="process-group ceiling (default %(default)s MiB)")
     daemon.add_argument("--interval", type=_positive_float, default=DEFAULT_INTERVAL, help="sampling interval in seconds (default %(default)s)")
+    daemon.add_argument("--settle", type=_nonnegative_float, default=DEFAULT_SETTLE_S, help="how long unregistered prey must have been observable before the daemon judges it (default %(default)ss): a run's wrapper is observable for the moments its interpreter takes to publish its record, and judged inside that window it is an unregistered member of its process group, whose other unregistered members die with it")
     daemon.add_argument("--log", help="also append watchdog events to this file")
     daemon.add_argument("--quiet", action="store_true", help="suppress start/stop lines; breaches still print")
 
