@@ -1361,7 +1361,7 @@ answer `EmptyAxis` on a one-element axis.
 in `[0, 1)` per cell; `randn` draws `Rng.nextGauss`'s standard normal
 (Marsaglia's polar method, the pair's first value, the second dropped —
 the consumption a pure function of the seed); `randInt(lo, hi)` draws
-`Rng.nextInt`'s uniform integers over `[lo, hi)`. One draw per cell, in
+`Rng.nextIntIn`'s uniform integers over `[lo, hi)`. One draw per cell, in
 row-major order: a buffer's values depend on the seed and the shape alone.
 
 **Testable form.** Every routine has reference tests (exact small systems;

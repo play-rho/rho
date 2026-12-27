@@ -833,7 +833,7 @@ model — no new heap type and no new ABI record.
   negative (reversal) strides; overflow-checked offset/stride arithmetic; an
   `isContiguous` predicate. View creation is O(1) in cells: no cell buffer
   is allocated or copied. Shape and strides are inline in the handle for
-  rank 4 and below — two `[i32; 4]` fields and the rank — so a view costs
+  rank 8 and below — two `[i32; 8]` fields and the rank — so a view costs
   one allocation, the handle, and nothing else; a buffer of a higher rank
   keeps its full shape and stride arrays in the storage slot every view of
   it shares, and a view of it allocates no metadata either.
@@ -902,7 +902,7 @@ model — no new heap type and no new ABI record.
 
 **Acceptance.** An IR/allocation pin proves slice, row, column, transpose,
 reverse and broadcast view creation copies zero cells and allocates no new
-cell buffer, exactly one object up to rank 4 (the handle) and no metadata at
+cell buffer, exactly one object up to rank 8 (the handle) and no metadata at
 any rank (a rank-5 view's shape and strides live in the storage slot);
 parent and view share one buffer; dropping the parent leaves the view
 readable and leak-free; dropping every view frees the buffer; handles
@@ -1453,7 +1453,7 @@ faces — with the following complete 0.1 surface:
   remove the per-cell division walk and the current broadcast and
   small-array misses; small-array metadata and allocation overhead are
   bounded and measured (a result allocates its cells and its handle, and no
-  metadata object up to rank 4). A byte-stored row of n elements occupies n
+  metadata object at any rank). A byte-stored row of n elements occupies n
   times its width in bytes of cells within the allocator's rounding, and a
   mask of n cells n bytes — a pin per row. High-level calls are benchmarked,
   not just raw kernels, against naive rho loops and JS TypedArray
@@ -1540,7 +1540,7 @@ public surface, and a gate that did not run must not read as green.
     record says so per row — the Rust band is not claimed where no
     like-for-like reference exists;
   - the small-array overhead is exact in allocations (a result's cells and
-    its handle, and no metadata object up to rank 4) and bounded in time as
+    its handle, and no metadata object at any rank) and bounded in time as
     a ratio, like every
     other floor: the whole call at the smallest size is within a declared
     multiple of the same operation's plain in-driver loop at that size,
