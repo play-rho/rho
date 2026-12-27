@@ -117,18 +117,18 @@ pub struct Member {
 extern "env" fn take(v: Json) -> i32;
 fn main() -> i32 { 0 }
 `,
-  { code: "E0228", phrase: "an array over enum values has no section kind" },
+  { code: "E0233", phrase: "an array over enum values has no section kind" },
 );
 
 // The element-walking kinds on a result side: a module cannot pull a host
 // table (or a host array) out of a function — the extern result set is the
-// flat kinds + the extern-handle, and E0202's wording names it.
+// flat kinds + the extern-handle, and E0201's wording names it.
 await refusalLeg(
   "result-table",
   `extern "env" fn pull() -> Map[string, i64];
 fn main() -> i32 { 0 }
 `,
-  { code: "E0202", phrase: "parameter-side only" },
+  { code: "E0201", phrase: "parameter-side only" },
 );
 
 // ---------------------------------------------------------------------------
@@ -406,7 +406,7 @@ const out = {
     answers:
       "reading a JSON-shaped host value is served today: flat homogeneous objects and arrays cross directly through the element-walking kinds (export parameters only), and ANY document — nested, heterogeneous, recursive — crosses as text and parses into std/json's Json in rho",
     cannot:
-      "what no landed spelling answers, and what the dynamic value type is for: (1) host-object IDENTITY — every route copies or re-serializes; the module never holds the host object, so no stable reference, no equality, no mutation back (a written-back table is a fresh crossing, not dyn.set); (2) BEHAVIOR — a method call on the host value has no spelling (the text route serializes data; the element walk serves data); (3) NON-JSON host values — functions, class instances, Maps with non-string keys, cycles: the text route loses them at JSON.stringify, the element walk refuses them at the shape check; (4) LIVE iteration — for over a host iterable streams the host's own state; the landed routes copy first; (5) the RESULT side — a module cannot pull even a flat table out of a host function (E0202: parameter-side only), so a pull-shaped API (fetch a config object) cannot answer a composite at all; and (6) the per-crossing cost — the text route pays serialize+parse every time (the costs leg), the direct route pays the full copy: an opaque handoff pays a word",
+      "what no landed spelling answers, and what the dynamic value type is for: (1) host-object IDENTITY — every route copies or re-serializes; the module never holds the host object, so no stable reference, no equality, no mutation back (a written-back table is a fresh crossing, not dyn.set); (2) BEHAVIOR — a method call on the host value has no spelling (the text route serializes data; the element walk serves data); (3) NON-JSON host values — functions, class instances, Maps with non-string keys, cycles: the text route loses them at JSON.stringify, the element walk refuses them at the shape check; (4) LIVE iteration — for over a host iterable streams the host's own state; the landed routes copy first; (5) the RESULT side — a module cannot pull even a flat table out of a host function (E0201: parameter-side only), so a pull-shaped API (fetch a config object) cannot answer a composite at all; and (6) the per-crossing cost — the text route pays serialize+parse every time (the costs leg), the direct route pays the full copy: an opaque handoff pays a word",
   },
   failures: record.failures,
 };

@@ -115,7 +115,7 @@ fn main() {
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name" data-i18n="errors.reading.card1">a mismatch, with its NOTE</span>
             </figcaption>
-            <pre class="code"><code>diag1.rho:2:16: error[E0205]: initializing 'x': expected 'i32', found 'string'
+            <pre class="code"><code>diag1.rho:2:16: error[E0207]: initializing 'x': expected 'i32', found 'string'
   |
 2 |   let x: i32 = "s";
   |                ^^^
@@ -124,20 +124,20 @@ note: expected 'i32' because of this annotation
   |
 2 |   let x: i32 = "s";
   |          ^^^
-note: E0205 type-error — docs/errors.md#E0205 (rho --explain E0205)</code></pre>
+note: E0207 type-error — docs/errors.md#E0207 (rho --explain E0207)</code></pre>
           </figure>
           <figure class="code-card" data-static="the checker's output for a typo'd name">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name" data-i18n="errors.reading.card2">a typo, with its suggestion</span>
             </figcaption>
-            <pre class="code"><code>diag3.rho:3:11: error[E0205]: undefined variable 'cont' — did you mean 'count'?
+            <pre class="code"><code>diag3.rho:3:11: error[E0207]: undefined variable 'cont' — did you mean 'count'?
   |
 3 |   count = cont + 1;
   |           ^^^^
 
 help: did you mean 'count'?
-note: E0205 type-error — docs/errors.md#E0205 (rho --explain E0205)</code></pre>
+note: E0207 type-error — docs/errors.md#E0207 (rho --explain E0207)</code></pre>
           </figure>
         </div>
         <p class="muted" data-i18n-html="errors.reading.body2">
@@ -153,7 +153,7 @@ note: E0205 type-error — docs/errors.md#E0205 (rho --explain E0205)</code></pr
           <p data-i18n-html="errors.explain.body">
             Every diagnostic code has a registry entry: the short name, the phase and
             family, what the family covers, the rule behind the code, the repair, and a
-            minimal reproducer. <code>rho --explain E0205</code> prints it in the
+            minimal reproducer. <code>rho --explain E0207</code> prints it in the
             terminal; the table below is the whole index, generated from the same
             registry this build compiles with. The full page — every code with its
             reproducer's compiled output — lives in the repository at
@@ -161,8 +161,8 @@ note: E0205 type-error — docs/errors.md#E0205 (rho --explain E0205)</code></pr
             the same address the checker, the LSP and <code>rho --explain</code> point at.
           </p>
         </div>
-        <pre class="terminal"><span class="prompt">$</span> rho --explain E0205
-<span class="out">E0205 — type-error</span>
+        <pre class="terminal"><span class="prompt">$</span> rho --explain E0207
+<span class="out">E0207 — type-error</span>
 <span class="out">type checker · family: types &amp; bindings (fallback)</span>
 <span class="out"></span>
 <span class="out">Cause:</span>
@@ -181,7 +181,7 @@ note: E0205 type-error — docs/errors.md#E0205 (rho --explain E0205)</code></pr
 <span class="out">Reproducer:</span>
 <span class="out">  fn main() -> i32 { let x: i32 = "s"; 0 }</span>
 <span class="out"></span>
-<span class="out">More: docs/errors.md#E0205</span></pre>
+<span class="out">More: docs/errors.md#E0207</span></pre>
         <div class="wrap-inner">
           <table class="cheat-table">
             <thead>

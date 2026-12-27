@@ -274,7 +274,7 @@ the root in a closure body, which was already pinned); via a return
 (a slice is never a function or closure return type — the signature law
 refuses before any body runs); via a struct field, tuple, enum payload
 (spelled types), `Array`/`Map`/`Set` element, `Weak[T]` inner, `dyn` box,
-or a call result's field path (each names E0216's own voice); a second
+or a call result's field path (each names E0221's own voice); a second
 root view over the same path while one is live, sibling fields
 simultaneously legal. The conservative refusals hold too: an element
 write through the path outside the viewed window refuses (the freeze is
@@ -292,7 +292,7 @@ and the slices suite stays green with the replay gate's current gating.
 
 - **F7 — the inferred enum-construction path bypassed the payload law.**
   The spelled-type sites refuse a slice in an `Option`/`Result` payload
-  (E0216), but the bare constructors inferred the payload without running
+  (E0221), but the bare constructors inferred the payload without running
   the placement check: `let o = Some(img.data[0..2]);` compiled. The
   boxed payload then kept only the view's OWNER word — the payload slot
   is one reference-sized word, the view is three — so the extracted view
@@ -309,7 +309,7 @@ and the slices suite stays green with the replay gate's current gating.
   arrays) still compile. Pinned in `slices.test.ts` ("the security
   review's hostile probes" describe, the inferred-ctor refusals).
   The generic-user-enum shape needs no fix: inferring a generic enum's
-  type arguments from a slice argument refuses outright (E0219).
+  type arguments from a slice argument refuses outright (E0225).
 
 **Depth limits — containment holds; the record contract is
 shape-dependent (accepted risk 7, since resolved by the stack budget).**
@@ -594,7 +594,7 @@ the composite kinds' tuples and heap-element collections (the tuple as the fixed
 array, `Array[string]`, an array over an exported struct, and the two table
 doors Map/Set cross through — the record grammar's composite kinds, spec/abi.md
 chapter 2), the `throws` externs (`extern "ns"
-throws fn …;` — the auto `Result[T, JsError]` wrapper, E0243–E0245 the
+throws fn …;` — the auto `Result[T, JsError]` wrapper, E0245–E0247 the
 double-wrap, optional-dispatch and unit-return families) and the
 `[web.results]` value mode (a glue flavor: the named export's Result answers
 `{ ok, value } | { ok, error }` on the Err tag instead of throwing), plus
@@ -666,7 +666,7 @@ in `packages/cli/test/web-results.test.mjs` ("the export Result's
 hostile-module doors (the security review's probes)").
 
 **The neighborhood landings add no boundary surface.** #[real_time]'s
-allocation proof (E0242) and the f64/i64 reduction families (the pass
+allocation proof (E0244) and the f64/i64 reduction families (the pass
 widenings) are compile-time laws and optimization families — no value
 kind, no shim, no glue flavor; the emitted module's boundary surface does
 not change. Unwinding traps change what runs between the trap
@@ -706,7 +706,7 @@ export Result's hostile-module doors"), `tools/security-corpus-chrome.mjs`
 (the extended corpus riding `pnpm test:browser`). The pre-existing
 mechanical contracts stay green with the extensions in place:
 `packages/cli/test/web-externs.test.mjs` (the catch law's Node pins, the
-E0243 refusal) and `packages/cli/test/web-results.test.mjs`'s original
+E0245 refusal) and `packages/cli/test/web-results.test.mjs`'s original
 battery (the strict manifest configuration, the throw law on unnamed
 exports).
 
@@ -960,7 +960,7 @@ cross-origin glue URL runs under the module script's own CORS rules —
 the same reach the page's own `import` of that glue already had.
 
 **Nothing host-supplied crosses into the worker: the worker instance
-binds no host function.** The compile-time law (E0248) refuses a
+binds no host function.** The compile-time law (E0250) refuses a
 worker-marked export beside a REQUIRED extern, because the worker
 instance's import table carries only the WASI shims (whose writes
 discard — the main thread owns the output channel, the W0205 warning
@@ -970,7 +970,7 @@ naming the extern. The consequence the review cares about: a worker
 instance is capability-poor by construction — no page object, no
 storage, no network, no host function the module did not statically
 declare and the defaults did not bind. The optional-extern shape is
-pinned (`packages/cli/test/web-worker.test.mjs`, "E0248 accepts an
+pinned (`packages/cli/test/web-worker.test.mjs`, "E0250 accepts an
 optional extern: the worker leaves its slot null").
 
 **The protocol crosses plain data in both directions, by value.** The
@@ -1020,7 +1020,7 @@ contract's worker leg asserts the main instance's live count at zero
 after the answered call and the rejected trap).
 
 Pins: `packages/cli/test/web-worker.test.mjs` (the body-seam protocol
-legs, the E0248 module law, the W0205 discarded-output warning, the
+legs, the E0250 module law, the W0205 discarded-output warning, the
 Promise rows, the view refusal, the threads refusal, the Node-side
 embedding refusal) and `tools/browser-contract.test.mjs`'s worker leg
 (the real-Chrome spawn: a worker-marked call answers by value, a trap
@@ -1138,15 +1138,15 @@ Bytes-answer leg.
 **The checker holds the door; the composites stay out.** The bare name
 `dynamic` resolves with no declaration; the surface is method-shaped
 (get/has/index/set/call), `.clone()` refuses with the capability law
-(E0304), a property read names `get` (E0225's voice), a set value
-outside the boundary set refuses with the boundary voice (E0207), a
+(E0304), a property read names `get` (E0230's voice), a set value
+outside the boundary set refuses with the boundary voice (E0237), a
 composite position (`Option[dynamic]`, a nested edge) refuses with the
-member law (E0234 — the walk trio reads composites by shape records and
+member law (E0241 — the walk trio reads composites by shape records and
 a dynamic is a table row), the walk's loop forms refuse with their own
 cures (the streaming walk is the element-alone binding), and the cast
 off a dynamic follows the door set — the fallible spelling to a
 boundary leaf is the `as.<T>` door, every other spelling refuses with
-the surface voice naming the leaf set (E0207). A module that never writes `dynamic`
+the surface voice naming the leaf set (E0237). A module that never writes `dynamic`
 compiles byte-identical to the shape before the kind existed — no
 doors, no capability, no release import (pinned in the compiler suite's
 byte-identity leg).

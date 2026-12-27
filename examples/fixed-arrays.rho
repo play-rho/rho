@@ -9,7 +9,7 @@
 // else unifies with it.
 //
 // Indexing is `a[i]` with `i` a compile-time integer literal in `0..N` — an
-// out-of-range or computed index is a type error (E0215), never a runtime
+// out-of-range or computed index is a type error (E0220), never a runtime
 // trap, because there is no bounds check behind the store. Iteration is
 // `for v in arr`: the loop lowers as an unrolled element sequence, one
 // straight-line binding per element, with `break` and `continue` riding

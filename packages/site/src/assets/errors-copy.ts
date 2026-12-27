@@ -35,7 +35,7 @@ export const ERRORS_COPY: Copy = {
 
     "errors.explain.title": "rho --explain, and the code index",
     "errors.explain.body":
-      "Every diagnostic code has a registry entry: the short name, the phase and family, what the family covers, the rule behind the code, the repair, and a minimal reproducer. <code>rho --explain E0205</code> prints it in the terminal; the table below is the whole index, generated from the same registry this build compiles with. The full page — every code with its reproducer's compiled output — lives in the repository at <a href=\"https://github.com/play-rho/rho/blob/master/docs/errors.md\" rel=\"noopener noreferrer\">docs/errors.md</a>, the same address the checker, the LSP and <code>rho --explain</code> point at.",
+      "Every diagnostic code has a registry entry: the short name, the phase and family, what the family covers, the rule behind the code, the repair, and a minimal reproducer. <code>rho --explain E0207</code> prints it in the terminal; the table below is the whole index, generated from the same registry this build compiles with. The full page — every code with its reproducer's compiled output — lives in the repository at <a href=\"https://github.com/play-rho/rho/blob/master/docs/errors.md\" rel=\"noopener noreferrer\">docs/errors.md</a>, the same address the checker, the LSP and <code>rho --explain</code> point at.",
 
     "errors.exits.title": "Exit codes and the leak report",
     "errors.exits.body":
@@ -72,7 +72,7 @@ export const ERRORS_COPY: Copy = {
 
     "errors.explain.title": "rho --explain 与代码索引",
     "errors.explain.body":
-      "每个诊断代码在注册表里有一条记录：短名、所处阶段与族、该族覆盖什么、代码背后的规则、修法，以及一个最小复现。<code>rho --explain E0205</code> 在终端把它打印出来；下面的表格是完整索引，由本次构建实际使用的同一注册表生成。整页——每个代码连同其复现的编译输出——在仓库的 <a href=\"https://github.com/play-rho/rho/blob/master/docs/errors.md\" rel=\"noopener noreferrer\">docs/errors.md</a>，这也是检查器、语言服务器和 <code>rho --explain</code> 共同指向的地址。",
+      "每个诊断代码在注册表里有一条记录：短名、所处阶段与族、该族覆盖什么、代码背后的规则、修法，以及一个最小复现。<code>rho --explain E0207</code> 在终端把它打印出来；下面的表格是完整索引，由本次构建实际使用的同一注册表生成。整页——每个代码连同其复现的编译输出——在仓库的 <a href=\"https://github.com/play-rho/rho/blob/master/docs/errors.md\" rel=\"noopener noreferrer\">docs/errors.md</a>，这也是检查器、语言服务器和 <code>rho --explain</code> 共同指向的地址。",
 
     "errors.exits.title": "退出码与泄漏报告",
     "errors.exits.body":

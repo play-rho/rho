@@ -856,7 +856,7 @@ const counts = {};
 }
 
 // ---------- the law probes (finding 1's error paths) -------------------------
-// The corpus compiles clean; the definite-assignment law's refusals (E0203)
+// The corpus compiles clean; the definite-assignment law's refusals (E0202)
 // are the restore's observable behavior, so a set of refusing programs rides
 // both sides and the diagnostics must agree exactly.
 

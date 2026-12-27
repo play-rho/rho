@@ -94,7 +94,7 @@
           <ul class="migration-traps">
             <li data-i18n-html="migration.ts.trap1">Truthiness does not exist: <code>if (list)</code> compiles in TypeScript and is refused here — <code>if</code> takes a <code>bool</code>, and <code>list.len() &gt; 0</code> is the spelling.</li>
             <li data-i18n-html="migration.ts.trap2"><code>+</code> never mixes types: <code>"1" + 1</code> is a compile error, <code>as</code> is the only conversion, and it widens only where nothing is lost.</li>
-            <li data-i18n-html="migration.ts.trap3">Every binding is single-assignment until <code>let mut</code> — including through methods; the write through a plain <code>let</code> is E0212 naming the declaration to change.</li>
+            <li data-i18n-html="migration.ts.trap3">Every binding is single-assignment until <code>let mut</code> — including through methods; the write through a plain <code>let</code> is E0216 naming the declaration to change.</li>
             <li data-i18n-html="migration.ts.trap4">Closures capture by value: two closures share nothing unless the program hands both the same object — no implicit shared state, no <code>this</code>.</li>
             <li data-i18n-html="migration.ts.trap5">No <code>any</code>, no <code>as unknown</code>: the escape hatches are compile errors; generics and traits carry the abstraction instead.</li>
             <li data-i18n-html="migration.ts.trap6">Calling rho from TypeScript: an <code>i64</code> result is a <code>bigint</code>, the glue validates every parameter's range and refuses with a <code>TypeError</code> naming it — the interop page runs the real boundary.</li>

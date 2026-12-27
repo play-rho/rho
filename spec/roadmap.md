@@ -141,7 +141,7 @@ element-by-element copies under one copy-and-validation law (`spec/abi.md`
 chapter 5); boundary validation
 that raises a `TypeError` naming the parameter and never lets a rejected call
 cross; generated `.d.ts` and glue that refuse an ABI mismatch; a cyclic composite in
-an export signature refused at compile time (E0206/E0207) instead of walking
+an export signature refused at compile time (E0236/E0237) instead of walking
 to overflow; free-function
 externs with the borrow/alloc law; the `.rho`-import vite plugin; a JS function
 supplied through a scalar extern driving a rho call mid-call (JS into rho);

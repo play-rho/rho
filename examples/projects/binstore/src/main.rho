@@ -41,7 +41,7 @@ fn main() -> i32 {
   // The whole-buffer reads happen before the move: count and the
   // library's weight walk take the buffer, the root view below takes
   // the ownership, and after the move the buffer's name answers reads
-  // only (E0205 refuses writes).
+  // only (E0207 refuses writes).
   let records = record.count(buf);
   let storeWeight = record.totalWeight(buf);
   let all = buf[0..buf.len()];

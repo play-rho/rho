@@ -10,12 +10,12 @@ capability boundary is the compiler's own reserved intrinsic module
 The law has three tiers. The container and text twins (`str_len`,
 `array_push`, …) have a user-surface twin each — the camelCase builtin
 method — so the bare spelling refuses at every site, the standard library's
-own files included, with the twin named (E0218); a std unit calls `a.push(v)`
+own files included, with the twin named (E0224); a std unit calls `a.push(v)`
 exactly the way a user program does. The raw implementation vocabulary
 (`raw_load32`, `rho_alloc`, `raw_trap`, …) has no user-surface twin; it
 resolves only at the intrinsic module's own sites — an `import "core/raw"`
 compile, project or single file alike — and refuses everywhere else with
-the import named as the only door (E0218). The public builtin families —
+the import named as the only door (E0224). The public builtin families —
 the atomics (`atomic_add_i32`, …) and the memory statistics
 (`mem_stats_live_objects`, …) — are documented builtins, callable bare in
 any source; the atomics' gate is the build's `threads` feature alone

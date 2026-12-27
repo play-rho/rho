@@ -11,7 +11,7 @@
 // twin — a new heap object holding the element's member words copied out —
 // so a write through a twin binding (`let mut p = pts[0]; p.vx = 9.0;`)
 // would mutate the copy alone and die unseen; the checker refuses it
-// (E0252) and names the two ways out. The round-trip place `pts[i].vx = 9.0`
+// (E0217) and names the two ways out. The round-trip place `pts[i].vx = 9.0`
 // is the way a write lands, and the indexed for-in `for i, p in pts` gives
 // the body both halves: the twin `p` reads the fields, the counter `i`
 // writes through the indexed place. A plain `for p in pts` binds the same

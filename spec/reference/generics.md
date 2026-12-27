@@ -6,12 +6,12 @@ overload law, function overload sets, default parameter values, and `dyn
 Trait` dynamic dispatch. Every `###` heading here is covered by one runnable
 index program under `tests/syntax/` (compiled, run and leak-checked by
 `tools/syntax-index.test.mjs`). The section's rules name their diagnostic
-families inline — E0218 (calls and overloads), E0225 (traits, impls and
-methods), E0219 (type inference), E0226 (From conversion impls),
-E0220 (explicit type arguments, call sites and type expressions alike),
-E0228 (trait impl membership), E0221 (generic declarations & methods),
-E0222 (closure inference), E0213 (the Map/Set key-type law), E0230 (impl
-ownership & extension methods), E0237 (the const-argument family); the registry
+families inline — E0224 (calls and overloads), E0230 (traits, impls and
+methods), E0225 (type inference), E0231 (From conversion impls),
+E0226 (explicit type arguments, call sites and type expressions alike),
+E0233 (trait impl membership), E0227 (generic declarations & methods),
+E0228 (closure inference), E0218 (the Map/Set key-type law), E0235 (impl
+ownership & extension methods), E0212 (the const-argument family); the registry
 — one row per code, the single source of truth — is
 `spec/internals/diagnostics.md`.
 
@@ -110,7 +110,7 @@ impl Add for Vec2 {
   Deque[T]` needs the list to say `T`, because no argument carries it
   (`deque.new[i32]()`, `Map.new[K, V]()`). A list that does not spell types (or is
   not followed by `(`) stays an index/slice postfix; the checker refuses the list on
-  every callee it cannot mean (E0220: a non-generic function, an overload set, a
+  every callee it cannot mean (E0226: a non-generic function, an overload set, a
   method, a concrete enum's variant, a plain value — with the spelling that works).
   Struct literals spell them out (`Pair[i32] { ... }`) as before.
 - A type parameter that no parameter type mentions is legal since the list exists
@@ -136,7 +136,7 @@ modules section).
   the declaration: the integer widths, `bool` and `char` — the families whose values
   have compile-time identities. A float refuses (its bit pattern is not its value), a
   string refuses (a heap reference), a composite refuses (no single value to pin) —
-  E0237. A method never declares const parameters of its own (E0237): a method of an
+  E0212. A method never declares const parameters of its own (E0212): a method of an
   impl or ext block reads the parameters its owner's pattern already names, the same
   freshness law the own-type-parameter section carries.
 - The argument is a **constant expression**: a literal of the parameter's family, a
@@ -149,18 +149,18 @@ modules section).
   zero refuses at compile time (there is no runtime to trap in), a float or string
   literal refuses (no compile-time identity), and a call or a mutable binding refuses
   by name — anything with only a runtime answer names no constant. Every refusal of
-  the family is E0237.
+  the family is E0212.
 - The written list maps onto the parameters **in written order**, a prefix of them,
   exactly the type list's positional law — each slot judged by its parameter's kind.
   A `const` slot takes a constant expression or a bare name reading a constant (the
   enclosing instantiation's parameter or a `const` item); a type slot takes a type.
   The two families stay nameable apart: a constant expression at a type slot refuses
-  (a value is not a type), a type at a const slot refuses (E0237), and a plain type
+  (a value is not a type), a type at a const slot refuses (E0212), and a plain type
   parameter named at a const slot refuses with the spelling that works (declare it
   `const R: i32`).
 - A const argument is never inferred: it is a value the call must spell, and
   nothing runtime can infer it. An unpinned const parameter at a generic call refuses
-  at the call site (E0219) naming the spelling that works; type inference never fixes
+  at the call site (E0225) naming the spelling that works; type inference never fixes
   a const, and a const argument never infers a type parameter. The exception the
   sections above already carry holds unchanged: where the expectation names the
   whole instantiation (`let r: Row[4, i32] = ...`, a struct literal, an expected fn
@@ -181,14 +181,14 @@ modules section).
   repeat count take the same grammar everywhere a type is written: `N` may be a const
   parameter or a constant expression over them (`[f64; SIZE * 2]`), the length
   compare — the literal count's agreement, the runtime bounds check — sees the folded
-  number, and zero refuses (E0237), the fixed-array chapter's law.
+  number, and zero refuses (E0212), the fixed-array chapter's law.
 - **The dimensions law: nothing solves.** `fn mul[const R: i32, const C: i32,
   const K: i32](a: Mat[R, C], b: Mat[C, K]) -> Mat[R, K]` type-checks generically —
   the parameter chains from one argument's position to the next argument's slot, each
   position equal by name, no arithmetic over parameters anywhere in a signature. At
   the call every parameter pins to a value: `mul(a, b)` with `a: Mat[3, 3]` and
   `b: Mat[3, 1]` instantiates `Mat[3, 1]` cleanly, and `mul(a, bad)` with
-  `bad: Mat[2, 3]` refuses (E0219) naming the conflict — `const parameter 'C' cannot
+  `bad: Mat[2, 3]` refuses (E0225) naming the conflict — `const parameter 'C' cannot
   be both 3 and 2`, the instantiation that disagrees, and what pinned it first. The
   checker never solves for a value: the only relation between parameters is the
   equality the positions spell.
@@ -201,10 +201,10 @@ modules section).
   method wins at `Tile[8] { ... }` and the free pattern carries every other
   instantiation) — and two equally specific impls declaring the same method, or two
   impls spelling the identical pattern, refuse exactly as the type positions do
-  (E0205). An ext block takes the parameter form whole (`ext[const N: i32]
+  (E0207). An ext block takes the parameter form whole (`ext[const N: i32]
   Tile[N] { ... }`), its const parameters binding the target's const positions
   positionally and readable in the bodies; a fixed instance in an ext header is the
-  specialization the ext law already refuses (E0230).
+  specialization the ext law already refuses (E0235).
 - Across a binary package the boundary is the packaging law's, unchanged: a
   const-generic item is a generic item, and generics do not cross a binary interface.
   An instantiation reaches the consumer only through the list the package records —
@@ -221,13 +221,13 @@ modules section).
   light-closure and empty-literal arguments deferred until the parameters they need
   are bound — and an explicit list on the call pins the head (`xs.map[string](...)`,
   possibly a prefix, the tail inferring). A parameter nothing binds refuses at the
-  call naming the valve and the explicit spelling (E0219).
+  call naming the valve and the explicit spelling (E0225).
 - The instance materializes per call site under the monomorphizer's existing budget —
   depth and mangled-name limits included, the method's key gaining the own bindings'
   spellings (`Lazy[i32, string]__map__f64`). A never-called method is never checked;
   the declaration validates its annotations against the owner's and the method's
   parameters jointly, so a dead method still reports an unknown type. The method's
-  own parameters must be fresh names: a duplicate refuses (E0221), and one shadowing
+  own parameters must be fresh names: a duplicate refuses (E0227), and one shadowing
   the impl's own parameter refuses — the two families must stay nameable apart.
 - Bounds ride both families: a bound on the impl's parameter is inherited by a bare
   parameter of that name in the method's signature, a bound on the method's own
@@ -235,9 +235,9 @@ modules section).
   parameter families as concrete.
 - A trait impl method declares none: the trait's requirement signature is concrete
   (traits take no type parameters of their own), and the impl must match it exactly
-  (E0221). The own-parameter form is the inherent impl's and the ext blocks'.
+  (E0227). The own-parameter form is the inherent impl's and the ext blocks'.
 - A method with its own parameters has no value form until they are named: `v.map`
-  without a call refuses naming the call spelling (E0220), the same law a bare
+  without a call refuses naming the call spelling (E0226), the same law a bare
   generic function name carries.
 
 ### Impl ownership and extension methods
@@ -252,12 +252,12 @@ modules section).
 - *The module law.* An inherent impl — an `impl` with no trait name, generic or
   concrete — is written only in the type's own module: the reader of one module
   resolves every inherent call from the type's own source, so a block in a third
-  module refuses by name (E0230), naming the type's module and the block's. The
+  module refuses by name (E0235), naming the type's module and the block's. The
   legal carriers are spelled in the refusal: move the block, or write the method as
   an `ext` block, which any module may (the ext block is a one-way edge — the
   ext module imports the type's module to spell the target, and the type's own
   module can never import the ext module back, because the import graph stays
-  acyclic, E0201).
+  acyclic, E0200).
 - *Partial inherent impls.* An inherent impl of a generic type may fix some of the
   type's parameters: `impl List[T] { ... }` leaves the parameter free, `impl
   List[i32] { ... }` fixes it, `impl Map2[K, i32] { ... }` fixes one of two. Each
@@ -266,20 +266,20 @@ modules section).
   parameter). A call on an instance resolves to the most specific matching impl —
   the one whose fixed positions are a superset of every other match's; the shared
   fixed positions are equal by the match. Two equally specific impls that both
-  declare the called method are the ambiguity the law refuses (E0205, naming both
+  declare the called method are the ambiguity the law refuses (E0207, naming both
   headers), and two impls spelling the identical pattern refuse at the collection
   the same way — the second never dispatches. A method the most specific impl
   lacks falls through to the less specific matching impls, most specific first.
 - *Coherence.* Two impls of one trait for one type never overlap: two concrete impls
-  of the pair refuse (E0205, naming both blocks), a blanket template (`impl Shape
+  of the pair refuse (E0207, naming both blocks), a blanket template (`impl Shape
   for Box[T]`) and a concrete instantiation impl (`impl Shape for Box[i32]`) refuse
   the same way — the template already makes every instantiation satisfy the trait —
   and two templates of one trait over one base refuse at the second registration.
   The duplicate-method law holds per impl pattern: a trait impl template covers
   every instance of the base, so its method names collide with every inherent
-  pattern's same-named method (E0225).
+  pattern's same-named method (E0230).
 - *The orphan rule.* A trait impl of a user trait is written only in the trait's
-  module or the implementing type's — never in a third one (E0230). The rule is
+  module or the implementing type's — never in a third one (E0235). The rule is
   what lets a reader resolve a trait impl by looking at one of two modules, and it
   is what the extension methods buy back. The compiler-provided traits (the
   operator set, `Show`, `Drop`, `Clone`, the `From`/`FromJson` conversion pair)
@@ -301,7 +301,7 @@ modules section).
   ordinary index error (the brackets are decided by resolution — the object names a
   generic function and the entry resolves as a type).
 - A bare reference to a generic function — `let f = id;` — has no single type and
-  refuses (E0220) naming the instantiation to write, with the inference from the
+  refuses (E0226) naming the instantiation to write, with the inference from the
   expected fn type where one is given: `let g: fn(string) -> string = id;` takes
   the `id[string]` instance, every parameter bound structurally from the
   expectation. Nothing is inferred from an impl's existence: a type argument comes
@@ -319,7 +319,7 @@ modules section).
   module under the target type's name, and offered by the dot completions beside
   the type's own methods. The edge is one-way: the ext module imports the type's
   module to spell the target, and the type's own module can never import the ext
-  module back — the import graph stays acyclic (E0201).
+  module back — the import graph stays acyclic (E0200).
 - The load law and the dispatch law. An ext block joins a program only when its
   own module loads: a module nothing imports contributes nothing, and a call
   naming one of its methods refuses with the plain no-method error wherever the
@@ -335,11 +335,11 @@ modules section).
   spells) and free functions. The ext block serves the program that extends a
   library type it imports — the one shape nothing else on the surface spells.
 - The target names a user struct or enum: the primitives, the collections and
-  `Option`/`Result` refuse (E0230). The header takes the type's parameter form
+  `Option`/`Result` refuse (E0235). The header takes the type's parameter form
   whole: the block's own parameters bind the target's positionally (`ext[T]
   List[T]`, `ext[K, V] Map2[K, V]`), and a non-generic target takes none (`ext
   Circle { ... }`). An ext of a parameterized instance (`ext List[i32]`) is
-  refused (E0230) — a fixed-argument ext is a
+  refused (E0235) — a fixed-argument ext is a
   specialization, and specialization belongs to the inherent impls, which only the
   type's own module writes; the refusal names the owner-module impl and the
   parameter-form spelling.
@@ -347,8 +347,8 @@ modules section).
   mut spellings and the mut call's place law, trailing defaults, and — since the
   generic-method law — type parameters of their own. A method name is unique per
   type across its impls and every ext block: an ext method that names a method the
-  type's own impls already declare refuses (E0230, naming both), and two ext blocks
-  adding the same name refuse as the equally-specific ambiguity they are (E0205).
+  type's own impls already declare refuses (E0235, naming both), and two ext blocks
+  adding the same name refuse as the equally-specific ambiguity they are (E0207).
   The type's own methods win the lookup; an ext method never shadows one.
 - The block itself cannot be `pub` — its methods join the target's surface through
   the lookup — and its methods take no `#[export]`: ext methods are call targets
@@ -450,9 +450,9 @@ modules section).
   infer it (`sum(1, 2, 3)` instantiates `sum` with `T = i32`, exactly as a
   generic call's arguments bind its parameters; explicit type arguments pin
   it, `sum[i64](1, 2)`), and a disagreement refuses: the odd argument names
-  its position (E0205) or the parameter names the two types (E0219). With no
+  its position (E0207) or the parameter names the two types (E0225). With no
   gathered argument at all the rest is an empty array — legal for a concrete
-  element, the cannot-infer valve (E0219) for an inferred one. A variadic
+  element, the cannot-infer valve (E0225) for an inferred one. A variadic
   function has no first-class type (the fn type is a fixed parameter list —
   call it directly), and the parameter is a free function's trailing
   parameter only: a closure, an extern, a trait requirement and an impl
@@ -463,7 +463,7 @@ modules section).
   its elements after the gathered prefix — the callee sees ONE array holding
   the prefix and spread elements in written order. The spread source is
   read, never consumed, and its element must equal the rest's (`Array[T]` or
-  `Slice[T]`; anything else names both types, E0218). A spread is the last
+  `Slice[T]`; anything else names both types, E0224). A spread is the last
   argument of the list — the parser refuses one with an argument after it.
 - Overload resolution reads arity windows: a fixed-arity member matches its
   exact count, a variadic member matches every count at or above its
@@ -484,7 +484,7 @@ modules section).
   stores `rest` — returns it, pushes it into a collection, captures it —
   keeps the owned array form, built at the call site. A variadic function
   never returns a view itself: the rest array is built at the call site, and
-  no scope protects a view rooted at it (E0216).
+  no scope protects a view rooted at it (E0221).
 - `#[export]` of a variadic `pub fn` is a JS rest parameter: the boundary
   records the gathered array as the last parameter, the generated
   declarations spell `...rest: number[]` (the element's own TS row), and the
@@ -492,7 +492,7 @@ modules section).
   packing them into the one array the callee owns and releases. The element
   type is a boundary value — a concrete scalar (or `Array[byte]`-legal
   element); an inferred `T` makes the function generic, and generics do not
-  cross a binary interface (E0206). An export never refines: the host's
+  cross a binary interface (E0236). An export never refines: the host's
   packed array is the callee's to own.
 
 ### Default parameter values
@@ -508,7 +508,7 @@ modules section).
   defaults are trailing, and the parser refuses a required parameter that
   follows one. The receiver never takes one (`self` is written by every
   call).
-- The constant law (E0205): the default expression must name one compile-time
+- The constant law (E0207): the default expression must name one compile-time
   value — a literal (an int, float, bool, char or string literal, or a leading
   `-` on a numeric literal), a `const` item (bare or module-qualified), or an
   enum constructor (a unit variant, or a payload variant whose every payload
@@ -544,7 +544,7 @@ modules section).
   glue flavor alike, and the glue's wrapper fills an omitted JS argument with
   the same constant the rho source's call sites inline. An export's default
   must fold to a scalar or a string — an enum-constructor default stays legal
-  on non-exported functions but has no boundary spelling (E0206). A direct
+  on non-exported functions but has no boundary spelling (E0236). A direct
   wasm host passes every slot; the raw `.d.ts` header names that law. Editor
   surfaces name the defaulted parameter and show its value: signature help
   reads `fn pad(s: string, width: i32 = 8) -> string`, and hover mirrors the
@@ -564,7 +564,7 @@ modules section).
   i64; ... }`. The binding's type resolves in the impl's own scope — a generic
   impl's binding may name its own parameters (`type Item = U;` inside `impl View
   for Lazy[T, U]`). An impl that omits a member, invents one the trait does not
-  declare, or binds one twice refuses (E0229, the unbound-associated-member
+  declare, or binds one twice refuses (E0234, the unbound-associated-member
   error, naming the binding spelling that works). An associated const declares an
   integer type — its value inlines into the type positions that read it — and its
   initializer follows the constant law (a literal, or a constant expression the
@@ -586,7 +586,7 @@ modules section).
   the bound's brackets refuses with the pair shape named.
 - Associated members have no trait-object form: a flat vtable needs every signature
   concrete, and a member is a name only the implementing type's impl resolves —
-  `dyn Iter` is rejected (E0225) the same way a `Self`-naming signature is. Static
+  `dyn Iter` is rejected (E0230) the same way a `Self`-naming signature is. Static
   dispatch through a bound is the form; the mangled names and the call sites are
   the trait impl's, exactly like any other impl method's.
 
@@ -617,9 +617,9 @@ modules section).
 - **Downcasting** is the downcast match, not a cast: a typed binding in a match arm over a trait
   object — `match s { c: Circle => ..., _ => ... }` — tests the box's concrete type and
   binds the payload as that type (the arm's own methods dispatch statically). A type
-  outside the scrutinee's trait's impls refuses at compile time (E0225: the box only
+  outside the scrutinee's trait's impls refuses at compile time (E0230: the box only
   ever holds an impl receiver, so the arm could never match), and the typed form on a
-  non-`dyn` scrutinee refuses with the form named (E0210). `expr as Concrete` on a trait
+  non-`dyn` scrutinee refuses with the form named (E0215). `expr as Concrete` on a trait
   object refuses too, naming the match. The downcast match never proves exhaustiveness —
   impls outside the written set are always possible, so a catch-all arm stays required.
 - **Object upcasts** widen along the supertrait chain: `d as dyn Super` where `Super` is

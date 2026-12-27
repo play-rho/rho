@@ -6,10 +6,10 @@ hook, the leak report and the cycle lint, the documentation conventions,
 and top-level constants. The headings the syntax index does not cover (the
 build modes, the tooling sections) are tooling laws, not language
 constructs — their pins live in the compiler and CLI suites. The section's
-rules name their diagnostic families inline — E0206 (export boundary),
-E0207 (extern boundary), E0200 (modules and paths), E0201 (import paths and
-module names), E0202 (unresolved imports), E0203 (ambiguous imports),
-E0211 (top-level constants), E0227 (the drop hook's impl law), W0202
+rules name their diagnostic families inline — E0236 (export boundary),
+E0237 (extern boundary), E0206 (modules and paths), E0200 (import paths and
+module names), E0201 (unresolved imports), E0202 (ambiguous imports),
+E0209 (top-level constants), E0232 (the drop hook's impl law), W0202
 (the struct cycle lint), W0217 (module shadowing); the registry — one row
 per code, the single source of truth — is `spec/internals/diagnostics.md`.
 
@@ -23,7 +23,7 @@ entry and a `*.test.rho` check as the programs they are — the same root rules,
 manifest's `[dependencies]` routing their imports — while any other file checks as a
 module, exactly the way an import of it compiles: `pub` stays the module's
 import-surface notation (the visibility law below), the export rules do not apply,
-and `main` there is still E0201.
+and `main` there is still E0200.
 
 A `Result` main makes a fallible program's whole body one `?` chain. The two arms
 answer the runtime contract:
@@ -60,7 +60,7 @@ line count or a documented cap.
 ### Imports and multi-file programs
 
 `import "vector";` at the top level of a file pulls in a MODULE, never a file — the
-`.rho` spelling is refused outright (E0204: "an import names a module, not a file:
+`.rho` spelling is refused outright (E0203: "an import names a module, not a file:
 write 'vector'"). The candidates for `vector` are, at each searched location, the file
 module `vector.rho` and the directory module `vector/mod.rho`, and the file's stem —
 which must be a usable identifier — becomes the module's name. A directory without a
@@ -105,7 +105,7 @@ The law:
   Inside its own file an item keeps its plain name; two files can both define `helper`
   without colliding. An alias qualifies the same way (`j.parse`, `j.Color.Red`) and
   the formatter prints it back unchanged.
-- **`pub` is the module's import surface** (E0251): the module's own files read
+- **`pub` is the module's import surface** (E0205): the module's own files read
   every name bare — two files of one module share one namespace, and a split is
   cut and paste — while another file reaches the module only through an import,
   so every qualified head the import map resolves (`lib.helper`, a type or
@@ -119,7 +119,7 @@ The law:
   import the module boundary itself owns — the wasm import table keys it under
   the module-qualified field name and the host binds one import per
   (namespace, field) pair, so the qualified call reaches it), and an overload
-  set's name (the set is one name the module offers; E0206 keeps a `pub fn` name
+  set's name (the set is one name the module offers; E0236 keeps a `pub fn` name
   unique — an export is one ABI row — so a set carries no mark of its own, and
   the set resolution picks the member per call site). The root file owns no
   import surface: nothing imports it, and its `pub` stays the export law's
@@ -136,7 +136,7 @@ The law:
   infers from the receiver like any argument (`xs.map(fn(x) => x * 2)` over std/iter)
   — and the receiver's own surface always wins over the sugar. When several units'
   functions take the receiver, the call is an ambiguity naming both signatures
-  (E0218, the `calls & overloads` family; the qualified spelling is the
+  (E0224, the `calls & overloads` family; the qualified spelling is the
   disambiguator). The ambiguity is a property of the import set, not of the call
   site: with `std/text` and `std/arrays` both imported, `"ab".repeat(3)` is one,
   and the diagnostic answers with both spellings (`text.repeat`,
@@ -146,7 +146,7 @@ The law:
   receiver — the receiver's type refuses it, or the receiver is a shape the sugar
   does not handle (a slice view's creation, `?`, a block; a binding, a literal, a
   field or index chain over one, a call result, and collection literals it does) —
-  the no-method error (E0225) keeps its wording and names the qualified call:
+  the no-method error (E0230) keeps its wording and names the qualified call:
   `'util.substring' is a free function of an imported unit; call it qualified with
   the receiver first: 'util.substring(s, ...)'`. A name no imported unit offers
   keeps the plain no-method error.
@@ -770,7 +770,7 @@ type error.
 
 The initializer is a **literal of the declared type**, or a **constant expression**
 over constants of scalar type. Three families, one compile-time-value law (anything
-else is E0211):
+else is E0209):
 
 - A scalar literal — an integer, float, bool, char or string, or a number with a
   leading `-`. Scalars keep the source-inlining law: every use site produces exactly
@@ -798,7 +798,7 @@ else is E0211):
   heap aggregate or a Bytes buffer in the static pool, a scalar the folded
   family carries —
   so the mention and lowering paths are the aggregate family's, byte for
-  byte. The law it evaluates under (every refusal is E0236, naming the
+  byte. The law it evaluates under (every refusal is E0211, naming the
   offending function or site):
 
   - **Purity.** The callee is a function whose body this compile holds — a
@@ -860,7 +860,7 @@ a constant is never an ABI surface.
 constant is never an export (it has no runtime existence to export), but a
 qualified read across an import answers the module's `pub` constants alone —
 `lib.SCALE` resolves when `lib` declares it `pub`, a non-pub constant refuses at
-the read (E0251), an unqualified cross-module reference stays undefined (nothing
+the read (E0205), an unqualified cross-module reference stays undefined (nothing
 is re-exported), and the module's own code uses the bare name. Names follow the value
 namespace: a constant collides with a function of the same name (every use must
 resolve to one value), and a constant cannot be called — `SCALE()` reports

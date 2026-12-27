@@ -55,7 +55,7 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.comptime.title": "Build a lookup table once, at compile time",
     "cookbook.comptime.body":
-      "The table a hot loop reads a thousand times a frame — a sine table for a graphics or audio pass — need not be hand-written, rebuilt per call, or initialized lazily: a pure builder function plus <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code> folds the whole table into the module's static data at compile time. The per-sample read is one index; the same builder run at run time answers bit for bit what the constant stores, and the card holds the two against each other. The builder must stay pure and inside the compile's own source — <code>std/math</code>'s <code>sin</code> evaluates, a clock or a host call does not — and the budgets are <code>[build.comptime]</code>'s to raise when a table is genuinely large; every refusal is <code>E0236</code>, naming the builder and the reason (the guide's compile-time stop carries the full rules).",
+      "The table a hot loop reads a thousand times a frame — a sine table for a graphics or audio pass — need not be hand-written, rebuilt per call, or initialized lazily: a pure builder function plus <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code> folds the whole table into the module's static data at compile time. The per-sample read is one index; the same builder run at run time answers bit for bit what the constant stores, and the card holds the two against each other. The builder must stay pure and inside the compile's own source — <code>std/math</code>'s <code>sin</code> evaluates, a clock or a host call does not — and the budgets are <code>[build.comptime]</code>'s to raise when a table is genuinely large; every refusal is <code>E0211</code>, naming the builder and the reason (the guide's compile-time stop carries the full rules).",
   },
 
   zh: {
@@ -105,6 +105,6 @@ export const COOKBOOK_COPY: Copy = {
 
     "cookbook.comptime.title": "把查找表在编译期一次建好",
     "cookbook.comptime.body":
-      "热循环一帧读上千次的那张表——图形或音频处理里的正弦表——既不必手写、也不必每次调用重建、更不必懒初始化：一个纯构建器函数加一句 <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code>，整张表就在编译期折叠进模块的静态数据。每个样本的读取就是一次索引；同一个构建器在运行时再跑一遍，答案与常量存下的逐位相同，卡片也把两边对齐验证。构建器必须保持纯粹、且在本次编译自己的源码之内——<code>std/math</code> 的 <code>sin</code> 可以求值，时钟或宿主调用不行——表真的很大时由 <code>[build.comptime]</code> 调大预算；每次拒绝都是 <code>E0236</code>，点名构建器与原因（指南的编译期一节写有全部规则）。",
+      "热循环一帧读上千次的那张表——图形或音频处理里的正弦表——既不必手写、也不必每次调用重建、更不必懒初始化：一个纯构建器函数加一句 <code>const SINE: Array[f64] = comptime sineTable(STEPS);</code>，整张表就在编译期折叠进模块的静态数据。每个样本的读取就是一次索引；同一个构建器在运行时再跑一遍，答案与常量存下的逐位相同，卡片也把两边对齐验证。构建器必须保持纯粹、且在本次编译自己的源码之内——<code>std/math</code> 的 <code>sin</code> 可以求值，时钟或宿主调用不行——表真的很大时由 <code>[build.comptime]</code> 调大预算；每次拒绝都是 <code>E0211</code>，点名构建器与原因（指南的编译期一节写有全部规则）。",
   },
 };

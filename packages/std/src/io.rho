@@ -319,7 +319,7 @@ pub fn readAll[R: Reader](mut r: R, max: i32) -> Result[Bytes, IoError] {
     // The read window appends straight off the reader's buffer: ONE copy
     // per chunk. The slice view cannot spell this walk — the loop refills
     // the shared buffer between windows, and the move law refuses a slice
-    // of a binding the loop reads again (E0205/E0216) — so the indices
+    // of a binding the loop reads again (E0207/E0221) — so the indices
     // stay; what the cure removes is the intermediate: a sliceOf copy into
     // a fresh Bytes just to hand extendFrom a window measured ~3.9x this
     // shape on the append side (8 KiB chunks over a 300 KB source,

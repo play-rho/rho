@@ -10,7 +10,7 @@
 // Safety is the move law, not a borrow checker: slicing a binding moves it,
 // so one array yields one root view and every later view is a re-slice of
 // it (`s[a..b]`, freely copied — the view is pure words). A view never
-// outlives the owner's scope (E0216 refuses the dangling shapes), while
+// outlives the owner's scope (E0221 refuses the dangling shapes), while
 // parameters are the free crossing: the caller's owner outlives the call
 // by construction, so `sum(s)` borrows without a copy. An empty range
 // (`xs[2..2]`) is legal and yields the empty slice.
