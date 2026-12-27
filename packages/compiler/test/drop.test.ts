@@ -710,7 +710,7 @@ describe("drop hooks: the byte-identity law", () => {
   // pull an array-push body — the push growth computes class_index and
   // class_size above the fine band instead of doubling unconditionally, the
   // string lever's law generalized to array buffers; trivial and weak pull
-  // no push body and hold byte-for-byte). The wide-literal cure (item 166)
+  // no push body and hold byte-for-byte). The wide-literal cure's hoisted pair
   // then re-indexed the structs pin's `[1, 2, 3]` literal without moving a
   // length: the hoisted receiver/element pair replaces the per-element
   // temps, the literal's local indices shrink below the byte lengths the
