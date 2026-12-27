@@ -29,6 +29,8 @@ const COMMANDS = [
   "externs",
   "init",
   "new",
+  "add",
+  "remove",
   "package",
   "pack",
   "sync",
