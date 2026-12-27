@@ -138,6 +138,39 @@ describe("parser limits and edges", () => {
     const instance = await instantiate(result);
     assert.equal((instance.exports["main"] as () => number)(), 4);
   });
+
+  it("a 4,000-character identifier and a 50-element tuple destructure compile, run and stay leak-free (edge)", async () => {
+    // The width boundaries AS IT IS: no rho diagnostic names an identifier's
+    // length or a tuple's width, and the lowering behind them (name
+    // mangling, tuple flattening) must stay linear at the widths measured
+    // healthy. One program carries all three 4,000-character names — the
+    // tuple's binding, a helper's parameter, a struct's field — and the
+    // 50-element destructure folds every element into the pinned sum, so a
+    // dropped or re-ordered element cannot hide; the run ends leak-free.
+    const stem = "i".repeat(3999);
+    const binding = `b${stem}`;
+    const param = `p${stem}`;
+    const field = `f${stem}`;
+    const elems = Array.from({ length: 50 }, (_, i) => i + 1);
+    const names = elems.map((_, i) => `x${i}`);
+    const source = [
+      `struct S { ${field}: i32 }`,
+      `fn double(${param}: i32) -> i32 { return ${param} * 2; }`,
+      "fn main() -> i32 {",
+      `  let ${binding} = (${elems.join(", ")});`,
+      `  let (${names.join(", ")}) = ${binding};`,
+      `  let s = S { ${field}: 7 };`,
+      `  return double(s.${field}) + ${names.join(" + ")};`,
+      "}",
+    ].join("\n");
+    const compiled = compile(source);
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; "));
+    assert.ok(compiled.rcVerify?.ok, "RC balance must hold");
+    const instance = await instantiateRho(compiled.wasm!.slice(), () => {});
+    // 7 * 2 + (1 + 2 + ... + 50) = 14 + 1275.
+    assert.equal((instance.exports["main"] as () => number)(), 1289);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
 });
 
 /**
