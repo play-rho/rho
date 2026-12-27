@@ -451,7 +451,10 @@ describe("publish gate", () => {
             { cwd: bare, encoding: "utf8" },
           );
           assert.equal(refused.status, 1, "an undeclared std import must refuse");
-          assert.match(refused.stderr, /declare it in rho\.toml's \[dependencies\]/);
+          // The cure names the dependency command first, the by-hand
+          // manifest spelling second.
+          assert.match(refused.stderr, /'rho add <package>' declares the route and installs the package/);
+          assert.match(refused.stderr, /'std = \{ version = "\.\.\." \}' plus its npm install by hand/);
 
           // The library leg: a consumer adds a @rho-libs package beside the
           // toolchain, declares the route the library README documents, and

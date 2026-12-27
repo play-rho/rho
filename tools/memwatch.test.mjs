@@ -1,7 +1,8 @@
 // The memory watchdog's behaviour, exercised with small budgets and short
 // lived native-memory hogs.  Nothing here measures the machine's available
 // memory or asserts a wall-clock speed; the only real resource is a child
-// deliberately killed at a few dozen MiB, never near the machine's capacity.
+// deliberately killed at a few dozen MiB — a couple hundred once the
+// daemon's settle is waited out — never near the machine's capacity.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -121,6 +122,115 @@ describe("memwatch run: bounds one command tree", () => {
     assert.equal(quiet.status, 0);
     assert.equal(quiet.stdout, "quiet-output\n");
     assert.equal(quiet.stderr, "");
+  });
+
+  test("the Linux status reader answers zero for a zombie, and None only for what it cannot see", () => {
+    // /proc/<pid>/status of a zombie carries no VmRSS line — the mm left
+    // with the exit — so a reader that believes only VmRSS calls the zombie
+    // class unmeasurable, and the fail-closed law kills the whole command
+    // tree after the grace (run 52087455417: the outer watchdog killed the
+    // whole test batch on the zombie the test below spawns). The reader is
+    // a pure function of the status text, so its law is pinned here on
+    // every host, macOS included, against the shapes /proc answers.
+    const read = (status) =>
+      spawnSync(python, ["-c", [
+        "import sys",
+        "sys.path.insert(0, sys.argv[1])",
+        "import memwatch",
+        "answer = memwatch._proc_status_footprint(sys.stdin.read())",
+        "print('None' if answer is None else answer)",
+      ].join("\n"), fileURLToPath(new URL(".", import.meta.url))], { input: status, encoding: "utf8" });
+    const exited = [
+      "Name:\tpython3",
+      "Umask:\t0022",
+      "State:\tSTATE",
+      "Tgid:\t4321",
+      "Ngid:\t0",
+      "Pid:\t4321",
+      "PPid:\t4320",
+      "TracerPid:\t0",
+      "Uid:\t1001\t1001\t1001\t1001",
+      "Gid:\t1001\t1001\t1001\t1001",
+      "FDSize:\t0",
+      "Groups:\t",
+      "NStgid:\t4321",
+      "NSpid:\t4321",
+      "NSpgid:\t4320",
+      "NSsid:\t4300",
+      "Kthread:\t0",
+      "Voluntary_ctxt_switches:\t1",
+      "Nonvoluntary_ctxt_switches:\t0",
+      "",
+    ].join("\n");
+    const kernelThread = [
+      "Name:\tkthreadd",
+      "Umask:\t0000",
+      "State:\tI (idle)",
+      "Tgid:\t2",
+      "Ngid:\t0",
+      "Pid:\t2",
+      "PPid:\t0",
+      "TracerPid:\t0",
+      "Uid:\t0\t0\t0\t0",
+      "Gid:\t0\t0\t0\t0",
+      "FDSize:\t64",
+      "Groups:\t",
+      "NStgid:\t2",
+      "NSpid:\t2",
+      "NSpgid:\t0",
+      "NSsid:\t0",
+      "Kthread:\t1",
+      "",
+    ].join("\n");
+    const live = [
+      "Name:\tnode",
+      "Umask:\t0022",
+      "State:\tS (sleeping)",
+      "Tgid:\t111",
+      "Ngid:\t0",
+      "Pid:\t111",
+      "PPid:\t1",
+      "TracerPid:\t0",
+      "Uid:\t1001\t1001\t1001\t1001",
+      "Gid:\t1001\t1001\t1001\t1001",
+      "FDSize:\t256",
+      "Groups:\t1001 ",
+      "NStgid:\t111",
+      "NSpid:\t111",
+      "NSpgid:\t111",
+      "NSsid:\t111",
+      "VmPeak:\t  200000 kB",
+      "VmSize:\t  150000 kB",
+      "VmLck:\t       0 kB",
+      "VmPin:\t       0 kB",
+      "VmHWM:\t   90000 kB",
+      "VmRSS:\t   80000 kB",
+      "RssAnon:\t   50000 kB",
+      "RssFile:\t   30000 kB",
+      "RssShmem:\t       0 kB",
+      "VmData:\t   20000 kB",
+      "VmStk:\t     132 kB",
+      "VmExe:\t    5000 kB",
+      "VmLib:\t   10000 kB",
+      "VmPTE:\t     200 kB",
+      "VmSwap:\t       0 kB",
+      "CoreDumping:\t0",
+      "THP_enabled:\t0",
+      "Threads:\t8",
+      "",
+    ].join("\n");
+    const zeroFootprint = String(0);
+    const cases = [
+      ["a zombie", exited.replace("STATE", "Z (zombie)"), zeroFootprint],
+      ["a dead task on a kernel that still shows it", exited.replace("STATE", "X (dead)"), zeroFootprint],
+      ["a kernel thread", kernelThread, "None"],
+      ["a live process, VmRSS in kB", live, String(80000 * 1024)],
+    ];
+    for (const [label, status, expected] of cases) {
+      const r = read(status);
+      assert.equal(r.status, 0, `${label}: ${r.stderr}`);
+      assert.equal(r.stdout, `${expected}\n`, label);
+    }
   });
 
   test("an observed zero-footprint live process (a zombie child) is not treated as hidden", () => {
@@ -520,6 +630,68 @@ describe("memwatch budget coordination: run registers, watch defers", () => {
       await daemon.stop();
     } finally {
       if (run && run.child.exitCode === null && run.child.signalCode === null) run.child.kill("SIGKILL");
+      if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+      rmSync(reg, { recursive: true, force: true });
+    }
+  });
+
+  test("a run wrapper met before its record lands does not doom its process group", async () => {
+    // A run's wrapper is observable for the moments its interpreter takes
+    // to publish its record, and judged inside that window it is an
+    // unregistered tool process in its process group — a group over the
+    // tree budget dies as a whole, so a daemon meeting a lane's first run
+    // killed the lane's own group on sight (CI run 52087455417: node 24's
+    // batch died 0.4s into the coordination tests above, the whole suite
+    // with it). The daemon lets prey be seen for the settle before judging
+    // it. The group here is a detached leader's own, never the test
+    // runner's: a regression must red this test, not kill the suite.
+    const root = mkdtempSync(join(tmpdir(), "rho-memwatch-settle-"));
+    const reg = mkdtempSync(join(tmpdir(), "rho-memwatch-settlereg-"));
+    let daemon = null;
+    let leader = null;
+    let leaderExit = null;
+    try {
+      daemon = startDaemon(root, reg, 16, 32);
+      await daemon.ready();
+      // The wrapper's record lands 0.5s after the daemon can already see
+      // it: the startup window, stretched to a deterministic width.
+      const wrapperSource = [
+        "import runpy, sys, time",
+        "time.sleep(0.5)",
+        "sys.argv = [sys.argv[1], 'run', '--process-mib', '128', '--tree-mib', '256', '--timeout', '10', '--', sys.executable, '-c', sys.argv[2]]",
+        "runpy.run_path(sys.argv[0], run_name='__main__')",
+      ].join("\n");
+      // The leader holds real unregistered mass in its group and, from
+      // inside it, starts the run.
+      leader = spawn(python, ["-c", [
+        "import subprocess, sys",
+        "script, root, hold, wrapper_source = sys.argv[1:5]",
+        "mass = bytearray(64 * 1024 * 1024)",
+        "for at in range(0, len(mass), 4096):",
+        "    mass[at] = 1",
+        "wrapper = subprocess.Popen([sys.executable, '-c', wrapper_source, script, hold], cwd=root)",
+        "wrapper.wait()",
+        "print('leader-survived' if wrapper.returncode == 0 else f'wrapper-exited-{wrapper.returncode}')",
+        "sys.exit(wrapper.returncode)",
+      ].join("\n"), script, root, holdSource(), wrapperSource], {
+        env: { ...process.env, RHO_MEMWATCH_REGISTRY: reg },
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+      });
+      let out = "";
+      leader.stdout.setEncoding("utf8");
+      leader.stdout.on("data", (chunk) => { out += chunk; });
+      leader.once("exit", (code, signal) => { leaderExit = { code, signal }; });
+      assert.ok(await waitFor(() => leaderExit !== null, 20000), `the leader never exited; daemon log:\n${daemon.log()}`);
+      assert.deepEqual(leaderExit, { code: 0, signal: null }, `daemon log:\n${daemon.log()}`);
+      assert.match(out, /registered-tree-survived/);
+      assert.match(out, /leader-survived/);
+      assert.doesNotMatch(daemon.log(), /KILLED/);
+      assert.match(daemon.log(), /settle=1s/);
+      await daemon.stop();
+    } finally {
+      if (leader && leader.exitCode === null && leader.signalCode === null) leader.kill("SIGKILL");
       if (daemon && daemon.child.exitCode === null && daemon.child.signalCode === null) daemon.child.kill("SIGKILL");
       rmSync(root, { recursive: true, force: true });
       rmSync(reg, { recursive: true, force: true });
