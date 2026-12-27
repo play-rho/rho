@@ -143,4 +143,75 @@ describe("@play-rho/webpack-plugin: the dev loop", { skip: skipLine }, () => {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
+
+  it("a watch session's rebuild reflects a rho.toml edit", async () => {
+    // `rho add`/`rho remove` edit rho.toml under a running bundler; the
+    // manifest joins the watch graph (`this.addDependency` — the loader's
+    // own registration), so the edit invalidates the module and the
+    // rebuild compiles through the edited [build]. The observable is
+    // debug = true: the debug carry's `__LOC(site)` shape is greppable in
+    // the bundle, a release build's is not.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-watch-manifest-"));
+    try {
+      for (const name of readdirSync(FIXTURE)) {
+        const file = join(FIXTURE, name);
+        if (statSync(file).isFile() && !name.endsWith(".d.ts")) cpSync(file, join(dir, name));
+      }
+      // The project manifest sits there before the first build, so the
+      // served module registers it as a dependency.
+      writeFileSync(join(dir, "rho.toml"), ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"));
+      const out = join(dir, "dist");
+      const outfile = join(out, "app.mjs");
+
+      const compiler = webpack({
+        mode: "none",
+        context: PACKAGE,
+        entry: { main: join(dir, "app.mjs") },
+        output: { path: out, filename: "app.mjs", module: true, library: { type: "module" } },
+        experiments: { outputModule: true, topLevelAwait: true },
+        plugins: [rhoWebpackPlugin()],
+      });
+
+      const readOut = () => {
+        try {
+          return readFileSync(outfile, "utf8");
+        } catch {
+          return "";
+        }
+      };
+      const settledText = async (first, deadlineMs, what) => {
+        const deadline = Date.now() + deadlineMs;
+        for (;;) {
+          const text = readOut();
+          if (text.length > 0 && text !== first) {
+            await sleep(100);
+            if (text === readOut()) return text;
+          }
+          if (Date.now() > deadline) {
+            throw new Error(`timed out after ${deadlineMs}ms waiting for ${what}`);
+          }
+          await sleep(25);
+        }
+      };
+
+      const watch = compiler.watch({}, () => {});
+      try {
+        const firstText = await settledText(undefined, 10000, "the first watched compilation's bundle");
+        assert.ok(!firstText.includes("__LOC(site)"), "the first compilation is a release build (no debug carry)");
+
+        writeFileSync(
+          join(dir, "rho.toml"),
+          ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build]", "  debug = true", "", ""].join("\n"),
+        );
+        const rebuilt = await settledText(firstText, 10000, "the rebuild's bundle (the rho.toml edit did not land a rebuild)");
+        assert.ok(rebuilt.includes("__LOC(site)"), "the rebuild compiles through the edited [build] (the debug carry rides)");
+        const after = await import(`${pathToFileURL(outfile).href}?v=manifest`);
+        assert.equal(after.results.doubled, 42, "the untouched functions keep their values");
+      } finally {
+        await new Promise((resolve) => watch.close(resolve));
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
 });

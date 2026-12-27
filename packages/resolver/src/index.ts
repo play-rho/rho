@@ -33,6 +33,8 @@ export {
   renderDependencyEntry,
 } from "./addremove.js";
 export type { AddSpec, ManifestEdit } from "./addremove.js";
+export { dependencyDrift, lockfileStateOf } from "./drift.js";
+export type { DependencyDrift, LockfileState } from "./drift.js";
 export { packageTableField, scanBasicString } from "./pkgtable.js";
 export { mergeAuthoredSurface, publicationProjection, syncState } from "./projection.js";
 export type { MergedPublication, ProjectedDependencies, PublicationProjection, SyncState } from "./projection.js";

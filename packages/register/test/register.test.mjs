@@ -452,6 +452,27 @@ describe("@play-rho/register: the host's mode decides debug", () => {
     }
   });
 
+  it("a rho source in a manifest-less directory refuses with the rho init cure", () => {
+    const f = fixture("manifest-less");
+    try {
+      f.write("src/app.rho", 'import "geom/vec";\n\npub fn sum() -> i32 { vec.sum() }\n');
+      f.write("app.mjs", ['import { sum } from "./src/app.rho";', "", "console.log(sum());", ""].join("\n"));
+      // No rho.toml anywhere above the source: the import needs a route no
+      // manifest-less compile can serve, and the refusal names the project
+      // cure — 'rho init' scaffolds the manifest, 'rho add' declares the
+      // route and installs — beside the missing-local-module reading.
+      const refused = f.run("app.mjs");
+      assert.notEqual(refused.status, 0);
+      const text = `${refused.stderr}`;
+      assert.match(text, /imports 'geom\/vec' and nothing answers/);
+      assert.match(text, /this directory has no rho\.toml/);
+      assert.match(text, /'rho init' scaffolds the project manifest, then 'rho add <package>'/);
+      assert.match(text, /if 'geom' is a module of your own, its file is simply missing/);
+    } finally {
+      f.clean();
+    }
+  });
+
   it("an undeclared std import refuses with the cure; the declared dependency resolves it", () => {
     const f = fixture("mode-std");
     try {

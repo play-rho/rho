@@ -292,13 +292,15 @@ describe("@play-rho/webpack-plugin", () => {
       writeFileSync(join(out, "elsewhere", "lib.rho"), 'import "geom/len" as len;\n\npub fn hypotInt(x: i32, y: i32) -> i64 { len.len(x, y) }\n\nfn main() -> i32 { 0 }\n');
       writeFileSync(join(out, "elsewhere", "app.mjs"), 'import { hypotInt } from "./lib.rho";\nif (hypotInt(6, 8) !== 10n) process.exit(2);\nconsole.log("pinned:", hypotInt(6, 8));\n');
 
-      // Without the pin, "geom/len" has no scope table and the build fails.
+      // Without the pin, "geom/len" has no scope table and the build fails —
+      // with the manifest cure, since the source sits under no rho.toml at
+      // all (the compile cannot know a manifest lives next door).
       const unpinned = await webpackBuild(join(out, "elsewhere", "app.mjs"), out);
       assert.ok(unpinned.errors.length > 0, "the unpinned build refuses");
       assert.match(
         unpinned.errors.map((e) => e.message).join("\n"),
-        /lib\.rho does not compile:/,
-        "the failure is the compile refusing the unresolvable dependency import",
+        /this directory has no rho\.toml, so imports resolve inside the directory alone and a package import has no route: 'rho init' scaffolds the project manifest, then 'rho add <package>'/,
+        "the failure is the manifest cure for the unresolvable dependency import",
       );
 
       // With the pin, the manifest's dependency graph answers.

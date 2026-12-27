@@ -279,7 +279,7 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
         // steps, before the compiler can report a bare unresolved import;
         // a declared std route resolves under its dependency root like any
         // other.
-        resolve: resolverWithStdCure(projectOptions?.scopes, disk),
+        resolve: resolverWithStdCure(projectOptions?.scopes, disk, manifestPath),
         onPath(importingFile, imported) {
           const target = path.resolve(path.dirname(importingFile), imported);
           // A dependency-routed import names a path that does not sit
@@ -297,9 +297,15 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
       });
       // The rho-side import graph joins webpack's watch graph — both on a
       // miss (the compile's resolution) and on a hit (the entry's recorded
-      // unit list, the same closure).
+      // unit list, the same closure) — and the governing rho.toml with it:
+      // `rho add`/`rho remove` and a hand route or [build] edit recompile
+      // the module under webpack's watch, the same law the CLI's watch and
+      // the vite dev server keep.
       for (const target of new Set([...watched, ...project.modules.map((module) => module.path)])) {
         this.addDependency(target);
+      }
+      if (manifestPath !== null && existsSync(manifestPath)) {
+        this.addDependency(manifestPath);
       }
       if (!project.result.ok || project.result.wasm === undefined) {
         failure = { diagnostics: project.result.diagnostics, modules: project.modules };

@@ -872,6 +872,12 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   // that pulled it in (recorded while serving). An edit to a unit lands on
   // its roots' glue modules, not on the unit (which no served module is).
   const rootsByUnit = new Map<string, Set<string>>();
+  // The manifest reverse graph: every rho.toml -> the served roots whose
+  // compile ran through it (recorded while serving). `rho add`/`rho
+  // remove` and a hand manifest edit land on those roots' glue modules —
+  // the route table and the [build] keys take effect without a restart,
+  // the same law the CLI's watch keeps.
+  const rootsByManifest = new Map<string, Set<string>>();
   // The .rho roots this session has served — a changed root file updates
   // its own glue module; a changed unit updates every root that imports it.
   const servedRoots = new Set<string>();
@@ -1041,7 +1047,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           // steps, before the compiler can report a bare unresolved
           // import; a declared std route resolves under its dependency
           // root like any other.
-          resolve: resolverWithStdCure(context.projectOptions.scopes, resolveImport),
+          resolve: resolverWithStdCure(context.projectOptions.scopes, resolveImport, context.manifestPath),
           onPath(importingFile, imported) {
             watched.push(path.resolve(path.dirname(importingFile), imported));
           },
@@ -1370,6 +1376,40 @@ interface LoadContext {
     // into the shared hot cell; the page never reloads).
     handleHotUpdate(ctx: HmrContext): ModuleNode[] | undefined {
       const { file, server } = ctx;
+      // A rho.toml edit (`rho add`/`rho remove`, a hand route or [build]
+      // change) recompiles every served root whose compile ran through
+      // that manifest — the dependency table and the build keys take
+      // effect on the running dev server, no restart. The cache key
+      // hashes the manifest text, so the recompiles read the new table;
+      // a refusal goes to the overlay and the page keeps its last good
+      // module, the same law a .rho edit follows.
+      const manifestRoots = rootsByManifest.get(file);
+      if (manifestRoots !== undefined && manifestRoots.size > 0) {
+        const affected = [...manifestRoots].filter((served) => existsSync(served));
+        if (affected.length === 0) return undefined;
+        try {
+          for (const served of affected) compileAt(served, readFileSync(served, "utf8"));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          const loc = err instanceof RhoCompileError ? err.loc : undefined;
+          server.ws.send({
+            type: "error",
+            err: {
+              message,
+              stack: err instanceof Error && err.stack ? err.stack : message,
+              id: file,
+              ...(loc !== undefined ? { loc: { file: loc.file, line: loc.line, column: loc.column } } : {}),
+              ...(err instanceof RhoCompileError && err.frame !== undefined ? { frame: err.frame } : {}),
+            },
+          });
+          return [];
+        }
+        server.ws.send({ type: "custom", event: "rho:hot", data: { file: displayPath(file, root) } });
+        const nodes = affected
+          .map((served) => server.moduleGraph.getModuleById(served))
+          .filter((node): node is NonNullable<typeof node> => node !== null);
+        return nodes;
+      }
       if (!file.endsWith(".rho")) return undefined;
       const roots = new Set<string>();
       if (servedRoots.has(file)) roots.add(file);
@@ -1578,6 +1618,17 @@ interface LoadContext {
           roots.add(file);
           rootsByUnit.set(unit.path, roots);
         }
+      }
+      // The manifest joins the watcher, and this root records the compile
+      // it rode: a `rho add`/`rho remove` or a hand rho.toml edit lands on
+      // every served root of that project (the hot-update branch below),
+      // the same law the CLI's watch keeps. The pinned `config` spelling
+      // records the same path every root used.
+      if (compiled.context.manifestPath !== null) {
+        this.addWatchFile(compiled.context.manifestPath);
+        const manifestRoots = rootsByManifest.get(compiled.context.manifestPath) ?? new Set<string>();
+        manifestRoots.add(file);
+        rootsByManifest.set(compiled.context.manifestPath, manifestRoots);
       }
 
       // Declarations beside each source, so TypeScript resolves the import

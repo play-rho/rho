@@ -635,6 +635,30 @@ const COMMAND_MANUALS: CommandManual[] = [
       "Exit status: 0 removed; 1 the package manager's uninstall failed (the entry stands); 2 a usage refusal — no rho.toml above the directory, or a route the [dependencies] table does not declare.",
   },
   {
+    name: "deps",
+    usage: "deps [<dir>] [--check]",
+    summary: "List the [dependencies] table; --check verifies package.json agrees",
+    options: [
+      { flag: "[<dir>]", text: "the enclosing project, or the one a directory (or rho.toml) names" },
+      {
+        flag: "--check",
+        text: "exit 1 when a declared registry package is missing from package.json, carries a different range or a link spelling, or is not installed — each failure names 'rho add' or 'rho remove'",
+      },
+    ],
+    notes: [
+      "One line per entry: the import route, the npm package (or the quoted path dependency), the recorded range, and the tree it resolves into.",
+      "rho.toml is the dependency authority; package.json is the package manager's book — the check reads one direction only, and package.json's npm entries the table does not declare are a mixed app's JS dependencies, not drift.",
+      "The lockfile is the package manager's own book: 'rho add'/'rho remove' drive it through the install; a package.json the check finds agreeing is the state an install left.",
+      "Strict CI runs 'rho deps --check' beside 'rho sync --check'.",
+    ],
+    examples: [
+      { line: "rho deps", comment: "list the enclosing project's dependency table" },
+      { line: "rho deps --check", comment: "fail when package.json disagrees with rho.toml" },
+    ],
+    exit:
+      "Exit status: 0 the table (or agreement under --check); 1 drift or an uninstalled package under --check; 2 a usage refusal — an argument that is not a project directory or a rho.toml, a project with no rho.toml at or above it.",
+  },
+  {
     name: "package",
     usage: "package [<dir>]",
     summary: "Zip a project for distribution",
