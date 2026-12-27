@@ -1077,6 +1077,12 @@ export function isError(type: RhoType | undefined): boolean {
  * Nominal type equality. Struct/enum types are identical when they share the same def.
  */
 export function typesEqual(a: RhoType, b: RhoType): boolean {
+  // Pointer fast path: every kind's comparison below is nominal or
+  // structural on the object's own fields, so a pointer-equal pair answers
+  // true in all of them (an identical error poison included, which the
+  // poison law answers true anyway). This is `unify`'s innermost frame —
+  // two interned scalars are the single most common comparison.
+  if (a === b) return true;
   if (a.kind === "error" || b.kind === "error") return true; // poison unifies with anything
   if (a.kind !== b.kind) return false;
   if (a.kind === "prim" && b.kind === "prim") return a.name === b.name;
