@@ -262,6 +262,30 @@ describe("inline value-struct arrays: the surface", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("a v128 member rides the group slot: the literal fill zeroes it and the lanes read back", async () => {
+    // The fill's zero sources cover every member width. A v128 member's zero
+    // cannot ride the scalar `const` (the IR carries no vector constant): it
+    // is the byte splat of an i32 zero, and the fill must land it in the
+    // slot's own member word — a reused slot must never hand the push the
+    // previous element's lane bits where a fresh temp's zero vector stood.
+    const src = `
+      value struct Sample { v: V128, tag: i64 }
+      fn main() -> i32 {
+        let mut ss: Array[Sample] = [Sample { v: (1.5f32).f32x4Splat(), tag: 1 }, Sample { v: (2.5f32).f32x4Splat(), tag: 2 }];
+        ss.push(Sample { v: (3.5f32).f32x4Splat(), tag: 3 });
+        let a = ss.get(0);
+        let c = ss.get(2);
+        if a.tag != 1 || c.tag != 3 { return 1; }
+        if a.v.f32x4ExtractLane(0) != 1.5 || a.v.f32x4ExtractLane(3) != 1.5 { return 2; }
+        if c.v.f32x4ExtractLane(1) != 3.5 { return 3; }
+        return 0;
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+
   it("a slice view over the inline array reads and iterates member-wise", async () => {
     const src = `
       value struct P { a: i32, b: i32 }
@@ -561,6 +585,38 @@ describe("inline enum element arrays: the element-law acceptance pins", () => {
     }
     assert.equal(tombs, 1, "one rho_alloc: the array's own shell");
     assert.equal(liveEntries, 0);
+  });
+
+  it("an f64-payload inline enum rides the literal fill: narrower arms answer clean after payload arms", async () => {
+    // The fill at the widest payload width: the None arm writes only its
+    // tag, so the reused slot's payload member must be zeroed between
+    // elements — the structural equality compares every member word, and a
+    // stale payload bit would answer contains(None) false. (Before the
+    // fill's zero temps were declared at their own widths this spelling
+    // failed module validation outright: the temps declared i32 while the
+    // members stored f64 words.)
+    const src = `
+      enum Opt { Some(f64), None }
+      fn main() -> i32 {
+        let xs: Array[Opt] = [Opt.Some(1.5), Opt.None, Opt.Some(2.5)];
+        if xs.indexOf(Opt.None) != 1 { return 1; }
+        if !xs.contains(Opt.None) { return 2; }
+        if xs.contains(Opt.Some(9.5)) { return 3; }
+        let mut acc = 0;
+        let mut nones = 0;
+        for v in xs {
+          match v {
+            Opt.Some(r) => { acc += r as i32; }
+            Opt.None => { nones += 1; }
+          }
+        }
+        if acc != 3 || nones != 1 { return 4; }
+        return 0;
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
   });
 });
 

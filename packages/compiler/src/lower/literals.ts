@@ -53,30 +53,50 @@ import { unboxedArrayElem, unboxedHelperName,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
+/**
+ * The rho type a zero temp of the given wasm width must be DECLARED at: the
+ * width itself, so the `const` (or the v128 splat) stores into a slot of its
+ * own kind — an i32 placeholder declares f32/i64/v128 constants into the
+ * wrong local type and the module fails validation at the host.
+ */
+function zeroTypeOf(wasm: WasmVal): RhoType {
+  switch (wasm) {
+    case "i64":
+      return { kind: "prim", name: "i64", wasm: "i64", heap: false };
+    case "f32":
+      return { kind: "prim", name: "f32", wasm: "f32", heap: false };
+    case "f64":
+      return { kind: "prim", name: "f64", wasm: "f64", heap: false };
+    case "v128":
+      return { kind: "prim", name: "v128", wasm: "v128", heap: false };
+    default:
+      return { kind: "prim", name: "i32", wasm: "i32", heap: false };
+  }
+}
+
 export function WithLiterals<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
 
   /**
    * The zero-fill plan for a hoisted group slot: one zero temp per member
-   * (hoisted with the slot, constant across the loop) targeting the member's
-   * flat position off the slot's base local. A non-group type fills nothing
-   * — its evaluation always writes the whole slot.
+   * (hoisted with the slot, constant across the loop), emitted as ONE
+   * `groupInit` over the slot's base local — the emitter addresses member k
+   * at the slot's own wasm slot + k. A non-group type fills nothing — its
+   * evaluation always writes the whole slot.
    */
-  groupSlotFill(slot: IrLocal): { dst: number; src: number; wasm: WasmVal }[] {
+  groupSlotFill(slot: IrLocal): { slot: number; fields: { src: number; wasm: WasmVal }[] } {
     const members = groupTypeMembers(slot.type);
-    if (members === undefined) return [];
-    return members.map((m) => ({
-      dst: slot.index + m.index,
-      src: this.emitZeroOf(m.wasm, "lit.zero").index,
-      wasm: m.wasm,
-    }));
+    if (members === undefined) return { slot: slot.index, fields: [] };
+    return {
+      slot: slot.index,
+      fields: members.map((m) => ({ src: this.emitZeroOf(m.wasm, "lit.zero").index, wasm: m.wasm })),
+    };
   }
 
-  /** Emit a slot fill plan: `storeLocal` per member, before the evaluation. */
-  emitGroupSlotFill(fill: { dst: number; src: number; wasm: WasmVal }[]): void {
-    for (const f of fill) {
-      this.emit({ k: "storeLocal", dst: f.dst, src: f.src, wasm: f.wasm });
-    }
+  /** Emit a slot fill plan: one `groupInit` of the zero temps, before the evaluation. */
+  emitGroupSlotFill(fill: { slot: number; fields: { src: number; wasm: WasmVal }[] } | undefined): void {
+    if (fill === undefined) return;
+    this.emit({ k: "groupInit", dst: fill.slot, fields: fill.fields });
   }
 
   lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void {
@@ -556,10 +576,15 @@ return class extends Base {
 
   /** A zero constant of the given wasm width, as a fresh temp. */
   emitZeroOf(wasm: WasmVal, label: string): IrLocal {
-    const temp = this.newTemp(
-      wasm === "i64" ? { kind: "prim", name: "i64", wasm: "i64", heap: false } : { kind: "prim", name: "i32", wasm: "i32", heap: false },
-      label,
-    );
+    const temp = this.newTemp(zeroTypeOf(wasm), label);
+    if (wasm === "v128") {
+      // The IR `const` carries the four scalars only — the vector's zero is
+      // the byte splat of an i32 zero (one SIMD instruction, or a planned
+      // v128.const when the planner folds the operand at the use site).
+      const lane = this.emitZeroOf("i32", `${label}.lane`);
+      this.emit({ k: "simdSplat", dst: temp.index, src: lane.index, lanes: "i8x16" });
+      return temp;
+    }
     this.emit({ k: "const", dst: temp.index, wasm, value: 0 });
     return temp;
   }
@@ -912,7 +937,7 @@ return class extends Base {
     // reused slot would hand the insert the previous element's payload bits
     // where a fresh temp's zero-initialized word stood. The zero temps
     // hoist with the slot — one per member, constant across the loop.
-    const elemFill = elemSlot !== undefined ? this.groupSlotFill(elemSlot) : [];
+    const elemFill = elemSlot !== undefined ? this.groupSlotFill(elemSlot) : undefined;
     for (const e of expr.elems) {
       // The receiver read rides the same loadLocal shape a method call's
       // `a.push(v)` produces, so rc-insert's borrowed-call rewrite sees the
@@ -994,8 +1019,8 @@ return class extends Base {
     // The group fills (the why lives on groupSlotFill's doc): a narrower
     // enum variant must not leave a reused key or value slot carrying the
     // previous entry's payload bits into its set call.
-    const keyFill = keySlot !== undefined ? this.groupSlotFill(keySlot) : [];
-    const valFill = valSlot !== undefined ? this.groupSlotFill(valSlot) : [];
+    const keyFill = keySlot !== undefined ? this.groupSlotFill(keySlot) : undefined;
+    const valFill = valSlot !== undefined ? this.groupSlotFill(valSlot) : undefined;
     for (const entry of expr.entries) {
       this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
       this.emitGroupSlotFill(keyFill);
@@ -1067,7 +1092,7 @@ return class extends Base {
     const elemSlot = elem !== undefined ? this.newTemp(elem, "lit.elem") : undefined;
     // The group fill (the why lives on groupSlotFill's doc) — same law as
     // the array literal's element slot.
-    const elemFill = elemSlot !== undefined ? this.groupSlotFill(elemSlot) : [];
+    const elemFill = elemSlot !== undefined ? this.groupSlotFill(elemSlot) : undefined;
     for (const e of expr.elems) {
       this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
       this.emitGroupSlotFill(elemFill);

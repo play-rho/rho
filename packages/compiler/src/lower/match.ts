@@ -34,6 +34,18 @@ import {
 import { groupArrayLayout } from "../grouparray.js";
 import type { LowererCtor } from "./core.js";
 
+/**
+ * The arm count past which the chain's per-arm temps come from the
+ * reusable-scalar-temp pool (see `beginScalarTempPool`). Below the gate the
+ * chain lowers exactly as before — one local per temp, byte-identical IR —
+ * because the everyday corpus' matches are far under it and only the
+ * engine-side memory economics change with width. 256 sits an order of
+ * magnitude over the everyday match and two orders under the fixtures that
+ * tripped the engine's Liftoff zone growth (the 2000-5000-arm chains in
+ * match.test.ts / scale-tier.test.ts / constprop.test.ts).
+ */
+const MATCH_TEMP_POOL_MIN_ARMS = 256;
+
 export function WithMatch<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
 
@@ -227,10 +239,27 @@ return class extends Base {
       failPath = [{ k: "unreachable" }];
     }
 
+    // A wide chain's per-arm temps (the armOk trio, the pattern-test and
+    // body temps) come from the reusable-scalar-temp pool past the gate: the
+    // arms' dispatch blocks are sequential and mutually exclusive, so a
+    // slot minted for arm i is provably dead when arm i-1's block is built
+    // (the chain assembles bottom-up). Without the pool the function's
+    // local count scales with the arm count, and the engine's Liftoff
+    // compiler — one cache-state snapshot per control merge, each sized to
+    // the whole local list — pays (arms x locals) zone memory at instantiate
+    // (gigabytes past ~2000 arms; see lab/results/memdiet-pool-ab.json).
+    // Every arm temp here is a scalar, so the pool's non-heap law holds.
+    const pooled = arms.length >= MATCH_TEMP_POOL_MIN_ARMS;
+    if (pooled) this.beginScalarTempPool();
+
     for (let i = terminator - 1; i >= 0; i--) {
       const arm = arms[i]!;
       const info = this.check.patternInfo.get(arm.pattern);
       const armList: IrInstr[] = [];
+      // The pool mark: everything minted below is read only inside this
+      // arm's dispatch block (the trailing `if ok` included), so the slots
+      // return to the pool once the block is built.
+      const poolMark = this.scalarPoolMark();
 
       // The arm's live flag and the constant it is cleared from. Scalars —
       // no RC interaction.
@@ -301,8 +330,11 @@ return class extends Base {
         this.emit({ k: "if", cond: ok.index, then: completed, else: failPath });
       });
 
+      this.scalarPoolRelease(poolMark);
       failPath = armList;
     }
+
+    if (pooled) this.endScalarTempPool();
 
     this.emitInstrs(failPath);
   }
