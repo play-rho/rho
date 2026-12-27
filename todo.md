@@ -123,7 +123,7 @@ a bracket without a value to hand to its `get`, and a second range spelling
   leave an endpoint unset. The step is 1 as written; `r.step(n)` answers
   the same range with step `n` (a negative step walks from the far end) and
   `r.rev()` the reversed range.
-- The edge laws are settled in the design record (item 172) and written
+- The edge laws are settled in the design record (`spec/internals/numeric-surface.md`) and written
   into the statements reference: how an unset endpoint is encoded; the
   precedence of `..` among the operators; what `len()` answers for a
   stepped range; a zero step (refused — a literal step at compile time, a
@@ -383,7 +383,7 @@ publication freezes.
 1): kept under `lab/`, on today's threads build — one shared buffer, two
 workers running one elementwise kernel over it with no copy, and the host
 reading the result through its view — so the architecture is proved in the
-tree before item 172's design section is accepted, not only reserved on
+tree before the record's design sections is accepted, not only reserved on
 paper. The probe is throwaway evidence, not this item's surface. Then, after
 the record, the design section's mechanism, whole:
 
@@ -842,7 +842,7 @@ floor unmet at the cut is stated with its measured number in that package's
 comparison and stays in this file as optimization room, and a floor not
 measured holds the cut, because unverified is not green. Every exported
 operation is vector-backed with a declared gain or explicitly scalar with a
-stated reason, and the record (item 172) reviews every `Scalar`
+stated reason, and the record reviews every `Scalar`
 classification, since a classification is not a licence to be slow. The
 high-level dense array, its storage/compute separation, the generic dtype
 layer, the kernel and math libraries and the scalar baseline are judged
@@ -928,7 +928,7 @@ model — no new heap type and no new ABI record.
   the typed error naming the build flag. `pin` is offered over a heap buffer
   only: the host reaches a shared span directly (item 181), and over a
   shared handle `pin` answers the typed error naming that law. The record
-  (item 172) fixes the door's name.
+  the record fixes the door's name.
 - **Layout.** Row-major canonical order; positive, zero (broadcast) and
   negative (reversal) strides; overflow-checked offset/stride arithmetic; an
   `isContiguous` predicate. View creation is O(1) in cells: no cell buffer
@@ -968,7 +968,7 @@ model — no new heap type and no new ABI record.
 - **Views and copies by name.** A view name returns a view and a copy name
   copies; nothing copies behind a view name. The current `window`, `row`,
   `col`, `transpose`, `broadcastTo` and `reshape` spellings are unpublished
-  and are assigned by the design record (item 172) under that law.
+  and are assigned by the design record (`spec/internals/numeric-surface.md`) under that law.
 - **Kernels borrow.** A contiguous window hands a borrowing `Slice[T]` to a
   kernel through the field-path slice law; two windows of one buffer in one
   call go through one root slice and a re-slice, as that law spells. A
@@ -1035,7 +1035,7 @@ shared handle, `pin` answers the typed error. A `Weak`-guarded memo, where
 one exists, drops its entry when the buffer dies while the handle it was
 keyed from stays valid. `features=[]` and SIMD builds produce identical
 cells; no RC leak, double-free or dangling buffer occurs in the
-allocation/balance checks. The design record (item 172) names the one-handle
+allocation/balance checks. The design record names the one-handle
 decision, the buffer law and its two copies, the alias, overlap, callback
 and zero-stride laws, the equality law, the `Weak` decision, the view/copy
 and borrowing accessor names, the pin door, the inline-metadata rank and the
@@ -1106,7 +1106,7 @@ primitive are the compiler's own.
 - **Method names** are disjoint among the user traits one type implements;
   no protocol member reuses an operator trait's method name or a builtin
   method's (`min`, `max`, `abs`, `sqrt` stay the primitives' own). The
-  names are fixed in the design record (item 172) and are never renamed
+  names are fixed in the design record (`spec/internals/numeric-surface.md`) and are never renamed
   after publication. Every member a later release adds lands as a default
   method body, so a user impl written against 0.1.0 keeps compiling.
 - **No specialization.** Per-dtype impls plus monomorphization are the
@@ -1583,166 +1583,6 @@ small-array overhead within the stated bound; docs agree with measured
 classes and the documented scope; no hidden allocation or copy exists on any
 Into/view fast path.
 
-### 172. The numeric surface design record
-
-**Release class.** Blocking — nothing else in the group is implemented
-before the record is accepted.
-
-**Why.** The numeric group settles decisions that publication freezes: the
-index and range laws, the operator law, the alias and callback laws, the
-dtype table, the trait and method names, the error matrix and enums, the
-rounding and accumulation laws, the floors. Several items implement them;
-if each settles its own, two items can disagree and the disagreement ships.
-The record is written once, accepted, and every dependent item is reviewed
-against it.
-
-**Change.** Write and accept one design record — by the landing law, a
-decision section of the reference chapters it belongs to under `spec/` —
-deciding, before any dependent item is implemented. The record opens with
-its decision table: one row per decision below and its law. Three rows were
-the owner's own to approve and one item's class the owner's to set; all four
-are decided as of 2026-12-28 (below, **Decided**); the record carries each
-in the owner's own words, and the record is not accepted while one of them
-is missing.
-
-**Decided by the owner (2026-12-28).** The owner answered "那就批准172" to
-the three approvals, and on item 184 first "184 不阻断吧", then — on the
-evidence that a half migration is the one state the A/B measured as a cliff,
-and that it can be done in one go — "如果能一次到位就更好呀". The laws stand
-as this item writes them, and no dependent item re-opens them:
-
-1. **An index form traps out of range.** The typed path is a function.
-2. **An operator traps on a shape mismatch broadcasting cannot resolve.**
-   The typed path is the function family answering `Result`.
-3. **A comparison answers a mask only through a function** — `eq`, `lt`,
-   `le`, `gt` and `ge`, answering `NdArray[bool]`; the operators `<`, `<=`,
-   `>`, `>=`, `==` and `!=` keep the language's law for every type.
-4. Item 184 is *blocking*, the optimizer moving onto the structured-SSA
-   substrate whole. The owner first classed it included on 2026-12-28 ("184
-   不阻断吧"), then asked whether that leaves nothing behind, then whether
-   it can be done in one go ("我感觉还是需要 SSA 吧", "如果能一次
-   到位就更好呀") — and it can: the substrate already builds loops, the
-   legacy passes it replaces are seven files, and a half migration is the
-   one state the step-2 A/B measured as a cliff. The class is the group's
-   rule's own: an architecture defect whose deferral costs more later is
-   blocking now. The earlier word is recorded here because it was given, and
-   superseded by this one.
-
-- **The index law**: bracket lists resolve to `Index` impl overloads; every
-  index form traps out of range with a record naming the rank and the
-  offending index; the typed path is a function; negative indices are each
-  impl's law (the dense array reads them from the far end; arrays and
-  buffers keep trapping) — decided, the first approval. The case for it: an
-  index out of range is the same class of program bug as an array's
-  out-of-range access, which the language has always trapped with a located
-  record, so a dense array that answered `Result` from `a[i, j]` would make
-  the one bracket mean a fallible read here and a trapping one everywhere
-  else; and a `Result`-answering bracket could not carry the `?` form
-  without a language change (item 174 refuses the answer type). The case
-  against, recorded: a numeric program often reads an index it computed, and
-  the trap is unrecoverable. The typed path (`tryGet`/`getOr`, and every
-  shape-dependent operation answering a typed error) is the answer to that
-  case, and the record names it in the bracket's documentation.
-- **The range law**: one spelling, `..`; and every edge law item 175 names
-  (the encoding of an unset endpoint, step zero, a negative step with an
-  unset endpoint, endpoint overflow, an inclusive range with a step,
-  `len()` of a stepped or reversed range, the precedence of `..`).
-- **The operator law**: operators answer `Self`, are infallible after
-  validation and trap on a shape mismatch broadcasting cannot resolve; `Rhs`
-  serves the scalar operand; a comparison answers a mask only through a
-  function — decided, the second and the third approvals. The case for the
-  shape trap: `a + b` cannot answer a `Result` without a language change —
-  the operator traits answer `Self`, `?` cannot ride an operator's result,
-  and `a + b` would become `add(a, b)?` in every expression, which is what
-  the function family already is; a shape mismatch is the class of bug `x /
-  0` already is (trapping, with a located record); and the function family
-  answering `Result` exists for input a caller can validate. The case
-  against: an unrecoverable trap from an operator in a long computation is
-  costly. The answer to it is the trap's record naming both shapes and the
-  operator's site, and the rule that an operator validates every operand
-  shape before its first write, so a trapping expression never leaves a
-  half-written result. The case for the mask rule: `Eq` and `Cmp` answer
-  `bool` and `i32` for every type in the language; answering a mask from `a
-  < b` for arrays alone would make the operator law per-type, and `if a < b
-  { }` would then have no meaning. The comparisons are
-  `eq`/`lt`/`le`/`gt`/`ge`, answering `NdArray[bool]`, and the record fixes
-  their names.
-- **The alias, overlap, callback and zero-stride laws** of item 167, the
-  buffer law with its two copies (`from`/`fromBytes` in, `toBytes` out), the
-  equality law and the borrowing accessors' names, each as a testable
-  statement; the inline-metadata rank; and the compiler's two facts (item
-  169).
-- **The storage type's two cases** (an owning heap buffer, a non-owning
-  shared span) and the handle's fields.
-- **The dtype table**: every row's storage, compute type, lane family,
-  accumulator width and wrap/saturate laws; the names `byte` for the
-  unsigned 8-bit dtype and the marker names of the 8-bit floats and the
-  4-bit blocks; the mask row's byte cells; the complex rows' lane mapping;
-  the `Scalar` rows of the two unsigned integer compute types; the unsigned
-  rows' crossing of the host boundary through bytes.
-- **The trait and method names** of `Cell`, `Numeric`, `Integer`, `Real` and
-  `Dtype`, disjoint among user traits and beside no operator trait's or
-  builtin's method name, the member set each starts with and `Cell`'s const
-  tag; the iterator trait's name and member set (item 187); the erased
-  handle's name, its dtype tag's encoding and the byte width each tag
-  names (item 171).
-- **The error matrix**, one row per operation class and one column per
-  layer (the language's operator or index form; the kernel's checked form;
-  the dense array's function): integer division or remainder by zero
-  (traps; `KerErr.DivZero` by pre-scan; `NdError.DivZero`); an index out of
-  range (traps; not a kernel concern; `tryGet`/`getOr`, every other
-  function typed); a shape or broadcasting mismatch (traps in an operator;
-  typed `KerErr`; the function family typed); a domain failure — NaN law,
-  an empty axis, overflow (the language's law; typed where the operation
-  names it; typed); a buffer changed under a callback (the invariant trap
-  in every layer).
-- **The error enums** (`NdError`, `KerErr`, and the linear algebra unit's
-  own — item 188): every failure class the surface can raise has its variant
-  at publication — an unbuildable pin (`pin` in a build that can detach its
-  view, or over a shared handle), a zero-stride write's refusal and a stale
-  shared span's refusal among them — because adding a variant later breaks
-  an exhaustive match.
-- **The rounding and accumulation contracts** per row and per kernel:
-  the 16-bit floats' existing law; the 8-bit floats' rounding, overflow
-  and NaN laws after the OCP FP8 specification, per format; the 4-bit
-  blocks' scale and rounding; each mixed-precision kernel's
-  accumulate-then-store rule (the accumulate type, the rounding at the
-  store, the treatment of values beyond the stored format's range).
-- **The view-life law** of item 178 (the boundary's standing law, restated)
-  and the pin door of item 167 (its name and the build it needs); the `Weak`
-  decision of item 167.
-- **The performance classes and the floors** as numbers (item 173), each
-  with the baseline it is measured against, the two promise floors marked as
-  such and the rule that files a compiler gap of item 169's census under the
-  contract rows it affects (a gap holds the cut exactly when a promise row
-  misses its floor because of it); every `Scalar` classification reviewed
-  with its reason (a classification is not a licence to be slow); the
-  reduction order's block size and lane schedule (item 170); the threads
-  arms' size thresholds (item 189).
-- **The linear algebra contracts** of item 188: the Hermitian law for the
-  complex rows, the rank and singularity tolerances with their defaults, the
-  percentile interpolation law (item 171), and the random constructors'
-  distributions (item 171).
-- **The tensor container's format** (item 190): its unit's name, the magic,
-  the version policy (what a minor version may add), the checksum's
-  algorithm and coverage, the tag encoding shared with the erased handle,
-  the 4-bit nibble order, the quantization record's fields, the outside
-  implementation the plain rows are cross-checked against, and whether a
-  compressed payload is a 0.1.0 record kind.
-- **The not-promised lists** of items 171, 188 and 190.
-- **The shared-memory design section** item 181 names (the arena's lifetime
-  and reuse law, the operations, the overlap law over intersecting spans,
-  the host's access rules and view), validated by item 181's probe before
-  the record is accepted.
-
-**Acceptance.** The record is accepted by the owner; its shared-memory
-section is validated by item 181's probe (built before the record, under
-`lab/`, by Order's gate 1); its decision table carries the three approvals
-of 2026-12-28 in the owner's own words — the index trap, the shape-mismatch
-trap and the mask rule; each dependent item's text names the section of the
-record that holds the law it implements and agrees with it; item 173's final
-review finds the shipped surface equal to the record.
-
 ### 173. Unified numerical performance proof and release gate
 
 **Release class.** Blocking — for the proof (the records, the comparison and
@@ -1886,7 +1726,7 @@ marks the numerical group green only from a fresh record; every package
 README's comparison exists, is generated from the records, states every
 unmet floor with its measured number, and the root README carries no
 performance section; the shipped surface is reviewed against the design
-record (item 172).
+record (`spec/internals/numeric-surface.md`).
 
 ### 179. Lane conversions for the stored-only float dtypes
 
@@ -2218,7 +2058,7 @@ persists a buffer or a weight goes through it:
   skipped by its length, never interpreted — so a file written by a later
   minor reads in 0.1.0 as far as its 0.1.0 content goes. What a minor
   version may add is the record's version policy.
-- **The record decides** (item 172): the unit's name, the magic, the version
+- **The record decides** (`spec/internals/numeric-surface.md`): the unit's name, the magic, the version
   policy, the checksum's algorithm, the tag encoding shared with `AnyArray`,
   and whether a compressed payload is a 0.1.0 record kind or the
   not-promised list.
@@ -2262,7 +2102,7 @@ on the legacy shape-matching IR they are one more recognizer each — the
 fifth copy of "this function does not write this parameter" (`rcborrow.ts`
 carries four) and another spelling for the bounds proof to match. The
 optimizer moves in one release, and the legacy loop passes go with it. The
-owner decided this on 2026-12-28 (item 172's Decided block), after first
+owner decided this on 2026-12-28 (the record's Decided block), after first
 classing the item included.
 
 **Why.** The optimization record chose structured SSA with block arguments.
@@ -2349,16 +2189,18 @@ The numeric group's dependencies, as gates:
 
 1. **Before the record, three things start at once and nothing else**: item
    173's harness and the census (with item 169's cures of the gaps it
-   names); item 172's record itself; and the validating probe item 181 names
+   names); the numeric surface design record itself
+   (`spec/internals/numeric-surface.md`); and the validating probe item 181 names
    — one shared buffer, two workers running one elementwise kernel over it
    without a copy, and the host reading the result through its view — built
    under `lab/` on today's threads build. The probe is not item 181 and does
    not land its surface: it proves the record's shared-memory section is
    buildable before that section is accepted.
-2. **Item 172's record is accepted before any other item is implemented.**
-   Its open details are the ones the items name: names, laws, floors,
-   non-goals; its shared-memory section is validated by item 181's probe
-   (gate 1) before the record is accepted.
+2. **The numeric surface design record (`spec/internals/numeric-surface.md`)
+   is accepted before any other item is implemented.** Its open details are
+   the ones the items name: names, laws, floors, non-goals; its
+   shared-memory section is validated by item 181's probe (gate 1) before
+   the record is accepted.
 3. **Two substrates in parallel**: the language substrate of the protocol
    (180, 185, 186 and 187, then 178, then 168), and the optimizer's — item
    184, its slices 1 and 2 (loops, then the effect, alias and range facts)
