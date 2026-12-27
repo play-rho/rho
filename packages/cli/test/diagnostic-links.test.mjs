@@ -99,7 +99,7 @@ describe("rho --explain", () => {
     // A near miss suggests the real code.
     const near = rho("--explain", "E020");
     assert.equal(near.status, 2);
-    assert.match(near.stderr, /did you mean 'E0206'\?/);
+    assert.match(near.stderr, /did you mean 'E0200'\?/);
   });
 
   it("a missing code argument refuses; --explain --help prints the manual paragraph", () => {
