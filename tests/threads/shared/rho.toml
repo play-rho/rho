@@ -1,0 +1,19 @@
+# The shared-buffer proofs (tools/threads.test.mjs's shared legs): the
+# kernels/shared arena's laws — the lifetime and reuse law, the typed
+# scalar family and the lane windows, the two-worker kernel over disjoint
+# spans of one arena buffer. The manifest declares the tier AND the region
+# size (the default 4096 bytes holds no bulk data), the kernels route the
+# arena imports live under, and the SIMD tier stays on (the default
+# surface) — spelling the features list replaces the default, so both
+# tiers are named.
+[package]
+name = "threads-shared-proofs"
+version = "0.1.0"
+
+[build]
+features = ["threads", "simd"]
+shared-region-bytes = 16384
+
+[dependencies]
+std = { package = "@play-rho/std", version = "^0.1.0" }
+kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }

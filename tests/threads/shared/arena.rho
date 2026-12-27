@@ -1,0 +1,172 @@
+// The shared arena's lifetime, reuse and refusal laws — the main-thread
+// proof (tools/threads.test.mjs runs it pool-free; no workerMain here).
+// Every law the record's shared-memory section states for the arena side,
+// exercised once over one arena laid at the region's head:
+//
+// - the hand-out law: generations count 1, 2, ... one per hand-out;
+//   every span is 16-aligned; adjacent requests land adjacent (the bump);
+// - the frame-reset law: reset() reclaims every span at once; the next
+//   hand-out lands at the data area's start over the old occupant's
+//   bytes; the counter does NOT reset (it never reuses a value);
+// - the reuse law's typed door: a span of the reclaimed frame answers
+//   spanIsLive == false, spanView == 0 (the host door's stale answer),
+//   and its checked lane window answers KerErr.SpanStale — never a
+//   dangling access;
+// - the range law's typed door: a window past a span's byte length
+//   answers KerErr.BufferTooSmall carrying (want, have);
+// - the full-arena law: a request past the data area answers
+//   KerErr.ArenaFull and leaves the cursor (and the counter) untouched —
+//   a smaller request still answers;
+// - the wrap law: the counter sits at its wrap point, every further
+//   hand-out answers KerErr.ArenaFull. The wrap is untestable at real
+//   scale (2147483647 hand-outs), so the proof INJECTS the counter's
+//   value through the state cell the unit's doc lays out (+4 of the
+//   arena's base) — the region is the program's own layout, and the
+//   injected value is exactly the state the counter would reach.
+//
+// The checks fold into one accumulator; any failed check names itself on
+// stdout and the run answers nonzero. The CLI's leak check holds the
+// ordinary RC law over the span values (the region's bytes are immortal
+// and answer to no counter).
+import "std/atomic";
+import "kernels/shared";
+import "kernels/vector";
+
+// The arena rides the region's tail: 64 bytes of program head (the flag
+// cells std/parallel's block would want and this proof's own markers),
+// then the state block and the data area.
+const ARENA_BASE: i32 = 64;
+
+const REGION_BYTES: i32 = 16384;
+
+fn fail(name: string) {
+  print("FAIL ${name}");
+}
+
+fn main() -> i32 {
+  let region = atomic.regionBase();
+  let arenaBase = region + ARENA_BASE;
+  let arena = shared.arenaInit(arenaBase, REGION_BYTES - ARENA_BASE);
+  let mut bad = 0;
+
+  // The hand-out law: two spans, generations 1 and 2, both 16-aligned,
+  // the second landing exactly past the first's reservation.
+  let mut s0base = 0;
+  let mut s1base = 0;
+  match arena.alloc(64) {
+    Ok(s) => {
+      s0base = s.base;
+      if s.generation != 1 { fail("first hand-out answers generation 1"); bad += 1; }
+      if s.base % 16 != 0 { fail("hand-outs are 16-aligned"); bad += 1; }
+      if s.byteLen != 64 { fail("the span carries the asked byte length"); bad += 1; }
+    }
+    Err(e) => unreachable("the fresh arena holds 64: ${vector.errMsg(e)}"),
+  }
+  match arena.alloc(64) {
+    Ok(s) => {
+      s1base = s.base;
+      if s.generation != 2 { fail("the counter rises one per hand-out"); bad += 1; }
+      if s.base != s0base + 64 { fail("adjacent requests land adjacent (the bump)"); bad += 1; }
+    }
+    Err(e) => unreachable("the fresh arena holds 128: ${vector.errMsg(e)}"),
+  }
+
+  // The frame reset: everything comes back, the next hand-out lands at
+  // the data start with a FRESH generation, and the old frame's spans go
+  // stale at the typed doors.
+  arena.reset();
+  let mut s2base = 0;
+  match arena.alloc(128) {
+    Ok(s) => {
+      s2base = s.base;
+      if s.generation != 3 { fail("the counter never reuses a value across a reset"); bad += 1; }
+      if s.base != arena.dataStart() { fail("reset reclaims the whole frame at once"); bad += 1; }
+    }
+    Err(e) => unreachable("the reset arena holds 128: ${vector.errMsg(e)}"),
+  }
+  match arena.alloc(16) {
+    Ok(s4) => {
+      // The stale doors: the old frame's spans read as memory (a raw
+      // load through s0base answers whatever the new occupant holds) but
+      // every typed door refuses them.
+      if shared.spanIsLive(s4) != true { fail("a live span answers live"); bad += 1; }
+      if shared.spanView(s4) != s4.base { fail("spanView answers a live span's base"); bad += 1; }
+      match s4.loadLane16(0) {
+        Ok(_) => {}
+        Err(_) => { fail("a live span's checked window answers"); bad += 1; }
+      }
+    }
+    Err(e) => unreachable("the reset arena holds a 16-byte span: ${vector.errMsg(e)}"),
+  }
+
+  // The stale span's doors — one arena state, two generations, the same
+  // bytes: s0's generation (1) is not the counter's (4 now).
+  if shared.spanIsLive(staleSpanOf(s0base)) { fail("a reclaimed frame's span reads stale"); bad += 1; }
+  if shared.spanView(staleSpanOf(s0base)) != 0 { fail("spanView answers 0 for a stale span"); bad += 1; }
+  match staleSpanOf(s0base).loadLane16(0) {
+    Ok(_) => { fail("a stale span's checked window refuses"); bad += 1; }
+    Err(vector.KerErr.SpanStale) => {}
+    Err(_) => { fail("the stale door names SpanStale"); bad += 1; }
+  }
+
+  // The range door: a window past a 16-byte span's byte length.
+  match arena.alloc(16) {
+    Ok(small) => {
+      match small.loadLane16(1) {
+        Ok(_) => { fail("a window past the byte length refuses"); bad += 1; }
+        Err(vector.KerErr.BufferTooSmall(16, 15)) => {}
+        Err(_) => { fail("the range door names BufferTooSmall(16, 15)"); bad += 1; }
+      }
+      match small.loadLane16(0) {
+        Ok(_) => {}
+        Err(_) => { fail("a window at the byte length's edge answers"); bad += 1; }
+      }
+    }
+    Err(e) => unreachable("the arena holds a 16-byte span: ${vector.errMsg(e)}"),
+  }
+
+  // The full arena: the whole data area asked at once refuses, and the
+  // refusal spends nothing.
+  let before = arena.remaining();
+  match arena.alloc(before + 16) {
+    Ok(_) => { fail("a request past the data area refuses"); bad += 1; }
+    Err(vector.KerErr.ArenaFull) => {}
+    Err(_) => { fail("the full arena names ArenaFull"); bad += 1; }
+  }
+  if arena.remaining() != before { fail("a refused alloc spends nothing"); bad += 1; }
+  match arena.alloc(before) {
+    Ok(_) => {}
+    Err(_) => { fail("a smaller request still answers after a refusal"); bad += 1; }
+  }
+
+  // The wrap law: the counter at its wrap point refuses every further
+  // hand-out (the injected value is the state the counter itself would
+  // reach — the state cell is the unit's documented +4).
+  atomic.storeI32(arena.address() + 4, 2147483647);
+  match arena.alloc(16) {
+    Ok(_) => { fail("the wrapped counter refuses every further hand-out"); bad += 1; }
+    Err(vector.KerErr.ArenaFull) => {}
+    Err(_) => { fail("the wrap refusal names ArenaFull"); bad += 1; }
+  }
+
+  if bad == 0 {
+    print("arena=ok");
+    0
+  } else {
+    print("arena=failed checks=${bad}");
+    1
+  }
+}
+
+// A stale span's value, rebuilt over the base the reclaimed frame's
+// hand-out answered: the fields are the span's own law (the caller knows
+// the words it was handed), and the doors read them exactly as a caller
+// that kept the value would.
+fn staleSpanOf(base: i32) -> shared.NdSpan {
+  shared.NdSpan {
+    base: base,
+    byteLen: 64,
+    generation: 1,
+    arena: atomic.regionBase() + ARENA_BASE,
+  }
+}

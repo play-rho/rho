@@ -1,0 +1,119 @@
+// The shared span's read/write mechanism over ONE span of the arena: the
+// typed scalar family at every width (byte, half, word, wide word, f32,
+// f64 — one plain load/store each, the float widths moving the bits with
+// no conversion step beside the memory instruction) and the 16-byte lane
+// windows in all six families, the window at a span-start offset taking
+// the aligned hint the hand-out law makes real. The checked doors close
+// the proof: a window at the edge of a 16-byte span answers, one past it
+// answers KerErr.BufferTooSmall(16, 15).
+//
+// Pool-free (plain `rho run`); the checks fold into one accumulator and
+// the run answers nonzero when any failed. The manifest keeps the SIMD
+// tier on beside the threads tier (both named in the features list).
+import "std/atomic";
+import "kernels/shared";
+import "kernels/vector";
+
+const ARENA_BASE: i32 = 64;
+
+const REGION_BYTES: i32 = 16384;
+
+fn fail(name: string) {
+  print("FAIL ${name}");
+}
+
+fn main() -> i32 {
+  let region = atomic.regionBase();
+  let arena = shared.arenaInit(region + ARENA_BASE, REGION_BYTES - ARENA_BASE);
+  let mut bad = 0;
+  let mut sp = 0;
+  match arena.alloc(64) {
+    Ok(s) => {
+      sp = s.base;
+    }
+    Err(e) => unreachable("the fresh arena holds 64: ${vector.errMsg(e)}"),
+  }
+
+  // The scalar family, every width, one store and one load each.
+  shared.storeI8(sp + 0, 200);
+  if shared.loadI8(sp + 0) != 200 { fail("the byte width round-trips"); bad += 1; }
+  shared.storeI16(sp + 2, 4660);
+  if shared.loadI16(sp + 2) != 4660 { fail("the half width round-trips"); bad += 1; }
+  shared.storeI32(sp + 4, 123456789);
+  if shared.loadI32(sp + 4) != 123456789 { fail("the word width round-trips"); bad += 1; }
+  shared.storeI64(sp + 8, 1234567890123456789);
+  if shared.loadI64(sp + 8) != 1234567890123456789 { fail("the wide width round-trips"); bad += 1; }
+  shared.storeF32(sp + 16, 2.5);
+  if shared.loadF32(sp + 16) != 2.5 { fail("the f32 width moves the bits"); bad += 1; }
+  shared.storeF64(sp + 24, 7.125);
+  if shared.loadF64(sp + 24) != 7.125 { fail("the f64 width moves the bits"); bad += 1; }
+
+  // The lane windows, all six families, at the 16-aligned offset 32: the
+  // store writes the family value's sixteen bytes, the load reads them
+  // back into the same family, lane by lane.
+  shared.storeF32x4(sp + 32, F32x4.splat(1.5));
+  let f = shared.loadF32x4(sp + 32);
+  if f.lane(0) != 1.5 || f.lane(1) != 1.5 || f.lane(2) != 1.5 || f.lane(3) != 1.5 {
+    fail("the F32x4 window round-trips");
+    bad += 1;
+  }
+  shared.storeI32x4(sp + 32, I32x4.splat(7));
+  let i = shared.loadI32x4(sp + 32);
+  if i.lane(0) != 7 || i.lane(3) != 7 { fail("the I32x4 window round-trips"); bad += 1; }
+  shared.storeF64x2(sp + 32, F64x2.splat(2.25));
+  let d = shared.loadF64x2(sp + 32);
+  if d.lane(0) != 2.25 || d.lane(1) != 2.25 { fail("the F64x2 window round-trips"); bad += 1; }
+  shared.storeI64x2(sp + 32, I64x2.splat(9));
+  let w = shared.loadI64x2(sp + 32);
+  if w.lane(0) != 9 || w.lane(1) != 9 { fail("the I64x2 window round-trips"); bad += 1; }
+  shared.storeI16x8(sp + 32, I16x8.splat(300));
+  let h = shared.loadI16x8(sp + 32);
+  if h.laneS(0) != 300 || h.laneS(7) != 300 { fail("the I16x8 window round-trips"); bad += 1; }
+  shared.storeI8x16(sp + 32, I8x16.splat(100));
+  let b = shared.loadI8x16(sp + 32);
+  if b.laneS(0) != 100 || b.laneS(15) != 100 { fail("the I8x16 window round-trips"); bad += 1; }
+
+  // The windows ride the span's own bytes: re-store the F32x4 window and
+  // the scalar f32 view of the first lane's four bytes answers the same
+  // bits the family store wrote.
+  shared.storeF32x4(sp + 32, F32x4.splat(1.5));
+  if shared.loadF32(sp + 32) != 1.5 { fail("the window's bytes ARE the span's bytes"); bad += 1; }
+
+  // The checked doors over a 16-byte span: the checked store writes the
+  // window, the checked load reads it back, and a window one byte past
+  // the byte length refuses with (want, have) = (16, 15).
+  match arena.alloc(16) {
+    Ok(small) => {
+      match small.storeLane16(0, F32x4.splat(3.25).bits()) {
+        Ok(_) => {}
+        Err(_) => { fail("the checked store answers on a live span"); bad += 1; }
+      }
+      match small.loadLane16(0) {
+        Ok(v) => {
+          let fv = v.asF32x4();
+          if fv.lane(0) != 3.25 { fail("the checked window answers the stored lanes"); bad += 1; }
+        }
+        Err(_) => { fail("the edge window of a 16-byte span answers"); bad += 1; }
+      }
+      match small.loadLane16(1) {
+        Ok(_) => { fail("a window past the byte length refuses"); bad += 1; }
+        Err(vector.KerErr.BufferTooSmall(16, 15)) => {}
+        Err(_) => { fail("the range door names BufferTooSmall(16, 15)"); bad += 1; }
+      }
+      match small.storeLane16(1, F32x4.splat(0.0).bits()) {
+        Ok(_) => { fail("the checked store refuses past the byte length too"); bad += 1; }
+        Err(vector.KerErr.BufferTooSmall(16, 15)) => {}
+        Err(_) => { fail("the store door names BufferTooSmall(16, 15)"); bad += 1; }
+      }
+    }
+    Err(e) => unreachable("the arena holds a 16-byte span: ${vector.errMsg(e)}"),
+  }
+
+  if bad == 0 {
+    print("widths=ok");
+    0
+  } else {
+    print("widths=failed checks=${bad}");
+    1
+  }
+}
