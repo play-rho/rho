@@ -4,7 +4,7 @@
  */
 
 import { parse, ParseResult } from "./parser.js";
-import { scanComments } from "./lexer.js";
+import { scanComments, type CommentToken } from "./lexer.js";
 import { attachedDocRun } from "./doc-text.js";
 import { type FnDecl, type Item } from "./ast.js";
 import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
@@ -225,8 +225,16 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
     // The project features' declared names join the cfg vocabulary here
     // exactly as the project driver's parse does (the same selection law,
-    // the single-file spelling of it).
-    const parsed = parse(source, opts?.unitFeatures?.declared);
+    // the single-file spelling of it). The comment collector rides the
+    // parse: the lexer emits each comment once, file-locally, and the doc
+    // attach pass and the comment-reading lints below read this stream
+    // instead of re-tokenizing the text.
+    const comments: CommentToken[] = [];
+    const parsed = parse(source, opts?.unitFeatures?.declared, {
+      onComment: (comment) => {
+        comments.push(comment);
+      },
+    });
     // The reserved intrinsic module resolves on the single-file path too:
     // the compiler supplies `core/raw` to every compile shape. A single
     // file whose imports are all the reserved spelling routes through the
@@ -243,8 +251,10 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     // The doc attach pass, the single-file twin of the project driver's
     // (the loader's): each top-level declaration's `///` run rides the AST,
     // so a documented export's doc reaches the section's docs record on
-    // this path too.
-    attachDocRuns(source, parsed.module.items);    // The build's selection law rides the single-file path exactly as the
+    // this path too. The parse's own comment stream feeds it — the records
+    // are byte-identical to a scanComments pass over the same text.
+    attachDocRuns(source, parsed.module.items, 0, comments);
+    // The build's selection law rides the single-file path exactly as the
     // project driver applies it: a `#![requires(name)]` contract the build
     // does not provide refuses the file (E0300 at the attribute), and a
     // cfg'd-out item drops before anything type-checks, its name joining
@@ -437,10 +447,10 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
         }),
       );
       if (voice.indexLoop) {
-        checked.diagnostics.push(...redundantCastLints(checked.redundantCasts, { source, base: 0 }));
+        checked.diagnostics.push(...redundantCastLints(checked.redundantCasts, { source, base: 0, comments }));
       }
       if (voice.unwrapOr) {
-        checked.diagnostics.push(...unwrapOrLints(checked.unwrapOrMatches, { source, base: 0 }));
+        checked.diagnostics.push(...unwrapOrLints(checked.unwrapOrMatches, { source, base: 0, comments }));
       }
     }
     return checked;

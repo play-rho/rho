@@ -107,6 +107,17 @@ export class ByteWriter {
   }
 
   /**
+   * Roll the write cursor back to an earlier `length`: everything after it
+   * stops existing (the capacity stays; later writes reuse the region). The
+   * rollback of a speculative write — the incremental session's replay
+   * fallback undoes a unit's pool suffix the same way `number[].length`
+   * truncation did — never a normal append.
+   */
+  truncate(len: number): void {
+    this.len = len;
+  }
+
+  /**
    * Overwrite an already-written `i32.const` immediate with `value`, in the
    * same fixed-width 5-byte padded signed LEB128 form `constPlaceholder`
    * wrote — the patch can never shift the bytes after it, so a body whose

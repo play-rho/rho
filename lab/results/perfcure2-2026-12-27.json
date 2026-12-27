@@ -1,0 +1,350 @@
+{
+  "record": "perfcure2 front-end levers A/B: the two lane levers, each measured as a marginal interleaved pair through lab/perfcure2-ab.mjs (the lab/lexparse-ab.mjs pattern over the lane's own legs) — lever 1, the parse's own comment stream feeding the doc attach and the comment-reading lints (scanComments re-tokenize eliminated on the project path, the single-file path and the lint twins); lever 2, the static string pool riding a Uint8Array with the dead per-entry bytes field gone",
+  "date": "2026-12-27",
+  "base": "the lane branch off master's perfcure1 merge (196aa16cc); both levers landed on the lane (774e6ed85, 14afd670b) before this session, master (24729e435, the twinwrite/rhowalks/ledger tip) was merged clean at ce31dc7e0 before the windows ran — the windows read ref-materialized trees through the shared object store and do not depend on the merge",
+  "commits": {
+    "lever1_commentStream": "774e6ed85",
+    "lever2_poolUint8Array": "14afd670b",
+    "mergeMaster": "ce31dc7e0",
+    "lever1_before": "196aa16cc",
+    "lever2_before": "774e6ed85",
+    "lever2_after": "14afd670b"
+  },
+  "machine": {
+    "node": "v26.15.0",
+    "model": "Apple M4 Pro (darwin arm64), 12 cores",
+    "load_note": "Parallel agent lanes share this machine; this session rode a working-day load (1-minute average ~12 rising through ~20-24, sibling agents compiling). Each lever's window is an interleaved paired run — both ref-materialized dists in one process, arm order alternating per round — gated by the harness's calibration kernel; each window's own load averages are recorded below, and no leg's quiet anchor inflated past 3x in either window (no poisoned legs). Only within-window ratios are claims; the mins are the quiet-gap estimators under bursty churn, the medians are recorded beside them."
+  },
+  "method": "For each lever, ref-materialized trees at the before and after commits are built with the repo's own tsc (node_modules symlinked), loaded as two module graphs into one process (import(url#tag) per arm), and run through four legs for 12 rounds x 3 interleaved reads per leg per arm: project = examples/parallel-filter.rho through buildProject with the repo std scopes (the loader's doc attach); singlefile = check() over a generated importless doc-heavy file (the playground-keystroke path, the single-file doc attach twin); lints = check() with lints:{all:true} over a generated file dense with redundant widening casts and unwrapOr matches (both comment-reading lint twins voiced; the leg self-checks the lints stay voiced, >= 100 sites); poolmem = gc, then heapUsed across lowerModule + emitWasm of a program embedding a ~1 MB const string (allocation leg, read as a memory delta, not a wall). Ratio convention (every ratio in this record): before/after, so > 1 means the after build — the lever applied — is faster or leaner; ratioMedian is the true median of the roundsMs arrays (the harness reports min and p27, both recorded verbatim).",
+  "behavior": {
+    "suites": "pnpm build green at the merged tree (build-tree-check clean); pnpm --filter @play-rho/compiler test green at the final tree; the comment-reading lint and doc-attach files (lints, doc-text, naming-lint, cycle-lint, format-doc, builtins-doc) re-run alone green; tools/byteidentity.test.mjs 4/0 over the re-recorded fixture (see byteIdentity); node tools/claimcheck.mjs GREEN=1088 RED=0",
+    "tallies": [
+      {
+        "state": "merged tree ce31dc7e0 (master 24729e435 + both levers)",
+        "compiler_suite": {
+          "tests": 6779,
+          "pass": 6772,
+          "fail": 0,
+          "skipped": 7
+        },
+        "skip_note": "the 7 skips are the load-dependent environment pins (wall pins, spawn-heavy legs) skipping themselves with a named reason under the session's 1-minute load ~20, by design"
+      },
+      {
+        "state": "lints + doc-attach files alone (dist/test: lints, doc-text, naming-lint, cycle-lint, format-doc, builtins-doc)",
+        "tests": 156,
+        "pass": 156,
+        "fail": 0
+      },
+      {
+        "state": "byteidentity leg after the re-record below",
+        "tests": 4,
+        "pass": 4,
+        "fail": 0
+      },
+      {
+        "state": "claimcheck sweep (unfiltered)",
+        "green": 1088,
+        "red": 0
+      }
+    ]
+  },
+  "cleanWindows": 2,
+  "levers": {
+    "commentStream": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 8.95,
+        "loadavg1mEnd": 21.75,
+        "cores": 12,
+        "rounds": 12,
+        "repsPerRound": 3,
+        "arms": [
+          {
+            "label": "ref:196aa16cc",
+            "calibrationBefore": {
+              "verdict": "healthy",
+              "ratio": 1.005
+            },
+            "calibrationAfter": {
+              "verdict": "healthy",
+              "ratio": 1.053
+            },
+            "calibrationLoaded": false
+          },
+          {
+            "label": "ref:774e6ed85",
+            "calibrationBefore": {
+              "verdict": "healthy",
+              "ratio": 1.308
+            },
+            "calibrationAfter": {
+              "verdict": "healthy",
+              "ratio": 1.053
+            },
+            "calibrationLoaded": false
+          }
+        ]
+      },
+      "legs": {
+        "project": {
+          "before": {
+            "minMs": 4.82,
+            "p27Ms": 7.8,
+            "medianMs": 13.75,
+            "rounds": 36,
+            "probeMinMs": 5.45,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 3.76,
+            "p27Ms": 5.64,
+            "medianMs": 9.65,
+            "rounds": 36,
+            "probeMinMs": 3.43,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.282,
+          "ratioP27": 1.383,
+          "ratioMedian": 1.425,
+          "poisoned": false,
+          "valid": true
+        },
+        "singlefile": {
+          "before": {
+            "minMs": 3.53,
+            "p27Ms": 4.03,
+            "medianMs": 6.5,
+            "rounds": 36,
+            "probeMinMs": 3.65,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.68,
+            "p27Ms": 3.3,
+            "medianMs": 5.3,
+            "rounds": 36,
+            "probeMinMs": 2.43,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.317,
+          "ratioP27": 1.221,
+          "ratioMedian": 1.226,
+          "poisoned": false,
+          "valid": true
+        },
+        "lints": {
+          "before": {
+            "minMs": 9.16,
+            "p27Ms": 24.66,
+            "medianMs": 31.25,
+            "rounds": 36,
+            "probeMinMs": 7.84,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 6.42,
+            "p27Ms": 11.75,
+            "medianMs": 23.1,
+            "rounds": 36,
+            "probeMinMs": 5.54,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.427,
+          "ratioP27": 2.099,
+          "ratioMedian": 1.353,
+          "poisoned": false,
+          "valid": true
+        },
+        "poolmem": {
+          "before": {
+            "minMs": 160.94,
+            "p27Ms": 221.04,
+            "medianMs": 263.7,
+            "rounds": 36,
+            "probeMinMs": 159.58,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 111.86,
+            "p27Ms": 202.96,
+            "medianMs": 241.3,
+            "rounds": 36,
+            "probeMinMs": 211.23,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.439,
+          "ratioP27": 1.089,
+          "ratioMedian": 1.093,
+          "poisoned": false,
+          "valid": true
+        }
+      },
+      "note": "The claims are the three front-end legs (project 1.28x min / 1.42x median, singlefile 1.32x min / 1.23x median, lints 1.43x min / 1.35x median): the doc attach and the lint twins now read the parse's own comment stream instead of re-tokenizing through scanComments. The poolmem wall leg is incidental for this lever (it exercises lower+emit, which lever 1 does not touch; its before/after spread is the session's load ramp 9.0 -> 21.7 mid-window, and both arms' allocation readings are identical at 65.3/65.4 MB as expected for a pool representation this lever does not change) — the poolmem numbers are the lever-2 story."
+    },
+    "poolUint8Array": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 21.66,
+        "loadavg1mEnd": 20.33,
+        "cores": 12,
+        "rounds": 12,
+        "repsPerRound": 3,
+        "arms": [
+          {
+            "label": "ref:774e6ed85",
+            "calibrationBefore": {
+              "verdict": "healthy",
+              "ratio": 1.005
+            },
+            "calibrationAfter": {
+              "verdict": "healthy",
+              "ratio": 1.041
+            },
+            "calibrationLoaded": false
+          },
+          {
+            "label": "ref:14afd670b",
+            "calibrationBefore": {
+              "verdict": "healthy",
+              "ratio": 1.008
+            },
+            "calibrationAfter": {
+              "verdict": "healthy",
+              "ratio": 1.041
+            },
+            "calibrationLoaded": false
+          }
+        ]
+      },
+      "legs": {
+        "project": {
+          "before": {
+            "minMs": 3.38,
+            "p27Ms": 3.85,
+            "medianMs": 4.45,
+            "rounds": 36,
+            "probeMinMs": 3.55,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 3.37,
+            "p27Ms": 3.93,
+            "medianMs": 4.3,
+            "rounds": 36,
+            "probeMinMs": 4.13,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.003,
+          "ratioP27": 0.98,
+          "ratioMedian": 1.035,
+          "poisoned": false,
+          "valid": true
+        },
+        "singlefile": {
+          "before": {
+            "minMs": 2.71,
+            "p27Ms": 3.04,
+            "medianMs": 3.3,
+            "rounds": 36,
+            "probeMinMs": 2.51,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.68,
+            "p27Ms": 3.08,
+            "medianMs": 3.25,
+            "rounds": 36,
+            "probeMinMs": 2.65,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.011,
+          "ratioP27": 0.987,
+          "ratioMedian": 1.015,
+          "poisoned": false,
+          "valid": true
+        },
+        "lints": {
+          "before": {
+            "minMs": 5.6,
+            "p27Ms": 6.83,
+            "medianMs": 7.3,
+            "rounds": 36,
+            "probeMinMs": 4.96,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 5.98,
+            "p27Ms": 6.9,
+            "medianMs": 7.3,
+            "rounds": 36,
+            "probeMinMs": 4.99,
+            "anchorInflated": false
+          },
+          "ratioMin": 0.936,
+          "ratioP27": 0.99,
+          "ratioMedian": 1,
+          "poisoned": false,
+          "valid": true
+        },
+        "poolmem": {
+          "before": {
+            "minMs": 66.29,
+            "p27Ms": 79.19,
+            "medianMs": 83.9,
+            "rounds": 36,
+            "probeMinMs": 68.11,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 37.24,
+            "p27Ms": 45.23,
+            "medianMs": 47.65,
+            "rounds": 36,
+            "probeMinMs": 36.28,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.78,
+          "ratioP27": 1.751,
+          "ratioMedian": 1.761,
+          "poisoned": false,
+          "valid": true
+        }
+      },
+      "allocation": {
+        "poolBytes": 1000024,
+        "allocDeltaMB": {
+          "before": {
+            "min": 65.3,
+            "median": 65.4
+          },
+          "after": {
+            "min": 1.4,
+            "median": 1.4
+          },
+          "ratioMin": 46.643
+        },
+        "retainedMB": {
+          "before": {
+            "min": -21.7,
+            "median": -21.4
+          },
+          "after": {
+            "min": -30.5,
+            "median": -29.6
+          },
+          "note": "heapUsed after a post-emit gc with the IR module still referenced; the after build retains ~8 MB less for the same 1 MB constant — the number[] pool's capacity gone with the Uint8Array's exact view"
+        },
+        "note": "The same ~1 MB constant rides the pool at 65.3 MB of window heap growth through the number[] build and 1.4 MB through the Uint8Array build (46.6x at the min read; median 65.4 vs 1.4). The wall legs show no regression from the container swap (project 1.003, singlefile 1.011, lints 0.936 min / 0.99 p27 — within churn), and the poolmem wall itself improves 1.78x at the min / 1.76x at the median: the chunked number[] pushes and the Array.from encoding walk are gone with the ByteWriter's single-set copies."
+      }
+    }
+  },
+  "byteIdentity": {
+    "note": "The lever law this lane lands under: the comment stream must be shape-identical (doc-comment attachment is position-sensitive — a moved attach point changes which doc run rides which declaration and the bytes carry it) and the pool container swap must not move a byte. The witness is tools/byteidentity.test.mjs over the 66-entry corpus.",
+    "control": "master tip 24729e435 materialized into a temp worktree, its own compiler dist built, and its full 66-entry hash map computed from its own sources with node tools/byteidentity.mjs; diffed against the merged lane tree's map: 0 of 66 entries differ. Both levers are byte-neutral — every moved hash below is inherited, none is the lane's.",
+    "moved": "The fixture (last take f657bae27, before the for-forms std rewrites) red-ed identically on BOTH trees — master's and the merged lane's — on the same 12 entries: examples/word-frequency and examples/sort-once at every opt level (the std/iter and std/sort plain-element walk rewrites; lane-ci118b's in-flight re-record b5691e2be names the same six) plus tests/collections.test.rho and tests/ml-random.test.rho at every opt level (the same std walk rewrites riding those suites' imports). Master's own gate carries this debt; the cure belongs to the tree that lands next.",
+    "cure": "node tools/byteidentity.mjs --write re-recorded the fixture over the merged tree (the deliberate-change path the test itself names); the leg verifies 4/0. No pin weakened: the compiled bytes hold the fixture exactly, and the lane's levers are proven byte-neutral by the control above."
+  }
+}
+

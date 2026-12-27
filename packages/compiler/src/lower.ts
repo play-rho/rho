@@ -483,14 +483,18 @@ export function lowerModule(
     table: lowerer.table,
     ...(lowerer.boundaryThunkNames.length > 0 ? { boundaryThunks: [...lowerer.boundaryThunkNames] } : {}),
     stringPool: {
-      bytes: lowerer.poolBytes,
+      // The pool compacts to an exact-size Uint8Array here: the lowering
+      // writer's doubling buffer may run ~2x the pool, and this module is the
+      // object every later stage (emit, the link record) holds — one copy at
+      // the boundary bounds what the IR carries to the pool's own weight
+      // (one byte per pool byte; the number[] it rode in as cost ~8).
+      bytes: new Uint8Array(lowerer.poolBytes.bytes),
       entries: new Map(
         Array.from(lowerer.poolEntries.entries()).map(([value, entry]) => [
           value,
           {
             offset: entry.offset,
             len: entry.len,
-            bytes: [] as number[],
             ...(entry.idxOff !== undefined ? { idxOff: entry.idxOff } : {}),
           },
         ]),

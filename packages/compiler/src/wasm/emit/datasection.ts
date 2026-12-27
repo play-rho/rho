@@ -12,10 +12,12 @@ import { TRAP_SOURCE_NAME, TRAP_SOURCE_NAME_CAPACITY } from "../../ir.js";
 import { ByteWriter } from "../encoder.js";
 import { OP_END, OP_I32_CONST } from "./ops.js";
 
-/** One active data segment: its linear-memory address and its bytes. */
+/** One active data segment: its linear-memory address and its bytes. The
+ * container is read-only here — the string pool's plan hands typed arrays,
+ * the other builders hand number[], and the serializer reads both. */
 export interface DataSegment {
   addr: number;
-  bytes: number[];
+  bytes: ArrayLike<number>;
 }
 
 /** Input of `buildDataSegments` — the build facts the segments follow. */
