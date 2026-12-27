@@ -298,7 +298,14 @@ describe("memwatch watch: catches commands started without the runner", () => {
       assert.ok(started, `watcher did not start: ${log}`);
       assert.equal(watcherExit, null, `watcher exited early: ${log}`);
 
-      hog = spawn(python, ["-c", hogSource(2)], { cwd: dir, stdio: "ignore" });
+      // The hog leads its own process group (detached), the shape every
+      // memwatch run launch has. Shared with the test runner's group, the
+      // group's TOTAL — the whole parallel suite tree, far past any small
+      // test budget — fires the tree-footprint event before the hog alone
+      // crosses the per-process one, the log then says tree-footprint and
+      // this test's process-footprint assertion races the scheduler (the
+      // macOS pass was that race, the Linux CI run lost it).
+      hog = spawn(python, ["-c", hogSource(2)], { cwd: dir, stdio: "ignore", detached: true });
       const hogExit = await new Promise((resolve) => {
         hog.once("exit", (code, signal) => resolve({ code, signal }));
       });
