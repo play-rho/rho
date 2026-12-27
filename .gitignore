@@ -71,3 +71,6 @@ demo/interop/canvas-host/tsconfig.bad.json
 !packages/esbuild-plugin/test/fixture/lib.rho.d.ts
 !packages/esbuild-plugin/test/fixture/math.rho.d.ts
 !packages/esbuild-plugin/test/fixture-externs/math.rho.d.ts
+
+# Python bytecode from ad-hoc checks on tools/memwatch.py
+__pycache__/

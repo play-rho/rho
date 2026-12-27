@@ -55,9 +55,10 @@ Working rules for every item:
   scheduling priority, and Node's `--max-old-space-size` bounds only the
   JavaScript heap; neither bounds native V8 or WebAssembly compiler
   allocations. A breach kills the whole process group, is recorded as a
-  finding with its command and seed, and is never auto-respawned. Until
-  the runner below lands, launch heavy commands only behind an external
-  resident-memory watchdog that enforces the same law.
+  finding with its command and seed, and is never auto-respawned. Launch
+  every heavy command through `tools/memwatch.py run … -- <command>`,
+  which enforces these ceilings, and keep `tools/memwatch.py watch`
+  running as the safety net for commands already started without it.
 
 ## Language
 
@@ -199,44 +200,6 @@ a named manifest cure, while a plain npm project is untouched.
 (7) Drift/import/tool tests pin the mode split and docs contain no
 contradictory two-step instruction for rho projects.
 
-### 164. Memory-bounded runner for every spawned command
-
-**Why.** Agent lanes share one machine and invoke `node`, `pnpm`, tests,
-benchmarks and profiling scripts directly, with no ceiling on resident
-memory. On 2026-12-27 a single unbounded child of the resumed fuzz lane
-reached 33.9 GiB physical footprint (38.0 GiB peak) with about 30 GiB
-swapped out; the same child under `nice -n 19` still reached 26.6 GiB.
-Passing `--max-old-space-size=768` did not stop it, because the growth
-was native V8 compiler memory outside the JavaScript heap. The exposure
-is not specific to fuzzing: compiler test shards, profilers, benchmark
-drivers and the memory-occupancy (`perfmem`) measurement lane spawn the
-same kind of processes, and each lane is one forgotten timeout or
-pathological input away from exhausting the machine. A written rule is
-necessary but not sufficient; the ceiling has to be enforced by the
-process that launches the command.
-
-**Change.** Add a memory-bounded command runner under `tools/` and route
-every agent-run heavy command through it. It takes a per-process and a
-per-process-tree resident-memory budget (defaults 2 GiB and 4 GiB), a
-wall-clock budget and the command; it starts the command in its own
-process group, samples the physical footprint of every descendant,
-terminates the whole group with SIGKILL on the first breach, and exits
-with a distinct status that names which budget fired and the observed
-peak. It must measure resident/physical memory, not heap reservations or
-virtual size, and must fail closed on a host where it cannot observe or
-kill a descendant. Every lane's documented fuzz, test, build, bench and
-measurement commands use the runner, and a heavier one-off budget is
-explicit at the call site rather than implicit in the lane.
-
-**Acceptance.** Tests drive a parent, a child and a grandchild that each
-allocate slowly growing native memory past a small configured cap and
-observe the whole group killed, no orphan left behind, the exit status
-distinguishing memory from timeout, and an ordinary below-cap command
-untouched. Running the incident's fuzz command through the runner stops
-it below the configured ceiling instead of growing to tens of gigabytes.
-The agent instructions and package scripts name the runner as the only
-way lanes launch these commands.
-
 ### 165. Fuzz every seed under a memory-bounded child and quarantine the wide-literal seed
 
 **Why.** `tools/fuzz.mjs` runs generated programs in-thread and says
@@ -259,7 +222,8 @@ to preserve, never a window to silently resume.
 
 **Change.** Isolate every executable generated program, starting with
 the `stress`, `inflate`, `async` and generated `gen` families, in a
-child process under the runner of item 164 with a hard memory budget
+child process under the runner (`tools/memwatch.py run`) with a hard
+memory budget
 and wall timeout. A breach fails or quarantines that seed with its
 seed, mode, kind and peak recorded, instead of abandoning it as an
 ordinary trap or legal engine boundary. Log the last started seed
