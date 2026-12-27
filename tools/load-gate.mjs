@@ -3,14 +3,11 @@
  * compiler's wall-pin guard (packages/compiler/test/wall-pins.ts) with a
  * different job: the wall pins keep assertions off a misbiased clock, this
  * gate keeps the spawn-heavy legs off a saturated machine, because the
- * failure there is not a false red but a dead run. Under extreme
- * oversubscription whole node test-runner processes die mid-run
- * ("Interrupted while running", "Promise resolution is still pending but
- * the event loop has already resolved") with zero assertion failures among
- * the surviving children — no assertion survives its own runner. Observed
- * 2026-12-22 with ten-plus concurrent suites on the 12-core reference
- * machine: load 130-230, swap pressure, runner processes dead while their
- * siblings passed every check.
+ * failure there is not a false red but a dead run: under extreme
+ * oversubscription (observed around load 130-230, about 11-19x cores)
+ * whole node test-runner processes die mid-run with zero assertion
+ * failures among the surviving children — no assertion survives its own
+ * runner.
  *
  * The gate is the pre-flight each of those legs pays ONCE at file load,
  * two signals, the same constants every other guard reads:
