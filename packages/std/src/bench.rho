@@ -109,24 +109,18 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
     iters
   };
   let mut times: Array[f64] = Array.new();
-  let mut b = 0;
-  while b < batchCount {
+  for _ in 0..batchCount {
     let t0 = clock.now();
-    let mut i = 0;
-    while i < perBatch {
+    for _ in 0..perBatch {
       body();
-      i += 1;
     }
     let t1 = clock.now();
     times.push(t0.betweenMs(t1));
-    b += 1;
   }
   let ordered = times.sortBy(fn(a, b) => a < b);
   let mut total = 0.0;
-  let mut k = 0;
-  while k < batchCount {
-    total += ordered[k];
-    k += 1;
+  for t in ordered {
+    total += t;
   }
   BenchResult {
     name,

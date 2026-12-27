@@ -279,13 +279,10 @@ impl TomlValue {
   pub fn findEntry(self, key: Bytes) -> Option[TomlValue] {
     match self {
       TomlValue.Table(entries) => {
-        let n = entries.len();
-        let mut i = 0;
-        while i < n {
-          if entries[i].key == key {
-            return Some(entries[i].val);
+        for ent in entries {
+          if ent.key == key {
+            return Some(ent.val);
           }
-          i += 1;
         }
         None
       },

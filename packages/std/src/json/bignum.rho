@@ -78,10 +78,8 @@ fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
 // as f64) deliberately does not serve.
 fn pow10i(cnt: i32) -> i64 {
   let mut x: i64 = 1;
-  let mut i = 0;
-  while i < cnt {
+  for _ in 0..cnt {
     x = x * 10;
-    i += 1;
   }
   x
 }
@@ -144,10 +142,8 @@ fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   }
   let mut out: Array[i64] = Array.new();
   let total = a.len() + b.len();
-  let mut k = 0;
-  while k < total {
+  for _ in 0..total {
     out.push(0);
-    k += 1;
   }
   for i, av in a {
     if av != 0 {
@@ -323,11 +319,9 @@ fn bigToDecimal(a: Array[i64]) -> Array[byte] {
   while !bigIsZero(cur) {
     let dm = bigDivmodSmall(cur, 1000000000);
     let mut r = dm.r;
-    let mut k = 0;
-    while k < 9 {
+    for _ in 0..9 {
       digits.push((r % 10) as byte);
       r = r / 10;
-      k += 1;
     }
     cur = dm.q;
   }

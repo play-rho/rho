@@ -77,8 +77,7 @@ fn hexCodepoint(b: Bytes, mut c: Cur, n: i32, kind: i32) -> (Cur, i32) {
     8
   };
   let mut cp = 0;
-  let mut k = 0;
-  while k < digits {
+  for _ in 0..digits {
     if c.i >= n {
       return (c, 0 - 1);
     }
@@ -88,7 +87,6 @@ fn hexCodepoint(b: Bytes, mut c: Cur, n: i32, kind: i32) -> (Cur, i32) {
     }
     cp = cp << 4 | d;
     c = step(c, b, 1);
-    k += 1;
   }
   if cp >= 0xD800 && cp <= 0xDFFF {
     return (c, 0 - 1);
@@ -314,10 +312,8 @@ fn scanMultilineBasic(b: Bytes, mut c: Cur, n: i32) -> StrTok {
       if count < 3 {
         // One or two of the string's own quote character: content, the
         // body goes on.
-        let mut k = 0;
-        while k < count {
+        for _ in 0..count {
           out.push(0x22);
-          k += 1;
         }
         c = p;
         continue;
@@ -326,10 +322,8 @@ fn scanMultilineBasic(b: Bytes, mut c: Cur, n: i32) -> StrTok {
       if content < 0 {
         return strErr(c, 4);
       }
-      let mut k = 0;
-      while k < content {
+      for _ in 0..content {
         out.push(0x22);
-        k += 1;
       }
       c = p;
       return strOk(c, out);
@@ -398,10 +392,8 @@ fn scanMultilineLiteral(b: Bytes, mut c: Cur, n: i32) -> StrTok {
       if count < 3 {
         // One or two of the string's own quote character: content, the
         // body goes on.
-        let mut k = 0;
-        while k < count {
+        for _ in 0..count {
           out.push(0x27);
-          k += 1;
         }
         c = p;
         continue;
@@ -410,10 +402,8 @@ fn scanMultilineLiteral(b: Bytes, mut c: Cur, n: i32) -> StrTok {
       if content < 0 {
         return strErr(c, 4);
       }
-      let mut k = 0;
-      while k < content {
+      for _ in 0..content {
         out.push(0x27);
-        k += 1;
       }
       c = p;
       return strOk(c, out);

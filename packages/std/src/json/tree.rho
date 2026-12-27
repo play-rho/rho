@@ -23,10 +23,10 @@ import "text";
 fn closeValues(mut arena: Array[Json], top: i32) -> Array[Json] {
   let n = arena.len() - top;
   let mut out: Array[Json] = Array.new(n);
-  let mut j = 0;
-  while j < n {
-    out.push(arena[top + j]);
-    j += 1;
+  // A range walk, not a slice: the arena truncates back right after the
+  // copy, and a slice view would move it out from under the truncate.
+  for j in top..arena.len() {
+    out.push(arena[j]);
   }
   arena.truncate(top);
   out
@@ -40,10 +40,8 @@ fn closeValues(mut arena: Array[Json], top: i32) -> Array[Json] {
 fn closeMembers(mut arena: Array[Member], top: i32) -> Array[Member] {
   let n = arena.len() - top;
   let mut out: Array[Member] = Array.new(n);
-  let mut j = 0;
-  while j < n {
-    out.push(arena[top + j]);
-    j += 1;
+  for j in top..arena.len() {
+    out.push(arena[j]);
   }
   arena.truncate(top);
   sortMembersInPlace(out);
@@ -159,10 +157,8 @@ fn sortMembersInPlace(mut mems: Array[Member]) {
   }
   // An odd pass count leaves the sorted list in the scratch copy.
   if passes % 2 == 1 {
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       mems[i] = src[i];
-      i += 1;
     }
   }
 }

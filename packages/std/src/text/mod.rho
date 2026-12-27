@@ -550,14 +550,11 @@ pub fn lines(s: string) -> Array[string] {
 /// array gives "" and joining a one-element array gives that element back.
 pub fn join(parts: Array[string], sep: string) -> string {
   let mut out = "";
-  let n = parts.len();
-  let mut i = 0;
-  while i < n {
+  for i, part in parts {
     if i > 0 {
       out += sep;
     }
-    out += parts[i];
-    i += 1;
+    out += part;
   }
   out
 }

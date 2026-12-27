@@ -142,23 +142,19 @@ impl Suite {
   /// string when nothing failed and nothing was skipped.
   pub fn report(self) -> string {
     let mut out = "";
-    let n = self.fails.len();
-    let mut i = 0;
-    while i < n {
+    // The failures join on POSITION (a stored empty line still separates),
+    // the skips on "something is already there".
+    for i, f in self.fails {
       if i > 0 {
         out += "\n";
       }
-      out += self.fails[i];
-      i += 1;
+      out += f;
     }
-    let m = self.skips.len();
-    let mut j = 0;
-    while j < m {
+    for s in self.skips {
       if out != "" {
         out += "\n";
       }
-      out += self.skips[j];
-      j += 1;
+      out += s;
     }
     out
   }

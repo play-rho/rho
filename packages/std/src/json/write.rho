@@ -154,7 +154,7 @@ fn writeFloat(x: f64, out: Bytes) {
   // the spellings that parse back to the same infinities. `ax != ax` is
   // NaN's only reliable test; a constructed NaN (parsing never makes one)
   // is unordered, so it never sets neg and rides the positive spelling.
-  if ax != ax || (ax != 0.0 && ax / 2.0 == ax) {
+  if ax != ax || ax != 0.0 && ax / 2.0 == ax {
     if neg {
       pushChar(out, '-');
     }
@@ -244,10 +244,8 @@ fn stripDecimal(nBig: Array[i64], p: i32) -> DecimalForm {
 fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
   if e10 >= 0 {
     pushDigitRun(d, out);
-    let mut z = 0;
-    while z < e10 {
+    for _ in 0..e10 {
       pushChar(out, '0');
-      z += 1;
     }
     return;
   }
@@ -265,10 +263,9 @@ fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
   // Pure fraction: 0.5, 0.000..., 0.1
   pushChar(out, '0');
   pushChar(out, '.');
-  let mut z = 0;
-  while z < -e10 - d.len() {
+  let intZeros = 0 - e10 - d.len();
+  for _ in 0..intZeros {
     pushChar(out, '0');
-    z += 1;
   }
   pushDigitRun(d, out);
 }

@@ -85,20 +85,17 @@ pub fn fromI64(v: i64) -> Array[i64] {
 /// are fine and change nothing ("007" is 7).
 pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
   let cs = s.chars();
-  let n = cs.len();
-  if n == 0 {
+  if cs.len() == 0 {
     return None;
   }
   let mut a: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < n {
-    let c = cs[i] as i32;
+  for ch in cs {
+    let c = ch as i32;
     if c < 0x30 || c > 0x39 {
       return None;
     }
     // value = value * 10 + digit, one exact small multiply-add per digit.
     mulSmallAddInPlace(a, 10, c - 0x30);
-    i += 1;
   }
   // Option is spelled explicitly (the law text.rho's codePointAt documents):
   // a bare `Some` picks whichever Option instantiation indexed first, and
@@ -242,10 +239,8 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   }
   let mut out: Array[i64] = Array.new();
   let total = a.len() + b.len();
-  let mut z = 0;
-  while z < total {
+  for _ in 0..total {
     out.push(0);
-    z += 1;
   }
   for i, av in a {
     let mut carry: i64 = 0;
@@ -313,10 +308,8 @@ pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
     0
   };
   let mut out: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < limbShift {
+  for _ in 0..limbShift {
     out.push(0);
-    i += 1;
   }
   let mut carry: i64 = 0;
   for limb in a {
@@ -347,10 +340,14 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
     0
   };
   let mut rem: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < limbShift && i < a.len() {
-    rem.push(a[i]);
-    i += 1;
+  // The kept limbs stop at the shift's limb count: the copy clamps to a.
+  let remCap = if limbShift < a.len() {
+    limbShift
+  } else {
+    a.len()
+  };
+  for v in a[0..remCap] {
+    rem.push(v);
   }
   if bitShift > 0 && limbShift < a.len() {
     rem.push(a[limbShift] & (1i64 << bitShift) - 1i64);

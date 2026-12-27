@@ -34,26 +34,20 @@ fn newScratch(progLen: i32, nGroups: i32) -> Scratch {
   let plen = progLen;
   let nslots = nGroups * 2 + 2;
   let mut gen: Array[i32] = Array.new(plen);
-  let mut i = 0;
-  while i < plen {
+  for _ in 0..plen {
     gen.push(0);
-    i += 1;
   }
   let total = plen * nslots;
   let mut caps: Array[i32] = Array.new(total);
-  i = 0;
-  while i < total {
+  for _ in 0..total {
     caps.push(0);
-    i += 1;
   }
   let stack: Array[i32] = Array.new(plen);
   let listA: Array[i32] = Array.new(plen);
   let listB: Array[i32] = Array.new(plen);
   let mut mCaps: Array[i32] = Array.new(nslots);
-  i = 0;
-  while i < nslots {
+  for _ in 0..nslots {
     mCaps.push(-1);
-    i += 1;
   }
   let cell: Array[i32] = [0, 0, -1, -1];
   Scratch { gen, caps, stack, listA, listB, mCaps, cell }
@@ -164,10 +158,8 @@ fn route(
       Inst.Match => {
         if nslots > 0 {
           let base = pc * nslots;
-          let mut k = 0;
-          while k < nslots {
+          for k in 0..nslots {
             sc.mCaps[k] = caps[base + k];
-            k += 1;
           }
           sc.cell[2] = sc.mCaps[0];
         }
@@ -337,17 +329,13 @@ fn stepList(
   pos: i32,
 ) -> i32 {
   let mut out = 0;
-  let bound = curN;
-  let mut i = 0;
-  while i < bound {
+  for pc in cur[0..curN] {
     if sc.cell[1] == 1 {
       return out;
     }
-    let pc = cur[i];
     if instMatches(prog, classes, pc, cs[pos]) {
       out = route(prog, nslots, gen, caps, stack, nxt, out, pc + 1, pc, pos + 1, n, sc);
     }
-    i += 1;
   }
   out
 }
