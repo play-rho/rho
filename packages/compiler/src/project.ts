@@ -123,7 +123,7 @@ import { CORE_RAW_ENTRY, CORE_RAW_FILES, CORE_RAW_IMPORT_PATH } from "./core-raw
 import type { FunctionReuseCache } from "./incremental.js";
 import { lintModule, lintVoiceFor, redundantCastLints, unwrapOrLints, type LintOptions } from "./lints.js";
 import { attachedDocRun } from "./doc-text.js";
-import { scanComments } from "./lexer.js";
+import { scanComments, type CommentToken } from "./lexer.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -494,6 +494,16 @@ export interface ProjectModuleInfo {
   rootImportSpan?: Span;
   /** The parsed (span-shifted) AST of this file, as it enters the merge. */
   ast: Module;
+  /**
+   * The parse's own comment stream — file-local offsets, source order, the
+   * records `scanComments` would return — present only when this load
+   * FRESHLY parsed the file. A supplied parse (the host's parsed-module
+   * cache) replays its recorded AST and carries none; a comment-reading
+   * pass over this file then runs its own scan exactly as before. The
+   * doc-attach pass and the comment-reading lints consume it so a load never
+   * tokenizes a file twice.
+   */
+  comments?: CommentToken[];
 }
 
 /**
@@ -687,19 +697,28 @@ function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
  * (`doc-text.ts`'s convention), joined with `\n`. FnDecl, StructDecl and
  * EnumDecl carry it; the other item kinds have no doc slot (a trait's or
  * impl's items are not the compiled module's surface — `rho doc` and the
- * lints keep their own scans for those). One scanComments pass per file, a
- * reverse walk per item — the pass is O(comments + items). Shared with the
+ * lints keep their own scans for those). A reverse walk per item over the
+ * comments — the pass is O(comments + items). The comments come from the
+ * caller's own parse when it collected them (`ParseOptions.onComment` — the
+ * records are byte-identical to `scanComments`, the same lexer emits them
+ * file-locally in source order); a caller without a threaded array falls
+ * back to one scanComments pass, exactly as before. Shared with the
  * single-file fast path in index.ts (the barrel), which parses without the
  * loader. `base` is the coordinate space the items' spans were born in
- * (0 for a file-local parse): the comment scan reads file-local offsets, so
- * a born-composite parse subtracts its base here.
+ * (0 for a file-local parse): the comments read file-local offsets, so a
+ * born-composite parse subtracts its base here.
  */
-export function attachDocRuns(source: string, items: Module["items"], base = 0): void {
-  const comments = scanComments(source);
-  if (comments.length === 0) return;
+export function attachDocRuns(
+  source: string,
+  items: Module["items"],
+  base = 0,
+  comments?: readonly CommentToken[],
+): void {
+  const scanned = comments ?? scanComments(source);
+  if (scanned.length === 0) return;
   for (const item of items) {
     if (item.kind !== "FnDecl" && item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
-    const run = attachedDocRun(source, comments, item.span.start - base);
+    const run = attachedDocRun(source, scanned, item.span.start - base);
     if (run !== undefined) item.doc = run.join("\n");
   }
 }
@@ -1093,26 +1112,41 @@ function loadModuleFile(
   const supplyRides = state.options.parsedModules !== undefined;
   let parsed: { module: Module; diagnostics: readonly Diagnostic[] };
   let fromSupply: boolean;
+  /**
+   * The fresh parse's own comment stream (file-local, source order), present
+   * only on a fresh parse — a supply hit replays the recorded AST and has no
+   * parse to collect from, so the comment-reading passes over this file fall
+   * back to their own scan.
+   */
+  let freshComments: CommentToken[] | undefined = undefined;
   if (supplied !== undefined && suppliedParseMatches(supplied, source, state.unitFeatures?.declared)) {
     parsed = { module: supplied.ast, diagnostics: supplied.diagnostics };
     fromSupply = true;
   } else {
     // The project features' declared names join the cfg vocabulary for every
     // file of this build (the parser refuses an unknown name pointing at the
-    // manifest's [features] table as the fix).
+    // manifest's [features] table as the fix). The comment collector rides
+    // the parse: the lexer emits each comment once, file-locally, and the
+    // doc attach pass and the comment-reading lints read this stream instead
+    // of re-tokenizing the text.
+    const comments: CommentToken[] = [];
+    const collect = (comment: CommentToken): void => {
+      comments.push(comment);
+    };
     const fresh = supplyRides
-      ? parse(source, state.unitFeatures?.declared)
-      : parse(source, state.unitFeatures?.declared, { spanBase: base });
+      ? parse(source, state.unitFeatures?.declared, { onComment: collect })
+      : parse(source, state.unitFeatures?.declared, { spanBase: base, onComment: collect });
     // The doc attach pass: each top-level declaration's `///` run (the
     // contiguous run ending on the line directly above it — doc-text's
     // convention) rides the AST as one string, so the pipeline's consumers —
     // the `rho_abi` section's docs record, `rho doc`, the lints — read the
     // same words without re-scanning comments. The pass reads the run's
-    // anchors in FILE coordinates (it scans this source): a born-composite
-    // parse hands it the base to subtract.
-    attachDocRuns(source, fresh.module.items, supplyRides ? 0 : base);
+    // anchors in FILE coordinates (the comments are file-local, the parse's
+    // own stream): a born-composite parse hands it the base to subtract.
+    attachDocRuns(source, fresh.module.items, supplyRides ? 0 : base, comments);
     parsed = fresh;
     fromSupply = false;
+    freshComments = comments;
   }
 
   // The coordinates the served parse ran in: file-local for a supply hit
@@ -1184,6 +1218,7 @@ function loadModuleFile(
     source,
     imports: [],
     ast,
+    ...(freshComments !== undefined ? { comments: freshComments } : {}),
     ...(role.isEntry ? { isModuleEntry: true } : {}),
   };
   if (role.rootImportSpan !== undefined) info.rootImportSpan = role.rootImportSpan;
