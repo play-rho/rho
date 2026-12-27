@@ -526,36 +526,51 @@ export function planFunc(fn: IrFunc): FnPlan {
     zeroExt: new Set(),
     pairFold: new Map(),
   };
-  const reads = new Map<number, number>();
+  // The per-function fact tables are DENSE ARRAYS over the local-index
+  // space, not Maps: the keys are the function's own local indices (small,
+  // dense, known bound), so a hole reads as `undefined` exactly where the
+  // Map answered undefined, and the scan's per-instruction note reads and
+  // writes skip the hash bucket entirely (the walk is the emit planner's
+  // hottest loop; a wide-lowered body noted millions of Map entries per
+  // compile). No site iterates these tables — every reader indexes by a
+  // known local — so the container change is answer-preserving by
+  // construction.
+  const reads: number[] = [];
   // IR local -> wasm slot (the same assignment FuncEmitter makes, value-
   // struct groups included: one slot per member, members consecutive); a
   // pair is only sound when the consumer's emission really runs, which
-  // needs every local it touches to have a wasm slot.
-  const wasmOf = new Map<number, number>();
+  // needs every local it touches to have a wasm slot. Absent (= the local
+  // has no wasm slot, `wasm === "none"`) reads as a hole.
+  const wasmOf: number[] = [];
   let nextWasm = 0;
   for (const l of fn.locals) {
     if (l.wasm === "none") continue;
     const members = groupTypeMembers(l.type);
     if (members !== undefined) {
-      wasmOf.set(l.index, nextWasm);
+      wasmOf[l.index] = nextWasm;
       nextWasm += members.length;
       continue;
     }
-    wasmOf.set(l.index, nextWasm++);
+    wasmOf[l.index] = nextWasm++;
   }
-  const writes = new Map<number, number>();
+  // `has` on the array table: a slot is present iff an entry was written
+  // (slot numbers are >= 0, so a hole and any written value are distinct).
+  const wasmOfHas = (local: number): boolean => wasmOf[local] !== undefined;
+  const writes: number[] = [];
   // Wasm values of i32 `const` temps (fresh, single-write locals); feeds the
   // heap-flag resolution of the element-access decisions.
-  const constValues = new Map<number, number>();
+  const constValues: (number | undefined)[] = [];
   const lists: IrInstr[][] = [];
 
   const noteRead = (i: number): void => {
-    reads.set(i, (reads.get(i) ?? 0) + 1);
+    reads[i] = (reads[i] ?? 0) + 1;
   };
   const noteWrite = (i: number, value: number | undefined): void => {
-    writes.set(i, (writes.get(i) ?? 0) + 1);
-    if (value === undefined) constValues.delete(i);
-    else constValues.set(i, value);
+    writes[i] = (writes[i] ?? 0) + 1;
+    // A hole and an `undefined` entry read identically through `??` and
+    // the `!== undefined` guards below, so the erase can overwrite instead
+    // of deleting.
+    constValues[i] = value;
   };
   // A value-struct local (an inline group): its multi-slot representation
   // keeps every cleanup fold away from it — the fold machinery pairs ONE
@@ -713,7 +728,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     for (const instr of instrs) {
       const dst = producerDst(instr);
       if (dst === undefined) continue;
-      if ((writes.get(dst) ?? 0) === 1) producerOf.set(dst, instr);
+      if ((writes[dst] ?? 0) === 1) producerOf.set(dst, instr);
       else producerOf.delete(dst);
     }
   }
@@ -758,7 +773,7 @@ export function planFunc(fn: IrFunc): FnPlan {
   // carries its hoisted operand locals on the decision unchanged: they only
   // reroute where the expansion reads the header words, never whether it
   // expands.
-  const flagOf = (irLocal: number): number | undefined => constValues.get(irLocal);
+  const flagOf = (irLocal: number): number | undefined => constValues[irLocal];
   const accessOf = (instr: Extract<IrInstr, { k: "call" }>): InlineAccess | undefined => {
     // Push fast-path sites first (their own table and law — see PUSH_INLINE).
     const pushSlot = PUSH_INLINE.get(instr.func);
@@ -895,7 +910,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       const value = call.args[2]!;
       const vLocal = fn.locals[value]!;
       if (vLocal.heap || !vLocal.isTemp || vLocal.wasm !== "i32") continue;
-      if ((reads.get(value) ?? 0) !== 1 || (writes.get(value) ?? 0) !== 1) continue;
+      if ((reads[value] ?? 0) !== 1 || (writes[value] ?? 0) !== 1) continue;
       const vProd = producerOf.get(value);
       // The cast must be the immediately preceding instruction (its value
       // feeds the store across nothing that could rewrite the source), and
@@ -911,7 +926,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       ) {
         continue;
       }
-      if (wasmOf.has(vProd.src) === undefined || wasmOf.has(value) === undefined) continue;
+      if (wasmOfHas(vProd.src) === undefined || wasmOfHas(value) === undefined) continue;
       // A propagated local must actually hold its value at the store: a
       // producer the fold pass deferred has no `local.set` (the value rides
       // the operand stack for that pair's consumer only), and neither side
@@ -923,7 +938,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       plan.skipInstr.add(vProd);
       // The mask under the cast: `(x & 255) as byte` — the mask's low byte
       // is the source's low byte, so the store needs neither.
-      if (srcLocal.isTemp && !srcLocal.heap && (reads.get(vProd.src) ?? 0) === 1 && (writes.get(vProd.src) ?? 0) === 1) {
+      if (srcLocal.isTemp && !srcLocal.heap && (reads[vProd.src] ?? 0) === 1 && (writes[vProd.src] ?? 0) === 1) {
         const srcProd = producerOf.get(vProd.src);
         if (
           srcProd !== undefined &&
@@ -932,13 +947,13 @@ export function planFunc(fn: IrFunc): FnPlan {
           srcProd.wasm === "i32" &&
           !plan.skipInstr.has(srcProd) &&
           !plan.deferSet.has(srcProd) &&
-          constValues.get(srcProd.lhs) === 255 !== (constValues.get(srcProd.rhs) === 255) &&
-          wasmOf.has(srcProd.lhs) !== undefined &&
-          wasmOf.has(srcProd.rhs) !== undefined
+          constValues[srcProd.lhs] === 255 !== (constValues[srcProd.rhs] === 255) &&
+          wasmOfHas(srcProd.lhs) !== undefined &&
+          wasmOfHas(srcProd.rhs) !== undefined
         ) {
-          const other = constValues.get(srcProd.lhs) === 255 ? srcProd.rhs : srcProd.lhs;
+          const other = constValues[srcProd.lhs] === 255 ? srcProd.rhs : srcProd.lhs;
           const otherLocal = fn.locals[other]!;
-          if (!otherLocal.heap && otherLocal.wasm === "i32" && wasmOf.has(other) !== undefined && holdsThroughStore(other)) {
+          if (!otherLocal.heap && otherLocal.wasm === "i32" && wasmOfHas(other) !== undefined && holdsThroughStore(other)) {
             call.args[2] = other;
             plan.skipInstr.add(srcProd);
           }
@@ -961,8 +976,8 @@ export function planFunc(fn: IrFunc): FnPlan {
       const temp = producer.dst;
       const local = fn.locals[temp];
       if (local === undefined || local.heap || !local.isTemp || local.wasm !== "i32") continue;
-      if ((reads.get(temp) ?? 0) !== 1) continue;
-      if (constValues.get(producer.lhs) !== 255 && constValues.get(producer.rhs) !== 255) continue;
+      if ((reads[temp] ?? 0) !== 1) continue;
+      if (constValues[producer.lhs] !== 255 && constValues[producer.rhs] !== 255) continue;
       const consumer = instrs[i + 1]!;
       if (
         consumer.k === "convert" &&
@@ -1005,7 +1020,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       // const emission like every other kind.
       if (local === undefined || local.heap || !local.isTemp || local.wasm === "none" || local.wasm === "v128") continue;
       if (isGroup(dst)) continue;
-      if ((reads.get(dst) ?? 0) !== 1 || (writes.get(dst) ?? 0) !== 1) continue;
+      if ((reads[dst] ?? 0) !== 1 || (writes[dst] ?? 0) !== 1) continue;
       // The lookup answers the scan's old `find` exactly: a `const` reads no
       // operand, so the producer itself can never be the match, and the
       // index keeps the first reading instruction in list order.
@@ -1026,9 +1041,9 @@ export function planFunc(fn: IrFunc): FnPlan {
             !isGroup(reader.dst) &&
             !isGroup(reader.lhs) &&
             !isGroup(reader.rhs) &&
-            wasmOf.has(reader.dst) &&
-            wasmOf.has(reader.lhs) &&
-            wasmOf.has(reader.rhs);
+            wasmOfHas(reader.dst) &&
+            wasmOfHas(reader.lhs) &&
+            wasmOfHas(reader.rhs);
           if (ok) second = reader.rhs === dst;
           break;
         case "unop":
@@ -1037,31 +1052,31 @@ export function planFunc(fn: IrFunc): FnPlan {
         case "convertInt":
         case "simdSplat":
         case "simdExtractLane":
-          ok = !isGroup(reader.dst) && !isGroup(reader.src) && wasmOf.has(reader.dst) && wasmOf.has(reader.src);
+          ok = !isGroup(reader.dst) && !isGroup(reader.src) && wasmOfHas(reader.dst) && wasmOfHas(reader.src);
           break;
         case "simdReplaceLane":
           ok =
             !isGroup(reader.dst) &&
             !isGroup(reader.src) &&
             !isGroup(reader.value) &&
-            wasmOf.has(reader.dst) &&
-            wasmOf.has(reader.src) &&
-            wasmOf.has(reader.value);
+            wasmOfHas(reader.dst) &&
+            wasmOfHas(reader.src) &&
+            wasmOfHas(reader.value);
           if (ok) second = reader.value === dst;
           break;
         case "loadLocal":
         case "storeLocal":
-          ok = !isGroup(reader.dst) && !isGroup(reader.src) && wasmOf.has(reader.dst) && wasmOf.has(reader.src);
+          ok = !isGroup(reader.dst) && !isGroup(reader.src) && wasmOfHas(reader.dst) && wasmOfHas(reader.src);
           break;
         case "declareLocal":
-          ok = reader.init !== undefined && !isGroup(reader.local) && !isGroup(reader.init) && wasmOf.has(reader.local) && wasmOf.has(reader.init);
+          ok = reader.init !== undefined && !isGroup(reader.local) && !isGroup(reader.init) && wasmOfHas(reader.local) && wasmOfHas(reader.init);
           break;
         case "return":
-          ok = reader.src !== undefined && !isGroup(reader.src) && wasmOf.has(reader.src);
+          ok = reader.src !== undefined && !isGroup(reader.src) && wasmOfHas(reader.src);
           break;
         case "call": {
           const argAt = reader.args.indexOf(dst);
-          if (argAt < 0 || reader.argConv?.[argAt] !== undefined || isGroup(dst) || !wasmOf.has(dst)) break;
+          if (argAt < 0 || reader.argConv?.[argAt] !== undefined || isGroup(dst) || !wasmOfHas(dst)) break;
           // A checked element site reads its receiver and index through the
           // bounds check first; a push reads its value in two branches —
           // both keep every operand in its slot. A flag-1 (byte) set
@@ -1121,10 +1136,10 @@ export function planFunc(fn: IrFunc): FnPlan {
       ) {
         continue;
       }
-      if ((reads.get(c1.dst) ?? 0) !== 1 || (writes.get(c1.dst) ?? 0) !== 1) continue;
+      if ((reads[c1.dst] ?? 0) !== 1 || (writes[c1.dst] ?? 0) !== 1) continue;
       const srcLocal = fn.locals[c1.src];
       if (srcLocal === undefined || srcLocal.heap || srcLocal.wasm === "none" || isGroup(c1.src)) continue;
-      if (!wasmOf.has(c1.src)) continue;
+      if (!wasmOfHas(c1.src)) continue;
       // The widened value must still sit in the source's slot: a producer
       // the ride folded away left it stale, and a deferred store anywhere
       // in the walk window would rewrite it under the re-emitted read.
@@ -1144,7 +1159,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       for (; k < instrs.length && k <= i + 6; k++) {
         const mid = instrs[k]!;
         if (mid.k === "convert") break;
-        if (mid.k === "declareLocal" && mid.init === c && mid.local !== x && (reads.get(mid.local) ?? 0) === 1) {
+        if (mid.k === "declareLocal" && mid.init === c && mid.local !== x && (reads[mid.local] ?? 0) === 1) {
           carriers.push(mid);
           c = mid.local;
           continue;
@@ -1153,8 +1168,8 @@ export function planFunc(fn: IrFunc): FnPlan {
           mid.k === "loadLocal" &&
           mid.src === c &&
           mid.dst !== x &&
-          (reads.get(mid.dst) ?? 0) === 1 &&
-          (writes.get(mid.dst) ?? 0) === 1
+          (reads[mid.dst] ?? 0) === 1 &&
+          (writes[mid.dst] ?? 0) === 1
         ) {
           carriers.push(mid);
           c = mid.dst;
@@ -1168,7 +1183,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         c2 === undefined ||
         c2.k !== "convert" ||
         c2.src !== c ||
-        (reads.get(c) ?? 0) !== 1 ||
+        (reads[c] ?? 0) !== 1 ||
         c2.from.kind !== "prim" ||
         c2.from.name !== c1.to.name ||
         c2.to.kind !== "prim" ||
@@ -1183,7 +1198,7 @@ export function planFunc(fn: IrFunc): FnPlan {
         dstLocal.heap ||
         dstLocal.wasm === "none" ||
         isGroup(c2.dst) ||
-        !wasmOf.has(c2.dst)
+        !wasmOfHas(c2.dst)
       ) {
         continue;
       }
@@ -1255,16 +1270,16 @@ export function planFunc(fn: IrFunc): FnPlan {
   const memberPushes = (instr: IrInstr): boolean => {
     switch (instr.k) {
       case "binop":
-        return wasmOf.has(instr.lhs) && wasmOf.has(instr.rhs);
+        return wasmOfHas(instr.lhs) && wasmOfHas(instr.rhs);
       case "unop":
       case "convert":
       case "reinterpret":
       case "convertInt":
-        return wasmOf.has(instr.src);
+        return wasmOfHas(instr.src);
       case "enumTag":
       case "loadField":
       case "loadPayload":
-        return wasmOf.has(instr.local);
+        return wasmOfHas(instr.local);
       default:
         return false;
     }
@@ -1329,7 +1344,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       const headLocal = fn.locals[headDst];
       if (headLocal === undefined || headLocal.heap || !headLocal.isTemp || headLocal.wasm === "none" || headLocal.wasm === "v128") continue;
       if (isGroup(headDst)) continue;
-      if ((reads.get(headDst) ?? 0) !== 1 || (writes.get(headDst) ?? 0) !== 1) continue;
+      if ((reads[headDst] ?? 0) !== 1 || (writes[headDst] ?? 0) !== 1) continue;
       if (isSaturatedByteCast(head)) continue;
       if (isPlainIntegerDivision(head)) continue;
       if (!memberPushes(head)) continue;
@@ -1418,7 +1433,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           const linkLocal = fn.locals[linkDst];
           if (linkLocal === undefined || linkLocal.heap || !linkLocal.isTemp || linkLocal.wasm === "none" || linkLocal.wasm === "v128") break;
           if (isGroup(linkDst)) break;
-          if ((reads.get(linkDst) ?? 0) !== 1 || (writes.get(linkDst) ?? 0) !== 1) break;
+          if ((reads[linkDst] ?? 0) !== 1 || (writes[linkDst] ?? 0) !== 1) break;
           if (isSaturatedByteCast(member)) break;
           if (isPlainIntegerDivision(member)) break;
           if (plan.skipInstr.has(member) || plan.deferSet.has(member)) break;
@@ -1492,15 +1507,15 @@ export function planFunc(fn: IrFunc): FnPlan {
       case "convert":
       case "reinterpret":
       case "convertInt":
-        return wasmOf.has(producer.src);
+        return wasmOfHas(producer.src);
       case "binop":
-        return wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+        return wasmOfHas(producer.lhs) && wasmOfHas(producer.rhs);
       case "enumTag":
       case "loadField":
       case "loadPayload":
-        return wasmOf.has(producer.local);
+        return wasmOfHas(producer.local);
       case "concatN":
-        return producer.pieces.every((p) => wasmOf.has(p));
+        return producer.pieces.every((p) => wasmOfHas(p));
       default:
         return true;
     }
@@ -1519,7 +1534,7 @@ export function planFunc(fn: IrFunc): FnPlan {
     const llocal = fn.locals[ldst];
     if (llocal === undefined || llocal.heap || !llocal.isTemp || llocal.wasm === "none") return false;
     if (isGroup(ldst)) return false;
-    if ((reads.get(ldst) ?? 0) !== 1 || (writes.get(ldst) ?? 0) !== 1) return false;
+    if ((reads[ldst] ?? 0) !== 1 || (writes[ldst] ?? 0) !== 1) return false;
     if (isSaturatedByteCast(mid)) return false;
     if (mid.k === "binop" || mid.k === "unop" || mid.k === "convert" || mid.k === "reinterpret" || mid.k === "convertInt" || mid.k === "enumTag" || mid.k === "loadField" || mid.k === "loadPayload") {
       return true;
@@ -1543,7 +1558,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       const local = fn.locals[dst]!;
       if (local.heap || !local.isTemp || local.wasm === "none") continue;
       if (isGroup(dst)) continue; // a group value never rides the operand stack as one unit
-      if ((reads.get(dst) ?? 0) !== 1 || (writes.get(dst) ?? 0) !== 1) continue;
+      if ((reads[dst] ?? 0) !== 1 || (writes[dst] ?? 0) !== 1) continue;
       if (isSaturatedByteCast(producer)) continue;
       if (!producerEmits(producer)) continue;
       // A word-slot get whose dup branch re-reads dst keeps its set.
@@ -1622,20 +1637,20 @@ export function planFunc(fn: IrFunc): FnPlan {
         // bookkeeping.
         switch (consumer.k) {
           case "binop":
-            return !isGroup(consumer.dst) && !isGroup(consumer.lhs) && !isGroup(consumer.rhs) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.lhs) && wasmOf.has(consumer.rhs);
+            return !isGroup(consumer.dst) && !isGroup(consumer.lhs) && !isGroup(consumer.rhs) && wasmOfHas(consumer.dst) && wasmOfHas(consumer.lhs) && wasmOfHas(consumer.rhs);
           case "unop":
           case "storeLocal":
           case "loadLocal":
           case "convert":
           case "reinterpret":
           case "convertInt":
-            return !isGroup(consumer.dst) && !isGroup(consumer.src) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.src);
+            return !isGroup(consumer.dst) && !isGroup(consumer.src) && wasmOfHas(consumer.dst) && wasmOfHas(consumer.src);
           case "declareLocal":
-            return !isGroup(consumer.local) && !isGroup(consumer.init ?? -1) && wasmOf.has(consumer.local) && wasmOf.has(consumer.init ?? -1);
+            return !isGroup(consumer.local) && !isGroup(consumer.init ?? -1) && wasmOfHas(consumer.local) && wasmOfHas(consumer.init ?? -1);
           case "return":
-            return !isGroup(consumer.src ?? -1) && wasmOf.has(consumer.src ?? -1);
+            return !isGroup(consumer.src ?? -1) && wasmOfHas(consumer.src ?? -1);
           case "call": {
-            if (wasmOf.get(foldArg) === undefined) return false;
+            if (wasmOf[foldArg] === undefined) return false;
             if (isGroup(foldArg)) return false;
             const inline = plan.elementInline.get(consumer);
             if (inline !== undefined && inline.shape.kind === "set" && inline.flag === 1) {
@@ -1728,7 +1743,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       const flagLocal = instr.args[flagAt];
       // The flag temp is fresh per call site, so its only read is the call
       // being replaced.
-      if (flagLocal === undefined || (reads.get(flagLocal) ?? 0) !== 1) continue;
+      if (flagLocal === undefined || (reads[flagLocal] ?? 0) !== 1) continue;
       for (const mid of instrs) {
         if (mid.k === "const" && mid.dst === flagLocal) {
           plan.skipInstr.add(mid);
@@ -1751,7 +1766,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (condInstrs.length === 0) continue;
       const producer = condInstrs[condInstrs.length - 1]!;
       if (producerDst(producer) !== loop.cond) continue;
-      if ((writes.get(loop.cond) ?? 0) !== 1 || (reads.get(loop.cond) ?? 0) !== 1) continue;
+      if ((writes[loop.cond] ?? 0) !== 1 || (reads[loop.cond] ?? 0) !== 1) continue;
       if (isSaturatedByteCast(producer)) continue;
       if (plan.deferSet.has(producer) || plan.skipInstr.has(producer)) continue;
       // A word-slot get whose dup branch re-reads dst keeps its set.
@@ -1765,18 +1780,18 @@ export function planFunc(fn: IrFunc): FnPlan {
         case "convert":
         case "reinterpret":
         case "convertInt":
-          emits = wasmOf.has(producer.src);
+          emits = wasmOfHas(producer.src);
           break;
         case "binop":
-          emits = wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+          emits = wasmOfHas(producer.lhs) && wasmOfHas(producer.rhs);
           break;
         case "enumTag":
         case "loadField":
         case "loadPayload":
-          emits = wasmOf.has(producer.local);
+          emits = wasmOfHas(producer.local);
           break;
         case "concatN":
-          emits = producer.pieces.every((p) => wasmOf.has(p));
+          emits = producer.pieces.every((p) => wasmOfHas(p));
           break;
         default:
           emits = true;
@@ -1822,8 +1837,8 @@ export function planFunc(fn: IrFunc): FnPlan {
               ? consumer.src
               : undefined;
       if (operand === undefined) continue;
-      if ((reads.get(operand) ?? 0) !== 1 || (writes.get(operand) ?? 0) !== 1) continue;
-      if (!wasmOf.has(operand)) continue;
+      if ((reads[operand] ?? 0) !== 1 || (writes[operand] ?? 0) !== 1) continue;
+      if (!wasmOfHas(operand)) continue;
       // This fold's own claim must be the operand's only suppressed read:
       // a const-at-use byte spill or a member-chain entry on the same
       // operand would push twice.
@@ -1847,18 +1862,18 @@ export function planFunc(fn: IrFunc): FnPlan {
         case "convert":
         case "reinterpret":
         case "convertInt":
-          emits = wasmOf.has(producer.src);
+          emits = wasmOfHas(producer.src);
           break;
         case "binop":
-          emits = wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+          emits = wasmOfHas(producer.lhs) && wasmOfHas(producer.rhs);
           break;
         case "enumTag":
         case "loadField":
         case "loadPayload":
-          emits = wasmOf.has(producer.local);
+          emits = wasmOfHas(producer.local);
           break;
         case "concatN":
-          emits = producer.pieces.every((p) => wasmOf.has(p));
+          emits = producer.pieces.every((p) => wasmOfHas(p));
           break;
         default:
           emits = true;
@@ -1918,8 +1933,8 @@ export function planFunc(fn: IrFunc): FnPlan {
         lt.wasm !== "i32" ||
         lt.lhs !== x ||
         lt.mask !== undefined ||
-        (writes.get(lt.rhs) ?? 0) !== 1 ||
-        (reads.get(lt.rhs) ?? 0) !== 1
+        (writes[lt.rhs] ?? 0) !== 1 ||
+        (reads[lt.rhs] ?? 0) !== 1
       ) {
         continue;
       }
@@ -1937,8 +1952,8 @@ export function planFunc(fn: IrFunc): FnPlan {
         addC.k !== "const" ||
         addC.wasm !== "i64" ||
         BigInt(addC.value) !== 4294967296n ||
-        (writes.get(addC.dst) ?? 0) !== 1 ||
-        (reads.get(addC.dst) ?? 0) !== 1 ||
+        (writes[addC.dst] ?? 0) !== 1 ||
+        (reads[addC.dst] ?? 0) !== 1 ||
         add.k !== "binop" ||
         add.op !== "add" ||
         add.wasm !== "i64" ||
@@ -1964,7 +1979,7 @@ export function planFunc(fn: IrFunc): FnPlan {
   const chainReads = (local: number, acc: number, depth: number): boolean => {
     if (local === acc) return true;
     if (depth > 6) return false;
-    const prod = (writes.get(local) ?? 0) === 1 ? producerOf.get(local) : undefined;
+    const prod = (writes[local] ?? 0) === 1 ? producerOf.get(local) : undefined;
     if (prod === undefined) return false;
     switch (prod.k) {
       case "loadLocal":
@@ -2039,7 +2054,7 @@ export function planFunc(fn: IrFunc): FnPlan {
       if (bin.lhs !== acc && !accOnRhs) continue;
       // The sum's temp: written once, read once (by this store — whose
       // emission the fold already redirected), so its value can ride.
-      if ((reads.get(bin.dst) ?? 0) !== 1 || (writes.get(bin.dst) ?? 0) !== 1) continue;
+      if ((reads[bin.dst] ?? 0) !== 1 || (writes[bin.dst] ?? 0) !== 1) continue;
       if (!plan.deferSet.has(bin)) continue;
       // The next member: another `acc op p` add with a fresh single-read
       // temp, close by, across a span that neither touches acc nor opens a
@@ -2052,8 +2067,8 @@ export function planFunc(fn: IrFunc): FnPlan {
           mid.wasm === accW &&
           (mid.op === "add" || mid.op === "sub" || mid.op === "mul") &&
           (mid.lhs === acc || (mid.rhs === acc && (mid.op === "add" || mid.op === "mul"))) &&
-          (reads.get(mid.dst) ?? 0) === 1 &&
-          (writes.get(mid.dst) ?? 0) === 1
+          (reads[mid.dst] ?? 0) === 1 &&
+          (writes[mid.dst] ?? 0) === 1
         ) {
           next = j;
           break;
