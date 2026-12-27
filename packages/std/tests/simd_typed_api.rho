@@ -107,6 +107,24 @@ fn main() -> i32 {
   // The SZero law: the conversion's upper lanes read zero.
   let sz = typed.i32x4TruncSatF64x2SZero(F64x2.splat(3.5));
   let convOk = convOk && sz.lane(0) == 3 && sz.lane(2) == 0;
+  // The widen family: the low and high four i8 lanes widen to eight i16
+  // lanes, the _S twins sign-extending, the _U twins zero-extending — one
+  // 0x80 byte in the LOW half's first lane, one 2 in the HIGH half's first.
+  let mut wb = Bytes.new();
+  let mut bi = 0;
+  while bi < 16 {
+    wb.push(0);
+    bi = bi + 1;
+  }
+  wb.set(0, 0x80);
+  wb.set(8, 2);
+  let wideSrc = wb.loadI8x16(0);
+  let convOk = convOk &&
+    typed.i16x8ExtendLowI8x16S(wideSrc).laneS(0) == -128 &&
+    typed.i16x8ExtendLowI8x16S(wideSrc).laneS(4) == 0 &&
+    typed.i16x8ExtendLowI8x16U(wideSrc).laneU(0) == 128 &&
+    typed.i16x8ExtendHighI8x16S(wideSrc).laneS(0) == 2 &&
+    typed.i16x8ExtendHighI8x16U(wideSrc).laneU(0) == 2;
 
   // -- the typed windows: loads answer the family, stores take it ----------
   let mut xs: Array[f32] = Array.new();
