@@ -212,10 +212,13 @@ function repsFor(row, shape, engine) {
 
 // ------------------------------------------------------------- arms ----
 
-/** The clocked wasmtime spelling of one row's arms (the library and
- * plain twins; the scalar twin is the library source at features:[]).
- * The config's own keys fill the drivers' size tokens (the rho
- * interpolation tokens stay for the language's runtime interpolation). */
+/** The clocked wasmtime spelling of one row's arms (the library arm and
+ * its features=[] scalar twin — the floors' arms; the plain-loop twin's
+ * wrapper-chain diagnosis rides the V8 leg, and the wasmtime gap
+ * predicates fall back to the V8 leg's plain delta when the engine's own
+ * plain arm is absent). The config's own keys fill the drivers' size
+ * tokens (the rho interpolation tokens stay for the language's runtime
+ * interpolation). */
 function clockedArms(row, shape, cfgWt, plant) {
   const spell = (passBody) =>
     clockedDriverSource({
@@ -226,18 +229,11 @@ function clockedArms(row, shape, cfgWt, plant) {
       sumLines: row.driver.sum(shape),
     }).replace(/\$\{(\w+)\}/g, (whole, key) => (cfgWt[key] !== undefined ? String(cfgWt[key]) : whole));
   const libBuild =
-    plant === "scalar-for-accelerated" ? { features: [] } : plant === "scalar-regression" ? { opt: "none" } : undefined;
-  const scalarBuild = plant === "accelerated-for-scalar" ? undefined : plant === "scalar-regression" ? { opt: "none" } : { features: [] };
+    plant === "scalar-for-accelerated" ? { features: [] } : undefined;
+  const scalarBuild = plant === "accelerated-for-scalar" ? undefined : { features: [] };
   return {
     kernels: { wasm: compileDriver(spell(row.driver.libPass(shape)), `wt-${rowId(row)}-kernels`, libBuild) },
     scalar: { wasm: compileDriver(spell(row.driver.libPass(shape)), `wt-${rowId(row)}-scalar`, scalarBuild) },
-    plain: {
-      wasm: compileDriver(
-        spell(row.driver.plainPass(shape)),
-        `wt-${rowId(row)}-plain`,
-        plant === "scalar-regression" ? { opt: "none" } : undefined,
-      ),
-    },
   };
 }
 
@@ -463,7 +459,10 @@ function finalizeContract(record, readings, vecRemarks) {
     }
   }
 
-  // The gap filing for every miss.
+  // The gap filing for every miss. The wasmtime leg carries the floors'
+  // arms (kernels + scalar); the plain-loop predicates read the engine's
+  // own plain arm when it is present and fall back to the V8 leg's plain
+  // delta otherwise (the fallback names itself in the gap's engine).
   const readRow = (id, sizeKey, engine) => {
     const row = record.rows[id];
     const entry = row.sizes[sizeKey];
@@ -476,18 +475,19 @@ function finalizeContract(record, readings, vecRemarks) {
     const gaps = [];
     const ms = readRow(r.row, r.sizeKey, r.engine);
     if (!ms) continue;
+    const plainOf = ms.plain !== undefined ? ms : readRow(r.row, r.sizeKey, "v8");
     const remarks = r.remarks ?? [];
     if (r.floor === "parity") {
-      if (ms.plain !== undefined && ms.js !== undefined && ms.plain / ms.js > FLOORS.parity.value) {
+      if (plainOf.plain !== undefined && ms.js !== undefined && plainOf.plain / ms.js > FLOORS.parity.value) {
         // The plain walk itself misses: the walk's shape is what the
         // compiler cannot carry — the vectorizer's remarks name the
         // refusal when the walk did not widen.
         gaps.push(...(remarks.length ? ["vectorizer-refusal"] : ["param-bound-checks"]));
       }
-      if (ms.plain !== undefined && ms.scalar / ms.plain > FLOORS.parity.value) {
-        gaps.push("wrapper-chain");
+      if (plainOf.plain !== undefined && ms.scalar / plainOf.plain > FLOORS.parity.value) {
+        gaps.push(r.engine === "wasmtime" && ms.plain === undefined ? "wrapper-chain (filed from the V8 leg's plain delta)" : "wrapper-chain");
       }
-      if (r.row.startsWith("ndarray/") && ms.plain !== undefined && ms.scalar / ms.plain > FLOORS.parity.value) {
+      if (r.row.startsWith("ndarray/") && plainOf.plain !== undefined && ms.scalar / plainOf.plain > FLOORS.parity.value) {
         // The dense faces' internals index through the NdArray's field
         // path; the reference record measures what that access costs.
         gaps.push("field-path-access");
@@ -502,14 +502,14 @@ function finalizeContract(record, readings, vecRemarks) {
       if (ms.kernels !== undefined && ms.scalar !== undefined && ms.kernels / ms.scalar < 1.2) {
         gaps.push("vectorizer-refusal");
       }
-      if (ms.plain !== undefined && ms.kernels / ms.plain > FLOORS.memoryBound.value) {
+      if (plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.memoryBound.value) {
         gaps.push("wrapper-chain");
       }
     }
-    if (r.floor === "rustBand" && ms.plain !== undefined && ms.kernels / ms.plain > FLOORS.rustBand.value) {
+    if (r.floor === "rustBand" && plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.rustBand.value) {
       gaps.push("wrapper-chain");
     }
-    if (gaps.length === 0 && ms.plain !== undefined && ms.kernels !== undefined && ms.kernels / ms.plain > FLOORS.parity.value) {
+    if (gaps.length === 0 && plainOf.plain !== undefined && ms.kernels !== undefined && ms.kernels / plainOf.plain > FLOORS.parity.value) {
       gaps.push("wrapper-chain");
     }
     r.gaps = gaps;
