@@ -201,8 +201,7 @@ const CRC32_TABLE: Array[u32] = comptime crc32TableBuild();
 
 fn crc32TableBuild() -> Array[u32] {
   let mut table: Array[u32] = Array.new();
-  let mut n = 0;
-  while n < 256 {
+  for n in 0..256 {
     let mut c = n as u32;
     for _ in 0..8 {
       if c & 1u32 == 1u32 {
@@ -215,7 +214,6 @@ fn crc32TableBuild() -> Array[u32] {
       }
     }
     table.push(c);
-    n += 1;
   }
   table
 }
@@ -465,14 +463,12 @@ const CRC64_TABLE: Array[i64] = comptime crc64TableBuild();
 
 fn crc64TableBuild() -> Array[i64] {
   let mut table: Array[i64] = Array.new();
-  let mut n = 0;
-  while n < 256 {
+  for n in 0..256 {
     let mut c = n as i64 << 56;
     for _ in 0..8 {
       c = c << 1 ^ c >> 63 & crc64Poly();
     }
     table.push(c);
-    n += 1;
   }
   table
 }
