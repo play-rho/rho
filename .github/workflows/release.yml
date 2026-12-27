@@ -311,7 +311,7 @@ jobs:
         run: xvfb-run -a pnpm --filter rho smoke:vsix
 
       - name: Upload the extension artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: vsix
           path: packages/vscode/dist/rho.vsix
@@ -408,7 +408,7 @@ jobs:
         run: node tools/publish-packages.mjs --shard ${{ matrix.shard }} --shards 3 --pack-only --pack-destination release-artifacts
 
       - name: Upload the tarballs
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: npm-tarballs-${{ matrix.shard }}
           path: release-artifacts/*
@@ -445,7 +445,7 @@ jobs:
       # and import law against the dry-run publish output.
       - name: Download the packed tarballs (rehearsal)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v7
         with:
           pattern: npm-tarballs-*
           path: packed
@@ -467,7 +467,7 @@ jobs:
       TAG: ${{ github.ref_name }}
     steps:
       - name: Collect the artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v7
         with:
           path: artifacts
 

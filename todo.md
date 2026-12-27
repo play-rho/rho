@@ -63,63 +63,6 @@ Working rules for every item:
 
 ## Toolchain, libraries and distribution
 
-### 118. The engine matrix's first green composite run
-
-**Why.** The repository's GitHub Actions has never run a workflow — no
-run is registered. The four legs in
-`.github/workflows/engine-matrix.yml` (the Chrome, Firefox and Safari
-contract jobs and the nightly JSC bench) exist, and their local
-equivalents answer where a machine can — the Chrome contract suite
-green, the bench measuring JSC with SpiderMonkey skipping by name, the
-Firefox leg skipping by name without a browser, the Safari leg failing
-loudly with its one-line cure (`safaridriver --enable`) — but no
-composite run has ever answered them, and `docs/engine-matrix.md`'s
-Firefox row publishes its cells from the first green run.
-
-**Change.** The workflows ride the repository's first pushed state and
-the legs answer on the composite: the three browser jobs and the nightly
-bench run green (SpiderMonkey stays out — Mozilla ships no official
-prebuilt `jsshell` for the runners), the bench record uploads as its
-per-commit artifact, and the Firefox cells land in
-`docs/engine-matrix.md` from the green run.
-
-**Acceptance.** The workflow's runs are green on the composite —
-`chrome-contract`, `firefox-contract`, `safari-contract` and the nightly
-`jsc-bench` — with the bench record uploaded as the
-`engine-startup-<commit>` artifact and the Firefox row's cells published
-in `docs/engine-matrix.md` from the green run.
-
-### 162. Evaluate whether the website is needed
-
-**Why.** The website is already a private package, separate from what a
-user needs to install and use rho, yet it is woven through the repository.
-It is a React/React Router/Vite application with prerendering, generated
-API and std pages, a browser playground, compiler bundles, search data,
-browser tests and large ignored fixtures. Its preparation script imports
-the compiler, CLI helpers, playground and repository tools; root
-`pnpm build` always builds it, browser and documentation tests depend on
-its assets, and the release ledger and Pages workflow treat it as a gate.
-That makes every compiler, CLI, example or documentation change pay a
-website-maintenance cost before the first npm release has shipped.
-
-**Change.** Evaluate, before removing or moving anything, whether a
-website is needed for 0.1.0 and what it uniquely contributes over the
-npm-first README, package READMEs and plain text reference docs. Weigh
-the user-facing value (discoverability, playground, generated API pages,
-guides) against the maintenance and release cost documented above, and
-compare keeping the full site, reducing it to a minimal static docs home,
-or deferring it entirely. Record a written recommendation for the owner
-with the concrete dependencies and follow-up scope of the chosen option.
-This item is an assessment only: it does not design or change the
-monorepo. When a finished site exists elsewhere later, this repository
-only links to it.
-
-**Acceptance.** An owner-reviewed decision note states whether the
-website is needed for 0.1.0, recommends keep, simplify or defer, and
-names the measurable costs and benefits behind that choice. No code,
-build, workflow, release-gate or external-repository changes are part of
-this evaluation.
-
 ### 163. One rho dependency authority: `rho add` in rho projects, npm-only for JS consumers
 
 **Why.** A rho project currently has no first-class way to add a

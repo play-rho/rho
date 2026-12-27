@@ -1187,7 +1187,8 @@ export type ValueStructCarrier =
   | "enum payload"
   | "weak"
   | "export boundary"
-  | "extern boundary";
+  | "extern boundary"
+  | "link door boundary";
 
 /**
  * The carriers of the E0216 refusal set — every law a slice view cannot
@@ -1218,6 +1219,7 @@ export type SliceCarrier =
   | "slice element"
   | "export boundary"
   | "extern boundary"
+  | "link door boundary"
   | "construction";
 
 /**
