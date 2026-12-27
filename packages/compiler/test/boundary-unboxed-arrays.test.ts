@@ -338,6 +338,106 @@ describe("the boundary crosses unboxed-array edges exactly as the rows spell", (
     assert.equal((instance.exports.__rho_live_objects as () => number)(), 0, "the leak law holds");
   });
 
+  it("a lone Array[Day] export ships the shell allocator: the host builds the element tree and the body answers exact", async () => {
+    // The lone-array leg: the module's ONLY composite edge is the Array[Day]
+    // parameter — no top-level composite anywhere in the export set. The
+    // section spells the element shape for exactly the host's build walk
+    // (the word-slot array shell through `rho_abi_alloc`, each element
+    // object through `rho_abi_alloc_obj`), so the shell allocator must ship
+    // beside the boundary pair — a build without the door invites a build
+    // that cannot run. The param scan reaches through the array-ref rows
+    // (the answer side only reads, so a lone `Array[Day]` ANSWER needs no
+    // door — the reading legs above pin that law).
+    const src =
+      DAY +
+      "#[export]\npub fn firstHighLone(rows: Array[Day]) -> i32 {\n  rows[0].high\n}\n";
+    const result = compile(src, { path: "boundary-in-lone.rho" });
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    assert.ok(
+      WebAssembly.Module.exports(new WebAssembly.Module(result.wasm!.slice())).some((e) => e.name === "rho_abi_alloc_obj"),
+      "the export set carries the shell allocator the element walk builds through",
+    );
+    const instance = await instantiateRho(result.wasm!.slice());
+    const firstHigh = instance.exports.firstHighLone as (rows: number) => number;
+    const builder = makeBuilder(instance);
+    const { params: desc } = descriptorsOf(result.wasm!, "firstHighLone");
+    assert.equal(desc[0]?.kind, "array-ref", "the parameter row spells array-ref");
+    const elem = (desc[0] as Extract<RhoAbiValueType, { kind: "array-ref" }>).elem;
+    assert.equal(elem.kind, "struct", "the element edge spells the struct the host builds");
+    const rows = [
+      { high: 7, low: 2, sky: "sun" },
+      { high: 20, low: 9, sky: "cloud" },
+    ];
+    assert.equal(firstHigh(builder.buildValue(desc[0]!, rows)), 7, "the body read the built tree's first row");
+    assert.equal((instance.exports.__rho_live_objects as () => number)(), 0, "the leak law holds");
+  });
+
+  it("an async entry over the lone tree ships the door too: the built tree crosses the await machine", async () => {
+    // The async face's decomposition rows say the host builds the tree the
+    // entry unboxes, so the async entry rides the same param scan — the
+    // shell allocator ships for a signature whose composite reaches only
+    // through the array-ref rows, and the built tree crosses the await
+    // state machine whole (the entry's register holds the host-built
+    // pointer; the awaited extern borrows it on the way out).
+    const src =
+      DAY +
+      'extern "host" async fn work(rows: Array[Day]) -> i32;\n' +
+      "#[export]\npub async fn totalLone(rows: Array[Day]) -> i32 {\n  let r = await work(rows);\n  match r {\n    Ok(v) => v,\n    Err(_) => 0 - 1,\n  }\n}\n" +
+      "fn main() -> i32 { 0 }\n";
+    const result = compile(src, { path: "boundary-in-async-lone.rho" });
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    assert.ok(
+      WebAssembly.Module.exports(new WebAssembly.Module(result.wasm!.slice())).some((e) => e.name === "rho_abi_alloc_obj"),
+      "the async entry's rows arm the shell allocator exactly as the sync scan does",
+    );
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const tickets: number[] = [];
+    const borrowed: number[] = [];
+    const done: { ok: number; value: number }[] = [];
+    const host: Record<string, unknown> = {};
+    const env: Record<string, unknown> = {};
+    for (const imp of WebAssembly.Module.imports(mod)) {
+      if (imp.module === "host") {
+        host[imp.name] = (...args: unknown[]) => {
+          borrowed.push(args[0] as number);
+          tickets.push(args[args.length - 1] as number);
+          return 0;
+        };
+      } else if (imp.name.startsWith("rho_async_done$")) {
+        env[imp.name] = (_ord: number, _ticket: number, ok: number, value: number) => {
+          done.push({ ok, value });
+        };
+      }
+    }
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: { host, env } as never,
+    });
+    const builder = makeBuilder(instance);
+    const { params: desc } = descriptorsOf(result.wasm!, "totalLone");
+    assert.equal(desc[0]?.kind, "array-ref", "the async entry's parameter row spells array-ref");
+    const rows = [
+      { high: 7, low: 2, sky: "sun" },
+      { high: 20, low: 9, sky: "cloud" },
+    ];
+    (instance.exports.main as () => number)();
+    const frame = (instance.exports.totalLone as (rows: number) => number)(builder.buildValue(desc[0]!, rows));
+    assert.ok(frame !== 0, "the entry answered a live frame");
+    const watch = Object.keys(instance.exports).find((n) => n.startsWith("rho_async_watch$"));
+    assert.ok(watch !== undefined, "the watch door ships");
+    (instance.exports[watch!] as (frame: number, ordinal: number) => void)(frame, 77);
+    // The awaited extern's call carries the borrowed tree's pointer and the
+    // machine's own ticket (the resolve's number — the watch's ordinal is
+    // the host's bookkeeping, not the ticket).
+    assert.equal(tickets.length, 1, "the awaited extern claimed one ticket");
+    assert.ok(borrowed[0]! > 0, "the awaited extern received the built tree's pointer");
+    assert.deepEqual(done, [], "a pending machine settles nothing");
+    const resolve = Object.keys(instance.exports).find((n) => n.startsWith("rho_async_resolve$"));
+    assert.ok(resolve !== undefined, "the resolve door ships");
+    (instance.exports[resolve!] as (...a: number[]) => void)(tickets[0]!, 1, 29, 0, 0, 0, 0, 0);
+    assert.deepEqual(done, [{ ok: 1, value: 29 }], "the machine completed over the built tree and delivered");
+    assert.equal((instance.exports.__rho_live_objects as () => number)(), 0, "the leak law holds");
+  });
+
   it("an extern's rows parameter crosses as the boxed twin the host's walk reads", async () => {
     const src =
       DAY +

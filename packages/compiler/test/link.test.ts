@@ -524,3 +524,65 @@ describe("the type registry: cross-module identity resolves at instantiation", (
     assert.throws(() => registerLinkTypes(core, [plain]), /no readable rho_abi link record/);
   });
 });
+
+describe("the instantiation list's laws (E0240, E0241)", () => {
+  // The registry rows carry the causes and fixes; these legs hold each
+  // [lib.instantiate] refusal arm to the checker beside the census's one
+  // repro per code, and pin the list's own cure — a boundary-kind spelled
+  // instantiation ships its `$name` door.
+  const diagnosticsOf = (
+    source: string,
+    libInstantiate: string[],
+  ): { code: string; message: string }[] =>
+    compile(source, { build: { library: true, dynamicCore: true, libInstantiate } }).diagnostics
+      .map((d) => ({ code: d.code ?? "", message: d.message }));
+
+  it("a key naming no generic, a wrong arity and an unresolved type argument refuse with E0240", () => {
+    const generic = LIB_SOURCE + "\npub fn shoutTwice(s: string) -> string { s }\n";
+    const noGeneric = diagnosticsOf(generic, ["shoutTwice[i32]"]);
+    assert.ok(
+      noGeneric.some((d) => d.code === "E0240" && d.message.includes("names no generic function")),
+      JSON.stringify(noGeneric),
+    );
+    const arity = diagnosticsOf(LIB_SOURCE, ["dup[i32, string]"]);
+    assert.ok(
+      arity.some((d) => d.code === "E0240" && d.message.includes("2 type argument(s) but 'dup' declares 1")),
+      JSON.stringify(arity),
+    );
+    const unresolved = diagnosticsOf(LIB_SOURCE, ["dup[Bogus]"]);
+    assert.ok(
+      unresolved.some((d) => d.code === "E0240" && d.message.includes("does not resolve as a rho type")),
+      JSON.stringify(unresolved),
+    );
+  });
+
+  it("a door over a user struct refuses with E0241; the boundary-kind spelling ships the door", () => {
+    // The registry repro's arm beside its code: the struct param makes the
+    // instantiation's signature a non-door shape, and the refusal names the
+    // type and the cure (drop the parameter, spell the value as a boundary
+    // kind, or drop the key).
+    const structDoor = diagnosticsOf(
+      "pub struct S { a: i32 }\nfn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }\n",
+      ["make[S]"],
+    );
+    assert.ok(
+      structDoor.some((d) => d.code === "E0241" && d.message.includes("cannot carry 'S'")),
+      JSON.stringify(structDoor),
+    );
+    // The cure: the same generic seeded with a boundary kind — the door
+    // compiles into the module behind its `$make[i32]` name, its row
+    // spelling the concrete scalar signature.
+    const wasm = compileOk("fn make[T](v: T) -> T { v }\nfn main() -> i32 { 0 }\n", {
+      library: true,
+      dynamicCore: true,
+      libInstantiate: ["make[i32]"],
+    });
+    const abi = readRhoAbi(wasm)!;
+    const door = abi.link?.doors.find((d) => d.name === "$make[i32]");
+    assert.ok(door !== undefined, `doors: ${abi.link?.doors.map((d) => d.name).join(", ")}`);
+    const row = abi.exports.find((e) => e.name === "$make[i32]");
+    assert.ok(row !== undefined && row.kind === "fn", "the instantiation compiles behind its door");
+    assert.equal(row.params.length, 1);
+    assert.equal(row.params[0]!.kind, "scalar");
+  });
+});
