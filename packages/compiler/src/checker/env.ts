@@ -173,6 +173,17 @@ return class extends Base {
     kind: "function" | "local" | "type" | "member",
   ): void {
     const bare = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name;
+    // The cheap character predicate first: the overwhelming majority of
+    // names violate nothing, so the dedupe key string (a fresh template
+    // plus its hash) is built only when a violation is possible at all.
+    // The set is written only inside the violation branch below, so a name
+    // the predicate clears can never be a dedupe hit — ordering the tests
+    // changes nothing observable.
+    const suspect =
+      kind === "type" || kind === "member"
+        ? !isStylePascalCase(bare)
+        : bare.includes("_") && bare !== "self" && bare !== "_" && !BARE_BUILTIN_NAMES.has(bare);
+    if (!suspect) return;
     const key = `${nameSpan.start}:${name}`;
     if (this.namingWarned.has(key)) return;
     let violation: string | undefined;
