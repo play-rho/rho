@@ -170,7 +170,7 @@ export const STD_COPY: Copy = {
     "std.unit.toml":
       "a TOML 1.0.0 parser, writer and structural equality, written in rho.",
     "std.unit.trap":
-      "the library trap entry: the sanctioned door a library raises a trap through, with a located record — kind, operands, call site.",
+      "the library trap entry: the sanctioned entry a library raises a trap through, with a located record — kind, operands, call site.",
     "std.unit.unicode": "Unicode text forms and measures, written in rho.",
     "std.unit.wasm":
       "what a rho program itself needs about the wasm world: the module's `rho_abi` section, read back in rho.",

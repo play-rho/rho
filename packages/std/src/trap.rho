@@ -1,10 +1,10 @@
-/// trap — the library trap entry: the sanctioned door a library raises a
+/// trap — the library trap entry: the sanctioned entry a library raises a
 /// trap through, with a located record naming the kind, the operands and
 /// the call site.
 ///
 /// THE DOOR. A trap is the language's one unrecoverable failure, and every
 /// index form, division by zero and out-of-range window raises it with a
-/// located record. The raw door (`core/raw`'s `trap`) stages a record with
+/// located record. The raw entry (`core/raw`'s `trap`) stages a record with
 /// a kind and operands but no site, and no library is meant to import it.
 /// This unit is the spelling a library imports: `raise` takes a kind from a
 /// small closed set (`TrapKind`, the four kinds the ABI names for library
@@ -41,7 +41,7 @@
 /// panic hook sees the trap like every other — `TrapInfo.kind` names the
 /// kind, `TrapInfo.offset` the raising line.
 ///
-/// THE SPLIT — what a library raises through this door, and what it never
+/// THE SPLIT — what a library raises through this entry, and what it never
 /// does. The entry is for a CALLER'S PROGRAM BUG of the class an index form
 /// already is: a shape broadcasting cannot resolve, an arity the rank
 /// refuses, a buffer that changed under the library's only defense —
@@ -58,7 +58,7 @@
 /// call as the record fill itself (the call never becomes a call), so a
 /// kind outside the closed set is a type error at the argument and taking
 /// `raise` as an fn value refuses — a value could dispatch from anywhere,
-/// and a record with no site is the wrong-record shape this door exists to
+/// and a record with no site is the wrong-record shape this entry exists to
 /// cure. Unused operands pass 0, exactly as the kinds above spell.
 ///
 /// Deterministic behavior: the record is the only effect; a call that
