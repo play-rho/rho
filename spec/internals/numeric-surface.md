@@ -11,6 +11,10 @@ operators, iteration) and the owning packages' references; nothing in this
 record marks a planned surface as existing — every claim here becomes a
 specification only through the tests that compile and run it.*
 
+*Accepted for 0.1.0 on 2026-12-28; the shared-memory section validated
+before acceptance by the committed probe (`lab/sharedbuf-probe/`,
+`lab/results/sharedbuf-probe.json`).*
+
 ## The decision table
 
 One row per decision and its law. The section column anchors the law's full
@@ -487,7 +491,8 @@ implementation, not as a surface change. Both cases
 are 0.1.0's surface. The byte-stored rows hold their cells as bytes in
 either case.
 
-**The handle.** `NdArray[T: Cell]` is a struct with exactly these fields:
+**The handle.** `NdArray[T: Cell]` — the handle of `@rho-libs/ndarray`'s
+`array.rho` unit — is a struct with exactly these fields:
 
 ```
 struct NdArray[T: Cell] {
@@ -507,13 +512,11 @@ is `mut v: NdArray[T]`.
 **The inline-metadata rank is 8.** Shape and strides are inline in the
 handle for rank 8 and below — the two `[i32; 8]` fields and the rank — so
 a view costs one allocation, the handle, and nothing else, at any rank up
-to 8, whatever the buffer's own rank (a rank-3 slice of a rank-6 buffer is
-inline like any other). A buffer of rank above 8 keeps its full shape and
-stride arrays in its storage object — the buffer's own canonical metadata,
-allocated once at the buffer's construction and never per view. A view
-whose rank exceeds 8 refuses with the typed error naming the materializing
-twin (the same operation's copy name); rank 9 and above are construction
-and storage surface, not view surface. No metadata object is ever
+to 8. **The rank cap is surface-wide**: a construction whose rank exceeds
+8 answers `BadShape` naming the rank and the cap, and the container's
+reader refuses a record of rank above 8 the same way — no rank-9 buffer
+exists to view or to store, so the storage slot carries no metadata case
+at all. No metadata object is ever
 allocated by view creation: the pin is "exactly one object — the handle —
 at every view creation of rank 8 and below, and no cell buffer at any
 rank". Uniqueness of a buffer's owner is not statically knowable in a
@@ -530,9 +533,9 @@ pin proves slice, row, column, transpose, reverse, broadcast, squeeze and
 window view creation copies zero cells and allocates exactly one object up
 to rank 8 and no metadata at any rank; parent and view share one buffer;
 dropping the parent leaves the view readable and leak-free; dropping every
-view frees the buffer; a rank-9 buffer's construction succeeds, its views
-answer the typed error naming the materializing twin, and its storage
-carries the canonical metadata exactly once.
+view frees the buffer; a construction of rank 9 answers `BadShape` naming
+the rank and the cap, and the container's reader refuses a rank-9 record
+the same way.
 
 ## 10 The dtype table
 
@@ -569,9 +572,10 @@ width of one stored cell.
   protocol, through the folded tag dispatch of section 11); division and
   remainder are named `Scalar` rows in the contract table — wasm has no
   lane division. `u64` rides `I64x2`, where wasm has no multiply, min/max
-  or comparison: add, subtract and the loads are lane operations and the
-  rest are `Scalar` rows or an emulated lane sequence, by measurement —
-  judged by floor, never by kind.
+  or comparison: add, subtract and the loads are lane operations, and
+  multiply, the min/max pair and the comparisons are named `Scalar` rows
+  in the contract table, each an emulated lane sequence where measurement
+  prefers one — judged by floor, never by kind.
 - **The narrow integer rows.** `i8`, `byte`, `i16` and `u16` store bytes
   (typed scalar loads and stores at a byte offset, little-endian), compute
   in `i32`, and widen through the `I8x16`/`I16x8` windows. The dtype
@@ -622,7 +626,11 @@ width of one stored cell.
   every integer sum and every `u32`/`i32` reduction accumulates in `i64`;
   `i64`/`u64` wrap by the language's law; every float accumulates in its
   own width unless the operation names a wider one (a wider arm is a
-  separately named kernel, never a silent promotion).
+  separately named kernel, never a silent promotion). The narrow rows'
+  dot width is the operation's contract, not a second accumulator: `Acc`
+  serves the reductions on the compute type, and a dot kernel's narrower
+  `i32` chain is its own declared contract row — no generic dot reads
+  `Acc` and expects the table's dot column.
 - **The host boundary.** A buffer is bytes at every host boundary. The
   unsigned rows cross as bytes — `Array[u32]` and `Array[u64]` have no
   host kind and gain none; a host reinterprets the bytes with the
@@ -805,9 +813,14 @@ or builtin's method name. The check, name by name, against the tree:
   type (`F32x4.splat`); the protocol member is that operation's generic
   face, reached only through the type parameter, and the families keep
   their own spelling beside it — the pin per compute type holds both.
-- The const names `WIDTH`, `TAG`, `LANES` and the associated types `Store`,
-  `Acc`, `Real`, `Vec`, `Compute`, `Item` collide with no builtin surface
-  (the tree's consts and associated types carry none of them).
+- The const names `WIDTH`, `TAG`, `LANES` collide with no builtin
+  surface, and the associated types `Store`, `Acc`, `Real`, `Vec` and
+  `Compute` collide with no existing declaration; `Item` already rides
+  the compiler's `Index` trait and `std/iter`'s `View`, which is
+  coexistence, not collision — associated types live in their trait's
+  namespace, so the dense array's `Index.Item` answers the cell and
+  `Iterator.Item` answers the yield, each resolved through its own trait
+  bound and never ambiguous at a use.
 - The trait names `Cell`, `Numeric`, `Integer`, `Real`, `Dtype` and
   `Iterator` are free: the tree's `Cell` structs are another package's
   private NFA cell and a collection package's `Cell[V]` — qualified names
@@ -917,9 +930,15 @@ unsupported-shape trap with the arity and the rank.
 
 ## 14 The error matrix
 
-One row per failure class, one column per layer: the language's operator
-or index form; the kernel's checked form; the dense array's function.
-Every cell names its answer; "trap" names the ABI kind in parentheses.
+One row per failure class whose answer differs by layer, one column per
+layer: the language's operator or index form; the kernel's checked form;
+the dense array's function. Every cell names its answer; "trap" names the
+ABI kind in parentheses. The enums' remaining variants — the shape-list,
+count and capacity refusals (`RankMismatch`, `BadShape`, `SizeMismatch`,
+`RaggedLiteral`, `BufferTooSmall`, `NegativeDim`, `ArenaFull`) and the
+length refusals (`UnsupportedLength`) — are typed wherever they can arise
+and carry no layer split, so they take no row; section 15 is the complete
+list.
 
 | Failure class | Operator / index form | Kernel checked form | Dense array function |
 | --- | --- | --- | --- |
@@ -1285,8 +1304,11 @@ and the separated factors), `solve` (a general system), the triangular
 solves `solveLower` and `solveUpper`, `choSolve`, `qrSolve`, `lstSq` (the
 rank reported), `inv`, `det`, and the positive-definite test
 `isPositiveDefinite` through Cholesky. Phase two, built on the first:
-`rank`, `cond` (the 1-norm estimate, its estimator and error bound
-stated), `matrixPower` for an integer power, and pivoted QR that reveals
+`rank`, `cond` (the 1-norm condition number estimated by Hager's norm
+estimator as Higham refines it — the LAPACK `GECON` recipe of tamed power
+iteration over triangular solve pairs; its error bound and iteration
+count are the routine's contract row), `matrixPower` for an integer
+power, and pivoted QR that reveals
 the rank. Each factorization answers an object reused for many right-hand
 sides; the `*Into` forms factor a buffer in place under the alias laws;
 each answers `Result` with `LinErr`.
@@ -1407,9 +1429,10 @@ with their scales.
 **Untrusted input.** A reader treats every byte as hostile: a truncated
 file, a wrong magic, an unknown version, an unknown dtype tag, a length or
 offset that overflows or leaves the file, a shape whose product disagrees
-with the element count, and a checksum mismatch each answer the typed
-error naming the field, before any allocation sized by the file's own
-numbers; a reader never traps on a file.
+with the element count, a record whose rank exceeds the handle's cap of 8
+(section 9's law, refused the same way), and a checksum mismatch each
+answer the typed error naming the field, before any allocation sized by
+the file's own numbers; a reader never traps on a file.
 
 **Golden bytes.** Every dtype row's and every quantization scheme's
 encoding is pinned by committed golden files, written once by the
@@ -1484,11 +1507,11 @@ reading the result through its view — on the threads build, from a rho
 main instance and from a JS embedder (`Float32Array` over the
 `SharedArrayBuffer` at the exported pointers, all 524,288 cells
 verified), all three legs — serial, copying pool, zero-copy shared —
-printing one bit-identical checksum. The probe ran on V8 alone: the
-threads build is V8-only, because wasmtime refuses shared memories (the
-engine matrix's documented law). The probe needed no compiler, std or
-host-glue change; where the surface it needs does not exist yet, the gap
-is named below as this section's law.*
+printing one bit-identical checksum. The probe ran on Node's in-process
+engine; wasmtime refuses shared memories — its engine-matrix row's
+documented ceiling — so the verdict names no wasmtime claim. The probe
+needed no compiler, std or host-glue change; where the surface it needs
+does not exist yet, the gap is named below as this section's law.*
 
 **The gap and the arena.** The threads build today reserves a flat,
 immortal, zeroed shared region whose addresses are the program's own
@@ -1536,11 +1559,15 @@ separate-process runs passed on scheduling luck). The soundness argument
 for the plain accesses is the data-race-free guarantee: every
 cross-worker ordering a kernel relies on is carried by a sequentially
 consistent flag pair, so the plain stores and loads between two flags are
-ordered by the flags' total order and no plain access races. The threads
-build is V8-only — wasmtime refuses shared memories, the engine law — and
-an engine whose plain shared accesses carried different behavior would
-need the atomics-only fallback, whose cost the copying path measures. The
-range-parallel arms take a span's base and length as raw words and run
+ordered by the flags' total order and no plain access races. The engines
+that run the shared memory are the engine matrix's threads yes rows —
+Node's in-process engine and the Chromium and Firefox families — while
+wasmtime refuses shared memories (its row's documented ceiling, at
+instantiate), so a host on the refused side takes the atomics-only
+fallback, whose cost the copying path measures; an engine that validates
+the shared memory but carries different plain-access behavior needs the
+same fallback. The range-parallel arms take a span's base and length as
+raw words and run
 over these operations; the arena's span is the only sanctioned source of
 such a base, and no other raw-address surface joins.
 
@@ -1612,5 +1639,5 @@ handle with the typed error, and `spanView` answers the host view whose
 bytes the embedder reads directly (the probe's 524,288-cell verification
 is the shape of the test); the typed loads and stores for every width and
 the raw-address lane windows exist and are pinned (one instruction each);
-the suite's threads legs run in CI and are green on V8, the threads
-build's engine.
+the suite's threads legs run in CI and are green on the engines the
+engine matrix's threads rows answer (Node and the browser families).
