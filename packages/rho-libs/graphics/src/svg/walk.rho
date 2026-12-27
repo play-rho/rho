@@ -574,7 +574,7 @@ fn walkSubpaths(d: string, transform: geom.Mat2d, tol: f64) -> Result[Subpaths, 
     ends.push(xy.len() / 2);
     closedFlags.push(false);
   }
-  Ok(Subpaths { xy: xy, ends: ends, closed: closedFlags })
+  Ok(Subpaths { xy, ends, closed: closedFlags })
 }
 
 // One A/a segment's append decision, shared by the first and repeated

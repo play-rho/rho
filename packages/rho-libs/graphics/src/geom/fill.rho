@@ -64,7 +64,7 @@ pub fn fillPolygon(
   b: i32,
 ) -> Result[i32, GeomErr] {
   let mut ends: Array[i32] = [xy.len() / 2];
-  fillRings(img, Poly { xy: xy, ringEnds: ends }, rule, r, g, b)
+  fillRings(img, Poly { xy, ringEnds: ends }, rule, r, g, b)
 }
 
 /// Paint a `Poly` — one ring per subpath, the shape a path with holes

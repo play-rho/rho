@@ -643,27 +643,27 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
   }
   Ok(
     Face {
-      data: data,
-      numGlyphs: numGlyphs,
-      unitsPerEm: unitsPerEm,
+      data,
+      numGlyphs,
+      unitsPerEm,
       longLoca: locaForm == 1,
       ascender: asc,
       descender: desc,
       lineGap: gap,
       numHMetrics: numH,
-      locaOff: locaOff,
-      locaLen: locaLen,
-      glyfOff: glyfOff,
-      glyfLen: glyfLen,
-      cmapOff: cmapOff,
-      cmapLen: cmapLen,
-      hmtxOff: hmtxOff,
-      hmtxLen: hmtxLen,
-      kernOff: kernOff,
-      kernLen: kernLen,
-      kernL: kernL,
-      kernR: kernR,
-      kernV: kernV,
+      locaOff,
+      locaLen,
+      glyfOff,
+      glyfLen,
+      cmapOff,
+      cmapLen,
+      hmtxOff,
+      hmtxLen,
+      kernOff,
+      kernLen,
+      kernL,
+      kernR,
+      kernV,
     },
   )
 }
@@ -896,7 +896,7 @@ impl Path {
       ends.push(xy.len() / 2);
       ring += 1;
     }
-    Ok(geom.Poly { xy: xy, ringEnds: ends })
+    Ok(geom.Poly { xy, ringEnds: ends })
   }
 
   /// The path as a fillable `geom.Poly` — one ring per contour, every
@@ -1224,7 +1224,7 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
     start = end + 1;
     c += 1;
   }
-  Ok(Path { segs: segs, ringEnds: ringEnds })
+  Ok(Path { segs, ringEnds })
 }
 
 // The composite glyph outline: components with xy offsets and F2Dot14
@@ -1354,5 +1354,5 @@ fn parseComposite(
       more = false;
     }
   }
-  Ok(Path { segs: segs, ringEnds: ringEnds })
+  Ok(Path { segs, ringEnds })
 }

@@ -225,7 +225,7 @@ impl Color {
     let sum = max + min;
     let l = (sum + 1) / 2;
     if d == 0 {
-      return Hsl { h: 0, s: 0, l: l };
+      return Hsl { h: 0, s: 0, l };
     }
     // The saturation: chroma over the headroom the lightness leaves,
     // round-half-up — the denominator is 1..255 exactly when d > 0.
@@ -530,7 +530,7 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
   } else {
     255
   };
-  Ok(Rgba { r: vals[0], g: vals[1], b: vals[2], a: a })
+  Ok(Rgba { r: vals[0], g: vals[1], b: vals[2], a })
 }
 
 /// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` into the color. The alpha
