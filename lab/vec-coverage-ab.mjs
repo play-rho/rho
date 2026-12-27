@@ -25,7 +25,7 @@
  * SIMD-off build of every kernel compiles, runs the same stdout, and
  * carries no window call at all (the differential the law promises).
  * Empty and tail lengths ride the exactness sweep in the compiler suite
- * (vec148.test.ts); the 257-element config here times the per-call shape
+ * (vec.test.ts); the 257-element config here times the per-call shape
  * the tail shape costs.
  *
  * Usage: pnpm build && node lab/vec-coverage-ab.mjs [--out-dir lab/results]
@@ -275,7 +275,7 @@ const kernelSource = (shape, variant, n, reps) => {
   }`;
   const prelude = spec.prelude !== undefined ? `${spec.prelude(n)}
 ` : "";
-  return `// vec148 coverage: ${shape} ${variant}, n=${n}, reps=${reps}
+  return `// vec coverage: ${shape} ${variant}, n=${n}, reps=${reps}
 fn main() -> i32 {
   let n = ${n};
 ${arraysFor(shape, n)}
@@ -442,7 +442,7 @@ async function v8Leg(ALL) {
         } catch (err) {
           // A trapping kernel dumps its generated source beside /tmp so the
           // harness failure names the exact spelling that broke.
-          writeFileSync(`/tmp/vec148-ab-fail-${cfg.name}-${side}.rho`, ALL.get(`${cfg.name}/${side}`).src);
+          writeFileSync(`/tmp/vec-coverage-fail-${cfg.name}-${side}.rho`, ALL.get(`${cfg.name}/${side}`).src);
           throw err;
         }
         const ms = performance.now() - t0;

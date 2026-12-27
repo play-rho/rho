@@ -45,7 +45,7 @@ import type { VectorizeRemark } from "../src/index.js";
  * invariant`, `offset mismatch`, `offset alignment`, `negative constant
  * offset`) in vec-offset, and `body shape` / `unsupported call` /
  * `trap parity` / `heap element` / `unsupported op` / `shift count` /
- * `bound is not a length` in vec148 (vec-guard and vec-offset pin `body
+ * `bound is not a length` in vec (vec-guard and vec-offset pin `body
  * shape` too).
  */
 
