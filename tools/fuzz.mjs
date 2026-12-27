@@ -240,8 +240,8 @@
 // records, not reded on top — a watchdog red would make every ordinary
 // full-mix window red until the underlying engine class is cured, hiding
 // the compiler's own failures behind the fence. The watchdog is the runner
-// of item 164; the harness itself must still be launched under it (the
-// lane rule), which bounds the in-thread compile the same way.
+// the compile pipeline itself; the harness must still be launched under
+// it (the lane rule), which bounds the in-thread compile the same way.
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import zlib from "node:zlib";
@@ -5675,8 +5675,8 @@ function typeEq(a, b) {
 // Every executable program a seed draws — the generated families (gen,
 // stress, inflate, async and every other runCompiled caller), the corpus
 // mutants and the surface shapes alike — runs in a child process of its own,
-// launched under the memory watchdog (tools/memwatch.py, item 164's runner).
-// The watchdog gives the child a hard per-process resident-memory budget and
+// launched under the memory watchdog (tools/memwatch.py, the runner the
+// root scripts wrap). The watchdog gives the child a hard per-process resident-memory budget and
 // a wall timeout; what the generators cannot bound by construction — native
 // memory inside V8's lazy compilation of a huge generated function — can
 // therefore only ever cost the child its budget, never this process its
