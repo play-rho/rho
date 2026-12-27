@@ -218,6 +218,18 @@ const RESERVED_PINS: ReadonlyMap<TokenKind, { word: string; pin: string; what: s
   ["Derive", { word: "derive", pin: "a future '#[derive]' pin", what: "attribute '#[derive]'", example: "derived" }],
 ]);
 
+/**
+ * The builtin type spellings an impl block's parameter list refuses by name,
+ * at the parse: `impl [` always begins the block's own parameter list (an
+ * impl target is never a fixed-array type), so a bracket holding one of
+ * these is the near-miss — a stray bracket meant for the target — and the
+ * parser's teaching word fires here, never the checker's late shadow error.
+ */
+const IMPL_PARAM_TYPE_NEAR_MISS: ReadonlySet<string> = new Set([
+  "i32", "i64", "f32", "f64", "bool", "byte", "u32", "u64", "u16", "i8", "i16", "char", "string",
+  "Array", "Map", "Set", "Weak", "Option", "Result", "Bytes", "Slice",
+]);
+
 /** The reserved-word refusal the identifier expectations share, at `span`. */
 function reservedWordMessage(pin: { word: string; pin: string }): string {
   return `'${pin.word}' is a reserved word — reserved for ${pin.pin}`;
@@ -1202,7 +1214,7 @@ class Parser {
     const nameSpan = nameTok?.span ?? this.peek().span;
     // Type parameters are parsed for a clean `]` recovery but always rejected
     // by the checker: monomorphization has no host function to instantiate.
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(false);
     const params = this.parseParamList();
 
     let returnType: TypeExpr | undefined;
@@ -1444,21 +1456,27 @@ class Parser {
    * Parse the `[T, U: Draw + Hashable]` type parameter list of a declaration.
    * Returns every parameter's bare name — the plain type parameters AND the
    * `const N: i32` value parameters, in written order — plus the const
-   * parameters' own declarations and, when at least one plain parameter
-   * carries a `: Trait (+ Trait)*` bound, the bounds as written. A `const`
-   * parameter takes no trait bound (its argument is a value the type system
-   * compares, never a type a trait impl satisfies); the `const` keyword and
-   * the `: Type` are its whole head.
+   * parameters' own declarations, the phantom parameters' names (the
+   * contextual `phantom` marker before a plain parameter's name), and, when
+   * at least one plain parameter carries a `: Trait (+ Trait)*` bound, the
+   * bounds as written. A `const` parameter takes no trait bound (its
+   * argument is a value the type system compares, never a type a trait impl
+   * satisfies); the `const` keyword and the `: Type` are its whole head. The
+   * `phantom` marker is legal only in a struct's or an enum's list — the one
+   * declaration family whose appearance law needs the escape — and refused
+   * with the teaching word everywhere else.
    */
-  private parseTypeParams(): {
+  private parseTypeParams(allowPhantom: boolean): {
     names: string[];
     constParams?: ConstParamDecl[];
     bounds?: TypeParamBound[];
+    phantoms?: string[];
   } | undefined {
     if (!this.eat("LBracket")) return undefined;
     const params: string[] = [];
     let constParams: ConstParamDecl[] | undefined;
     let bounds: TypeParamBound[] | undefined;
+    let phantoms: string[] | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       if (this.at("Const")) {
         this.advance(); // 'const'
@@ -1474,9 +1492,29 @@ class Parser {
         if (!this.eat("Comma")) break;
         continue;
       }
+      // The phantom marker: the contextual word `phantom` before a plain
+      // parameter's name (`struct W[T, phantom M]`). Read as a marker only
+      // when a name follows it — a parameter actually NAMED `phantom`
+      // (`struct W[phantom]`) parses as the name, exactly like every other
+      // contextual keyword in the grammar.
+      let phantom = false;
+      if (this.at("Ident") && this.peek().text === "phantom" && this.peek(1).kind === "Ident") {
+        if (!allowPhantom) {
+          this.error(
+            "the 'phantom' marker belongs to a struct's or an enum's parameter list — a parameter of a fn, a trait or an impl block needs no marker, because the appearance law never runs on it; drop 'phantom' here",
+            this.peek().span,
+          );
+        }
+        phantom = true;
+        this.advance(); // 'phantom'
+      }
       const tok = this.expect("Ident", "type parameter name");
       if (!tok) break;
       params.push(tok.text);
+      if (phantom) {
+        phantoms = phantoms ?? [];
+        phantoms.push(tok.text);
+      }
       if (this.eat("Colon")) {
         const traits: { name: string; nameSpan: Span; assoc?: AssocConstraint[] }[] = [];
         while (!this.at("RBracket") && !this.atEof()) {
@@ -1536,9 +1574,12 @@ class Parser {
       if (!this.eat("Comma")) break;
     }
     this.expect("RBracket", "']'");
-    const out: { names: string[]; constParams?: ConstParamDecl[]; bounds?: TypeParamBound[] } = { names: params };
+    const out: { names: string[]; constParams?: ConstParamDecl[]; bounds?: TypeParamBound[]; phantoms?: string[] } = {
+      names: params,
+    };
     if (constParams !== undefined) out.constParams = constParams;
     if (bounds !== undefined) out.bounds = bounds;
+    if (phantoms !== undefined) out.phantoms = phantoms;
     return out;
   }
 
@@ -1819,7 +1860,7 @@ class Parser {
       // count of its own — and the declaration-time laws (duplicates, const
       // parameters, bounds) live in the checker, the same split the impl
       // methods' own parameters follow.
-      const typeParams = this.parseTypeParams();
+      const typeParams = this.parseTypeParams(false);
       const params = this.parseParamList();
       let returnType: TypeExpr | undefined;
       if (this.eat("Arrow")) {
@@ -1887,6 +1928,23 @@ class Parser {
 
   private parseImplDecl(startSpan: Span, attributes: Attribute[]): ImplDecl {
     this.expect("Impl", "'impl'");
+    // The block's own parameter list (`impl[T: Dtype] NdArray[T]`): the
+    // bounded-impl spelling, the same grammar a struct's or an fn's list
+    // takes (bounds included). The bracket ALWAYS begins the list — an impl
+    // target can never legally be a fixed-array type — so a parameter that
+    // names a builtin type is the near-miss the parser teaches here, never a
+    // late shadow error from the checker.
+    const blockParams = this.parseTypeParams(false);
+    if (blockParams !== undefined) {
+      for (const name of blockParams.names) {
+        if (IMPL_PARAM_TYPE_NEAR_MISS.has(name)) {
+          this.error(
+            `type parameter '${name}' of the impl block shadows the type '${name}' — 'impl [' always begins the block's parameter list ('impl[T: Bound] Target[T]'), because an impl target is never a fixed-array type; the brackets never carry the target`,
+            this.peek().span,
+          );
+        }
+      }
+    }
     const firstType = this.parseTypeExpr();
     let traitName: string | undefined;
     let traitNameSpan: Span | undefined;
@@ -2037,6 +2095,11 @@ class Parser {
       methods,
       span: mergeSpans(startSpan, endSpan),
     };
+    if (blockParams !== undefined) {
+      decl.typeParams = blockParams.names;
+      if (blockParams.constParams !== undefined) decl.constParams = blockParams.constParams;
+      if (blockParams.bounds !== undefined) decl.typeParamBounds = blockParams.bounds;
+    }
     if (assocTypes.length > 0) decl.assocTypes = assocTypes;
     if (assocConsts.length > 0) decl.assocConsts = assocConsts;
     if (attributes.length > 0) decl.attributes = attributes;
@@ -2067,7 +2130,7 @@ class Parser {
     } else {
       this.error("expected 'ext' — the extension block spells 'ext' before its target type", this.peek().span);
     }
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(false);
     const targetType = this.parseTypeExpr();
     this.expect("LBrace", "'{'");
     const methods: FnDecl[] = [];
@@ -2131,7 +2194,7 @@ class Parser {
     const nameTok = this.expect("Ident", "function name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(false);
     const params = this.parseParamList();
 
     let returnType: TypeExpr | undefined;
@@ -2168,7 +2231,7 @@ class Parser {
     const nameTok = this.expect("Ident", "struct name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(true);
 
     this.expect("LBrace", "'{'");
     const fields: StructField[] = [];
@@ -2219,6 +2282,7 @@ class Parser {
       decl.typeParams = typeParams.names;
       if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
+      if (typeParams.phantoms !== undefined) decl.phantomParams = typeParams.phantoms;
     }
     return decl;
   }
@@ -2228,7 +2292,7 @@ class Parser {
     const nameTok = this.expect("Ident", "enum name");
     const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
-    const typeParams = this.parseTypeParams();
+    const typeParams = this.parseTypeParams(true);
 
     this.expect("LBrace", "'{'");
     const variants: EnumVariant[] = [];
@@ -2295,6 +2359,7 @@ class Parser {
       decl.typeParams = typeParams.names;
       if (typeParams.constParams !== undefined) decl.constParams = typeParams.constParams;
       if (typeParams.bounds !== undefined) decl.typeParamBounds = typeParams.bounds;
+      if (typeParams.phantoms !== undefined) decl.phantomParams = typeParams.phantoms;
     }
     return decl;
   }

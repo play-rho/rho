@@ -412,6 +412,24 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
     if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
       continue;
     }
+    // The candidate gate's editor mirror: a block that bounds the type's
+    // parameters lists its methods only where the receiver's type argument
+    // carries the bounds — the same truth the checker resolves at the call,
+    // where a dropped block's member refuses with the missing bound named.
+    if (
+      item.typeParams !== undefined &&
+      item.typeParams.length > 0 &&
+      item.typeParamBounds !== undefined &&
+      item.typeParamBounds.length > 0
+    ) {
+      const carries = item.typeParamBounds.every((bound) => {
+        const pos = item.typeParams!.indexOf(bound.param);
+        const arg = receiverArgs?.[pos];
+        if (arg === undefined) return false;
+        return bound.traits.every((t) => srcBoundHoldsFor(doc, t.name, arg));
+      });
+      if (!carries) continue;
+    }
     // The impl's own parameter names (`impl Pair[T]` -> `["T"]`): authored on
     // the target type's argument list, one plain name per parameter.
     const paramNames = item.targetType.typeArgs
@@ -420,6 +438,43 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
     for (const method of item.methods) pushMethod(method, paramNames);
   }
   return items;
+}
+
+/**
+ * The traits whose primitive answer the compiler itself provides: a bound
+ * naming one of these holds for a primitive argument no source impl spells
+ * (the operator and structural families).
+ */
+const SRC_BUILTIN_TRAIT_BASES = new Set([
+  "Eq", "Cmp", "Show", "Clone", "Add", "Sub", "Mul", "Div", "Rem", "Neg",
+  "BitAnd", "BitOr", "BitXor", "Shl", "Shr",
+]);
+
+const SRC_PRIMITIVES = new Set([
+  "i32", "i64", "u32", "u64", "i8", "i16", "u16", "byte", "f32", "f64", "bool", "char", "string",
+]);
+
+/**
+ * Whether the receiver's concrete argument carries a bound trait — the
+ * source-level mirror of the checker's hasTraitImpl: an impl of the trait
+ * targeting the argument (an exact concrete header, or the type's own
+ * all-bare template form) answers yes. The compiler's per-instantiation
+ * answer is the truth; this gate only hides what no visible impl could
+ * satisfy, so the compiler-provided families keep their primitives listed.
+ */
+function srcBoundHoldsFor(doc: AnalysisDoc, traitName: string, argText: string): boolean {
+  if (SRC_PRIMITIVES.has(argText) && SRC_BUILTIN_TRAIT_BASES.has(baseTypeName(traitName))) return true;
+  for (const item of doc.module.items) {
+    if (item.kind !== "ImplDecl" || item.traitName === undefined) continue;
+    if (item.traitName !== traitName) continue;
+    if (item.targetType.kind !== "NamedType") continue;
+    if (baseTypeName(item.targetType.name) !== baseTypeName(argText)) continue;
+    const args = item.targetType.typeArgs.map((a) => (a.kind === "NamedType" ? (a as { name: string }).name : ""));
+    const blockParams = item.typeParams ?? [];
+    const isTemplate = args.length > 0 && args.every((a, i) => a === blockParams[i]);
+    if (isTemplate || item.targetType.name === argText) return true;
+  }
+  return false;
 }
 
 /**

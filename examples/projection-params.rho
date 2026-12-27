@@ -1,0 +1,71 @@
+// title: Projection parameters and phantom parameters
+
+// A type parameter named through an associated-type projection counts as
+// appearing in a field type, and a `phantom` parameter is named in no field
+// type at all — spelled explicitly at every construction.
+
+import "std/test";
+
+// The cell protocol: an element type names its storage as an associated type.
+trait Cell {
+  type Store;
+}
+
+struct Scalar {
+  n: i32,
+}
+
+impl Cell for Scalar {
+  type Store = i32;
+}
+
+struct Wide {
+  n: i64,
+}
+
+impl Cell for Wide {
+  type Store = i64;
+}
+
+// The handle whose buffer element type is a projection of its parameter: the
+// field reads `T`'s associated Store type, and resolves per instantiation.
+struct Row[T: Cell] {
+  data: Array[T.Store],
+}
+
+fn filled[T: Cell](n: i32) -> Row[T] {
+  return Row { data: Array.new(n, 0) };
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let a: Row[Scalar] = filled[Scalar](4);
+  let b: Row[Wide] = filled[Wide](2);
+  s.eq(
+    "a projection-only field instantiates at each impl of the bound",
+    6,
+    a.data.len() + b.data.len(),
+  );
+
+  let mut row: Row[Scalar] = filled[Scalar](2);
+  row.data.set(1, 9);
+  s.eq("the projection field's cells read and write per instantiation", 9, row.data.get(1));
+
+  // A phantom parameter: named in no field type, so no value could ever
+  // infer it — the construction spells its type argument, through the
+  // explicit list or the annotation.
+  let t1 = Tagged[i32, byte] { v: 5 };
+  let t2: Tagged[string, i64] = Tagged { v: "ok" };
+  s.eq("a phantom parameter rides the explicit type-argument list", 5, t1.v);
+  s.eq("a phantom parameter rides the annotation", "ok", t2.v);
+
+  println(s.report());
+  s.exitCode()
+}
+
+// The phantom shape: `M` rides the parameter list and every construction
+// spells it, while `T` carries the value.
+struct Tagged[T, phantom M] {
+  v: T,
+}

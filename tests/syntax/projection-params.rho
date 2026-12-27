@@ -1,0 +1,84 @@
+// title: projection parameters — a parameter named through a projection, and phantom parameters
+
+import "std/test";
+
+// The cell protocol: an element type names its storage as an associated type.
+trait Cell {
+  type Store;
+}
+
+struct Scalar {
+  n: i32,
+}
+
+impl Cell for Scalar {
+  type Store = i32;
+}
+
+struct Wide {
+  n: i64,
+}
+
+impl Cell for Wide {
+  type Store = i64;
+}
+
+// The parameter is named ONLY through the projection: the field's element
+// type reads the parameter's associated Store type, and the field resolves
+// per instantiation exactly like a field that names the parameter directly.
+struct Row[T: Cell] {
+  data: Array[T.Store],
+}
+
+// The projection beside a direct field: the mixed shape keeps both laws.
+struct Mixed[T: Cell] {
+  head: T,
+  tail: Array[T.Store],
+}
+
+// The payload shape: a variant payload names the parameter through the
+// projection too.
+enum Bag[T: Cell] {
+  One(T),
+  Many(Array[T.Store]),
+}
+
+// A phantom parameter: named in no field type, so no value could ever infer
+// it — every construction spells its type argument, through the explicit
+// list or the annotation.
+struct Tagged[T, phantom M] {
+  v: T,
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let row: Row[Scalar] = Row { data: Array.new(4, 0) };
+  let wide: Row[Wide] = Row { data: Array.new(2, 0) };
+  s.eq(
+    "a projection-only field instantiates at each impl of the bound",
+    6,
+    row.data.len() + wide.data.len(),
+  );
+
+  let mut mutRow: Row[Scalar] = Row { data: Array.new(2, 0) };
+  mutRow.data.set(1, 9);
+  s.eq("the projection field's cells read and write per instantiation", 9, mutRow.data.get(1));
+
+  let m: Mixed[Wide] = Mixed { head: Wide { n: 3 }, tail: Array.new(1, 0) };
+  s.eq("a projection beside a direct field keeps both laws", 4, m.head.n + m.tail.len());
+
+  let bag: Bag[Scalar] = Bag.Many(Array.new(3, 0));
+  s.eq("an enum payload names its parameter through a projection", 3, match bag {
+    Bag.Many(a) => a.len(),
+    Bag.One(_) => 1,
+  });
+
+  let t1 = Tagged[i32, byte] { v: 5 };
+  let t2: Tagged[string, i64] = Tagged { v: "ok" };
+  s.eq("a phantom parameter rides the explicit type-argument list", 5, t1.v);
+  s.eq("a phantom parameter rides the annotation", "ok", t2.v);
+
+  println(s.report());
+  s.exitCode()
+}

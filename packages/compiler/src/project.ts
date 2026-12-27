@@ -2229,6 +2229,21 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   // module's own `impl Pair` spell the same merged target), so the law's
   // evidence rides the declaration.
   decl.originModule = ctx.mod.prefix;
+  // The block's own bounds name this module's traits exactly like a fn's:
+  // the bounded-impl spelling's bounds are additional bounds the block
+  // resolves its members through, and an unqualified bound must gain the
+  // module prefix or it dangles after the merge (rewriteFnDecl's law).
+  if (ctx.mod.prefix !== "" && decl.typeParamBounds !== undefined) {
+    for (const bound of decl.typeParamBounds) {
+      for (const trait of bound.traits) {
+        if (!trait.name.includes(".") && ctx.mod.traits.has(trait.name)) {
+          trait.name = ctx.mod.prefix + trait.name;
+        } else {
+          trait.name = rewriteQualifiedHead(trait.name, ctx, trait.nameSpan);
+        }
+      }
+    }
+  }
   if (decl.traitName !== undefined) {
     if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
       decl.traitName = ctx.mod.prefix + decl.traitName;

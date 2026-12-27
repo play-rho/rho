@@ -491,6 +491,22 @@ export const SYNTAX_INVENTORY = [
     sections: ["Generics"],
   },
   {
+    file: "projection-params.rho",
+    group: "composite",
+    spellings: ["struct Row[T: Cell] { data: Array[T.Store] }", "struct Tagged[T, phantom M] { }"],
+    spec: ["projection parameters", "phantom parameter", "Array[T.Store]"],
+    readme: [],
+    sections: ["Generics", "Projection parameters and phantom parameters"],
+  },
+  {
+    file: "impl-bounds.rho",
+    group: "composite",
+    spellings: ["impl[T: Fold] Grid[T] { }", "impl[T: Fold] Wrap for Box[T] { }"],
+    spec: ["impl block bounds", "impl[T: Dtype] NdArray[T]", "bounds never specialize"],
+    readme: [],
+    sections: ["Generics", "Impl block bounds"],
+  },
+  {
     file: "const-generics.rho",
     group: "composite",
     spellings: [

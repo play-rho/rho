@@ -444,6 +444,16 @@ return class extends Base {
       }
       bindings.set(param, args[i]!);
     });
+    // The owner's merged bounds: the declaration's own joined with the
+    // resolved impl block's (`impl[T: Dtype] NdArray[T]`'s `[T: Dtype]`) —
+    // inside the block the parameter carries every bound, so the signature
+    // and the body resolve their projections per instance. Bounds never
+    // specialize: the block's bounds gate the candidate (the match), and
+    // here they only widen what the body's parameters carry.
+    const ownerMergedBounds = [
+      ...(genericDecl.typeParamBounds ?? []),
+      ...(impl.typeParamBounds ?? []),
+    ];
 
     // The methods table keys on the display spelling (its readers answer
     // through typeName, which spells module-qualified names with dots); the
@@ -465,7 +475,7 @@ return class extends Base {
     this.constBindings = methodConstBindings.size > 0 ? methodConstBindings : undefined;
     // The method signature resolves against the type's own bounds (a
     // projection on a bounded parameter reads them).
-    this.activeBounds = genericDecl.typeParamBounds;
+    this.activeBounds = ownerMergedBounds.length > 0 ? ownerMergedBounds : undefined;
     let clone: FnDecl;
     let sig: FnSignature;
     try {
@@ -503,7 +513,8 @@ return class extends Base {
       selfType: instance,
       // A method parameter declared with a bare type parameter of the generic
       // target inherits the target's bounds (`impl Box[T: Shape]` bounds `x: T`).
-      paramBounds: this.bareParamBounds(method.params, templateParams, genericDecl.typeParamBounds),
+      paramBounds: this.bareParamBounds(method.params, templateParams, ownerMergedBounds),
+      ...(ownerMergedBounds.length > 0 ? { ownerBounds: ownerMergedBounds } : {}),
       depth: this.instanceDepth + 1,
     });
     return sig;
@@ -524,7 +535,7 @@ return class extends Base {
   ): FnSignature | undefined {
     const template = traitMethodTemplateOf(this, instance, methodName, wantTrait);
     if (template === undefined) return undefined;
-    const { base, traitName, method, genericDecl, bindings } = template;
+    const { base, traitName, method, genericDecl, bindings, impl: templateImpl } = template;
     const traitConstBindings = new Map<string, ConstArgValue>();
     genericDecl.typeParams!.forEach((param, i) => {
       const c = instance.def.constArgs?.[i];
@@ -550,8 +561,14 @@ return class extends Base {
     // The impl materializes against the TYPE's own bounds (a projection on a
     // bounded parameter of the signature reads them) under the trait's
     // associated-member context (the requirement's bare `Item` and
-    // `Self.Item` answer through this impl's bindings).
-    this.activeBounds = genericDecl.typeParamBounds;
+    // `Self.Item` answer through this impl's bindings). The trait impl
+    // block's own bounds join: inside the block the parameter carries every
+    // bound, the declaration's and the block's.
+    const ownerMergedBounds = [
+      ...(genericDecl.typeParamBounds ?? []),
+      ...(templateImpl.typeParamBounds ?? []),
+    ];
+    this.activeBounds = ownerMergedBounds.length > 0 ? ownerMergedBounds : undefined;
     let clone: FnDecl;
     let sig: FnSignature;
     let reqRet: RhoType;
@@ -604,7 +621,8 @@ return class extends Base {
       bindings,
       ...(traitConstBindings.size > 0 ? { constBindings: traitConstBindings } : {}),
       selfType: instance,
-      paramBounds: this.bareParamBounds(method.params, genericDecl.typeParams!, genericDecl.typeParamBounds),
+      paramBounds: this.bareParamBounds(method.params, genericDecl.typeParams!, ownerMergedBounds),
+      ...(ownerMergedBounds.length > 0 ? { ownerBounds: ownerMergedBounds } : {}),
       depth: this.instanceDepth + 1,
     });
     return sig;
@@ -745,8 +763,15 @@ return class extends Base {
       this.currentSelfType = instance.selfType;
       this.instanceParamBounds = instance.paramBounds;
       // The body's type positions resolve against the declaration's own
-      // bounds (a projection `T.Item` reads the traits bounding `T`).
-      this.activeBounds = instance.decl.typeParamBounds;
+      // bounds (a projection `T.Item` reads the traits bounding `T`). An
+      // impl-materialized method joins its OWNER's merged bounds (the
+      // declaration's and the impl block's): inside the block the parameter
+      // carries every bound, and a projection spelled outside any bare
+      // parameter still resolves.
+      this.activeBounds =
+        instance.ownerBounds !== undefined && instance.ownerBounds.length > 0
+          ? [...instance.ownerBounds, ...(instance.decl.typeParamBounds ?? [])]
+          : instance.decl.typeParamBounds;
       this.instanceDepth = instance.depth;
       try {
         this.checkFnBody(instance.decl, this.functions.get(instance.mangled)!);

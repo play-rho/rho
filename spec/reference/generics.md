@@ -140,6 +140,51 @@ modules section).
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
 
+### Projection parameters and phantom parameters
+
+- A generic struct's or enum's parameter must be determinable at every
+  construction: a field or variant payload type names it — directly, or through an
+  associated-type projection, which names its head (`data: Array[T.Store]` names
+  `T`), and the field resolves per instantiation like any other. A parameter no
+  member type names is refused at the declaration (E0225) unless the declaration
+  marks it `phantom`.
+- A `phantom` parameter (`struct Tagged[T, phantom M] { v: T }`) names no field
+  type by law, so no value could ever infer it: every construction spells its type
+  argument through the explicit list (`Tagged[i32, byte] { ... }`) or the
+  annotation (`let t: Tagged[string, i64] = ...`), and a construction that leaves
+  it to inference is refused at that site (E0225), naming the valve. The marker is
+  a struct's or an enum's parameter-list word — a fn, trait or impl block never
+  carries it.
+- A static path through a projection (`T.C.fromBits(...)`) stays refused: the
+  conversion is a trait method, reached through the type parameter, never through
+  the projected type.
+
+### Impl block bounds
+
+- An impl block may bound a type parameter the declaration leaves free —
+  `impl[T: Dtype] NdArray[T] { ... }` (inherent) and `impl[T: Dtype] Add for
+  NdArray[T]` (a trait impl) both parse. The declaration's own bounds still hold;
+  the block's are additional, and the block's parameter list names the type's own
+  parameters, in order, with the target spelled whole — a bounded block is a
+  template over every carrying instance, and fixing a subset of the parameters
+  keeps the unbounded spelling (`impl NdArray[i32, U]`).
+- A member of a bounded block — a method, an operator, a trait requirement — is a
+  candidate for an instance only where the instance's type argument carries the
+  block's bound. A call that does not carry it refuses naming the missing bound
+  and the block (E0254); the editor's completions hide the member the same way.
+- Coherence: at most one impl of one trait for one generic type head, whatever
+  its bounds — a bounded and an unbounded impl of one trait for the same head
+  overlap and refuse (E0207), as two bounded ones do; bounds never specialize.
+  Two inherent blocks on one type whose bounds differ may not declare the same
+  method name — blocks do not overload, so the second declaration refuses
+  (E0230), while two blocks whose bounds coincide refuse as the identical
+  patterns they are (E0207).
+- Inside the block the parameter carries every bound, the declaration's and the
+  block's — a projection (`T.Compute`), an operator and a method call on the
+  parameter resolve alike. Monomorphization stays per instantiation: a bounded
+  block's methods compile per carrying instance with no runtime test of the
+  bound, and a block whose bound no instantiation carries never materializes.
+
 ### Const generics
 
 - A type parameter may be a `const` of scalar type: the head writes `const N: i32`,

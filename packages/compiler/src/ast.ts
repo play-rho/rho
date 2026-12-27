@@ -323,6 +323,15 @@ export interface StructDecl {
   constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
+  /**
+   * The `phantom` parameters (`struct W[T, phantom M]`), in written order:
+   * parameters marked `phantom` in the declaration's parameter list. The
+   * appearance check skips them — no field type names one by law, so no
+   * value could ever infer it — and every construction spells its type
+   * argument explicitly (the literal's argument list, or the annotation).
+   * Absent when the declaration marks none.
+   */
+  phantomParams?: string[];
   fields: StructField[];
   span: Span;
 }
@@ -353,6 +362,13 @@ export interface EnumDecl {
   constParams?: ConstParamDecl[];
   /** Trait bounds of the type parameters; present when at least one is bounded. */
   typeParamBounds?: TypeParamBound[];
+  /**
+   * The `phantom` parameters (`enum E[T, phantom M]`), in written order: the
+   * same law a struct's carries — no variant payload names one, and every
+   * construction spells its type argument explicitly. Absent when the
+   * declaration marks none.
+   */
+  phantomParams?: string[];
   variants: EnumVariant[];
   span: Span;
 }
@@ -478,6 +494,18 @@ export interface ImplDecl {
   kind: "ImplDecl";
   /** The `#[...]` attributes spelled directly above the declaration. */
   attributes?: Attribute[];
+  /**
+   * The block's own type parameters (`impl[T: Dtype] NdArray[T]`'s `[T: Dtype]`),
+   * type and `const` alike in written order. Present only on the bounded-impl
+   * spelling: the list names the target type's own parameters, in order, and
+   * the bounds it spells are ADDITIONAL to the declaration's — the block's
+   * members resolve only where an instance's type argument carries them.
+   */
+  typeParams?: string[];
+  /** The block's own `const` parameters (`impl[const N: i32] Row[N]`), in written order — see ConstParamDecl. */
+  constParams?: ConstParamDecl[];
+  /** Trait bounds spelled on the block's parameters; present when at least one is bounded. */
+  typeParamBounds?: TypeParamBound[];
   traitName?: string;
   traitNameSpan?: Span;
   /**

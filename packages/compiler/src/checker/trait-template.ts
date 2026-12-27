@@ -46,6 +46,14 @@ export function traitMethodTemplateOf(
   let method: FnDecl | undefined;
   for (const [trait, candidate] of byTrait) {
     if (wantTrait !== undefined && trait !== wantTrait) continue;
+    // The candidate gate: a bounded template's members resolve only where
+    // the instance's type argument carries the template's own bounds — a
+    // bound-dropped block is no candidate at all (the E0254 voice names the
+    // missing bound at the call). Bounds never specialize.
+    if (candidate.typeParamBounds !== undefined && candidate.typeParamBounds.length > 0) {
+      const params = chk.genericStructs.get(base)?.typeParams ?? chk.genericEnums.get(base)?.typeParams ?? [];
+      if (!chk.boundsCarriedByArgs(candidate.typeParamBounds, instance.def.typeArgs ?? [], params)) continue;
+    }
     const found = candidate.methods.find((m) => m.name === methodName);
     if (found !== undefined) {
       impl = candidate;

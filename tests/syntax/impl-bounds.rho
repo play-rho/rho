@@ -1,0 +1,135 @@
+// title: impl block bounds — a block bounds the type's parameters, its members resolve where the bound holds
+
+import "std/test";
+
+// The declaration leaves the parameter free; the impl blocks bound it. Two
+// blocks, two bounds, one type: disjoint method sets ride disjoint
+// candidate sets.
+struct Grid[T] {
+  v: T,
+}
+
+trait Fold {
+  fn twice(self) -> i32;
+}
+
+impl Fold for i32 {
+  fn twice(self) -> i32 {
+    return self * 2;
+  }
+}
+
+impl Fold for f64 {
+  fn twice(self) -> i32 {
+    return 200;
+  }
+}
+
+impl[T: Fold] Grid[T] {
+  fn cell(self) -> i32 {
+    return self.v.twice();
+  }
+}
+
+trait Tag {
+  fn tag(self) -> i32;
+}
+
+impl Tag for i32 {
+  fn tag(self) -> i32 {
+    return 1;
+  }
+}
+
+impl[T: Tag] Grid[T] {
+  fn mark(self) -> i32 {
+    return self.v.tag();
+  }
+}
+
+// Inside the block the parameter carries every bound — the declaration's
+// and the block's — for projections and method calls alike.
+trait Cell {
+  type Store;
+}
+
+impl Cell for i32 {
+  type Store = i32;
+}
+
+struct W[T] {
+  v: T,
+}
+
+impl[T: Cell] W[T] {
+  fn fill(self) -> i32 {
+    let cells: Array[T.Store] = Array.new(3, self.v);
+    return cells.len();
+  }
+}
+
+// A bounded trait impl: consumed from generic code bounded by the trait.
+struct Box[T] {
+  v: T,
+}
+
+trait Wrap {
+  type Inner;
+  fn unwrap(self) -> Self.Inner;
+}
+
+impl[T: Fold] Wrap for Box[T] {
+  type Inner = T;
+
+  fn unwrap(self) -> T {
+    return self.v;
+  }
+}
+
+fn unwrapTwice[T: Fold](b: Box[T]) -> i32 {
+  return b.unwrap().twice();
+}
+
+// An operator through a bounded block: the operator trait's impl admits `+`
+// exactly where the bound holds.
+struct Acc[T] {
+  v: T,
+}
+
+trait Plus {
+  fn plusOne(self) -> i32;
+}
+
+impl Plus for i32 {
+  fn plusOne(self) -> i32 {
+    return self + 1;
+  }
+}
+
+impl[T: Plus] Add for Acc[T] {
+  fn add(self, other: Acc[T]) -> Acc[T] {
+    return Acc { v: self.v };
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let gi: Grid[i32] = Grid { v: 21 };
+  let gf: Grid[f64] = Grid { v: 1.5 };
+  s.eq("a bounded block's method resolves per carrying instance", 42, gi.cell());
+  s.eq("a second bound's block answers its own rows", 200, gf.cell());
+  s.eq("a second bounded block on one type", 1, Grid { v: 9 }.mark());
+
+  let w: W[i32] = W { v: 5 };
+  s.eq("the block's projection resolves through the block's bound", 3, w.fill());
+
+  let b: Box[i32] = Box { v: 10 };
+  s.eq("a bounded trait impl consumes from bounded generic code", 20, unwrapTwice(b));
+
+  let sum = Acc[i32] { v: 1 } + Acc[i32] { v: 2 };
+  s.eq("an operator resolves through a bounded block", 2, sum.v.plusOne());
+
+  println(s.report());
+  s.exitCode()
+}

@@ -1,6 +1,6 @@
 // The type checker, impl collection: operator/Drop/Show/From/ToJson/FromJson impls and their lookup helpers, the impl-ownership laws (the module law, the partial inherent impls, coherence, the orphan rule) and the ext blocks.
 
-import { ConstParamDecl, ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr } from "../ast.js";
+import { ConstParamDecl, ExtDecl, FnDecl, ImplDecl, Module, TraitDecl, TypeExpr, TypeParamBound } from "../ast.js";
 import { Span } from "../span.js";
 import {
   ConstArgValue,
@@ -34,13 +34,23 @@ return class extends Base {
    * `impl Pair[i32]` is the mis-parameterized case this reports); a trait impl
    * is the generic case only when its arguments are bare parameter names —
    * concrete arguments (`impl Show for Pair[i32]`) are the supported
-   * concrete-instantiation trait impl.
+   * concrete-instantiation trait impl. A block carrying its own parameter
+   * list (`impl[T: Dtype] NdArray[T]`) is the generic case when the target's
+   * arguments are exactly those names, positionally — the ext header law.
    */
   isGenericImplTarget(item: ImplDecl): boolean {
     const te = item.targetType;
     if (te.kind !== "NamedType") return false;
     const genericDecl = this.genericStructs.get(te.name) ?? this.genericEnums.get(te.name);
     if (genericDecl === undefined) return false;
+    if (item.typeParams !== undefined && item.typeParams.length > 0) {
+      return (
+        te.typeArgs.length === item.typeParams.length &&
+        te.typeArgs.every(
+          (arg, i) => arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === item.typeParams![i],
+        )
+      );
+    }
     if (item.traitName === undefined) return true;
     return (
       te.typeArgs.length === genericDecl.typeParams!.length &&
@@ -108,6 +118,61 @@ return class extends Base {
     }
     const genericDecl = this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!;
     const params = genericDecl.typeParams!;
+
+    // The block's own parameter list (`impl[T: Dtype] NdArray[T]`): the
+    // bounded-impl law. The list names the type's own parameters, in order,
+    // exactly — the template's bindings key on the type's parameter names —
+    // and the target spells them whole: a bounded block is a template over
+    // every instance whose arguments carry the bounds, and the fixed-subset
+    // law belongs to the unbounded partial-impl spelling. The declaration's
+    // own bounds still hold; the block's are additional (the coherence law:
+    // bounds never specialize — at most one impl of one trait for one
+    // generic type head, whatever its bounds).
+    const blockBounds = decl.typeParams !== undefined && decl.typeParams.length > 0 ? decl.typeParamBounds : undefined;
+    if (decl.typeParams !== undefined && decl.typeParams.length > 0) {
+      const headerOk =
+        decl.typeParams.length === params.length &&
+        decl.typeParams.every((p, i) => p === params[i]) &&
+        decl.targetType.kind === "NamedType" &&
+        decl.targetType.typeArgs.length === params.length &&
+        decl.targetType.typeArgs.every(
+          (arg, i) => arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name === params[i],
+        );
+      if (!headerOk) {
+        this.error(
+          `the impl block's parameter list binds the type's parameters: write 'impl[${params.join(", ")}] ${baseName}[${params.join(", ")}]' — the block's parameters are the type's own, in order, and the target spells them whole; a bounded block is a template over every carrying instance, and fixing a subset of the parameters keeps the unbounded spelling ('impl ${baseName}[i32, U]')`,
+          decl.targetType.span,
+          "E0230",
+        );
+        return;
+      }
+      this.validateTypeParamBounds(decl.typeParamBounds, `impl block of '${baseName}'`, params);
+    }
+
+    // The block's members validate their annotations against the block's
+    // parameters jointly, with the merged bounds active (the struct
+    // pattern): the parameter carries every bound — the declaration's and
+    // the block's — so a projection on a bounded block parameter
+    // (`T.Compute`) resolves here, and a never-called method still reports
+    // its annotations honestly. Methods with their own parameters validate
+    // through validateOwnTypeParams, whose walk threads the same bounds.
+    if (blockBounds !== undefined) {
+      const mergedValidationBounds = [...(genericDecl.typeParamBounds ?? []), ...blockBounds];
+      const blockConstList = (decl.constParams ?? []).map((c) => c.name);
+      for (const method of decl.methods) {
+        if (this.isGenericDecl(method.typeParams)) continue; // validateOwnTypeParams' walk
+        for (const param of method.params) {
+          if (param.isSelf) continue;
+          this.validateTypeExprInScope(param.type, params, `parameter '${param.name}' of method '${method.name}' of '${baseName}'`, mergedValidationBounds, blockConstList);
+        }
+        if (method.returnType !== undefined) {
+          this.validateTypeExprInScope(method.returnType, params, `return type of method '${method.name}' of '${baseName}'`, mergedValidationBounds, blockConstList);
+        }
+        walkBodyTypeExprs(method.body, (te) => {
+          this.validateTypeExprInScope(te, params, `body of method '${method.name}' of '${baseName}'`, mergedValidationBounds, blockConstList);
+        });
+      }
+    }
 
     // Associated bindings live in trait impls: an inherent impl declares no
     // trait, so there is no requirement set for a binding to answer.
@@ -248,9 +313,11 @@ return class extends Base {
         // The template's own-parameter method validates its annotations
         // against the owner's parameters jointly (the same
         // declaration-validates law the inherent templates' methods run), so
-        // a never-called method still reports an unknown type.
+        // a never-called method still reports an unknown type. The block's
+        // bounds join the declaration's in the walk: inside the block the
+        // parameter carries every bound.
         if (this.isGenericDecl(method.typeParams) && reqForMethod !== undefined && this.isGenericDecl(reqForMethod.typeParams)) {
-          this.validateOwnTypeParams(method, params, "impl");
+          this.validateOwnTypeParams(method, params, "impl", undefined, blockBounds !== undefined ? [...(genericDecl.typeParamBounds ?? []), ...blockBounds] : undefined);
         }
       }
       // Coherence, template half: a second template of the same trait over
@@ -373,6 +440,11 @@ return class extends Base {
     // A duplicate pattern is the ambiguity the resolution law refuses:
     // identical fixed sets are equally specific at every instance they
     // match, so the second block never dispatches (E0207, naming both).
+    // The bounds soften exactly one case: two blocks of one pattern whose
+    // BOUNDS differ keep disjoint candidate sets only while their method
+    // names stay disjoint — blocks do not overload, so a name both declare
+    // refuses on the second declaration (E0230, naming both headers), and
+    // the refused method never registers.
     const entries = this.genericImpls.get(baseName) ?? [];
     for (const entry of entries) {
       const sameShape =
@@ -392,7 +464,9 @@ return class extends Base {
         }
         return t === undefined ? other === undefined : other !== undefined && typesEqual(t, other);
       });
-      if (sameTypes) {
+      if (!sameTypes) continue;
+      const sameBounds = implBoundsKey(entry.bounds) === implBoundsKey(blockBounds);
+      if (sameBounds) {
         this.error(
           `two inherent impls of '${baseName}' spell the same pattern ('${this.implHeaderSpelling(baseName, free, fixed, params, fixedConst)}') — the call on a matching instance cannot pick between them (equally specific); the second block never dispatches — merge the blocks or fix a different subset of the parameters in one`,
           decl.span,
@@ -401,6 +475,18 @@ return class extends Base {
         );
         this.noteOn(this.diagnostics[this.diagnostics.length - 1], entry.decl.span, "the earlier impl of the same pattern sits here");
         return;
+      }
+      // The same pattern, different bounds: the shared-name law.
+      for (const method of [...decl.methods]) {
+        const prior = entry.decl.methods.find((m: FnDecl) => m.name === method.name);
+        if (prior === undefined) continue;
+        const diag = this.error(
+          `method '${method.name}' is declared by two impl blocks of '${baseName}' whose bounds differ ('${implBlockHeaderSpelling(entry.decl, baseName)}' and '${implBlockHeaderSpelling(decl, baseName)}') — impl methods are not overloadable: a call on an instance carrying both bounds matches both blocks equally, so the second declaration refuses; rename one method`,
+          method.nameSpan,
+          "E0230",
+        );
+        this.noteOn(diag, prior.nameSpan, "the first declaration sits here");
+        decl.methods = decl.methods.filter((m: FnDecl) => m !== method);
       }
     }
 
@@ -411,15 +497,16 @@ return class extends Base {
       // impl's at every resolution, validated here so a never-called method
       // still reports its annotations, and instantiated per call site under
       // the monomorphizer's budget (the instance key gains the method's own
-      // bindings: `Lazy[i32, string]__map__f64`).
-      this.validateOwnTypeParams(method, params, "impl");
+      // bindings: `Lazy[i32, string]__map__f64`). The block's bounds join
+      // the declaration's in the walk.
+      this.validateOwnTypeParams(method, params, "impl", undefined, blockBounds !== undefined ? [...(genericDecl.typeParamBounds ?? []), ...blockBounds] : undefined);
       if (seen.has(method.name)) {
         this.error(`duplicate method '${method.name}' in impl of '${baseName}'`, method.nameSpan, "E0230");
       }
       seen.add(method.name);
     }
 
-    entries.push({ decl, free, fixed, fixedConst });
+    entries.push({ decl, free, fixed, fixedConst, ...(blockBounds !== undefined ? { bounds: blockBounds } : {}) });
     this.genericImpls.set(baseName, entries);
   }
 
@@ -456,6 +543,7 @@ return class extends Base {
     ownerParams: string[],
     ownerLabel: string,
     ownerConstParams?: readonly string[],
+    ownerBounds?: TypeParamBound[],
   ): void {
     // A method's own CONST parameter is not in this release: the method's
     // own parameters infer from the call's arguments (the generic-method
@@ -490,13 +578,13 @@ return class extends Base {
       // materializers resolve it against the instance. Its type expression
       // carries no user-written name to validate.
       if (param.isSelf) continue;
-      this.validateTypeExprInScope(param.type, scope, `parameter '${param.name}' of method '${method.name}'`);
+      this.validateTypeExprInScope(param.type, scope, `parameter '${param.name}' of method '${method.name}'`, ownerBounds);
     }
     if (method.returnType !== undefined) {
-      this.validateTypeExprInScope(method.returnType, scope, `return type of method '${method.name}'`);
+      this.validateTypeExprInScope(method.returnType, scope, `return type of method '${method.name}'`, ownerBounds);
     }
     walkBodyTypeExprs(method.body, (te) => {
-      this.validateTypeExprInScope(te, scope, `body of method '${method.name}'`);
+      this.validateTypeExprInScope(te, scope, `body of method '${method.name}'`, ownerBounds);
     });
   }
 
@@ -512,6 +600,18 @@ return class extends Base {
   }
 
   collectImplDecl(decl: ImplDecl): void {
+    // The bounded-impl spelling over a target that is no generic type's
+    // parameter form: the block's parameter list binds nothing here (the
+    // header law lives in the generic collector) — refuse with the bounded
+    // block's spelling named.
+    if (decl.typeParams !== undefined && decl.typeParams.length > 0) {
+      this.error(
+        `the impl block's parameter list binds a generic type's parameters — this target names no parameter form, so the list binds nothing; write the block over the type's parameter form ('impl[${decl.typeParams.join(", ")}] <Type>[${decl.typeParams.join(", ")}]') or drop the list`,
+        decl.targetType.span,
+        "E0230",
+      );
+      return;
+    }
     // `impl From[E] for F`: the conversion surface — `?` consults the pair,
     // and `s as F` converts through the same impl. It shares the impl
     // machinery (the `from` method lowers like any impl method) but carries
@@ -1826,4 +1926,42 @@ function methodAttributesIncludeExport(method: FnDecl): boolean {
 /** Whether `arg` is a bare name equal to one of `names`. */
 function paramsHere(names: string[], arg: { kind: string; typeArgs: unknown[]; name?: string }): boolean {
   return arg.kind === "NamedType" && arg.typeArgs.length === 0 && arg.name !== undefined && names.includes(arg.name);
+}
+
+/**
+ * The comparability key of an impl block's own bounds: two blocks' bounds
+ * coincide exactly when their keys are equal (parameter name and bound
+ * traits, in written order). Undefined bounds (an unbounded block) and an
+ * empty list read the same — neither constrains anything.
+ */
+export function implBoundsKey(bounds: TypeParamBound[] | undefined): string {
+  if (bounds === undefined || bounds.length === 0) return "";
+  return bounds.map((b) => `${b.param}:${b.traits.map((t) => t.name).join("+")}`).join(",");
+}
+
+/**
+ * The diagnostic spelling of an impl block's header, for the shared-name and
+ * coherence refusals: the bounds as written, then the target
+ * (`impl[T: Dtype] NdArray[T]`), the trait impl's trait name between
+ * (`impl[T: Dtype] Add for NdArray[T]`).
+ */
+export function implBlockHeaderSpelling(decl: ImplDecl, baseName: string): string {
+  const target = decl.targetType.kind === "NamedType" ? decl.targetType.name : baseName;
+  const args = decl.targetType.kind === "NamedType" ? decl.targetType.typeArgs.map((a) => (a.kind === "NamedType" ? a.name : "<...>")) : [];
+  const list = decl.typeParams !== undefined && decl.typeParams.length > 0 ? `[${implBoundsText(decl.typeParamBounds)}]` : "";
+  const traitPart = decl.traitName !== undefined ? `${decl.traitName} for ` : "";
+  return `impl${list} ${traitPart}${target}[${args.join(", ")}]`;
+}
+
+/** The bounds' diagnostic text (`T: Dtype + Show, U: Clone`); empty when none. */
+export function implBoundsText(bounds: TypeParamBound[] | undefined): string {
+  if (bounds === undefined || bounds.length === 0) return "";
+  return bounds
+    .map((b) => {
+      const traits = b.traits
+        .map((t) => (t.assoc !== undefined && t.assoc.length > 0 ? `${t.name}[${t.assoc.map((c) => `${c.name} = <type>`).join(", ")}]` : t.name))
+        .join(" + ");
+      return `${b.param}: ${traits}`;
+    })
+    .join(", ");
 }

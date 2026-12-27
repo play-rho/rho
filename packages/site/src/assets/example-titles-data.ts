@@ -36,6 +36,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "structs-and-traits.rho": { en: "Structs and traits", zh: "结构体与 trait" },
   "generics.rho": { en: "Generics", zh: "泛型" },
   "trait-bounds.rho": { en: "Trait bounds on generics", zh: "泛型上的 trait 约束" },
+  "projection-params.rho": { en: "Projection parameters and phantom parameters", zh: "投影参数与 phantom 参数" },
   "dynamic-dispatch.rho": { en: "Dynamic dispatch with dyn Trait", zh: "dyn Trait 动态派发" },
   "value-structs.rho": { en: "Value structs: small values stored inline", zh: "值结构体：内联存储的小值" },
   "fixed-arrays.rho": { en: "Fixed arrays: counted sequences stored inline", zh: "固定数组：内联存储的定长序列" },

@@ -39,12 +39,13 @@ import {
   layoutStructFields,
   packedFieldTypeLegal,
   typeName,
+  typesEqual,
 } from "../types.js";
 import { unboxedStructLayout } from "../grouparray.js";
 import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { deepCloneAst, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentionsParamDeep, walkBodyTypeExprs } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
@@ -303,8 +304,12 @@ return class extends Base {
         }
         // A const parameter is exempt from the mention law: it is never
         // inferred, so nothing could determine it is not the valve the law
-        // answers — every instantiation spells it explicitly.
-        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        // answers — every instantiation spells it explicitly. A `phantom`
+        // parameter is exempt the same way: no field type names it by
+        // declaration, and every construction spells its argument through
+        // the explicit list or the annotation.
+        const phantomNames = new Set(item.phantomParams ?? []);
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p) && !phantomNames.has(p));
         this.requireParamsUsed(item.name, item.nameSpan, inferable, item.fields.map((f) => f.type), "field");
       } else if (item.kind === "EnumDecl" && this.isGenericDecl(item.typeParams)) {
         this.validateTypeParamBounds(item.typeParamBounds, item.name, item.typeParams ?? []);
@@ -321,7 +326,8 @@ return class extends Base {
             this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`, item.typeParamBounds, constList);
           }
         }
-        const inferable = item.typeParams!.filter((p) => !constList.includes(p));
+        const phantomNames = new Set(item.phantomParams ?? []);
+        const inferable = item.typeParams!.filter((p) => !constList.includes(p) && !phantomNames.has(p));
         this.requireParamsUsed(item.name, item.nameSpan, inferable, payloadTypes, "variant payload");
       }
     }
@@ -750,9 +756,15 @@ return class extends Base {
   }
 
   /**
-   * Every type parameter of a generic struct/enum must appear in at least one
-   * field or variant payload type: otherwise no use site could ever determine
-   * it (there is no way to write it explicitly in this release).
+   * Every type parameter of a generic struct/enum must be determinable at
+   * each construction: either it appears in at least one field or variant
+   * payload type — named directly or through an associated-type projection
+   * (`data: Array[T.Store]` names `T`, the head of the dotted spelling) — or
+   * the declaration marks it `phantom` and every construction spells its
+   * type argument explicitly (the annotation list or the literal's argument
+   * list). The deep walker counts the projection; the phantom marker
+   * subtracts the parameter from this check at the call sites, and a value
+   * never infers a phantom (no field type names it, so no sample exists).
    */
   requireParamsUsed(
     name: string,
@@ -762,9 +774,9 @@ return class extends Base {
     what: string,
   ): void {
     for (const param of params) {
-      if (!memberTypes.some((te) => typeExprMentionsAny(te, [param]))) {
+      if (!memberTypes.some((te) => typeExprMentionsParamDeep(te, [param]))) {
         this.error(
-          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
+          `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; name it in at least one ${what} type — a projection counts ('data: Array[${param}.Store]' names '${param}') — or declare it 'phantom ${param}' and spell its type argument at every construction`,
           nameSpan,
           "E0225",
         );
@@ -901,7 +913,18 @@ return class extends Base {
     if (type.kind === "struct" || type.kind === "enum") {
       const base = type.def.genericBase;
       if (base !== undefined) {
-        return this.genericTraitImpls.get(base)?.has(trait) ?? false;
+        const template = this.genericTraitImpls.get(base)?.get(trait);
+        if (template === undefined) return false;
+        // The candidate gate: a bounded template satisfies the trait only
+        // where the instance's type argument carries the template's bounds —
+        // bounds never specialize, and an impl block's members resolve only
+        // where the bound holds (the coherence law keeps one template per
+        // (trait, base), so the gate is the whole answer here).
+        if (template.typeParamBounds !== undefined && template.typeParamBounds.length > 0) {
+          const params = this.genericStructs.get(base)?.typeParams ?? this.genericEnums.get(base)?.typeParams ?? [];
+          if (!this.boundsCarriedByArgs(template.typeParamBounds, type.def.typeArgs ?? [], params)) return false;
+        }
+        return true;
       }
     }
     return false;
@@ -1155,6 +1178,43 @@ return class extends Base {
     // holds at this instantiation exactly when the concrete argument's impl
     // binds `Item` as `i32`.
     this.checkAssocConstraintsSatisfied(bounds, bindings, span, declName);
+  }
+
+  /**
+   * The candidate gate's predicate: whether `args` (an instance's type
+   * arguments, in the declaration's parameter order) carry `bounds` — every
+   * bounding trait has an impl for the argument, and every bound's
+   * associated-type constraint holds as written. A non-concrete argument
+   * (an error, or a slot the enclosing declaration has not fixed) skips
+   * like `checkBoundsSatisfied`'s own law: the enclosing check verifies at
+   * the same site. This is the PURE half of `checkBoundsSatisfied` — no
+   * diagnostics, no materialization — for the match gate and the
+   * hasTraitImpl template branch, which must answer without reporting.
+   */
+  boundsCarriedByArgs(bounds: TypeParamBound[], args: RhoType[], params: readonly string[]): boolean {
+    for (const bound of bounds) {
+      const idx = params.indexOf(bound.param);
+      const concrete = idx >= 0 ? args[idx] : undefined;
+      if (concrete === undefined || concrete.kind === "error") continue;
+      for (const trait of bound.traits) {
+        if (!this.traits.has(trait.name)) continue; // reported at declaration
+        if (!this.hasTraitImpl(trait.name, concrete) && !this.builtinBoundHolds(trait.name, concrete)) {
+          return false;
+        }
+        // The bound's associated-type constraints (`T: Iter[Item = i32]`)
+        // hold exactly when the concrete impl binds the member as written.
+        const traitDecl = this.traits.get(trait.name)!;
+        for (const constraint of trait.assoc ?? []) {
+          if (this.assocMemberOf(traitDecl, constraint.name) !== "type") continue;
+          const actual = this.materializeAssocType(trait.name, constraint.name, concrete, constraint.nameSpan);
+          if (actual === undefined) continue; // reported at the projection
+          const required = this.resolveTypeExpr(constraint.type);
+          if (required.kind === "error") continue;
+          if (!typesEqual(actual, required)) return false;
+        }
+      }
+    }
+    return true;
   }
 
   /**

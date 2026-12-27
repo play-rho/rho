@@ -75,6 +75,45 @@ export function typeExprMentionsAny(te: TypeExpr, names: readonly string[]): boo
 }
 
 /**
+ * Whether a type expression names any of the given type parameters, DEEP:
+ * the appearance law's walker for a generic struct's/enum's declaration-time
+ * check. Differs from `typeExprMentionsAny` in exactly one case — a dotted
+ * spelling names its HEAD, so a parameter named only through an
+ * associated-type projection (`data: Array[T.Store]`) counts as appearing.
+ * That field's type resolves per instantiation exactly as it already does
+ * whenever another field names the parameter, so the projection is an
+ * honest sample for the instantiation law.
+ *
+ * Deliberately NOT a change to `typeExprMentionsAny`: that walker feeds
+ * argument inference, the default-constructor law and the methods sugar,
+ * where a dotted head must keep its existing answer.
+ */
+export function typeExprMentionsParamDeep(te: TypeExpr, names: readonly string[]): boolean {
+  if (te.kind === "FnTypeExpr") {
+    return te.params.some((p) => typeExprMentionsParamDeep(p, names)) || typeExprMentionsParamDeep(te.ret, names);
+  }
+  if (te.kind === "TupleTypeExpr") {
+    return te.elems.some((e) => typeExprMentionsParamDeep(e, names));
+  }
+  if (te.kind === "ArrayTypeExpr") {
+    // The same length law `typeExprMentionsAny` keeps: a constant-expression
+    // length (`[f64; N]`, `[f64; SIZE * 2]`) mentions the names it reads,
+    // while the associated-const projection spelling (`[f32; T.CAP]`) has
+    // never counted as a mention — the length is a value read, not a type
+    // sample, and the exclusion stands here too.
+    if (te.lengthExpr !== undefined && constArgExprMentionsAny(te.lengthExpr, names)) return true;
+    return typeExprMentionsParamDeep(te.elem, names);
+  }
+  if (te.kind === "ConstArgTypeExpr") {
+    return constArgExprMentionsAny(te.expr, names);
+  }
+  if (te.kind !== "NamedType") return false;
+  const head = te.name.split(".")[0]!;
+  if (names.includes(head)) return true;
+  return te.typeArgs.some((arg) => typeExprMentionsParamDeep(arg, names));
+}
+
+/**
  * Visit every type annotation written inside an AST fragment: let-binding
  * types, cast targets, and explicit struct-literal type arguments. Generic
  * function bodies are only checked per instantiation (dead ones never run),

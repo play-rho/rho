@@ -542,24 +542,29 @@ function wrapParams(head: string, params: Param[], tail: string, level: number):
 
 /**
  * Print the `[T, U: Draw + Hashable]` type parameter list of a declaration,
- * keeping every written bound and spelling every `const` parameter with its
- * scalar type (`const N: i32`).
+ * keeping every written bound, spelling every `const` parameter with its
+ * scalar type (`const N: i32`) and every `phantom` parameter with its
+ * marker (`phantom M`) — the marker is legal only in a struct's or an
+ * enum's list, and only those callers pass the set.
  */
 function formatTypeParams(
   typeParams?: string[],
   bounds?: TypeParamBound[],
   constParams?: ConstParamDecl[],
+  phantoms?: string[],
 ): string {
   if (!typeParams || typeParams.length === 0) return "";
   const byParam = new Map<string, TypeParamBound>();
   for (const b of bounds ?? []) byParam.set(b.param, b);
   const constByParam = new Map<string, ConstParamDecl>();
   for (const c of constParams ?? []) constByParam.set(c.name, c);
+  const phantomSet = new Set(phantoms ?? []);
   const printed = typeParams.map((p) => {
     const c = constByParam.get(p);
     if (c !== undefined) return `const ${c.name}: ${formatTypeExpr(c.type)}`;
+    const mark = phantomSet.has(p) ? "phantom " : "";
     const bound = byParam.get(p);
-    if (bound === undefined) return p;
+    if (bound === undefined) return `${mark}${p}`;
     const traitText = bound.traits
       .map((t) =>
         t.assoc !== undefined && t.assoc.length > 0
@@ -567,7 +572,7 @@ function formatTypeParams(
           : t.name,
       )
       .join(" + ");
-    return `${p}: ${traitText}`;
+    return `${mark}${p}: ${traitText}`;
   });
   return `[${printed.join(", ")}]`;
 }
@@ -1548,7 +1553,7 @@ function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
   // The value modifier prints back exactly where the grammar allows it:
   // between the (optional) `pub` and the `struct` keyword.
   const value = s.isValue === true ? "value " : "";
-  const tp = formatTypeParams(s.typeParams, s.typeParamBounds, s.constParams);
+  const tp = formatTypeParams(s.typeParams, s.typeParamBounds, s.constParams, s.phantomParams);
   const fields: Printable[] = s.fields.map((f) => ({
     span: f.span,
     print: () => `${f.name}: ${formatTypeExpr(f.type)},`,
@@ -1566,7 +1571,7 @@ function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
 
 function formatEnumDecl(ctx: FormatContext, e: EnumDecl): string {
   const pub = e.isPub ? "pub " : "";
-  const tp = formatTypeParams(e.typeParams, e.typeParamBounds, e.constParams);
+  const tp = formatTypeParams(e.typeParams, e.typeParamBounds, e.constParams, e.phantomParams);
   const variants: Printable[] = e.variants.map((v) => ({
     span: v.span,
     print: () =>
@@ -1685,10 +1690,14 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
     im.traitTypeArgs !== undefined && im.traitTypeArgs.length > 0
       ? `[${im.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
       : "";
+  // The block's own parameter list (`impl[T: Dtype] NdArray[T]`) prints
+  // before the target, exactly where the grammar reads it — the bounded-impl
+  // spelling keeps every written bound and const parameter.
+  const blockParams = formatTypeParams(im.typeParams, im.typeParamBounds, im.constParams);
   const header =
     im.traitName !== undefined
-      ? `impl ${displayName(im.traitName)}${traitArgs} for ${target} `
-      : `impl ${target} `;
+      ? `impl${blockParams} ${displayName(im.traitName)}${traitArgs} for ${target} `
+      : `impl${blockParams} ${target} `;
   return printBraced(
     ctx,
     header,

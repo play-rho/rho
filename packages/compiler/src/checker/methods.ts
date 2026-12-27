@@ -1570,6 +1570,20 @@ return class extends Base {
           return { kind: "error" };
         }
       }
+      // The missing-bound voice first: an impl block of the instance's base
+      // may declare the method behind a bound the instance's argument does
+      // not carry — the record's law names the missing bound and the block,
+      // never the bare no-method line. The probe answers only for a generic
+      // base whose tables carry such a block; every other shape keeps the
+      // ordinary voice.
+      if (recvType.kind === "struct" || recvType.kind === "enum") {
+        const base = recvType.def.genericBase;
+        const args = recvType.def.typeArgs;
+        if (base !== undefined && args !== undefined && this.boundDroppedImplVoice(base, args, methodName, callee.fieldSpan)) {
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+      }
       const droppedNote = this.cfgClause(`${tName}.${methodName}`);
       const primOpNote = this.primOperatorMethodNote(recvType, methodName) ?? "";
       this.error(
