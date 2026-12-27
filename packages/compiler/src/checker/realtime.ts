@@ -313,6 +313,21 @@ return class extends Base {
       );
     }
 
+    // The gate (step 3's mark scan, pulled ahead of the work): with no FnDecl
+    // actually carrying `#[real_time]`, the marks map below stays empty and
+    // step 3 can produce no refusal — so the per-function AST walk (step 1)
+    // and the call-graph fixpoint (step 2) are pure waste. The zero-mark
+    // compile — every program that never writes the attribute — pays only
+    // the misplaced-attribute item loop above and this scan, which reads the
+    // declarations' attribute arrays alone (no body walks).
+    const marks = new Map<number, string>();
+    for (const [name, decl] of this.fnDecls) {
+      const attr = decl.attributes?.find((a) => a.attr === "real_time");
+      if (attr === undefined) continue;
+      marks.set(decl.span.start, name);
+    }
+    if (marks.size === 0) return;
+
     // Step 1: per-function direct shapes + call edges, one AST walk each.
     const sites = new Map<string, RtSite[]>();
     for (const [name, decl] of this.fnDecls) {
@@ -343,16 +358,10 @@ return class extends Base {
     }
 
     // Step 3: the marked functions, in declaration order, one refusal each.
-    // A generic's instances share the template's spans — the map keeps the
-    // LAST registration per span (the checked instance, whose body carries
-    // the instantiation's own call records), so the mark reports once per
-    // template and reads the checked body.
-    const marks = new Map<number, string>();
-    for (const [name, decl] of this.fnDecls) {
-      const attr = decl.attributes?.find((a) => a.attr === "real_time");
-      if (attr === undefined) continue;
-      marks.set(decl.span.start, name);
-    }
+    // A generic's instances share the template's spans — the map (built at
+    // the gate above) keeps the LAST registration per span (the checked
+    // instance, whose body carries the instantiation's own call records), so
+    // the mark reports once per template and reads the checked body.
     for (const [, name] of marks) {
       const decl = this.fnDecls.get(name)!;
       const fnsites = sites.get(name) ?? [];
