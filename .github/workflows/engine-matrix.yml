@@ -43,6 +43,16 @@ on:
 permissions:
   contents: read
 
+# One composite per ref: a newer push, PR update or dispatch replaces the
+# older run instead of stacking whole matrices on the hosted runners (the
+# 2026-12-27 push train rode three concurrent composites, and the macOS
+# legs queue behind a capacity notice even alone). Cancel-in-progress
+# never hides a red: the replacement's tree contains the superseded run's
+# commit, and its own legs are the ones the measurement law reads.
+concurrency:
+  group: engine-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   chrome-contract:
     name: Browser contract suite (Chrome)
@@ -189,7 +199,7 @@ jobs:
         run: node tools/engine-startup.mjs --out engine-startup-${{ github.sha }}.json
 
       - name: Upload the bench record
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: engine-startup-${{ github.sha }}
           path: engine-startup-${{ github.sha }}.json
