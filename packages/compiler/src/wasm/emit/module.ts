@@ -991,6 +991,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (fn.exported !== true || fn.name === "main") continue;
     const value = boundaryResultOf(fn);
     const paramValues = fn.params.map((p) => boundaryAbiValue(p.type));
+    // The answer side keeps the top-level arm only (the host reads a
+    // returned tree, never builds one); the param side reaches through the
+    // `array-ref` rows (the host builds the element objects).
     const values = [...paramValues, ...(value !== undefined ? [value] : [])];
     if (
       values.some((pv) => pv !== undefined && isComposite(pv)) ||
