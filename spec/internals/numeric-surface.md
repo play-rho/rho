@@ -1214,7 +1214,7 @@ table.
 
 **The `Scalar` review rule.** A classification is not a licence to be
 slow. Every `Scalar` classification carries its measured reason — the
-lane-sequence measurement that preferred the scalar arm, named per row —
+serial-sequence measurement that preferred the scalar arm, named per row —
 and its scalar arm is a production implementation held to the parity
 promise like any other (unrolled and blocked loops, hoisted checks, no
 hidden allocation). The census re-tests every classification; a row whose
