@@ -56,12 +56,13 @@ fn main() -> i32 {
   println("wide=${wide.load()} oldW=${oldW} subW=${oldSubW} andW=${oldAndW} xorW=${oldXorW} orW=${oldOrW} xchgW=${oldXchgW} casW=${missW},${hitW} raw=${atomic.loadI64(wide.address())}");
   // The reference's wide row names the free functions too: the wide rmw
   // spellings at a raw address of their own, each answering the OLD value
-  // (the cell walks 50 -> 47 -> 44 -> 47).
+  // (the cell walks 50 -> 47 -> 44 -> 47 -> 223).
   atomic.storeI64(base + 16, 50i64);
   let freeSub = atomic.subI64(base + 16, 3i64);
   let freeAnd = atomic.andI64(base + 16, 0x3Ci64);
   let freeOr = atomic.orI64(base + 16, 0x03i64);
-  println("freeW=${freeSub},${freeAnd},${freeOr} final=${atomic.loadI64(base + 16)}");
+  let freeXor = atomic.xorI64(base + 16, 0xF0i64);
+  println("freeW=${freeSub},${freeAnd},${freeOr},${freeXor} final=${atomic.loadI64(base + 16)}");
   let notEqual = flag.poll(999);
   let woke = flag.notify(1);
   let notEqualW = wide.poll(0i64);
