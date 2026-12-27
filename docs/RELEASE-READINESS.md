@@ -99,10 +99,10 @@ and set literal loops reuse one hoisted receiver/value local pair). The
 first green composite — the composite ran green, rows I1-I3), 161 (npm-first
 installation and end-user documentation — the publication action it named
 is owner-blocked; the prepared-and-verified packages and the README law
-stay pinned by the gates) and 162 (the website assessment — the decision
-note is written, `docs/website-decision.md`, recommending keep; the owner
-review the acceptance names is row O7's neighbor, not entered as a row
-below yet).
+stay pinned by the gates) and 162 (the website assessment — decided keep
+for 0.1.0, the verdict and its measured scope recorded with the owner
+decisions; the owner review the acceptance names is row O7's neighbor,
+not entered as a row below yet).
 
 | # | Item | What it owes to 0.1.0 | Evidence | Status |
 |---|---|---|---|---|
