@@ -103,10 +103,8 @@ fn sortMembersInPlace(mut mems: Array[Member]) {
   // each pass merges every adjacent run pair, the run ends doubling, so
   // the passes cost O(m) each and there are O(log runs) of them.
   let mut scratch: Array[Member] = Array.new(n);
-  let mut k = 0;
-  while k < n {
-    scratch.push(mems[k]);
-    k += 1;
+  for m in mems {
+    scratch.push(m);
   }
   let mut src = mems;
   let mut dst = scratch;
