@@ -41,7 +41,7 @@ statement.
 | Linear algebra contracts | The Hermitian law for the complex rows; the rank and singularity tolerance with its default; the percentile interpolation law and its named alternatives; the random constructors' distributions | — | [21](#21-the-linear-algebra-contracts) |
 | Tensor container format | The unit `@rho-libs/tensors`, the magic, the version policy, the CRC-32 and its coverage, the shared tag encoding, the low-nibble-first order, the quantization record's fields, the outside cross-check, and no compressed payload in 0.1.0 | — | [22](#22-the-tensor-container-format) |
 | Not promised | The refusal-by-absence lists of the dense array, the linear algebra unit and the tensor container | — | [23](#23-what-is-not-promised) |
-| Shared memory | The arena, its lifetime and reuse law, the operations over shared addresses, the overlap law over intersecting spans, and the host's access rules — validated by the probe before acceptance | — | [24](#24-shared-memory) |
+| Shared memory | The arena, its lifetime and reuse law, the operations over shared addresses, the overlap law over intersecting spans, and the host's access rules — validated by the committed probe (`lab/sharedbuf-probe/`) | — | [24](#24-shared-memory) |
 
 ## Decided by the owner (2026-12-28)
 
@@ -1259,6 +1259,14 @@ Their answers follow the blocked fixed order of section 19, so they equal
 the serial answers bit for bit at every worker count. A range-parallel
 split gives one output range to exactly one worker, whatever its inputs.
 Below the threshold the parallel arm is never slower than the serial one.
+The thresholds exist because the copying alternative erases the second
+core: the shared-memory probe measured the copying pool at two workers
+**3.75x slower** than serial on a memory-bound saxpy while the shared
+zero-copy path ran **0.86x** of serial, and 1.59x slower against 0.91x on
+the compute-bound shape (`lab/results/sharedbuf-probe.json`) — the shared
+path is the only one that keeps the second core, and an arm without a
+measured threshold would fall back to copying exactly where copying
+loses.
 
 **Testable form.** A two-worker GEMM, a two-worker elementwise map and a
 two-worker float reduction over a shared buffer equal the serial answers
@@ -1469,42 +1477,72 @@ package's README so no "NumPy-like" reading expects them:
 
 ## 24 Shared memory
 
-*This section is validated, before the record is accepted, by the probe
-under `lab/` that runs one shared buffer, two workers over one elementwise
-kernel without a copy, and the host reading the result through its view —
-on today's threads build, on both engines. The probe is throwaway
-evidence; this section is the law it validates.*
+*This section is validated by the committed probe (`lab/sharedbuf-probe/`,
+its record `lab/results/sharedbuf-probe.json`): one shared buffer, two
+workers running one saxpy kernel over it with no copy anywhere, the host
+reading the result through its view — on the threads build, from a rho
+main instance and from a JS embedder (`Float32Array` over the
+`SharedArrayBuffer` at the exported pointers, all 524,288 cells
+verified), all three legs — serial, copying pool, zero-copy shared —
+printing one bit-identical checksum. The probe ran on V8 alone: the
+threads build is V8-only, because wasmtime refuses shared memories (the
+engine matrix's documented law). The probe needed no compiler, std or
+host-glue change; where the surface it needs does not exist yet, the gap
+is named below as this section's law.*
 
-**The arena.** The shared arena — `SharedArena` in `@rho-libs/kernels`'
-`shared.rho` unit — allocates bulk buffers inside the shared memory, from
-the region the threads build reserves, sized at build time by the build's
-shared-region key. **The lifetime law is frame-reset**: the arena serves
-one frame; `reset()` — the owning thread's call, refused for a worker —
-reclaims every span at once; there is no per-span free. A full arena
-answers `KerErr.ArenaFull`. **The reuse law**: the arena counts its
-hand-outs in a generation counter that increases by one per hand-out,
-never reuses a value, and refuses every further hand-out if it would wrap;
-a span handed out again after a reset carries the new generation. A handle
-carries the count it was handed at (in its `NdSpan`), and an access
-through a handle whose count is stale answers the arena's typed refusal —
-`NdError.SpanStale` at the typed doors (views, bulk calls, bytes in and
-out), the invariant trap at the trapping doors (bracket reads and writes)
-— never a dangling access. A window, a borrowing accessor and a host view
-cut over a span end with the span's generation: a host drops its view
-when it returns a span, and a view over a reused span reads the new
-occupant's bytes because the view is memory, not a lease.
+**The gap and the arena.** The threads build today reserves a flat,
+immortal, zeroed shared region whose addresses are the program's own
+discipline: typed plain loads exist for the integer widths only (no
+`f32`/`f64`), no 16-byte lane window reaches a raw address (today's
+windows ride a heap `Bytes` handle that can never cross a thread), no law
+gives bulk data a lifetime, and no published door hands the host a view
+of a span. The shared arena is the published discipline that fills the
+gap: `SharedArena` in `@rho-libs/kernels`' `shared.rho` unit allocates
+bulk buffers inside the shared memory, from the region the threads build
+reserves, sized at build time by the build's shared-region key. **The
+lifetime law is frame-reset**: the arena serves one frame; `reset()` — the
+owning thread's call, refused for a worker — reclaims every span at once;
+there is no per-span free. A full arena answers `KerErr.ArenaFull`. **The
+reuse law**: the arena counts its hand-outs in a generation counter that
+increases by one per hand-out, never reuses a value, and refuses every
+further hand-out if it would wrap; a span handed out again after a reset
+carries the new generation. A handle carries the count it was handed at
+(in its `NdSpan`), and an access through a handle whose count is stale
+answers the arena's typed refusal — `NdError.SpanStale` at the typed
+doors (views, bulk calls, bytes in and out), the invariant trap at the
+trapping doors (bracket reads and writes) — never a dangling access. A
+window, a borrowing accessor and a host view cut over a span end with the
+span's generation: a host drops its view when it returns a span, and a
+view over a reused span reads the new occupant's bytes because the view
+is memory, not a lease.
 
-**The operations.** Typed scalar loads and stores over shared addresses
-for every width including `f32` and `f64`, and the 16-byte lane windows,
-join `std/atomic`'s plain (non-atomic) family — one plain wasm load or
-store instruction each, any byte offset, the aligned hint where the
-address is aligned; the arena hands out 16-aligned spans so a lane window
-at a span start is aligned. **The ordering law**: plain accesses to
-disjoint ranges need no atomic; publish-then-flag through the
-sequentially consistent atomics is exact; no heap object ever crosses a
-thread. The range-parallel arms take a span's base and length as raw
-words and run over these operations; the arena's span is the only
-sanctioned source of such a base, and no other raw-address surface joins.
+**The operations.** The shared span's read and write mechanism is the
+typed scalar loads and stores over raw addresses for every width,
+including `f32` and `f64` — the same family the byte-stored rows' typed
+scalar loads and stores own (section 10), widened to every width and to
+any byte offset, each lowering to one plain wasm load or store at the
+address. Beside them, the **16-byte lane window over a raw address** is
+its own new form (load and store, checked and unchecked), because no
+existing window reaches a raw address; the arena hands out 16-aligned
+spans so a window at a span start is aligned, and the aligned hint is
+taken exactly there. **The ordering law**, stated as the protocol the
+probe proved: plain accesses to disjoint ranges need no atomic; a worker
+publishes results by the publish-then-flag shape — the data stores, THEN
+the sequentially consistent flag store, THEN the notify — and the notify
+is load-bearing: **a store alone never wakes a parked waiter** (the
+probe's first draft stored the fill flag without its notify, and the
+in-process host leg parked both workers forever while the
+separate-process runs passed on scheduling luck). The soundness argument
+for the plain accesses is the data-race-free guarantee: every
+cross-worker ordering a kernel relies on is carried by a sequentially
+consistent flag pair, so the plain stores and loads between two flags are
+ordered by the flags' total order and no plain access races. The threads
+build is V8-only — wasmtime refuses shared memories, the engine law — and
+an engine whose plain shared accesses carried different behavior would
+need the atomics-only fallback, whose cost the copying path measures. The
+range-parallel arms take a span's base and length as raw words and run
+over these operations; the arena's span is the only sanctioned source of
+such a base, and no other raw-address surface joins.
 
 **The handle's shared case.** `NdStorage.Shared(span)` is implemented: a
 handle over a shared buffer is constructed (`fromShared(span, shape)` —
@@ -1516,33 +1554,63 @@ shared handle with the typed error, because workers may write the span
 and the threads arms are its door.
 
 **The overlap law over intersecting spans.** Two spans of one arena are
-different buffers whose ranges may intersect: for them the overlap law of
-section 4 reads "the same buffer" as "intersecting address ranges" — a
+different buffers whose ranges may intersect — a shape today's surface
+never exercises, which is why the law is stated before the surface
+exists. For intersecting spans the overlap law of section 4 reads "the
+same buffer" as "intersecting address ranges". Visibility across workers
+is the ordering law's: a plain write through one handle is visible to a
+plain read through the other after a sequentially consistent flag pair
+between them, and within one worker it is visible in program order. A
 kernel whose input and output spans intersect copies the read side first
-by its stated contract, observed by allocation count. A range-parallel
-split gives one output range to exactly one worker, whatever its inputs.
+by its stated contract, observed by allocation count — the serialization
+the law demands — and a range-parallel split gives one output range to
+exactly one worker, whatever its inputs.
 
-**The host's access rules.** The host reaches the shared memory through
-the view whose life section 17 names, and the law of concurrent access is
-stated, not implied: the host writes a span only while no worker runs on
-it, and reads what a worker published only after the publish-then-flag
-hand-off; any other host access while workers run is a data race, and the
-documentation names it as one. The host's view of a span stays live
-across the shared memory's growth; it ends by the reuse law when the span
-is handed out again.
+**The host's door.** The shared span's host view is its own named door —
+`spanView(span)` — the arena's export whose glue hands the host a
+typed-array view over the span's bytes at the span's base (the probe
+proved the mechanism by exporting pointer getters by hand; this door is
+its published form). `pin` stays refused over a shared handle (the
+storage law): the host reaches a shared span directly, through this door.
+Its life is the shared region's own: the shared memory's growth hands out
+a new buffer object and leaves every existing view live at its length,
+and the view ends by the reuse law when the span is handed out again.
+**The host's access rules** are stated, not implied: the host writes a
+span only while no worker runs on it, and reads what a worker published
+only after the publish-then-flag hand-off (the flag's notify included);
+any other host access while workers run is a data race, and the
+documentation names it as one.
+
+**The measured record.** The probe's ratios carry the design's why: on
+the memory-bound shape (saxpy, one iteration) the serial arm is the
+baseline, the copying pool at two workers ran **3.75x slower** than
+serial, and the shared zero-copy path ran **0.86x** of serial — 0.23x of
+the pool; on the compute-bound shape (32 iterations) the pool ran 1.59x
+slower and the shared path 0.91x. The copying pool erases the second core
+for any kernel that is not compute-heavy; the shared path is the only one
+that keeps it, which is why the threads arms of section 20 run over
+shared buffers and why their thresholds exist. The ratios are
+load-notted and machine-relative, recorded in
+`lab/results/sharedbuf-probe.json`; the three legs' one bit-identical
+checksum pins the answer-independence law.
 
 **Testable form.** The arena's lifetime tests and the leak checks pass; a
 worker that outlives its buffer is refused by the arena's law, never by a
 dangling access; a full arena answers the typed refusal; two handles over
 intersecting spans follow the overlap law (a write through one is read
-through the other in range; an elementwise kernel over intersecting input
-and output spans copies first, observed by allocation count); the
-range-parallel split assigns one output range to exactly one worker; the
-two host rules each have a test (a host write made between worker runs is
-seen by the next run; a host read after the flag sees the published
-span); a span handed out again under a stale handle answers the typed
-refusal and the trapping doors raise the invariant trap; `pin` and the
-borrowing accessors refuse over a shared handle with the typed error; the
-typed loads and stores for every width and the lane windows over shared
-addresses exist and are pinned (one instruction each); the suite's
-threads legs run in CI and are green, on both engines.
+through the other in range after the flag; an elementwise kernel over
+intersecting input and output spans copies first, observed by allocation
+count); the range-parallel split assigns one output range to exactly one
+worker; the ordering law has its test (a waiter parked on a flag wakes on
+the notify, never on the store alone; the published span's values are
+exactly the writer's); the two host rules each have a test (a host write
+made between worker runs is seen by the next run; a host read after the
+flag sees the published span); a span handed out again under a stale
+handle answers the typed refusal and the trapping doors raise the
+invariant trap; `pin` and the borrowing accessors refuse over a shared
+handle with the typed error, and `spanView` answers the host view whose
+bytes the embedder reads directly (the probe's 524,288-cell verification
+is the shape of the test); the typed loads and stores for every width and
+the raw-address lane windows exist and are pinned (one instruction each);
+the suite's threads legs run in CI and are green on V8, the threads
+build's engine.
