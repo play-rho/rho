@@ -52,6 +52,16 @@ font (pathPoly). Report-only findings stay unpinned deliberately when the
 same-law shape is already covered (negative indices riding the
 past-the-end guards, domains the parser refuses before the function runs).
 
+The rounds' second lesson is the input's provenance: a serializer's law
+can assume what the parser guarantees, and a public enum's constructors
+break that assumption — a constructed value (a computed NaN, a string the
+parser would refuse) reaches the write path the parse side never feeds.
+The pin pattern: the constructed inputs ride the same driver file beside
+the parse-side pins, the law stated for what the constructors can make,
+not for what parsing makes (json's non-finite floats are the landed
+shape: the writer's arm and the driver's constructed cases pin the same
+normalization the parse side holds).
+
 ## The CLI refusal legs (packages/cli/test)
 
 Every command's accepted-flags text is cross-pinned against its parse
@@ -66,7 +76,12 @@ line, binary garbage, empty, lazy serving), the missing/unreadable-source
 and write-error refusals, `rho --explain` over every code, the
 exit-status window at both boundaries with trap parity
 (`tools/wasmparity.test.mjs`) and the errors page freshness are all in
-the same net. No unpinned refusal is known.
+the same net. The discovery walk's readdir law is part of this net: a
+directory the search cannot read is never silently empty — the
+nothing-found refusal names the directories it skipped with their error
+codes (the root-skid pin rides testrun.test.mjs), because a walk that
+swallows the readdir error turns an unreadable directory into a silent
+empty count. No unpinned refusal is known.
 
 ## The formatter and the fuzzer
 
@@ -102,6 +117,20 @@ ignored, missing params answering null (not error), outline/completion/
 hover over a recovered broken parse. Every quick fix in fixes.ts has an
 application test with its refusal twins (the tie and out-of-bar
 negatives, the stale-diagnostic refusal, the cross-file no-fix shape).
+
+## The compiler boundary edges
+
+The grid's file and shape edges — empty/whitespace/comment-only files,
+the parser depth limit per shape, circular imports self and
+cross-boundary, BOM at start and mid-file, CRLF and lone CR — are pinned
+in the phase suites (`lexer-edges.test.ts`, `nesting-limits.test.ts`,
+`project-deps.test.ts`, `module-law-edges.test.ts`). The audits' addition
+is the width axis beside the depth axis: identifier length and tuple
+width are boundaries a depth pin never exercises, and the cure pattern is
+the boundary-as-it-is pin — one program at the measured-healthy width
+(the 4,000-character name triple and the 50-element tuple destructure in
+`nesting-limits.test.ts`), compiled, run and leak-free, so a lowering
+that goes quadratic or trips an engine limit reds it.
 
 ## Operational
 
