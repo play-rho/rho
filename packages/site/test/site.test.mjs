@@ -4129,11 +4129,11 @@ describe("website in a real browser", () => {
       const releases = await page.evaluate(
         "[...document.querySelectorAll('.release')].map((r) => [r.id, r.querySelector('.release-version').textContent, (r.querySelector('.release-date') ?? {textContent: ''}).textContent])",
       );
-      assert.equal(releases.length, 1, "one version to name: the whole changelog is 0.1.0's content");
+      assert.equal(releases.length, 2, "the fresh [Unreleased] fork rides above the dated 0.1.0 release");
       assert.deepEqual(
         releases,
-        [["v0.1.0-Unreleased", "0.1.0", "Unreleased"]],
-        "the release renders with its version and its Unreleased date",
+        [["unreleased", "Unreleased", ""], ["v0.1.0-<PUBLICATION-DATE>", "0.1.0", "<PUBLICATION-DATE>"]],
+        "the fresh Unreleased section renders bare, and the release renders with its version and its publication date",
       );
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.changelog-toc a')].map((a) => [a.getAttribute('href'), a.textContent])",
@@ -4142,7 +4142,8 @@ describe("website in a real browser", () => {
         toc.map(([href]) => href),
         releases.map(([id]) => `#${id}`),
       );
-      assert.equal(toc[0][1], "0.1.0 · Unreleased", "the TOC chip names the version and date");
+      assert.equal(toc[0][1], "Unreleased", "the fresh fork's TOC chip names the empty section");
+      assert.equal(toc[1][1], "0.1.0 · <PUBLICATION-DATE>", "the TOC chip names the version and date");
       // Kind headers and entries rendered from the markdown source.
       const kinds = await page.evaluate(
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
@@ -4184,7 +4185,7 @@ describe("website in a real browser", () => {
         "the changelog lede does not read Chinese",
       );
       assert.equal(
-        await page.evaluate("document.querySelector('[id=\"v0.1.0-Unreleased\"] .release-kind').textContent"),
+        await page.evaluate("document.querySelector('[id=\"v0.1.0-<PUBLICATION-DATE>\"] .release-kind').textContent"),
         "Highlights",
         "the release body does not stay English under the Chinese chrome",
       );
@@ -4195,11 +4196,12 @@ describe("website in a real browser", () => {
       );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
-      const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      const enRegion = await page.evaluate("document.querySelector('[id=\"v0.1.0-<PUBLICATION-DATE>\"]').textContent");
       // Region checks over the curated entry's own content: the sections a
-      // reader picks the release by must all be present. Code spans render
-      // into <code> whose text does reach textContent — only the tick
-      // characters do not.
+      // reader picks the release by must all be present. The selector reads
+      // the dated 0.1.0 section — the fresh [Unreleased] fork above it stays
+      // empty. Code spans render into <code> whose text does reach
+      // textContent — only the tick characters do not.
       assert.match(enRegion, /The language core/, "the language-core highlight is present");
       assert.match(enRegion, /leaks fail the run by default/, "the honest-failure highlight is present");
       assert.match(enRegion, /Component Model/, "the every-host highlight is present");
