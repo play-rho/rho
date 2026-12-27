@@ -11,6 +11,7 @@ import {
   TRAP_RECORD_ADDR,
   TRAP_SOURCE_NAME,
   offsetToLineCol,
+  trapState,
 } from "../src/index.js";
 
 /**
@@ -2032,6 +2033,116 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
     assert.equal(rec.index, -1);
     assert.equal(rec.length, 4);
+  });
+});
+
+describe("bounds: the surviving traps hold their record under panic = unwind", () => {
+  // The interval proof's refusals above are judged on abort builds only.
+  // A trap whose check survived the proofs must locate itself identically
+  // when the build unwinds: the record the checked helper writes (kind,
+  // index, length, source offset) is read off the same memory after the
+  // landing pads ran, and the unwind must release everything the trapping
+  // path held — no object leaks past the pads.
+
+  /** Compile under `panic: "unwind"`, trap main, read the located record. */
+  async function unwindTrapRecord(source: string): Promise<TrapView & { leaked: number; live: number }> {
+    const result = compile(source, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const chunks: string[] = [];
+    const instance = await instantiateRho(result.wasm!.slice(), (s) => chunks.push(s));
+    assert.throws(() => (instance.exports["main"] as () => unknown)(), WebAssembly.RuntimeError);
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    const state = trapState(instance);
+    return {
+      kind: view.getUint32(TRAP_RECORD_ADDR, true),
+      index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+      length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+      offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+      leaked: state.leaked,
+      live: (instance.exports["__rho_live_objects"] as () => number)(),
+    };
+  }
+
+  it("a site after the step keeps its check and traps at the interval edge under unwind", async () => {
+    const rec = await unwindTrapRecord(
+      `fn main() -> i32 {
+        let n = 3;
+        let mut a: Array[i32] = Array.new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          j += 1;
+          s += a.get(j);
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 3);
+    assert.equal(rec.length, 3);
+    assert.ok(rec.offset > 0, "the record locates the trap at its source offset");
+    assert.equal(rec.leaked, 0);
+    assert.equal(rec.live, 0);
+  });
+
+  it("an inclusive bound keeps its check and traps at the last index under unwind", async () => {
+    const rec = await unwindTrapRecord(
+      `fn main() -> i32 {
+        let n = 3;
+        let mut a: Array[i32] = Array.new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j <= n {
+          s += a.get(j);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 3);
+    assert.equal(rec.length, 3);
+    assert.ok(rec.offset > 0, "the record locates the trap at its source offset");
+    assert.equal(rec.leaked, 0);
+    assert.equal(rec.live, 0);
+  });
+
+  it("the *2 index whose range reaches the length traps under unwind (the check still fires)", async () => {
+    const rec = await unwindTrapRecord(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = Array.new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < 5 {
+          s += a.get(j * 2);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 8);
+    assert.equal(rec.length, 8);
+    assert.ok(rec.offset > 0, "the record locates the trap at its source offset");
+    assert.equal(rec.leaked, 0);
+    assert.equal(rec.live, 0);
   });
 });
 
