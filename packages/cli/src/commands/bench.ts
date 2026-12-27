@@ -520,7 +520,7 @@ export async function runBench({ args, cmd }: CommandContext): Promise<void> {
     }
   }
 
-  // THE PER-COMMIT REGRESSION GATE: today's numbers against a record's.
+  // THE PER-COMMIT REGRESSION GATE: the current run's numbers against a record's.
   // The noise bar is the record's own where it carries one, else the
   // recipe's re-run bar; a kernel past it is a regression and exits 1.
   if (baselinePath !== undefined) {

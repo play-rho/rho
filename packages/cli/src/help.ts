@@ -381,7 +381,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "--list", text: "name the bench files and exit" },
       {
         flag: "--baseline <record>",
-        text: "compare today's best readings against a results record — rho bench's own --json shape, or a lab record's kernels.<name>.rho_ms — and exit 1 when a kernel regresses beyond the noise bar (the record's noise_bar, else the recipe's 1.50x)",
+        text: "compare the current run's best readings against a results record — rho bench's own --json shape, or a lab record's kernels.<name>.rho_ms — and exit 1 when a kernel regresses beyond the noise bar (the record's noise_bar, else the recipe's 1.50x)",
       },
       { flag: "--json <file>", text: "write the run's record ('-' means stdout) — the shape --baseline reads back" },
       {
@@ -396,13 +396,13 @@ const COMMAND_MANUALS: CommandManual[] = [
       "A bench file is a rho program: its main runs std/bench's bench() per kernel and prints one summarize line per kernel — 'name: batches=N iters=M min=Xms median=Yms' — the protocol the runner parses; the timing is std/bench's, over the host clock, one pair per batch.",
       "The runner compiles each file once, runs one untimed warm-up (the heap must come back clean, and every timed round must repeat the warm-up's protocol), then five timed rounds, and reports per kernel the best, the median and the round spread; every number's line names the calibration and the load it rode.",
       "The quiet gate refuses to report numbers on a loaded or slowed machine — the compiler's calibration kernel inside its band and load < 1.5 (notes/wall-measurement-recipe.md); --force overrides, loudly.",
-      "A baseline's kernels must match today's bench set by name, and a record without its .quiet.json sidecar is refused without --allow-loaded; the numbers are comparable only when the bench file measures the record's timed unit.",
+      "A baseline's kernels must match the current bench set by name, and a record without its .quiet.json sidecar is refused without --allow-loaded; the numbers are comparable only when the bench file measures the record's timed unit.",
       "bench defaults to the release profile when the manifest defines [profiles.release] (the mode and the selection log one INFO line); files run one at a time, in discovery order — a bench file's main must terminate.",
       "'rho help build' owns the [build] keys the override flags spell.",
     ],
     examples: [
       { line: "rho bench", comment: "measure every bench file under the working directory" },
-      { line: "rho bench --json lab/results/my.json", comment: "write today's record" },
+      { line: "rho bench --json lab/results/my.json", comment: "write the run's record" },
       { line: "rho bench --baseline lab/results/my.json", comment: "the per-commit regression gate" },
     ],
     exit:
