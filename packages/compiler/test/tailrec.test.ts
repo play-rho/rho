@@ -385,7 +385,13 @@ ${churn}
   function loweredWalkWithFlag(): { ir: IrModule; flagSlot: number } {
     const checked = check(MATCH_WALK);
     assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
-    const ir = lowerModule(checked);
+    // The debug build lowers with the temporaries' `$t<count>.<label>`
+    // labels minted (a release build leaves them absent — nothing in the
+    // release pipeline reads them), so the flag temp here is found by its
+    // label. This source carries no `debug_assert` and no step hook, so
+    // the lowered instruction shape is the release shape; only the labels
+    // differ.
+    const ir = lowerModule(checked, { debug: true });
     const fn = ir.funcs.find((f) => f.name === "walk");
     assert.ok(fn, "walk lowered");
     for (const instr of fn.body) {

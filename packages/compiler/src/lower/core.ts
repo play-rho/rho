@@ -534,7 +534,14 @@ export class Lowerer {
 
   newTemp(type: RhoType, label: string): IrLocal {
     this.tempCount++;
-    return this.makeLocal(type, `$t${this.tempCount}.${label}`, false, true);
+    // The `$t<count>.<label>` debug label is minted only on a debug build
+    // (EmitOptions.debug): nothing in the release pipeline reads a
+    // temporary's name — the name section carries function names, the
+    // `rho_debug` step map records scope-bound user locals only, and the
+    // unwind diagnostics fall back to `local<slot>` — so a release build
+    // never pays the string (large machine-generated bodies mint one per
+    // temporary) and a debug build keeps the readable labels.
+    return this.makeLocal(type, this.debugEnabled ? `$t${this.tempCount}.${label}` : undefined, false, true);
   }
 
   emit(instr: IrInstr): void {

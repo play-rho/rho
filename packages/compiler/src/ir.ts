@@ -31,7 +31,12 @@ export type InterpPieceKind = "str" | "i32" | "byte" | "u32" | "u64" | "i64" | "
 
 export interface IrLocal {
   index: number;
-  /** User variable name, or a debug label for compiler temporaries. */
+  /**
+   * User variable name, or (debug builds only — `EmitOptions.debug`) a
+   * debug label for compiler temporaries. A release build leaves a
+   * temporary's name absent: nothing in the release pipeline reads it, so
+   * the label string is never minted (see `Lowerer.newTemp`).
+   */
   name?: string;
   type: RhoType;
   wasm: WasmVal | "none";
