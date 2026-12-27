@@ -169,7 +169,7 @@ cd sample
 npm test         # runs rho test: the suite passes before you write a line
 npm run build    # rho build --lib: the artifact set lands in dist/
 npm run pack     # build, then npm pack: dist/sample-0.1.0.tgz
-npm publish dist/sample-0.1.0.tgz   # the manifest's [package] version is the npm version
+npm publish ./dist/sample-0.1.0.tgz   # the manifest's [package] version is the npm version
 ```
 
 The scaffold's public module is the smallest honest surface, and every `pub
