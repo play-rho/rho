@@ -776,7 +776,7 @@ export function orBindings(info: PatternInfo): Map<string, RhoType> {
   return out;
 }
 
-export function collectBindings(info: PatternInfo, out: Map<string, RhoType>): void {
+function collectBindings(info: PatternInfo, out: Map<string, RhoType>): void {
   switch (info.kind) {
     case "bind":
       out.set(info.name, info.type);
