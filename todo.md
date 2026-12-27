@@ -193,37 +193,3 @@ seed `9000002103` and reports it as a memory failure below the
 configured ceiling, with the process tree gone and no respawn loop.
 Replaying the recorded seed alone reproduces the classification under
 the same cap, and an ordinary full-mix window still runs green.
-
-### 166. Cure the wide array literal whose generated `main` exhausts Liftoff on first call
-
-**Why.** The wide-literal stress draw exists at widths up to 30,000 to
-exercise the per-element temporary lowering, expecting the module to
-compile and then either run cleanly or meet an explicit engine
-validation refusal. At seed `9000002103` the rho compiler succeeds, but
-the emitted baseline-compiled function is so large that V8's native
-Liftoff compiler consumes tens of gigabytes on first call. Profiling
-shows normal check/lower/pipeline/format/instantiate phases well under
-200 MB; the resident growth is native `MALLOC_SMALL`, the main thread
-is in `Builtins_WasmCompileLazy -> Runtime_WasmCompileLazy ->
-ExecuteLiftoffCompilation` and its cache-state merges, and
-`--liftoff-only` still reproduces it. Whether the durable cure is a
-lowering that keeps the array literal's live temporary state bounded,
-a different emitted shape for wide literals, or an engine boundary
-with a safe generator limit must be settled by minimization, not by
-declaring the OOM run clean.
-
-**Change.** Minimize the seed across literal width, element type and
-typed versus inferred annotation to find the threshold and the
-emitted code-size growth driver; compare the lowering before and after
-the recent array/twin changes. Cure the compiler so a source literal
-of the affected width emits a function the host can compile inside a
-normal memory budget, or, if the boundary is the engine's, pin the
-largest safe width with measured evidence and keep the generator on
-the safe side. Add the minimized program as a real compile-and-run
-regression test inside a bounded child.
-
-**Acceptance.** The minimized wide array literal compiles and returns
-the expected sum without the child exceeding its normal memory budget,
-seed `9000002103` no longer produces a memory failure in the isolated
-replay, and the regression test fails on the pre-cure compiler within
-the cap rather than taking down the test host.
