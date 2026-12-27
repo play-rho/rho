@@ -95,13 +95,14 @@
             publish; npm refuses a version that is already published.
             <code>npm run pack</code> (the scaffold's script: <code>rho build
             --lib</code>, then <code>npm pack</code> over <code>dist/</code>) writes
-            the tarball; <code>npm publish dist/&lt;name&gt;-&lt;version&gt;.tgz</code>
-            ships it.
+            the tarball; <code>npm publish ./dist/&lt;name&gt;-&lt;version&gt;.tgz</code>
+            ships it — the <code>./</code> matters: bare, npm reads the slash shape
+            as a GitHub <code>owner/repo</code> shorthand and never sees the tarball.
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> npm run pack
 <span class="out">sample-0.1.0.tgz</span>
-<span class="prompt">$</span> npm publish dist/sample-0.1.0.tgz
+<span class="prompt">$</span> npm publish ./dist/sample-0.1.0.tgz
 <span class="out">+ sample@0.1.0</span></pre>
       </section>
 
