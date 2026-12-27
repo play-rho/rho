@@ -146,7 +146,7 @@ pub fn errPos(e: IoErr) -> i32 {
 /// both read through `src`); `Stream` reads the host through the reader's
 /// `fill` function value. The field is module-private by convention: build
 /// readers with `overBytes`/`overArray`/`overFill`/`overReader`.
-pub enum IoSrc {
+enum IoSrc {
   Content(Bytes),
   Stream,
 }

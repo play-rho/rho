@@ -683,7 +683,7 @@ pub fn pixelA(frame: Bytes, index: i32) -> i32 {
 /// host issued. Build one with `createShader`; copies share the ONE
 /// shader, and the host releases it when the value's strong count reaches
 /// zero. The fields are private by convention.
-pub struct Shader {
+struct Shader {
   ctx: i32,
   id: i32,
 }
@@ -732,7 +732,7 @@ impl Drop for Buffer {
 /// One texture: the value form of the id the host issued. Build one with
 /// `createTexture`; copies share the ONE texture, and the host releases it
 /// when the value's strong count reaches zero.
-pub struct Texture {
+struct Texture {
   ctx: i32,
   id: i32,
 }

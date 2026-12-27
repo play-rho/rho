@@ -583,7 +583,7 @@ pub fn fftConvolve(a: Array[f64], b: Array[f64]) -> Result[Array[f64], DspErr] {
 /// bins each, frame-major in two flat arrays — frame f's bin k real part
 /// at `re[f * bins + k]`, imaginary at `im[f * bins + k]`. `stftForward`
 /// produces one; the analysis's `inverse` consumes one.
-pub struct Stft {
+struct Stft {
   frames: i32,
   bins: i32,
   re: Array[f64],

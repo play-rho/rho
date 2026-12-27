@@ -178,7 +178,7 @@ pub struct AudioContext {
 /// gain. Build one with the context's `oscillator`, `noise` or `gain`;
 /// copies share the ONE node, and the node detaches when the value's
 /// strong count reaches zero (a closed context closes its nodes first).
-pub struct AudioNode {
+struct AudioNode {
   h: i32,
 }
 

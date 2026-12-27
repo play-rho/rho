@@ -178,7 +178,7 @@ impl Event {
 
 /// One track's events, in file order. Build one with `track`; `push`
 /// appends an event, encoding its canonical body from the `Kind`.
-pub struct Track {
+struct Track {
   evs: Array[Event],
 }
 
@@ -232,7 +232,7 @@ impl Track {
 
 /// A Standard MIDI File: the format, the time division (the raw 16-bit
 /// word) and the tracks. Build one with `smf`; `write` spells it out.
-pub struct Smf {
+struct Smf {
   fmt: i32,
   division: i32,
   trks: Array[Track],

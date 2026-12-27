@@ -1050,7 +1050,7 @@ impl Buffer {
 /// of the id the host issued. Build one with `createTexture`; copies
 /// share the ONE texture, and the host releases it when the value's
 /// strong count reaches zero.
-pub struct Texture {
+struct Texture {
   dev: i32,
   id: i32,
   w: i32,
@@ -1092,7 +1092,7 @@ impl Texture {
 /// with `createShaderModule`; copies share the ONE module, and it
 /// releases with the device's pool (WebGPU's own shape gives it no
 /// destroy).
-pub struct ShaderModule {
+struct ShaderModule {
   dev: i32,
   id: i32,
 }
@@ -1100,7 +1100,7 @@ pub struct ShaderModule {
 /// One compute pipeline over a module: the value form of the id the host
 /// issued. Build one with `createComputePipeline`; copies share the ONE
 /// pipeline, and it releases with the device's pool.
-pub struct ComputePipeline {
+struct ComputePipeline {
   dev: i32,
   id: i32,
 }
@@ -1111,7 +1111,7 @@ pub struct ComputePipeline {
 /// destroy). The encode commands are the stream's own — each must match
 /// the recording's next command in order — and `finish` consumes the
 /// encoder into the command buffer it encodes.
-pub struct CommandEncoder {
+struct CommandEncoder {
   dev: i32,
   id: i32,
 }
@@ -1252,7 +1252,7 @@ impl CommandEncoder {
 /// One finished encoding: the value `finish` answers, carrying its
 /// encoded-command count. Submit it once (the strict ownership law — the
 /// submit consumes it); it releases with the device's pool.
-pub struct CommandBuffer {
+struct CommandBuffer {
   dev: i32,
   id: i32,
   count: i32,
