@@ -146,6 +146,49 @@ fn traitBounds() -> i32 {
   c * 100 + s * 10 + tagged.total()
 }
 
+// --- trait-bounds.rho: the generic requirement method (the ladder) ---
+
+// A requirement method may declare type parameters of its own: one impl
+// serves every call site the signature admits, the call inferring the
+// method's own parameter from its arguments. Each shape climbs its own
+// count of steps — the receiver decides how many, the call's numeric type
+// decides how.
+trait BoundsLadder {
+  fn run[T: Add](self, start: T, step: T) -> T;
+}
+
+impl BoundsLadder for BoundsCircle {
+  fn run[U: Add](self, start: U, step: U) -> U {
+    let mut acc = start;
+    let mut n = self.radius;
+    while n > 0 {
+      acc = acc + step;
+      n -= 1;
+    }
+    acc
+  }
+}
+
+impl BoundsLadder for BoundsSquare {
+  fn run[U: Add](self, start: U, step: U) -> U {
+    let mut acc = start;
+    let mut n = self.side * 2;
+    while n > 0 {
+      acc = acc + step;
+      n -= 1;
+    }
+    acc
+  }
+}
+
+fn traitBoundsLadders() -> string {
+  let circle = BoundsCircle { radius: 2 };
+  let square = BoundsSquare { side: 5 };
+  // One `run` impl per type, three call sites: an i64 ladder, a float one,
+  // and an explicit pin on the byte width.
+  "ladder ${circle.run(0i64, 5i64)}, ${square.run(0.0, 1.5)}, ${circle.run[byte](0byte, 3byte)}"
+}
+
 // --- shared-captures.rho: one shared cell, method values ---
 
 struct Meter {
@@ -444,6 +487,12 @@ fn main() -> i32 {
   s.eq("generics: 20 + 10 + depth 3", 33, generics());
 
   s.eq("trait-bounds: 1800 + 310 + 34", 2144, traitBounds());
+
+  s.eq(
+    "trait-bounds: the generic requirement's ladders (i64 rung, float rung, pinned byte rung)",
+    "ladder 10, 15.0, 6",
+    traitBoundsLadders(),
+  );
 
   s.eq("shared-captures: paid 210 + probe 66", 276, sharedCaptures());
 

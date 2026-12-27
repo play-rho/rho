@@ -1812,6 +1812,14 @@ class Parser {
       const mNameTok = this.expect("Ident", "method name");
       const mName = mNameTok?.text ?? RECOVERY_NAME;
       const mNameSpan = mNameTok?.span ?? this.peek().span;
+      // The requirement method's own type parameters (`fn parse[T: Show](self,
+      // s: string) -> T;`): the same bracketed list a fn's or struct's takes,
+      // bounds included. The parameters are the requirement's own signature
+      // variables — every impl serving the requirement declares the same
+      // count of its own — and the declaration-time laws (duplicates, const
+      // parameters, bounds) live in the checker, the same split the impl
+      // methods' own parameters follow.
+      const typeParams = this.parseTypeParams();
       const params = this.parseParamList();
       let returnType: TypeExpr | undefined;
       if (this.eat("Arrow")) {
@@ -1851,6 +1859,11 @@ class Parser {
           ? { name: mName, nameSpan: mNameSpan, params, returnType, span: mergeSpans(fnTok.span, endSpan) }
           : { name: mName, nameSpan: mNameSpan, params, span: mergeSpans(fnTok.span, endSpan) };
       if (body !== undefined) sig.body = body;
+      if (typeParams !== undefined) {
+        sig.typeParams = typeParams.names;
+        if (typeParams.constParams !== undefined) sig.constParams = typeParams.constParams;
+        if (typeParams.bounds !== undefined) sig.typeParamBounds = typeParams.bounds;
+      }
       methods.push(sig);
       if (this.pos === before) this.advance();
     }

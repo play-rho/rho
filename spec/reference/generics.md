@@ -246,9 +246,39 @@ modules section).
   parameter of that name in the method's signature, a bound on the method's own
   parameter is re-checked per call (`fn map[V: Show](...)`), and the body sees both
   parameter families as concrete.
-- A trait impl method declares none: the trait's requirement signature is concrete
-  (traits take no type parameters of their own), and the impl must match it exactly
-  (E0227). The own-parameter form is the inherent impl's and the ext blocks'.
+- A trait requirement method may declare its own type parameters — `trait Make {
+  fn make[T](self, seed: T) -> T; }` — and the impl serving the requirement
+  declares the same count of its own (`fn make[U](self, seed: U) -> U { ... }`),
+  names local to the method: the requirement's parameters are the signature
+  variables the impl renames, so ONE impl serves every call site the signature
+  admits, the call inferring the method's own parameter from its arguments exactly
+  a generic method call does (the explicit list pins, `w.make[i32](...)`; a
+  parameter nothing binds refuses at the call naming the valve, E0225). The
+  conformance runs at the impl site: the same own-parameter count, the impl's
+  bounds at least the requirement's (a stricter impl parameter is legal — its
+  stronger bound re-checks at every call), the receiver mutability agreeing, and
+  every signature type matching the requirement's shape under the positional
+  renaming (an associated member in the requirement's spelling reads through the
+  impl's binding). The refusals, each from the registry's existing families: own
+  parameters against a CONCRETE requirement refuse (E0227 — the signature is
+  fixed, and the impl must match it exactly), a parameter-count mismatch, a
+  shape mismatch or a dropped bound refuse (E0230), the mut agreement refuses
+  (E0216), duplicate and owner-shadowing parameters refuse (E0227), and a
+  `const` parameter refuses on either side (E0212 — a method's own parameters
+  infer from the call's arguments, and a constant is a value no runtime argument
+  carries). A generic requirement may carry a DEFAULT body
+  (`fn make[T](self, seed: T) -> T { ... }`), inherited whole like any default —
+  the impl that omits the method inherits the generic one.
+- A trait with a generic requirement method has no trait-object form (`dyn Make`
+  refuses, E0230): a flat vtable cannot spell a generic signature — one slot
+  would have to serve every call's binding, and dispatch pins nothing at run
+  time. The trait is reached through a bound, the same law a generic fn's
+  static-only form follows. Dispatch stays compile-time: the impl method
+  materializes per call site under the monomorphizer's budget, the instance key
+  gaining the own bindings' spellings (`Widget__make__i32`), and the materialized
+  signature carries the trait's name, so a call through a bound reads the
+  static-dispatch law unchanged. Generics do not cross a binary interface: the
+  trait's generic methods ride source exactly like every generic fn.
 - A method with its own parameters has no value form until they are named: `v.map`
   without a call refuses naming the call spelling (E0226), the same law a bare
   generic function name carries.
@@ -657,13 +687,15 @@ modules section).
     (`impl Shape for Box[T]`), the concrete types a box may carry are not enumerable and
     the upcast's compare chain has no closed arm set; upcast the concrete value before
     boxing it.
-- A trait whose method signatures stay concrete is dyn-safe by construction: trait
-  declarations cannot introduce type parameters, so a flat vtable — one slot per trait
-  method, in declaration order — covers the whole trait. A signature naming `Self` only
-  in the receiver or as a plain boxed result is dyn-safe too (see above). A trait with a
-  `Self` parameter or nested `Self` result, a trait declaring associated members
-  (`type Item;`, `const CAP: i32;`), has no trait object form (`dyn Join`, `dyn View` are
-  rejected) and is reached through a bound (`[T: Join]`) or an impl.
+- A trait whose method signatures stay concrete is dyn-safe by construction: a flat
+  vtable — one slot per trait method, in declaration order — covers the whole trait. A
+  signature naming `Self` only in the receiver or as a plain boxed result is dyn-safe
+  too (see above). A trait with a `Self` parameter or nested `Self` result, a trait
+  declaring associated members (`type Item;`, `const CAP: i32;`), and a trait with a
+  requirement method declaring its own type parameters (a generic signature is one
+  slot no single entry can spell — the trait-method-parameters law above) has no
+  trait object form (`dyn Join`, `dyn View`, `dyn Make` are rejected) and is reached
+  through a bound (`[T: Join]`) or an impl.
 
 ### Supertraits
 

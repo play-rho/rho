@@ -1611,11 +1611,13 @@ describe("checker: expression diagnostics are pinned", () => {
 describe("checker: generic impl and runaway instantiation laws are pinned", () => {
   it("generic impls and their methods follow the parameterization rules", () => {
     // The own-parameter form is legal on an inherent generic impl since the
-    // generic-method law; a TRAIT impl method still refuses it (the trait's
-    // requirement signature is concrete).
+    // generic-method law, and legal on a trait impl serving a GENERIC
+    // requirement since the trait-method-parameters law; against a CONCRETE
+    // requirement it still refuses (the signature is fixed, the impl must
+    // match it exactly).
     expectCheckerError(
       "trait Get { fn get(self) -> i32; } struct Box[T] { v: T } impl Get for Box[T] { fn get[U](self) -> i32 { self.v } } fn main() { let b = Box[i32] { v: 1 }; let g = b.get(); }",
-      "method 'get' of a trait impl cannot declare its own type parameters — the trait's requirement signature is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl Box[...]' method or an 'ext' block", "E0227",
+      "method 'get' of a trait impl cannot declare its own type parameters — the requirement signature of 'Get.get' is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl Box[...]' method or an 'ext' block", "E0227",
     );
     expectCheckerError(
       "struct Box[T] { v: T } impl Box[i32, string] { fn get(self) -> i32 { 1 } } fn main() {}",

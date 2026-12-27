@@ -36,7 +36,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "function-overloads.rho": { stdout: "cube 91, volume 24\nlabels: 45c / total 45 cents\ntwice applied: 37\npriced: 45c flat, gathered 60, spread 61\n", stderr: "", exit: 0 },
   "structs-and-traits.rho": { stdout: "order total: 2100\ncharged through dyn Payable: 2100\n", stderr: "", exit: 0 },
   "generics.rho": { stdout: "swapped: 10, tree depth: 3\n", stderr: "", exit: 0 },
-  "trait-bounds.rho": { stdout: "circle 18, square 31, tagged 34\n", stderr: "", exit: 0 },
+  "trait-bounds.rho": { stdout: "circle 18, square 31, tagged 34\nladder 10, 15.0, 6\n", stderr: "", exit: 0 },
   "dynamic-dispatch.rho": { stdout: "dispatched areas and shades: 125\n", stderr: "", exit: 0 },
   "value-structs.rho": { stdout: "105 140\n40 1\nanswer: 32327\n", stderr: "", exit: 0 },
   "fixed-arrays.rho": { stdout: "1 2 3\n295 4\n", stderr: "", exit: 0 },

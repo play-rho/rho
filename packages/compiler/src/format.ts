@@ -1614,13 +1614,17 @@ function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
       span: m.span,
       print: (level: number) => {
         const ret = m.returnType !== undefined ? ` -> ${formatTypeExpr(m.returnType)}` : "";
+        // The requirement's own type parameters print back exactly as
+        // spelled (`fn parse[T: Show](...)`), bounds included — the same
+        // printing every other declaration's list takes.
+        const tp = formatTypeParams(m.typeParams, m.typeParamBounds);
         // The default body prints whole: a trait method that carries one is
         // the form the impls inherit, and the body's own comments place by
         // span inside it like any method body's.
         if (m.body !== undefined) {
-          return `fn ${m.name}(${formatParams(m.params)})${ret} ${formatBlock(ctx, m.body, level)}`;
+          return `fn ${m.name}${tp}(${formatParams(m.params)})${ret} ${formatBlock(ctx, m.body, level)}`;
         }
-        return `fn ${m.name}(${formatParams(m.params)})${ret};`;
+        return `fn ${m.name}${tp}(${formatParams(m.params)})${ret};`;
       },
     });
   }

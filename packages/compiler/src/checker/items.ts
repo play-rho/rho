@@ -16,6 +16,7 @@ import {
   SliceExpr,
   StructDecl,
   TraitDecl,
+  TraitMethodSig,
   TypeExpr,
   TypeParamBound, ExternTypeDecl } from "../ast.js";
 import { statedRequires } from "../capabilities.js";
@@ -43,7 +44,7 @@ import { unboxedStructLayout } from "../grouparray.js";
 import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
-import { deepCloneAst, typeExprMentionsAny } from "./mono-helpers.js";
+import { deepCloneAst, typeExprMentionsAny, walkBodyTypeExprs } from "./mono-helpers.js";
 import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
@@ -203,6 +204,14 @@ return class extends Base {
         // dyn alike); the variadic parameter is the free function's trailing
         // shape only.
         this.refuseVariadicCarrier(method.params, "a trait requirement", method.nameSpan, "E0230");
+        // The requirement's own type parameters validate at the declaration:
+        // duplicates refuse, the conversion form takes none, bounds resolve,
+        // and the signature (plus a default body's) type spellings resolve
+        // against the method's own parameters — the same
+        // declaration-validates-its-annotations law every generic
+        // declaration lives by, so a never-impl'd trait still reports its
+        // unknown type names.
+        this.validateTraitMethodOwnParams(item, method, isFromJsonConversion);
         // A requirement may spell `mut self`: static dispatch passes the
         // bound receiver as the borrowed place, and the dyn path dispatches
         // through the box as a borrowed view (the thunk reads the payload
@@ -794,6 +803,81 @@ return class extends Base {
   }
 
   /**
+   * The declaration-time validation of a trait requirement method's own
+   * type parameters. A trait method may declare its own parameters — the
+   * requirement's signature variables, fresh per method: every impl serving
+   * the requirement declares the same count of its own (the call infers
+   * them from its arguments). The laws here mirror the generic fn's: a
+   * duplicate parameter refuses (E0227), a `const` parameter refuses (the
+   * method law — a method's own parameters infer from the call's arguments,
+   * and a constant is a value no runtime argument carries, E0212), the
+   * FromJson conversion form takes none (the decoded type is the impl
+   * header's target, E0230), the bounds resolve like every bound's, and the
+   * signature — plus a default body's — type spellings resolve against the
+   * method's own parameters, so a never-impl'd trait still reports an
+   * unknown type name.
+   */
+  validateTraitMethodOwnParams(trait: TraitDecl, method: TraitMethodSig, isFromJsonConversion: boolean): void {
+    for (const c of method.constParams ?? []) {
+      this.error(
+        `trait method '${method.name}' cannot declare its own const parameter '${c.name}' — a method's own parameters infer from the call's arguments, and a constant is a value no runtime argument carries (E0212); spell the parameter as a type parameter`,
+        c.nameSpan,
+        "E0212",
+      );
+    }
+    if (method.typeParams === undefined || method.typeParams.length === 0) return;
+    if (isFromJsonConversion) {
+      this.error(
+        `the FromJson conversion method takes no type parameters — the decoded type is the impl header's target, not a method parameter: write 'fn fromJson(v: <the Json shape>) -> Result[<the target>, <the error>]'`,
+        method.nameSpan,
+        "E0230",
+      );
+    }
+    const seen = new Set<string>();
+    for (const tp of method.typeParams) {
+      if (seen.has(tp)) {
+        this.error(
+          `duplicate type parameter '${tp}' on trait method '${trait.name}.${method.name}'`,
+          method.nameSpan,
+          "E0227",
+        );
+      }
+      seen.add(tp);
+    }
+    this.validateTypeParamBounds(method.typeParamBounds, `trait '${trait.name}' method '${method.name}'`, method.typeParams);
+    // The trait's own abstract names stay out of the scope walk: `Self` (the
+    // receiver's placeholder, resolving at the impl) and the trait's
+    // associated members (`Item`, `Self.Item` — resolving under the impl's
+    // bindings) are legal in the trait's own signatures the same way they
+    // are in the non-generic requirements' spellings, which resolve lazily.
+    const abstractNames = new Set<string>([
+      "Self",
+      ...(trait.assocTypes ?? []).map((a) => a.name),
+    ]);
+    const inScope = (te: TypeExpr): boolean =>
+      te.kind === "NamedType" &&
+      (abstractNames.has(te.name) || te.name.startsWith("Self."));
+    const check = (te: TypeExpr, where: string): void => {
+      if (inScope(te)) return;
+      this.validateTypeExprInScope(te, method.typeParams!, where, method.typeParamBounds);
+    };
+    for (const param of method.params) {
+      // The receiver's parsed type is the `Self` placeholder; its type
+      // expression carries no user-written name to validate.
+      if (param.isSelf) continue;
+      check(param.type, `parameter '${param.name}' of trait method '${trait.name}.${method.name}'`);
+    }
+    if (method.returnType !== undefined) {
+      check(method.returnType, `return type of trait method '${trait.name}.${method.name}'`);
+    }
+    if (method.body !== undefined) {
+      walkBodyTypeExprs(method.body, (te) => {
+        check(te, `default body of trait method '${trait.name}.${method.name}'`);
+      });
+    }
+  }
+
+  /**
    * Whether a `trait` impl exists for `type`: the registry of concrete trait
    * impls, or a generic trait impl template of the type's base (`impl Shape
    * for Box[T]` satisfies `Shape` for every `Box[X]`).
@@ -984,6 +1068,10 @@ return class extends Base {
       // identity, and two impls inheriting the same default must not share
       // the nodes — the second body's check would overwrite the first's
       // resolutions (a `self` in Plot's bundle resolving to Row's methods).
+      // A generic requirement's own parameters ride the clone (the trait's
+      // written names become the inherited method's own — the conformance
+      // checks read the identity renaming), so an impl inheriting a generic
+      // default serves it exactly like a written one.
       const fnDecl: FnDecl = {
         kind: "FnDecl",
         isPub: false,
@@ -991,6 +1079,12 @@ return class extends Base {
         nameSpan: req.nameSpan,
         params: req.params.map((p) => deepCloneAst(p)),
         ...(req.returnType !== undefined ? { returnType: deepCloneAst(req.returnType) } : {}),
+        ...((req.typeParams?.length ?? 0) > 0
+          ? {
+              typeParams: [...(req.typeParams ?? [])],
+              ...(req.typeParamBounds !== undefined ? { typeParamBounds: deepCloneAst(req.typeParamBounds) } : {}),
+            }
+          : {}),
         body: deepCloneAst(req.body),
         span: req.span,
       };
@@ -1609,11 +1703,14 @@ return class extends Base {
         ...(traitDecl.assocTypes ?? []).map((m) => `type ${m.name}`),
         ...(traitDecl.assocConsts ?? []).map((m) => `const ${m.name}`),
       ];
-      const why = assocNames.length > 0
-        ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
-        : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
-          ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form`
-          : `a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give`;
+      const genericMethods = traitDecl.methods.filter((m) => (m.typeParams?.length ?? 0) > 0);
+      const why = genericMethods.length > 0
+        ? `its method${genericMethods.length > 1 ? "s" : ""} ${genericMethods.map((m) => `'${m.name}'`).join(", ")} declare${genericMethods.length > 1 ? "" : "s"} type parameters of ${genericMethods.length > 1 ? "their" : "its"} own (${genericMethods.map((m) => `[${(m.typeParams ?? []).join(", ")}]`).join(", ")}), and a flat vtable cannot spell a generic signature — one slot would have to serve every call's binding, and dispatch pins nothing at run time`
+        : assocNames.length > 0
+          ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
+          : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
+            ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form`
+            : `a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give`;
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,
