@@ -193,7 +193,7 @@ fn onesM(rows: i32, cols: i32) -> Matrix {
     data.push(1.0);
     i += 1;
   }
-  Matrix { rows: rows, cols: cols, data: data }
+  Matrix { rows, cols, data }
 }
 
 // The kernel behind `denseBackward`: the three legs through the migrated

@@ -285,9 +285,9 @@ pub fn read(data: Bytes) -> Result[WavData, WavErr] {
   }
   Ok(
     WavData {
-      channels: channels,
+      channels,
       sampleRate: rate,
-      bits: bits,
+      bits,
       samples: decodeSamples(data, dataPos, dataSize, bits),
     },
   )

@@ -453,7 +453,7 @@ pub struct Decoder {
 ///
 /// - a `Decoder` whose reads advance `r`
 pub fn decoder(r: io.Reader) -> Decoder {
-  Decoder { r: r }
+  Decoder { r }
 }
 
 /// The decoder's surface: every read advances the wrapped reader in
@@ -728,7 +728,7 @@ impl Decoder {
         if wire == 3 || wire == 4 || wire == 6 || wire == 7 {
           return Err(CdcErr.BadTag("wire type", start));
         }
-        Ok(Some(Field { id: id as i32, wire: wire }))
+        Ok(Some(Field { id: id as i32, wire }))
       },
     }
   }

@@ -342,7 +342,7 @@ impl Drop for Port {
 ///
 /// Prints `9600 8 1` — the classic line, ready to edit or open with.
 pub fn settings(baud: i32) -> Settings {
-  Settings { baud: baud, dataBits: 8, stopBits: 1, parity: Parity.None, flow: Flow.None }
+  Settings { baud, dataBits: 8, stopBits: 1, parity: Parity.None, flow: Flow.None }
 }
 
 /// Open the port named `path` at the line settings `s`. A refusal answers
@@ -399,7 +399,7 @@ pub fn open(path: string, s: Settings) -> Result[Port, SerialErr] {
   };
   let h = serialOpenHost(path, s.baud, s.dataBits, s.stopBits, parity, flow);
   if h > 0 {
-    Ok(Port { h: h })
+    Ok(Port { h })
   } else {
     Err(failOpen(0 - h))
   }
