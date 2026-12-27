@@ -19,6 +19,8 @@ import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SCRATCH_ROOT } from "./scratch-root.mjs";
 
+const { rhoCachedProjectCompile } = await import("../dist/cache.js");
+
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
 function rhoIn(dir, ...args) {
@@ -389,6 +391,7 @@ describe("rho build — [build] sourcemap and sourcemap-sources", () => {
       try {
         const build = rhoIn(dir, "build", "-o", "out.wasm");
         assert.equal(build.status, 0, build.stderr);
+        assert.match(build.stdout, /wrote out\.wasm\.map/, "the map's own wrote line");
         const parsed = JSON.parse(await readMapOrEvidence(dir, build, "the first build's map", journal.events));
         // Every source is the path relative to the package root — the shape
         // a shipped map names, never an absolute or machine-shaped one.
@@ -408,9 +411,11 @@ describe("rho build — [build] sourcemap and sourcemap-sources", () => {
       try {
         const first = rhoIn(dir, "build", "-o", "out.wasm");
         assert.equal(first.status, 0, first.stderr);
+        assert.match(first.stdout, /wrote out\.wasm\.map/, "the first build's map wrote line");
         const map1 = await readMapOrEvidence(dir, first, "the first build's map", journal.events);
         const second = rhoIn(dir, "build", "-o", "out.wasm");
         assert.equal(second.status, 0, second.stderr);
+        assert.match(second.stdout, /wrote out\.wasm\.map/, "the rebuilt build's map wrote line");
         assert.equal(await readMapOrEvidence(dir, second, "the rebuilt build's map", journal.events), map1, "the cached map is the same document");
       } finally {
         journal.stop();
@@ -456,5 +461,58 @@ describe("rho build — [build] sourcemap and sourcemap-sources", () => {
         'error: rho.toml: \'sourcemap-sources\' must be "embed" or "paths", found string\n',
         "the two-state key refuses by name at the manifest",
       );
+    }));
+});
+
+/**
+ * The shared cache's serve-shape law at the exact seam the node-26 CI red
+ * rode: a compile the cache does not store — the caller's `noStore`, or a
+ * compiler build the identity cannot attest (`compilerBuildIdentity`'s
+ * fail-closed law answers undefined on a resolution, walk or read failure,
+ * and the runner's process storm made two builds land there) — still
+ * answers what the compile answered. The bytes alone were never the whole
+ * answer: a build that asked for a map must receive the map's JSON even
+ * when no entry lands, the same shape a stored entry serves back. The red
+ * was this arm dropping the map: the manifest-project builds wrote the
+ * module, printed no map line, and exited 0 map-less, while the
+ * single-file and --profile builds beside them attested fine.
+ */
+describe("the unstored compile's served shape still carries the map", () => {
+  it("a noStore compile answers the source map the build asked for, and records no entry", () =>
+    inScratch(async (dir) => {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "rho.toml"),
+        ['[package]', 'name = "mapped"', 'version = "0.1.0"', "", "[build]", 'sourcemap = "external"', 'sourcemap-sources = "paths"', "", ""].join("\n"),
+      );
+      const mainText = 'import "util";\n\npub fn go() -> i32 {\n  return util.twice(21);\n}\n';
+      const utilText = "pub fn twice(n: i32) -> i32 { return n * 2; }\n";
+      writeFileSync(join(dir, "src", "main.rho"), mainText);
+      writeFileSync(join(dir, "src", "util.rho"), utilText);
+      const manifestText = readFileSync(join(dir, "rho.toml"), "utf8");
+      const theMap = JSON.stringify({ version: 3, sources: ["src/main.rho", "src/util.rho"] });
+      const outcome = rhoCachedProjectCompile({
+        file: join(dir, "src", "main.rho"),
+        source: mainText,
+        manifestPath: join(dir, "rho.toml"),
+        manifestText,
+        mode: "build",
+        modulePath: "src/main.rho",
+        build: { sourcemap: "external", sourcemapSources: "paths" },
+        compile: () => ({
+          ok: true,
+          wasm: new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]),
+          modules: [
+            { path: "src/main.rho", source: mainText },
+            { path: join(dir, "src", "util.rho"), source: utilText },
+          ],
+          noStore: true,
+          sourceMap: theMap,
+        }),
+      });
+      assert.equal(outcome.ok, true);
+      assert.equal(outcome.hit, false, "the noStore compile is not a hit");
+      assert.equal(outcome.sourceMap, theMap, "the compile's own map answers the lookup, unstored or not");
+      assert.equal(existsSync(join(dir, ".rho-cache")), false, "nothing was recorded beside the manifest");
     }));
 });

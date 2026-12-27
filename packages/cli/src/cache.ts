@@ -400,6 +400,15 @@ export function rhoCachedProjectCompile(options: RhoCachedCompileOptions): RhoCa
       units: unitsWithBases(project.modules.map((m) => ({ path: m.path, source: m.source }))),
       hit: false,
       wasmPath: path.join(dir, `${key}.wasm`),
+      // The unstored compile still answers everything it answered: the map
+      // the build asked for rides the served shape exactly as it would ride
+      // a stored entry — the noStore law's own words ("the compile's bytes
+      // still answer this lookup; only the memoization is skipped") name
+      // the answer, not the bytes alone. An unattested build skips the
+      // cache, never the compile's own answer (CI run 52108114922's
+      // node-26 red was exactly this arm dropping the map: the build wrote
+      // the module, printed no map line, and exited 0 map-less).
+      ...(project.sourceMap !== undefined ? { sourceMap: project.sourceMap } : {}),
       ...(project.typeTags !== undefined ? { typeTags: project.typeTags } : {}),
     };
   }
