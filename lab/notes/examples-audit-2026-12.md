@@ -9,9 +9,8 @@ changed in the tree; the only artifact is this note.
 Audited at master `816caab62` on branch `lane-exaudit`
 (worktree `/Users/ning/Developer/play-rho/worktrees/exaudit`).
 
-**In flight, deliberately not proposed into**: `examples/simd-lanes.rho` —
-the raw-SIMD lane is migrating the std/simd imports right now, so this note
-only censuses the file (import `std/simd`, pin `numbers-bits.test.rho`,
+**Landed since the audit**: `examples/simd-lanes.rho` — the raw-SIMD
+lane's std/simd migration completed, so the file stands as censused (import `std/simd`, pin `numbers-bits.test.rho`,
 consumers `tools/wasmparity.test.mjs`, `tools/demo.test.mjs`,
 `demo/electron`, `packages/site/test/site.test.mjs`) and proposes no edit to
 it beyond catalog placement.
@@ -191,7 +190,7 @@ archived scratch and omitted.
 | case-map.rho | std/case simple mappings vs std/text byte range | strings-text | — |
 | image-from-stdin.rho | base64 stdin bridge, magic-byte dispatch | io-host (labelled) | site test + media-in test, wasmparity |
 | audio-from-stdin.rho | the audio twin of the stdin bridge | io-host (labelled) | site test + media-in test |
-| simd-lanes.rho | V128, splat/ExtractLane, four-lane f32 | numbers-bits | **in flight (raw-SIMD lane)**, wasmparity, demo/electron + demo.test, site test, lab relaxsimd probes |
+| simd-lanes.rho | V128, splat/ExtractLane, four-lane f32 | numbers-bits | wasmparity, demo/electron + demo.test, site test, lab relaxsimd probes |
 | bit-writers.rho | std/bits field packing, both bit orders | numbers-bits | — |
 | bitset.rho | collections/bitset sieve + set algebra | numbers-bits | spec/style.md mention |
 | checked-arith.rho | std/checked Option/wrapping/saturating | numbers-bits | wasmparity |
@@ -317,8 +316,7 @@ tree):
     project; only `demo/interop/npm-interop` (extern fns), the vite fixture
     and the prettier fixtures spell the surface.
 19. **Typed SIMD element views** (`Slice[f32]` windows over V128 memory,
-    types.md's element/byte view law) — `simd-lanes.rho` (in flight) covers
-    splat/lane arithmetic only.
+    types.md's element/byte view law) — `simd-lanes.rho` covers splat/lane arithmetic only.
 
 Direct answers to the audit's probes: **views** — yes, three times over
 (§2.1); **sub-module merges** — no; **typed vectors** — the V128 vector

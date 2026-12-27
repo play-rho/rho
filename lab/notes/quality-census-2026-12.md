@@ -13,7 +13,7 @@ its chain-flatten successor was refuted and recorded in
 `rho run` riding no cache (cured: the run paths read `.rho-cache/` through
 `cachedRunProject`) were all checked and excluded.
 
-In flight, deliberately not audited (other lanes own them right now):
+Outside that audit's scope, deliberately not audited (other lanes owned them then):
 `packages/compiler/src/vec.ts`, the checker's SIMD surfaces and
 `packages/std/src/simd*` and the simd test drivers, `packages/rho-libs/`
 `audio`, `graphics`, `nn`, `kernels` and `ndarray`, `README.md`, the CLI
@@ -392,7 +392,7 @@ is smaller and specific:
   driver, and the deque's wrap-around at capacity boundaries and the pqueue's
   duplicate-key sift order are pinned only where the doc fences happen to
   reach. A future driver rename could silently strand a library's edges.
-- **Cure**: one table in `docs/libraries.md` (or the pack README) mapping
+- **Cure**: one table in the packs' READMEs mapping
   every `@rho-libs` unit to the driver files that pin it, and — while
   writing it — one deque case over the capacity boundary (the `:229` doc
   fence prints `len capacity()`; a push-past-it round trip in
