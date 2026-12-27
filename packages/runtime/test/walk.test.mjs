@@ -80,7 +80,7 @@ const SHAPE = {
 const MAP_DESC = { k: "map", t: 5, x: "a Map whose keys are each a string and whose values are each an i32", kt: { k: "string" }, vt: { k: "i32" } };
 const SET_DESC = { k: "set", t: 8, x: "a Set whose elements are each an i32", e: { k: "i32" } };
 const TUPLE = {
-  k: "tuple", n: "(i32, string)", s: 24, t: 19,
+  k: "tuple", n: "(i32, string)", s: 24, t: 20,
   x: 'a (i32, string) tuple as a fixed-length array [element 0 = "0", element 1 = "1"]',
   e: [[12, { k: "i32" }], [16, { k: "string" }]],
 };
@@ -246,9 +246,11 @@ describe("the round-trip law per kind over real module memory", () => {
     assert.equal(back.floats[3], 9007199254740992);
     assert.equal(back.narrow[0], 1.5);
     // The Arr descriptor's tags are invented for this self-consistent
-    // round-trip (the module's own t:19 belongs to its tuple), so the
-    // free-once law is NOT pinned here — the instance's memory drops with
-    // it; the rows with real literals carry that pin.
+    // round-trip (the module's own t:19 now belongs to the struct-array
+    // lever's minted unboxed Array[Pair] shape — the tuple's synthesis
+    // moved to t:20 when that tag began claiming a slot in this fixture's
+    // tag order), so the free-once law is NOT pinned here — the instance's
+    // memory drops with it; the rows with real literals carry that pin.
     void p;
     void freeRoot;
     void live;

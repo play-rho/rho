@@ -502,6 +502,16 @@ return class extends Base {
       const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
       const argTemp = this.newTemp(paramType, `arg${i}`);
       this.evalExpr(arg, argTemp);
+      // The boundary twin at an extern crossing: an unboxed-element array
+      // argument boxes into the twin the ABI row spells (the host's decode
+      // reads word-pointer slots), the twin released by the call site's own
+      // reference counting after the borrowed call.
+      const elem =
+        sig.extern !== undefined && paramType.kind === "array" ? paramType.elem : undefined;
+      if (elem !== undefined && unboxedArrayElem(elem) !== undefined) {
+        args.push(this.boxUnboxedArrayLocal(argTemp, elem, `extArg${i}`).index);
+        continue;
+      }
       args.push(argTemp.index);
     }
     for (let i = count; i < argCount; i++) {
@@ -787,6 +797,14 @@ return class extends Base {
       const paramType = sig.params[i + argOffset]!.type;
       const argTemp = this.newTemp(paramType, `arg${i}`);
       this.evalExpr(expr.args[i]!, argTemp);
+      // The boundary twin at an extern crossing (the free path's law): an
+      // unboxed-element array argument boxes into the ABI row's form.
+      const elem =
+        sig.extern !== undefined && paramType.kind === "array" ? paramType.elem : undefined;
+      if (elem !== undefined && unboxedArrayElem(elem) !== undefined) {
+        argTemps.push(this.boxUnboxedArrayLocal(argTemp, elem, `extArg${i}`).index);
+        continue;
+      }
       argTemps.push(argTemp.index);
     }
     let fnSlots: (number | undefined)[] | undefined;

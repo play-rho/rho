@@ -747,6 +747,7 @@ export interface Lowerer {
   lowerReturn(stmt: ReturnStmt): void;
   evalBoundaryBoxedArray(value: Expr, elem: RhoType, label: string): IrLocal | undefined;
   boxUnboxedArrayLocal(src: IrLocal, elem: RhoType, label: string): IrLocal;
+  unboxBoundaryArrayParam(src: IrLocal, elem: RhoType, label: string): IrLocal;
   emitResultMainReturn(value: Expr, site: Span, after: () => void): void;
   emitResultMainErr(res: IrLocal, errVariant: VariantLayout, errType: RhoType, site: Span): void;
   emitResultMainErrPayload(payload: IrLocal, errType: RhoType, site: Span): void;

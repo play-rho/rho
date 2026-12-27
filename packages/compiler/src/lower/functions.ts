@@ -51,8 +51,10 @@ import {
   I32_TYPE,
   I64_TYPE,
   PendingClosure,
+  arrayElemSuffix,
   cellDefOf,
   isUnitType,
+  unboxedHelperName,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 
@@ -89,6 +91,7 @@ return class extends Base {
         : undefined;
 
     const params: IrLocal[] = [];
+    const boundaryUnboxes: { name: string; local: IrLocal; elem: RhoType }[] = [];
     for (const param of sig.params) {
       const local = this.makeLocal(param.type, param.name, true, false);
       // A mut method's receiver is the borrowed parameter: the RC pass keeps
@@ -107,7 +110,29 @@ return class extends Base {
         local.borrowedRecv = true;
       }
       params.push(local);
+      // A boundary crossing whose shape is an unboxed-element array: the
+      // incoming value rides the ABI row's `array-ref` form (word-pointer
+      // slots, one heap struct per slot), while the module's own storage of
+      // that same `Array[S]` is the unboxed buffer the lever minted. The
+      // binding decomposes below, after every wasm parameter has claimed its
+      // index; the raw parameter stays a plain local (owned — the module
+      // releases the crossing's object itself) and the NAME binds to the
+      // module-side twin.
+      const elem = param.type.kind === "array" ? param.type.elem : undefined;
+      if (sig.isExport === true && elem !== undefined && unboxedArrayElem(elem) !== undefined) {
+        boundaryUnboxes.push({ name: param.name, local, elem });
+        continue;
+      }
       this.declareInScope(param.name, local);
+    }
+
+    // The boundary twin's param mirror (the lower/returns.ts boxing's
+    // inverse): one decomposition per unboxed-element array parameter, and
+    // the body sees the module's own storage exactly as its internal sites
+    // spell it.
+    for (const b of boundaryUnboxes) {
+      const unboxed = this.unboxBoundaryArrayParam(b.local, b.elem, b.name);
+      this.declareInScope(b.name, unboxed);
     }
 
     this.lowerFnBody(decl.body);
@@ -214,6 +239,93 @@ return class extends Base {
     // splice cannot be proven balanced (see IrFunc.noInline).
     if (sig.name === this.check.mainErrShow) fn.noInline = true;
     return fn;
+  }
+
+  /**
+   * The boundary twin's param mirror — the lower/returns.ts boxing's
+   * inverse. `src` is an exported fn's raw wasm parameter whose IR type is
+   * an `Array[T]` the lever stores unboxed: the value that arrived rides
+   * the ABI row's `array-ref` form (word-pointer slots, one heap `T` per
+   * slot — the shape the generated glue builds), while every internal site
+   * of the body reads the s-family's strided buffer. One decomposition per
+   * parameter, before the body: `len` off the boxed header, the module's
+   * own buffer allocated at the minted tag, then a `rho_array_get` (the
+   * plain word-slot read — the incoming form's own law) per element handed
+   * to the s-family `push`, which decomposes the boxed struct into the
+   * next strided slot (the handle words dup — the element holds copies),
+   * maintains len, and drops the decomposed twin. The boxed source stays
+   * an owned local the RC pass
+   * releases at its last read: the crossing's array and its element structs
+   * were built host-side, and "the module owns the object from the call on
+   * and releases it itself" applies to the twin exactly as to any other
+   * parameter shape. Returns the module-side local the caller binds the
+   * parameter's name to.
+   */
+  unboxBoundaryArrayParam(src: IrLocal, elem: RhoType, label: string): IrLocal {
+    const ub = unboxedArrayElem(elem)!;
+    const arrType: RhoType = { kind: "array", elem };
+    const lenArg = this.newTemp(arrType, `${label}Src`);
+    this.emit({ k: "loadLocal", dst: lenArg.index, src: src.index, wasm: "i32" });
+    const len = this.newTemp(I32_TYPE, `${label}Len`);
+    this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+    // The module-side buffer, sized for exactly len appends (len itself
+    // stays 0 until the pushes below maintain it — the new_cap object law).
+    const tag = this.emitConstI32(ub.tag, `${label}Tag`);
+    const dst = this.newTemp(arrType, `${label}Unboxed`);
+    this.emit({
+      k: "call",
+      dst: dst.index,
+      func: `rho_array_new_cap${arrayElemSuffix(elem)}`,
+      args: [tag.index, len.index],
+    });
+    const counter = this.newTemp(I32_TYPE, `${label}I`);
+    const zero = this.emitConstI32(0, `${label}Zero`);
+    this.emit({ k: "storeLocal", dst: counter.index, src: zero.index, wasm: "i32" });
+    const condTemp = this.newTemp(BOOL_TYPE, `${label}Cond`);
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const left = this.newTemp(I32_TYPE, `${label}Left`);
+      this.emit({ k: "loadLocal", dst: left.index, src: counter.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: left.index, rhs: len.index });
+    });
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      // item = src[i]: the incoming array is the boxed form — word-pointer
+      // slots — so the plain word-slot get reads it (owned result: the +1
+      // the slot's own dup law gives), the receiver borrowed (the loop
+      // reads it every iteration; the RC pass releases `src` at its last
+      // read, after the loop).
+      const idx = this.newTemp(I32_TYPE, `${label}Idx`);
+      this.emit({ k: "loadLocal", dst: idx.index, src: counter.index, wasm: "i32" });
+      const heapFlag = this.emitConstI32(1, `${label}Heap`);
+      const item = this.newTemp(elem, `${label}Item`);
+      this.emit({
+        k: "call",
+        dst: item.index,
+        func: "rho_array_get",
+        args: [src.index, idx.index, heapFlag.index],
+        borrowRecv: true,
+      });
+      // dst.push(item): the s-family push decomposes the boxed struct into
+      // the strided slot (the handle words dup — the element holds copies),
+      // maintains len, and consumes the receiver reference exactly like the
+      // word-slot push the boxed twin's loop uses.
+      const pushRecv = this.newTemp(arrType, `${label}PushRecv`);
+      this.emit({ k: "loadLocal", dst: pushRecv.index, src: dst.index, wasm: "i32" });
+      const pushItem = this.newTemp(elem, `${label}PushItem`);
+      this.emit({ k: "loadLocal", dst: pushItem.index, src: item.index, wasm: "i32" });
+      this.emit({
+        k: "call",
+        func: unboxedHelperName("push", ub.layout, false),
+        args: [pushRecv.index, pushItem.index],
+      });
+      const step = this.newTemp(I32_TYPE, `${label}Step`);
+      const one = this.emitConstI32(1, `${label}One`);
+      this.emit({ k: "binop", dst: step.index, op: "add", wasm: "i32", lhs: counter.index, rhs: one.index });
+      this.emit({ k: "storeLocal", dst: counter.index, src: step.index, wasm: "i32" });
+    });
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+    return dst;
   }
 
   // ------------------------------------------------------------------
