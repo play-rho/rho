@@ -1279,6 +1279,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0253",
+    name: "trap-entry-surface",
+    phase: "type checker",
+    family: "the trap entry's surface",
+    summary:
+      "a trap entry taken as a first-class fn value — a function whose shape is the trap entry's (a `TrapKind` first parameter, three `i32` operand words, a unit answer; the std trap unit's `raise` is the sanctioned spelling) named as a value instead of called",
+    cause:
+      "a trap entry's call lowers as the record fill itself: the kind word, the three operand words, and the CALL SITE as the record's site word — the call site is the trap site, the law that makes a library's trap as located as an index form's. A value could dispatch from anywhere, and a dispatch carries no call site to name: the record would lose its position, exactly the wrong-record shape the entry exists to cure. The direct call is the entry's one spelling, and it is always available",
+    fix:
+      "call the entry directly with a kind from the closed set and the three operand words — 'raise(TrapKind.InvariantFailed, a, b, c)' — so the record locates at that call; there is no value form to pass, store or return",
+    example:
+      "'myRaise' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('myRaise(kind, a, b, c)') so the record locates at that call",
+    repro: {
+      source:
+        'fn myRaise(kind: TrapKind, a: i32, b: i32, c: i32) {}\nfn main() -> i32 {\n  let f = myRaise;\n  0\n}',
+    },
+  },
+  {
     code: "E0300",
     name: "feature-disabled",
     phase: "type checker",
@@ -1762,8 +1780,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, and the async marks' laws",
-    next: "E0253",
+      "type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, and the trap entry's surface",
+    next: "E0254",
   },
   {
     prefix: "E03",
@@ -1792,6 +1810,60 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     purpose:
       "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the struct-reference-cycle lint, W0203 the checker's redundant-widening-cast lint, W0204 the checker's unknown-build-time-override warning, W0205 the worker export's discarded-output warning, W0206 the checker's unawaited-future warning, W0207 the qualified-builtin-constructor style lint, W0208-W0209 `rho lint`'s documentation-coverage lints, W0210 the manual-index-loop style hint (the block's one non-gating advisory), W0211 the manual-unwrap-or style lint, W0212-W0215 the language server's camelCase, discarded-result, float-equality and reference-cycle lints, W0216 the language server's too-large-document skip (the degrade law's one diagnostic), W0217 the driver's module-shadowing lint; append-only, so the next lint family takes the table's next code",
     next: "W0218",
+  },
+];
+
+/**
+ * The library trap entry's kinds — the registry's runtime half. The
+ * diagnostic codes above name COMPILE-time refusals; a trap is a RUNTIME
+ * failure, and its kinds are the ABI's (spec/abi.md, the trap record's
+ * table), numbered after the builtin thirteen. The std trap entry
+ * (`std/trap`'s `raise`) takes exactly these four — the closed set — and
+ * the generated errors page renders this table as the entry's own section,
+ * so the numbers, the operands and the entry's use law cannot drift from
+ * the page a `rho check` note links to.
+ */
+export interface TrapLibraryKindInfo {
+  /** The ABI kind number (the record's kind word). */
+  number: number;
+  /** The ABI row's name (the host renderers' words). */
+  name: string;
+  /** The `TrapKind` variant the std entry's closed set names it by. */
+  variant: string;
+  /** The three operand words the record carries, in record order. */
+  operands: string;
+  /** What raises it (the library law this kind serves). */
+  use: string;
+}
+
+export const TRAP_LIBRARY_KINDS: readonly TrapLibraryKindInfo[] = [
+  {
+    number: 14,
+    name: "library invariant failed",
+    variant: "TrapKind.InvariantFailed",
+    operands: "the use's pair (index, length); the third word 0",
+    use: "an internal invariant the library's own law pins — a stale shared span's hand-out counts, a bulk write through a zero stride's axis and requested cell count",
+  },
+  {
+    number: 15,
+    name: "library unsupported shape",
+    variant: "TrapKind.UnsupportedShape",
+    operands: "the axis, lenA, lenB — the first offending axis and both lengths whole",
+    use: "a shape the operation cannot serve: broadcasting cannot resolve, an erased handle's arity disagrees with its runtime rank",
+  },
+  {
+    number: 16,
+    name: "library buffer changed under a callback",
+    variant: "TrapKind.BufferChanged",
+    operands: "expectedLength, foundLength; the third word 0",
+    use: "an operation that ran a caller's closure re-read the buffer's length after the return and it disagrees with what it validated before the loop",
+  },
+  {
+    number: 17,
+    name: "library dense index out of range",
+    variant: "TrapKind.DenseIndexOob",
+    operands: "the index, the axis length, and the axis and the rank packed in one word (the axis in its low half, the rank in its high half)",
+    use: "the numeric surface's index law: a dense array's bracket read or write past its axis",
   },
 ];
 

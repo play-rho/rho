@@ -1,7 +1,7 @@
 // The lowering pass, user function and method calls.
 
 import { CallExpr, Expr, FieldExpr, IdentExpr, IndexExpr, SpreadExpr } from "../ast.js";
-import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB } from "../ir.js";
+import { IrInstr, IrLocal, TRAP_KIND_INDEX_OOB, TRAP_KIND_INVARIANT } from "../ir.js";
 import { groupArrayLayout } from "../grouparray.js";
 import {
   FnSignature,
@@ -478,6 +478,15 @@ return class extends Base {
       for (const arg of expr.args) this.evalExpr(arg, undefined);
       return;
     }
+    // A trap entry's call (the std trap entry's law): the checker recorded
+    // the site after the ordinary call law ran, and the lowering here is the
+    // record fill itself — the kind word, the three operand words, the call
+    // site in the record's site word, no message. The call never emits: the
+    // entry function's body exists for the checking alone.
+    if (this.check.trapRaises.has(expr)) {
+      this.lowerTrapEntryRaise(expr, dst);
+      return;
+    }
     // The async extern's call shape (the explicit completion) has its own
     // lowering — the ticket claim over the completion closure and the
     // import's trailing parameter — and it must run BEFORE the shared
@@ -805,6 +814,45 @@ return class extends Base {
     const idx = this.evalToTemp(terminalIndex, "mutRecvIdx");
     if (idx === undefined) return undefined;
     return { recv: current, idx, elem: objType.elem };
+  }
+
+  /**
+   * The trap entry's record fill (the std trap entry's law):
+   * `__rho_trap(kind, index, length, offset, msgPtr, msgLen)` with the kind
+   * word = the TrapKind tag plus the ABI's library base (14, ir.ts's
+   * TRAP_KIND_INVARIANT), the three operand words the caller wrote, the
+   * call's own span start in the record's site word, and a zero message
+   * length — a message is not part of the record; the trap hook and the
+   * rendered operands speak. The lowering never calls the entry function:
+   * its body exists for the type checking alone, and the reach walk drops
+   * it whole. The library kinds spend all three operand words, so the site
+   * moves to the message-pointer word (the record's own law — the host
+   * resolves it the way every other kind's offset resolves).
+   */
+  lowerTrapEntryRaise(expr: CallExpr, dst: IrLocal | undefined): void {
+    // The entry answers unit — a discarded position has nothing to lower
+    // past the trap itself (the checker refuses any other answer shape).
+    void dst;
+    const args: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const arg = expr.args[i]!;
+      const argTemp = this.newTemp(I32_TYPE, i === 0 ? "trapKind" : `trapArg${i}`);
+      this.evalExpr(arg, argTemp);
+      args.push(argTemp.index);
+    }
+    // The kind word: the closed set's tag (0-3) plus the ABI's library
+    // base — one add, the whole conversion the tag needs.
+    const base = this.emitConstI32(TRAP_KIND_INVARIANT, "trap.kindBase");
+    const kind = this.newTemp(I32_TYPE, "trapKindWord");
+    this.emit({ k: "binop", dst: kind.index, op: "add", wasm: "i32", lhs: args[0]!, rhs: base.index });
+    const site = this.emitConstI32(expr.span?.start ?? 0, "trap.site");
+    const noMsgLen = this.emitConstI32(0, "trap.noMsgLen");
+    this.emit({
+      k: "call",
+      func: "__rho_trap",
+      args: [kind.index, args[1]!, args[2]!, args[3]!, site.index, noMsgLen.index],
+      span: expr.span,
+    });
   }
 
   lowerHandleMemberCall(expr: CallExpr, sig: FnSignature, dst: IrLocal | undefined): void {

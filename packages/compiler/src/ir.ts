@@ -1608,8 +1608,13 @@ export const STRING_POOL_BASE = 4096;
  *               same 0-law the alloc-log's site column keeps
  *  +16  msgPtr: u32 — for kind 5, the absolute linear-memory address of the
  *               failed assertion's message bytes (inside the static string
- *               pool, so they stay valid after the trap); 0 for every other
- *               kind
+ *               pool, so they stay valid after the trap); for the library
+ *               kinds 14-17, the trap site's source offset (the same 0-based
+ *               byte offset the offset word carries for every other kind —
+ *               the library kinds spend all three operand words on their
+ *               own, so their site moves here, and the message-length word
+ *               stays 0: a message is not part of the record); 0 for every
+ *               other kind
  *  +20  msgLen: u32 — for kind 5, the message's byte length; 0 otherwise
  *
  * The record is write-on-trap: within a call nothing resets it, and the
@@ -1819,6 +1824,58 @@ export const TRAP_KIND_EXTERN_BOUND = 12;
  * one law over the two hosts.
  */
 export const TRAP_KIND_BOUNDARY_SPAN = 13;
+/**
+ * Library invariant failed: a library raised the std trap entry
+ * (`std/trap`'s `raise`) with the invariant kind — an internal invariant the
+ * library's own law pins (a stale shared span's hand-out counts, a bulk
+ * write through a zero stride's axis and requested cell count). The numeric
+ * surface's invariant trap (the design record's kinds), spelled so a
+ * library never has to stage a fake out-of-range access to reach the trap
+ * door. The kind joins 15/16/17 as the library entry's closed set: the
+ * entry takes a `TrapKind` and up to three integer operand words, and the
+ * record's law for the four library kinds moves the site — `index`,
+ * `length` and `offset` carry the kind's three operands (a kind that needs
+ * fewer zeroes the rest), and the trap site's source offset rides the
+ * MESSAGE-POINTER word with the message-length word staying 0: a message is
+ * not part of the record, the host's rendered operands and the panic hook
+ * speak. `msgPtr` therefore resolves to file:line:col the way every other
+ * kind's `offset` does.
+ */
+export const TRAP_KIND_INVARIANT = 14;
+/**
+ * Library unsupported shape: the entry raised with the shape kind —
+ broadcasting cannot resolve the operands' shapes, an erased handle's arity
+ disagrees with its runtime rank, a constructor's shape breaks its law. The
+ operands name the first offending axis and both lengths whole:
+ `index` the axis, `length` one shape's length along it, `offset` the
+ other's — the record names both shapes; the site rides `msgPtr` as for
+ every library kind.
+ */
+export const TRAP_KIND_UNSUPPORTED_SHAPE = 15;
+/**
+ * Library buffer changed under a callback: the entry raised with the
+ buffer-changed kind — an operation that ran a caller's closure re-read the
+ buffer's data address and length after the return and the pair disagrees
+ with what it validated before the loop. `index` carries the expected
+ length, `length` the found one, `offset` stays 0; the site rides `msgPtr`.
+ */
+export const TRAP_KIND_BUFFER_CHANGED = 16;
+/**
+ * Library dense index out of range: the entry raised with the dense-index
+ kind — the numeric surface's index law, whose bracket form reports the
+ offending index, that axis's length, and the axis and the rank packed in
+ one word. `index` carries the offending index, `length` the axis's length,
+ `offset` the packed word (the axis in its low half, the rank in its high
+ half, both lossless below 65,536); the site rides `msgPtr`.
+ */
+export const TRAP_KIND_DENSE_INDEX_OOB = 17;
+/**
+ * The first of the four LIBRARY kinds (14-17): the closed set the std trap
+ entry takes, and the boundary the panic hook's site law keys on — a kind
+ at or above this number reads its site from the record's message-pointer
+ word, the operand words below it carrying the kind's own operands.
+ */
+export const TRAP_KIND_LIBRARY_BASE = TRAP_KIND_INVARIANT;
 /**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry

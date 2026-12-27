@@ -1801,6 +1801,7 @@ export class TypeContext {
    * composites are never memoized (see `isInternedTypeObject`).
    */
   private optionMemos = new Map<RhoType, EnumType>();
+  private trapKindType: EnumType | undefined = undefined;
   private resultMemos = new Map<RhoType, Map<RhoType, EnumType>>();
   private tupleMemos: TupleMemoNode = { kids: new Map<RhoType, TupleMemoNode>() };
   /** The extern handle declarations, in registration order. */
@@ -2009,6 +2010,40 @@ export class TypeContext {
       { name: "offset", type: this.prim("i32"), nameSpan: zeroSpan },
       { name: "frames", type: { kind: "array", elem: this.prim("string") }, nameSpan: zeroSpan },
     ]);
+  }
+
+  /**
+   * The library trap entry's closed kind set, materialized on first need
+   * (the TrapKind law, the TrapInfo law's twin): a compiler-provided inline
+   * enum whose four variants name the ABI's library kinds — `InvariantFailed`
+   * (14), `UnsupportedShape` (15), `BufferChanged` (16), `DenseIndexOob`
+   * (17). A program names it in exactly one place: the first parameter of a
+   * trap entry (the std trap unit's `raise` is the sanctioned one), whose
+   * remaining parameters are three `i32` operand words and whose answer is
+   * unit. Every call to an entry-shaped function lowers as the trap itself —
+   * the call site is the record's site — so the kind value never crosses a
+   * frame: the enum exists for the type checking (a kind outside the closed
+   * set is a type error, the zero-cost spelling of "a small closed set"),
+   * and a computed kind is an ordinary inline-enum value flowing into the
+   * call like any scalar argument.
+   */
+  getOrCreateTrapKind(): EnumType {
+    // The compiler's own def rides a field, not the named table: a program
+    // declaring its own `enum TrapKind` overwrites the table's entry (its
+    // ordinary enum wins every user spelling), and the entry law must keep
+    // reading THE closed set — the identity the entry-shape predicate
+    // matches — never the shadow.
+    if (this.trapKindType !== undefined) {
+      return this.trapKindType;
+    }
+    const zeroSpan: Span = { start: 0, end: 0 };
+    this.trapKindType = this.defineEnum("TrapKind", zeroSpan, [
+      { name: "InvariantFailed", nameSpan: zeroSpan },
+      { name: "UnsupportedShape", nameSpan: zeroSpan },
+      { name: "BufferChanged", nameSpan: zeroSpan },
+      { name: "DenseIndexOob", nameSpan: zeroSpan },
+    ]);
+    return this.trapKindType;
   }
 
   /**

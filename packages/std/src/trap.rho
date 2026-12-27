@@ -1,0 +1,109 @@
+/// trap — the library trap entry: the sanctioned door a library raises a
+/// trap through, with a located record naming the kind, the operands and
+/// the call site.
+///
+/// THE DOOR. A trap is the language's one unrecoverable failure, and every
+/// index form, division by zero and out-of-range window raises it with a
+/// located record. The raw door (`core/raw`'s `trap`) stages a record with
+/// a kind and operands but no site, and no library is meant to import it.
+/// This unit is the spelling a library imports: `raise` takes a kind from a
+/// small closed set (`TrapKind`, the four kinds the ABI names for library
+/// failures) and three integer operand words the record carries, and the
+/// call site IS the trap site — the record locates the failure at the line
+/// where the library raised, the way an index form locates at its bracket.
+/// A message is not part of the record: the trap hook and the rendered
+/// operands speak.
+///
+/// THE KINDS. Four, the ABI's library kinds, numbered after the builtin
+/// thirteen:
+/// - `InvariantFailed` (14) — an internal invariant the library's own law
+///   pins: a stale shared span's hand-out counts, a bulk write through a
+///   zero stride's axis and requested cell count. The first two operands
+///   are the use's pair; the third is 0.
+/// - `UnsupportedShape` (15) — a shape the operation cannot serve:
+///   broadcasting cannot resolve, an erased handle's arity disagrees with
+///   its runtime rank. The operands are (axis, lenA, lenB) — the first
+///   offending axis and both lengths whole.
+/// - `BufferChanged` (16) — a buffer changed under a callback: an
+///   operation re-read the buffer's length after the caller's closure
+///   returned and it disagrees with what was validated before the loop.
+///   The operands are (expectedLength, foundLength, 0).
+/// - `DenseIndexOob` (17) — a dense array's index out of range, the
+///   numeric surface's index law: the operands are (index, axisLength,
+///   axis with the rank in its high half).
+///
+/// THE RECORD. `kind`, then the three operand words in order, then the
+/// site: the library kinds spend all three operand words, so the trap
+/// site's source offset rides the record's message-pointer word and the
+/// message-length word stays 0. Every host that renders a trap resolves
+/// the site to file:line:col the same way it resolves any other kind's;
+/// `rho run` reports the operands beside the position, and a registered
+/// panic hook sees the trap like every other — `TrapInfo.kind` names the
+/// kind, `TrapInfo.offset` the raising line.
+///
+/// THE SPLIT — what a library raises through this door, and what it never
+/// does. The entry is for a CALLER'S PROGRAM BUG of the class an index form
+/// already is: a shape broadcasting cannot resolve, an arity the rank
+/// refuses, a buffer that changed under the library's only defense —
+/// failures no return value can answer honestly, where the only correct
+/// behavior is to stop with a record that names the caller's line. It is
+/// NEVER for input a caller can validate: a parse failure, a missing file,
+/// a quantile outside its range — anything the caller could check ahead of
+/// the call answers a typed error (a `Result` with a payload naming the
+/// numbers), because a typed error can be matched, retried and reported;
+/// a trap ends the run. A library that traps on validatable input steals
+/// the caller's recovery.
+///
+/// THE SHAPE. `raise` is a direct-call surface: the compiler lowers every
+/// call as the record fill itself (the call never becomes a call), so a
+/// kind outside the closed set is a type error at the argument and taking
+/// `raise` as an fn value refuses — a value could dispatch from anywhere,
+/// and a record with no site is the wrong-record shape this door exists to
+/// cure. Unused operands pass 0, exactly as the kinds above spell.
+///
+/// Deterministic behavior: the record is the only effect; a call that
+/// raises never returns.
+///
+/// # Example
+///
+/// ```rho
+/// // Naming a kind is an ordinary value of the closed set; the raise
+/// // itself ends the run with the record, so a driver never continues
+/// // past it.
+/// fn pick() -> TrapKind {
+///   TrapKind.UnsupportedShape
+/// }
+///
+/// fn main() -> i32 {
+///   let kind = pick();
+///   print("kind ready");
+///   0
+/// }
+/// ```
+
+import "core/raw";
+
+/// Raise the library trap: fill the trap record with the kind, the three
+/// operand words and this call's site, then trap. The call site is the
+/// trap site; the record carries no message — the trap hook and the
+/// rendered operands speak.
+///
+/// # Params
+///
+/// - kind: the closed set's kind (the ABI's library kinds 14-17)
+/// - a: the kind's first operand word (the record's index word)
+/// - b: the kind's second operand word (the record's length word)
+/// - c: the kind's third operand word (the record's offset word); 0 where
+///   the kind carries a pair
+///
+/// # Panics
+///
+/// - always: this call is the trap. It never returns.
+pub fn raise(kind: TrapKind, a: i32, b: i32, c: i32) {
+  match kind {
+    TrapKind.InvariantFailed => raw.trap(14, a, b, c),
+    TrapKind.UnsupportedShape => raw.trap(15, a, b, c),
+    TrapKind.BufferChanged => raw.trap(16, a, b, c),
+    TrapKind.DenseIndexOob => raw.trap(17, a, b, c),
+  }
+}

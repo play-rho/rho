@@ -832,6 +832,8 @@ export interface CheckResult {
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
   /** The packed-struct view creations resolved to their `View[S]` types, keyed by the call node (the lowering's bounds check and data-pointer word read the elem's packed layout through it). */
   viewCreations: Map<CallExpr, RhoType>;
+  /** The trap-entry raise sites whose calls lower as the record fill itself (the std trap entry's law). */
+  trapRaises: Set<CallExpr>;
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
   indexSites: Map<IndexExpr, BuiltinCallInfo>;
   /**

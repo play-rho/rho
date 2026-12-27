@@ -29,11 +29,43 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, and the async marks' laws — allocated through the current set; the next family takes `E0253` |
+| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, and the trap entry's surface — allocated through the current set; the next family takes `E0254` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (E0300 the build feature gates family — the disabled-feature refusal, E0301 the panic hook's intrinsic-module-only registration, E0302 the host surface's wasi-tier gate, E0303 the target-arm coverage family, E0304 the handle capability law, E0305 the shared region's build contract) and the next capability or feature family takes the table's next code — allocated through the current set; the next family takes `E0306` |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
 | `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the struct-reference-cycle lint, W0203 the checker's redundant-widening-cast lint, W0204 the checker's unknown-build-time-override warning, W0205 the worker export's discarded-output warning, W0206 the checker's unawaited-future warning, W0207 the qualified-builtin-constructor style lint, W0208-W0209 `rho lint`'s documentation-coverage lints, W0210 the manual-index-loop style hint (the block's one non-gating advisory), W0211 the manual-unwrap-or style lint, W0212-W0215 the language server's camelCase, discarded-result, float-equality and reference-cycle lints, W0216 the language server's too-large-document skip (the degrade law's one diagnostic), W0217 the driver's module-shadowing lint; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0218` |
+
+## The library trap entry's kinds
+
+A trap is the language's one unrecoverable failure, and its kinds are the ABI's
+runtime vocabulary (`spec/abi.md`, the trap record's table), not diagnostic codes:
+they name what a RUNNING program hit, after the compile has already said yes. The
+std trap entry — `import "std/trap";` then `trap.raise(kind, a, b, c)` — is the
+sanctioned door a library raises one through: it takes a kind from the closed set
+below and up to three integer operand words, and the call site IS the trap site.
+A message is not part of the record: the rendered operands and the panic hook
+speak. The library kinds spend all three operand words on their own, so their
+site rides the record's message-pointer word and every host resolves it to
+file:line:col the way it resolves any other kind's.
+
+**What a library raises through this door:** a caller's program bug of the class an
+index form already is — a shape broadcasting cannot resolve, an arity the rank
+refuses, a buffer that changed under the library's only defense. No return value
+can answer such a failure honestly; the only correct behavior is to stop with a
+record naming the caller's line.
+
+**What it never raises for:** input a caller can validate. A parse failure, a
+missing file, a quantile outside its range — anything the caller could check ahead
+of the call answers a typed error (a `Result` whose payload names the numbers),
+because a typed error can be matched, retried and reported, while a trap ends the
+run. A library that traps on validatable input steals the caller's recovery.
+
+| kind | `TrapKind` variant | the record's operand words | what raises it |
+|---|---|---|---|
+| 14 — library invariant failed | `TrapKind.InvariantFailed` | the use's pair (index, length); the third word 0 | an internal invariant the library's own law pins — a stale shared span's hand-out counts, a bulk write through a zero stride's axis and requested cell count |
+| 15 — library unsupported shape | `TrapKind.UnsupportedShape` | the axis, lenA, lenB — the first offending axis and both lengths whole | a shape the operation cannot serve: broadcasting cannot resolve, an erased handle's arity disagrees with its runtime rank |
+| 16 — library buffer changed under a callback | `TrapKind.BufferChanged` | expectedLength, foundLength; the third word 0 | an operation that ran a caller's closure re-read the buffer's length after the return and it disagrees with what it validated before the loop |
+| 17 — library dense index out of range | `TrapKind.DenseIndexOob` | the index, the axis length, and the axis and the rank packed in one word (the axis in its low half, the rank in its high half) | the numeric surface's index law: a dense array's bracket read or write past its axis |
 
 ## The codes
 
@@ -2131,6 +2163,38 @@ fn main() -> i32 { 0 }
 
 ```text
 main.rho:3:11: error[E0252]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+```
+
+<a id="E0253"></a>
+
+### E0253 — trap-entry-surface
+
+`E0253` · type checker · the trap entry's surface
+
+a trap entry taken as a first-class fn value — a function whose shape is the trap entry's (a `TrapKind` first parameter, three `i32` operand words, a unit answer; the std trap unit's `raise` is the sanctioned spelling) named as a value instead of called
+
+**Cause.** a trap entry's call lowers as the record fill itself: the kind word, the three operand words, and the CALL SITE as the record's site word — the call site is the trap site, the law that makes a library's trap as located as an index form's. A value could dispatch from anywhere, and a dispatch carries no call site to name: the record would lose its position, exactly the wrong-record shape the entry exists to cure. The direct call is the entry's one spelling, and it is always available
+
+**Fix.** call the entry directly with a kind from the closed set and the three operand words — 'raise(TrapKind.InvariantFailed, a, b, c)' — so the record locates at that call; there is no value form to pass, store or return
+
+**Example message.**
+
+```text
+'myRaise' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('myRaise(kind, a, b, c)') so the record locates at that call
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+fn myRaise(kind: TrapKind, a: i32, b: i32, c: i32) {}
+fn main() -> i32 {
+  let f = myRaise;
+  0
+}
+```
+
+```text
+main.rho:3:11: error[E0253]: 'myRaise' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('myRaise(kind, a, b, c)') so the record locates at that call
 ```
 
 <a id="E0300"></a>

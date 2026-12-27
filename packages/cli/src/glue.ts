@@ -200,10 +200,14 @@ import {
   TRACE_STACK_MAX_FRAMES,
   TRAP_KIND_ASSERT,
   TRAP_KIND_BOUNDARY_SPAN,
+  TRAP_KIND_BUFFER_CHANGED,
+  TRAP_KIND_DENSE_INDEX_OOB,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_EXTERN_BOUND,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_INT_OVERFLOW,
+  TRAP_KIND_INVARIANT,
+  TRAP_KIND_LIBRARY_BASE,
   TRAP_KIND_MAP_MUTATED,
   TRAP_KIND_NEG_LEN,
   TRAP_KIND_NONE,
@@ -211,6 +215,7 @@ import {
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_STACK,
+  TRAP_KIND_UNSUPPORTED_SHAPE,
   TRAP_RECORD_ADDR,
 } from "@play-rho/compiler/constants";
 import {
@@ -4669,6 +4674,18 @@ export function generateGlue(
     emit(
       `      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`,
     );
+    emit(
+      `      case ${TRAP_KIND_INVARIANT}: what = "library invariant failed (" + index + ", " + length + ")"; break;`,
+    );
+    emit(
+      `      case ${TRAP_KIND_UNSUPPORTED_SHAPE}: what = "unsupported shape (axis " + index + ": " + length + " vs " + offset + ")"; break;`,
+    );
+    emit(
+      `      case ${TRAP_KIND_BUFFER_CHANGED}: what = "buffer changed under a callback (expected " + index + ", found " + length + ")"; break;`,
+    );
+    emit(
+      `      case ${TRAP_KIND_DENSE_INDEX_OOB}: what = "dense index " + index + " out of range (length " + length + ", axis " + (offset & 0xffff) + ", rank " + (offset >>> 16) + ")"; break;`,
+    );
     emit(`      case ${TRAP_KIND_EXTERN_BOUND}: {`);
     emit(
       `        // An optional extern's unbound-call guard: the record's message`,
@@ -4686,7 +4703,13 @@ export function generateGlue(
     emit(`      }`);
     emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
     emit(`    }`);
-    emit(`    const at = offset > 0 ? __LOC(offset) : undefined;`);
+    emit(
+      `    // The LIBRARY kinds (14-17) spend all three operand words, so their trap site rides the record's message-pointer word.`,
+    );
+    emit(
+      `    const site = kind >= ${TRAP_KIND_LIBRARY_BASE} ? view.getUint32(${TRAP_RECORD_ADDR} + 16, true) : offset;`,
+    );
+    emit(`    const at = site > 0 ? __LOC(site) : undefined;`);
     emit(`    return { text: what, at };`);
     emit(`  };`);
     emit(`  const __TRACE = () => {`);
@@ -4891,6 +4914,18 @@ export function generateGlue(
     );
     emit(
       `      case ${TRAP_KIND_BOUNDARY_SPAN}: what = "invalid boundary span (start " + (index >>> 0) + ", length " + (length >>> 0) + ")"; break;`,
+    );
+    emit(
+      `      case ${TRAP_KIND_INVARIANT}: what = "library invariant failed (" + index + ", " + length + ")"; break;`,
+    );
+    emit(
+      `      case ${TRAP_KIND_UNSUPPORTED_SHAPE}: what = "unsupported shape (axis " + index + ": " + length + " vs " + offset + ")"; break;`,
+    );
+    emit(
+      `      case ${TRAP_KIND_BUFFER_CHANGED}: what = "buffer changed under a callback (expected " + index + ", found " + length + ")"; break;`,
+    );
+    emit(
+      `      case ${TRAP_KIND_DENSE_INDEX_OOB}: what = "dense index " + index + " out of range (length " + length + ", axis " + (offset & 0xffff) + ", rank " + (offset >>> 16) + ")"; break;`,
     );
     emit(`      case ${TRAP_KIND_EXTERN_BOUND}: {`);
     emit(

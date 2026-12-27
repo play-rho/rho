@@ -381,6 +381,7 @@ export function checkModule(
     mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
     viewCreations: checker.viewCreations,
+    trapRaises: checker.trapRaises,
     indexSites: checker.indexSites,
     userIndexCalls: checker.userIndexCalls,
     userIndexAssignCalls: checker.userIndexAssignCalls,

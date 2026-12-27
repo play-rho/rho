@@ -18,7 +18,7 @@ import {isMainThread, Worker} from "node:worker_threads";
 import {basename, dirname, extname, join, relative, resolve, resolve as pathResolve, sep} from "node:path";
 import {pathToFileURL} from "node:url";
 import type {EmitOptions, EmitReport, EncoderTranscript, IrModule, MidiTranscript, ProjectCompileResult, ProjectOptions, ProjectScope, RhoEnvSnapshot, SerialTranscript, WasiRead, WebglTranscript, WebgpuTranscript} from "@play-rho/compiler";
-import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, DYNAMIC_POOL_BASE, TRAP_KIND_ASSERT, TRAP_KIND_DIV_FAULT, TRAP_KIND_EXTERN_BOUND, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_KIND_NEG_LEN, TRAP_KIND_NONE, TRAP_KIND_OOM, TRAP_KIND_OPTION_NONE, TRAP_KIND_RESULT_ERR, TRAP_KIND_STACK, TRAP_RECORD_ADDR} from "@play-rho/compiler/constants";
+import {ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, DYNAMIC_POOL_BASE, TRAP_KIND_ASSERT, TRAP_KIND_BUFFER_CHANGED, TRAP_KIND_DENSE_INDEX_OOB, TRAP_KIND_DIV_FAULT, TRAP_KIND_EXTERN_BOUND, TRAP_KIND_INDEX_OOB, TRAP_KIND_INT_OVERFLOW, TRAP_KIND_INVARIANT, TRAP_KIND_LIBRARY_BASE, TRAP_KIND_NEG_LEN, TRAP_KIND_NONE, TRAP_KIND_OOM, TRAP_KIND_OPTION_NONE, TRAP_KIND_RESULT_ERR, TRAP_KIND_STACK, TRAP_KIND_UNSUPPORTED_SHAPE, TRAP_RECORD_ADDR} from "@play-rho/compiler/constants";
 import {formatDiagnostic, generateAbiJson, generateDeclarations, instantiateRho, linkImportModule, locateDiagnostic, moduleAtOffset, offsetToLineCol, parseMidiTranscript, parseSerialTranscript, parseWebcodecsTranscript, parseWebglTranscript, parseWebgpuTranscript, pruneLinkedModule, readRhoAbi, readSharedMemoryImport, replayContextMaker, replayDeviceMaker, replayDeviceMakerForMidi, replayDeviceMakerForWebgpu, replayEncoderMaker, rhoCanvasGroupFor, rhoClockGroupFor, rhoEnvGroupFor, rhoMidiGroupFor, rhoProcessGroupFor, rhoSerialGroupFor, rhoTsNames, rhoWebAudioGroupFor, rhoWebcodecsGroupFor, rhoWebglGroupFor, rhoWebgpuGroupFor, RhoExit, RhoOOM, RhoRefused, RHO_CANVAS_NAMESPACE, RHO_CLOCK_NAMESPACE, RHO_DEBUG_NAMESPACE, RHO_ENV_NAMESPACE, RHO_MIDI_NAMESPACE, RHO_PROCESS_NAMESPACE, RHO_SERIAL_NAMESPACE, RHO_WEBAUDIO_NAMESPACE, RHO_WEBCODECS_NAMESPACE, RHO_WEBGL_NAMESPACE, RHO_WEBGPU_NAMESPACE} from "@play-rho/compiler/host";
 
 import {renderVectorizeReport} from "./report.js";
@@ -1317,6 +1317,8 @@ export interface TrapRecord {
   index: number;
   length: number;
   offset: number;
+  /** The record's message-pointer word: the pool message's address on the kinds that carry one, and the LIBRARY kinds' (14-17) trap site — those spend all three operand words, so their site moves here. */
+  msgPtr?: number;
   /** The pool message a checked failure carries, decoded after the trap (an assertion's own message on kind 5, unwrap's fixed "unwrap on None" on kind 8). */
   msg?: string;
 }
@@ -1367,6 +1369,7 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
     index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
     length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
     offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+    msgPtr: msgPtr,
     ...(msg !== undefined ? { msg } : {}),
   };
 }
@@ -1414,6 +1417,24 @@ function trapWhat(trap: TrapRecord): string {
       // carry the declaration's own pool literal ("unbound optional extern
       // 'ns.name'") — the run names the extern, never a bare kind.
       return trap.msg ?? "unbound optional extern";
+    case TRAP_KIND_INVARIANT:
+      // The library trap entry's invariant kind: the use's pair in the
+      // first two operand words, the third unused (0).
+      return `library invariant failed (${trap.index}, ${trap.length})`;
+    case TRAP_KIND_UNSUPPORTED_SHAPE:
+      // The entry's shape kind: the first offending axis and both lengths
+      // whole — the record names both shapes.
+      return `unsupported shape (axis ${trap.index}: ${trap.length} vs ${trap.offset})`;
+    case TRAP_KIND_BUFFER_CHANGED:
+      // The entry's buffer-changed kind: the lengths the operation
+      // validated and the ones it found after the callback.
+      return `buffer changed under a callback (expected ${trap.index}, found ${trap.length})`;
+    case TRAP_KIND_DENSE_INDEX_OOB:
+      // The entry's dense-index kind: the offending index, that axis's
+      // length, and the axis and the rank packed in one word (the axis in
+      // its low half, the rank in its high half) — the rendered report
+      // names the rank, the axis, the index and the length.
+      return `dense index ${trap.index} out of range (length ${trap.length}, axis ${trap.offset & 0xffff}, rank ${trap.offset >>> 16})`;
     default:
       return `runtime failure (kind ${trap.kind})`;
   }
@@ -1433,16 +1454,22 @@ export function trapMessage(
   label: string,
   what: string = trapWhat(trap),
 ): string {
+  // The LIBRARY kinds (14-17) spend all three operand words, so their trap
+  // site rides the record's message-pointer word — the same 0-based source
+  // offset the offset word carries for every other kind, resolved to
+  // file:line:col the same way.
+  const site =
+    trap.kind >= TRAP_KIND_LIBRARY_BASE && trap.msgPtr !== undefined ? trap.msgPtr : trap.offset;
   if (
     project === undefined ||
-    trap.offset <= 0 ||
-    trap.offset >= project.composite.length ||
-    project.composite[trap.offset] === undefined
+    site <= 0 ||
+    site >= project.composite.length ||
+    project.composite[site] === undefined
   ) {
     return what;
   }
   const { module, local } = locateDiagnostic(
-    { severity: "error", message: "", start: trap.offset, end: trap.offset },
+    { severity: "error", message: "", start: site, end: site },
     project.modules,
   );
   const fileLabel = module.base === 0 ? label : displayPath(module.path);
