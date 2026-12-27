@@ -283,7 +283,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho run --extern env=shim.mjs main.rho", comment: "bind host functions" },
       { line: "rho run --workers 2 app.rho", comment: "run the threads tier's two-worker pool" },
     ],
-    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 a leaking, trapped or otherwise failed run; 2 a usage refusal — an unknown flag, a bad flag value, a flag pair that refuses each other; --wasmtime hands wasmtime's status through (its runs cannot read the live counter, so the leak check is skipped there).",
+    exit: "Exit status: main()'s return truncated to the low byte (0 for a unit main); 1 a leaking, trapped or otherwise failed run; 2 a usage refusal — an unknown flag, a bad flag value, a flag pair that refuses each other, an input or project that does not resolve; --wasmtime hands wasmtime's status through (its runs cannot read the live counter, so the leak check is skipped there).",
   },
   {
     name: "watch",
@@ -366,7 +366,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho test --filter json", comment: "only tests matching 'json'" },
       { line: "rho test --coverage --lcov lcov.info", comment: "coverage on the console and as LCOV" },
     ],
-    exit: "Exit status: 0 every file passed; 1 a file failed or timed out; 2 a usage refusal — a filter matching nothing, an unknown reporter, an unknown flag.",
+    exit: "Exit status: 0 every file passed; 1 a file failed or timed out; 2 a usage refusal — a search or a filter matching nothing, an input that does not resolve, an unknown reporter, an unknown flag.",
   },
   {
     name: "bench",
@@ -406,7 +406,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho bench --baseline lab/results/my.json", comment: "the per-commit regression gate" },
     ],
     exit:
-      "Exit status: 0 measured (with --baseline: no kernel regressed); 1 a protocol failure, an unreadable baseline, or a regression beyond the noise bar; 2 a usage refusal, or the quiet gate's own refusal (the gate's verdict is the measurement's, not the invocation's).",
+      "Exit status: 0 measured (with --baseline: no kernel regressed); 1 a protocol failure, an unreadable baseline, or a regression beyond the noise bar; 2 a usage refusal (an input or project that does not resolve among them), or the quiet gate's own refusal (the gate's verdict is the measurement's, not the invocation's).",
   },
   {
     name: "fmt",
@@ -433,7 +433,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho fmt --check --diff", comment: "verify, and show what would change" },
       { line: "rho fmt src/geom", comment: "format one directory" },
     ],
-    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too); 2 a usage refusal (--format json beside --diff among them).",
+    exit: "Exit status: 0 nothing to change; 1 a file would change (--check, --diff) or its comments cannot be placed (in place too); 2 a usage refusal (an input that does not exist, a search finding no *.rho files, --format json beside --diff among them).",
   },
   {
     name: "lint",
@@ -473,7 +473,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { line: "rho lint --fix src", comment: "apply the mechanical fixes in place" },
       { line: "rho lint --list", comment: "every lint, its rule and its fix" },
     ],
-    exit: "Exit status: 0 no warning stands (an all-fixed --fix run included; standing hints do not fail the run); 1 warnings stand or a file failed to compile; 2 a usage refusal (an unknown format, an unknown flag).",
+    exit: "Exit status: 0 no warning stands (an all-fixed --fix run included; standing hints do not fail the run); 1 warnings stand or a file failed to compile; 2 a usage refusal (an input that does not exist, a search finding no *.rho files, an unknown format, an unknown flag).",
   },
   {
     name: "doc",

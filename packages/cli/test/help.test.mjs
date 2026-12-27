@@ -348,6 +348,44 @@ describe("help surface laws", () => {
     }
   });
 
+  it("(s2) the exit lines name the usage refusals the commands really take", () => {
+    // The exit line is the scripting contract: every exit-2 class the
+    // command answers with is named there, so a CI can read the page
+    // instead of probing the binary. Pinned per page at the exact class:
+    // an input or search that resolves to nothing is a 2 everywhere the
+    // command takes a path argument, and the pages that never take one do
+    // not carry the words.
+    const expectations = {
+      run: /an input or project that does not resolve/,
+      test: /a search or a filter matching nothing, an input that does not resolve/,
+      bench: /an input or project that does not resolve among them/,
+      fmt: /an input that does not exist, a search finding no \*\.rho files/,
+      lint: /an input that does not exist, a search finding no \*\.rho files/,
+      build: /an input or project that does not resolve/,
+      check: /an input that does not resolve/,
+      doc: /an input that does not exist/,
+      watch: /the target not resolving at start/,
+      abi: /a module file that does not resolve/,
+      api: /a module file that does not resolve/,
+      dts: /no rho\.toml anywhere above it/,
+    };
+    for (const [command, pattern] of Object.entries(expectations)) {
+      const text = manual.get(command);
+      const exitLine = text.split("\n").find((l) => l.startsWith("Exit status: "));
+      assert.ok(exitLine !== undefined, `rho help ${command} carries an exit line`);
+      assert.match(exitLine, pattern, `the exit line of 'rho help ${command}' names the class`);
+    }
+    // The scaffolding commands take no input path: their 2s are the target
+    // directory's shapes, never a missing input.
+    for (const command of ["init", "new"]) {
+      assert.doesNotMatch(
+        manual.get(command),
+        /does not resolve|does not exist/,
+        `'rho help ${command}' takes no input path and names no missing-input class`,
+      );
+    }
+  });
+
   it("(s3) every page fits one screen", () => {
     for (const c of COMMANDS) {
       const n = manual.get(c).split("\n").length;
