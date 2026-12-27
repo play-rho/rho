@@ -3297,6 +3297,31 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
       rawRanges.push({ start: info.base, end: info.base + info.source.length });
     }
   }
+  // The mint alias classes: two modules whose stems collide are ONE module
+  // resolved twice when their entry files' bytes are equal — the same
+  // package reached through two install roots (the workspace's nested link
+  // beside the root install). The loader minted the second registration
+  // `$N` to keep the names distinct; the checker's method-sugar fallback
+  // searches the merged table by name suffix, so without the class it would
+  // read one function as several candidates and refuse a call the
+  // qualified spelling resolves unambiguously. The class maps the minted
+  // name to the first taker and rides to the checker for exactly that
+  // collapse. Two genuinely different modules whose stems collide (two
+  // packages shipping one unit name) carry different bytes: no alias, both
+  // registrations stand, and the ambiguity refusal names them exactly as
+  // before.
+  const mintAliases = new Map<string, string>();
+  const stemFirst = new Map<string, { name: string; source: string }>();
+  for (const record of state.moduleOrder) {
+    const entry = record.files[0];
+    if (entry === undefined) continue;
+    const first = stemFirst.get(record.stem);
+    if (first === undefined) {
+      stemFirst.set(record.stem, { name: record.name, source: entry.source });
+      continue;
+    }
+    if (first.source === entry.source) mintAliases.set(record.name, first.name);
+  }
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
@@ -3316,6 +3341,7 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     // thunks the compile injects carry the wire.
     ...(options.build?.canonical === "flat" ? { canonicalFlat: true } : {}),
     ...(state.cfgDropped.size > 0 ? { cfgDropped: state.cfgDropped } : {}),
+    ...(mintAliases.size > 0 ? { mintAliases } : {}),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
     ...(rawRanges.length > 0 ? { rawRanges } : {}),
   });

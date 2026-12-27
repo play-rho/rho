@@ -559,8 +559,10 @@ describe("built website", () => {
       // example number. Raise when an example joins the gallery, lower when
       // one leaves it (the examples reorg folded the constructor-sugar,
       // indexing and for-with-index cards into the guide's collections and
-      // loops pages and deleted one more, so the gallery went 102 → 98).
-      "docs/examples/index.html": 98,
+      // loops pages and deleted one more, so the gallery went 102 → 98; the
+      // clone and ext-methods showcases joined, so the gallery went
+      // 98 → 100).
+      "docs/examples/index.html": 100,
       "docs/interop/index.html": 3,
     };
 
@@ -999,12 +1001,12 @@ describe("built website", () => {
     // the page's two routes). The kernels package's bytes and conv modules
     // joining moved every total by their own shape: the ?std= doors stand
     // at 89 (41 std units + 48 importable library modules — each new module
-    // page carries one door), the unique total at 620 (each new module page
-    // also carries its demo card's ?code= link, single-file) and the
-    // multi-file arrivals at 92 (each ?std= door one synthesized main.rho
-    // plus the unit's own file; the demo cards ride single-file).
+    // page carries one door), the multi-file arrivals at 92 (each ?std= door
+    // one synthesized main.rho plus the unit's own file; the demo cards ride
+    // single-file), and the clone and ext-methods showcases joined as two
+    // single-file ?code= arrivals, the unique total at 622.
     assert.equal(stdPayloads, 89, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 620, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 622, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 92, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
