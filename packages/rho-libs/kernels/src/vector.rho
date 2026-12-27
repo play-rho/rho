@@ -115,6 +115,17 @@ pub enum KerErr {
   /// A gemm dimension is negative — a caller bug, the payload the
   /// offending dimension. Nothing was written.
   NegativeDim(i32),
+  /// The shared arena had no room: the allocation the caller asked for
+  /// does not fit the arena's remaining data area, or the arena's
+  /// hand-out counter reached its wrap point and refuses every further
+  /// hand-out (the reuse law). Nothing was written; the arena's cursor
+  /// stays where it was, so a smaller request can still answer.
+  ArenaFull,
+  /// A span the arena handed out again was used through its stale
+  /// hand-out count: the arena's typed refusal at its own checked doors
+  /// (the checked lane windows), never a dangling access. The bytes a
+  /// stale span names belong to the span's new occupant.
+  SpanStale,
 }
 
 /// The failure's short text — display only; match the variants.
@@ -124,6 +135,8 @@ pub fn errMsg(e: KerErr) -> string {
     KerErr.BufferTooSmall(_, _) => "output too small",
     KerErr.DivZero(_) => "division by zero",
     KerErr.NegativeDim(_) => "negative dimension",
+    KerErr.ArenaFull => "arena full",
+    KerErr.SpanStale => "span stale",
   }
 }
 

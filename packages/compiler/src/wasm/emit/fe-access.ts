@@ -58,7 +58,7 @@ const SCALAR_STORE_OF: Record<ScalarMemForm, [number, number]> = {
  * only the emission.
  */
 type RawInlineOp =
-  | { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte"; offset?: number }
+  | { op: "load" | "store"; width: "i32" | "i64" | "short" | "byte" | "f32" | "f64" | "v128"; offset?: number }
   | { op: "size" | "grow" };
 
 /**
@@ -72,10 +72,16 @@ export const RAW_INLINE: ReadonlyMap<string, RawInlineOp> = new Map([
   ["rho_raw_load64", { op: "load", width: "i64" }],
   ["rho_raw_load16", { op: "load", width: "short" }],
   ["rho_raw_load8", { op: "load", width: "byte" }],
+  ["rho_raw_loadf32", { op: "load", width: "f32" }],
+  ["rho_raw_loadf64", { op: "load", width: "f64" }],
+  ["rho_raw_loadv128", { op: "load", width: "v128" }],
   ["rho_raw_store32", { op: "store", width: "i32" }],
   ["rho_raw_store64", { op: "store", width: "i64" }],
   ["rho_raw_store16", { op: "store", width: "short" }],
   ["rho_raw_store8", { op: "store", width: "byte" }],
+  ["rho_raw_storef32", { op: "store", width: "f32" }],
+  ["rho_raw_storef64", { op: "store", width: "f64" }],
+  ["rho_raw_storev128", { op: "store", width: "v128" }],
   ["rho_raw_mem_size", { op: "size", width: "i32" }],
   ["rho_raw_mem_grow", { op: "grow", width: "i32" }],
   ["rho_raw_bytes_ptr", { op: "load", width: "i32", offset: 20 }],
@@ -275,6 +281,17 @@ return class extends Base {
           w.byte(OP_I32_LOAD16_U).u32(1).u32(at);
         } else if (op.width === "i64") {
           w.byte(OP_I64_LOAD).u32(3).u32(at);
+        } else if (op.width === "f32") {
+          w.byte(OP_F32_LOAD).u32(2).u32(at);
+        } else if (op.width === "f64") {
+          w.byte(OP_F64_LOAD).u32(3).u32(at);
+        } else if (op.width === "v128") {
+          // The 16-byte lane window's load: one v128.load whose memarg
+          // takes the natural 16-byte alignment hint (log2 = 4) — the
+          // arena's 16-aligned spans make a window at a span start
+          // aligned, and a plain load never traps on the hint.
+          this.usesV128 = true;
+          w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(4).u32(at);
         } else {
           w.byte(OP_I32_LOAD).u32(2).u32(at);
         }
@@ -290,6 +307,15 @@ return class extends Base {
           w.byte(OP_I32_STORE16).u32(1).u32(0);
         } else if (op.width === "i64") {
           w.byte(OP_I64_STORE).u32(3).u32(0);
+        } else if (op.width === "f32") {
+          w.byte(OP_F32_STORE).u32(2).u32(0);
+        } else if (op.width === "f64") {
+          w.byte(OP_F64_STORE).u32(3).u32(0);
+        } else if (op.width === "v128") {
+          // The 16-byte lane window's store: one v128.store, the same
+          // natural alignment hint as the load half.
+          this.usesV128 = true;
+          w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(4).u32(0);
         } else {
           w.byte(OP_I32_STORE).u32(2).u32(0);
         }

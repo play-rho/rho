@@ -2985,6 +2985,31 @@
       "harness": "lab/sharedbuf-probe/run.mjs",
       "reason": "the design record's shared-memory section evidence, taken once (the record's date field names its day): the exactness fields are the claim (one shared buffer, two workers, disjoint spans, the host verifying all cells at the exported pointers, every leg bit-identical) and the leg walls ride their own run's calibration and churn checks — a one-shot probe, no re-take of its own",
       "note": "the copying pool lands slower than serial on the memory-bound shape and the shared zero-copy path inside the serial wall; the six gaps it names are design-record material, not standing pins"
+    },
+    {
+      "record": "sharedbuf-arena.json",
+      "kind": "absolute",
+      "harness": "lab/sharedbuf-arena/run.mjs",
+      "engines": "rho on V8 (the CLI pool)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/sharedbuf-arena/run.mjs",
+          "--out",
+          "results/walls-retake/sharedbuf-arena.json"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/sharedbuf-arena.json",
+        "headlines": [
+          "legs.arena:niter1.ratio_vs_serial",
+          "legs.copy:niter1.ratio_vs_serial",
+          "legs.arena:niter1.ratio_vs_copy",
+          "legs.arena:niter32.ratio_vs_serial",
+          "legs.copy:niter32.ratio_vs_serial",
+          "legs.arena:niter32.ratio_vs_copy"
+        ]
+      },
+      "note": "the published shared-buffer surface's timing record (the arena leg rides kernels/shared's SharedArena, spans and typed family; the serial and copying legs are the probe's own committed sources): same shapes, same method, same ratio-only claim discipline as the probe's record beside it"
     }
   ]
 }

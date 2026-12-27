@@ -488,10 +488,18 @@ return class extends Base {
       // below keeps the site well-formed when a value slot expected one.
       case "raw_load32":
       case "raw_load64":
+      case "raw_load16":
       case "raw_load8":
+      case "raw_loadf32":
+      case "raw_loadf64":
+      case "raw_loadv128":
       case "raw_store32":
       case "raw_store64":
+      case "raw_store16":
       case "raw_store8":
+      case "raw_storef32":
+      case "raw_storef64":
+      case "raw_storev128":
       case "raw_mem_size":
       case "raw_mem_grow":
       case "raw_bytes_ptr": {

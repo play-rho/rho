@@ -218,7 +218,7 @@ const LIB_PKG = new Map([
   ["audio", ["audio", "dsp", "wav", "video", "blocks"]],
   ["web", ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
-  ["kernels", ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv"]],
+  ["kernels", ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared"]],
   ["ndarray", ["core", "dense", "densef32", "densei32", "densei64"]],
 ]);
 // The deferred list: the host APIs and codec shapes the first release

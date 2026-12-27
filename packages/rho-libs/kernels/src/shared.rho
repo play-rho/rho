@@ -1,0 +1,646 @@
+/// shared — the shared numeric buffers: bulk data resident in the threads
+/// build's shared memory region, allocated by the arena, read and written
+/// in place by workers and the host with no copy anywhere.
+///
+/// THE GATE. Every item here carries `#[cfg(threads)]` (the lane windows
+/// and the checked doors ride the SIMD family types, so they carry
+/// `#[cfg(simd)]` beside it): a build whose `[build].features` list omits
+/// `threads` compiles this unit to nothing — importing it stays clean, and
+/// a use of one of its names is the ordinary undefined-name error naming
+/// the `#[cfg(threads)]` variant. The tier is opt-in and engine-declared
+/// exactly like std/atomic's: the V8 family (Node and the browsers'
+/// shared-memory embedding) runs every shape natively; a plain wasmtime
+/// refuses a shared memory at instantiate, so the default build never
+/// carries one.
+///
+/// THE ARENA. The threads build reserves a flat, immortal, zeroed shared
+/// region below the heap start (`std/atomic.regionBase()` answers its
+/// first address, the manifest's `[build] shared-region-bytes` its size —
+/// 4096 bytes by default). The arena is the published discipline that
+/// gives bulk data a lifetime inside it: `SharedArena.init(base,
+/// capacity)` lays the arena over the range `[base, base + capacity)` of
+/// the region the caller chose (the region's head stays the program's own
+/// layout — std/parallel's coordination block, the program's flag cells),
+/// and `alloc(byteLen)` hands out a span of the data area that follows the
+/// arena's state block. A span is a bump-allocation: no per-span free.
+///
+/// THE LIFETIME LAW IS FRAME-RESET. The arena serves one frame; `reset()`
+/// — the OWNING thread's call, structurally refused for a worker because a
+/// `SharedArena` handle is a heap object and heap objects never cross a
+/// thread (a worker body receives raw words only) — reclaims every span at
+/// once by zeroing the cursor. There is no per-span free. A span handed
+/// out again after a reset lands over the old occupant's bytes; nothing
+/// zeroes them (a fresh span's contents are whatever the last occupant
+/// left — the caller's own law to fill before the flag publishes it).
+///
+/// THE REUSE LAW. The arena counts its hand-outs in a generation counter
+/// that increases by ONE per hand-out, never reuses a value, and refuses
+/// every further hand-out once the counter sits at its wrap point — the
+/// arena answers `KerErr.ArenaFull` there, the same variant a full data
+/// area answers. A span carries the count it was handed at (`NdSpan`'s
+/// generation field), and an access through a span whose count is stale —
+/// the arena handed the same bytes out again under a newer count — answers
+/// the arena's typed refusal at its checked doors (`KerErr.SpanStale`),
+/// never a dangling access. A host view cut over a span ends with the
+/// span's generation by the same law: a host drops its view when it
+/// returns a span, and a view over a reused span reads the new occupant's
+/// bytes because the view is memory, not a lease.
+///
+/// THE STATE BLOCK. The first 32 bytes at the arena's base, every cell
+/// moved through std/atomic's sequentially consistent forms (the cells
+/// are coordination — main writes them, any thread that validates a span
+/// may read them, so no plain access ever races them):
+///
+///   +0   cursor      the next free byte offset within the data area
+///   +4   generation  the hand-out counter (0 = fresh; hand-outs answer 1, 2, ...)
+///   +8   end         the data area's size in bytes
+///   +12  dataStart   the data area's first address
+///   +16  frameBase   the serial the last reset reclaimed through: a
+///                    span is live iff its generation is past this word,
+///                    which is what makes every hand-out of the CURRENT
+///                    frame simultaneously live (a bump hands out
+///                    disjoint ranges — the frame's spans coexist) while
+///                    every span of a reclaimed frame reads stale
+///                    (its generation is at or below the base)
+///   +20..31          reserved (zero; keeps the block's 32-byte shape)
+///
+/// `init` rounds the data area's start up to 16 bytes past the base and
+/// every hand-out's size up to a multiple of 16, so EVERY span is
+/// 16-aligned whatever base the caller chose — a lane window at a span
+/// start takes the aligned hint, and a wide cell never straddles. A
+/// capacity too small for the state block lays an arena whose data area is
+/// empty: every alloc answers `KerErr.ArenaFull` and nothing else changes.
+/// Re-initializing an arena over a base with live spans out is the
+/// caller's own corruption (the same law std/parallel's `ringInit`
+/// states): the cursor restarts and the reclaimed spans' bytes belong to
+/// the new hand-outs — while the counter only climbs, so a stale span's
+/// count can never name any hand-out the re-laid arena makes.
+///
+/// THE OPERATIONS. A span's bytes move through the typed scalar loads and
+/// stores over raw addresses — one PLAIN wasm load or store each, at any
+/// byte offset, every width from byte to f64 (the float widths move the
+/// bits: `loadF32` is one `f32.load`, no conversion step beside it). The
+/// free functions below are worker-safe: allocation-free, one instruction
+/// after the inliner folds the wrapper. THE ORDERING LAW is the contract
+/// that makes plain access sound: plain accesses to DISJOINT ranges need
+/// no atomic — and a kernel whose workers write disjoint spans is exactly
+/// that shape — while every cross-worker ordering a protocol relies on is
+/// carried by a sequentially consistent flag pair (std/atomic's):
+/// publish-then-flag — the data stores, THEN the flag store, THEN the
+/// notify — because a store alone never wakes a parked waiter (the
+/// handoff pattern's whole law). A reader that observed the flag store
+/// observes every plain store the publisher made before it, so the plain
+/// stores and loads BETWEEN two flags are ordered by the flags' total
+/// order and no plain access races. Accesses to INTERSECTING ranges from
+/// two threads with no flag between them are a data race, and nothing
+/// here licenses one.
+///
+/// THE OVERLAP LAW. Two spans of one arena are different buffers whose
+/// ranges may intersect — a shape heap buffers never have, and the reason
+/// the kernels' overlap law reads "the same buffer" as "intersecting
+/// address ranges" here. A write through one span is visible through an
+/// intersecting span in range: within one thread in program order, across
+/// threads after the sequentially consistent flag pair between them. An
+/// elementwise kernel whose input and output spans intersect copies the
+/// read side first by its stated contract (the serialization the law
+/// demands, observed by the copy's allocation); a range-parallel split
+/// gives one output range to exactly ONE worker, whatever its inputs —
+/// the fixed contiguous split std/parallel's `sliceStart`/`sliceLen`
+/// compute, which is what the disjoint workers law stands on.
+///
+/// THE LANE WINDOWS. The 16-byte lane window over a raw address is its
+/// own new form — no existing window reaches a raw address (today's ride
+/// a heap handle that can never cross a thread). The unchecked face is
+/// the family-typed free functions (`loadF32x4(addr)`, `storeF32x4(addr,
+/// v)`, ... — one plain `v128.load`/`v128.store` each, the family bridge a
+/// pure retype with no instruction). The CHECKED doors are the span's
+/// methods (`span.loadLane16(off)`, `span.storeLane16(off, v)`): each
+/// validates the span's generation against the arena's counter
+/// (`KerErr.SpanStale`) and the window's 16 bytes against the span's byte
+/// length (`KerErr.BufferTooSmall`), answering the typed refusal instead
+/// of touching a stale or short span. They answer the raw vector (`V128`);
+/// the family retype composes on the caller's side.
+///
+/// THE HOST'S DOOR. `spanView(span)` is the published form of the
+/// embedder's pointer getter: the entry module spells it as a one-line
+/// pub wrapper (the wasm export), the host calls it and cuts its typed
+/// array over the shared memory at the answered address with the span's
+/// byte length and the row's own typed-array class. A live span answers
+/// its base address; a STALE span answers 0 — not a valid address for
+/// anything the arena handed out, the refusal the boundary can spell (the
+/// typed door's law, carried across the raw word boundary). The host's
+/// ACCESS RULES are stated, not implied: the host writes a span only
+/// while no worker runs on it, and reads what a worker published only
+/// after the publish-then-flag hand-off (the flag's notify included); any
+/// other host access while workers run is a data race, and the hosts
+/// documentation names it as one.
+///
+/// THE ENGINES. The threads-yes rows of the engine matrix run every shape
+/// here (Node's in-process engine, the Chromium and Firefox families);
+/// wasmtime refuses a shared memory at instantiate, so a host on the
+/// refused side has no shared span to view at all — the atomics-only
+/// copying fallback (std/parallel's pool) is the path whose cost the
+/// copying legs of the measured record name.
+///
+/// Deterministic behavior: the arena's answers are pure functions of its
+/// state cells and the caller's arguments; every kernel over spans is the
+/// caller's own arithmetic, bit-exact run to run under the fixed split.
+/// The unit allocates only what the caller's own Result and span values
+/// carry — a run that drops its spans is leak-free by the ordinary RC law
+/// (the region's bytes are immortal and answer to no counter).
+///
+/// # Example
+///
+/// The gate is part of the surface, so the example shows the dual-arm
+/// shape a program offers: it compiles and runs under EVERY build,
+/// answering 0 either way.
+///
+/// ```rho
+/// import "kernels/shared";
+/// import "std/atomic";
+///
+/// #[cfg(threads)]
+/// fn spanAnswer() -> i32 {
+///   // One arena over the region's tail, one span of four f32 cells.
+///   let base = atomic.regionBase() + 1024;
+///   let arena = shared.arenaInit(base, 3072);
+///   let mut acc = 0;
+///   match arena.alloc(16) {
+///     Ok(s) => {
+///       shared.storeF32(s.base, 1.5);
+///       acc = (shared.loadF32(s.base) * 10.0 + (s.byteLen / 4) as f32) as i32;
+///     }
+///     Err(_) => unreachable("3072 bytes hold the 16 this asks"),
+///   }
+///   acc
+/// }
+///
+/// #[cfg(not(threads))]
+/// fn spanAnswer() -> i32 {
+///   19
+/// }
+///
+/// fn main() -> i32 {
+///   spanAnswer() - 19
+/// }
+/// ```
+///
+/// Answers 0 either way: 1.5 * 10 + 4 = 19 under the
+/// threads arm, the same 19 by construction under the baseline.
+
+import "core/raw";
+import "std/atomic";
+import "vector";
+
+// ------------------------------------------------------------- spans --
+
+/// One hand-out of the shared arena: the base address of the span's first
+/// byte, its byte length, the hand-out count it was handed at, and the
+/// arena that handed it out (the state block's address — the identity the
+/// staleness check reads). A VALUE struct — four i32 words, no heap
+/// object, the flat wire's own expansion at the boundary — so a hand-out
+/// allocates nothing and the host door's export carries the span's fields
+/// as plain arguments. The words are still the owning thread's: a worker
+/// receives its span's words through the region cells the program laid
+/// out, and the operations below take the raw addresses directly.
+#[cfg(threads)]
+pub value struct NdSpan {
+  /// The span's first byte's address — 16-aligned (the hand-out law).
+  base: i32,
+  /// The byte length the caller asked for. The arena reserved it rounded
+  /// up to a multiple of 16; the span's bytes are `[base, base +
+  /// byteLen)`.
+  byteLen: i32,
+  /// The hand-out count this span was handed at — the staleness check's
+  /// own word. A span whose count differs from its arena's current
+  /// counter is STALE: the bytes it names belong to a newer hand-out.
+  generation: i32,
+  /// The arena's state block address (the `SharedArena.init` base).
+  arena: i32,
+}
+
+/// Whether `span` is still live: its generation names a hand-out the
+/// arena has not reclaimed — past the frame base the last reset laid
+/// down. Every hand-out of the CURRENT frame answers true (a bump hands
+/// out disjoint ranges, so the frame's spans coexist); every span of a
+/// reclaimed frame answers false, and the checked doors refuse it.
+/// Worker-safe (one atomic load, no allocation); the cheap probe a
+/// worker or a protocol runs beside its flag waits — the checked doors
+/// run the same comparison as their typed refusal's gate. The counter
+/// itself never reuses a value, so a re-laid arena's hand-outs cannot
+/// name an old frame's counts.
+#[cfg(threads)]
+pub fn spanIsLive(span: NdSpan) -> bool {
+  span.generation > atomic.loadI32(span.arena + 16)
+}
+
+// ------------------------------------------------------------ arena --
+
+/// The shared arena's handle: one address word — the state block's base —
+/// nothing more. The state lives in the shared region (immortal,
+/// zero-initialized, std/atomic's law), so the handle carries no cells of
+/// its own and two handle values over one base name one arena. The
+/// methods are the OWNING thread's surface: a worker body uses the free
+/// operations over the raw addresses the program published to the region,
+/// never a handle (heap objects never cross a thread).
+#[cfg(threads)]
+pub struct SharedArena {
+  base: i32,
+}
+
+/// Lay the arena over `[base, base + capacity)` of the shared region and
+/// answer its handle. The range is the caller's own layout inside the
+/// region (the region's head — std/parallel's coordination block and the
+/// program's flag cells — stays below it; `init` rounds the data area's
+/// start up to 16 bytes past the base and stores what is left as the data
+/// area, so every hand-out is 16-aligned whatever alignment `base`
+/// carried). A fresh region's state cells read zero, so a fresh arena's
+/// cursor and frame base are zero and its first hand-out answers
+/// generation 1. THE
+/// COUNTER IS THE REGION'S LIFETIME COUNT, not the frame's: `init`
+/// adopts whatever value the generation cell already holds and the
+/// hand-outs continue upward from there — an arena re-laid over the same
+/// base (a second `init` on the caller's own choice) never hands a value
+/// out again, so a stale span's count can never name a newer hand-out.
+/// Main thread, before any worker reads a span of it; re-initializing
+/// over live spans is the caller's own corruption (see the state block's
+/// law). A capacity too small for the state block lays an empty data
+/// area: every alloc answers `KerErr.ArenaFull`.
+#[cfg(threads)]
+pub fn arenaInit(base: i32, capacity: i32) -> SharedArena {
+  let dataStart = base + STATE_BYTES + 15 & -16;
+  let rawEnd = base + capacity - dataStart;
+  let end = if rawEnd < 0 { 0 } else { rawEnd };
+  atomic.storeI32(base + 0, 0);
+  atomic.storeI32(base + 8, end);
+  atomic.storeI32(base + 12, dataStart);
+  // A fresh region's cells read zero, so the first frame's base is 0 and
+  // the first hand-out answers generation 1; a re-laid arena adopts the
+  // counter and the frame base the cells already hold (the lifetime
+  // laws, never restarted by a re-init).
+  SharedArena { base }
+}
+
+/// The state block's byte size — the data area starts 16-aligned at or
+/// after `base + 32` (the five state cells and their padding).
+const STATE_BYTES: i32 = 32;
+
+/// The hand-out counter's wrap point: the counter increases by one per
+/// hand-out and refuses every further hand-out once it sits here, so a
+/// value is never reused and a stale span's count can never be handed out
+/// again. 2147483647 hand-outs of one arena — the refusal exists so the
+/// count is a total identification of a hand-out, not a soon-exhausted
+/// budget.
+const GEN_MAX: i32 = 2147483647;
+
+/// The arena handle's method surface: the owning thread's calls —
+/// `alloc` (the hand-out), `reset` (the frame reclaim), and the state
+/// readers (`generation`, `remaining`, `capacity`, `dataStart`,
+/// `address`). Each is one line over the state cells the layout law
+/// spells; the workers' surface is the free operations over the raw
+/// addresses, never a handle.
+impl SharedArena {
+  /// The state block's base address — the form the region's own layout
+  /// spells (a program that lays its protocol cells relative to the arena
+  /// reads them off this word).
+  #[cfg(threads)]
+  pub fn address(self) -> i32 {
+    self.base
+  }
+
+  /// Hand out one span of `byteLen` bytes from the data area: the bytes
+  /// at the cursor, the cursor moved past them (rounded up to 16 — every
+  /// span starts 16-aligned), the counter bumped by one. Answers
+  /// `KerErr.ArenaFull` when the request does not fit the remaining data
+  /// area, or when the counter sits at its wrap point and refuses every
+  /// further hand-out; nothing is written either way and a smaller
+  /// request can still answer. The span's bytes are NOT zeroed — they
+  /// hold whatever the last occupant left (the caller fills before the
+  /// flag publishes). Main thread: the handle cannot cross to a worker,
+  /// which is the worker refusal's whole shape.
+  #[cfg(threads)]
+  pub fn alloc(self, byteLen: i32) -> Result[NdSpan, vector.KerErr] {
+    let want0 = if byteLen < 0 { 0 } else { byteLen };
+    let want = want0 + 15 & -16;
+    let cursor = atomic.loadI32(self.base + 0);
+    let end = atomic.loadI32(self.base + 8);
+    let gen = atomic.loadI32(self.base + 4);
+    if gen >= GEN_MAX {
+      return Err(vector.KerErr.ArenaFull);
+    }
+    if want > end - cursor {
+      return Err(vector.KerErr.ArenaFull);
+    }
+    let dataStart = atomic.loadI32(self.base + 12);
+    atomic.storeI32(self.base + 0, cursor + want);
+    atomic.storeI32(self.base + 4, gen + 1);
+    Ok(NdSpan { base: dataStart + cursor, byteLen: want0, generation: gen + 1, arena: self.base })
+  }
+
+  /// Reclaim every span at once: the cursor returns to the data area's
+  /// start, the serial the reclaim passes becomes the new frame base,
+  /// and the next hand-out lands over the old frame's bytes. Every span
+  /// of the reclaimed frame reads stale from here (its generation is at
+  /// or below the frame base) and the arena's checked doors refuse it
+  /// (`KerErr.SpanStale`); the counter itself does NOT reset — it never
+  /// reuses a value. The OWNING thread's call, structurally refused for
+  /// a worker: the handle is a heap object and heap objects never cross
+  /// a thread.
+  #[cfg(threads)]
+  pub fn reset(self) {
+    atomic.storeI32(self.base + 16, atomic.loadI32(self.base + 4));
+    atomic.storeI32(self.base + 0, 0);
+  }
+
+  /// The hand-out counter's current value — the word a span's generation
+  /// compares against. Worker-safe (one atomic load; the workers that
+  /// validate a protocol cell against a span's liveness ride the same
+  /// read through `spanIsLive`).
+  #[cfg(threads)]
+  pub fn generation(self) -> i32 {
+    atomic.loadI32(self.base + 4)
+  }
+
+  /// The data area's bytes still free: what the largest further
+  /// `alloc(byteLen)` (rounded up to 16) can ask for before it answers
+  /// `KerErr.ArenaFull`.
+  #[cfg(threads)]
+  pub fn remaining(self) -> i32 {
+    atomic.loadI32(self.base + 8) - atomic.loadI32(self.base + 0)
+  }
+
+  /// The data area's total byte size — `capacity` minus the state block
+  /// and the alignment rounding `init` spent.
+  #[cfg(threads)]
+  pub fn capacity(self) -> i32 {
+    atomic.loadI32(self.base + 8)
+  }
+
+  /// The data area's first address — where the first hand-out of a fresh
+  /// frame lands (16-aligned).
+  #[cfg(threads)]
+  pub fn dataStart(self) -> i32 {
+    atomic.loadI32(self.base + 12)
+  }
+}
+
+// -------------------------------------------------------- the scalar ---
+// ---------------------------------------------------------- family ---
+
+// The typed scalar loads and stores over raw addresses: one PLAIN wasm
+// load or store each, at any byte offset, every width from byte to f64.
+// These are the shared span's read and write mechanism — the arena's span
+// is the only sanctioned source of such a base, and no other raw-address
+// surface joins. Plain is the ordering law's own economy: disjoint ranges
+// need no atomic, and every cross-span order a protocol relies on is
+// carried by its flag pair. Worker-safe: allocation-free, one instruction
+// after the inliner folds the wrapper.
+
+/// Plain-load the byte at `addr`, zero-extended into the i32 answered.
+#[cfg(threads)]
+pub fn loadI8(addr: i32) -> i32 {
+  raw.load8(addr)
+}
+
+/// Plain-load the half at `addr`, zero-extended into the i32 answered.
+#[cfg(threads)]
+pub fn loadI16(addr: i32) -> i32 {
+  raw.load16(addr)
+}
+
+/// Plain-load the word at `addr`.
+#[cfg(threads)]
+pub fn loadI32(addr: i32) -> i32 {
+  raw.load32(addr)
+}
+
+/// Plain-load the wide word at `addr` (8-aligned addresses keep the read
+/// unexceptional).
+#[cfg(threads)]
+pub fn loadI64(addr: i32) -> i64 {
+  raw.load64(addr)
+}
+
+/// Plain-load the four bytes at `addr` as one f32 — the bits move, no
+/// conversion step beside the load.
+#[cfg(threads)]
+pub fn loadF32(addr: i32) -> f32 {
+  raw.loadF32(addr)
+}
+
+/// Plain-load the eight bytes at `addr` as one f64 (8-aligned addresses
+/// keep the read unexceptional).
+#[cfg(threads)]
+pub fn loadF64(addr: i32) -> f64 {
+  raw.loadF64(addr)
+}
+
+/// Plain-store the low byte of `v` at `addr`.
+#[cfg(threads)]
+pub fn storeI8(addr: i32, v: i32) {
+  raw.store8(addr, v)
+}
+
+/// Plain-store the low half of `v` into the two bytes at `addr`.
+#[cfg(threads)]
+pub fn storeI16(addr: i32, v: i32) {
+  raw.store16(addr, v)
+}
+
+/// Plain-store the word `v` at `addr`.
+#[cfg(threads)]
+pub fn storeI32(addr: i32, v: i32) {
+  raw.store32(addr, v)
+}
+
+/// Plain-store the wide word `v` at `addr` (8-aligned addresses keep the
+/// write unexceptional).
+#[cfg(threads)]
+pub fn storeI64(addr: i32, v: i64) {
+  raw.store64(addr, v)
+}
+
+/// Plain-store `v`'s four bytes at `addr` — the bits move, no conversion
+/// step beside the store.
+#[cfg(threads)]
+pub fn storeF32(addr: i32, v: f32) {
+  raw.storeF32(addr, v)
+}
+
+/// Plain-store `v`'s eight bytes at `addr` (8-aligned addresses keep the
+/// write unexceptional).
+#[cfg(threads)]
+pub fn storeF64(addr: i32, v: f64) {
+  raw.storeF64(addr, v)
+}
+
+// ----------------------------------------------------- the lane windows ---
+
+// The 16-byte lane window over a raw address, family-typed: one plain
+// `v128.load` / `v128.store` each, the family value a pure retype of the
+// raw vector (no instruction beside the memory access). The unchecked
+// face — the caller's span discipline pins the window inside the span;
+// the checked doors are the span's own `loadLane16` / `storeLane16`.
+
+/// Plain-load the 16 bytes at `addr` as one `F32x4`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn loadF32x4(addr: i32) -> F32x4 {
+  raw.loadLane16(addr).asF32x4()
+}
+
+/// Plain-store `v`'s 16 bytes at `addr`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn storeF32x4(addr: i32, v: F32x4) {
+  raw.storeLane16(addr, v.bits())
+}
+
+/// Plain-load the 16 bytes at `addr` as one `I32x4`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn loadI32x4(addr: i32) -> I32x4 {
+  raw.loadLane16(addr).asI32x4()
+}
+
+/// Plain-store `v`'s 16 bytes at `addr`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn storeI32x4(addr: i32, v: I32x4) {
+  raw.storeLane16(addr, v.bits())
+}
+
+/// Plain-load the 16 bytes at `addr` as one `F64x2`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn loadF64x2(addr: i32) -> F64x2 {
+  raw.loadLane16(addr).asF64x2()
+}
+
+/// Plain-store `v`'s 16 bytes at `addr`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn storeF64x2(addr: i32, v: F64x2) {
+  raw.storeLane16(addr, v.bits())
+}
+
+/// Plain-load the 16 bytes at `addr` as one `I64x2`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn loadI64x2(addr: i32) -> I64x2 {
+  raw.loadLane16(addr).asI64x2()
+}
+
+/// Plain-store `v`'s 16 bytes at `addr`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn storeI64x2(addr: i32, v: I64x2) {
+  raw.storeLane16(addr, v.bits())
+}
+
+/// Plain-load the 16 bytes at `addr` as one `I16x8`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn loadI16x8(addr: i32) -> I16x8 {
+  raw.loadLane16(addr).asI16x8()
+}
+
+/// Plain-store `v`'s 16 bytes at `addr`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn storeI16x8(addr: i32, v: I16x8) {
+  raw.storeLane16(addr, v.bits())
+}
+
+/// Plain-load the 16 bytes at `addr` as one `I8x16`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn loadI8x16(addr: i32) -> I8x16 {
+  raw.loadLane16(addr).asI8x16()
+}
+
+/// Plain-store `v`'s 16 bytes at `addr`.
+#[cfg(threads)]
+#[cfg(simd)]
+pub fn storeI8x16(addr: i32, v: I8x16) {
+  raw.storeLane16(addr, v.bits())
+}
+
+// --------------------------------------------------- the checked doors ---
+
+// The span's checked lane windows: the staleness law and the range law in
+// one typed door each. The answers ride the raw vector (`V128`); the
+// family retype composes on the caller's side. These are the typed doors
+// the stale-span refusal answers at — `KerErr.SpanStale` when the span's
+// generation is stale, `KerErr.BufferTooSmall` when the window runs past
+// the span's byte length.
+
+/// The span's checked doors: the two lane-window calls that read the
+/// span's generation against its arena's frame base and the window's
+/// bytes against the span's byte length before they touch anything,
+/// answering the typed refusal (`KerErr.SpanStale`,
+/// `KerErr.BufferTooSmall`) instead. The unchecked family above is the
+/// hot path's face; these are the doors.
+impl NdSpan {
+  /// Checked-load the 16-byte lane window at byte offset `off` of the
+  /// span: the span must be live (its generation equals the arena's
+  /// counter — a stale span answers `KerErr.SpanStale`, never the new
+  /// occupant's bytes through a door that names the old hand-out) and the
+  /// window `[off, off + 16)` must lie inside the span's byte length (a
+  /// short span answers `KerErr.BufferTooSmall(want, have)`). The answer
+  /// rides the raw vector; the family retype composes on the caller's
+  /// side. The aligned hint is taken exactly here: a window at a span
+  /// start is aligned by the hand-out law.
+  #[cfg(threads)]
+  #[cfg(simd)]
+  pub fn loadLane16(self, off: i32) -> Result[V128, vector.KerErr] {
+    if !spanIsLive(self) {
+      return Err(vector.KerErr.SpanStale);
+    }
+    if off < 0 || off + 16 > self.byteLen {
+      return Err(vector.KerErr.BufferTooSmall(16, self.byteLen - off));
+    }
+    Ok(raw.loadLane16(self.base + off))
+  }
+
+  /// Checked-store the 16-byte lane window `v` at byte offset `off` of
+  /// the span (see `loadLane16` for the door's laws): a stale span or a
+  /// window past the byte length answers the typed refusal and nothing
+  /// is written.
+  #[cfg(threads)]
+  #[cfg(simd)]
+  pub fn storeLane16(self, off: i32, v: V128) -> Result[unit, vector.KerErr] {
+    if !spanIsLive(self) {
+      return Err(vector.KerErr.SpanStale);
+    }
+    if off < 0 || off + 16 > self.byteLen {
+      return Err(vector.KerErr.BufferTooSmall(16, self.byteLen - off));
+    }
+    raw.storeLane16(self.base + off, v);
+    Ok(())
+  }
+}
+
+// ------------------------------------------------------ the host door ---
+
+/// The host's view of one span: answer the span's base address when the
+/// span is live, 0 when it is stale. The published form of the embedder's
+/// pointer getter: the ENTRY module spells the one-line pub wrapper (the
+/// wasm export the host calls), the host cuts its typed array over the
+/// shared memory at the answered address with the span's byte length and
+/// the row's own typed-array class, and drops the view when it returns
+/// the span (a view over a reused span is memory, not a lease — it would
+/// read the new occupant's bytes). 0 is not a valid address for anything
+/// the arena hands out: the refusal the raw word boundary can spell, the
+/// typed door's law carried across it. The host's access rules are the
+/// documentation's: write a span only while no worker runs on it; read
+/// what a worker published only after the publish-then-flag hand-off;
+/// anything else is a data race, named as one.
+#[cfg(threads)]
+pub fn spanView(span: NdSpan) -> i32 {
+  if spanIsLive(span) {
+    span.base
+  } else {
+    0
+  }
+}

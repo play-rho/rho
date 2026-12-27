@@ -840,6 +840,20 @@ validation refuses the signed spelling on the way in. An i64 parameter
 accepts a safe integer number (inside the i64 range by construction) and
 the glue converts with `BigInt(v)` before anything crosses.
 
+**The value struct as a parameter, published.** The flat wire's
+value-struct expansion is the shared memory's host door: a threads build
+whose entry module spells `pub fn spanView(span: shared.NdSpan) -> i32`
+under `[abi] canonical = "flat"` exports the door at arity 4 — the span's
+own fields, one scalar word each — and answers a live span's base
+address in the shared linear memory (a stale span answers 0). The host
+cuts its typed array over the memory at the answered address; the
+access rules (write only while no worker runs on the span, read only
+after the publish-then-flag hand-off) are the `shared` unit's law,
+stated in `docs/hosts.md`'s door section. The door is why the value
+struct's flat expansion exists as a parameter form at an export — the
+words are the boundary's, no heap object crosses, and the glue's
+plain-object argument spells the same four fields.
+
 **The Result mode law.** An export's `Result` answers the throw law by
 default — the Err tag throws the `RhoError`, its `payload` the converted
 Err value. The manifest's `[web.results]` table moves a named export's
