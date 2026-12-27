@@ -6599,7 +6599,7 @@ describe("website in a real browser", () => {
       // names the binding the mismatch initializes.
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics button').textContent"),
-        /^E02051:1\s*error:\s*vec\.rho: initializing 'bad': expected 'i32', found 'string'/,
+        /^E02071:1\s*error:\s*vec\.rho: initializing 'bad': expected 'i32', found 'string'/,
       );
 
       // Fixing the tab makes the whole project compile again: the debounced
