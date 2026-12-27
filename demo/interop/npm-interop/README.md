@@ -301,10 +301,11 @@ The law in motion: the compiler resolves `rho-demo-cipher/caesar` by the
 same first-segment rule as a vendored path — the npm spelling only
 changes WHERE the root comes from (the nearest node_modules walking up,
 npm deciding where that sits). A missing install is a compile-time
-manifest error naming the command — `rho run` without node_modules says
+manifest error naming the cure — `rho run` without node_modules says
 `dependency 'rho-demo-cipher' ({ npm = "^1.0.0" }) is not installed —
-run 'npm install rho-demo-cipher' (rho never fetches; installing is
-npm's job)` — and the test pins that refusal too. Transitive
+run 'rho add rho-demo-cipher' to install it, or 'npm install
+rho-demo-cipher' by hand (rho never fetches; installing is the package
+manager's job)` — and the test pins that refusal too. Transitive
 dependencies work the same law down: an installed package may carry its
 own rho.toml, and its own table (path or npm entries) routes its files'
 imports.

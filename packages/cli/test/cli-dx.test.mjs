@@ -598,7 +598,10 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     const unknown = rho("help", "frobnicate");
     assert.equal(unknown.status, 2);
     assert.equal(unknown.stdout, "");
-    assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, api, abi, check, dts, run, watch, test, bench, fmt, lint, doc, externs, init, new, package, pack, sync, help/);
+    // The list is the CLI's own registry order; the dependency-surface
+    // landing registered add, remove and deps, and the pin carries them
+    // exactly where `rho help` prints them (between new and package).
+    assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, api, abi, check, dts, run, watch, test, bench, fmt, lint, doc, externs, init, new, add, remove, deps, package, pack, sync, help/);
   });
 
   it("an unknown command points at help on stderr and keeps stdout clean", () => {
