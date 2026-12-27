@@ -138,9 +138,11 @@ impl BlockStream {
       return None;
     }
     let mut out: Array[f32] = Array.new();
-    let n = self.buf.len();
-    for i in 0..self.size {
-      out.push(if i < n { self.buf[i] } else { 0.0 });
+    for v in self.buf {
+      out.push(v);
+    }
+    for _ in self.buf.len()..self.size {
+      out.push(0.0);
     }
     self.buf = Array.new();
     Some(out)

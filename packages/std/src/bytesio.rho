@@ -158,10 +158,8 @@ pub fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
 /// and `n` first.
 pub fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
   let mut v: i64 = 0;
-  let mut i = 0;
-  while i < n {
-    v = v << 8 | b[pos + i] as i64;
-    i += 1;
+  for byte in b[pos..pos + n] {
+    v = v << 8 | byte as i64;
   }
   v
 }
@@ -323,10 +321,8 @@ pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BioErr] {
     return Err(fail("exhausted", pos));
   }
   let mut out: Bytes = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
-    out.push(b[pos + i]);
-    i += 1;
+  for v in b[pos..pos + n] {
+    out.push(v);
   }
   Ok((out, pos + n))
 }
@@ -471,10 +467,8 @@ pub fn repeat(value: i32, count: i32) -> Bytes {
   };
   let mut out = Bytes.new(n);
   let byte = value & 0xFF;
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     out.push(byte);
-    i += 1;
   }
   out
 }
@@ -489,11 +483,8 @@ pub fn repeat(value: i32, count: i32) -> Bytes {
 /// builds `dst` as `Bytes.new(final size)` up front, and the appends then
 /// never reallocate — the known-size-builder law.
 pub fn extendFrom(mut dst: Bytes, src: Bytes) {
-  let n = src.len();
-  let mut i = 0;
-  while i < n {
-    dst.push(src[i]);
-    i += 1;
+  for v in src {
+    dst.push(v);
   }
 }
 
