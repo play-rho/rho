@@ -1088,6 +1088,8 @@ registry disagree, so the page cannot drift from the probes.
 - `mem/reentry-reuse`
 - `mem/string-cap-word-law`
 - `mem/str-grow-to-class-64k`
+- `mem/arr-grow-to-class-straddle`
+- `mem/arr-unboxed-struct-straddle`
 - `mem/enum-tag-pack`
 - `mem/enum-tag-weak-retire`
 - `mem/wide-array-drop-churn`

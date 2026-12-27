@@ -8,9 +8,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { declareStdDependency, installPackage, STD_PKG_ROOT } from "./std-fixture.mjs";
 import { instantiateRho, readRhoAbi } from "@play-rho/compiler";
@@ -802,14 +802,31 @@ describe("rho check's file-argument shapes", () => {
       const project = scaffoldProject(dir);
       const built = join(project, "out", "proj.wasm");
       assert.equal(rhoIn(project, "build", "-o", built).status, 0);
+      // The refusal names the file through the CLI's display law — relative
+      // to the command's working directory when that is shorter, absolute
+      // otherwise — the same form every project command prints. The expected
+      // form is computed here by that law, not by the argument as given,
+      // against the cwd the spawned CLI actually sees (chdir resolves
+      // symlinks: on macOS tmpdir()'s /var/... becomes /private/var, so the
+      // absolute argument stays absolute in the message, while on Linux the
+      // same invocation legitimately displays relative — the form this
+      // test's second case produced on every CI runner, where the suite
+      // reached it only once the job cap stopped killing the tail first).
+      const displayOf = (cwd, arg) => {
+        const cliCwd = realpathSync(cwd);
+        const abs = resolve(cliCwd, arg);
+        const rel = relative(cliCwd, abs);
+        return rel.length > 0 && !rel.startsWith("..") ? rel : abs;
+      };
       for (const [cwd, arg] of [
         [project, join("out", "proj.wasm")],
         [dir, built],
       ]) {
+        const shown = displayOf(cwd, arg);
         const result = rhoIn(cwd, "check", arg);
         assert.equal(result.status, 2);
-        assert.match(result.stderr, new RegExp(`'${arg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' is a compiled module, not a rho source`));
-        assert.match(result.stderr, /run the module with 'rho run/);
+        assert.match(result.stderr, new RegExp(`'${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' is a compiled module, not a rho source`));
+        assert.match(result.stderr, new RegExp(`run the module with 'rho run ${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}'`));
       }
     }));
 });

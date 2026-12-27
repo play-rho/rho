@@ -202,8 +202,8 @@ export function diagnosticLimitNote(): Diagnostic {
 
 /**
  * The longest source line a diagnostic's snippet quotes whole. A
- * machine-generated line can be tens of kilobytes, and the snippet used to
- * echo it whole — one diagnostic on one ~100 KB line answered ~80 KB of
+ * machine-generated line can be tens of kilobytes; an earlier snippet
+ * echoed it whole — one diagnostic on one ~100 KB line answered ~80 KB of
  * stderr. Past the cap the DISPLAY clips a window around the span (each cut
  * side named by a `…` marker, the right one with the omitted count) while
  * the caret stays honest — it points at the span's columns inside the shown

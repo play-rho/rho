@@ -135,7 +135,12 @@ jobs:
   test:
     name: Build and test the tagged tree (node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Same suite as ci.yml's test job, same runner class: the measured
+    # first attempt at a full green run (PR run 51990013071) was killed
+    # by ci.yml's 15m cap mid-suite, so this job's 20m cap was one notch
+    # from the same death. The suite needs ~18-21m on the hosted runners;
+    # 40 carries about twice that (kept in step with ci.yml's cap).
+    timeout-minutes: 40
     # The suite runs on the engines.node floor (24) and the newest Node line
     # (26) so a forward incompatibility surfaces while 24 is still supported.
     # The publish job stays on the floor; raising it is a separate decision.
