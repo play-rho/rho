@@ -12,21 +12,22 @@
 // THE PROTOCOL (all of it the program's own layout, the shared region's
 // law today): the fresh shared memory starts zeroed, so the fill flag at
 // +0 and the two done flags at +4 and +8 need no initialization. Main
-// fills x and y through plain stores, then publishes the fill flag with a
-// SEQUENTIALLY CONSISTENT atomic store (the publish half of the ordering
-// law: every plain store before the flag is visible to a worker that
-// observed the flag). Each worker parks in pollI32 until the flag moves,
-// runs rounds() rounds of the kernel over its own disjoint span (worker 0:
-// [0, HALF), worker 1: [HALF, N) — the fixed split, one output range to
-// exactly one worker), publishing nothing per round (the spans are
-// disjoint, plain access needs no atomic), then adds its done flag
-// atomically (publish-then-flag again). Main spins on the two flags under
-// the WATCHDOG budget, then reads y through its own view (plain loads) and
-// prints the checksum: the i64 wrap sum of every output's raw f32 bit
-// pattern. serial.rho and copying.rho print the SAME line for the same
-// constants — bit-exactness across the three shapes is the probe's
-// exactness verdict, checked by the harness (run.mjs) against its
-// JavaScript replica, never asserted here.
+// fills x and y through plain stores, then publishes with the HANDOFF —
+// store the flag first, then notify (a worker parked in pollI32 wakes on
+// a notify, never on the store alone; every plain store before the flag
+// is visible to a worker that observed it, the seq_cst ordering). Each
+// worker parks past the flag (waitPastI32: park, re-check, answer the
+// fresh value), runs rounds() rounds of the kernel over its own disjoint
+// span (worker 0: [0, HALF), worker 1: [HALF, N) — the fixed split, one
+// output range to exactly one worker), publishing nothing per round (the
+// spans are disjoint, plain access needs no atomic), then adds its done
+// flag atomically. Main spins on the two flags under the WATCHDOG
+// budget, then reads y through its own view (plain loads) and prints the
+// checksum: the i64 wrap sum of every output's raw f32 bit pattern.
+// serial.rho and copying.rho print the SAME line for the same constants —
+// bit-exactness across the three shapes is the probe's exactness
+// verdict, checked by the harness (run.mjs) against its JavaScript
+// replica, never asserted here.
 //
 // The kernel is sampled-verified in main: 17 fixed indices have their
 // whole rounds()-round value recomputed from the fill formula and held
