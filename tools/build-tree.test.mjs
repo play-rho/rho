@@ -1,12 +1,12 @@
 /**
- * The build-tree hygiene pins: the todo-139 acceptance ("a clean build
- * leaves `git status` clean") enforced where it can rot.
+ * The build-tree hygiene pins: "a clean build leaves `git status` clean"
+ * enforced where it can rot.
  *
  * Three laws, each pinned here because each was observed breaking:
  *
  * 1. The ignore classification. Source-side `.rho.d.ts` declarations are
- *    the bundler plugins' ephemeral dev-loop convenience (the 139f law:
- *    gitignored, never shipped) — the root `.gitignore` must ignore the
+ *    the bundler plugins' ephemeral dev-loop convenience (the declaration
+ *    law: gitignored, never shipped) — the root `.gitignore` must ignore the
  *    pattern for every tree the plugins' declaration passes walk, and must
  *    un-ignore the seven fixture declarations the vite and esbuild plugin
  *    suites pin as tracked content contracts. One esbuild build from an
@@ -21,7 +21,7 @@
  *    attribution line first; this pin turns that flip red in the fast
  *    suite, within one run, without waiting for a build gate.
  * 3. The wiring and the cwd law. The root `build` script ends in
- *    tools/build-tree-clean.mjs (the acceptance's exact point — the gate
+ *    tools/build-tree-clean.mjs (the clean build's exact point — the gate
  *    refuses a build that dirtied the tree, naming files and cures), and
  *    the site's prepare script never chdirs: its vite-plugin probe once
  *    left the process cwd parked in the fixture directory for the rest of
@@ -69,7 +69,7 @@ const FLOOD_SAMPLES = [
   "packages/site/test/fixtures/interop-demo/app.rho.d.ts",
 ];
 
-describe("build-tree hygiene (the 139 acceptance's teeth)", () => {
+describe("build-tree hygiene (the clean-build law's teeth)", () => {
   it("the root .gitignore ignores the sidecar pattern across the flood trees and un-ignores the tracked fixtures", () => {
     const all = [...FLOOD_SAMPLES, ...TRACKED_FIXTURES.vite, ...TRACKED_FIXTURES.esbuild];
     const run = spawnSync("git", ["-C", ROOT, "check-ignore", "--", ...all], {
@@ -130,7 +130,7 @@ describe("build-tree hygiene (the 139 acceptance's teeth)", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
     assert.ok(
       pkg.scripts.build.endsWith("&& node tools/build-tree-clean.mjs"),
-      "the build gate must run the tree-clean check as its last command — the acceptance's exact point (the recursive build itself rides the memory-bounded runner, so the check's position is the pinned shape, not the wrapper's spelling)",
+      "the build gate must run the tree-clean check as its last command — the clean build's exact point (the recursive build itself rides the memory-bounded runner, so the check's position is the pinned shape, not the wrapper's spelling)",
     );
   });
 

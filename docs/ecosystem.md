@@ -86,6 +86,7 @@ dependency (`binary`), and `nn` adds the kernels its exact-order sum shares
 `tools/packages.test.mjs` holds both tables against the disk set-equality
 both ways — a unit moved, added or removed without its catalog row (or this
 page) fails the suite.
+
 ## The kernels contract
 
 Every one-dimensional kernel in this package carries an **explicit vector

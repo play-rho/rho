@@ -4,8 +4,8 @@ Generated from the claimcheck registry (`tools/claim-registry.mjs`) — one
 line per probe, each a claim verified through the real pipeline: the
 probe's program compiles, runs and ends leak-free (`node
 tools/claimcheck.mjs`; every probe must report OK). This page is the
-complete, tested list of what works; the README's [Status](../README.md#status)
-section links here instead of carrying its own hand-written list.
+complete, tested list of what works; the README's Documentation list
+links here instead of carrying its own hand-written list.
 
 Regenerate with `node tools/status-page.mjs` after adding or removing a
 probe — `tools/status-page.test.mjs` fails when this file and the

@@ -3,10 +3,13 @@
  * scope, counted by the suite instead of by hand.
  *
  * The vocabulary is narrow and mechanical — `item <number>` citations of
- * the working list (any capitalization — the citation escapes no scanner
- * by shouting), work-lane branch spellings (`lane-…`), and the
- * notes-to-self shouters (`TODO`, `FIXME`, `XXX`, `HACK`) — and none of it
- * may appear in a source comment, a test or a document. The lawful exceptions are pinned exactly:
+ * the working list (any capitalization, and no spelling escapes the
+ * scanner: the spaced, hyphenated and compound forms — `item 52`,
+ * `item-52`, `item52b` — all read, and the working list's own name citing
+ * a number, `todo 52` / `todo-52`, reads the same), work-lane branch
+ * spellings (`lane-…`), and the notes-to-self shouters (`TODO`, `FIXME`,
+ * `XXX`, `HACK`) — and none of it may appear in a source comment, a test
+ * or a document. The lawful exceptions are pinned exactly:
  *  - `lane-` bans the work-lane spelling only. The SIMD lane's own
  *    compounds (`lane-blind`, `lane-mappable`, `lane-width`,
  *    `lane-immediate`, `lane-index`, `lane-wide`, `lane-literal`,
@@ -85,9 +88,6 @@ const SKIP_FILES = new Set([
   // scan by construction for the same reason.
   join(REPO, "docs", "RELEASE-READINESS.md"),
   join(REPO, "lab", "notes", "item139-acceptance-ledger.md"),
-  // The docs-redesign plan is the merger's execution record for the cut:
-  // its steps name the branches they sequence behind as identifiers.
-  join(REPO, "lab", "notes", "docs-redesign-2026-12.md"),
   // The examples-audit census is the renumber lane's read-only decision
   // record: it names the branch and master commit it audited and cites
   // working-list items as evidence for its proposals.
@@ -128,11 +128,25 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-wise",
   "lane-mixed",
   "lane-typed",
+  "lane-2",
 ]);
 
 const PATTERNS = [
+  // The spaced citation, the original form. The trailing boundary keeps
+  // `item 42.` and `ITEM 128` reading while a longer word cannot borrow it.
   ["item citation", /\bitem\s+[0-9]+\b/gi],
-  ["work lane", /(?<![A-Za-z])lane-[a-z]+/g],
+  // The hyphenated citation (`item-159`) and the compound one (`item146b`,
+  // digits followed by a letter): the same pointer with the separator
+  // spelled differently or fused. The compound's trailing boundary keeps
+  // ordinary identifiers (`item2`, `item2Name`) lawful — an identifier is
+  // not a citation; a digits-then-letter suffix is the working list's own
+  // slice spelling.
+  ["item citation", /\bitem-[0-9]+\b/gi],
+  ["item citation", /\bitem[0-9]+[a-z]\b/gi],
+  // The working list's own name citing a number (`todo 139`, `todo-139`):
+  // the same pointer, whatever word carries it.
+  ["item citation", /\btodo[-\s]?[0-9]+\b/gi],
+  ["work lane", /(?<![A-Za-z])lane-[a-z0-9]+/g],
   ["TODO", /\bTODO\b/g],
   ["FIXME", /\bFIXME\b/g],
   ["XXX", /\bXXX\b/g],
@@ -265,16 +279,20 @@ describe("the cleanup pass's census", () => {
     // The scanner, run against a string carrying every banned form, must
     // answer one hit per pattern — the guard cannot sleep through its own
     // vocabulary. The item citation is caught shouting as well as spelled
-    // plainly: capitalization is not an escape.
+    // plainly: capitalization is not an escape, and neither is the
+    // spelling — the hyphenated, compound and todo-word forms all read.
     const sample =
       "// item 124's lane-sweep lane; TODO the rest; FIXME nothing; XXX the margin; HACK nothing else";
     const shouting = "the ITEM 128 seam rides a lower-case item 42 cite";
-    const lines = [sample, shouting];
+    const spellings =
+      "the todo-139 note, the item-159 stages, item146b's slice and the lane-118prep branch";
+    const lines = [sample, shouting, spellings];
     const hits = [];
     for (const line of lines) {
       for (const [label, re] of PATTERNS) {
         re.lastIndex = 0;
-        if (re.test(line)) hits.push(label);
+        let m;
+        while ((m = re.exec(line)) !== null) hits.push(label);
       }
     }
     assert.deepEqual(hits, [
@@ -284,16 +302,40 @@ describe("the cleanup pass's census", () => {
       "FIXME",
       "XXX",
       "HACK",
+      // the shouting line: ITEM 128 and item 42, one line two citations
       "item citation",
+      "item citation",
+      // the spellings line: todo-139, item-159, item146b, lane-118prep
+      "item citation",
+      "item citation",
+      "item citation",
+      "work lane",
     ]);
+    // And the lawful spellings stay lawful: an ordinary identifier
+    // (`item2`, digits at a word boundary, no slice letter) is not a
+    // citation, and the SIMD lane compounds keep naming vectors.
+    const lawfulLine = "const item2 = read(item3); the lane-2 carry holds; see todo.md";
+    const lawfulHits = [];
+    for (const [label, re] of PATTERNS) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(lawfulLine)) !== null) {
+        if (label === "work lane" && LAWFUL_LANE_WORDS.has(m[0])) continue;
+        lawfulHits.push(label);
+      }
+    }
+    assert.deepEqual(lawfulHits, []);
     // And the lawful lane compounds stay lawful.
     for (const lawful of LAWFUL_LANE_WORDS) {
-      const m = /(?<![A-Za-z])lane-[a-z]+/.exec(`the ${lawful} op`);
+      const m = /(?<![A-Za-z])lane-[a-z0-9]+/.exec(`the ${lawful} op`);
       assert.ok(m !== undefined && LAWFUL_LANE_WORDS.has(m[0]), `${lawful} must stay pinned`);
     }
-    // And a work lane the list does not carry is caught.
-    const stray = /(?<![A-Za-z])lane-[a-z]+/.exec("the lane-sweep3 branch");
+    // And a work lane the list does not carry is caught — letters only or
+    // digits in the spelling alike.
+    const stray = /(?<![A-Za-z])lane-[a-z0-9]+/.exec("the lane-sweep3 branch");
     assert.ok(stray !== undefined && !LAWFUL_LANE_WORDS.has(stray[0]));
+    const stray2 = /(?<![A-Za-z])lane-[a-z0-9]+/.exec("the lane-118prep branch");
+    assert.ok(stray2 !== undefined && !LAWFUL_LANE_WORDS.has(stray2[0]));
     // And the retired std key spelling is caught in a .rho line: the
     // bytes are the bytes — the pin's scope (key-bearing extensions only)
     // is what keeps the harnesses' lawful filesystem paths outside.

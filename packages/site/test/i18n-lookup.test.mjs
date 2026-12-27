@@ -194,8 +194,8 @@ describe("exampleTitle", () => {
 });
 
 describe("the playground's capability-marking copy", () => {
-  // The std picker's badge and tooltip (the capability marking, todo 34's
-  // last bullet) are copy like any other string: the generated index (the
+  // The std picker's badge and tooltip (the capability marking) are copy
+  // like any other string: the generated index (the
   // capability page's own inference) supplies the capability names, and the
   // wording lives in pg-copy.ts so the language switch rewrites it. The
   // whole layer's key parity is prepare's build lint; these pins hold the

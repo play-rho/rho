@@ -1,5 +1,5 @@
 /**
- * The published JS surface's consumer law (139f): a facade `rho build
+ * The published JS surface's consumer law: a facade `rho build
  * --lib` generates is a complete package — its tarball installs in an
  * isolated consumer, Node resolves the import through `exports` with no rho
  * compiler at runtime, and the shipped `.d.ts` type-checks a strict TS

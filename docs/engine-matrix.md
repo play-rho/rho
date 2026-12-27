@@ -211,8 +211,9 @@ candidate for the rho-native debugger's name needs, tooling only), custom
 descriptors, memory control, flexible vectors (SIMD beyond the fixed 128
 bits), FP16, acquire-release atomics, compilation hints, shared-everything
 threads and the component model (on paper in the engines, real in the tooling —
-WASI preview 2 and 3 are built on it, and the 1.0 target keeps it a backlog
-item over `rho_abi`).
+WASI preview 2 and 3 are built on it, and it stays a backlog direction over
+`rho_abi` — no component-model target is scheduled, and the 1.0 question is
+one of `spec/versions.md`'s open decisions, not a plan).
 
 ## The corpus legs
 

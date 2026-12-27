@@ -217,7 +217,7 @@
  * never re-recognized — the tail keeps the original scalar shape by
  * construction and must not re-fire).
  *
- * THE COVERAGE FAMILIES (todo 148 slice 1). Three site families ride the one
+ * THE COVERAGE FAMILIES. Three site families ride the one
  * recognizer: the word/wide-slot arrays (the original coverage), the
  * BYTE-PACKED carriers — `Bytes` and `Array[byte]`, whose `rho_bytes_get/set`
  * and `rho_array_get1/set1` sites both lower to byte-indexed slots over the

@@ -4,8 +4,7 @@ import { compile, instantiateRho } from "../src/index.js";
 import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
 
 /**
- * todo 148 slice 1 — the vectorizer coverage extension and the remarks
- * surface (vec.ts). The new coverage this file pins, each with its firing
+ * The vectorizer coverage extension and the remarks surface (vec.ts). The new coverage this file pins, each with its firing
  * pin and its exactness leg:
  *
  * - the SLICE WINDOWS: a loop whose bound is a slice view's len word and
