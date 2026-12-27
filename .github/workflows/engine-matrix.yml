@@ -52,7 +52,7 @@ jobs:
     # has never completed on a runner before the first composite run: its
     # first attempts died early in the site suite, and the first attempt
     # that carried the whole chain was still inside the legs at 31 minutes
-    # against this 40-minute cap (run 51916869204). The cap is sized for
+    # against the then-40-minute cap (run 51916869204). The cap is sized for
     # the whole chain on a loaded runner, not for the fail-fast it used to
     # be.
     timeout-minutes: 90
