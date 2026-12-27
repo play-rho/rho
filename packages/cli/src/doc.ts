@@ -47,7 +47,6 @@ import {
   tokenize,
   WASM_FEATURES,
   type CommentToken,
-  type ConstDecl,
   type Diagnostic,
   type ImplDecl,
   type Module,

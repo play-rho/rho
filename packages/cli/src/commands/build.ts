@@ -7,7 +7,7 @@
  * channels.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import type { EmitOptions, EmitReport, ProjectCompileResult, ProjectScope } from "@play-rho/compiler";
 import { CORE_BUILTINS_ENTRY, CORE_RAW_ENTRY, DYNAMIC_POOL_BASE } from "@play-rho/compiler/constants";

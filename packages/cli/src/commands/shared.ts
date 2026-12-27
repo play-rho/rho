@@ -7,7 +7,7 @@
  */
 
 import { readdirSync, writeSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { relative } from "node:path";
 import { ComponentError } from "../component.js";
 import { ManifestError } from "../manifest.js";
 import { WasmOptError } from "../wasmopt.js";

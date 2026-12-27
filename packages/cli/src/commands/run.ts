@@ -9,7 +9,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
-import type { EmitOptions, EmitReport, IrModule, ProjectCompileResult, ProjectScope, RhoEnvSnapshot } from "@play-rho/compiler";
+import type { EmitOptions, EmitReport, ProjectCompileResult, ProjectScope, RhoEnvSnapshot } from "@play-rho/compiler";
 import { TRAP_KIND_OOM } from "@play-rho/compiler/constants";
 import { ALLOW_LEAKS_POLICY } from "@play-rho/compiler/capabilities";
 import {
@@ -22,8 +22,8 @@ import {
   RHO_PROCESS_NAMESPACE,
 } from "@play-rho/compiler/host";
 import type { TrapRecord } from "../cli.js";
-import { rhoCacheLookup, rhoCachedProjectCompile, type TypeTagRecord } from "../cache.js";
-import { dependencyUnitsFor, lineStartsOf, manifestTextOf } from "../embed.js";
+import { rhoCacheLookup, rhoCachedProjectCompile } from "../cache.js";
+import { dependencyUnitsFor, manifestTextOf } from "../embed.js";
 import { renderRunReport } from "../report.js";
 import { buildArtifactPath, entryPath, findManifest, loadManifest } from "../manifest.js";
 import {

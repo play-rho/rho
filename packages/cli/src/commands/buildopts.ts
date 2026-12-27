@@ -351,10 +351,10 @@ export function activeBuildBase(
   const profileName = values.get("--profile");
   if (profileName !== undefined) {
     // Explicit selection: the profiles module validates the name and the
-    // cross-layer conflicts, exiting cleanly on either.
-    let base: BuildConfig;
+    // cross-layer conflicts, exiting cleanly on either — the resolution
+    // call is the validation; its result rides the host decision below.
     try {
-      base = resolveActiveBuild(manifest, profileName).base;
+      resolveActiveBuild(manifest, profileName);
     } catch (err) {
       if (err instanceof ProfileError) {
         console.error(`error: ${err.message}`);

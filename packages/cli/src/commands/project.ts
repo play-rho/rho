@@ -7,7 +7,7 @@
  */
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { errorsAnchor, registryEntry } from "@play-rho/compiler/diagnostics";
 import { formatDiagnostic, locateDiagnostic, offsetToLineCol } from "@play-rho/compiler/host";
 import { RhoEmbedError, resolverWithStdCure, rhoDiskResolver } from "../embed.js";

@@ -21,7 +21,7 @@ import {
   singleFileScopes,
 } from "./project.js";
 import { refuseWasmInput, isWasmPath } from "./wasm.js";
-import { USAGE_EXIT, checkProject, displayPath, loadCompiler, logStep, parseArgs, withManifestErrors } from "./shared.js";
+import { checkProject, displayPath, loadCompiler, logStep, parseArgs, withManifestErrors } from "./shared.js";
 import type { ProjectScope } from "@play-rho/compiler";
 import type { CommandContext } from "./context.js";
 
