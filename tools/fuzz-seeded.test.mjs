@@ -26,23 +26,104 @@
  * seed that compiles runs too, deterministic stdout and main() twice with
  * zero live objects at the end. One named case per seed file, so a
  * regression names its seed.
+ *
+ * The third block is the bounded-children law: every executable generated
+ * program runs in a child process under the memory watchdog, and the
+ * harness's verdicts around that are pinned here with the watchdog stub —
+ * a memory kill quarantines the seed (recorded with seed, mode, generator
+ * kind and observed peak, never retried), the last started seed is logged
+ * before the generated program is entered (the resume boundary an
+ * automatic resumption moves past, never onto), a killed child is spawned
+ * exactly once, a window with quarantines keeps running to its own
+ * boundary with the breaches named in the summary, a seed only counts
+ * executed when its run
+ * completed under the child budget, mut's wall timeout stays the expected
+ * non-terminating-mutant abandonment (not a quarantine), and a missing
+ * watchdog refuses the run outright (exit 125) instead of falling back to
+ * an unbounded thread. The real-script leg replays the wide-literal
+ * incident seed under the real watchdog where one is landed, and skips
+ * with a named reason where it is not.
  */
 
-import { describe, it } from "node:test";
+import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, parse, formatResult, instantiateRho } from "../packages/compiler/dist/src/index.js";
 
 const FUZZ = fileURLToPath(new URL("./fuzz.mjs", import.meta.url));
 const SEEDS_DIR = fileURLToPath(new URL("./fuzz-seeds/", import.meta.url));
+const QUARANTINE_DIR = fileURLToPath(new URL("./fuzz-quarantine/", import.meta.url));
 
-function fuzz(...args) {
-  const proc = spawnSync(process.execPath, [FUZZ, ...args], { encoding: "utf8" });
+// ---------- the watchdog stub ----------
+// The harness runs every executable generated program under the memory
+// watchdog (tools/memwatch.py). These tests point RHO_MEMWATCH at a stub
+// that speaks the same contract — the command's own exit status normally,
+// 137 for a memory kill, 124 for a wall timeout — without the sampling, so
+// the harness's classification, its resume-boundary log and its no-retry
+// law are pinned hermetically, on tiny budgets, with no real memory
+// pressure. The real-script leg at the bottom skips (and says so) where no
+// watchdog is landed yet.
+const STUB_DIR = mkdtempSync(join(tmpdir(), "fuzz-watchdog-stub-"));
+const STUB = join(STUB_DIR, "watchdog-stub.py");
+writeFileSync(STUB, `#!/usr/bin/env python3
+"""The memwatch run-mode contract without the sampling: the command's own
+exit status normally, 137 for a memory kill, 124 for a wall timeout.
+FUZZ_STUB_BREACH=memory|timeout simulates the watchdog's verdict instead of
+running the command (the KILLED line carries the peak the harness parses
+into the quarantine record); FUZZ_STUB_COUNT counts every spawn so a test
+can pin that a killed child is never re-spawned."""
+import os
+import subprocess
+import sys
+
+def main():
+    argv = sys.argv[1:]
+    i = argv.index("--") if "--" in argv else -1
+    cmd = argv[i + 1:] if i >= 0 else []
+    count = os.environ.get("FUZZ_STUB_COUNT")
+    if count:
+        with open(count, "a", encoding="utf-8") as f:
+            f.write("spawn\\n")
+    breach = os.environ.get("FUZZ_STUB_BREACH", "")
+    if breach in ("memory", "timeout"):
+        peak = os.environ.get("FUZZ_STUB_PEAK", "612.5")
+        limit = os.environ.get("FUZZ_STUB_LIMIT", "512.0")
+        code = 137 if breach == "memory" else 124
+        reason = "process-footprint" if breach == "memory" else "timeout"
+        print(
+            f"[memwatch stub] KILLED reason={reason} pid=1 process={peak}MiB "
+            f"processLimit={limit}MiB tree={peak}MiB treeLimit={limit}MiB "
+            f"elapsed=0.10s peakProcess={peak}MiB peakTree={peak}MiB",
+            file=sys.stderr,
+        )
+        print(f"[memwatch stub] command killed: {breach} -> exit {code}", file=sys.stderr)
+        return code
+    if not cmd:
+        print("fuzz watchdog stub: no command after --", file=sys.stderr)
+        return 125
+    return subprocess.call(cmd)
+
+if __name__ == "__main__":
+    sys.exit(main())
+`);
+after(() => rmSync(STUB_DIR, { recursive: true, force: true }));
+
+function fuzzWithEnv(env, ...args) {
+  const proc = spawnSync(process.execPath, [FUZZ, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
   if (proc.error) throw proc.error;
   return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
 }
+
+function fuzz(...args) {
+  return fuzzWithEnv({ RHO_MEMWATCH: STUB }, ...args);
+}
+
+const clearQuarantine = () => rmSync(QUARANTINE_DIR, { recursive: true, force: true });
+const quarantineRecord = (name) => JSON.parse(readFileSync(join(QUARANTINE_DIR, name), "utf8"));
 
 /**
  * Strip the elapsed-time figures the run legitimately varies in. The
@@ -355,4 +436,202 @@ describe("the fuzz-seeds replay fence", () => {
       assert.deepEqual(problems, [], `seed ${name} broke the replay invariants`);
     });
   }
+});
+
+// ---------- the bounded-children law ----------
+// The quarantine classifications, the resume boundary and the no-retry law,
+// pinned against the watchdog stub: no real memory pressure, tiny windows,
+// every verdict the harness itself renders.
+
+describe("the fuzz harness's bounded children", () => {
+  it("a memory kill quarantines the seed with its record, peak and replay hint, and never spawns it again", () => {
+    clearQuarantine();
+    const count = join(STUB_DIR, "count-memory");
+    rmSync(count, { force: true });
+    // Seed 1's stress draw (generator kind 6) compiles fast and reaches the
+    // bounded child; the stub answers the kill the real watchdog would.
+    const run = fuzzWithEnv(
+      { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "memory", FUZZ_STUB_COUNT: count },
+      "--seeds", "1", "--mode", "stress",
+    );
+    // The quarantine is the containment working, not a compiler failure:
+    // the window's exit stays tied to the compiler's verdicts, and the
+    // summary names the breach.
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stderr, /seed 1 QUARANTINED \(memory, peak 612\.5 MiB over the 512 MiB budget, mode=stress kind=6\)/);
+    assert.match(run.stderr, /never retried/);
+    const rec = quarantineRecord("stress-1.json");
+    assert.equal(rec.seed, 1);
+    assert.equal(rec.mode, "stress");
+    assert.equal(rec.kind, 6);
+    assert.equal(rec.reason, "memory");
+    assert.equal(rec.fired, "process-footprint");
+    assert.equal(rec.peakMib, 612.5);
+    assert.equal(rec.limitMib, 512);
+    assert.match(rec.replay, /--mode stress --start 1 --seeds 1/);
+    assert.ok(existsSync(join(QUARANTINE_DIR, "stress-1.rho")), "the quarantined draw's source is dumped beside the record");
+    // The no-retry law: the child was spawned exactly once — a memory kill
+    // is never retried or re-entered.
+    assert.equal(readFileSync(count, "utf8").split("\n").filter((l) => l === "spawn").length, 1);
+    // The clean-count law: the killed child's run never completed, so the
+    // seed never counts as executed.
+    assert.match(run.stdout, /FUZZ OK — 1 seeds, 0 programs executed,/);
+    assert.match(run.stdout, /1 quarantined \(memory 1, timeout 0\)/);
+    clearQuarantine();
+  });
+
+  it("a window with a quarantined seed keeps running to its own boundary — no respawn loop", () => {
+    clearQuarantine();
+    const count = join(STUB_DIR, "count-window");
+    rmSync(count, { force: true });
+    const run = fuzzWithEnv(
+      { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "memory", FUZZ_STUB_COUNT: count },
+      "--seeds", "3", "--mode", "stress",
+    );
+    // The window completes (all three seeds processed, each child spawned
+    // once — no killed seed re-runs), the quarantines are named in the
+    // summary, and nothing stopped the window.
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /FUZZ OK — 3 seeds, 0 programs executed,/);
+    assert.match(run.stdout, /3 quarantined \(memory 3, timeout 0\)/);
+    assert.equal(readFileSync(count, "utf8").split("\n").filter((l) => l === "spawn").length, 3);
+    for (const seed of [1, 2, 3]) {
+      assert.ok(existsSync(join(QUARANTINE_DIR, `stress-${seed}.json`)), `seed ${seed}'s quarantine record exists`);
+    }
+    clearQuarantine();
+  });
+
+  it("the last started seed is logged before the generated program is entered", () => {
+    clearQuarantine();
+    const log = join(STUB_DIR, "progress-breach.log");
+    rmSync(log, { force: true });
+    const run = fuzzWithEnv(
+      { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "memory" },
+      "--seeds", "1", "--mode", "stress", "--log", log,
+    );
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const lines = readFileSync(log, "utf8").split("\n").filter((l) => l.trim() !== "");
+    assert.deepEqual(lines, [
+      "  ... seed 1 started (mode=stress)",
+      "  ... seed 1 QUARANTINED (memory, peak 612.5 MiB over the 512 MiB budget, mode=stress kind=6) — recorded in tools/fuzz-quarantine/stress-1.json; never retried",
+    ]);
+    clearQuarantine();
+    // The green window's boundary too: one line per seed, the last naming
+    // the last started seed, stdout carrying the same lines when not quiet.
+    const greenLog = join(STUB_DIR, "progress-green.log");
+    rmSync(greenLog, { force: true });
+    const green = fuzz("--seeds", "3", "--mode", "gen", "--log", greenLog);
+    assert.equal(green.status, 0, green.stdout + green.stderr);
+    const greenLines = readFileSync(greenLog, "utf8").split("\n").filter((l) => l.trim() !== "");
+    assert.deepEqual(greenLines, [
+      "  ... seed 1 started (mode=gen)",
+      "  ... seed 2 started (mode=gen)",
+      "  ... seed 3 started (mode=gen)",
+    ]);
+    assert.match(green.stdout, /  \.\.\. seed 3 started \(mode=gen\)/);
+  });
+
+  it("a wall timeout quarantines a generated seed, but mut's timeout stays an abandoned run", () => {
+    clearQuarantine();
+    const stress = fuzzWithEnv(
+      { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "timeout" },
+      "--seeds", "1", "--mode", "stress",
+    );
+    assert.equal(stress.status, 0, stress.stdout + stress.stderr);
+    const rec = quarantineRecord("stress-1.json");
+    assert.equal(rec.reason, "timeout");
+    assert.match(stress.stderr, /seed 1 QUARANTINED \(timeout,/);
+    clearQuarantine();
+    // mut's own law is untouched: a wall timeout is the expected
+    // non-terminating mutant — abandoned and counted, not a quarantine,
+    // and the window still exits 0. The 60-seed window is wide enough that
+    // at least one mutant survives compilation and reaches the bounded
+    // child (each killed child is spawned exactly once).
+    const count = join(STUB_DIR, "count-mut");
+    rmSync(count, { force: true });
+    const mut = fuzzWithEnv(
+      { RHO_MEMWATCH: STUB, FUZZ_STUB_BREACH: "timeout", FUZZ_STUB_COUNT: count },
+      "--seeds", "60", "--mode", "mut", "--quiet",
+    );
+    assert.equal(mut.status, 0, mut.stdout + mut.stderr);
+    assert.match(mut.stdout, /FUZZ OK — 60 seeds,/);
+    const abandoned = mut.stdout.match(/(\d+) non-terminating runs abandoned/);
+    assert.ok(abandoned !== null && Number(abandoned[1]) >= 1, `a killed mutant must count abandoned: ${mut.stdout}`);
+    const spawns = readFileSync(count, "utf8").split("\n").filter((l) => l === "spawn").length;
+    assert.equal(spawns, Number(abandoned[1]), "every killed mutant's child spawned exactly once");
+    assert.equal(existsSync(QUARANTINE_DIR), false, "no quarantine records for mut timeouts");
+    clearQuarantine();
+  });
+
+  it("a missing watchdog refuses the run outright instead of falling back to an unbounded thread", () => {
+    const missing = join(STUB_DIR, "not-there.py");
+    const run = fuzzWithEnv({ RHO_MEMWATCH: missing }, "--seeds", "2", "--mode", "gen");
+    assert.equal(run.status, 125, run.stdout + run.stderr);
+    assert.match(run.stderr, /the memory watchdog is missing/);
+    assert.match(run.stderr, /never in this process unbounded/);
+    assert.equal(run.stdout, "", "no seed runs, no boundary lines, no summary");
+  });
+
+  it("the real watchdog kills a real child past a tiny ceiling and the harness quarantines it", function (t) {
+    // The real memwatch.py lands with the memory-bounded runner (item 164);
+    // until then the machine's shared copy answers RHO_MEMWATCH. Without
+    // either, this leg says so and skips — the stub legs above carry the
+    // classification law everywhere else.
+    const real = process.env.RHO_MEMWATCH !== undefined && process.env.RHO_MEMWATCH !== ""
+      ? process.env.RHO_MEMWATCH
+      : fileURLToPath(new URL("./memwatch.py", import.meta.url));
+    if (!existsSync(real)) {
+      t.skip(`no real memory watchdog at ${real} — land tools/memwatch.py or point RHO_MEMWATCH at it`);
+      return;
+    }
+    clearQuarantine();
+    // A 16 MiB child ceiling sits under Node's own startup footprint, so
+    // any child that lives past the sampler's first sweep dies under the
+    // real watchdog. Seed 4's wide-literal draw guarantees that lifetime
+    // (a wide module to instantiate), on the cured compiler and off it
+    // alike — a real watchdog kill of a real child, classified and
+    // recorded by the harness end to end.
+    const run = fuzzWithEnv(
+      { RHO_MEMWATCH: real },
+      "--seeds", "1", "--start", "4", "--mode", "stress", "--run-mib", "16",
+    );
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    // The kill may come from this run's watchdog (whose KILLED line names
+    // the budget) or from the machine's resident patrol reaching the
+    // grandchild first — either way the breach is named, with a peak, and
+    // the record holds the classification.
+    assert.match(run.stderr, /seed 4 QUARANTINED \(memory, (peak \d+(\.\d+)? MiB over the 16 MiB budget|last observed peak \d+(\.\d+)? MiB, budget 16 MiB), mode=stress kind=10/);
+    const rec = quarantineRecord("stress-4.json");
+    assert.equal(rec.seed, 4);
+    assert.equal(rec.mode, "stress");
+    assert.equal(rec.reason, "memory");
+    assert.equal(rec.limitMib, 16);
+    assert.ok(rec.peakMib !== null && rec.peakMib >= 16, `the observed peak crossed the ceiling: ${rec.peakMib}`);
+    assert.match(rec.replay, /--mode stress --start 4 --seeds 1/);
+    // The clean-count law: the killed child's run never completed.
+    assert.match(run.stdout, /FUZZ OK — 1 seeds, 0 programs executed,/);
+    assert.match(run.stdout, /1 quarantined \(memory 1, timeout 0\)/);
+    clearQuarantine();
+  });
+
+  it("an ordinary window runs green through the real watchdog at the law's default budget", function (t) {
+    const real = process.env.RHO_MEMWATCH !== undefined && process.env.RHO_MEMWATCH !== ""
+      ? process.env.RHO_MEMWATCH
+      : fileURLToPath(new URL("./memwatch.py", import.meta.url));
+    if (!existsSync(real)) {
+      t.skip(`no real memory watchdog at ${real} — land tools/memwatch.py or point RHO_MEMWATCH at it`);
+      return;
+    }
+    clearQuarantine();
+    const run = fuzzWithEnv({ RHO_MEMWATCH: real }, "--seeds", "2", "--start", "1", "--mode", "gen");
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /FUZZ OK — 2 seeds, 4 programs executed,/);
+    // The quarantine segment only names breaches; a green window carries
+    // zero in the formatter's skip buckets and no records on disk.
+    assert.doesNotMatch(run.stdout, /\d+ quarantined \(memory/);
+    assert.match(run.stdout, /quarantined 0\)/);
+    assert.equal(existsSync(QUARANTINE_DIR), false, "no quarantine records in a green window");
+    assert.match(run.stdout, /  \.\.\. seed 1 started \(mode=gen\)/);
+    clearQuarantine();
+  });
 });

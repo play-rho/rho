@@ -294,44 +294,6 @@ it below the configured ceiling instead of growing to tens of gigabytes.
 The agent instructions and package scripts name the runner as the only
 way lanes launch these commands.
 
-### 165. Fuzz every seed under a memory-bounded child and quarantine the wide-literal seed
-
-**Why.** `tools/fuzz.mjs` runs generated programs in-thread and says
-they terminate by construction; only `mut` uses `runCompiledWorker`.
-That reasoning bounds CPU loops, not native memory consumed while V8
-compiles a generated module. `node tools/fuzz.mjs --mode all --start
-9000002000 --seeds 2500` reaches seed `9000002103` in the first 104
-draws. Its mode draw selects `stress`, the generator draws kind 10, and
-it emits a typed `Array[i32]` literal with 12,416 elements (48,518
-source characters, 767,777 wasm bytes, one enormous `main`). Parsing,
-lowering, optimizing, emitting, formatting twice and instantiating all
-finish near 200 MB; the first `instance.exports.main()` call grows past
-3 GiB within about three seconds and a full run was observed at 33.9
-GiB footprint. Native sampling puts the growth in V8's lazy Liftoff
-compilation. The process dies by SIGKILL, yet the fuzz log prints
-progress only every 500 seeds; an auto-respawn supervisor therefore
-restarted from the same zero boundary and hit the same seed repeatedly,
-and `nice` did not mitigate it. A memory-killed fuzz child is a finding
-to preserve, never a window to silently resume.
-
-**Change.** Isolate every executable generated program, starting with
-the `stress`, `inflate`, `async` and generated `gen` families, in a
-child process under the runner of item 164 with a hard memory budget
-and wall timeout. A breach fails or quarantines that seed with its
-seed, mode, kind and peak recorded, instead of abandoning it as an
-ordinary trap or legal engine boundary. Log the last started seed
-before entering the generated program (not only each 500-seed
-milestone), and make automatic resumption resume after that seed, never
-at the start of the same failing draw; a memory kill must disable
-automatic retry of that seed entirely. Do not count a seed as clean
-when only its compile or instantiation ran.
-
-**Acceptance.** The original command under the bounded harness reaches
-seed `9000002103` and reports it as a memory failure below the
-configured ceiling, with the process tree gone and no respawn loop.
-Replaying the recorded seed alone reproduces the classification under
-the same cap, and an ordinary full-mix window still runs green.
-
 ### 166. Cure the wide array literal whose generated `main` exhausts Liftoff on first call
 
 **Why.** The wide-literal stress draw exists at widths up to 30,000 to
