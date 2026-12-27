@@ -589,6 +589,14 @@ export const SYNTAX_INVENTORY = [
     readme: [],
     sections: ["Indexing sugar"],
   },
+  {
+    file: "scalar-byte-loads.rho",
+    group: "collections",
+    spellings: ["b.loadI32(off)", "b.storeI32(off, v)", "b.loadI32Unchecked(k)"],
+    spec: ["Typed scalar loads and stores over byte storage", "little-endian by the wasm memory law", "one wasm load or store"],
+    readme: [],
+    sections: ["Built-in generic and collection types"],
+  },
 
   // --- errors ----------------------------------------------------------
   {

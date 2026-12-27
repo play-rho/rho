@@ -1,0 +1,60 @@
+// title: Typed scalar loads and stores over byte storage
+
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The fill constructor makes a buffer whose length bounds every access;
+  // the offset is a BYTE offset and the bytes are little-endian.
+  let mut b = Bytes.new(16, 0);
+  b.storeI32(0, 16909060);
+  s.eq("storeI32 writes the little-endian word", 16909060, b.loadI32(0));
+  s.eq("the low byte comes first", 4, b.loadU8(0));
+  s.eq("the low half reads back the same bytes", 772, b.loadU16(0));
+
+  // Any byte offset is legal: the same one instruction answers wherever the
+  // width lands.
+  let mut a = Bytes.new(16, 0);
+  a.storeI32(1, 16909060);
+  a.storeI64(8, 5000000000);
+  s.eq("an unaligned offset reads the same value", 16909060, a.loadI32(1));
+  s.eq("an 8-byte width ends exactly at the last byte", 5000000000i64, a.loadI64(8));
+
+  // The narrow forms widen exactly as their names say.
+  let mut n = Bytes.new(4, 0);
+  n.storeI8(0, -5);
+  n.storeU16(1, 65530);
+  s.eq("loadI8 sign-extends", -5, n.loadI8(0));
+  s.eq("loadU16 zero-extends", 65530, n.loadU16(1));
+
+  // Array[byte] carries the same surface over its own payload.
+  let mut arr: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < 8 {
+    arr.push(0);
+    i += 1;
+  }
+  arr.storeF32(3, 0.5);
+  s.eq("Array[byte] stores and loads an f32 at a byte offset", 0.5, arr.loadF32(3));
+
+  // A Slice[byte] indexes bytes INSIDE the view, bounded by the view's length.
+  let mut whole = Bytes.new(24, 0);
+  let mut view = whole[4..20];
+  view.storeI32(3, 305419896);
+  s.eq("the view's store lands at view offset 3", 305419896, view.loadI32(3));
+  s.eq("the owner sees the same bytes at 7", 305419896, whole.loadI32(7));
+
+  // A width ending exactly at the last byte succeeds; one crossing it traps
+  // with the record naming the offset and the length.
+  let mut edge = Bytes.new(8, 7);
+  s.eq("a width ending exactly at the last byte succeeds", 117901063, edge.loadI32(4));
+
+  // The Unchecked hatch: the same one instruction, no check.
+  let mut hatch = Bytes.new(8, 7);
+  hatch.storeI32Unchecked(0, 305419896);
+  s.eq("the unchecked hatch reads and writes the same bytes", 305419896, hatch.loadI32Unchecked(0));
+
+  println(s.report());
+  s.exitCode()
+}

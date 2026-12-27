@@ -73,6 +73,36 @@ against the shipped `.d.ts` and refuses a mis-typed call; the exact program
 tsc accepts is the program Node runs; every call leaves
 `liveObjects() === 0`.
 
+### The view-life law: how long a zero-copy view is yours to read
+
+A byte-buffer result crosses as a copied `Uint8Array` by default; under the
+manifest's `[web.views]` opt-in it crosses as a zero-copy view — the exact
+typed class over module memory — **valid until a call that may grow memory,
+host-owned until `release(view)`**. Read it as "until the next call into the
+module", and know every event that ends an ordinary view, because linear
+memory growing is only one of them:
+
+- **Linear memory grows** — a large parameter allocation, a grow the module
+  makes. The `ArrayBuffer` the view rode detaches (`byteLength` reads 0);
+  the glue re-wraps its own views over the grown memory, and a view handed
+  out after the call sits over the memory current at that call's end.
+- **A buffer's block moves when an alias grows it** — the module keeps a
+  `Bytes` and pushes through it across your calls. The buffer's payload
+  reallocates; the region your view names belongs to someone else, and the
+  bytes there are no longer yours to read.
+- **A freed block is reused by the next allocation of its class** — after
+  your `release(view)` the allocator takes the block back, and a host that
+  reads past `release` reads the next occupant's bytes.
+
+A module built with `fixed-memory` has removed the first class only; no
+view is durable for its sake. A host that must hold a buffer across calls
+takes the numeric handle's pin door — `pin()` answers the long-lived view
+over a buffer nothing can resize, move or free, in a build whose linear
+memory cannot detach it; in a plain growing-memory build it answers
+`NdError.NotPinnable`, naming the build flag (the ABI reference states the
+law the glue implements; the numeric surface record, section 17, states it
+for the numeric stack).
+
 Every bundler consumes the installed package as a plain ESM dependency —
 no marker, no redirect: the import resolves through the package's ordinary
 `exports`, and the shipped entry IS the served flavor.
