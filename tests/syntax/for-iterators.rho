@@ -73,6 +73,25 @@ fn drain[I: iter.Iterator](it: I) -> i32 {
   return count;
 }
 
+// A tuple Item destructures like every form's pair bind.
+struct Pairs {
+  ps: Array[(i32, string)],
+  at: i32,
+}
+
+impl iter.Iterator for Pairs {
+  type Item = (i32, string);
+
+  fn next(mut self) -> Option[(i32, string)] {
+    if self.at >= self.ps.len() {
+      return None;
+    }
+    let v = self.ps[self.at];
+    self.at = self.at + 1;
+    return Some(v);
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -169,6 +188,15 @@ fn main() -> i32 {
     doubled += v;
   }
   s.eq("for mut keeps its binding law over an iterator", 36, doubled);
+
+  // A tuple Item destructures: the pattern's names bind the pair's fields
+  // fresh per round, the whole-tuple binding nowhere visible.
+  let p = Pairs { ps: [(1, "one"), (2, "two")], at: 0 };
+  let mut acc = 0;
+  for (n, name) in p {
+    acc += n + name.len();
+  }
+  s.eq("a tuple Item destructures like every form's pair bind", 9, acc);
 
   println(s.report());
   s.exitCode()

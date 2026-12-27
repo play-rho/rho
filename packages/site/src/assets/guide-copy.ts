@@ -25,7 +25,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.flow.title": "Control flow",
     "guide.flow.body":
-      "<code>if</code> is an expression — the branch taken is the value of the whole <code>if</code> — and blocks are expressions too, so a function's last expression is its return value. <code>while</code> loops carry <code>break</code> and <code>continue</code>; <code>loop { ... }</code> is the loop with no condition — only <code>break</code>, <code>return</code> or a trap leaves it, and a body without a <code>break</code> is proven diverging, so the code after it is unreachable and a function ending in one owes no tail return. <code>for x in a..b</code> walks an exclusive range and <code>a..=b</code> an inclusive one, and <code>for</code> also walks arrays, strings, sets, bytes and a Map's <code>(key, value)</code> pairs.",
+      "<code>if</code> is an expression — the branch taken is the value of the whole <code>if</code> — and blocks are expressions too, so a function's last expression is its return value. <code>while</code> loops carry <code>break</code> and <code>continue</code>; <code>loop { ... }</code> is the loop with no condition — only <code>break</code>, <code>return</code> or a trap leaves it, and a body without a <code>break</code> is proven diverging, so the code after it is unreachable and a function ending in one owes no tail return. <code>for x in a..b</code> walks an exclusive range and <code>a..=b</code> an inclusive one, and <code>for</code> also walks arrays, strings, sets, bytes, a Map's <code>(key, value)</code> pairs, and any value whose type implements the iterator trait (<code>std/iter</code>'s <code>Iterator</code>: an associated <code>type Item</code> plus <code>fn next(mut self) -> Option[Item]</code>) — the loop owns the iterator and pulls one value at a time.",
     "guide.flow.body2":
       "Recursion is ordinary; a function that ends in a call to itself compiles to a loop — the deep-recursion example sums one million numbers with no stack growth.",
     "guide.flow.body3":
@@ -269,7 +269,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.flow.title": "控制流",
     "guide.flow.body":
-      "<code>if</code> 是表达式——走哪个分支，整个 <code>if</code> 的值就是哪个分支的值——代码块也是表达式，所以函数最后一个表达式就是返回值。<code>while</code> 循环带 <code>break</code> 和 <code>continue</code>；<code>loop { ... }</code> 是没有条件的循环——只有 <code>break</code>、<code>return</code> 或陷阱能离开它，而没有 <code>break</code> 的循环体会被证明发散：其后的代码不可达，以它结尾的函数无须尾表达式。<code>for x in a..b</code> 走左闭右开区间，<code>a..=b</code> 走闭区间，<code>for</code> 还能走数组、字符串、集合、字节串，以及 Map 的 <code>(键, 值)</code> 对。",
+      "<code>if</code> 是表达式——走哪个分支，整个 <code>if</code> 的值就是哪个分支的值——代码块也是表达式，所以函数最后一个表达式就是返回值。<code>while</code> 循环带 <code>break</code> 和 <code>continue</code>；<code>loop { ... }</code> 是没有条件的循环——只有 <code>break</code>、<code>return</code> 或陷阱能离开它，而没有 <code>break</code> 的循环体会被证明发散：其后的代码不可达，以它结尾的函数无须尾表达式。<code>for x in a..b</code> 走左闭右开区间，<code>a..=b</code> 走闭区间，<code>for</code> 还能走数组、字符串、集合、字节串、Map 的 <code>(键, 值)</code> 对，以及任何实现了迭代器 trait 的值（<code>std/iter</code> 的 <code>Iterator</code>：关联 <code>type Item</code> 加 <code>fn next(mut self) -> Option[Item]</code>）——循环拥有迭代器本身，一次取一个值。",
     "guide.flow.body2":
       "递归很平常；以调用自己结尾的函数会编译成循环——尾递归那个示例求一百万个数的和，栈纹丝不动。",
     "guide.flow.body3":

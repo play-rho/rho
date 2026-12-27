@@ -791,7 +791,14 @@ return class extends Base {
       }
 
       this.pushScope();
-      this.declareInScope(stmt.name, loopVar);
+      // A tuple Item destructures like every form's pair bind: the pattern's
+      // names declare over the whole-tuple binding (the array loop's shape),
+      // and the plain name binds alone.
+      if (stmt.destructure !== undefined) {
+        this.declareDestructuredLoopVars(stmt.destructure, loopVar);
+      } else {
+        this.declareInScope(stmt.name, loopVar);
+      }
       this.loopStack.push(ctx);
       this.lowerStmtBlock(stmt.body);
       this.loopStack.pop();
