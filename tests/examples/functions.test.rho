@@ -11,58 +11,58 @@ import "std/text";
 
 // --- closures.rho: function values, both closure spellings ---
 
-fn combineEx09(a: i32, b: i32, op: (i32, i32) -> i32) -> i32 {
+fn combine(a: i32, b: i32, op: (i32, i32) -> i32) -> i32 {
   op(a, b)
 }
 
-fn addEx09(a: i32, b: i32) -> i32 {
+fn add(a: i32, b: i32) -> i32 {
   a + b
 }
 
-fn adderEx09(n: i32) -> (i32) -> i32 {
+fn adder(n: i32) -> (i32) -> i32 {
   fn(x: i32) -> i32 {
     n + x
   }
 }
 
-fn closuresEx09() -> i32 {
-  let direct = combineEx09(10, 5, addEx09);
+fn closures() -> i32 {
+  let direct = combine(10, 5, add);
   let mul = fn(a: i32, b: i32) -> i32 {
     a * b
   };
-  let viaTyped = combineEx09(10, 5, mul);
-  let viaLight = combineEx09(10, 5, fn(a, b) => a * b);
+  let viaTyped = combine(10, 5, mul);
+  let viaLight = combine(10, 5, fn(a, b) => a * b);
   let base = 50;
   let offset = fn(x: i32) -> i32 {
     base + x
   };
-  direct + viaTyped + viaLight + offset(0) + adderEx09(5)(3)
+  direct + viaTyped + viaLight + offset(0) + adder(5)(3)
 }
 
 // --- generics.rho: generic struct, enum, inferred calls ---
 
-struct PairEx10[T] {
+struct Pair[T] {
   a: T,
   b: T,
 }
 
-impl PairEx10[T] {
-  fn swapped(self) -> PairEx10[T] {
-    PairEx10 { a: self.b, b: self.a }
+impl Pair[T] {
+  fn swapped(self) -> Pair[T] {
+    Pair { a: self.b, b: self.a }
   }
 }
 
-enum TreeEx10[T] {
+enum BinTree[T] {
   Leaf(T),
-  Fork(TreeEx10[T], TreeEx10[T]),
+  Fork(BinTree[T], BinTree[T]),
 }
 
-fn depthEx10[T](t: TreeEx10[T]) -> i32 {
+fn depth[T](t: BinTree[T]) -> i32 {
   match t {
-    TreeEx10.Leaf(_) => 1,
-    TreeEx10.Fork(l, r) => {
-      let dl = depthEx10(l);
-      let dr = depthEx10(r);
+    BinTree.Leaf(_) => 1,
+    BinTree.Fork(l, r) => {
+      let dl = depth(l);
+      let dr = depth(r);
       if dl > dr {
         dl + 1
       } else {
@@ -72,93 +72,93 @@ fn depthEx10[T](t: TreeEx10[T]) -> i32 {
   }
 }
 
-fn genericsEx10() -> i32 {
-  let p = PairEx10 { a: 10, b: 20 };
+fn generics() -> i32 {
+  let p = Pair { a: 10, b: 20 };
   let q = p.swapped();
-  let t: TreeEx10[i32] = TreeEx10.Fork(
-    TreeEx10.Leaf(1),
-    TreeEx10.Fork(TreeEx10.Leaf(2), TreeEx10.Leaf(3)),
+  let t: BinTree[i32] = BinTree.Fork(
+    BinTree.Leaf(1),
+    BinTree.Fork(BinTree.Leaf(2), BinTree.Leaf(3)),
   );
-  p.b + q.b + depthEx10(t)
+  p.b + q.b + depth(t)
 }
 
 // --- trait-bounds.rho: bounded generics, two traits at once ---
 
-struct CircleEx13 {
+struct BoundsCircle {
   radius: i32,
 }
 
-struct SquareEx13 {
+struct BoundsSquare {
   side: i32,
 }
 
-trait AreaEx13 {
+trait BoundsArea {
   fn area(self) -> i32;
 }
 
-impl AreaEx13 for CircleEx13 {
+impl BoundsArea for BoundsCircle {
   fn area(self) -> i32 {
     3 * self.radius * self.radius
   }
 }
 
-impl AreaEx13 for SquareEx13 {
+impl BoundsArea for BoundsSquare {
   fn area(self) -> i32 {
     self.side * self.side
   }
 }
 
-trait DescribedEx13 {
+trait Described {
   fn describe(self) -> string;
 }
 
-impl DescribedEx13 for CircleEx13 {
+impl Described for BoundsCircle {
   fn describe(self) -> string {
     "circle"
   }
 }
 
-impl DescribedEx13 for SquareEx13 {
+impl Described for BoundsSquare {
   fn describe(self) -> string {
     "square"
   }
 }
 
-fn scoreEx13[T: AreaEx13 + DescribedEx13](shape: T) -> i32 {
+fn score[T: BoundsArea + Described](shape: T) -> i32 {
   shape.area() + shape.describe().len()
 }
 
-struct TaggedEx13[T: AreaEx13] {
+struct Tagged[T: BoundsArea] {
   shape: T,
   weight: i32,
 }
 
-impl TaggedEx13[T] {
+impl Tagged[T] {
   fn total(self) -> i32 {
     self.shape.area() + self.weight
   }
 }
 
-fn traitBoundsEx13() -> i32 {
-  let c = scoreEx13(CircleEx13 { radius: 2 });
-  let s = scoreEx13(SquareEx13 { side: 5 });
-  let tagged = TaggedEx13[CircleEx13] { shape: CircleEx13 { radius: 3 }, weight: 7 };
+fn traitBounds() -> i32 {
+  let c = score(BoundsCircle { radius: 2 });
+  let s = score(BoundsSquare { side: 5 });
+  let tagged = Tagged[BoundsCircle] { shape: BoundsCircle { radius: 3 }, weight: 7 };
   c * 100 + s * 10 + tagged.total()
 }
 
 // --- shared-captures.rho: one shared cell, method values ---
 
-struct MeterEx15 {
+struct Meter {
   base: i32,
 }
 
-impl MeterEx15 {
+impl Meter {
   fn reading(self, offset: i32) -> i32 {
     self.base + offset
   }
 }
 
-fn payrollEx15(hours: Array[i32], rate: i32) -> i32 {
+fn payroll(hours: Array[i32], rate: i32) -> i32 {
   let mut total = 0;
   let earn = fn(worked: i32) -> unit {
     total += worked * rate;
@@ -172,10 +172,10 @@ fn payrollEx15(hours: Array[i32], rate: i32) -> i32 {
   balance()
 }
 
-fn sharedCapturesEx15() -> i32 {
+fn sharedCaptures() -> i32 {
   let hours: Array[i32] = [8, 6, 7];
-  let paid = payrollEx15(hours, 10);
-  let m = MeterEx15 { base: 30 };
+  let paid = payroll(hours, 10);
+  let m = Meter { base: 30 };
   let reading = m.reading;
   let probe = reading(4) + reading(2);
   paid + probe
@@ -183,119 +183,119 @@ fn sharedCapturesEx15() -> i32 {
 
 // --- dynamic-dispatch.rho: vtable calls through dyn boxes ---
 
-struct CircleEx21 {
+struct DynCircle {
   radius: i32,
 }
 
-struct SquareEx21 {
+struct DynSquare {
   side: i32,
 }
 
-trait AreaEx21 {
+trait DynArea {
   fn area(self) -> i32;
 }
 
-impl AreaEx21 for CircleEx21 {
+impl DynArea for DynCircle {
   fn area(self) -> i32 {
     3 * self.radius * self.radius
   }
 }
 
-impl AreaEx21 for SquareEx21 {
+impl DynArea for DynSquare {
   fn area(self) -> i32 {
     self.side * self.side
   }
 }
 
-trait PaintEx21 {
+trait Paint {
   fn shade(self, coats: i32) -> i32;
 }
 
-impl PaintEx21 for CircleEx21 {
+impl Paint for DynCircle {
   fn shade(self, coats: i32) -> i32 {
     self.area() * coats
   }
 }
 
-impl PaintEx21 for SquareEx21 {
+impl Paint for DynSquare {
   fn shade(self, coats: i32) -> i32 {
     self.area() * coats + 1
   }
 }
 
-fn setupEx21() -> Array[dyn AreaEx21] {
-  [CircleEx21 { radius: 2 } as dyn AreaEx21, SquareEx21 { side: 5 }]
+fn setupShapes() -> Array[dyn DynArea] {
+  [DynCircle { radius: 2 } as dyn DynArea, DynSquare { side: 5 }]
 }
 
-fn paintedEx21[T: AreaEx21](shape: T) -> i32 {
+fn painted[T: DynArea](shape: T) -> i32 {
   shape.area() + 1
 }
 
-fn dynamicDispatchEx21() -> i32 {
-  let shapes = setupEx21();
+fn dynamicDispatch() -> i32 {
+  let shapes = setupShapes();
   let mut total = 0;
   for s in shapes {
     total += s.area();
   }
-  total += CircleEx21 { radius: 2 }.shade(2);
-  let square: dyn PaintEx21 = SquareEx21 { side: 5 };
+  total += DynCircle { radius: 2 }.shade(2);
+  let square: dyn Paint = DynSquare { side: 5 };
   total += square.shade(2);
-  let boxed: dyn AreaEx21 = CircleEx21 { radius: 2 };
-  total += paintedEx21(boxed);
+  let boxed: dyn DynArea = DynCircle { radius: 2 };
+  total += painted(boxed);
   total
 }
 
 // --- function-overloads.rho: one name, compile-time members ---
 
-fn volumeEx52(side: i32) -> i32 {
+fn volume(side: i32) -> i32 {
   side * side * side
 }
 
-fn volumeEx52(w: i32, h: i32, d: i32) -> i32 {
+fn volume(w: i32, h: i32, d: i32) -> i32 {
   w * h * d
 }
 
-fn volumeEx52(side: i64) -> i64 {
+fn volume(side: i64) -> i64 {
   side * side * side
 }
 
-fn labelEx52(cents: i32) -> string {
+fn overloadLabel(cents: i32) -> string {
   "${cents}c"
 }
 
-fn labelEx52(cents: i32, detailed: bool) -> string {
+fn overloadLabel(cents: i32, detailed: bool) -> string {
   if detailed {
     "total ${cents} cents"
   } else {
-    labelEx52(cents)
+    overloadLabel(cents)
   }
 }
 
-fn twiceEx52(f: (i32) -> i32, v: i32) -> i32 {
+fn twice(f: (i32) -> i32, v: i32) -> i32 {
   f(f(v))
 }
 
-fn twiceEx52(f: (i64) -> i64, v: i64) -> i64 {
+fn twice(f: (i64) -> i64, v: i64) -> i64 {
   f(v)
 }
 
-fn overloadsEx52() -> i32 {
-  let cube = volumeEx52(3i32) + volumeEx52(4i64) as i32;
-  let pack = volumeEx52(2, 3, 4);
-  let short = labelEx52(45);
-  let long = labelEx52(45, true);
-  let applied = twiceEx52(fn(x) => x + 1, 5i32) + twiceEx52(fn(x) => x * 10, 3i64) as i32;
+fn overloads() -> i32 {
+  let cube = volume(3i32) + volume(4i64) as i32;
+  let pack = volume(2, 3, 4);
+  let short = overloadLabel(45);
+  let long = overloadLabel(45, true);
+  let applied = twice(fn(x) => x + 1, 5i32) + twice(fn(x) => x * 10, 3i64) as i32;
   cube * 100 + pack * 10 + short.len() * 2 + long.len() + applied * 1000
 }
 
 // The variadic member joins the set under the same rule: one argument
 // names the fixed member, the wider call falls to the variadic one, and
 // the spread gathers the array's elements in the rest's place.
-fn pricedEx52(cents: i32) -> string {
+fn priced(cents: i32) -> string {
   "${cents}c flat"
 }
 
-fn pricedEx52(cents: i32, rest: i32...) -> i32 {
+fn priced(cents: i32, rest: i32...) -> i32 {
   let mut sum = cents;
   for v in rest {
     sum += v;
@@ -303,18 +303,18 @@ fn pricedEx52(cents: i32, rest: i32...) -> i32 {
   sum
 }
 
-fn variadicEx52() -> i32 {
-  let flat = pricedEx52(45);
-  let gathered = pricedEx52(45, 10, 5);
+fn variadic() -> i32 {
+  let flat = priced(45);
+  let gathered = priced(45, 10, 5);
   let extras: Array[i32] = [10, 5, 1];
-  let spread = pricedEx52(45, extras...);
+  let spread = priced(45, extras...);
   flat.len() + gathered * 10 + spread * 100
 }
 
 // --- test-suite.rho: a green suite and a deliberately broken one ---
 
 // The example's exact printed lines, built the same way its main builds them.
-fn testDemoLinesEx60() -> string {
+fn testDemoLines() -> string {
   let mut good = test.suite();
   good.eq("floor of 7/2", 3, 7 / 2);
   good.eq("wide sum", 5000000000i64, 2500000000i64 + 2500000000i64);
@@ -329,7 +329,7 @@ fn testDemoLinesEx60() -> string {
   out
 }
 
-fn testDemoExitEx60() -> i32 {
+fn testDemoExit() -> i32 {
   let mut good = test.suite();
   good.eq("floor of 7/2", 3, 7 / 2);
   good.eq("wide sum", 5000000000i64, 2500000000i64 + 2500000000i64);
@@ -359,7 +359,7 @@ fn leaf(label: string) -> Tree {
 }
 
 // The example's exact printed lines, built the same way its main builds them.
-fn showLinesEx80() -> string {
+fn showLines() -> string {
   let tree = Tree { label: "root", kids: [leaf("in"), Tree { label: "out", kids: [leaf("end")] }] };
   let mut out = "${tree}";
   out += "\n${tree.label}";
@@ -371,7 +371,7 @@ fn showLinesEx80() -> string {
   out
 }
 
-fn showTraitEx80() -> i32 {
+fn showTrait() -> i32 {
   let tree = Tree { label: "root", kids: [leaf("in"), Tree { label: "out", kids: [leaf("end")] }] };
   tree.kids.len()
 }
@@ -379,7 +379,7 @@ fn showTraitEx80() -> i32 {
 // --- lazy-views.rho: lazy views, one fused pass per question ---
 
 // Maximal ASCII-letter runs — the census's corpus, as the example builds it.
-fn wordsEx83(doc: string) -> Array[string] {
+fn words(doc: string) -> Array[string] {
   let mut out: Array[string] = Array.new();
   let mut cur = "";
   for c in doc {
@@ -400,9 +400,9 @@ fn wordsEx83(doc: string) -> Array[string] {
 
 // The example's exact printed lines and main's answer, built the same way:
 // one eager token array, then one lazy chain per question.
-fn censusEx83() -> (i32, string) {
+fn census() -> (i32, string) {
   let doc = "The census counts what a page carries: words by length, the letters they spend, and the share a reader walks before the first rare specimen. Deterministic counts keep the report honest. The same page answers the same census on every host, with no clock in sight and no intermediate array watching the walk. Through that window the readability of the vocabulary surfaces: punctuation drops, substrings stay whole, and the frequency of the everyday three-letter words grounds the average.";
-  let tokens = wordsEx83(doc);
+  let tokens = words(doc);
   let total = tokens.len();
   let letters = iter.lazy(tokens).map(fn(w: string) -> i32 {
     w.len()
@@ -439,31 +439,31 @@ fn censusEx83() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eq("closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
+  s.eq("closures: 15 + 50 + 50 + 50 + 8", 173, closures());
 
-  s.eq("generics: 20 + 10 + depth 3", 33, genericsEx10());
+  s.eq("generics: 20 + 10 + depth 3", 33, generics());
 
-  s.eq("trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
+  s.eq("trait-bounds: 1800 + 310 + 34", 2144, traitBounds());
 
-  s.eq("shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
+  s.eq("shared-captures: paid 210 + probe 66", 276, sharedCaptures());
 
-  s.eq("dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
+  s.eq("dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatch());
 
-  s.eq("function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloadsEx52());
+  s.eq("function-overloads: 9100 + 240 + 6 + 14 + 37000", 46360, overloads());
 
   s.eq(
     "function-overloads: the variadic window (flat 8, gathered 60, spread 61)",
     6708,
-    variadicEx52(),
+    variadic(),
   );
 
-  s.eq("test-suite: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want hello, got hullo\nso its exit code would be 1", testDemoLinesEx60());
-  s.eq("test-suite: the green suite exits 0", 0, testDemoExitEx60());
+  s.eq("test-suite: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want hello, got hullo\nso its exit code would be 1", testDemoLines());
+  s.eq("test-suite: the green suite exits 0", 0, testDemoExit());
 
-  s.eq("show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F\nthe root carries 2 kids", showLinesEx80());
-  s.eq("show-trait: main() (two kids)", 2, showTraitEx80());
+  s.eq("show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F\nthe root carries 2 kids", showLines());
+  s.eq("show-trait: main() (two kids)", 2, showTrait());
 
-  let (censusValue, censusLines) = censusEx83();
+  let (censusValue, censusLines) = census();
   s.eq("lazy-views: the rare-word count is main()'s answer", 7, censusValue);
   s.eq("lazy-views: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
   // The view's own law, on a small side corpus: take bounds the first two

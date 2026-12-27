@@ -18,14 +18,14 @@ import "web/midi";
 
 // --- pendulum-table.rho: T = 2 pi sqrt(L/g), one fmt.Spec per column ---
 
-fn periodEx34(lenM: f64) -> f64 {
+fn period(lenM: f64) -> f64 {
   let pi = math.pi();
   let g = 9.80665;
   2.0 * pi * math.sqrt(lenM / g)
 }
 
 // The example's exact printed table and main's answer, built the same way.
-fn pendulumEx34() -> (i32, string) {
+fn pendulum() -> (i32, string) {
   let lenCol = fmt.Spec { width: 9, prec: 2, left: true, ..fmt.spec() };
   let tCol = fmt.Spec { width: 8, prec: 3, ..fmt.spec() };
   let head = fmt.Spec { width: 9, left: true, ..fmt.spec() };
@@ -34,7 +34,7 @@ fn pendulumEx34() -> (i32, string) {
   let lengths: Array[f64] = [0.25, 0.5, 1.0, 2.0, 4.0];
   let mut oneMeter = 0;
   for lenM in lengths {
-    let t = periodEx34(lenM);
+    let t = period(lenM);
     let beats = (86400.0 / t) as i32;
     if lenM == 1.0 {
       oneMeter = beats;
@@ -46,14 +46,14 @@ fn pendulumEx34() -> (i32, string) {
 
 // --- sine-tone.rho: a 440 Hz WAV written, parsed and peak-read ---
 
-fn header32Ex36(data: Bytes, at: i32) -> i32 {
+fn header32(data: Bytes, at: i32) -> i32 {
   match bytesio.readU32LE(data, at) {
     Ok((v, _)) => v,
     Err(_) => 0,
   }
 }
 
-fn header16Ex36(data: Bytes, at: i32) -> i32 {
+fn header16(data: Bytes, at: i32) -> i32 {
   match bytesio.readU16LE(data, at) {
     Ok((v, _)) => v,
     Err(_) => 0,
@@ -61,7 +61,7 @@ fn header16Ex36(data: Bytes, at: i32) -> i32 {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn sineToneEx36() -> (i32, string) {
+fn sineTone() -> (i32, string) {
   let rate = 8000;
   let frames = 400;
   let halfScale = 12000;
@@ -76,7 +76,7 @@ fn sineToneEx36() -> (i32, string) {
   }
   let data = wav.write(rate, 1, 16, samples);
   let mut out = "wrote ${data.len()} bytes for ${frames} frames";
-  out += "\nheader : rate=${header32Ex36(data, 24)} channels=${header16Ex36(data, 22)} bits=${header16Ex36(data, 34)}";
+  out += "\nheader : rate=${header32(data, 24)} channels=${header16(data, 22)} bits=${header16(data, 34)}";
   match wav.read(data) {
     Ok(d) => {
       let mut peak = 0;
@@ -105,7 +105,7 @@ fn sineToneEx36() -> (i32, string) {
 // --- audio-spectrum.rho: Hann window, FFT, the tone on bin 32 ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn spectrumEx41() -> (i32, string) {
+fn spectrum() -> (i32, string) {
   let rate = 8000;
   let n = 512;
   let hz = 500;
@@ -161,7 +161,7 @@ fn spectrumEx41() -> (i32, string) {
 
 // --- audio-chain.rho: sine, fade-in, echo, normalize, metering ---
 
-fn sayEx44(e: audio.AudioErr) -> string {
+fn say(e: audio.AudioErr) -> string {
   match e {
     audio.AudioErr.EmptyBuffer => "empty buffer",
     audio.AudioErr.RateMismatch => "rate mismatch",
@@ -170,10 +170,10 @@ fn sayEx44(e: audio.AudioErr) -> string {
 }
 
 // The example's exact printed lines and main's Ok value, built the same way.
-fn audioChainEx44() -> (i32, string) {
+fn audioChain() -> (i32, string) {
   let tone = match audio.sine(440.0, 0.25, 8000) {
     Ok(t) => t,
-    Err(e) => return (-1, "sine failed: ${sayEx44(e)}"),
+    Err(e) => return (-1, "sine failed: ${say(e)}"),
   };
   let mut out = "";
   match tone.peak() {
@@ -181,30 +181,30 @@ fn audioChainEx44() -> (i32, string) {
       out += "tone: ${tone.samples.len()} frames at ${tone.rate} Hz, peak ${v}";
     },
     Err(e) => {
-      out += "peak failed: ${sayEx44(e)}";
+      out += "peak failed: ${say(e)}";
     },
   }
   let faded = match tone.fadeIn(0.05) {
     Ok(f) => f,
-    Err(e) => return (-1, "fade failed: ${sayEx44(e)}"),
+    Err(e) => return (-1, "fade failed: ${say(e)}"),
   };
   out += "\nfade-in: frame 0 is ${faded.samples[0]}, frame 400 rides the tone: ${faded.samples[400] == tone.samples[400]}";
   let echoed = match faded.echo(0.1, 0.4) {
     Ok(e2) => e2,
-    Err(e) => return (-1, "echo failed: ${sayEx44(e)}"),
+    Err(e) => return (-1, "echo failed: ${say(e)}"),
   };
   out += "\necho: ${echoed.samples.len()} frames (2000 + four taps of 800)";
   let normalized = match echoed.normalize() {
     Ok(n) => n,
-    Err(e) => return (-1, "normalize failed: ${sayEx44(e)}"),
+    Err(e) => return (-1, "normalize failed: ${say(e)}"),
   };
   let rms = match normalized.rms() {
     Ok(r) => r,
-    Err(e) => return (-1, "rms failed: ${sayEx44(e)}"),
+    Err(e) => return (-1, "rms failed: ${say(e)}"),
   };
   let level = match normalized.dbfs() {
     Ok(l) => l,
-    Err(e) => return (-1, "dbfs failed: ${sayEx44(e)}"),
+    Err(e) => return (-1, "dbfs failed: ${say(e)}"),
   };
   out += "\nnormalized: peak 1, rms ${rms}, level ${level} dBFS";
   (normalized.samples.len(), out)
@@ -213,7 +213,7 @@ fn audioChainEx44() -> (i32, string) {
 // --- midi-scale.rho: the message law and a Standard MIDI File ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn midiScaleEx96() -> (i32, string) {
+fn midiScale() -> (i32, string) {
   let mut out = "";
   let on = midi.Msg.NoteOn(0, 60, 90).encode().unwrapOr(Bytes.new());
   out += "note on spells ${hex.encode(on, false)}";
@@ -258,23 +258,23 @@ fn midiScaleEx96() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  let (pValue, pLines) = pendulumEx34();
+  let (pValue, pLines) = pendulum();
   s.eq("pendulum-table: beats per day at one meter", 43062, pValue);
   s.eq("pendulum-table: the table", "L (m)       T (s) beats/day\n0.25        1.003    86124\n0.50        1.419    60898\n1.00        2.006    43062\n2.00        2.837    30449\n4.00        4.013    21531", pLines);
 
-  let (tValue, tLines) = sineToneEx36();
+  let (tValue, tLines) = sineTone();
   s.eq("sine-tone: peak amplitude of the decoded tone", 12000, tValue);
   s.eq("sine-tone: printed lines", "wrote 844 bytes for 400 frames\nheader : rate=8000 channels=1 bits=16\ndecoded: 400 frames, 16-bit mono\npeak amplitude: 12000 of 32768", tLines);
 
-  let (spValue, spLines) = spectrumEx41();
+  let (spValue, spLines) = spectrum();
   s.eq("audio-spectrum: the 500 Hz tone lands on bin 32", 32, spValue);
   s.eq("audio-spectrum: printed lines", "wrote 1068 bytes for 512 frames\ndecoded 512 frames, fft size 512\npeak bin 32 at 500 Hz, mirror bin 480\npeak magnitude 63 for the half-scale tone", spLines);
 
-  let (acValue, acLines) = audioChainEx44();
+  let (acValue, acLines) = audioChain();
   s.eq("audio-chain: 2000 frames + four taps of 800", 5200, acValue);
   s.eq("audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1.0\nfade-in: frame 0 is 0.0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
 
-  let (midiValue, midiLines) = midiScaleEx96();
+  let (midiValue, midiLines) = midiScale();
   s.eq("midi-scale: the file is 51 bytes", 51, midiValue);
   s.eq("midi-scale: printed lines", "note on spells 903c5a\ndecodes to channel 0 note 60 velocity 90\nvelocity 200 refused: out of range\ncenter bend spells e00040\nfile is 51 bytes, header 4d546864000000060000000101e0\nreads back format 0 division 480 tracks 1 events 5\nwrite(read(file)) is the file: true\nthe file: 51 bytes", midiLines);
   println(s.report());

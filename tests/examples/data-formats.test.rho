@@ -14,14 +14,14 @@ import "std/toml";
 // (each row is a Record whose tree the compiler-written ToJson/FromJson
 // impls carry; the example's pipeline is a decode/serialize round trip)
 
-struct RecordEx39 {
+struct Record {
   time: Bytes,
   station: Bytes,
   temp_c: f64,
 }
 
 // The example's exact printed lines and main's Ok value, built the same way.
-fn csvToJsonEx39() -> (i32, string) {
+fn csvToJson() -> (i32, string) {
   let src = "time,station,temp_f\n0900,alpha,68.5\n0905,\"beta, east\",77.2\n0910,alpha,64.1".intoBytes(
   );
   let plan = csv.parse(src).mapErr(fn(e) => "line ${e.line}, col ${e.col}: ${e.msg}");
@@ -33,7 +33,7 @@ fn csvToJsonEx39() -> (i32, string) {
     Ok(p) => {
       let count = p.recordCount();
       let mut stations: Set[string] = Set.new();
-      let mut rows: Array[RecordEx39] = Array.new();
+      let mut rows: Array[Record] = Array.new();
       let mut r = 1;
       let mut failed = "";
       while r < count {
@@ -46,7 +46,7 @@ fn csvToJsonEx39() -> (i32, string) {
             r = count;
           },
           Ok(degrees) => {
-            let row = RecordEx39 {
+            let row = Record {
               time: csv.fieldBytes(src, p, r, 0),
               station: csv.fieldBytes(src, p, r, 1),
               temp_c: ((degrees - 32.0) * 5.0 / 9.0 * 10.0 + 0.5) as i32 as f64 / 10.0,
@@ -63,7 +63,7 @@ fn csvToJsonEx39() -> (i32, string) {
         return (0 - 1, failed);
       }
       let doc = rows.toJson().serializeText();
-      let back = json.parseAs[Array[RecordEx39]](doc.intoBytes()).mapErr(
+      let back = json.parseAs[Array[Record]](doc.intoBytes()).mapErr(
         fn(e) => "${e.msg} at ${e.pos}",
       );
       match back {
@@ -87,7 +87,7 @@ fn csvToJsonEx39() -> (i32, string) {
 
 // --- json-walk.rho: parse a document, walk it typed, compare structurally ---
 
-fn textEx69(b: Bytes) -> string {
+fn textOf(b: Bytes) -> string {
   if let Some(s) = string.fromBytes(b) {
     s
   } else {
@@ -95,7 +95,7 @@ fn textEx69(b: Bytes) -> string {
   }
 }
 
-fn valueEx69(v: Option[json.Json]) -> json.Json {
+fn jsonOrNull(v: Option[json.Json]) -> json.Json {
   if let Some(x) = v {
     x
   } else {
@@ -103,7 +103,7 @@ fn valueEx69(v: Option[json.Json]) -> json.Json {
   }
 }
 
-fn isIntEx69(v: json.Json) -> bool {
+fn isInt(v: json.Json) -> bool {
   if let Some(_) = v.asInt() {
     true
   } else {
@@ -112,7 +112,7 @@ fn isIntEx69(v: json.Json) -> bool {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn jsonWalkEx69() -> (i32, string) {
+fn jsonWalk() -> (i32, string) {
   let body = "{\"v\":2.0,\"retry\":3,\"zone\":\"attic\",\"readings\":[21.5,22,20]}".intoBytes();
   let parsed: Result[json.Json, string] = json.parse(body).mapErr(fn(e) => "${e.msg} at ${e.pos}");
   let doc = match parsed {
@@ -126,27 +126,27 @@ fn jsonWalkEx69() -> (i32, string) {
       if i > 0 {
         keys += ", ";
       }
-      keys += textEx69(m.key);
+      keys += textOf(m.key);
     }
     i += 1;
   }
   let mut out = "keys come back sorted: ${keys}";
-  let arr = valueEx69(doc.findMember("readings".intoBytes()));
-  let r0 = valueEx69(arr.at(0));
-  let r1 = valueEx69(arr.at(1));
-  out += "\nreadings[1] = ${textEx69(r1.serialize())} (Int: ${isIntEx69(r1)}), readings[0] = ${textEx69(r0.serialize())} (Int: ${isIntEx69(r0)})";
-  let retry = valueEx69(doc.findMember("retry".intoBytes()));
-  let vol = valueEx69(doc.findMember("v".intoBytes()));
-  let miss = valueEx69(doc.findMember("absent".intoBytes()));
+  let arr = jsonOrNull(doc.findMember("readings".intoBytes()));
+  let r0 = jsonOrNull(arr.at(0));
+  let r1 = jsonOrNull(arr.at(1));
+  out += "\nreadings[1] = ${textOf(r1.serialize())} (Int: ${isInt(r1)}), readings[0] = ${textOf(r0.serialize())} (Int: ${isInt(r0)})";
+  let retry = jsonOrNull(doc.findMember("retry".intoBytes()));
+  let vol = jsonOrNull(doc.findMember("v".intoBytes()));
+  let miss = jsonOrNull(doc.findMember("absent".intoBytes()));
   let same3 = json.Json.Int(3).equal(json.Json.Float(3.0));
-  out += "\nretry=3 (Int: ${isIntEx69(retry)}), v=2.0 (Int: ${isIntEx69(vol)})";
+  out += "\nretry=3 (Int: ${isInt(retry)}), v=2.0 (Int: ${isInt(vol)})";
   out += "\nInt(3) = Float(3.0): ${same3}";
   let mut zoneText = "";
-  if let Some(b) = valueEx69(doc.findMember("zone".intoBytes())).asStr() {
-    zoneText = textEx69(b);
+  if let Some(b) = jsonOrNull(doc.findMember("zone".intoBytes())).asStr() {
+    zoneText = textOf(b);
   }
-  out += "\nzone = ${zoneText}, depth ${doc.depth()} (missing key is Int: ${isIntEx69(miss)})";
-  let canon = textEx69(doc.serialize());
+  out += "\nzone = ${zoneText}, depth ${doc.depth()} (missing key is Int: ${isInt(miss)})";
+  let canon = textOf(doc.serialize());
   out += "\ncanonical: ${canon}";
   let bad = "{\"zone\":}".intoBytes();
   let mut failLine = "none";
@@ -159,53 +159,53 @@ fn jsonWalkEx69() -> (i32, string) {
 
 // --- typed-args.rho: zero-sample constructors and pinned type lists ---
 
-struct StackEx82[T] {
+struct Stack[T] {
   items: Array[T],
 }
 
-fn newStackEx82[T]() -> StackEx82[T] {
-  StackEx82 { items: Array.new() }
+fn newStack[T]() -> Stack[T] {
+  Stack { items: Array.new() }
 }
 
-fn pushEx82[T](mut s: StackEx82[T], v: T) -> StackEx82[T] {
+fn stackPush[T](mut s: Stack[T], v: T) -> Stack[T] {
   s.items.push(v);
   s
 }
 
-fn packedEx82[T, U](t: T, u: U = 0i64) -> i64 {
+fn packed[T, U](t: T, u: U = 0i64) -> i64 {
   u
 }
 
-enum ShapeEx82 {
+enum Shape {
   Point(i32),
   Named(string),
 }
 
-fn labelEx82(s: ShapeEx82) -> string {
+fn label(s: Shape) -> string {
   match s {
-    ShapeEx82.Point(n) => "p${n}",
-    ShapeEx82.Named(name) => name,
+    Shape.Point(n) => "p${n}",
+    Shape.Named(name) => name,
   }
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn typedArgsEx82() -> (i32, string) {
-  let nums = newStackEx82[i32]();
-  let words = newStackEx82[string]();
-  let f64s = newStackEx82[f64]();
-  let words = pushEx82[string](words, "n=1");
-  let words = pushEx82[string](words, "w=2");
-  let nums = pushEx82[i32](nums, 40);
-  let nums = pushEx82[i32](nums, 2);
-  let u = packedEx82[string](words.items.get(0), 12i64);
-  let omitted = packedEx82[string]("cache");
+fn typedArgs() -> (i32, string) {
+  let nums = newStack[i32]();
+  let words = newStack[string]();
+  let f64s = newStack[f64]();
+  let words = stackPush[string](words, "n=1");
+  let words = stackPush[string](words, "w=2");
+  let nums = stackPush[i32](nums, 40);
+  let nums = stackPush[i32](nums, 2);
+  let u = packed[string](words.items.get(0), 12i64);
+  let omitted = packed[string]("cache");
   let mut cache = Map.new[string, i32]();
   cache.set("depth", nums.items.len());
   cache.set("labelled", 1);
-  let shape = Result.Ok[string, ShapeEx82]("cache");
+  let shape = Result.Ok[string, Shape]("cache");
   let note = match shape {
     Ok(tag) => tag,
-    Err(s) => labelEx82(s),
+    Err(s) => label(s),
   };
   let mut depth = 0;
   match cache.get("depth") {
@@ -225,7 +225,7 @@ fn typedArgsEx82() -> (i32, string) {
 // --- toml-config.rho: a TOML config parsed, read and canonically rewritten ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn tomlConfigEx93() -> (i32, string) {
+fn tomlConfig() -> (i32, string) {
   let src = "app = \"Greenhouse\"\n\n[device]\nname = \"esp32-c6\"\nfirmware = 7\n\n[schedule.water]\noffset_ms = 0x1F40\nratio = 0.75\nwindow = 2026-12-24T06:30:00Z\n\n[[zones]]\nname = \"north\"\nvalves = [1, 3, 5]\n\n[[zones]]\nname = \"south\"\nvalves = [2, 4]\n".intoBytes();
   let mut out = "";
   let doc = match toml.parse(src) {
@@ -280,15 +280,15 @@ fn tomlConfigEx93() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  let (csvValue, csvLines) = csvToJsonEx39();
+  let (csvValue, csvLines) = csvToJson();
   s.eq("csv-to-json: the JSON document is 150 bytes", 150, csvValue);
   s.eq("csv-to-json: printed lines", "rows  : 3 records, 2 stations\njson  : [{\"station\":\"alpha\",\"temp_c\":20.3,\"time\":\"0900\"},{\"station\":\"beta, east\",\"temp_c\":25.1,\"time\":\"0905\"},{\"station\":\"alpha\",\"temp_c\":17.8,\"time\":\"0910\"}]\nround : 3 records read back identical", csvLines);
 
-  let (jValue, jLines) = jsonWalkEx69();
+  let (jValue, jLines) = jsonWalk();
   s.eq("json-walk: the object nests three levels deep", 3, jValue);
   s.eq("json-walk: printed lines", "keys come back sorted: readings, retry, v, zone\nreadings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)\nretry=3 (Int: true), v=2.0 (Int: false)\nInt(3) = Float(3.0): true\nzone = attic, depth 3 (missing key is Int: false)\ncanonical: {\"readings\":[21.5,22,20],\"retry\":3,\"v\":2,\"zone\":\"attic\"}\nbad doc: unexpected character at 8", jLines);
 
-  let (taValue, taLines) = typedArgsEx82();
+  let (taValue, taLines) = typedArgs();
   s.eq("typed-args: two stack items x16 + the pinned u 12 and the omitted 0", 44, taValue);
   s.eq(
     "typed-args: printed lines",
@@ -296,7 +296,7 @@ fn main() -> i32 {
     taLines,
   );
 
-  let (tomlValue, tomlLines) = tomlConfigEx93();
+  let (tomlValue, tomlLines) = tomlConfig();
   s.eq("toml-config: two zones x10 + 15 valves", 35, tomlValue);
   s.eq("toml-config: printed lines", "app Greenhouse, offset_ms 8000, ratio 0.75, window 2026-12-24T06:30:00Z\nzones north, south hold 15 valves in all\nrewrite parses equal: true (232 chars)\nformatting the rewrite is the rewrite: true\nbroken doc: unterminated string at 1:18\nzones 2, valves 15", tomlLines);
   println(s.report());
