@@ -16,7 +16,7 @@ import "std/test";
 // --- compress.rho: one corpus through DEFLATE, both ways ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn compressEx48() -> (i32, string) {
+fn compress() -> (i32, string) {
   let data: Bytes = Bytes.new();
   for i in 0..120 {
     data.extendFrom("2026-12-16 12:00 INFO w${i % 8} batch ${i} done ok\n".intoBytes());
@@ -45,7 +45,7 @@ fn compressEx48() -> (i32, string) {
 
 // --- bytesio-format.rho: the append-only writer and the checked cursor ---
 
-fn hex2Ex73(v: i32) -> string {
+fn hex2(v: i32) -> string {
   let hi = v >> 4 & 0xF;
   let lo = v & 0xF;
   let h = if hi < 10 {
@@ -61,16 +61,16 @@ fn hex2Ex73(v: i32) -> string {
   "${h as byte as char}${l as byte as char}"
 }
 
-fn bioMapEx73(e: bytesio.BioErr) -> string {
+fn bioMap(e: bytesio.BioErr) -> string {
   "${e.msg} at ${e.pos}"
 }
 
 // The example's exact printed lines and main's Ok value, built the same way.
-fn bytesioFormatEx73() -> (i32, string) {
+fn bytesioFormat() -> (i32, string) {
   let scratch = Bytes.new();
   scratch.writeU16LE(0x0102);
   scratch.writeU16BE(0x0102);
-  let mut out = "0x0102 stored LE then BE: ${hex2Ex73(scratch[0])} ${hex2Ex73(scratch[1])} ${hex2Ex73(scratch[2])} ${hex2Ex73(scratch[3])}";
+  let mut out = "0x0102 stored LE then BE: ${hex2(scratch[0])} ${hex2(scratch[1])} ${hex2(scratch[2])} ${hex2(scratch[3])}";
   let le = scratch.loadLE(0, 2);
   let be = scratch.loadBE(2, 2);
   out += "\nloadLE at 0 = ${le}, loadBE at 2 = ${be}";
@@ -88,22 +88,22 @@ fn bytesioFormatEx73() -> (i32, string) {
   outBytes.extendFrom(body);
   out += "\nencoded ${outBytes.len()} bytes: magic RSQ1, version 1, 2 records";
   let buf = outBytes;
-  let mp = buf.readBytes(0, 4).mapErr(bioMapEx73).unwrapOr(("".intoBytes(), 0));
+  let mp = buf.readBytes(0, 4).mapErr(bioMap).unwrapOr(("".intoBytes(), 0));
   let magic = mp.0;
   let mut pos = mp.1;
   if magic != "RSQ1".intoBytes() {
     return (-1, out);
   }
-  let vp = buf.readU8(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
+  let vp = buf.readU8(pos).mapErr(bioMap).unwrapOr((0, 0));
   pos = vp.1;
-  let cp = buf.readU16BE(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
+  let cp = buf.readU16BE(pos).mapErr(bioMap).unwrapOr((0, 0));
   let count = cp.0;
   pos = cp.1;
   let mut records = "";
   let mut r = 0;
   while r < count {
-    let lp = buf.readU16BE(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
-    let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMapEx73).unwrapOr(("".intoBytes(), 0));
+    let lp = buf.readU16BE(pos).mapErr(bioMap).unwrapOr((0, 0));
+    let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMap).unwrapOr(("".intoBytes(), 0));
     let payload = string.fromBytes(bp.0);
     if let Some(s) = payload {
       if r > 0 {
@@ -117,11 +117,11 @@ fn bytesioFormatEx73() -> (i32, string) {
   out += "\nrecords: ${records}";
   let atEnd = buf.exhausted(pos);
   out += "\ncursor at ${pos}: exhausted ${atEnd}";
-  let back = buf.seek(pos, 5).mapErr(bioMapEx73).unwrapOr(0);
-  let again = buf.readU16BE(back).mapErr(bioMapEx73).unwrapOr((0, 0));
+  let back = buf.seek(pos, 5).mapErr(bioMap).unwrapOr(0);
+  let again = buf.readU16BE(back).mapErr(bioMap).unwrapOr((0, 0));
   pos = again.1;
   out += "\nseek back to 5: count is ${again.0} again, cursor at ${pos}";
-  let ended = buf.seek(pos, buf.len()).mapErr(bioMapEx73).unwrapOr(0);
+  let ended = buf.seek(pos, buf.len()).mapErr(bioMap).unwrapOr(0);
   pos = ended;
   out += "\nseek to the end is legal: cursor at ${pos}";
   let mut failLine = "none";
@@ -182,7 +182,7 @@ fn structChurnK(n: i32) -> i32 {
 // --- device-session.rho: replies matched, timeouts named, streams mended ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn deviceSessionEx95() -> (i32, string) {
+fn deviceSession() -> (i32, string) {
   let mut out = "";
   let mut t = protocol.table();
   let _ = t.send(1, "read-temp", 100, 50);
@@ -238,11 +238,11 @@ fn deviceSessionEx95() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  let (cValue, cLines) = compressEx48();
+  let (cValue, cLines) = compress();
   s.eq("compress: the dynamic block is 460 bytes", 460, cValue);
   s.eq("compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller\nbest stream: 460 bytes", cLines);
 
-  let (bValue, bLines) = bytesioFormatEx73();
+  let (bValue, bLines) = bytesioFormat();
   s.eq("bytesio-format: the container is 25 bytes", 25, bValue);
   s.eq("bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
 
@@ -250,7 +250,7 @@ fn main() -> i32 {
   s.eq("bench sum-loop.rho: sumLoop(1_000_000)", 500000500000i64, sumLoopK(1_000_000i64));
   s.eq("bench struct-churn.rho: structChurn(50_000)", 1250125000, structChurnK(50_000));
 
-  let (sessValue, sessLines) = deviceSessionEx95();
+  let (sessValue, sessLines) = deviceSession();
   s.eq("device-session: settled 2 x10 + the one frame", 21, sessValue);
   s.eq("device-session: printed lines", "id replied 554e while 2 requests were still out\ntemp replied 1432\nseq 9: unknown sequence\nexpired at tick 151: read-mv\npending 0 settled 2 timed out 1\npayload 0c40 came out exact\nframes 1 resyncs 1 buffered 0\nrequests settled: 2", sessLines);
   println(s.report());

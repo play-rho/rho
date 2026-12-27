@@ -11,7 +11,7 @@ import "std/test";
 
 // The example's exact printed line and main's answer, built the same way:
 // the serial arm's whole job, byte for byte.
-fn parallelFilterEx90() -> (i32, string) {
+fn serialFilter() -> (i32, string) {
   let w = 20;
   let h = 24;
   let rows = 4;
@@ -61,7 +61,7 @@ fn parallelFilterEx90() -> (i32, string) {
 
 // The example's exact printed line and main's answer, built the same way:
 // the serial pipeline's stages, byte for byte.
-fn ringPipelineEx91() -> (i32, string) {
+fn serialPipeline() -> (i32, string) {
   let items = 64;
   let cap = 8;
   let mut total: i64 = 0;
@@ -80,15 +80,15 @@ fn ringPipelineEx91() -> (i32, string) {
 // The example's exact arithmetic, built the same way: the posting value a
 // ticket carries (pure in the ticket number, signed so a lost update or a
 // lost subtraction shows), and the serial sum every arm answers.
-fn ticketValueEx100(t: i32) -> i32 {
+fn ticketValue(t: i32) -> i32 {
   (t * 1103515245 + 40503 >> 8 & 1023) - 512
 }
 
-fn serialLedgerEx100() -> i32 {
+fn serialLedger() -> i32 {
   let mut sum = 0;
   let mut t = 0;
   while t < 400 {
-    sum += ticketValueEx100(t);
+    sum += ticketValue(t);
     t += 1;
   }
   sum
@@ -97,26 +97,26 @@ fn serialLedgerEx100() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  let (f90Exit, f90Line) = parallelFilterEx90();
-  s.eq("parallel-filter: the serial arm passes", 0, f90Exit);
-  s.eq("parallel-filter: printed line", "filter=ok 20x24 chunks=6 total=58163", f90Line);
+  let (filterExit, filterLine) = serialFilter();
+  s.eq("parallel-filter: the serial arm passes", 0, filterExit);
+  s.eq("parallel-filter: printed line", "filter=ok 20x24 chunks=6 total=58163", filterLine);
 
-  let (f91Exit, f91Line) = ringPipelineEx91();
-  s.eq("ring-pipeline: the serial arm passes", 0, f91Exit);
+  let (pipelineExit, pipelineLine) = serialPipeline();
+  s.eq("ring-pipeline: the serial arm passes", 0, pipelineExit);
   s.eq(
     "ring-pipeline: printed line",
     "pipeline=ok items=64 cap=8 empty=0 total=2690197472",
-    f91Line,
+    pipelineLine,
   );
 
   // The serial arm's whole job: the balance the lock guards and the
   // ticket-order replay both answer the serial sum, exactly.
-  s.eq("atomic-ledger: the serial ledger sums to -711", -711, serialLedgerEx100());
-  s.eq("atomic-ledger: the balance and replay equal the serial sum", -711, serialLedgerEx100());
+  s.eq("atomic-ledger: the serial ledger sums to -711", -711, serialLedger());
+  s.eq("atomic-ledger: the balance and replay equal the serial sum", -711, serialLedger());
   s.eq(
     "atomic-ledger: printed line",
     "ledger=ok tickets=400 balance=-711 replay=-711",
-    "ledger=ok tickets=400 balance=${serialLedgerEx100()} replay=${serialLedgerEx100()}",
+    "ledger=ok tickets=400 balance=${serialLedger()} replay=${serialLedger()}",
   );
 
   println(s.report());
