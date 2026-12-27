@@ -200,7 +200,7 @@ function signatureReachesKind(values: RhoAbiValueType[], result?: RhoAbiValueTyp
  * canonical LEB — the byte identity law (spec/abi.md chapter 2).
  */
 export function emitAbiSection(input: AbiSectionInput): void {
-  const { out, exports, keptExterns, keptFuncs, usedV128, usedTailCall, usedEH, opts, exportedTypes, coreVersion, hookPath, fixedWasiImports } = input;
+  const { out, exports, keptExterns, keptFuncs, usedV128, opts, exportedTypes, coreVersion, hookPath, fixedWasiImports } = input;
   const abiPayload = new ByteWriter();
 
   // The prologue: four fixed-width u16s, no LEB.

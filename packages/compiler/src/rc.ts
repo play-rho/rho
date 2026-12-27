@@ -725,7 +725,6 @@ function instrLocalMentions(instr: IrInstr): number[] {
 }
 
 class RcInserter {
-  private readonly module: IrModule;
   private fn: IrFunc;
   private frames: Frame[] = [];
   /**
@@ -781,8 +780,7 @@ class RcInserter {
    */
   private remainingMentions = new Map<number, number>();
 
-  constructor(module: IrModule, fn: IrFunc, rcTimingObservable: boolean) {
-    this.module = module;
+  constructor(fn: IrFunc, rcTimingObservable: boolean) {
     this.fn = fn;
     this.rcTimingObservable = rcTimingObservable;
     // The unwind build's pad content counts its mentions too: a
@@ -3021,7 +3019,7 @@ function moduleObservesRcTiming(module: IrModule): boolean {
 export function insertRc(module: IrModule): IrModule {
   const rcTimingObservable = moduleObservesRcTiming(module);
   for (const fn of module.funcs) {
-    fn.body = new RcInserter(module, fn, rcTimingObservable).processFn();
+    fn.body = new RcInserter(fn, rcTimingObservable).processFn();
   }
   return module;
 }

@@ -655,7 +655,7 @@ export function readSharedMemoryImport(wasm: Uint8Array): { initial: number; max
           // flags byte, the initial count, and the maximum when the flags
           // carry it) — the binary order the spec spells.
           if (p >= wasm.length) return undefined;
-          const elementType = wasm[p++]!;
+          p += 1; // the element-type byte: consumed, its value unchecked here
           if (p >= wasm.length) return undefined;
           const tableFlags = wasm[p++]!;
           if (u32() === undefined) return undefined;

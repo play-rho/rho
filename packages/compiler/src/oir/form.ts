@@ -55,7 +55,7 @@
  * semantic parity plus the RC balance re-check is.
  */
 
-import { IrFunc, IrInstr, IrLocal, isOverflowCheckedBinop } from "../ir.js";
+import { IrFunc, IrInstr, IrLocal } from "../ir.js";
 import type { WasmVal } from "../types.js";
 import { walkInstrs, writerOf } from "../irwalk.js";
 

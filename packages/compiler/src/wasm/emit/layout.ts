@@ -1,6 +1,6 @@
 // The emitter's fixed linear-memory layout: global slots, the low-memory state cells, string/scratch/input regions, free lists, the cycle registry words and the hash-table object layout.
 
-import { ALLOC_LOG_STATE_ADDR, STATS_BASE_ADDR, TRAP_ENTRY_LIVE } from "../../ir.js";
+import { ALLOC_LOG_STATE_ADDR, STATS_BASE_ADDR } from "../../ir.js";
 
 /**
  * The memory-statistics base cell (`STATS_BASE_ADDR` in ir.ts): the u32
@@ -287,7 +287,6 @@ export const GC_STATE_UNLINKED = -2;
 /** The state word's freshly-allocated marker (see the encodings above). */
 export const GC_STATE_LIVE = 1;
 /** Color bits of the collector's `(buffered << 2) | color` encoding. */
-const GC_COLOR_WHITE = 0;
 export const GC_COLOR_BLACK = 1;
 export const GC_COLOR_GRAY = 2;
 /** Record kind codes (see the table layout above). */

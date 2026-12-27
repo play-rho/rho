@@ -936,36 +936,6 @@ function cloneDeepTracked<T>(value: T, seen?: Map<object, object>): { copy: T; m
   return { copy: walk(value) as T, map };
 }
 
-/**
- * The `constAddr` instrs of a body, in emission order (a depth-first walk in
- * field order reproduces the lowering's push order: the lowerer emits nested
- * arrays before the enclosing composite instr, and the field order spells
- * that order). `buildConstPool` patches the pushed records' instr objects in
- * place, so a replay must push THE COPY'S instr objects — collected from the
- * cloned body, matched by name against the recorded sequence.
- */
-function collectConstAddrs(fn: IrFunc): { instr: unknown; name: string }[] {
-  const out: { instr: unknown; name: string }[] = [];
-  const seen = new Set<object>();
-  const walkValue = (value: unknown): void => {
-    if (value === null || typeof value !== "object") return;
-    if (Array.isArray(value)) {
-      for (const item of value) walkValue(item);
-      return;
-    }
-    const obj = value as Record<string, unknown>;
-    if (seen.has(obj)) return;
-    seen.add(obj);
-    if (obj.k === "constAddr" && typeof obj.name === "string") {
-      out.push({ instr: obj, name: obj.name });
-      return;
-    }
-    for (const item of Object.values(obj)) walkValue(item);
-  };
-  walkValue(fn.body);
-  return out;
-}
-
 function slotSizesOf(l: LowererInternals): CaptureWindow["slotSizes"] {
   return {
     fnRef: l.fnRefSlots.size,

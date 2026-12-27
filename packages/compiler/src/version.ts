@@ -7,24 +7,3 @@
  */
 
 export const VERSION = "0.1.0";
-
-/** The version's major.minor pair — the core identity the ABI's dynamic shape loads on. */
-interface CoreVersion {
-  /** The major: incompatible moves bump it, and a loader refuses a differing one. */
-  major: number;
-  /** The minor: additive moves bump it, and a loader refuses a module whose required minor the running core does not meet. */
-  minor: number;
-}
-
-/**
- * Parse the toolchain version's major.minor pair. The published shape is
- * `major.minor.patch`; a version that does not spell one is a toolchain bug
- * and refuses loudly here — the identity must never silently degrade.
- */
-function toolchainCoreVersion(version: string = VERSION): CoreVersion {
-  const match = /^(\d+)\.(\d+)\./.exec(version);
-  if (match === null) {
-    throw new Error(`toolchainCoreVersion: the toolchain version '${version}' spells no major.minor pair`);
-  }
-  return { major: Number(match[1]), minor: Number(match[2]) };
-}

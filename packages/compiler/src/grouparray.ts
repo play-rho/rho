@@ -150,19 +150,6 @@ export function groupArrayLayout(elem: RhoType): GroupArrayLayout | undefined {
 }
 
 /**
- * The MEMORY byte width one member occupies in a group layout: the slot
- * width for the word-slotted family (4, or 8 for the wide scalars), the
- * packed byte width for the packed family (the member's own `size` — a
- * `u16` two bytes, a `bool` one). Word slots and packed spans share this
- * one fact so the load/store emitters never re-derive it.
- */
-function memberBytes(wasm: WasmVal, packedSize: number | undefined): number {
-  if (packedSize !== undefined) return packedSize;
-  if (wasm === "v128") return 16;
-  return wasm === "i64" || wasm === "f64" ? 8 : 4;
-}
-
-/**
  * One group member plus its narrow sign, derived from the member's rho
  * type: an i8/i16 member's memory reads sign-extend (the B/H letters), a
  * byte/u16 member's zero-extend — the narrow law the member's own locals

@@ -6,7 +6,7 @@
 // depths, the IR bodies and pads (emitList), and the instance-entry
 // boundary's record write, state restore and hook fire.
 
-import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_CALL, OP_DROP, OP_END, OP_GLOBAL_SET, OP_I32_CONST, OP_I32_LOAD, OP_I32_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW, OP_THROW_REF, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
+import { BLOCK_VOID, CATCH_CATCH, CATCH_CATCH_ALL_REF, OP_BLOCK, OP_BR, OP_CALL, OP_DROP, OP_END, OP_GLOBAL_SET, OP_I32_CONST, OP_I32_LOAD, OP_I32_STORE, OP_LOCAL_GET, OP_LOCAL_SET, OP_THROW_REF, OP_TRY_TABLE, OP_UNREACHABLE, REFTYPE_EXNREF } from "./ops.js";
 import { ByteWriter, valTypeByte, ValType } from "../encoder.js";
 import { IrFunc, IrInstr, TRACE_STACK_COUNT } from "../../ir.js";
 import { flattenWasmResults, groupTypeMembers } from "../../types.js";

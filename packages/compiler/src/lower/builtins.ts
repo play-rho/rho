@@ -186,8 +186,6 @@ return class extends Base {
     const isHeapFlag = (t: RhoType | undefined): number =>
       t !== undefined && isHeap(t) ? 1 : 0;
 
-    const keyHelpersOf = (t: RhoType | undefined): KeyHelperSet | undefined =>
-      this.compositeKeyHelpers(t);
     const compositeKeyFlag = (t: RhoType | undefined): number => this.compositeKeyTableFlag(t);
     const stagedCompositeKey = (
       keyType: RhoType | undefined,

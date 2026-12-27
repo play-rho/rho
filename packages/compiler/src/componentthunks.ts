@@ -51,10 +51,7 @@ import {
   TRAP_KIND_BOUNDARY_SPAN,
 } from "./ir.js";
 import {
-  ARRAY_BYTE_TYPE_TAG,
   ARRAY_HEAP_TYPE_TAG,
-  ARRAY_TYPE_TAG,
-  BYTES_TYPE_TAG,
   EnumDef,
   EnumType,
   PrimType,
@@ -65,7 +62,7 @@ import {
   wasmOf,
 } from "./types.js";
 import { boundaryAbiValue, type RhoAbiValueType } from "./abi.js";
-import { componentRefusal, memLayout, planSignature, variantLayout, type CVal } from "./componentabi.js";
+import { componentRefusal, memLayout, planSignature, variantLayout } from "./componentabi.js";
 import { toWitName } from "./wit.js";
 
 const TRAP = "__rho_trap";
@@ -598,14 +595,6 @@ class ComponentThunkSynth {
     }
   }
 
-  /**
-   * The narrow-scalar range check one joined slot position runs: the check
-   * reads the slot's own width out of the wire word (an i32-width slot
-   * beside an i64 word checks the wrapped low word — the same low word the
-   * arm build reads). One check per position, the strictest arm's shape.
-   */
-  private joinedChecks: { name: string | undefined; width: IrWasmType }[] | undefined;
-
   private checkJoinedScalar(out: IrInstr[], name: string | undefined, width: IrWasmType): void {
     // The check law for joined positions: the narrow ranges ride the ARM
     // build's reads (each arm re-checks after its own wrap); here only the
@@ -614,7 +603,6 @@ class ComponentThunkSynth {
     void out;
     void name;
     void width;
-    this.joinedChecks = undefined;
   }
 
   /**

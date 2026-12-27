@@ -2,8 +2,6 @@
 // wasm debugging dialect, the `sourceMappingURL` custom section, and the
 // composite-offset resolution the map's original sides ride.
 
-import { ByteWriter } from "../encoder.js";
-
 /**
  * One collected mapping site: `at` is the mapping instruction's MODULE byte
  * offset (the source map's generated column — the browsers' wasm debuggers
@@ -242,27 +240,6 @@ export function buildWasmSourceMap(
           mappings,
         },
   );
-}
-
-/**
- * Append the module's `sourceMappingURL` custom section — id 0, the section
- * name `sourceMappingURL` (a plain LEB-prefixed UTF-8 string, no NUL), the
- * payload the URL's UTF-8 bytes. The custom section rides LAST: custom
- * sections are legal anywhere, and appending keeps every earlier byte — the
- * code section's offsets the map was built from — in place.
- */
-function appendSourceMappingUrlSection(wasm: Uint8Array, url: string): Uint8Array {
-  const payload = new TextEncoder().encode(url);
-  const name = new TextEncoder().encode("sourceMappingURL");
-  const section = new ByteWriter();
-  section.u32(name.length).raw(name);
-  const out = new ByteWriter(wasm.length + section.length + payload.length + 16);
-  out.raw(wasm);
-  out.byte(0); // custom section id
-  out.u32(section.length + payload.length);
-  out.raw(section.bytes);
-  out.raw(payload);
-  return out.bytes.slice();
 }
 
 /** The base64 alphabet the `data:` URL's encoding spells. */
