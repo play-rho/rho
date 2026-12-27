@@ -529,12 +529,9 @@ pub fn drawImage(mut dst: image.Rgba, src: image.Rgba, m: geom.Mat2d) -> Result[
   if dst.w < 1 || dst.h < 1 {
     return Err(DesignErr.BadArgs("drawImage needs a non-empty destination"));
   }
-  let inv = match m.matInvert() {
-    Err(_) => {
-      return Err(DesignErr.BadArgs("drawImage needs an invertible transform"));
-    },
-    Ok(v) => v,
-  };
+  let inv = m.matInvert().mapErr(
+    fn(_) => DesignErr.BadArgs("drawImage needs an invertible transform"),
+  )?;
   // The forward bbox of the source's four corners, floored/ceiled and
   // clipped to the destination once — the pixels the draw can touch.
   let c0 = m.matApply(0.0, 0.0);

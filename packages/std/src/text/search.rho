@@ -209,10 +209,7 @@ pub fn count(s: string, needle: string) -> i32 {
 
 /// Does `s` contain `needle` anywhere? Same naive scan as `indexOf`.
 pub fn contains(s: string, needle: string) -> bool {
-  match indexOf(s, needle) {
-    Some(_) => true,
-    None => false,
-  }
+  indexOf(s, needle).isSome()
 }
 
 /// `s` concatenated with itself `count` times. A count of zero or less gives

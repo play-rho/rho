@@ -810,10 +810,7 @@ fn advanceById(face: Face, gid: i32) -> f64 {
   } else {
     face.numHMetrics - 1
   };
-  match u16In(face.data, "'hmtx'", face.hmtxOff, face.hmtxLen, face.hmtxOff + 4 * i) {
-    Err(_) => 0.0,
-    Ok(v) => v as f64,
-  }
+  u16In(face.data, "'hmtx'", face.hmtxOff, face.hmtxLen, face.hmtxOff + 4 * i).unwrapOr(0) as f64
 }
 
 /// The three scaled line metrics (see `metrics`): `asc` the scaled
