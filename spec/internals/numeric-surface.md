@@ -842,8 +842,10 @@ ones do — and two inherent blocks on one type whose bounds differ may not
 declare the same method name (the second refuses; blocks do not
 overload). A bound an impl block adds resolves its members only where the
 instance's type argument carries it; the refusal names the missing bound
-and the block, and takes the diagnostics block's next free family code
-(`E0253`).
+and the block, and takes the diagnostics block's next free family code at
+its landing (the library trap entry's closed-set refusal landed first and
+took `E0253`; the missing-bound refusal takes the block's next free code
+then, `E0254` as of this amendment).
 
 **Testable form.** One generic source implements the arithmetic,
 reductions and GEMM for every compute row; the IR review shows no
