@@ -37,7 +37,7 @@ import { legalizeOir } from "./legalize.js";
 
 /** The pass's tally: the rewrite counts (OIR's and the bail fallback's
  * together, the shape the MIR result carries) plus the conversion split. */
-export interface OirConstpropResult {
+interface OirConstpropResult {
   /** Binops folded to constants (OIR's table and the bail fallback's). */
   folded: number;
   /** Redundant computations rewritten (OIR's commoning, the fallback's CSE). */

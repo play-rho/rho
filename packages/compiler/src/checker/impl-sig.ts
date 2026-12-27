@@ -22,7 +22,7 @@ import { deepCloneAst } from "./mono-helpers.js";
  * it for the slice-return refusal before the requirement check), and the
  * body clone (the checker's per-node type maps key on node identity, so
  * each instance checks against its own nodes). */
-export interface ImplMethodShell {
+interface ImplMethodShell {
   sig: FnSignature;
   returnType: RhoType;
   clone: FnDecl;
