@@ -417,6 +417,143 @@ function tracesToConst(local: number, value: number, ctx: TraceCtx): boolean {
   return instr?.k === "const" && instr.wasm === "i32" && Number(instr.value) === value;
 }
 
+/**
+ * The pure-copy edge `instr` writes into its slot, as the chased-through slot
+ * it reads — `loadLocal`, `declareLocal`-with-init, and (alias flavor only)
+ * `storeLocal`. Anything else writes a computed value: opaque, undefined.
+ */
+function copyEdgeOf(instr: IrInstr, allowStore: boolean): number | undefined {
+  if (instr.k === "loadLocal") return instr.src;
+  if (instr.k === "declareLocal" && instr.init !== undefined) return instr.init;
+  if (allowStore && instr.k === "storeLocal") return instr.src;
+  return undefined;
+}
+
+/**
+ * The slot whose value a MULTI-write local provably carries at one use — the
+ * dominating pure-copy edge feeding it — or undefined when no such proof.
+ * This is the one-edge resolver that lets the elision proofs see through the
+ * wide-match temp pool (`lower/match.ts`'s MATCH_TEMP_POOL_MIN_ARMS): past
+ * 256 arms the per-arm operand copies (`evalToTemp`'s recv/barg slots) ride
+ * REUSED slots, so the copy is a multi-write local and the write-once chase
+ * (`trace` / `aliasTracesTo` / `resolveLocal`) refuses it at its entry — the
+ * whole loop's elision dies exactly at the pool gate. The copy itself is
+ * still provable, because the write that feeds the use dominates it:
+ *
+ * - In the site's OWN list the dominating write is exact: the last write of
+ *   the slot before the use's position, found by scanning backwards (a
+ *   whole-list map would hold only the list's LAST write, which a later
+ *   mint in the same list can overwrite).
+ * - A PREFIX frame's map also holds the list's last write; the frame's limit
+ *   keeps only writes before the inner region spawned, and such a write
+ *   dominates everything inside. When the last write sits past the limit an
+ *   earlier one may still dominate, but the map cannot recover it — the
+ *   chain ends (undefined), exactly `trace`'s own refusal.
+ * - All-visible heads (limit Infinity) name lists the own-list scan already
+ *   covers or sibling regions the chain must not trust; they are skipped.
+ * - The edge must be a pure copy. A copy reads its source's value AT the
+ *   copy, and no write the scans refuse can sit between the dominating copy
+ *   and the use — the caller's temporal proof (the pre-step gate, the
+ *   condition snapshot, the read-only receiver law) is stated on the SITE
+ *   and carries over to the edge.
+ *
+ * The resolver returns the SOURCE slot only; the caller hands it to the
+ * write-once chase with its discipline intact — a multi-write source still
+ * refuses there, so the added power is exactly one dominance-proven edge.
+ */
+function dominatingCopySource(
+  local: number,
+  ownList: IrInstr[] | undefined,
+  ownPos: number | undefined,
+  chain: Frame | undefined,
+  allowStore: boolean,
+): number | undefined {
+  if (ownList !== undefined && ownPos !== undefined) {
+    for (let p = ownPos - 1; p >= 0; p--) {
+      const instr = ownList[p]!;
+      if (writerOf(instr) === local) {
+        // The innermost dominating write sits in the site's own list: its
+        // edge is the whole answer (a copy names the source; an opaque write
+        // shadows every outer frame, since writes after the site cannot feed
+        // it and earlier outer writes are shadowed by this one).
+        return copyEdgeOf(instr, allowStore);
+      }
+    }
+    // No write before the site in its own list: the value comes from an
+    // enclosing prefix — the site sits in a nested list (a guarded arm's
+    // body) while the copy lives in the arm block above it.
+  }
+  for (let f = chain; f !== undefined; f = f.parent) {
+    if (f.limit === Infinity) continue;
+    const hit = f.map.get(local);
+    if (hit === undefined) continue;
+    if (hit.pos >= f.limit) return undefined;
+    return copyEdgeOf(hit.instr, allowStore);
+  }
+  return undefined;
+}
+
+/**
+ * `tracesTo`, seeing through one pooled operand copy at the site. A
+ * single-write argument behaves exactly like the bare chase (the pool only
+ * changes the shapes past the 256-arm gate); a multi-write argument resolves
+ * its dominating copy edge and chases from the source with the discipline
+ * intact. `ownList`/`ownPos` name the site's own list and position; `chain`
+ * is the site's visibility chain (all-visible heads are skipped).
+ */
+function argTracesTo(
+  arg: number,
+  target: number,
+  ctx: TraceCtx,
+  ownList: IrInstr[] | undefined,
+  ownPos: number | undefined,
+  chain: Frame | undefined,
+): boolean {
+  if ((ctx.counts[arg] ?? 0) <= 1) return tracesTo(arg, target, ctx);
+  const src = dominatingCopySource(arg, ownList, ownPos, chain, false);
+  if (src === undefined) return false;
+  if (src === target) return true;
+  if ((ctx.counts[src] ?? 0) !== 1) return false;
+  return tracesTo(src, target, ctx);
+}
+
+/**
+ * `findRoot`, seeing through one pooled operand copy at the site (the alias
+ * flavor: `storeLocal` edges follow, `aliasTracesTo`'s own law). Same
+ * discipline split as `argTracesTo`.
+ */
+function argFindRoot(
+  arg: number,
+  roots: Set<number>,
+  ctx: TraceCtx,
+  ownList: IrInstr[] | undefined,
+  ownPos: number | undefined,
+  chain: Frame | undefined,
+): number | undefined {
+  if ((ctx.counts[arg] ?? 0) <= 1) return findRoot(arg, roots, ctx);
+  const src = dominatingCopySource(arg, ownList, ownPos, chain, true);
+  if (src === undefined) return undefined;
+  return findRoot(src, roots, ctx);
+}
+
+/**
+ * The entry slot for `resolveLocal` at a site's index argument: the argument
+ * itself when it obeys the write-once discipline, else the dominating copy
+ * edge's source (undefined when none — the caller refuses). `resolveLocal`
+ * itself keeps every rule: the source it receives must be single-write or a
+ * recognized induction, exactly as before.
+ */
+function resolveEntry(
+  arg: number,
+  counts: number[],
+  ownList: IrInstr[] | undefined,
+  ownPos: number | undefined,
+  chain: Frame | undefined,
+): number | undefined {
+  if ((counts[arg] ?? 0) <= 1) return arg;
+  return dominatingCopySource(arg, ownList, ownPos, chain, false);
+}
+
 function buildMap(instrs: IrInstr[]): Frame["map"] {
   const map = new Map<number, { pos: number; instr: IrInstr }>();
   for (let pos = 0; pos < instrs.length; pos++) {
@@ -1040,7 +1177,7 @@ function analyzeLoop(
     return false;
   }
   let unsafe = false;
-  const sites: { instr: Extract<IrInstr, { k: "call" }>; top: Frame; path: number[]; inCond: boolean }[] = [];
+  const sites: { instr: Extract<IrInstr, { k: "call" }>; top: Frame; list: IrInstr[]; path: number[]; inCond: boolean }[] = [];
   /**
    * Slice check groups eligible for deletion, collected during the body scan.
    * Each names its list, the [start, end] instruction run (the groupGet of
@@ -1165,8 +1302,15 @@ function analyzeLoop(
         // argument could be X's object through any chain this pass does not
         // track — an element of X's own array among them).
         if (SAFE_CALLS.has(instr.func)) {
-          if (rootInBody && tracesTo(instr.args[0]!, x, ctx) && elidable(instr.func) && instr.args.length >= 2) {
-            sites.push({ instr, top: fr.top, path: pathOf(fr, pos), inCond: inCondition });
+          // The receiver gate sees through the pooled operand copy (the
+          // wide-match pool reuses the recv slot across arms, multi-write).
+          if (
+            rootInBody &&
+            argTracesTo(instr.args[0]!, x, ctx, fr.instrs, pos, fr.top) &&
+            elidable(instr.func) &&
+            instr.args.length >= 2
+          ) {
+            sites.push({ instr, top: fr.top, list: fr.instrs, path: pathOf(fr, pos), inCond: inCondition });
           }
         } else if (instr.args === undefined || instr.args.every((a) => !isHeap(a))) {
           // length-neutral
@@ -1338,10 +1482,14 @@ function analyzeLoop(
     return true;
   }
 
-  for (const { instr, top, path, inCond } of sites) {
+  for (const { instr, top, list, path, inCond } of sites) {
     const ctx: TraceCtx = { counts, top };
-    if (!tracesTo(instr.args[0]!, x, ctx)) continue;
-    if (!tracesTo(instr.args[1]!, counter, ctx)) continue;
+    // The receiver and index gates see through the pooled operand copy the
+    // wide-match pool puts in the arm's dispatch block (one dominating
+    // loadLocal right before the call; multi-write across arms).
+    const ownPos = path[path.length - 1]!;
+    if (!argTracesTo(instr.args[0]!, x, ctx, list, ownPos, top)) continue;
+    if (!argTracesTo(instr.args[1]!, counter, ctx, list, ownPos, top)) continue;
     // The pre-step gate: a site a step write may have executed before
     // observes counter values up to `end` (the last iteration's post-step
     // value), where the check must still fire — it keeps its check. A
@@ -2507,8 +2655,6 @@ function aliasTracesTo(local: number, target: number, ctx: TraceCtx): boolean {
       break;
     }
     if (producer === undefined || (ctx.counts[node] ?? 0) !== 1) {
-      if (node === 37 || node === 3 || node === 29) {
-      }
       return false;
     }
     if (producer.k === "loadLocal") node = producer.src;
@@ -2964,7 +3110,7 @@ function analyzeLoopInterval(
    * a foreign call could reach THAT receiver through an alias.
    */
   const sliceOnly = sliceRoots.size > 0 && sliceRoots.size === tracked.size;
-  const sites: { instr: Extract<IrInstr, { k: "call" }>; chain: Frame; traceTop: Frame; pos: number }[] = [];
+  const sites: { instr: Extract<IrInstr, { k: "call" }>; chain: Frame; traceTop: Frame; list: IrInstr[]; pos: number }[] = [];
   /**
    * Slice check groups collected during the body walk: the len word read
    * through the trap branch, on a tracked slice root, matching the
@@ -3003,14 +3149,17 @@ function analyzeLoopInterval(
           unsafe = true;
           break drive;
         }
-        const root = findRoot(instr.args[0]!, tracked, { counts, top: fr.traceTop });
+        // The receiver gate sees through the pooled operand copy the
+        // wide-match pool puts in the arm's dispatch block (multi-write
+        // across arms; the dominating copy edge sits in the site's own list).
+        const root = argFindRoot(instr.args[0]!, tracked, { counts, top: fr.traceTop }, fr.instrs, pos, fr.chain);
         if (root === undefined) {
           unsafe = true; // a safe read whose receiver is not tracked: foreign list, refuse the loop
           break drive;
         }
         if (elidable(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func))) {
           if (instr.args.length >= 2) {
-            sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, pos });
+            sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, list: fr.instrs, pos });
           }
         }
       }
@@ -3096,7 +3245,7 @@ function analyzeLoopInterval(
     if (site.instr.func.includes("_unchecked")) continue; // already renamed (a nested loop's own pass ran first)
     const unchecked = `${site.instr.func}_unchecked`;
     if (userFns.has(unchecked)) continue;
-    const root = findRoot(site.instr.args[0]!, tracked, { counts, top: site.traceTop });
+    const root = argFindRoot(site.instr.args[0]!, tracked, { counts, top: site.traceTop }, site.list, site.pos, site.chain);
     if (root === undefined) continue;
     const len = knowledge.lens.get(root);
     if (len === undefined) continue;
@@ -3115,7 +3264,7 @@ function analyzeLoopInterval(
       const usePath = pathFromNode(site.chain, site.pos, rec.bodyNode);
       if (usePath === undefined) continue; // site outside the zip loop's body
       if (lexLess(rec.stepPath, usePath)) continue; // the step may have run: keep the check
-      if (!tracesTo(site.instr.args[1]!, rec.local, { counts, top: site.traceTop })) continue;
+      if (!argTracesTo(site.instr.args[1]!, rec.local, { counts, top: site.traceTop }, site.list, site.pos, site.chain)) continue;
       if (
         len.form.atoms.size !== 1 ||
         len.form.const !== 0 ||
@@ -3128,7 +3277,12 @@ function analyzeLoopInterval(
       site.instr.elided = true;
       continue;
     }
-    const idx = resolveLocal(site.instr.args[1]!, { counts, top: site.chain, producers: site.traceTop, sitePos: site.pos }, 0);
+    // The index entry sees through the pooled operand copy (multi-write
+    // across arms) to the slot resolveLocal can interpret; the resolver's
+    // own rules are unchanged from there.
+    const idxEntry = resolveEntry(site.instr.args[1]!, counts, site.list, site.pos, site.chain);
+    if (idxEntry === undefined) continue;
+    const idx = resolveLocal(idxEntry, { counts, top: site.chain, producers: site.traceTop, sitePos: site.pos }, 0);
     if (idx === undefined) continue;
     // Lower gate: the index is a numeric constant >= 0 (never negative).
     if (!fIsConst(idx.lo) || idx.lo.const < 0 || Math.abs(idx.lo.const) >= FORM_CONST_LIMIT) continue;
