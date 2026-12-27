@@ -1744,6 +1744,39 @@ export function layoutClosureCaptures(captureTypes: RhoType[], typeId: number): 
 /**
  * Type context: interns primitive types and registers user-declared structs and enums.
  */
+/**
+ * One chain node of `tupleType`'s identity memo: `leaf` is the interned
+ * tuple type for the element prefix ending here, `kids` extends the chain by
+ * the next element's identity.
+ */
+interface TupleMemoNode {
+  leaf?: StructType;
+  kids: Map<RhoType, TupleMemoNode>;
+}
+
+/**
+ * Whether a type object is a canonical interned instance — one shared object
+ * per distinct type (the prim table, the `named` registrations, the interned
+ * fn/dyn tables, the Bytes singleton). Only these ride the identity memos:
+ * the per-mention composites (array/map/set/weak, the fresh error poisons)
+ * have no stable identity, and keying on it would retain an entry per
+ * mention instead of one per distinct type.
+ */
+function isInternedTypeObject(t: RhoType): boolean {
+  switch (t.kind) {
+    case "prim":
+    case "struct":
+    case "enum":
+    case "handle":
+    case "fn":
+    case "dyn":
+    case "bytes":
+      return true;
+    default:
+      return false;
+  }
+}
+
 export class TypeContext {
   // Mutable (not readonly) so `revive` can install a transferred clone's
   // tables after a worker boundary.
@@ -1756,6 +1789,18 @@ export class TypeContext {
   private cellLayouts = new Map<string, StructDef>();
   /** The unboxed-array tags minted per qualifying struct (see unboxedArrayTagFor). */
   private unboxedArrayTags = new Map<number, StructDef>();
+  /**
+   * Identity-keyed memos in front of the spelling-keyed Option/Result/tuple
+   * interns below (`getOrCreateOption`/`getOrCreateResult`/`tupleType`): the
+   * dominant arguments are interned singletons, so the calls answer on
+   * pointer compares and skip the key-string build entirely. Entries are
+   * written only with what the string path answered, so a memo hit and a
+   * string hit return the same object by construction; fresh per-mention
+   * composites are never memoized (see `isInternedTypeObject`).
+   */
+  private optionMemos = new Map<RhoType, EnumType>();
+  private resultMemos = new Map<RhoType, Map<RhoType, EnumType>>();
+  private tupleMemos: TupleMemoNode = { kids: new Map<RhoType, TupleMemoNode>() };
   /** The extern handle declarations, in registration order. */
   private handles: HandleType[] = [];
   /**
@@ -1910,9 +1955,20 @@ export class TypeContext {
   }
 
   getOrCreateOption(inner: RhoType): EnumType {
+    // Identity fast path in front of the spelling key below: the inner type
+    // is usually an interned singleton (every prim is), so the dominant
+    // calls answer on one pointer compare and never build the key string.
+    // Fresh per-mention composites (array/map/set/weak) are not memoized —
+    // keying on their identity would retain an entry per mention — and take
+    // the string-keyed path unchanged, as does every miss.
+    if (isInternedTypeObject(inner)) {
+      const memoed = this.optionMemos.get(inner);
+      if (memoed !== undefined) return memoed;
+    }
     const key = `Option[${typeName(inner)}]`;
     const existing = this.named.get(key);
     if (existing !== undefined && existing.kind === "enum") {
+      if (isInternedTypeObject(inner)) this.optionMemos.set(inner, existing);
       return existing;
     }
     const zeroSpan: Span = { start: 0, end: 0 };
@@ -1922,6 +1978,7 @@ export class TypeContext {
     ]);
     t.def.genericBase = "Option";
     t.def.typeArgs = [inner];
+    if (isInternedTypeObject(inner)) this.optionMemos.set(inner, t);
     return t;
   }
 
@@ -1976,9 +2033,24 @@ export class TypeContext {
   }
 
   getOrCreateResult(okType: RhoType, errType: RhoType): EnumType {
+    // Identity fast path (see getOrCreateOption): the `?` operator's dominant
+    // shapes — both arms prims or interned nominals — answer on two pointer
+    // compares; every other shape falls through to the spelling key unchanged.
+    if (isInternedTypeObject(okType) && isInternedTypeObject(errType)) {
+      let okMemo = this.resultMemos.get(okType);
+      if (okMemo === undefined) {
+        okMemo = new Map<RhoType, EnumType>();
+        this.resultMemos.set(okType, okMemo);
+      }
+      const memoed = okMemo.get(errType);
+      if (memoed !== undefined) return memoed;
+    }
     const key = `Result[${typeName(okType)}, ${typeName(errType)}]`;
     const existing = this.named.get(key);
     if (existing !== undefined && existing.kind === "enum") {
+      if (isInternedTypeObject(okType) && isInternedTypeObject(errType)) {
+        this.resultMemos.get(okType)!.set(errType, existing);
+      }
       return existing;
     }
     const zeroSpan: Span = { start: 0, end: 0 };
@@ -1988,6 +2060,9 @@ export class TypeContext {
     ]);
     t.def.genericBase = "Result";
     t.def.typeArgs = [okType, errType];
+    if (isInternedTypeObject(okType) && isInternedTypeObject(errType)) {
+      this.resultMemos.get(okType)!.set(errType, t);
+    }
     return t;
   }
 
@@ -2156,9 +2231,31 @@ export class TypeContext {
    * structural spelling.
    */
   tupleType(elems: RhoType[]): StructType {
+    // Identity fast path in front of the spelling key below (see
+    // getOrCreateOption): a chain of pointer compares per element. A chain
+    // through a fresh composite element is not memoized (it would retain a
+    // node per mention); that call — and every miss — takes the string path
+    // unchanged.
+    let node: TupleMemoNode | undefined = this.tupleMemos;
+    for (const e of elems) {
+      if (node === undefined || !isInternedTypeObject(e)) {
+        node = undefined;
+        break;
+      }
+      let next = node.kids.get(e);
+      if (next === undefined) {
+        next = { kids: new Map<RhoType, TupleMemoNode>() };
+        node.kids.set(e, next);
+      }
+      node = next;
+    }
+    if (node !== undefined && node.leaf !== undefined) {
+      return node.leaf;
+    }
     const key = `(${elems.map(typeName).join(", ")})`;
     const existing = this.named.get(key);
     if (existing !== undefined && existing.kind === "struct" && existing.def.isTuple) {
+      if (node !== undefined) node.leaf = existing;
       return existing;
     }
     const typeId = this.mintTypeId();
@@ -2172,6 +2269,7 @@ export class TypeContext {
     def.isTuple = true;
     const t: StructType = { kind: "struct", def };
     this.named.set(key, t);
+    if (node !== undefined) node.leaf = t;
     return t;
   }
 
@@ -2451,6 +2549,9 @@ export class TypeContext {
     closureLayouts: Map<string, ClosureDef>;
     cellLayouts: Map<string, StructDef>;
     nextTypeId: number;
+    optionMemos?: Map<RhoType, EnumType>;
+    resultMemos?: Map<RhoType, Map<RhoType, EnumType>>;
+    tupleMemos?: TupleMemoNode;
   }): TypeContext {
     const ctx = Object.create(TypeContext.prototype) as TypeContext;
     ctx.prims = plain.prims;
@@ -2460,6 +2561,13 @@ export class TypeContext {
     ctx.closureLayouts = plain.closureLayouts;
     ctx.cellLayouts = plain.cellLayouts;
     ctx.nextTypeId = plain.nextTypeId;
+    // The identity memos ride the transfer when the source is a clone of a
+    // real instance (their keys and answers are the clone's own type
+    // objects, consistent with the cloned tables); a plain object without
+    // them starts fresh.
+    ctx.optionMemos = plain.optionMemos ?? new Map<RhoType, EnumType>();
+    ctx.resultMemos = plain.resultMemos ?? new Map<RhoType, Map<RhoType, EnumType>>();
+    ctx.tupleMemos = plain.tupleMemos ?? { kids: new Map<RhoType, TupleMemoNode>() };
     return ctx;
   }
 }
