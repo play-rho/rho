@@ -748,7 +748,7 @@ registry disagree, so the page cannot drift from the probes.
 
 ## fmath
 
-- `fmath/sqrt-and-canonical-nan`
+- `fmath/sqrt-and-nan-law`
 - `fmath/min-max-zero-nan-law`
 - `fmath/nearest-ties-even`
 - `fmath/f32-subnormal-bits`

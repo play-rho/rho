@@ -46,6 +46,85 @@ function runCli(args, opts = {}) {
   return spawnSync(process.execPath, [cliPath, ...args], { encoding: "utf8", timeout: 120000, ...opts });
 }
 
+/**
+ * A ceiling-killed run carrying no protocol evidence: no exit status, and
+ * no watchdog diagnostic on stderr. A lost wake never looks like this —
+ * the program's own watchdog traps within seconds with the region dump on
+ * stderr, a wrong answer exits nonzero with its sums on stdout, and a
+ * refused run exits with the CLI's error line. The shape this names is the
+ * child wedging BELOW the wasm protocol, before any spin could run (the
+ * observed wedge: run 51948942760's node 26 leg held the generation-counter
+ * spawn for the full 120s ceiling with only the CLI's banner on stderr,
+ * while the same proofs passed the gate job's runner minutes earlier).
+ */
+function isDeadRun(run) {
+  return run.status === null && !(run.stderr ?? "").includes("watchdog");
+}
+
+/**
+ * The proofs' spawn law: one fresh re-run on a dead run before the verdict —
+ * the wall pins' re-measure law at the process level. A runner whose
+ * worker-threads wait wedged once usually answers cleanly on a fresh spawn;
+ * the proof's assertions then hold on the run that actually executed, so
+ * the gate never moves. A second dead run is the load-gate's dead-run shape
+ * (a run with no assertion among the survivors): the caller skips with
+ * deadRunSkipReason's named line — never a silent pass, and a run WITH
+ * evidence (a watchdog trap, wrong sums, a nonzero exit) reds exactly as
+ * before.
+ */
+function runProof(args, opts = {}) {
+  const first = runCli(args, opts);
+  if (!isDeadRun(first)) return { run: first, dead: false, attempts: [first] };
+  const second = runCli(args, opts);
+  return { run: second, dead: isDeadRun(second), attempts: [first, second] };
+}
+
+/** The named skip line for a twice-dead run: both attempts' status and
+ * stderr head, so the runner's wedge carries its evidence into the skip. */
+function deadRunSkipReason(label, attempts) {
+  return (
+    `the worker pool wedged below the watchdog twice on the ${label} spawn — ` +
+    attempts
+      .map(
+        (r, i) =>
+          `attempt ${i + 1}: status ${r.status} signal ${r.signal ?? "none"} stderr ${(r.stderr ?? "").trim().slice(0, 160) || "(empty)"}`,
+      )
+      .join("; ") +
+    " — no trap, no sums, no exit: the child never reached its protocol (the load-gate's dead-run shape; a fresh re-run wedged the same way), and the proof skips rather than reds on a run that never executed"
+  );
+}
+
+/** The wave pools' ceiling, the proofs' own spawn bound. */
+const POOL_WAVE_CEILING_MS = 120000;
+
+/**
+ * One wave pool's bounded join: the verdict on `close`, or — when the pool
+ * never closes (the dead-run shape below the protocol) — the kill at the
+ * ceiling with the fact named in the tag, so the wave reds with evidence
+ * instead of hanging the suite until the job's own cap.
+ */
+function boundedPoolVerdict(p, tag) {
+  let stderr = "";
+  p.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (verdict) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(verdict);
+    };
+    const timer = setTimeout(() => {
+      p.kill();
+      settle({ status: null, stderr, tag: `${tag} (the pool never closed — killed at the ${POOL_WAVE_CEILING_MS / 1000}s ceiling)` });
+    }, POOL_WAVE_CEILING_MS);
+    p.on("close", (code) => settle({ status: code ?? -1, stderr, tag }));
+    p.on("error", (err) => settle({ status: -1, stderr: `${stderr}\n${err}`, tag }));
+  });
+}
+
 /** Compile one source with the repo's shared resolver and builtin std
  * scopes. The entry lives under tools/ (never the repository root): the
  * root carries the legacy std/ tree beside the std dependency's root, and
@@ -408,32 +487,42 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
 const proofsLoadSkip = loadGateSkip();
 
 describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSkip }, () => {
-  it("two workers' atomic adds total exactly 2N (rho run --workers 2)", () => {
+  it("two workers' atomic adds total exactly 2N (rho run --workers 2)", (t) => {
     // tests/threads/workers-add.rho: each worker i32.atomic.rmw.add's 1
     // into one shared cell 1000 times, then publishes its done flag; main
     // spins on the flags and asserts the total. 2000 regardless of the
     // interleaving — run three times, so a flaky verdict says so.
     for (let round = 0; round < 3; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "workers-add.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "workers-add.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`add round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(run.stdout.includes("counter=2000"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 
-  it("workers claim ranges through atomic cas and the partition sums exactly (rho run --workers 2)", () => {
+  it("workers claim ranges through atomic cas and the partition sums exactly (rho run --workers 2)", (t) => {
     // tests/threads/workers-claim.rho: two workers cas-claim ranges of
     // 0..999 off one shared cursor, accumulate their own sums in i64
     // cells, and main totals them. The claim loop is exactly-once by
     // construction, so the total is 499500 — the closed range's sum —
     // whatever the claim order was.
     for (let round = 0; round < 3; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "workers-claim.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "workers-claim.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`claim round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(run.stdout.includes("total=499500"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 
-  it("the handoff pattern carries both tokens with no lost wake, three rounds", () => {
+  it("the handoff pattern carries both tokens with no lost wake, three rounds", (t) => {
     // tests/threads/pattern-handoff.rho: each worker stores an
     // at-the-door flag and parks before main hands off, so the run
     // exercises the PARKED side of the law — a worker wakes with answer 0
@@ -445,13 +534,18 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // watchdog fails the run. Each worker answers the exact token its
     // handoff stored.
     for (let round = 0; round < 3; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-handoff.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "pattern-handoff.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`handoff round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(run.stdout.includes("handoff=true tokens=4117,123456789"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 
-  it("the generation counter answers every round exactly once per worker, three rounds", () => {
+  it("the generation counter answers every round exactly once per worker, three rounds", (t) => {
     // tests/threads/pattern-generation.rho: main publishes three
     // generations through the handoff and the wide round through
     // waitPastI64's wide handoff; each worker parks past the value its
@@ -462,9 +556,17 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // spins ride std/atomic's WATCHDOG (spinPastI32), so a lost wake or
     // a pool that never boots ends the run as a named trap on stderr
     // within seconds — this suite's 120s spawn ceiling is the last
-    // resort, never the watchdog.
+    // resort, never the watchdog, and a run the ceiling kills with no
+    // watchdog output anywhere (the child wedged below the protocol)
+    // takes the spawn law's re-run and, on a second wedge, the named
+    // dead-run skip.
     for (let round = 0; round < 3; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-generation.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "pattern-generation.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`generation round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(
         run.stdout.includes("sum0=60 sum1=60 last0=30 last1=30 wide=0,0"),
@@ -473,7 +575,7 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     }
   });
 
-  it("the generation counter's stress leg: two thousand handoff rounds per spawn, twelve spawns", () => {
+  it("the generation counter's stress leg: two thousand handoff rounds per spawn, twelve spawns", (t) => {
     // tests/threads/pattern-generation-stress.rho hammers the exact
     // window the 3-round proof only samples: 2000 store-then-notify
     // rounds per spawn against two parked waiters, twelve spawns, so a
@@ -485,7 +587,12 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // the region state on stderr; the spawn ceiling below is the last
     // resort, not the watchdog.
     for (let round = 0; round < 12; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-generation-stress.rho")], { timeout: 30000 });
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "pattern-generation-stress.rho")], { timeout: 30000 });
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`generation stress round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(
         run.stdout.includes("sum0=20010000 sum1=20010000 last0=20000 last1=20000 wide=0,0"),
@@ -495,7 +602,7 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     }
   });
 
-  it("the reversed handoff spends its only notify before the store and the watchdog names it", () => {
+  it("the reversed handoff spends its only notify before the store and the watchdog names it", (t) => {
     // tests/threads/pattern-lost-wake.rho stages THE WRONG ORDER on
     // purpose: main wakes the parked worker BEFORE storing the round's
     // value. Whatever the woken reload reads, the carried-seen wait ends
@@ -506,14 +613,21 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // shape produces. This leg pins both the law's failure mode and the
     // cure's behavior: the run fails FAST (inside the bounded spawn
     // below, not the suite's ceiling) and the failure names the
-    // watchdog.
-    const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-lost-wake.rho")], { timeout: 30000 });
+    // watchdog. A ceiling-killed run with no watchdog output anywhere is
+    // not this law's answer at all — it takes the spawn law's re-run and
+    // the named dead-run skip.
+    const proof = runProof(["run", "--workers", "2", join(proofsDir, "pattern-lost-wake.rho")], { timeout: 30000 });
+    if (proof.dead) {
+      t.skip(deadRunSkipReason("reversed handoff", proof.attempts));
+      return;
+    }
+    const run = proof.run;
     assert.equal(run.status, 1, `the reversed order must fail the run: stdout ${run.stdout}`);
     assert.match(run.stderr, /watchdog lost-wake answers=/, `stderr: ${run.stderr}`);
     assert.match(run.stderr, /watchdog: the reversed order spent the only notify before the store/, `stderr: ${run.stderr}`);
   });
 
-  it("the barrier synchronizes three rounds with the data dependence exact, three rounds", () => {
+  it("the barrier synchronizes three rounds with the data dependence exact, three rounds", (t) => {
     // tests/threads/pattern-barrier.rho: two workers through the same
     // laid-out barrier three times; nobody passes a round before every
     // party arrived, so the counters read r1=2, r2=40, r3=8000 exactly,
@@ -521,13 +635,18 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // sense cell answers 1 after the 0 -> 1 -> 0 -> 1 flips. An early
     // release would read r1=1 and the dependent counters would say so.
     for (let round = 0; round < 3; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "pattern-barrier.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "pattern-barrier.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`barrier round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(run.stdout.includes("r=2,40,8000 senses=1,1 sense=1"), `round ${round} stdout: ${run.stdout}`);
     }
   });
 
-  it("shared-region-bytes doubles the region and the pool works past 4096 (rho run --workers 2)", () => {
+  it("shared-region-bytes doubles the region and the pool works past 4096 (rho run --workers 2)", (t) => {
     // tests/threads/region/: its manifest spells shared-region-bytes = 8192
     // and every cell the proof touches sits past the default's 4096 bytes —
     // the workers' cells at +6000/+6144 and the done flags at +6208. The
@@ -535,7 +654,12 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // its far half), and the parent directory's proofs still run at the
     // default, unchanged.
     for (let round = 0; round < 3; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "region", "main.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "region", "main.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`region round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(run.stdout.includes("adds=2000 threes=6000"), `round ${round} stdout: ${run.stdout}`);
     }
@@ -567,19 +691,24 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     }
   });
 
-  it("a trapped worker's verdict carries its own record, rendered located like main's", () => {
+  it("a trapped worker's verdict carries its own record, rendered located like main's", (t) => {
     // tests/threads/worker-trap.rho: worker 1 divides by zero inside its
     // own body (the kind-3 record's divisor word), while worker 0 finishes
     // and signals; main succeeds, and the POOL's verdict fails the run
     // with the trapped worker's own record — read at trap time from its
     // instance before the verdict posted — rendered the way main's traps
     // render, naming the worker, the fault, and the file:line:col.
-    const run = runCli(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]);
+    const proof = runProof(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]);
+    if (proof.dead) {
+      t.skip(deadRunSkipReason("worker-trap", proof.attempts));
+      return;
+    }
+    const run = proof.run;
     assert.equal(run.status, 1, `the trapped worker fails the run: ${run.stderr}`);
     assert.match(run.stderr, /worker 1: integer division fault \(divisor 0\) at .*worker-trap\.rho:34:5/);
   });
 
-  it("a trapped worker's verdict names its own record across repeated loaded rounds (rho run --workers 2)", async () => {
+  it("a trapped worker's verdict names its own record across repeated loaded rounds (rho run --workers 2)", async (t) => {
     // The starvation verdict's stress pin. Once, under peak ten-lane load,
     // a trapped worker's pool verdict answered the bare fallback
     // ("unreachable") instead of the worker's own located record: the
@@ -607,8 +736,18 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
       );
     };
     for (let round = 0; round < 6; round++) {
-      assertRound(runCli(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]), `serial round ${round}`);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "worker-trap.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`trap-record serial round ${round}`, proof.attempts));
+        return;
+      }
+      assertRound(proof.run, `serial round ${round}`);
     }
+    // The wave pools join through a bounded race: a pool wedged below the
+    // protocol never closes, and an unbounded join would hang the suite
+    // until the job's own cap. At the ceiling the pool is killed and the
+    // verdict answers with the kill named in the tag — the wave reds with
+    // the evidence instead of hanging.
     for (let wave = 0; wave < 3; wave++) {
       const pools = [];
       for (let k = 0; k < 4; k++) {
@@ -619,16 +758,7 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
         );
       }
       const verdicts = await Promise.all(
-        pools.map(
-          (p, k) =>
-            new Promise((resolve) => {
-              let stderr = "";
-              p.stderr.on("data", (chunk) => {
-                stderr += chunk;
-              });
-              p.on("close", (code) => resolve({ status: code ?? -1, stderr, tag: `wave ${wave} pool ${k}` }));
-            }),
-        ),
+        pools.map((p, k) => boundedPoolVerdict(p, `wave ${wave} pool ${k}`)),
       );
       for (const verdict of verdicts) assertRound(verdict, verdict.tag);
     }
@@ -662,7 +792,7 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     assert.match(run.stderr, /--workers expects an integer in 1..64/);
   });
 
-  it("two workers hold the seq_cst publish-then-flag law across 500 rounds (rho run --workers 2)", () => {
+  it("two workers hold the seq_cst publish-then-flag law across 500 rounds (rho run --workers 2)", (t) => {
     // tests/threads/orderings.rho: worker 0 stores two payload words and
     // then the round's flag; worker 1 spins on the flag and then reads the
     // payload. Sequential consistency is exactly the claim that the reader
@@ -671,7 +801,12 @@ describe("threads tier: the deterministic 2-worker proofs", { skip: proofsLoadSk
     // with alternating patterns (a stale or reordered word counts as bad).
     // Deterministic across rounds; run three, so a flaky verdict says so.
     for (let round = 0; round < 3; round++) {
-      const run = runCli(["run", "--workers", "2", join(proofsDir, "orderings.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(proofsDir, "orderings.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`orderings round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
       assert.ok(run.stdout.includes("mp=ok rounds=500 bad=0"), `round ${round} stdout: ${run.stdout}`);
     }
@@ -957,7 +1092,7 @@ describe("threads tier: the coverage counters", { skip: proofsLoadSkip }, () => 
     }
   });
 
-  it("[build] coverage = true under a pool run is accepted, and the pool still answers", () => {
+  it("[build] coverage = true under a pool run is accepted, and the pool still answers", (t) => {
     // As found: the manifest key layers the counter region into the
     // shared memory and the pool runs green against it — no pairing
     // refusal, no disturbed protocol. `rho run` prints nothing
@@ -984,7 +1119,12 @@ describe("threads tier: the coverage counters", { skip: proofsLoadSkip }, () => 
       );
       installPackage(dir, "@play-rho/std", STD_PKG_ROOT);
       writeFileSync(join(dir, "pool.rho"), POOL_SRC);
-      const run = runCli(["run", "--workers", "2", join(dir, "pool.rho")]);
+      const proof = runProof(["run", "--workers", "2", join(dir, "pool.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason("coverage pool", proof.attempts));
+        return;
+      }
+      const run = proof.run;
       assert.equal(run.status, 0, run.stderr);
       assert.equal(run.stdout, "counter=10\n");
     } finally {

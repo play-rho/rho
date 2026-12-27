@@ -387,7 +387,16 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           args=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # A rehearsal dispatch never writes the registry — that is the
+            # trigger's whole design (the header's rehearsal paragraph). A
+            # dispatch with dry_run unset refuses here by name: the registry
+            # write rides the v* tag push only, so a hand run can never
+            # publish from a branch tree no matter how the input is set.
+            if [ "${{ inputs.dry_run }}" != "true" ]; then
+              echo "refusing: a workflow_dispatch rehearsal never writes the registry — rerun with dry_run on; the registry write rides the v* tag push only" >&2
+              exit 1
+            fi
             args="--dry-run"
           fi
           node tools/publish-packages.mjs --shard ${{ matrix.shard }} --shards 3 $args

@@ -252,10 +252,12 @@ async function declaredMinimum(t, label, driverLines, compileName) {
   const saturationBar = SATURATION_LOADAVG_PER_CORE * osMod.cpus().length;
   if (loadAvg1m >= saturationBar) {
     t.skip(`the 1-minute load average ${loadAvg1m.toFixed(2)} sits at or over the saturation bar ${saturationBar.toFixed(0)} — the pin skips (a saturated machine biases every wall the same way and kills runners; see the calibration module's header)`);
+    return;
   }
   const cal0 = calibrationReading();
   if (cal0.verdict !== "healthy") {
     t.skip(`the calibration kernel read ${cal0.observedMs.toFixed(1)}ms against the ${cal0.referenceMs.toFixed(1)}ms quiet anchor (ratio ${cal0.ratio.toFixed(2)}x over the ${CALIBRATION_LOAD_FACTOR}x bar) — the machine is uniformly slow right now and the pin skips`);
+    return;
   }
 
   for (let w = 0; w < GATE_WARMUPS; w++) {
@@ -290,6 +292,7 @@ async function declaredMinimum(t, label, driverLines, compileName) {
     const calMid = calibrationReading();
     if (poisonedRounds > 0 || calMid.verdict !== "healthy") {
       t.skip(`the gate read ${speedup.toFixed(2)}x against its ${DECLARED_MIN_SPEEDUP}x floor with ${poisonedRounds} poisoned calibration windows (closing calibration ratio ${calMid.ratio.toFixed(2)}x) — a burst-poisoned round compresses a thin-margin ratio with no spread the kernel sees, and the pin skips rather than answer it; the quiet record numbers live in lab/results/kernelsconv159.json`);
+      return;
     }
     ({ mins, poisonedRounds } = readRounds(1));
     speedup = mins.off / mins.on;
@@ -302,6 +305,7 @@ async function declaredMinimum(t, label, driverLines, compileName) {
   if (speedup < DECLARED_MIN_SPEEDUP) {
     if (calEnd.verdict !== "healthy") {
       t.skip(`the gate read ${speedup.toFixed(2)}x against its ${DECLARED_MIN_SPEEDUP}x floor, but the closing calibration read ${calEnd.observedMs.toFixed(1)}ms (ratio ${calEnd.ratio.toFixed(2)}x) — the machine went uniformly slow mid-gate and the pin skips rather than answer a misbiased clock`);
+      return;
     }
     assert.ok(
       speedup >= DECLARED_MIN_SPEEDUP,
