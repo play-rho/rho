@@ -4,9 +4,9 @@
  *
  * The vocabulary is narrow and mechanical — `item <number>` citations of
  * the working list (any capitalization — the citation escapes no scanner
- * by shouting), work-lane branch spellings (`lane-…`), and TODO/FIXME
- * notes-to-self — and none of it may appear in a source comment, a test or
- * a document. The lawful exceptions are pinned exactly:
+ * by shouting), work-lane branch spellings (`lane-…`), and the
+ * notes-to-self shouters (`TODO`, `FIXME`, `XXX`, `HACK`) — and none of it
+ * may appear in a source comment, a test or a document. The lawful exceptions are pinned exactly:
  *  - `lane-` bans the work-lane spelling only. The SIMD lane's own
  *    compounds (`lane-blind`, `lane-mappable`, `lane-width`,
  *    `lane-immediate`, `lane-index`, `lane-wide`, `lane-literal`,
@@ -69,18 +69,22 @@ const SKIP_FILES = new Set([
   // The internal decision records — records whose subject is the working
   // list itself, so they cite its vocabulary as evidence: the
   // release-readiness ledger (the owner's checklist, the todo.md
-  // register's release-side twin: `git show lane-<name>:…` pointers,
-  // pending-lane statuses), the item-139 acceptance ledger (the merger's
-  // per-clause audit record) and the two design notes whose decisions are
-  // made against named working-list items (the did-you-mean survey's
-  // entry, the typed-vectors and kernels decisions). The working list is
-  // outside the scan by construction for the same reason; these records
-  // join it here until item 146's register work revoices the rows they
-  // keep.
+  // register's release-side twin: its rows are keyed by the items they
+  // track and their evidence cells are dated run records — `git show
+  // lane-<name>:…` recipes and re-run outputs naming the branch and the
+  // commands the run used) and the item-139 acceptance ledger (the
+  // merger's per-clause audit record naming the branch it audited).
+  // Revoicing the vocabulary out of an evidence cell would falsify the
+  // run it cites, so these keep the exemption through the cut (the
+  // owner-decision ledger's verdict, lab/notes/owner-decisions-2026-12-27.md
+  // §2). The records that once rode this entry and were since revoiced at
+  // their sites (the did-you-mean survey, the typed-vectors note, the
+  // comment dispositions, the test-gap audit) left the list with their
+  // last cures — the exemption belongs to the vocabulary a record still
+  // carries, never to its name. The working list itself stays outside the
+  // scan by construction for the same reason.
   join(REPO, "docs", "RELEASE-READINESS.md"),
   join(REPO, "lab", "notes", "item139-acceptance-ledger.md"),
-  join(REPO, "lab", "notes", "suggest-quadratic.md"),
-  join(REPO, "lab", "notes", "typed-vectors.md"),
   // The docs-redesign plan is the merger's execution record for the cut:
   // its steps name the branches they sequence behind as identifiers.
   join(REPO, "lab", "notes", "docs-redesign-2026-12.md"),
@@ -88,16 +92,15 @@ const SKIP_FILES = new Set([
   // record: it names the branch and master commit it audited and cites
   // working-list items as evidence for its proposals.
   join(REPO, "lab", "notes", "examples-audit-2026-12.md"),
-  // The source-comment dispositions record is the comment-register lane's
-  // own audit trail: its rows name the item and the blocks they judged.
-  join(REPO, "lab", "notes", "comments153-dispositions.md"),
+  // The owner-decision ledger is the legacy sweep's decision record: its
+  // marker census names the shouters it recommends banning, so the note
+  // must spell the patterns to state its own finding — the same reason
+  // the prose audit's self-test joins the list above.
+  join(REPO, "lab", "notes", "owner-decisions-2026-12-27.md"),
   // The scaling-cadence CI-red record is the scaling lane's investigation
   // note: the branch spellings it sweeps from the CI logs are the data the
   // verdict rides, not the vocabulary the census polices.
   join(REPO, "lab", "notes", "scaling-cadence-ci-red.md"),
-  // The test-gap audit is the coverage lane's read-only decision record:
-  // its header names the branch it audited as the corpus the gaps ride.
-  join(REPO, "lab", "notes", "test-gap-2026-12.md"),
   // The dead-file sweep is the cleanup audit's decision record: its table
   // names the branches and records it judged as the findings' evidence.
   join(REPO, "lab", "notes", "dead-file-sweep-2026-12.md"),
@@ -132,6 +135,8 @@ const PATTERNS = [
   ["work lane", /(?<![A-Za-z])lane-[a-z]+/g],
   ["TODO", /\bTODO\b/g],
   ["FIXME", /\bFIXME\b/g],
+  ["XXX", /\bXXX\b/g],
+  ["HACK", /\bHACK\b/g],
 ];
 
 function* walk(dir) {
@@ -261,7 +266,8 @@ describe("the cleanup pass's census", () => {
     // answer one hit per pattern — the guard cannot sleep through its own
     // vocabulary. The item citation is caught shouting as well as spelled
     // plainly: capitalization is not an escape.
-    const sample = "// item 124's lane-sweep lane; TODO the rest; FIXME nothing";
+    const sample =
+      "// item 124's lane-sweep lane; TODO the rest; FIXME nothing; XXX the margin; HACK nothing else";
     const shouting = "the ITEM 128 seam rides a lower-case item 42 cite";
     const lines = [sample, shouting];
     const hits = [];
@@ -276,6 +282,8 @@ describe("the cleanup pass's census", () => {
       "work lane",
       "TODO",
       "FIXME",
+      "XXX",
+      "HACK",
       "item citation",
     ]);
     // And the lawful lane compounds stay lawful.

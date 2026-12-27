@@ -123,8 +123,6 @@ const META_END_OF_TRACK: i32 = 0x2F;
 
 const META_TEMPO: i32 = 0x51;
 
-const META_TIME_SIGNATURE: i32 = 0x58;
-
 // The delta varint's own bound: four 7-bit groups.
 const VARLEN_MAX: i64 = 268435455;
 
@@ -180,7 +178,7 @@ impl Event {
 
 /// One track's events, in file order. Build one with `track`; `push`
 /// appends an event, encoding its canonical body from the `Kind`.
-pub struct Track {
+struct Track {
   evs: Array[Event],
 }
 
@@ -234,7 +232,7 @@ impl Track {
 
 /// A Standard MIDI File: the format, the time division (the raw 16-bit
 /// word) and the tracks. Build one with `smf`; `write` spells it out.
-pub struct Smf {
+struct Smf {
   fmt: i32,
   division: i32,
   trks: Array[Track],
@@ -423,29 +421,6 @@ pub fn metaTempo(usPerQuarter: i64) -> Kind {
 /// - the track-name `Kind`
 pub fn metaTrackName(name: string) -> Kind {
   Kind.Meta(META_TRACK_NAME, name.intoBytes())
-}
-
-/// The time-signature meta: type 0x58, four raw bytes — the numerator,
-/// the denominator as a power-of-two exponent, the MIDI clocks per
-/// metronome click, the number of notated 32nd notes per quarter note.
-///
-/// # Params
-///
-/// - nn: the numerator, 0..=255
-/// - dd: the denominator's power-of-two exponent, 0..=255
-/// - cc: the clocks per metronome click, 0..=255
-/// - bb: the 32nd notes per quarter, 0..=255
-///
-/// # Returns
-///
-/// - the time-signature `Kind`
-pub fn metaTimeSignature(nn: i32, dd: i32, cc: i32, bb: i32) -> Kind {
-  let mut data = Bytes.new(4);
-  data.push(nn);
-  data.push(dd);
-  data.push(cc);
-  data.push(bb);
-  Kind.Meta(META_TIME_SIGNATURE, data)
 }
 
 /// A meta event of any other type: the type byte and the data, carried
