@@ -21,7 +21,10 @@ G1/G2. The report back lists them anyway because their *pins* are missing.
   ("every row's reproducer compiles and raises exactly its code", line 201)
   compiles one repro per allocated code and pins the exact code, message
   text and block law (`diagnostics-law.test.ts`). E0012, E0101, E0252,
-  E0306, E0902 are reserved next-slots, correctly repro-less. An
+  E0306, E0902 are reserved next-slots, correctly repro-less.
+  [corrected 2026-12-27: E0252 is since allocated (async-mark-law); the
+  E02 range's next slot is E0253 — the rest of this list still reads.]
+  An
   independent grep of every allocated code across `tests/`, `examples/`,
   `tools/`, `packages/*/test` found all of them named outside the registry
   too (E0240/E0241 in `packages/cli/test/link.test.mjs`, E0247 in

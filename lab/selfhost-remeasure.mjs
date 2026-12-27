@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The self-hosting readiness re-measurement (lane-selfhost, 2026-12-24).
+ * The self-hosting readiness re-measurement (2026-12-24).
  *
  * The 2026-12-12 readiness numbers are stale against today's tree: the
  * compiler gained vectorization, incremental lowering, the compile cache,
@@ -63,7 +63,7 @@ const SCRATCH = args.values.scratch || mkdtempSync(join(tmpdir(), "rho-selfhost-
 
 const record = {
   takenAt: new Date().toISOString(),
-  lane: "lane-selfhost",
+  lane: "self-hosting readiness",
   purpose: "the 0.2.x self-hosting readiness gaps re-measured on today's tree (the 2026-12-12 numbers are stale)",
   recordLaw: "no number without its counting basis and its load context",
   machine: {

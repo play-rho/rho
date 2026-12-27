@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The vectorizer's widened-ops A/B (lab/results/vec-widened.json) — todo 96's
- * vectorizer remainder: the shifts and the rounding family the pass now maps
+ * The vectorizer's widened-ops A/B (lab/results/vec-widened.json) — the
+ * vectorizer's remainder: the shifts and the rounding family the pass now maps
  * onto the lane instructions. The shape is lab/vec-ab.mjs's autovec mode:
  * the same scalar element-wise kernel compiled twice by this compiler — the
  * len-bound spelling (the counting shape the pass fires on) against the
@@ -456,9 +456,9 @@ const bothTrusted = trusted(calibrationBefore) && trusted(calibrationAfter);
 const loadNote = `parallel agent lanes share this machine (load 1m before ${load1mBefore.toFixed(1)}, after ${load1mAfter.toFixed(1)}, saturation bar ${saturationBar}); every claim below is a within-record ratio; the absolute walls are provisional under their load${bothTrusted ? "" : " — the after-run calibration ratio breached the trust band, so the record names walls re-take owed instead of claiming absolutes (the interleaved ratios stand: both sides sampled the same load window)"}`;
 
 const record = {
-  record: "vec-widened A/B: the auto-vectorizer's widened ops (todo 96's vectorizer remainder) — the shifts and the rounding family the pass maps onto the lane instructions",
+  record: "vec-widened A/B: the auto-vectorizer's widened ops (the vectorizer's remainder) — the shifts and the rounding family the pass maps onto the lane instructions",
   lever: "the shifts (i32 `<<`/`>>` and i64 `>>` with const or write-once-local counts — the lane instruction's scalar i32 count operand, the i64 slot wrapping to it), the rounding family (nearest/floor/ceil/trunc per lane), and the scanned-stretch pair law (an earlier Array[f64] candidate keeps a later Array[i32] one firing)",
-  provenance: "era-free: both sides of every row compile through the current tree's compiler in one process (the len-bound spelling fires, the const-bound spelling refuses), so a quiet re-take re-runs both arms; taken on lane-simd96",
+  provenance: "era-free: both sides of every row compile through the current tree's compiler in one process (the len-bound spelling fires, the const-bound spelling refuses), so a quiet re-take re-runs both arms",
   machine: {
     node: process.version,
     platform: `${osMod.platform()} ${osMod.arch()}`,

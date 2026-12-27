@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Per-engine function-size budgets for tier-up (todo 20's Codegen row) —
+ * Per-engine function-size budgets for tier-up (the codegen row) —
  * the measurement-first probe: does a wasm function's emitted SIZE change
  * WHEN (or whether) the engine tiers it up, and is there a size past which a
  * hot kernel stays on the slow tier for so long that steady-state walls pay

@@ -316,7 +316,7 @@ const record = {
     "rho --version, --help, --explain, the warm cache arms and every error/usage path stay off the " +
     "pipeline entirely; the `rho test` worker lane inherits the shape through cli.js.",
   base: "the pre-change binaries, snapshotted at this lane's base (master fb9249fd3) into the before root and resolved through a shadow node_modules, measured in the same session as the post-change binaries",
-  post: "the live worktree's built dist (lane-perfcli)",
+  post: "the live worktree's built dist",
   machine: {
     node: process.version,
     cpu: `${os.cpus()[0].model} (darwin arm64)`,

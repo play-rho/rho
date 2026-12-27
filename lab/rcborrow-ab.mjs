@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Borrow-sandwich A/B (lab/results/rcborrow.json) — item 20's Allocation
- * and RC row, the paired increment/decrement elision measured where it
+ * Borrow-sandwich A/B (lab/results/rcborrow.json) — the allocation-and-RC
+ * row, the paired increment/decrement elision measured where it
  * landed. The pass (packages/compiler/src/rcborrow.ts) deletes the dup/drop
  * pair rc-insert leaves around borrow-only reads of heap locals; this
  * script measures what the delete buys (or costs) per kernel with ONE

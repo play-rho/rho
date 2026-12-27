@@ -1,4 +1,4 @@
-// Lab kernel (lane-selfhost, the stack-depth leg): the recursive-descent
+// Lab kernel (self-hosting readiness, the stack-depth leg): the recursive-descent
 // calibration — a three-function grammar chain (expr -> term -> primary ->
 // expr) over a nested-parenthesis program, the shape a rho recursive-descent
 // parser spends per bracket nesting level. The TS parser refuses nesting past

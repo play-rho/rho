@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Arena prize probe (lab/results/arena-probe.json) — item 20's Layout row,
+ * Arena prize probe (lab/results/arena-probe.json) — the memory-layout row,
  * "arena scopes that reset per frame". This is the PROBE the lane law asks
  * for before any lever is built: what does escaping-but-frame-bounded
  * allocation (a game frame's collections, strings and maps) cost through
@@ -324,7 +324,7 @@ const load2 = osMod.loadavg();
 
 const record = {
   date: new Date().toISOString().slice(0, 10),
-  lever: "item 20's Layout row — arena scopes that reset per frame: the prize probe (escaping-but-frame-bounded allocation measured through today's pipeline BEFORE any lever, with the bump-allocator cost model hand-simulated beside it)",
+  lever: "the memory-layout row — arena scopes that reset per frame: the prize probe (escaping-but-frame-bounded allocation measured through today's pipeline BEFORE any lever, with the bump-allocator cost model hand-simulated beside it)",
   base: "this worktree's compiler (no arena lever exists yet; single-compiler probe)",
   machine: {
     node: process.version,
