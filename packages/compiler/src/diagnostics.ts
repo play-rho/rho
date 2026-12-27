@@ -1055,9 +1055,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "the link door boundary",
     summary:
-      "a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the door boundary set — a door's call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)",
+      "a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the seed gate's flat set — an instantiation's door call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)",
     cause:
-      "a link door's signature is what the two modules agree on at the link (the section's signature content hash), and the boundary set is exactly the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no door spelling (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door",
+      "an instantiation's door is what the two modules agree on at the link (the section's signature content hash), and the seed's gate keeps the flat set — the kinds a shared-heap call hands over raw; a user struct, a fn value or any other composite has no spelling at an instantiation door (a fn value would be called through a table the two modules do not share — the handle wave's business), so an instantiation whose parameter or return carries one cannot ship a door; the package's plain exports' doors carry the export boundary's own set — the wider law the section's rows spell whole and the generated surface reads back",
     fix:
       "drop the parameter (or spell the value as a boundary kind), or drop the key — the consumer that needs the composite crosses the host export surface instead, not a link door",
     example:
