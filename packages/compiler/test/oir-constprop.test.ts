@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho, lowerCheckedForTest } from "../src/index.js";
+import { check, compile, instantiateRho, lowerCheckedForTest, TRAP_KIND_DIV_FAULT, TRAP_RECORD_ADDR } from "../src/index.js";
 import { buildPipeline, pipelineConfigOf, runPassPipeline, type PassDescriptor } from "../src/pipeline.js";
 import { createPassDev, type PassDevController } from "../src/pipeline-dev.js";
 import { verifyRcBalance } from "../src/rc.js";
@@ -570,5 +570,56 @@ fn main() -> i32 {
     assert.ok(report.folded >= 1 && report.commoned >= 1);
     assert.equal(binopOps(f.body).filter((op) => op === "mul").length, 1);
     assert.ok(before >= 2);
+  });
+});
+
+describe("oir-constprop: a constant-zero divisor through the oir engine", () => {
+  // The fold table is deliberately the conservative subset: division,
+  // remainder and the shifts are not in it, so a division keeps its
+  // instruction and its check under the oir engine — the trap law. This
+  // leg holds both halves of that law: the rewrite leaves the checked
+  // division standing (its span — the check's site record — untouched),
+  // and the compiled program traps identically under both engines.
+  const DIV_SOURCE = `fn main() -> i32 {
+  let zero = 0;
+  let a = 42;
+  let q = a / zero;
+  print(q);
+  0
+}`;
+
+  it("the checked division survives the rewrite: the binop and its span stay", () => {
+    const ir = loweredOf(DIV_SOURCE);
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+      only: ["oir-constprop"],
+    });
+    const divs = allInstrs(instrsOf(ir)).filter(
+      (i): i is Extract<IrInstr, { k: "binop" }> => i.k === "binop" && i.op === "div",
+    );
+    assert.equal(divs.length, 1, "the division stayed an instruction (never folded)");
+    assert.ok(divs[0]!.span !== undefined, "the division's span — the trap record's site — stayed");
+  });
+
+  it("both engines leave the same trap record for the constant-zero divisor", async () => {
+    const records: { kind: number; index: number; length: number; offset: number }[] = [];
+    for (const opts of [{ opt: "speed" as const }, { opt: "speed" as const, optPipeline: "oir" as const }]) {
+      const result = compile(DIV_SOURCE, opts);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      const instance = await instantiateRho(result.wasm!.slice(), () => {});
+      assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+      const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+      records.push({
+        kind: view.getUint32(TRAP_RECORD_ADDR, true),
+        index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+        length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+        offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+      });
+    }
+    const [legacy, oir] = records;
+    assert.deepEqual(oir, legacy, "the oir engine's trap record is the legacy engine's");
+    assert.equal(legacy!.kind, TRAP_KIND_DIV_FAULT);
+    assert.equal(legacy!.index, 0, "the divisor's bits");
+    assert.equal(legacy!.length, 42, "the dividend's bits");
+    assert.ok(legacy!.offset > 0, "the division site's offset");
   });
 });
