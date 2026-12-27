@@ -1,0 +1,479 @@
+{
+  "lane": "libbytes-scalar-mem",
+  "date": "2026-12-27",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "method": "lab/libbytes-scalar-mem-ab.mjs — a scalar kernel pair (a bulk i64 accumulation over i32 cells; an f32 saxpy o = y*2 + x, two carrier reads and one carrier write per cell) over byte-stored data (Bytes.loadI32/storeI32/loadF32/storeF32 at a byte offset) against the same kernel over Array[i32]/Array[f32] element access, at 4096 and 65536 cells, in each carrier's checked and Unchecked spelling (four arms; a fixed LCG fill of the three inputs rides every run on the arm's store path; the kernel functions take n as a plain parameter, the shape the counting-loop proof refuses, so the checked words arm keeps its element checks and both checked arms are checked alike). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted from every wall). One timed run = one main() call = the fills + the passes + the checksums. The checksum law before timing on both engines AND across the engines: every f32 value in the pipeline is an exact integer and the f64 accumulation widens each f32 exactly, so the i64 sink word and the f64 output sum are bit-identical across the arms by construction — a divergence is a bug, not a rounding story. The GATE is the same-protection pair, bytesUnchecked over wordsUnchecked: the raw accesses lower to the same one wasm load/store per cell on both carriers (the typed scalar access IS the element access's own instruction over a byte offset), so the expected ratio is 1.0 inside the calibration burst bar. The checked pair (bytes over words) is recorded as context, not gated: the checked byte-offset access carries the lane-window bounds shape — three sound arms over a signed byte offset (offset-vs-length unsigned, length-vs-width, offset-vs-length-minus-width; the third arm exists because off + width wraps in 32-bit arithmetic and the middle because len - width underflows when the buffer is narrower than the width) — where the checked element access folds to one unsigned arm (a negative index is already huge unsigned, so one compare is exact); per-cell scalar walks pay the full shape per four bytes. Elision cannot close that gap today: the counting-loop proof bounds bare counters only, and the interval analysis refuses every byte-offset walk shape by design (a stride-4 counter trips the induction wrap-headroom gate; i * 4 over a byte length does not cancel in the endpoint algebra; len / 4 leaves an opaque atom). Teaching those shapes to the bounds pass is future work, not this record's claim. Only within-record ratios are claims; every absolute wall is provisional under its load",
+  "loadAverageAtStart": [
+    28.55,
+    30.9,
+    21
+  ],
+  "arms": {
+    "bytes": "bytes (checked typed scalar loads/stores at a byte offset)",
+    "bytesUnchecked": "bytesUnchecked (the raw one-instruction access at a byte offset)",
+    "words": "words (checked Array[i32]/Array[f32] element access)",
+    "wordsUnchecked": "wordsUnchecked (Array getUnchecked/setUnchecked)"
+  },
+  "v8": {
+    "configs": {
+      "scalar-4096": {
+        "reason": "bulk row width: 4096 i32/f32 cells — the accumulator and saxpy at a row width",
+        "n": 4096,
+        "reps": 100,
+        "arms": {
+          "bytes": {
+            "minMs": 1.496,
+            "wasmtimePerPassMs": 0.0162
+          },
+          "bytesUnchecked": {
+            "minMs": 0.265,
+            "wasmtimePerPassMs": 0.003
+          },
+          "words": {
+            "minMs": 0.617,
+            "wasmtimePerPassMs": 0.0064
+          },
+          "wordsUnchecked": {
+            "minMs": 0.273,
+            "wasmtimePerPassMs": 0.0037
+          }
+        },
+        "checksum": [
+          "151246116864",
+          "-371627.0"
+        ],
+        "v8": {
+          "rounds": [
+            {
+              "round": 1,
+              "poisoned": false,
+              "samples": {
+                "bytesUnchecked": 0.303,
+                "words": 0.658,
+                "wordsUnchecked": 0.306,
+                "bytes": 1.611
+              }
+            },
+            {
+              "round": 2,
+              "poisoned": false,
+              "samples": {
+                "words": 0.621,
+                "wordsUnchecked": 0.273,
+                "bytes": 1.496,
+                "bytesUnchecked": 0.265
+              }
+            },
+            {
+              "round": 3,
+              "poisoned": false,
+              "samples": {
+                "wordsUnchecked": 0.301,
+                "bytes": 1.501,
+                "bytesUnchecked": 0.273,
+                "words": 0.617
+              }
+            }
+          ],
+          "calibrationRatios": [
+            {
+              "round": 1,
+              "ratio": 1.006,
+              "poisoned": false
+            },
+            {
+              "round": 2,
+              "ratio": 1.035,
+              "poisoned": false
+            },
+            {
+              "round": 3,
+              "ratio": 1.005,
+              "poisoned": false
+            }
+          ],
+          "poisonedRounds": 0,
+          "gatedBytesOverWords": 0.9721,
+          "checkedBytesOverWords": 2.4251,
+          "checkedContext": "the checked pair rides its carriers' own protections: the byte-offset check is the lane-window three-arm shape, the element check one unsigned arm — see the method text"
+        },
+        "wasmtime": {
+          "wallMs": {
+            "bytes": 73.9,
+            "bytesUnchecked": 21.6,
+            "words": 32.4,
+            "wordsUnchecked": 21.7
+          },
+          "tinyWallMs": {
+            "bytes": 9.2,
+            "bytesUnchecked": 9.6,
+            "words": 6.6,
+            "wordsUnchecked": 6.9
+          },
+          "rounds": [
+            {
+              "round": 1,
+              "poisoned": false,
+              "samples": {
+                "bytesUnchecked": 21.6,
+                "words": 37.9,
+                "wordsUnchecked": 21.7,
+                "bytes": 83.6
+              }
+            },
+            {
+              "round": 2,
+              "poisoned": false,
+              "samples": {
+                "words": 33.9,
+                "wordsUnchecked": 39.5,
+                "bytes": 73.9,
+                "bytesUnchecked": 26.8
+              }
+            },
+            {
+              "round": 3,
+              "poisoned": false,
+              "samples": {
+                "wordsUnchecked": 57.6,
+                "bytes": 82.4,
+                "bytesUnchecked": 23.8,
+                "words": 32.4
+              }
+            }
+          ],
+          "calibrationRatios": [
+            {
+              "round": 1,
+              "ratio": 1.006,
+              "poisoned": false
+            },
+            {
+              "round": 2,
+              "ratio": 1.039,
+              "poisoned": false
+            },
+            {
+              "round": 3,
+              "ratio": 1.005,
+              "poisoned": false
+            }
+          ],
+          "poisonedRounds": 0,
+          "gatedBytesOverWords": 0.8055,
+          "checkedBytesOverWords": 2.5163
+        }
+      },
+      "scalar-65536": {
+        "reason": "bulk buffer: 65536 i32/f32 cells — the same kernel at PNG-scale",
+        "n": 65536,
+        "reps": 10,
+        "arms": {
+          "bytes": {
+            "minMs": 2.64,
+            "wasmtimePerPassMs": 0.2555
+          },
+          "bytesUnchecked": {
+            "minMs": 0.647,
+            "wasmtimePerPassMs": 0.0395
+          },
+          "words": {
+            "minMs": 1.214,
+            "wasmtimePerPassMs": 0.095
+          },
+          "wordsUnchecked": {
+            "minMs": 0.596,
+            "wasmtimePerPassMs": 0.0528
+          }
+        },
+        "checksum": [
+          "543708250112",
+          "-1755102.0"
+        ],
+        "v8": {
+          "rounds": [
+            {
+              "round": 1,
+              "poisoned": false,
+              "samples": {
+                "bytesUnchecked": 0.723,
+                "words": 1.214,
+                "wordsUnchecked": 0.64,
+                "bytes": 2.679
+              }
+            },
+            {
+              "round": 2,
+              "poisoned": false,
+              "samples": {
+                "words": 1.769,
+                "wordsUnchecked": 0.596,
+                "bytes": 2.64,
+                "bytesUnchecked": 0.647
+              }
+            },
+            {
+              "round": 3,
+              "poisoned": false,
+              "samples": {
+                "wordsUnchecked": 0.605,
+                "bytes": 8.035,
+                "bytesUnchecked": 0.652,
+                "words": 9.99
+              }
+            }
+          ],
+          "calibrationRatios": [
+            {
+              "round": 1,
+              "ratio": 1.021,
+              "poisoned": false
+            },
+            {
+              "round": 2,
+              "ratio": 1.006,
+              "poisoned": false
+            },
+            {
+              "round": 3,
+              "ratio": 1.031,
+              "poisoned": false
+            }
+          ],
+          "poisonedRounds": 0,
+          "gatedBytesOverWords": 1.0849,
+          "checkedBytesOverWords": 2.1739,
+          "checkedContext": "the checked pair rides its carriers' own protections: the byte-offset check is the lane-window three-arm shape, the element check one unsigned arm — see the method text"
+        },
+        "wasmtime": {
+          "wallMs": {
+            "bytes": 109.7,
+            "bytesUnchecked": 24.3,
+            "words": 46.3,
+            "wordsUnchecked": 28.8
+          },
+          "tinyWallMs": {
+            "bytes": 7.9,
+            "bytesUnchecked": 8.6,
+            "words": 8.5,
+            "wordsUnchecked": 7.8
+          },
+          "rounds": [
+            {
+              "round": 1,
+              "poisoned": false,
+              "samples": {
+                "bytesUnchecked": 26,
+                "words": 46.3,
+                "wordsUnchecked": 34.3,
+                "bytes": 111.3
+              }
+            },
+            {
+              "round": 2,
+              "poisoned": false,
+              "samples": {
+                "words": 47.7,
+                "wordsUnchecked": 40.5,
+                "bytes": 109.7,
+                "bytesUnchecked": 29.8
+              }
+            },
+            {
+              "round": 3,
+              "poisoned": false,
+              "samples": {
+                "wordsUnchecked": 28.8,
+                "bytes": 127.6,
+                "bytesUnchecked": 24.3,
+                "words": 49.4
+              }
+            }
+          ],
+          "calibrationRatios": [
+            {
+              "round": 1,
+              "ratio": 1.005,
+              "poisoned": false
+            },
+            {
+              "round": 2,
+              "ratio": 1.004,
+              "poisoned": false
+            },
+            {
+              "round": 3,
+              "ratio": 1.005,
+              "poisoned": false
+            }
+          ],
+          "poisonedRounds": 0,
+          "gatedBytesOverWords": 0.7484,
+          "checkedBytesOverWords": 2.689
+        }
+      }
+    }
+  },
+  "wasmtime": {
+    "configs": {
+      "scalar-4096": {
+        "wallMs": {
+          "bytes": 73.9,
+          "bytesUnchecked": 21.6,
+          "words": 32.4,
+          "wordsUnchecked": 21.7
+        },
+        "tinyWallMs": {
+          "bytes": 9.2,
+          "bytesUnchecked": 9.6,
+          "words": 6.6,
+          "wordsUnchecked": 6.9
+        },
+        "rounds": [
+          {
+            "round": 1,
+            "poisoned": false,
+            "samples": {
+              "bytesUnchecked": 21.6,
+              "words": 37.9,
+              "wordsUnchecked": 21.7,
+              "bytes": 83.6
+            }
+          },
+          {
+            "round": 2,
+            "poisoned": false,
+            "samples": {
+              "words": 33.9,
+              "wordsUnchecked": 39.5,
+              "bytes": 73.9,
+              "bytesUnchecked": 26.8
+            }
+          },
+          {
+            "round": 3,
+            "poisoned": false,
+            "samples": {
+              "wordsUnchecked": 57.6,
+              "bytes": 82.4,
+              "bytesUnchecked": 23.8,
+              "words": 32.4
+            }
+          }
+        ],
+        "calibrationRatios": [
+          {
+            "round": 1,
+            "ratio": 1.006,
+            "poisoned": false
+          },
+          {
+            "round": 2,
+            "ratio": 1.039,
+            "poisoned": false
+          },
+          {
+            "round": 3,
+            "ratio": 1.005,
+            "poisoned": false
+          }
+        ],
+        "poisonedRounds": 0,
+        "gatedBytesOverWords": 0.8055,
+        "checkedBytesOverWords": 2.5163
+      },
+      "scalar-65536": {
+        "wallMs": {
+          "bytes": 109.7,
+          "bytesUnchecked": 24.3,
+          "words": 46.3,
+          "wordsUnchecked": 28.8
+        },
+        "tinyWallMs": {
+          "bytes": 7.9,
+          "bytesUnchecked": 8.6,
+          "words": 8.5,
+          "wordsUnchecked": 7.8
+        },
+        "rounds": [
+          {
+            "round": 1,
+            "poisoned": false,
+            "samples": {
+              "bytesUnchecked": 26,
+              "words": 46.3,
+              "wordsUnchecked": 34.3,
+              "bytes": 111.3
+            }
+          },
+          {
+            "round": 2,
+            "poisoned": false,
+            "samples": {
+              "words": 47.7,
+              "wordsUnchecked": 40.5,
+              "bytes": 109.7,
+              "bytesUnchecked": 29.8
+            }
+          },
+          {
+            "round": 3,
+            "poisoned": false,
+            "samples": {
+              "wordsUnchecked": 28.8,
+              "bytes": 127.6,
+              "bytesUnchecked": 24.3,
+              "words": 49.4
+            }
+          }
+        ],
+        "calibrationRatios": [
+          {
+            "round": 1,
+            "ratio": 1.005,
+            "poisoned": false
+          },
+          {
+            "round": 2,
+            "ratio": 1.004,
+            "poisoned": false
+          },
+          {
+            "round": 3,
+            "ratio": 1.005,
+            "poisoned": false
+          }
+        ],
+        "poisonedRounds": 0,
+        "gatedBytesOverWords": 0.7484,
+        "checkedBytesOverWords": 2.689
+      }
+    }
+  },
+  "gates": {
+    "burstBar": 1.8,
+    "verdicts": [
+      {
+        "engine": "wasmtime",
+        "config": "scalar-4096",
+        "pair": "bytesUnchecked/wordsUnchecked",
+        "ratio": 0.8055,
+        "within": true
+      },
+      {
+        "engine": "wasmtime",
+        "config": "scalar-65536",
+        "pair": "bytesUnchecked/wordsUnchecked",
+        "ratio": 0.7484,
+        "within": true
+      }
+    ],
+    "allWithin": true,
+    "wasmtimeRan": true
+  }
+}
