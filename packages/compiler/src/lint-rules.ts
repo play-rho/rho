@@ -254,7 +254,7 @@ export function lintRuleFor(code: string): LintRule | undefined {
 }
 
 /** The rule for the stable name (`missing-doc`), or undefined. */
-export function lintRuleByName(name: string): LintRule | undefined {
+function lintRuleByName(name: string): LintRule | undefined {
   return LINT_RULES.find((rule) => rule.name === name);
 }
 
