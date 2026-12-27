@@ -1,0 +1,745 @@
+{
+  "record": "perfcure1 checker-side levers A/B: the five checker hot-path levers of perf-survey-2026-12-27 findings 1/3/4/5/6 (real-time proof gate, lintName predicate ordering, Option/Result/tuple synthesis memos, noteLocalUse empty-stack early exit, typesEqual pointer fast path), each measured as a marginal interleaved pair plus one cumulative pair through lab/lexparse-ab.mjs's interleaved windows",
+  "date": "2026-12-27",
+  "base": "master tip 42e6f7292 (worktree snapshot of the built compiler dist), each lever's dist snapshotted after its commit",
+  "commits": {
+    "lever1_realTimeGate": "6a08695c3",
+    "lever2_lintNamePredicate": "3c019688a",
+    "lever4_noteLocalUseEarlyExit": "038698054",
+    "lever3_synthesisKeyMemo": "ca7586bec",
+    "lever5_typesEqualPointerFastPath": "5e7c1f129"
+  },
+  "machine": {
+    "node": "v26.15.0",
+    "model": "Apple M4 Pro (darwin arm64)",
+    "load_note": "Parallel agent lanes share this machine; sibling lanes rode heavy compile loads through most of this session (1-minute load 20-110). Every window below is an interleaved paired run (both dists in one process, arm order alternating per round), gated by the harness's calibration kernel; each window's own load averages are recorded, and a leg whose quiet anchor inflated past 3x names itself poisoned in that window. Only within-window ratios are claims; the poisoned ones are kept for the shape but are not evidence."
+  },
+  "method": "For each lever k, dist snapshots at cumulative state k-1 (before arm) and k (after arm) are loaded as two module graphs into one process; lab/lexparse-ab.mjs runs midsize/wide/scale legs for 16 rounds x 3 interleaved reads (arm order alternates per round), reports min/p27 over the reads, and gates the window on its own calibration kernel before/after. A fully-valid window (calibration healthy, no leg's quiet anchor inflated) is the claim; the hunter kept the best calibration-healthy window otherwise and named the poisoned legs. The cumulative pair re-runs the before snapshot against the final tree. Ratio convention (every ratio in this record): before/after, so > 1 means the after build — this lever applied — is faster; ratioMedian is the true median of the roundsMs arrays (the harness reports min and p27, both recorded verbatim).",
+  "baseline": {
+    "compspeed_check_phase_ms": 494.9269580000007,
+    "compspeed_total_ms": 4267.645968999991,
+    "note": "corpus check-phase total (min-of-3, sequential compspeed-profile run at 10:45, 1-minute load ~7-14) — the phase the five levers live in; the frontend lexparse legs below are the interleaved verdicts"
+  },
+  "behavior": {
+    "suites": "pnpm --filter @play-rho/compiler test green at every cumulative state (6769 tests, 0 failures at each; skips are load-dependent environment skips); one full pnpm build green at the final tree",
+    "tallies": [
+      {
+        "state": "baseline (master)",
+        "tests": 6769,
+        "pass": 6758,
+        "fail": 0
+      },
+      {
+        "state": "lever1 (realTimeGate)",
+        "tests": 6769,
+        "pass": 6760,
+        "fail": 0
+      },
+      {
+        "state": "lever2 (lintNamePredicate)",
+        "tests": 6769,
+        "pass": 6755,
+        "fail": 0
+      },
+      {
+        "state": "lever4 (noteLocalUseEarlyExit)",
+        "tests": 6769,
+        "pass": 6755,
+        "fail": 0
+      },
+      {
+        "state": "lever3 (synthesisKeyMemo)",
+        "tests": 6769,
+        "pass": 6758,
+        "fail": 0
+      },
+      {
+        "state": "lever5 (typesEqualPointerFastPath)",
+        "tests": 6769,
+        "pass": 6755,
+        "fail": 0
+      },
+      {
+        "state": "final tree (all five + full pnpm build)",
+        "tests": 6769,
+        "pass": 6758,
+        "fail": 0
+      }
+    ],
+    "skip_note": "pass counts vary only in the environment/load-skipped pins (the wall pins and spawn-heavy legs skip themselves with a named reason under load, by design); every state reports fail 0"
+  },
+  "cleanWindows": 6,
+  "levers": {
+    "realTimeGate": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 7.2861328125,
+        "loadavg1mEnd": 6.47314453125,
+        "rounds": 16,
+        "repsPerRound": 3
+      },
+      "legs": {
+        "midsize": {
+          "before": {
+            "minMs": 2.86,
+            "p27Ms": 3.06,
+            "medianMs": 3.3,
+            "rounds": 48,
+            "probeMinMs": 3.06,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.77,
+            "p27Ms": 2.93,
+            "medianMs": 3.2,
+            "rounds": 48,
+            "probeMinMs": 2.86,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.032,
+          "ratioP27": 1.044,
+          "ratioMedian": 1.031,
+          "valid": true,
+          "poisoned": false
+        },
+        "wide": {
+          "before": {
+            "minMs": 14.55,
+            "p27Ms": 16.11,
+            "medianMs": 17.2,
+            "rounds": 48,
+            "probeMinMs": 16.11,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 14.37,
+            "p27Ms": 15.94,
+            "medianMs": 16.9,
+            "rounds": 48,
+            "probeMinMs": 15.29,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.013,
+          "ratioP27": 1.011,
+          "ratioMedian": 1.018,
+          "valid": true,
+          "poisoned": false
+        },
+        "scale": {
+          "before": {
+            "minMs": 30.99,
+            "p27Ms": 34.78,
+            "medianMs": 36.8,
+            "rounds": 48,
+            "probeMinMs": 31.5,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 28.74,
+            "p27Ms": 31.58,
+            "medianMs": 33.8,
+            "rounds": 48,
+            "probeMinMs": 29.34,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.078,
+          "ratioP27": 1.101,
+          "ratioMedian": 1.089,
+          "valid": true,
+          "poisoned": false
+        }
+      }
+    },
+    "lintNamePredicate": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 6.47314453125,
+        "loadavg1mEnd": 6.19482421875,
+        "rounds": 16,
+        "repsPerRound": 3
+      },
+      "legs": {
+        "midsize": {
+          "before": {
+            "minMs": 2.91,
+            "p27Ms": 3.11,
+            "medianMs": 3.5,
+            "rounds": 48,
+            "probeMinMs": 3.03,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.76,
+            "p27Ms": 2.97,
+            "medianMs": 3.2,
+            "rounds": 48,
+            "probeMinMs": 2.98,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.054,
+          "ratioP27": 1.047,
+          "ratioMedian": 1.094,
+          "valid": true,
+          "poisoned": false
+        },
+        "wide": {
+          "before": {
+            "minMs": 14.22,
+            "p27Ms": 15.79,
+            "medianMs": 16.9,
+            "rounds": 48,
+            "probeMinMs": 15.83,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 14,
+            "p27Ms": 15.68,
+            "medianMs": 17.3,
+            "rounds": 48,
+            "probeMinMs": 15.49,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.016,
+          "ratioP27": 1.007,
+          "ratioMedian": 0.977,
+          "valid": true,
+          "poisoned": false
+        },
+        "scale": {
+          "before": {
+            "minMs": 29.5,
+            "p27Ms": 33.34,
+            "medianMs": 35.8,
+            "rounds": 48,
+            "probeMinMs": 30.46,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 29.16,
+            "p27Ms": 31.81,
+            "medianMs": 33.9,
+            "rounds": 48,
+            "probeMinMs": 31.09,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.012,
+          "ratioP27": 1.048,
+          "ratioMedian": 1.056,
+          "valid": true,
+          "poisoned": false
+        }
+      }
+    },
+    "noteLocalUseEarlyExit": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 6.19482421875,
+        "loadavg1mEnd": 6.09912109375,
+        "rounds": 16,
+        "repsPerRound": 3
+      },
+      "legs": {
+        "midsize": {
+          "before": {
+            "minMs": 2.8,
+            "p27Ms": 2.98,
+            "medianMs": 3.2,
+            "rounds": 48,
+            "probeMinMs": 3.05,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.78,
+            "p27Ms": 2.93,
+            "medianMs": 3.1,
+            "rounds": 48,
+            "probeMinMs": 2.87,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.007,
+          "ratioP27": 1.017,
+          "ratioMedian": 1.032,
+          "valid": true,
+          "poisoned": false
+        },
+        "wide": {
+          "before": {
+            "minMs": 14.56,
+            "p27Ms": 15.5,
+            "medianMs": 16.2,
+            "rounds": 48,
+            "probeMinMs": 15.46,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 13.79,
+            "p27Ms": 15.52,
+            "medianMs": 16.9,
+            "rounds": 48,
+            "probeMinMs": 14.01,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.056,
+          "ratioP27": 0.999,
+          "ratioMedian": 0.959,
+          "valid": true,
+          "poisoned": false
+        },
+        "scale": {
+          "before": {
+            "minMs": 30.15,
+            "p27Ms": 32.39,
+            "medianMs": 35.2,
+            "rounds": 48,
+            "probeMinMs": 29.36,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 29.64,
+            "p27Ms": 32.01,
+            "medianMs": 33.7,
+            "rounds": 48,
+            "probeMinMs": 27.88,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.017,
+          "ratioP27": 1.012,
+          "ratioMedian": 1.045,
+          "valid": true,
+          "poisoned": false
+        }
+      }
+    },
+    "synthesisKeyMemo": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 6.09912109375,
+        "loadavg1mEnd": 5.39453125,
+        "rounds": 16,
+        "repsPerRound": 3
+      },
+      "legs": {
+        "midsize": {
+          "before": {
+            "minMs": 2.8,
+            "p27Ms": 3.12,
+            "medianMs": 3.3,
+            "rounds": 48,
+            "probeMinMs": 3.16,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.6,
+            "p27Ms": 2.93,
+            "medianMs": 3.3,
+            "rounds": 48,
+            "probeMinMs": 2.91,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.077,
+          "ratioP27": 1.065,
+          "ratioMedian": 1,
+          "valid": true,
+          "poisoned": false
+        },
+        "wide": {
+          "before": {
+            "minMs": 15.22,
+            "p27Ms": 16.41,
+            "medianMs": 17.4,
+            "rounds": 48,
+            "probeMinMs": 15.07,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 14.26,
+            "p27Ms": 16.18,
+            "medianMs": 16.9,
+            "rounds": 48,
+            "probeMinMs": 14.88,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.067,
+          "ratioP27": 1.014,
+          "ratioMedian": 1.03,
+          "valid": true,
+          "poisoned": false
+        },
+        "scale": {
+          "before": {
+            "minMs": 27.6,
+            "p27Ms": 31.15,
+            "medianMs": 33.2,
+            "rounds": 48,
+            "probeMinMs": 28.26,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 27.78,
+            "p27Ms": 30.98,
+            "medianMs": 33.4,
+            "rounds": 48,
+            "probeMinMs": 28.69,
+            "anchorInflated": false
+          },
+          "ratioMin": 0.994,
+          "ratioP27": 1.005,
+          "ratioMedian": 0.994,
+          "valid": true,
+          "poisoned": false
+        }
+      }
+    },
+    "typesEqualPointerFastPath": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 5.39453125,
+        "loadavg1mEnd": 5.68310546875,
+        "rounds": 16,
+        "repsPerRound": 3
+      },
+      "legs": {
+        "midsize": {
+          "before": {
+            "minMs": 2.92,
+            "p27Ms": 3.25,
+            "medianMs": 3.4,
+            "rounds": 48,
+            "probeMinMs": 3.25,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.82,
+            "p27Ms": 3.15,
+            "medianMs": 3.4,
+            "rounds": 48,
+            "probeMinMs": 3.08,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.035,
+          "ratioP27": 1.032,
+          "ratioMedian": 1,
+          "valid": true,
+          "poisoned": false
+        },
+        "wide": {
+          "before": {
+            "minMs": 15.26,
+            "p27Ms": 17.81,
+            "medianMs": 19.7,
+            "rounds": 48,
+            "probeMinMs": 15.93,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 14.12,
+            "p27Ms": 15.87,
+            "medianMs": 17.1,
+            "rounds": 48,
+            "probeMinMs": 14.88,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.081,
+          "ratioP27": 1.122,
+          "ratioMedian": 1.152,
+          "valid": true,
+          "poisoned": false
+        },
+        "scale": {
+          "before": {
+            "minMs": 31.16,
+            "p27Ms": 34.12,
+            "medianMs": 36,
+            "rounds": 48,
+            "probeMinMs": 29.22,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 30.96,
+            "p27Ms": 34.52,
+            "medianMs": 36.9,
+            "rounds": 48,
+            "probeMinMs": 30.87,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.006,
+          "ratioP27": 0.988,
+          "ratioMedian": 0.976,
+          "valid": true,
+          "poisoned": false
+        }
+      }
+    },
+    "allFive": {
+      "window": {
+        "calibrationHealthy": true,
+        "valid": true,
+        "loadavg1mStart": 5.68310546875,
+        "loadavg1mEnd": 5.583984375,
+        "rounds": 16,
+        "repsPerRound": 3
+      },
+      "legs": {
+        "midsize": {
+          "before": {
+            "minMs": 3.09,
+            "p27Ms": 3.31,
+            "medianMs": 3.5,
+            "rounds": 48,
+            "probeMinMs": 3.4,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 2.85,
+            "p27Ms": 3.14,
+            "medianMs": 3.3,
+            "rounds": 48,
+            "probeMinMs": 3.38,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.084,
+          "ratioP27": 1.054,
+          "ratioMedian": 1.061,
+          "valid": true,
+          "poisoned": false
+        },
+        "wide": {
+          "before": {
+            "minMs": 15.69,
+            "p27Ms": 17.61,
+            "medianMs": 19.5,
+            "rounds": 48,
+            "probeMinMs": 16.24,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 14.28,
+            "p27Ms": 16.26,
+            "medianMs": 17.6,
+            "rounds": 48,
+            "probeMinMs": 16.07,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.099,
+          "ratioP27": 1.083,
+          "ratioMedian": 1.108,
+          "valid": true,
+          "poisoned": false
+        },
+        "scale": {
+          "before": {
+            "minMs": 34.5,
+            "p27Ms": 38.03,
+            "medianMs": 40.2,
+            "rounds": 48,
+            "probeMinMs": 33.49,
+            "anchorInflated": false
+          },
+          "after": {
+            "minMs": 29.91,
+            "p27Ms": 33.08,
+            "medianMs": 35.5,
+            "rounds": 48,
+            "probeMinMs": 32.07,
+            "anchorInflated": false
+          },
+          "ratioMin": 1.153,
+          "ratioP27": 1.15,
+          "ratioMedian": 1.132,
+          "valid": true,
+          "poisoned": false
+        }
+      }
+    }
+  },
+  "byteIdentity": {
+    "note": "sha256 (first 16 hex) of each corpus entry's emitted wasm, before vs after the five levers; identical bytes are the output witness. The sequential compspeed totals are corroboration only (each side min-of-3 in its own session; the interleaved windows above are the verdict).",
+    "sessions": {
+      "before": {
+        "at": "10:45",
+        "loadavg1m": "6.9 rising to 14 during the run",
+        "check_phase_ms": 494.9269580000007
+      },
+      "after": {
+        "at": "11:12",
+        "loadavg1m": 11.35,
+        "check_phase_ms": 416.7201229999997,
+        "discarded_session": {
+          "at": "11:11",
+          "loadavg1m": "5m avg 41, a sibling-lane storm mid-run",
+          "check_phase_ms": "1013.4 (kept out: sequential totals are meaningless under that churn; byte identity still verified on it)"
+        }
+      }
+    },
+    "identical": true,
+    "entries": {
+      "showcase/logsum": {
+        "before": "c3048a9b4fea51b8",
+        "after": "c3048a9b4fea51b8",
+        "same": true
+      },
+      "showcase/mathpaper": {
+        "before": "3e2776fae937f26b",
+        "after": "3e2776fae937f26b",
+        "same": true
+      },
+      "showcase/imgkit": {
+        "before": "ac80af30800609ad",
+        "after": "ac80af30800609ad",
+        "same": true
+      },
+      "unit/json": {
+        "before": "b300f043d2892294",
+        "after": "b300f043d2892294",
+        "same": true
+      },
+      "unit/inflate": {
+        "before": "16da4d3820b96d51",
+        "after": "16da4d3820b96d51",
+        "same": true
+      },
+      "unit/regex": {
+        "before": "64bdb635a1259581",
+        "after": "64bdb635a1259581",
+        "same": true
+      },
+      "unit/math": {
+        "before": "c55b0e07efd5514e",
+        "after": "c55b0e07efd5514e",
+        "same": true
+      },
+      "unit/text": {
+        "before": "d38917c59a48bae9",
+        "after": "d38917c59a48bae9",
+        "same": true
+      },
+      "unit/geom": {
+        "before": "090a352bbbb29d1d",
+        "after": "090a352bbbb29d1d",
+        "same": true
+      },
+      "unit/image": {
+        "before": "bf3bb435e62004bd",
+        "after": "bf3bb435e62004bd",
+        "same": true
+      },
+      "unit/nn": {
+        "before": "5f078d356f7bb87e",
+        "after": "5f078d356f7bb87e",
+        "same": true
+      },
+      "unit/csv": {
+        "before": "0eef70392a474d41",
+        "after": "0eef70392a474d41",
+        "same": true
+      },
+      "unit/decimal": {
+        "before": "62373703656cec00",
+        "after": "62373703656cec00",
+        "same": true
+      },
+      "examples/arc-dial": {
+        "before": "2206fadd643df25d",
+        "after": "2206fadd643df25d",
+        "same": true
+      },
+      "examples/bytesio-format": {
+        "before": "c778c8121c484d68",
+        "after": "c778c8121c484d68",
+        "same": true
+      },
+      "examples/text-encodings": {
+        "before": "ed6dee140e5ea1ae",
+        "after": "ed6dee140e5ea1ae",
+        "same": true
+      },
+      "examples/heart-svg": {
+        "before": "edda399fccc59f7e",
+        "after": "edda399fccc59f7e",
+        "same": true
+      },
+      "examples/fixed-arrays": {
+        "before": "5806cc202c8ac5ae",
+        "after": "5806cc202c8ac5ae",
+        "same": true
+      },
+      "examples/nn-train": {
+        "before": "262d47e69b9787c0",
+        "after": "262d47e69b9787c0",
+        "same": true
+      },
+      "examples/video-write": {
+        "before": "50dee529130a35e0",
+        "after": "50dee529130a35e0",
+        "same": true
+      },
+      "examples/regex-log": {
+        "before": "82885e40a8b0b1f6",
+        "after": "82885e40a8b0b1f6",
+        "same": true
+      },
+      "examples/json-walk": {
+        "before": "4c960b3be9637e33",
+        "after": "4c960b3be9637e33",
+        "same": true
+      },
+      "examples/word-frequency": {
+        "before": "9e06b8a9476da378",
+        "after": "9e06b8a9476da378",
+        "same": true
+      },
+      "gen/match-20000": {
+        "before": "d9ee72fb3d619480",
+        "after": "d9ee72fb3d619480",
+        "same": true
+      }
+    },
+    "phaseTotalsBefore": {
+      "check": 494.9269580000007,
+      "lower": 172.35233500000209,
+      "tailrec": 33.54570699999658,
+      "inline": 284.7691229999982,
+      "devirt": 254.04621099999804,
+      "constprop": 523.8781239999998,
+      "bounds": 233.75067000000058,
+      "bulkfill": 80.88349899999685,
+      "bulkcopy": 98.15583600000082,
+      "presize": 78.996291999998,
+      "lcgunroll": 88.66133399999876,
+      "unroll": 83.4701270000021,
+      "rc": 321.8165440000016,
+      "hoist": 160.90158099999917,
+      "strength": 203.61083800000029,
+      "coalesce": 272.7454579999968,
+      "rcverify": 208.56445699999722,
+      "emit": 658.8326670000029,
+      "parse": 13.738208000000668
+    },
+    "phaseTotalsAfter": {
+      "check": 416.7201229999997,
+      "lower": 163.03366600000015,
+      "tailrec": 34.14683499999967,
+      "inline": 283.743625999998,
+      "devirt": 233.8827880000024,
+      "constprop": 517.3794170000021,
+      "bounds": 213.5674140000025,
+      "bulkfill": 80.5652910000008,
+      "bulkcopy": 95.62312500000144,
+      "presize": 74.09154199999921,
+      "lcgunroll": 84.84229100000243,
+      "unroll": 81.40954000000147,
+      "rc": 289.4461660000047,
+      "hoist": 154.76587500000005,
+      "strength": 202.37829300000124,
+      "coalesce": 255.4582080000016,
+      "rcverify": 202.56962599999918,
+      "emit": 573.695081999999,
+      "parse": 11.05291699999998
+    }
+  }
+}

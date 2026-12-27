@@ -21,6 +21,15 @@ import {
 } from "./naming-lints.js";
 import { ClosureCapture } from "./records.js";
 
+/**
+ * The shared empty answer for `noteLocalUse`'s recorder filter when the
+ * recorder stack is empty — the common shape (no closure literal is being
+ * checked anywhere up the frame stack). The array is only ever read
+ * (`some`, `recordInto`'s iteration), never written, so one instance serves
+ * every call and the per-read `filter` allocation disappears.
+ */
+const NO_CAPTURE_RECORDERS: CaptureRecorder[] = [];
+
 export function WithEnv<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   // ---------------------------------------------------------------------------
@@ -173,6 +182,17 @@ return class extends Base {
     kind: "function" | "local" | "type" | "member",
   ): void {
     const bare = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name;
+    // The cheap character predicate first: the overwhelming majority of
+    // names violate nothing, so the dedupe key string (a fresh template
+    // plus its hash) is built only when a violation is possible at all.
+    // The set is written only inside the violation branch below, so a name
+    // the predicate clears can never be a dedupe hit — ordering the tests
+    // changes nothing observable.
+    const suspect =
+      kind === "type" || kind === "member"
+        ? !isStylePascalCase(bare)
+        : bare.includes("_") && bare !== "self" && bare !== "_" && !BARE_BUILTIN_NAMES.has(bare);
+    if (!suspect) return;
     const key = `${nameSpan.start}:${name}`;
     if (this.namingWarned.has(key)) return;
     let violation: string | undefined;
@@ -613,7 +633,16 @@ return class extends Base {
         return;
       }
     }
-    const active = this.captureRecorders.filter((r) => r.baseDepth > binding.scopeIndex);
+    // The recorder stack is push/pop-scoped (one recorder per enclosing
+    // closure literal being checked), so an empty stack is exactly "no
+    // closure anywhere up the frame stack can capture this binding" — the
+    // filter below would answer empty. Hand the existing no-active branch a
+    // shared empty array instead of allocating a fresh one per local read.
+    const recorders = this.captureRecorders;
+    const active =
+      recorders.length === 0
+        ? NO_CAPTURE_RECORDERS
+        : recorders.filter((r) => r.baseDepth > binding.scopeIndex);
     if (active.length === 0) {
       if (binding.moved) {
         if (binding.movedKind === "slice") {
