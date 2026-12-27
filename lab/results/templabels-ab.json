@@ -1,0 +1,626 @@
+{
+  "record": "perfmem compile-phase occupancy: the compiler's peak RSS over the real corpus (one fresh child per entry and the whole-corpus single process), the compiled programs' wasm memory occupancy, the temp-labels lever's A/B, and the compile-phase heap profiles",
+  "date": "2026-12-27T06:59:04.604Z",
+  "method": "Every child compiles through the real pipeline (the phase mirror lab/compspeed-profile.mjs compiles). RSS columns are resourceUsage().maxRSS (macOS: bytes) \u2014 load-insensitive, the lane's claim; wall ms ride for sanity only. The wasm leg instantiates the real programs and reads initial/peak pages plus __rho_live_objects. The ab leg is the temp-labels lever's one-compiler A/B through lowerModule's own tempLabels lab switch; the profile leg summarizes node --heap-prof sampled allocations (16 KiB interval).",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "model": "Apple M4 Pro",
+    "cores": 12,
+    "memoryGib": 24,
+    "load_1m_start": 6.3720703125,
+    "load_1m_end": 6.23828125,
+    "load_note": "load is recorded for the wall columns' caveat only; the RSS/pages/bytes columns are load-insensitive and are the claim"
+  },
+  "legs": {
+    "ab": {
+      "rows": [
+        {
+          "name": "showcase/logsum",
+          "sourceBytes": 3379,
+          "on": {
+            "maxRss": 245874688,
+            "lowerRetainedHeapUsed": 65239392,
+            "wasmBytes": 277443,
+            "wallMs": [
+              755.936334,
+              897.1550830000001
+            ]
+          },
+          "off": {
+            "maxRss": 249905152,
+            "lowerRetainedHeapUsed": 62726248,
+            "wasmBytes": 277443,
+            "wallMs": [
+              774.088,
+              860.7048750000001
+            ]
+          },
+          "onMinusOffRss": -4030464,
+          "lowerRetainedDeltaBytes": 2513144,
+          "byteIdentity": true
+        },
+        {
+          "name": "showcase/mathpaper",
+          "sourceBytes": 1258,
+          "on": {
+            "maxRss": 230801408,
+            "lowerRetainedHeapUsed": 50662792,
+            "wasmBytes": 187958,
+            "wallMs": [
+              556.6250830000001,
+              666.005834
+            ]
+          },
+          "off": {
+            "maxRss": 224378880,
+            "lowerRetainedHeapUsed": 49169416,
+            "wasmBytes": 187958,
+            "wallMs": [
+              534.1419169999999,
+              601.832292
+            ]
+          },
+          "onMinusOffRss": 6422528,
+          "lowerRetainedDeltaBytes": 1493376,
+          "byteIdentity": true
+        },
+        {
+          "name": "showcase/imgkit",
+          "sourceBytes": 5065,
+          "on": {
+            "maxRss": 256442368,
+            "lowerRetainedHeapUsed": 70137512,
+            "wasmBytes": 287927,
+            "wallMs": [
+              852.9836660000001,
+              1039.183666
+            ]
+          },
+          "off": {
+            "maxRss": 249217024,
+            "lowerRetainedHeapUsed": 66948592,
+            "wasmBytes": 287927,
+            "wallMs": [
+              797.8754999999999,
+              839.3176250000001
+            ]
+          },
+          "onMinusOffRss": 7225344,
+          "lowerRetainedDeltaBytes": 3188920,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/json",
+          "sourceBytes": 50,
+          "on": {
+            "maxRss": 203784192,
+            "lowerRetainedHeapUsed": 46238264,
+            "wasmBytes": 1455,
+            "wallMs": [
+              367.30162499999994,
+              428.1569579999999
+            ]
+          },
+          "off": {
+            "maxRss": 194199552,
+            "lowerRetainedHeapUsed": 45041384,
+            "wasmBytes": 1455,
+            "wallMs": [
+              357.50862499999994,
+              400.981084
+            ]
+          },
+          "onMinusOffRss": 9584640,
+          "lowerRetainedDeltaBytes": 1196880,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/inflate",
+          "sourceBytes": 56,
+          "on": {
+            "maxRss": 151764992,
+            "lowerRetainedHeapUsed": 37342416,
+            "wasmBytes": 1456,
+            "wallMs": [
+              245.660708,
+              247.5061659999999
+            ]
+          },
+          "off": {
+            "maxRss": 158040064,
+            "lowerRetainedHeapUsed": 36816928,
+            "wasmBytes": 1456,
+            "wallMs": [
+              236.78933299999994,
+              238.93962499999998
+            ]
+          },
+          "onMinusOffRss": -6275072,
+          "lowerRetainedDeltaBytes": 525488,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/regex",
+          "sourceBytes": 51,
+          "on": {
+            "maxRss": 193478656,
+            "lowerRetainedHeapUsed": 38755048,
+            "wasmBytes": 1455,
+            "wallMs": [
+              287.74175,
+              278.5862910000001
+            ]
+          },
+          "off": {
+            "maxRss": 180862976,
+            "lowerRetainedHeapUsed": 38020384,
+            "wasmBytes": 1455,
+            "wallMs": [
+              250.854125,
+              279.12799999999993
+            ]
+          },
+          "onMinusOffRss": 12615680,
+          "lowerRetainedDeltaBytes": 734664,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/math",
+          "sourceBytes": 50,
+          "on": {
+            "maxRss": 129613824,
+            "lowerRetainedHeapUsed": 34567048,
+            "wasmBytes": 1455,
+            "wallMs": [
+              193.03420899999998,
+              220.86679199999998
+            ]
+          },
+          "off": {
+            "maxRss": 131350528,
+            "lowerRetainedHeapUsed": 34153200,
+            "wasmBytes": 1455,
+            "wallMs": [
+              196.065292,
+              220.62770900000004
+            ]
+          },
+          "onMinusOffRss": -1736704,
+          "lowerRetainedDeltaBytes": 413848,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/text",
+          "sourceBytes": 50,
+          "on": {
+            "maxRss": 123912192,
+            "lowerRetainedHeapUsed": 33175632,
+            "wasmBytes": 1455,
+            "wallMs": [
+              166.811667,
+              167.19804199999993
+            ]
+          },
+          "off": {
+            "maxRss": 122748928,
+            "lowerRetainedHeapUsed": 32946336,
+            "wasmBytes": 1455,
+            "wallMs": [
+              167.695083,
+              172.293833
+            ]
+          },
+          "onMinusOffRss": 1163264,
+          "lowerRetainedDeltaBytes": 229296,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/geom",
+          "sourceBytes": 55,
+          "on": {
+            "maxRss": 213221376,
+            "lowerRetainedHeapUsed": 56588528,
+            "wasmBytes": 1456,
+            "wallMs": [
+              535.1127919999999,
+              619.298125
+            ]
+          },
+          "off": {
+            "maxRss": 212467712,
+            "lowerRetainedHeapUsed": 54475712,
+            "wasmBytes": 1456,
+            "wallMs": [
+              536.996875,
+              577.826417
+            ]
+          },
+          "onMinusOffRss": 753664,
+          "lowerRetainedDeltaBytes": 2112816,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/image",
+          "sourceBytes": 56,
+          "on": {
+            "maxRss": 211927040,
+            "lowerRetainedHeapUsed": 53120304,
+            "wasmBytes": 1456,
+            "wallMs": [
+              499.39370799999995,
+              552.7567079999999
+            ]
+          },
+          "off": {
+            "maxRss": 205815808,
+            "lowerRetainedHeapUsed": 51351000,
+            "wasmBytes": 1456,
+            "wallMs": [
+              487.734291,
+              512.437792
+            ]
+          },
+          "onMinusOffRss": 6111232,
+          "lowerRetainedDeltaBytes": 1769304,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/nn",
+          "sourceBytes": 47,
+          "on": {
+            "maxRss": 185614336,
+            "lowerRetainedHeapUsed": 45234128,
+            "wasmBytes": 1455,
+            "wallMs": [
+              343.67708300000004,
+              401.2054579999999
+            ]
+          },
+          "off": {
+            "maxRss": 199426048,
+            "lowerRetainedHeapUsed": 44140872,
+            "wasmBytes": 1455,
+            "wallMs": [
+              338.639125,
+              376.2125
+            ]
+          },
+          "onMinusOffRss": -13811712,
+          "lowerRetainedDeltaBytes": 1093256,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/csv",
+          "sourceBytes": 49,
+          "on": {
+            "maxRss": 118865920,
+            "lowerRetainedHeapUsed": 32647672,
+            "wasmBytes": 1455,
+            "wallMs": [
+              147.834334,
+              177.19487500000002
+            ]
+          },
+          "off": {
+            "maxRss": 117604352,
+            "lowerRetainedHeapUsed": 32526520,
+            "wasmBytes": 1455,
+            "wallMs": [
+              152.10004199999997,
+              155.14250000000004
+            ]
+          },
+          "onMinusOffRss": 1261568,
+          "lowerRetainedDeltaBytes": 121152,
+          "byteIdentity": true
+        },
+        {
+          "name": "unit/decimal",
+          "sourceBytes": 57,
+          "on": {
+            "maxRss": 179322880,
+            "lowerRetainedHeapUsed": 43562224,
+            "wasmBytes": 1455,
+            "wallMs": [
+              322.179333,
+              357.746583
+            ]
+          },
+          "off": {
+            "maxRss": 178978816,
+            "lowerRetainedHeapUsed": 42577840,
+            "wasmBytes": 1455,
+            "wallMs": [
+              330.12245800000005,
+              374.85466699999995
+            ]
+          },
+          "onMinusOffRss": 344064,
+          "lowerRetainedDeltaBytes": 984384,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/arc-dial",
+          "sourceBytes": 7523,
+          "on": {
+            "maxRss": 320126976,
+            "lowerRetainedHeapUsed": 61442192,
+            "wasmBytes": 179618,
+            "wallMs": [
+              662.7277080000001,
+              720.9475
+            ]
+          },
+          "off": {
+            "maxRss": 241074176,
+            "lowerRetainedHeapUsed": 59080416,
+            "wasmBytes": 179618,
+            "wallMs": [
+              661.7917920000001,
+              722.3474169999997
+            ]
+          },
+          "onMinusOffRss": 79052800,
+          "lowerRetainedDeltaBytes": 2361776,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/bytesio-format",
+          "sourceBytes": 4834,
+          "on": {
+            "maxRss": 155385856,
+            "lowerRetainedHeapUsed": 33188736,
+            "wasmBytes": 29641,
+            "wallMs": [
+              165.05979100000002,
+              175.27516700000007
+            ]
+          },
+          "off": {
+            "maxRss": 143884288,
+            "lowerRetainedHeapUsed": 33062600,
+            "wasmBytes": 29641,
+            "wallMs": [
+              185.63412500000004,
+              176.18145800000002
+            ]
+          },
+          "onMinusOffRss": 11501568,
+          "lowerRetainedDeltaBytes": 126136,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/text-encodings",
+          "sourceBytes": 3664,
+          "on": {
+            "maxRss": 124649472,
+            "lowerRetainedHeapUsed": 34925184,
+            "wasmBytes": 26418,
+            "wallMs": [
+              186.720083,
+              190.17741599999994
+            ]
+          },
+          "off": {
+            "maxRss": 126500864,
+            "lowerRetainedHeapUsed": 34668536,
+            "wasmBytes": 26418,
+            "wallMs": [
+              195.402875,
+              180.7885
+            ]
+          },
+          "onMinusOffRss": -1851392,
+          "lowerRetainedDeltaBytes": 256648,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/heart-svg",
+          "sourceBytes": 4714,
+          "on": {
+            "maxRss": 241745920,
+            "lowerRetainedHeapUsed": 60946472,
+            "wasmBytes": 153491,
+            "wallMs": [
+              683.6597080000001,
+              770.5520410000001
+            ]
+          },
+          "off": {
+            "maxRss": 246415360,
+            "lowerRetainedHeapUsed": 58588928,
+            "wasmBytes": 153491,
+            "wallMs": [
+              641.197292,
+              694.194583
+            ]
+          },
+          "onMinusOffRss": -4669440,
+          "lowerRetainedDeltaBytes": 2357544,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/fixed-arrays",
+          "sourceBytes": 4029,
+          "on": {
+            "maxRss": 105889792,
+            "lowerRetainedHeapUsed": 30302528,
+            "wasmBytes": 9816,
+            "wallMs": [
+              133.790417,
+              134.06420799999995
+            ]
+          },
+          "off": {
+            "maxRss": 106086400,
+            "lowerRetainedHeapUsed": 30269520,
+            "wasmBytes": 9816,
+            "wallMs": [
+              119.60670799999997,
+              129.62708299999997
+            ]
+          },
+          "onMinusOffRss": -196608,
+          "lowerRetainedDeltaBytes": 33008,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/nn-train",
+          "sourceBytes": 4767,
+          "on": {
+            "maxRss": 233062400,
+            "lowerRetainedHeapUsed": 53359968,
+            "wasmBytes": 86029,
+            "wallMs": [
+              505.11858399999994,
+              545.2412079999999
+            ]
+          },
+          "off": {
+            "maxRss": 233340928,
+            "lowerRetainedHeapUsed": 51736568,
+            "wasmBytes": 86029,
+            "wallMs": [
+              521.6070000000001,
+              547.4013329999998
+            ]
+          },
+          "onMinusOffRss": -278528,
+          "lowerRetainedDeltaBytes": 1623400,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/video-write",
+          "sourceBytes": 3493,
+          "on": {
+            "maxRss": 175751168,
+            "lowerRetainedHeapUsed": 36578480,
+            "wasmBytes": 38958,
+            "wallMs": [
+              226.270375,
+              225.58970799999997
+            ]
+          },
+          "off": {
+            "maxRss": 171229184,
+            "lowerRetainedHeapUsed": 36302976,
+            "wasmBytes": 38958,
+            "wallMs": [
+              213.82858299999998,
+              205.700833
+            ]
+          },
+          "onMinusOffRss": 4521984,
+          "lowerRetainedDeltaBytes": 275504,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/regex-log",
+          "sourceBytes": 4157,
+          "on": {
+            "maxRss": 215384064,
+            "lowerRetainedHeapUsed": 48287040,
+            "wasmBytes": 82500,
+            "wallMs": [
+              407.01591699999994,
+              477.47225000000003
+            ]
+          },
+          "off": {
+            "maxRss": 214564864,
+            "lowerRetainedHeapUsed": 46986560,
+            "wasmBytes": 82500,
+            "wallMs": [
+              413.314125,
+              453.11370799999986
+            ]
+          },
+          "onMinusOffRss": 819200,
+          "lowerRetainedDeltaBytes": 1300480,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/json-walk",
+          "sourceBytes": 4330,
+          "on": {
+            "maxRss": 213188608,
+            "lowerRetainedHeapUsed": 48223616,
+            "wasmBytes": 82728,
+            "wallMs": [
+              426.65379199999995,
+              460.3530420000001
+            ]
+          },
+          "off": {
+            "maxRss": 208764928,
+            "lowerRetainedHeapUsed": 46985488,
+            "wasmBytes": 82728,
+            "wallMs": [
+              430.63583300000005,
+              452.8464580000001
+            ]
+          },
+          "onMinusOffRss": 4423680,
+          "lowerRetainedDeltaBytes": 1238128,
+          "byteIdentity": true
+        },
+        {
+          "name": "examples/word-frequency",
+          "sourceBytes": 2282,
+          "on": {
+            "maxRss": 117719040,
+            "lowerRetainedHeapUsed": 33151384,
+            "wasmBytes": 15321,
+            "wallMs": [
+              145.80962500000004,
+              156.117709
+            ]
+          },
+          "off": {
+            "maxRss": 117243904,
+            "lowerRetainedHeapUsed": 33061072,
+            "wasmBytes": 15321,
+            "wallMs": [
+              138.83545900000001,
+              147.028458
+            ]
+          },
+          "onMinusOffRss": 475136,
+          "lowerRetainedDeltaBytes": 90312,
+          "byteIdentity": true
+        },
+        {
+          "name": "gen/match-20000",
+          "sourceBytes": 350505,
+          "on": {
+            "maxRss": 446038016,
+            "lowerRetainedHeapUsed": 126031952,
+            "wasmBytes": 846684,
+            "wallMs": [
+              2237.6604169999996,
+              2826.6004169999997
+            ]
+          },
+          "off": {
+            "maxRss": 424378368,
+            "lowerRetainedHeapUsed": 106244840,
+            "wasmBytes": 846684,
+            "wallMs": [
+              2150.8297079999998,
+              2403.0659589999996
+            ]
+          },
+          "onMinusOffRss": 21659648,
+          "lowerRetainedDeltaBytes": 19787112,
+          "byteIdentity": true
+        }
+      ],
+      "note": "one fresh child per side, interleaved on/off per entry; both sides ride one compiler through lowerModule's tempLabels lab switch; lowerRetainedDelta is the exact channel (post-gc heapUsed at the lower phase boundary, the finished IR held \u2014 the labels' own live cost), maxRSS the noisy occupancy corroborator"
+    }
+  },
+  "byteIdentityGate": "pass \u2014 every measured pair's wasm hashes equal across the sides (24 pairs)",
+  "elapsedMs": 75841.91954199999,
+  "reading": "Every measured pair is byte-identical (24 pairs; the labels never enter the bytes). Exact channel (post-gc heapUsed at the lower phase boundary, the finished IR held): the labels cost 43.70 MiB of live heap summed over the corpus, dominated by gen/match-20000 at 18.87 MiB and showcase/imgkit at 3.04 MiB, showcase/logsum at 2.40 MiB, examples/arc-dial at 2.25 MiB; entries whose lowering mints few temporaries sit at the sub-MiB level, as the string-count argument predicts. The maxRSS channel swings both directions (V8 heap-growth heuristics: 8 entries show a >5 MiB positive swing, the rest inside the noise band) and corroborates only loosely \u2014 the record claims the exact column.",
+  "verdict": "the lever holds: a release build never mints the label strings (exact live-heap delta 43.70 MiB across the corpus is what a debug-instrumented compile pays), the bytes never move, and no release-path reader of a temporary's name exists (the wasm name section carries function names only, the rho_debug step map is debugFull-only over scope-bound user locals, the unwind diagnostics fall back to local<slot>)."
+}

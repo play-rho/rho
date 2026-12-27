@@ -32,10 +32,13 @@
  *   visible and the skip list cannot rot silently.
  * - the npm-first catalog law: every package in
  *   `tools/public-packages.mjs`'s PUBLIC list has a README whose install
- *   block installs that package from the registry by name, carries no
- *   parent-relative path (the `../` spellings presume a checkout tree;
- *   the maintainer tarball recipes live in CONTRIBUTING.md, pinned here)
- *   and no source-build workaround, and every relative link resolves. The
+ *   block installs that package from the registry by name — `npm install`
+ *   for the tool packages, `rho add` for the rho source packages (the
+ *   rho-project dependency command; the npm two-step is the prose-level
+ *   fallback) — carries no parent-relative path (the `../` spellings
+ *   presume a checkout tree; the maintainer tarball recipes live in
+ *   CONTRIBUTING.md, pinned here) and no source-build workaround, and
+ *   every relative link resolves. The
  *   `@rho-libs/*` READMEs' rho examples compile and run clean through the
  *   real compiler over the real package sources, and each example prints
  *   exactly the lines its prose states.
@@ -659,8 +662,14 @@ describe("@play-rho/std README", () => {
   const s = scratch("std");
   after(() => s.clean());
 
-  it("carries an install block naming this package (the registry call itself stays manual)", () => {
-    assert.ok(installLine(markdown).startsWith("npm install @play-rho/std"));
+  it("carries a rho add block naming this package — the rho-project dependency command", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.startsWith("rho add"));
+    assert.ok(block, "no fenced rho add block — a rho source package teaches the rho-project flow");
+    assert.ok(block.code.includes("@play-rho/std"), "the rho add block does not name the package");
+    assert.ok(
+      markdown.includes("`npm install @play-rho/std`"),
+      "the manual fallback (the same entry beside npm install) is spelled for the reader",
+    );
   });
 
   it("the `import \"std/json\";` fragment compiles through the real std dependency", async () => {
@@ -1241,8 +1250,20 @@ describe("every public package README (the release catalog), the npm-first law",
     const markdown = existsSync(path) ? readFileSync(path, "utf8") : "";
 
     it(`${name}: the install block installs this package from the registry`, () => {
-      const block = fencedBlocks(markdown).find((b) => b.code.startsWith("npm install"));
-      assert.ok(block, "no fenced npm install block — the README must teach the registry install");
+      // A rho source package (std, every @rho-libs/*) is consumed by a rho
+      // project: its install instruction is `rho add <name>` — the command
+      // that records the manifest route and installs through the project's
+      // package manager. A tool package is installed by npm directly. Both
+      // spellings name the registry package; neither installs a tarball.
+      const isSource = pkg === "std" || pkg.startsWith("rho-libs/");
+      const lead = isSource ? "rho add" : "npm install";
+      const block = fencedBlocks(markdown).find((b) => b.code.startsWith(lead));
+      assert.ok(
+        block,
+        isSource
+          ? "no fenced rho add block — a rho source package teaches the rho-project dependency command"
+          : "no fenced npm install block — the README must teach the registry install",
+      );
       assert.ok(
         block.code.includes(name),
         `the install block does not name ${name}: ${block.code.split("\n")[0]}`,
@@ -1251,6 +1272,18 @@ describe("every public package README (the release catalog), the npm-first law",
         !block.code.includes("tgz"),
         "the install block installs a tarball instead of the published package",
       );
+      if (isSource) {
+        // The two-step is the documented fallback, spelled once in prose —
+        // never the fenced flow a reader copies.
+        assert.ok(
+          markdown.includes(`\`npm install ${name}\``),
+          "the manual fallback (the same entry beside npm install) is spelled for the reader",
+        );
+        assert.ok(
+          !fencedBlocks(markdown).some((b) => b.code.startsWith("npm install") && b.code.includes(name)),
+          "a fenced npm install block rides beside the rho add flow — the two-step is prose-level fallback only",
+        );
+      }
     });
 
     it(`${name}: no parent-relative path and no source-build workaround`, () => {

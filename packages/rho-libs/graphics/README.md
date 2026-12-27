@@ -7,16 +7,18 @@ the PDF writer.
 
 ## Install
 
-Declare the dependency in your project's `rho.toml` and install the package
-with npm:
+In a rho project, add the package by name: `rho add` records the route the
+imports spell in the manifest's `[dependencies]` and installs the package
+through the project's package manager — the manual fallback is the same
+entry beside `npm install @rho-libs/graphics`:
+
+```sh
+rho add @rho-libs/graphics
+```
 
 ```toml
 [dependencies]
 graphics = { package = "@rho-libs/graphics", version = "^0.1.0" }
-```
-
-```sh
-npm install @rho-libs/graphics
 ```
 
 `import "graphics/<module>";` then resolves under
