@@ -359,8 +359,10 @@ HANDLE edge (code 21) — which may reference any id; today's
 producer never writes a back-reference (the checker still refuses
 recursive shapes at the boundary outright — the handle positions it spells
 are the handle face's method receivers, a type's own `self`, and no shape
-record reaches one), and a link door — the flat set only — carries no
-composite at all.
+record reaches one), and a link door carries the boundary set's composites
+as the heap records they already are — the one row that cannot name the
+type it carried (the `array-packed` kind's stride-only record) has no
+spelling, and the surface narrows that door out rather than guessing.
 
 **The exported-type table** (record 5) carries the `#[export]`-annotated
 types' pool ids in the deterministic definition order — the structs in
@@ -705,10 +707,15 @@ a compiler's mangled name). Generics monomorphize per module — each
 instantiation of a generic gets its own layout and its own id, and the
 section's composite kinds carry the canonical mangled key
 (`Pair[i32, string]`) so a consumer spells the type without re-deriving
-it. The link's doors cross the flat kinds only (chapter 6's case (b)),
-whose heap shapes are the built-in tags above — a flat crossing needs no
-id agreement; the canonical ids are the identity a composite crossing and
-the handle surface read.
+it. The link's doors cross the export boundary's own set (chapter 6's
+case (b)): the flat kinds' heap shapes are the built-in tags above — a
+flat crossing needs no id agreement — and a composite crossing rides the
+shared core heap as the heap object it already is, the canonical ids the
+identity the crossing and the handle surface read. A dependency whose
+capability list names the `canonical-flat` policy crosses its composite
+GROUP doors as the flat member expansion — a wire the consumer's plain
+call does not speak — and its synthesized surface keeps every heap shape
+out.
 
 **Tuples** are structs: anonymous, positional fields named `"0"`, `"1"`,
 ..., same heap layout, same reference-counting, same disposal walk; the
@@ -1190,11 +1197,14 @@ each has its own law:
   is unlisted refuses naming the two fixes (E0239: depend on the
   package's sources, or ask its owner to list the instantiation). A listed
   key that is not an instantiation spelling of the package refuses
-  (E0240), and one whose signature leaves the flat door boundary set —
-  the kinds a shared-heap call hands over raw (the scalars, string,
-  Bytes, the scalar arrays); a composite or a fn value has no door
-  spelling — refuses (E0241). Chapter 9 carries the link path's loading
-  mechanics.
+  (E0240), and one whose signature leaves the instantiation keys' own gate
+  — the flat set, the kinds a shared-heap call hands over raw (the
+  scalars, string, Bytes, the scalar arrays) — refuses (E0241). The doors
+  of the package's plain exports carry the export boundary's own set on
+  both positions — the surface spells the composites whole, the named
+  shapes as the `pub` declarations the signatures need — and an fn value
+  has no door spelling anywhere (E0246). Chapter 9 carries the link
+  path's loading mechanics.
 - **(c) rho against a foreign module with no section.** A C-shaped
   signature under `extern "ns" fn ...` (chapter 8): the foreign module
   imports rho's `memory` and calls the exported functions through their
@@ -1296,12 +1306,12 @@ shapes of twelve bytes (hash low word, hash high word, id) below the
 dynamic window — zero-initialized, allocator-free, and never touched by a
 heap that starts at the window; a chain that names more shapes than the
 registry holds meets the intern's 0 answer and the loader refuses naming
-the count. The flat doors (case (b)) need none of this — their kinds are
-the built-in tags' shapes, and the hash agreement a door's signature
-already carries is the whole identity a raw crossing needs — so a chain
-of flat doors runs correctly against a core that predates the registry;
-a core lacking the export refuses a chain that registers naming the
-rebuild.
+the count. A door's flat crossings (case (b)'s flat kinds) need none of
+this — their kinds are the built-in tags' shapes, and the hash agreement
+a door's signature already carries is the whole identity a raw crossing
+needs — so a chain of flat crossings runs correctly against a core that
+predates the registry; a core lacking the export refuses a chain that
+registers naming the rebuild.
 
 ## 7 · Export naming {#naming}
 
@@ -1361,15 +1371,17 @@ The export surface has three classes, and the law separates them:
   the always-on ones (`memory`, `__rho_live_objects`, `__rho_trap_leaked`,
   `rho_trap`, the getters) and none of the conditional ones.
 - **Link doors** — a library build's second spelling of every entry
-  export whose signature crosses the flat door boundary set: the same
-  function index under the `$name` spelling (`$shout` beside `shout`) —
-  a name no rho identifier can spell, so a rho caller and a host caller
-  cannot collide. The section's link record keys each door by its
-  signature's content hash (chapter 2), and the consumer's link binds the
-  program's imports to the pruned module's doors (chapter 6's case (b)).
-  A signature carrying any other shape has no door spelling — the door
-  set is the flat kinds, and an export whose signature leaves it ships
-  no door.
+  export: the same function index under the `$name` spelling (`$shout`
+  beside `shout`) — a name no rho identifier can spell, so a rho caller
+  and a host caller cannot collide. The door's signature is the export
+  boundary's own: the crossing carries the kinds the host face carries,
+  the composites as the heap records they already are (chapter 6's case
+  (b)). The section's link record keys each door by its signature's
+  content hash (chapter 2), and the consumer's link binds the program's
+  imports to the pruned module's doors (chapter 6's case (b)). A build
+  naming the `canonical-flat` policy crosses its composite GROUP doors
+  as the flat member expansion — a wire the consumer's plain call does
+  not speak — and its synthesized surface keeps the heap shapes out.
 - **Entry exports** — the names the `#[export]` law puts on the boundary.
   `#[export]` on a root-module `pub fn` exports it under its rho name,
   verbatim; `#[export("jsName")]` renames it — the wasm export section, the
