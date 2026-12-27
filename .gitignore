@@ -1,4 +1,7 @@
-node_modules/
+# Without the trailing slash so a `node_modules` SYMLINK is covered too: git
+# matches a symlink as a file, and a worktree that shares the main checkout's
+# install through a symlink would otherwise show as untracked dirt.
+node_modules
 dist/
 .rho-cache/
 .rho-build-identity.json
