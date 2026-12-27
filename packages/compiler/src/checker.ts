@@ -33,6 +33,7 @@ import { WithShow } from "./checker/show.js";
 import { WithEqCmp } from "./checker/eqcmp.js";
 import { WithPacked } from "./checker/packed.js";
 import { WithClone } from "./checker/clone.js";
+import { WithPrimOperatorTraits } from "./checker/prim-traits.js";
 import { WithKeys } from "./checker/keys.js";
 import { WithJson } from "./checker/json.js";
 import { WithOperators } from "./checker/operators.js";
@@ -116,6 +117,7 @@ const CheckerFull =
   WithEqCmp(
   WithPacked(
   WithClone(
+  WithPrimOperatorTraits(
   WithKeys(
   WithJson(
   WithOperators(
@@ -139,6 +141,7 @@ const CheckerFull =
   WithAsync(
   WithRealtime(
     Checker,
+  )
   )
   )
   )

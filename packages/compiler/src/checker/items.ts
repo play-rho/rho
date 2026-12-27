@@ -58,6 +58,7 @@ import {
   makeIndexTraitDecl,
   makeOperatorTraitDecl,
   makeShowTraitDecl,
+  primOperatorTraitSupport,
 } from "./trait-decls.js";
 
 export function WithItems<TBase extends CheckerCtor>(Base: TBase) {
@@ -802,6 +803,16 @@ return class extends Base {
     // flow into any generic position bounded by `T: Shape` (dispatch stays
     // dynamic inside the instance body).
     if (type.kind === "dyn") return type.traitName === trait;
+    // The operator traits' primitive half: the compiler itself is the impl,
+    // wherever the trait's operator is defined by the builtin operand rules.
+    // The answer is a table read, never a materialization — a bound emits no
+    // code (the operator keeps its machine op; the method spelling
+    // materializes `prim-traits.ts`'s impl on demand). An operator trait is
+    // never a trait object (`other: Self` refuses the vtable), so no dyn
+    // path can consult this branch.
+    if (type.kind === "prim" && OPERATOR_TRAIT_NAMES.has(trait)) {
+      return primOperatorTraitSupport(trait, type.name);
+    }
     if (this.traitImpls.get(trait)?.has(typeName(type))) return true;
     if (type.kind === "struct" || type.kind === "enum") {
       const base = type.def.genericBase;
@@ -1037,9 +1048,9 @@ return class extends Base {
             }
           }
         }
-        if (!this.hasTraitImpl(trait.name, concrete)) {
+        if (!this.hasTraitImpl(trait.name, concrete) && !this.builtinBoundHolds(trait.name, concrete)) {
           this.error(
-            `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
+            `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')${this.primitiveBoundNote(trait.name, concrete)}`,
             span,
             "E0230",
           );
@@ -1050,6 +1061,34 @@ return class extends Base {
     // holds at this instantiation exactly when the concrete argument's impl
     // binds `Item` as `i32`.
     this.checkAssocConstraintsSatisfied(bounds, bindings, span, declName);
+  }
+
+  /**
+   * The builtin machinery's own bound half, for the traits whose primitive
+   * answer is not an impl function: `Show` on a primitive prints through the
+   * scalar formatters (no printer exists to materialize — `canShow` is the
+   * law), so the bound holds without registering anything. The operator
+   * traits answer inside `hasTraitImpl` itself; everything else needs a
+   * real impl and stays refused here.
+   */
+  builtinBoundHolds(trait: string, concrete: RhoType): boolean {
+    if (trait === "Show" && concrete.kind === "prim") {
+      return this.canShow(concrete, new Set());
+    }
+    return false;
+  }
+
+  /**
+   * The primitive note on an unsatisfied bound: when the concrete argument
+   * is a primitive and the bound names an operator trait, the refusal says
+   * what the trait holds on here — the trait rides its operator, and the
+   * operator is defined on a fixed set of widths (`Cmp` orders the numerics
+   * and char, `Rem` and the bitwise/shift traits live on the integer
+   * widths). Every other miss keeps the plain wording.
+   */
+  primitiveBoundNote(trait: string, concrete: RhoType): string {
+    if (concrete.kind !== "prim" || !OPERATOR_TRAIT_NAMES.has(trait)) return "";
+    return ` — the trait holds on a primitive only where its operator is defined: '${typeName(concrete)}' carries none of '${trait}'`;
   }
 
   /**
