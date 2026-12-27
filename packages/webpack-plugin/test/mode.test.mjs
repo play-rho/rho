@@ -182,7 +182,7 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug", () => {
       const text = json.errors.map((e) => e.message).join("\n");
       assert.ok(text.length > 0, "the build refuses the undeclared std import");
       assert.match(text, /imports 'std\/math'/);
-      assert.match(text, /declare it in rho\.toml's \[dependencies\]/);
+      assert.match(text, /run 'rho add @play-rho\/std'/);
       assert.throws(() => rhoWebpackPlugin({ stdRoot: "/tmp/vendor" }), /unknown rhoWebpackPlugin option 'stdRoot'/);
       assert.throws(() => rhoWebpackPlugin({ manifest: "./rho.toml" }), /manifest.*renamed to 'config'/);
       // Declaring the route (and the install) compiles the same project.

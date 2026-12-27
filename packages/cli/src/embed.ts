@@ -430,9 +430,9 @@ export function resolverWithStdCure(
         imported === STD_ROUTE_NAME || !imported.endsWith(".rho") ? imported : imported.slice(0, -".rho".length);
       throw new RhoEmbedError(
         `${displayPathOf(importingFile)} imports '${named}' — the standard library is an ordinary package: ` +
-          `declare it in rho.toml's [dependencies] ` +
-          `('${STD_ROUTE_NAME} = { package = "@play-rho/std", version = "^0.1.0" }') and run ` +
-          `'npm install @play-rho/std'`,
+          `run 'rho add @play-rho/std' (it declares ` +
+          `'${STD_ROUTE_NAME} = { package = "@play-rho/std", version = "^0.1.0" }' in rho.toml's [dependencies] and installs it), ` +
+          `or declare that entry and run 'npm install @play-rho/std' by hand`,
       );
     }
     return answer;

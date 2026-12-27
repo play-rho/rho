@@ -113,6 +113,24 @@ current directory.
   entries. A dependency-free single-file `rho run` stays a convenience;
   once it has imports or joins a project it gets a manifest.
 
+The npm side of `rho add` is always `package.json`'s **`dependencies`**
+table, keyed by the **actual npm package name** and the authored range —
+never the rho route alias, never `devDependencies` or `peerDependencies`.
+For example `rho add @rho-libs/ndarray` writes
+`ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }` into
+`rho.toml` and `"@rho-libs/ndarray": "^0.1.0"` into `package.json`;
+with `--as nd` the rho route becomes `nd` while the package.json key
+stays `@rho-libs/ndarray` (no npm `alias` protocol is used). The package
+manager installs it and writes the lockfile; `rho` never hand-writes a
+lockfile. A pure rho library's package.json is the generated projection
+of rho.toml (rho add edits rho.toml, then regenerates that projection);
+a mixed app's authored package.json keeps its JS dependencies and
+scripts, with rho add/remove touching only the rho dependency keys that
+the projection also owns. A rho application without package.json gets a
+minimal one from rho add so npm can record the declared dependency.
+JS-only tooling (bundler plugins, CLIs, test runners) stays npm-managed
+in `devDependencies` and is not a `rho add` concern.
+
 The tools recognize the modes by the presence of rho source and its
 project manifest, not by probing package names. When Vite/esbuild/
 webpack compiles a `.rho` import, or the LSP opens a rho workspace, it
