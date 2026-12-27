@@ -114,13 +114,13 @@ import "std/hash";
 pub const WIRE_VARINT: i32 = 0;
 
 /// The wire type of a fixed 64-bit little-endian payload.
-pub const WIRE_FIXED64: i32 = 1;
+const WIRE_FIXED64: i32 = 1;
 
 /// The wire type of a length-delimited payload (varint length, then bytes).
 pub const WIRE_LEN: i32 = 2;
 
 /// The wire type of a fixed 32-bit little-endian payload.
-pub const WIRE_FIXED32: i32 = 5;
+const WIRE_FIXED32: i32 = 5;
 
 // The field-id window the key shape carries: 1..=0x1FFFFFFF (the same
 // 29-bit window protobuf reserves; 0 is the reserved no-field id).
@@ -196,7 +196,7 @@ impl From[io.IoErr] for CdcErr {
 /// writers, advanced in place. The tagged writers validate the field id
 /// and answer `Result[unit, CdcErr]`; the raw writers cannot fail (the
 /// buffer grows) and answer nothing.
-pub struct Encoder {
+struct Encoder {
   w: io.Writer,
 }
 

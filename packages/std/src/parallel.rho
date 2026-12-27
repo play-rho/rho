@@ -879,7 +879,7 @@ pub fn queueCap(base: i32) -> i32 {
 /// The methods fold to the free functions at the inliner; the layout
 /// outlives the handle, because the region is immortal.
 #[cfg(threads)]
-pub struct Queue {
+struct Queue {
   base: i32,
 }
 

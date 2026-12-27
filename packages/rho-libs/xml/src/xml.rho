@@ -119,7 +119,7 @@
 /// matching quote wrapped the value (false for an unquoted HTML-style
 /// run, and for the valueless attribute, whose value is ""). Fields are
 /// read-only data: the tokenizer builds them, callers read them.
-pub struct Attr {
+struct Attr {
   name: string,
   value: string,
   quoted: bool,

@@ -570,7 +570,7 @@ impl VideoFrame {
   }
 
   /// The pixel format the construction stated.
-  pub fn pixelFormat(self) -> PixelFormat {
+  fn pixelFormat(self) -> PixelFormat {
     self.format
   }
 
@@ -1132,7 +1132,7 @@ pub fn newPool(width: i32, height: i32, f: PixelFormat) -> Result[Pool, CodecErr
 
 /// The encode request's options: the key-frame flag. Build with
 /// `encodeOpts`; the field is the constructor's to spell.
-pub struct EncodeOpts {
+struct EncodeOpts {
   keyFrame: bool,
 }
 
@@ -1178,7 +1178,7 @@ impl Chunk {
 /// the host encoder closes when the value's strong count reaches zero.
 /// The fields are private by convention — the `impl Encoder` methods are
 /// the whole surface.
-pub struct Encoder {
+struct Encoder {
   h: i32,
   width: i32,
   height: i32,
@@ -1428,7 +1428,7 @@ pub fn tsBefore(a: i64, b: i64) -> bool {
 /// Build one with `yuvView`; copies share the ONE view (the planes are
 /// rho's own `Bytes`, immutable by the view's law — an edit path makes a
 /// new view through `makeFrameAt`, the frame round trip).
-pub struct YuvView {
+struct YuvView {
   width: i32,
   height: i32,
   y: Bytes,

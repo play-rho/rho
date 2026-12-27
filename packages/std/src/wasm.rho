@@ -142,7 +142,7 @@
 /// fn main() -> i32 {
 ///   match wasm.readAbi(emptyAbiModule()) {
 ///     Some(abi) => {
-///       println("abi ${abi.version}.${wasm.RHO_ABI_MINOR}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
+///       println("abi ${abi.version}, core ${abi.coreMajor}.${abi.coreMinor}, ${abi.exports.len()} exports, ${abi.values.len()} pool rows");
 ///     },
 ///     None => {
 ///       println("refused");
@@ -157,11 +157,11 @@
 /// little-endian, no LEB). The numbering restarted at 1.0 when the section
 /// gained its record grammar; a module whose abiMajor differs is refused
 /// whole, and a higher abiMinor loads (its unknown clear-bit records skip).
-pub const RHO_ABI_MAJOR: u32 = 1;
+const RHO_ABI_MAJOR: u32 = 1;
 
 /// The minor half of the pair: an addition to the section bumps it and an
 /// older reader skips what it does not know — it never refuses at load.
-pub const RHO_ABI_MINOR: u32 = 0;
+const RHO_ABI_MINOR: u32 = 0;
 
 /// The record kinds, in the fixed order the emitter writes them. Bit 7 of
 /// a record's kind byte is the must-understand bit; every kind this unit
@@ -228,7 +228,7 @@ pub enum ExportKind {
 /// kinds' nested records ride as pool indices (`typeIndex`-carrying rows
 /// below), never as nested values — a rho type cannot mirror a recursive
 /// shape, and the pool order is the decode order.
-pub struct AbiValue {
+struct AbiValue {
   kind: ValueKind,
   /// The record's name: the prim name for a scalar, the declared name (or
   /// the canonical mangled key) for the composite kinds, empty otherwise.
@@ -253,7 +253,7 @@ pub struct AbiValue {
 
 /// One field of a struct record: the field's name, its absolute byte offset
 /// from the object start (fields begin at +12), and its VALUE's pool index.
-pub struct AbiField {
+struct AbiField {
   name: string,
   offset: u32,
   typeIndex: i32,
@@ -262,13 +262,13 @@ pub struct AbiField {
 /// One variant of an enum record: the name and the payload slots, each with
 /// its absolute offset (slots begin at +12; the variant rides the type-tag
 /// word's high half) and its VALUE's pool index.
-pub struct AbiVariant {
+struct AbiVariant {
   name: string,
   slots: Array[AbiSlot],
 }
 
 /// One payload slot of an enum variant.
-pub struct AbiSlot {
+struct AbiSlot {
   offset: u32,
   typeIndex: i32,
 }
@@ -278,7 +278,7 @@ pub struct AbiSlot {
 /// carry the prim name and the value read in its own width (a bool as 0/1,
 /// the 32-bit scalars sign-extended except `u32`, which reads back
 /// unsigned); string rows carry the value in `strValue`.
-pub struct AbiDefault {
+struct AbiDefault {
   isString: bool,
   typeName: string,
   intValue: i64,
@@ -290,7 +290,7 @@ pub struct AbiDefault {
 /// empty when the producer recorded none), the VALUE's pool index, and the
 /// trailing default when the parameter carries one (v4; an import refuses
 /// defaults, so its rows answer None).
-pub struct AbiParam {
+struct AbiParam {
   name: string,
   typeIndex: i32,
   defaultValue: Option[AbiDefault],
@@ -299,7 +299,7 @@ pub struct AbiParam {
 /// One export the section records: the wasm export's name, its kind, the
 /// parameters in order, and the optional result's pool index (-1 for a unit
 /// result).
-pub struct AbiExport {
+struct AbiExport {
   name: string,
   kind: ExportKind,
   params: Array[AbiParam],
@@ -315,7 +315,7 @@ pub struct AbiExport {
 /// the row's trailing cell: 1 spells a `throws`-marked group, whose
 /// boundary-catch law wraps the declared return into
 /// `Result[T, JsError]` (the row's own result edge is that composite).
-pub struct AbiImport {
+struct AbiImport {
   module: string,
   field: string,
   params: Array[AbiParam],
@@ -329,7 +329,7 @@ pub struct AbiImport {
 /// handle class, whose `pub` inherent methods the boundary exports — each
 /// method's wasm export row rides the exports record, spelled
 /// `TypeName.method` whole.
-pub struct AbiHandle {
+struct AbiHandle {
   /// The exported type's pool index (the `Abi.values` row).
   typeIndex: i32,
   /// The methods the face names, in declaration order (the method table's
@@ -339,7 +339,7 @@ pub struct AbiHandle {
 
 /// The whole section, decoded: the identity fields, the boundary surface,
 /// and the flat VALUE pool every row indexes into.
-pub struct Abi {
+struct Abi {
   /// The abiMajor the section's prologue carries (the reader refuses any
   /// other major; a higher abiMinor loads).
   version: u32,

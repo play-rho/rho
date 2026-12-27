@@ -42,6 +42,12 @@ lab/.csvsize-old/
 # record JSONs beside it stay tracked.
 lab/mem/results/run.json
 
+# The walls re-take's refresh records (lab/walls-retake.mjs --out): written
+# per re-take into lab/results/walls-retake/, read back by that re-take's
+# comparison legs, not provenance — the pinned records they refresh stay
+# tracked where they already live.
+lab/results/walls-retake/
+
 # The canvas interop probe generated artifacts (the test writes them fresh per run)
 demo/interop/canvas-host/bad-call.mjs
 demo/interop/canvas-host/tsconfig.bad.json
