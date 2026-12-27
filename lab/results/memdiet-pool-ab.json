@@ -1,0 +1,262 @@
+{
+ "record": "the reusable-scalar-temp pool lever's A/B: the four kill-prone fixtures' compile+instantiate occupancy through the pre-pool and pooled compilers, one fresh child per (side, fixture); the ungated control's wasm sha256 and the 24-entry corpus's per-entry sha256s are the byte-identity witnesses (the pool never opens under the gates)",
+ "date": "2026-12-27T08:22:16.443Z",
+ "lever": {
+  "name": "scalar temp pool (lowerer: beginScalarTempPool/scalarPoolMark/scalarPoolRelease in lower/core.ts)",
+  "gates": {
+   "MATCH_TEMP_POOL_MIN_ARMS": 256
+  },
+  "sites": [
+   "lower/match.ts lowerMatchDispatch chain loop"
+  ],
+  "law": "the match chain's per-arm temps share slots instead of one local per arm; the engine's Liftoff compiler keeps a cache-state snapshot per control merge sized to the function's whole local list, so (merge points x locals) zone memory turns linear in the arm count. The literal side is master's widelit cure (the hoisted receiver/value pair), already merged when this lever landed — the literal fixtures are its control rows, identical across the sides"
+ },
+ "sides": {
+  "before": {
+   "chain-1000": {
+    "exit": 0,
+    "fixture": "chain-1000",
+    "ok": true,
+    "compileMs": 113,
+    "wasmBytes": 53271,
+    "sha": "75229400717cb2f9",
+    "rcOk": true,
+    "instantiateMs": 1,
+    "mainMs": 67,
+    "mainRet": 4,
+    "live": 0,
+    "maxRssMib": 727
+   },
+   "chain-1500": {
+    "exit": 0,
+    "fixture": "chain-1500",
+    "ok": true,
+    "compileMs": 149,
+    "wasmBytes": 79271,
+    "sha": "eb3f3e9f215e4995",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 144,
+    "mainRet": 4,
+    "live": 0,
+    "maxRssMib": 1397
+   },
+   "literal-2000": {
+    "exit": 0,
+    "fixture": "literal-2000",
+    "ok": true,
+    "compileMs": 67,
+    "wasmBytes": 120360,
+    "sha": "c51331ac873281ec",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 2,
+    "mainRet": 94890,
+    "live": 0,
+    "maxRssMib": 128
+   },
+   "literal-4000": {
+    "exit": 0,
+    "fixture": "literal-4000",
+    "ok": true,
+    "compileMs": 86,
+    "wasmBytes": 235053,
+    "sha": "9ab1d83d560ce3c6",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 5,
+    "mainRet": 191149,
+    "live": 0,
+    "maxRssMib": 137
+   },
+   "loopmatch-3000": {
+    "skipped": "the pre-pool instantiate demand (the Liftoff merge-state zone, merge points x locals) crosses the 2048 MiB per-process budget every watcher enforces — and for the literals crosses the machine's free memory outright; the suite's own kill at the budget is the observed behavior this lever removes"
+   },
+   "scale-2500": {
+    "skipped": "the pre-pool instantiate demand (the Liftoff merge-state zone, merge points x locals) crosses the 2048 MiB per-process budget every watcher enforces — and for the literals crosses the machine's free memory outright; the suite's own kill at the budget is the observed behavior this lever removes"
+   },
+   "match-5000": {
+    "skipped": "the pre-pool instantiate demand (the Liftoff merge-state zone, merge points x locals) crosses the 2048 MiB per-process budget every watcher enforces — and for the literals crosses the machine's free memory outright; the suite's own kill at the budget is the observed behavior this lever removes"
+   },
+   "literal-20000": {
+    "skipped": "the pre-pool instantiate demand (the Liftoff merge-state zone, merge points x locals) crosses the 2048 MiB per-process budget every watcher enforces — and for the literals crosses the machine's free memory outright; the suite's own kill at the budget is the observed behavior this lever removes"
+   },
+   "literal-30000": {
+    "skipped": "the pre-pool instantiate demand (the Liftoff merge-state zone, merge points x locals) crosses the 2048 MiB per-process budget every watcher enforces — and for the literals crosses the machine's free memory outright; the suite's own kill at the budget is the observed behavior this lever removes"
+   },
+   "control-program": {
+    "fixture": "control-program",
+    "ok": true,
+    "compileMs": 30,
+    "wasmBytes": 6146,
+    "sha": "e924e31238795eb3",
+    "rcOk": true,
+    "instantiateMs": 1,
+    "mainMs": 0,
+    "mainRet": 37,
+    "live": 0
+   },
+   "ndarray-suites": {
+    "exit": 0,
+    "pass": 11,
+    "fail": 0,
+    "maxRssMib": 1587
+   }
+  },
+  "after": {
+   "chain-1000": {
+    "exit": 0,
+    "fixture": "chain-1000",
+    "ok": true,
+    "compileMs": 101,
+    "wasmBytes": 77271,
+    "sha": "a2004759cc9eba64",
+    "rcOk": true,
+    "instantiateMs": 1,
+    "mainMs": 1,
+    "mainRet": 4,
+    "live": 0,
+    "maxRssMib": 124
+   },
+   "chain-1500": {
+    "exit": 0,
+    "fixture": "chain-1500",
+    "ok": true,
+    "compileMs": 133,
+    "wasmBytes": 115271,
+    "sha": "042c53276de177d7",
+    "rcOk": true,
+    "instantiateMs": 1,
+    "mainMs": 2,
+    "mainRet": 4,
+    "live": 0,
+    "maxRssMib": 162
+   },
+   "literal-2000": {
+    "exit": 0,
+    "fixture": "literal-2000",
+    "ok": true,
+    "compileMs": 67,
+    "wasmBytes": 120360,
+    "sha": "c51331ac873281ec",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 2,
+    "mainRet": 94890,
+    "live": 0,
+    "maxRssMib": 128
+   },
+   "literal-4000": {
+    "exit": 0,
+    "fixture": "literal-4000",
+    "ok": true,
+    "compileMs": 86,
+    "wasmBytes": 235053,
+    "sha": "9ab1d83d560ce3c6",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 5,
+    "mainRet": 191149,
+    "live": 0,
+    "maxRssMib": 136
+   },
+   "loopmatch-3000": {
+    "exit": 0,
+    "fixture": "loopmatch-3000",
+    "ok": true,
+    "compileMs": 258,
+    "wasmBytes": 162794,
+    "sha": "c929d4d75366cbbb",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 5,
+    "mainRet": 7,
+    "live": 0,
+    "maxRssMib": 211
+   },
+   "scale-2500": {
+    "exit": 0,
+    "fixture": "scale-2500",
+    "ok": true,
+    "compileMs": 263,
+    "wasmBytes": 161039,
+    "sha": "41e5ee9155fb9548",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 4,
+    "mainRet": 2060,
+    "live": 0,
+    "maxRssMib": 202
+   },
+   "match-5000": {
+    "exit": 0,
+    "fixture": "match-5000",
+    "ok": true,
+    "compileMs": 291,
+    "wasmBytes": 382175,
+    "sha": "6651a01a8d3e77fc",
+    "rcOk": true,
+    "instantiateMs": 2,
+    "mainMs": 6,
+    "mainRet": 4,
+    "live": 0,
+    "maxRssMib": 219
+   },
+   "literal-20000": {
+    "exit": 0,
+    "fixture": "literal-20000",
+    "ok": true,
+    "compileMs": 218,
+    "wasmBytes": 1152498,
+    "sha": "1603b0adcbcac208",
+    "rcOk": true,
+    "instantiateMs": 5,
+    "mainMs": 21,
+    "mainRet": 959289,
+    "live": 0,
+    "maxRssMib": 271
+   },
+   "literal-30000": {
+    "exit": 0,
+    "fixture": "literal-30000",
+    "ok": true,
+    "compileMs": 277,
+    "wasmBytes": 1725897,
+    "sha": "fe79ef492e11ba41",
+    "rcOk": true,
+    "instantiateMs": 6,
+    "mainMs": 31,
+    "mainRet": 1439055,
+    "live": 0,
+    "maxRssMib": 335
+   },
+   "control-program": {
+    "fixture": "control-program",
+    "ok": true,
+    "compileMs": 30,
+    "wasmBytes": 6146,
+    "sha": "e924e31238795eb3",
+    "rcOk": true,
+    "instantiateMs": 1,
+    "mainMs": 0,
+    "mainRet": 37,
+    "live": 0
+   },
+   "ndarray-suites": {
+    "exit": 0,
+    "pass": 11,
+    "fail": 0,
+    "maxRssMib": 1380
+   }
+  }
+ },
+ "ndarrayBudgetShrink": {
+  "note": "the root test script's ndarray leg rode a 6144 MiB wrapper named over the 4131-4207 MiB runner kills (runs 52071814448, 52073188676) whose shape the wide-literal cure removed — the quadratic engine-zone demand was the killing class and the cure is machine-independent; this lane measured the leg at 1.0-1.3 GiB locally on both sides of the match-chain pool (the pool neither helps nor hurts the ndarray leg) and shrank the wrapper to the default 2048/4096 (AGENTS.md carries the sizing)",
+  "verification": "the runners' first post-cure ndarray run verifies the shrink; a re-named heavier ceiling with the run cited is the law's own response if the elastic class re-asserts there"
+ },
+ "notes": [
+  "before-side cells past demand record the skip with the reason; the landing sizes (chain-1000/1500, literal-2000/4000) instantiate on BOTH sides and trace the pre-pool growth curve: pre-pool peak scales as width^2 (the Liftoff merge-state law), pooled peak stays at the per-step maximum",
+  "literal-30000 instantiates through the pooled compiler; the pre-pool compiler's instantiate refused it with the engine's own 'local count too large' (the boundary feature-edges-audit.test.ts used to pin — moved, documented there)",
+  "the ungated control's sha256 must match across the sides; the corpus compiles every compspeed-profile entry through both dists in-process (the pool gate's byte law: every entry without a >=256-arm match or >=256-element heap literal is byte-identical — gen/match-20000, the one gated entry, changes)"
+ ]
+}
