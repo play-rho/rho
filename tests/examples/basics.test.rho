@@ -8,18 +8,18 @@ import "std/test";
 
 // --- fibonacci.rho: `if` as an expression, plain recursion ---
 
-fn fibEx01(n: i32) -> i32 {
+fn fib(n: i32) -> i32 {
   if n <= 1 {
     n
   } else {
-    fibEx01(n - 1) + fibEx01(n - 2)
+    fib(n - 1) + fib(n - 2)
   }
 }
 
 // --- loops.rho: while, continue, break, the loop expression, the zip,
 // and the for-with-index form ---
 
-fn loopsEx06() -> i32 {
+fn loops() -> i32 {
   let mut sum = 0;
   let mut n = 0;
   while n < 100 {
@@ -49,7 +49,7 @@ fn loopsEx06() -> i32 {
 
 // The example's for-with-index section, pinned the same way: the index
 // binds beside the element, and beside a destructured pair.
-fn forWithIndexEx29() -> i32 {
+fn forWithIndex() -> i32 {
   let words: Array[string] = ["rho", "to", "wasm"];
   let mut chars = 0;
   for i, w in words {
@@ -65,7 +65,7 @@ fn forWithIndexEx29() -> i32 {
 
 // --- numbers.rho: f64, char, i64, string len ---
 
-fn geometryEx07() -> i32 {
+fn geometry() -> i32 {
   let pi: f64 = 3.14159;
   let circumference = 2.0 * pi * 2.0;
   if circumference > 12.0 {
@@ -75,7 +75,7 @@ fn geometryEx07() -> i32 {
   }
 }
 
-fn gradingEx07() -> i32 {
+fn grading() -> i32 {
   let grade: char = 'A';
   if grade == 'A' {
     10
@@ -84,7 +84,7 @@ fn gradingEx07() -> i32 {
   }
 }
 
-fn demographicsEx07() -> i32 {
+fn demographics() -> i32 {
   let population: i64 = 8_000_000_000;
   if population > 7_000_000_000i64 {
     1000
@@ -93,30 +93,30 @@ fn demographicsEx07() -> i32 {
   }
 }
 
-fn numbersEx07() -> i32 {
+fn numbers() -> i32 {
   let name = "rho";
-  geometryEx07() + gradingEx07() + demographicsEx07() + name.len()
+  geometry() + grading() + demographics() + name.len()
 }
 
 // --- for-and-patterns.rho: enum match, ranges, while let, let-else ---
 
-enum TreeEx08 {
+enum Tree {
   Tip,
-  Fork(TreeEx08, i32, TreeEx08),
+  Fork(Tree, i32, Tree),
 }
 
-fn sumEx08(t: TreeEx08) -> i32 {
+fn sumTree(t: Tree) -> i32 {
   match t {
-    TreeEx08.Tip => 0,
-    TreeEx08.Fork(left, value, right) => sumEx08(left) + value + sumEx08(right),
+    Tree.Tip => 0,
+    Tree.Fork(left, value, right) => sumTree(left) + value + sumTree(right),
   }
 }
 
-fn forAndPatternsEx08() -> i32 {
-  let left: TreeEx08 = TreeEx08.Fork(TreeEx08.Tip, 2, TreeEx08.Tip);
-  let right: TreeEx08 = TreeEx08.Fork(TreeEx08.Tip, 4, TreeEx08.Tip);
-  let tree: TreeEx08 = TreeEx08.Fork(left, 3, right);
-  let mut total = sumEx08(tree);
+fn forAndPatterns() -> i32 {
+  let left: Tree = Tree.Fork(Tree.Tip, 2, Tree.Tip);
+  let right: Tree = Tree.Fork(Tree.Tip, 4, Tree.Tip);
+  let tree: Tree = Tree.Fork(left, 3, right);
+  let mut total = sumTree(tree);
   for n in 1..5 {
     total += n;
   }
@@ -140,36 +140,36 @@ fn forAndPatternsEx08() -> i32 {
 // The statement-shaped unwrap: a match binds into the enclosing block,
 // a miss leaves through the else — an early return here, a miss's own
 // answer there.
-fn headCodeEx08(word: string) -> i32 {
+fn headCode(word: string) -> i32 {
   let Some(c) = word.charAt(0) else { return 0 - 1; };
   c as i32
 }
 
-fn depthEx08(t: TreeEx08) -> i32 {
-  let TreeEx08.Fork(_, _, _) = t else { return 0; };
+fn depth(t: Tree) -> i32 {
+  let Tree.Fork(_, _, _) = t else { return 0; };
   1
 }
 
-fn letElseEx08() -> i32 {
+fn letElse() -> i32 {
   let Some(first) = Some("ab") else { return 0 - 2; };
-  first.len() * 1000 + headCodeEx08("rho") * 10 + headCodeEx08("") +
-    depthEx08(TreeEx08.Fork(TreeEx08.Tip, 9, TreeEx08.Tip)) * 10 +
-    depthEx08(TreeEx08.Tip)
+  first.len() * 1000 + headCode("rho") * 10 + headCode("") +
+    depth(Tree.Fork(Tree.Tip, 9, Tree.Tip)) * 10 +
+    depth(Tree.Tip)
 }
 
 // --- tail-recursion.rho: a million-deep self call in one frame ---
 
-fn sumUpToEx19(n: i64, acc: i64) -> i64 {
+fn sumUpTo(n: i64, acc: i64) -> i64 {
   if n == 0i64 {
     acc
   } else {
-    sumUpToEx19(n - 1i64, acc + n)
+    sumUpTo(n - 1i64, acc + n)
   }
 }
 
 // --- loop-labels.rho: break/continue targeting an outer loop ---
 
-fn loopLabelsEx28() -> i32 {
+fn loopLabels() -> i32 {
   let mut a: Array[i32] = Array.new();
   let mut b: Array[i32] = Array.new();
   for n in 1..6 {
@@ -197,7 +197,7 @@ fn loopLabelsEx28() -> i32 {
 
 // --- deferred-init.rho: `let x: T;` then one plain assignment ---
 
-fn deferredInitEx31() -> i32 {
+fn deferredInit() -> i32 {
   let greeting: Array[string];
   let lateNight = false;
   if lateNight {
@@ -216,71 +216,71 @@ fn deferredInitEx31() -> i32 {
 
 // --- loop-consts.rho: const, loop, bare-return match arms ---
 
-const BASE_EX76: i32 = 10;
+const BASE: i32 = 10;
 
-const BIG_EX76: i64 = 987654321;
+const BIG: i64 = 987654321;
 
-fn digitalRootEx76(n0: i64) -> i64 {
+fn digitalRoot(n0: i64) -> i64 {
   let mut n = n0;
   loop {
-    if n < BASE_EX76 {
+    if n < BASE {
       return n;
     }
     let mut sum: i64 = 0;
     let mut rest = n;
     while rest > 0 {
-      sum += rest % BASE_EX76;
-      rest /= BASE_EX76;
+      sum += rest % BASE;
+      rest /= BASE;
     }
     n = sum;
   }
 }
 
-fn classifyEx76(n: i32) -> string {
+fn classify(n: i32) -> string {
   match n {
     0 => return "zero",
     2 | 3 | 5 | 7 => return "prime-ish",
     _ => {},
   }
-  if n % BASE_EX76 == 0 {
+  if n % BASE == 0 {
     return "round";
   }
-  if n < BASE_EX76 {
+  if n < BASE {
     return "small";
   }
   "composite"
 }
 
 // The example's exact printed lines, built the same way its main builds them.
-fn loopConstsLinesEx76() -> string {
-  let root = digitalRootEx76(BIG_EX76);
-  let mut out = "digital root of ${BIG_EX76} = ${root}";
+fn loopConstsLines() -> string {
+  let root = digitalRoot(BIG);
+  let mut out = "digital root of ${BIG} = ${root}";
   for c in [0, 7, 200] {
-    out += "\nclassify(${c}) = ${classifyEx76(c)}";
+    out += "\nclassify(${c}) = ${classify(c)}";
   }
   out
 }
 
 // --- mutating-methods.rho: mut self methods mutate the one shared object ---
 
-struct StatsEx77 {
+struct Stats {
   total: i64,
   samples: i32,
 }
 
-struct MeterEx77 {
+struct Meter {
   name: string,
-  stats: StatsEx77,
+  stats: Stats,
 }
 
-impl StatsEx77 {
+impl Stats {
   fn add(mut self, v: i64) {
     self.total = self.total + v;
     self.samples = self.samples + 1;
   }
 }
 
-impl MeterEx77 {
+impl Meter {
   fn record(mut self, v: i64) -> i64 {
     self.stats.add(v);
     return self.stats.total;
@@ -296,8 +296,8 @@ impl MeterEx77 {
   }
 }
 
-fn counterEx77() -> i64 {
-  let mut m = MeterEx77 { name: "kern", stats: StatsEx77 { total: 0, samples: 0 } };
+fn counter() -> i64 {
+  let mut m = Meter { name: "kern", stats: Stats { total: 0, samples: 0 } };
   let alias = m;
   m.record(10);
   m.stats.add(32);
@@ -310,36 +310,36 @@ fn counterEx77() -> i64 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eq("fibonacci: fib(10)", 55, fibEx01(10));
+  s.eq("fibonacci: fib(10)", 55, fib(10));
 
-  s.eq("loops: main() (evens to 10, the loop's value, the zip)", 61412, loopsEx06());
+  s.eq("loops: main() (evens to 10, the loop's value, the zip)", 61412, loops());
 
-  s.eq("numbers: main() (geometry + grading + people + len)", 1015, numbersEx07());
+  s.eq("numbers: main() (geometry + grading + people + len)", 1015, numbers());
 
   s.eq(
     "for-and-patterns: main() (tree 9 + range 10 + lens 6 + match 5 + rho 329)",
     359,
-    forAndPatternsEx08(),
+    forAndPatterns(),
   );
 
   s.eq(
     "for-and-patterns: the let-else faces (head 2, codes 114 and -1, depths 1 and 0)",
     3149,
-    letElseEx08(),
+    letElse(),
   );
 
-  s.eq("tail-recursion: sumUpTo(1_000_000)", 500000500000i64, sumUpToEx19(1_000_000i64, 0i64));
+  s.eq("tail-recursion: sumUpTo(1_000_000)", 500000500000i64, sumUpTo(1_000_000i64, 0i64));
 
-  s.eq("loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
+  s.eq("loop-labels: first cross match 15, evens 22", 37, loopLabels());
 
-  s.eq("loops: for-with-index section (chars 12 + pairs 4)", 16, forWithIndexEx29());
+  s.eq("loops: for-with-index section (chars 12 + pairs 4)", 16, forWithIndex());
 
-  s.eq("deferred-init: greeting lens 9, answer +2, +branch", 11, deferredInitEx31());
+  s.eq("deferred-init: greeting lens 9, answer +2, +branch", 11, deferredInit());
 
-  s.eq("loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
-  s.eq("loop-consts: main() (root 9 -> 91)", 91, (digitalRootEx76(BIG_EX76) * 10 + 1) as i32);
+  s.eq("loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLines());
+  s.eq("loop-consts: main() (root 9 -> 91)", 91, (digitalRoot(BIG) * 10 + 1) as i32);
 
-  s.eq("mutating-methods: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
+  s.eq("mutating-methods: alias 42 + observed 52 + samples 7", 101i64, counter());
 
   println(s.report());
   s.exitCode()

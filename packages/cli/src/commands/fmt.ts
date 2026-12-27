@@ -10,7 +10,7 @@ import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { unifiedDiff } from "../diff.js";
 import { renderFmtJson } from "../reporters.js";
-import { expandLibraryRoots, discoverRhoFiles } from "./discover.js";
+import { blockedNote, expandLibraryRoots, discoverRhoFiles, type UnreadableDir } from "./discover.js";
 import { printDiagnostics, readSource } from "./project.js";
 import { isWasmPath, refuseWasmInput } from "./wasm.js";
 import { LOG, USAGE_EXIT, formatResult, loadCompiler, logStep, parseArgs, writeStdout } from "./shared.js";
@@ -68,6 +68,10 @@ export async function runFmt({ args, cmd }: CommandContext): Promise<void> {
   // with; with no paths the working directory is searched.
   let hadDirectory = false;
   const files = new Set<string>();
+  // The directories the searches could not read: the nothing-found refusal
+  // below names every one of them — a skip is a named line, never a silent
+  // one.
+  const blocked: UnreadableDir[] = [];
   for (const root of inputs.length > 0 ? inputs : [process.cwd()]) {
     let stats;
     try {
@@ -90,7 +94,9 @@ export async function runFmt({ args, cmd }: CommandContext): Promise<void> {
       // The std root spells the whole library: the std tree plus every
       // @rho-libs package (the packages law's one surface).
       for (const lib of expandLibraryRoots(base)) {
-        for (const file of discoverRhoFiles(lib, ".rho")) files.add(resolve(file));
+        const walk = discoverRhoFiles(lib, ".rho");
+        for (const file of walk.files) files.add(resolve(file));
+        blocked.push(...walk.blocked);
       }
     } else {
       // A compiled module is not a formatting candidate: refused with the
@@ -102,9 +108,9 @@ export async function runFmt({ args, cmd }: CommandContext): Promise<void> {
   const ordered = [...files].sort();
   if (ordered.length === 0) {
     console.error(
-      inputs.length > 0
+      (inputs.length > 0
         ? `error: no '*.rho' files found under ${inputs.join(", ")}`
-        : "error: no '*.rho' files found under the current directory",
+        : "error: no '*.rho' files found under the current directory") + blockedNote(blocked),
     );
     process.exit(USAGE_EXIT);
   }

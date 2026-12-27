@@ -195,7 +195,7 @@ impl Mat4[T] {
     let y = self.m10 * p.x + self.m11 * p.y + self.m12 * p.z + self.m13;
     let z = self.m20 * p.x + self.m21 * p.y + self.m22 * p.z + self.m23;
     if w == 0.0 {
-      return Vec3[T] { x: x, y: y, z: z };
+      return Vec3[T] { x, y, z };
     }
     Vec3[T] { x: x / w, y: y / w, z: z / w }
   }

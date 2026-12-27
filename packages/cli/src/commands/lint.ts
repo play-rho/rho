@@ -19,7 +19,7 @@ import { findManifest, loadManifest } from "../manifest.js";
 import type { Manifest } from "../manifest.js";
 import { renderLintJson, renderLintSarif } from "../reporters.js";
 import type { LintFindingRow } from "../reporters.js";
-import { discoverRhoFiles, expandLibraryRoots } from "./discover.js";
+import { blockedNote, discoverRhoFiles, expandLibraryRoots, type UnreadableDir } from "./discover.js";
 import { compilerScopes, diskResolverFor, importableImport, isTestSource, singleFileScopes, topmostModuleDirOf } from "./project.js";
 import { LOG, USAGE_EXIT, checkProject, displayPath, formatResult, loadCompiler, logStep, parseArgs, withManifestErrors, writeStdout } from "./shared.js";
 import { isWasmPath, refuseWasmInput } from "./wasm.js";
@@ -211,6 +211,10 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
   // the same way, so a path spelled through a symlink dedupes identically.
   let hadDirectory = false;
   const files = new Set<string>();
+  // The directories the searches could not read: the nothing-found refusal
+  // below names every one of them — a skip is a named line, never a silent
+  // one.
+  const blocked: UnreadableDir[] = [];
   const walkInputs = inputs.length > 0 ? inputs : stdProfileValue !== undefined ? [profileInput!] : [process.cwd()];
   for (const root of walkInputs) {
     let stats;
@@ -231,7 +235,9 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
       // The std root spells the whole library: the std tree plus every
       // @rho-libs package (the packages law's one surface).
       for (const lib of expandLibraryRoots(base)) {
-        for (const file of discoverRhoFiles(lib, ".rho")) files.add(resolve(file));
+        const walk = discoverRhoFiles(lib, ".rho");
+        for (const file of walk.files) files.add(resolve(file));
+        blocked.push(...walk.blocked);
       }
     } else {
       if (isWasmPath(root)) refuseWasmInput(cmd, root);
@@ -241,9 +247,9 @@ export async function runLint({ args, cmd }: CommandContext): Promise<void> {
   const ordered = [...files].sort();
   if (ordered.length === 0) {
     console.error(
-      inputs.length > 0
+      (inputs.length > 0
         ? `error: no '*.rho' files found under ${inputs.join(", ")}`
-        : "error: no '*.rho' files found under the current directory",
+        : "error: no '*.rho' files found under the current directory") + blockedNote(blocked),
     );
     process.exit(USAGE_EXIT);
   }

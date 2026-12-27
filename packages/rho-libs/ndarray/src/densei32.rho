@@ -160,6 +160,17 @@ fn shapeErr(e: core.ShapeErr) -> NdErr {
   }
 }
 
+/// The `?` bridge over that mapping: the spine's refusal IS the face's
+/// own error, so every shape gate's crossing spells plain `?` (the one
+/// `from` call the lowering inserts on the error path). The mapping
+/// stays a plain fn because the Into join gate answers it as a value —
+/// an `Option` payload no `?` can carry — and calls it directly.
+impl From[core.ShapeErr] for NdErr {
+  fn from(e: core.ShapeErr) -> NdErr {
+    shapeErr(e)
+  }
+}
+
 // ------------------------------------------------------------- array --
 
 /// A dense row-major array of i32 cells: one owned flat array, one shape,
@@ -191,15 +202,11 @@ pub struct NdArray {
 ///
 /// - never
 pub fn from(data: Array[i32], shape: Array[i32]) -> Result[NdArray, NdErr] {
-  match validate(shape) {
-    Ok(cells) => {
-      if data.len() != cells {
-        return Err(NdErr.SizeMismatch(cells, data.len()));
-      }
-      Ok(NdArray { data: copied(data), shape: shape.clone() })
-    },
-    Err(e) => Err(e),
+  let cells = validate(shape)?;
+  if data.len() != cells {
+    return Err(NdErr.SizeMismatch(cells, data.len()));
   }
+  Ok(NdArray { data: copied(data), shape: shape.clone() })
 }
 
 /// A fresh array of `shape` with every cell `0`.
@@ -218,10 +225,7 @@ pub fn from(data: Array[i32], shape: Array[i32]) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn zeros(shape: Array[i32]) -> Result[NdArray, NdErr] {
-  match validate(shape) {
-    Ok(cells) => Ok(NdArray { data: Array.new(cells, 0), shape: shape.clone() }),
-    Err(e) => Err(e),
-  }
+  Ok(NdArray { data: Array.new(validate(shape)?, 0), shape: shape.clone() })
 }
 
 /// A fresh array of `shape` with every cell `v`.
@@ -241,10 +245,7 @@ pub fn zeros(shape: Array[i32]) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn filled(shape: Array[i32], v: i32) -> Result[NdArray, NdErr] {
-  match validate(shape) {
-    Ok(cells) => Ok(NdArray { data: Array.new(cells, v), shape: shape.clone() }),
-    Err(e) => Err(e),
-  }
+  Ok(NdArray { data: Array.new(validate(shape)?, v), shape: shape.clone() })
 }
 
 /// The shape gate every constructor and reshape shares: rank at least 1,
@@ -256,10 +257,7 @@ pub fn filled(shape: Array[i32], v: i32) -> Result[NdArray, NdErr] {
 /// variant and payload the caller matches. Answers the cell count, or
 /// the refusal naming the first offender.
 fn validate(shape: Array[i32]) -> Result[i32, NdErr] {
-  match core.validate(shape) {
-    Ok(cells) => Ok(cells),
-    Err(e) => Err(shapeErr(e)),
-  }
+  Ok(core.validate(shape)?)
 }
 
 /// The ndarray surface: reads borrow, `set` records through `mut self`
@@ -336,10 +334,7 @@ impl NdArray {
   ///
   /// - never
   pub fn get(self, idx: Array[i32]) -> Result[i32, NdErr] {
-    match flatOf(self.shape, idx) {
-      Ok(flat) => Ok(self.data[flat]),
-      Err(e) => Err(e),
-    }
+    Ok(self.data[flatOf(self.shape, idx)?])
   }
 
   /// Write `v` into the cell at `idx`, row-major — direct indexing, no
@@ -360,13 +355,9 @@ impl NdArray {
   ///
   /// - never
   pub fn set(mut self, idx: Array[i32], v: i32) -> Result[unit, NdErr] {
-    match flatOf(self.shape, idx) {
-      Ok(flat) => {
-        self.data[flat] = v;
-        Ok(())
-      },
-      Err(e) => Err(e),
-    }
+    let flat = flatOf(self.shape, idx)?;
+    self.data[flat] = v;
+    Ok(())
   }
 
   /// The same cells under a new shape, row-major — cell 0 stays cell 0,
@@ -390,15 +381,11 @@ impl NdArray {
   ///
   /// - never
   pub fn reshape(self, shape: Array[i32]) -> Result[NdArray, NdErr] {
-    match validate(shape) {
-      Ok(cells) => {
-        if cells != self.data.len() {
-          return Err(NdErr.SizeMismatch(cells, self.data.len()));
-        }
-        Ok(NdArray { data: copied(self.data), shape: shape.clone() })
-      },
-      Err(e) => Err(e),
+    let cells = validate(shape)?;
+    if cells != self.data.len() {
+      return Err(NdErr.SizeMismatch(cells, self.data.len()));
     }
+    Ok(NdArray { data: copied(self.data), shape: shape.clone() })
   }
 
   /// The cells as a rank-1 array of `len` cells, row-major — `reshape`
@@ -523,7 +510,7 @@ pub fn add(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.addInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a - b` cellwise, row-major — the readable convenience answering a NEW
@@ -550,7 +537,7 @@ pub fn sub(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.subInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a * b` cellwise, row-major — the readable convenience answering a NEW
@@ -577,7 +564,7 @@ pub fn mul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.mulInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a / b` cellwise, row-major — the readable convenience answering a NEW
@@ -615,7 +602,7 @@ pub fn div(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.divInto(cells, a.data, b.data).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a + s` in every cell — the scalar convenience answering a NEW array
@@ -639,7 +626,7 @@ pub fn addScalar(a: NdArray, s: i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.addScalarInto(cells, a.data, s).unwrapOr(());
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `a - s` in every cell — the scalar convenience answering a NEW array
@@ -662,7 +649,7 @@ pub fn subScalar(a: NdArray, s: i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.subScalarInto(cells, a.data, s).unwrapOr(());
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `a * s` in every cell — the scalar convenience answering a NEW array
@@ -686,7 +673,7 @@ pub fn mulScalar(a: NdArray, s: i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.mulScalarInto(cells, a.data, s).unwrapOr(());
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `a / s` in every cell — the scalar convenience. Division truncates
@@ -716,7 +703,7 @@ pub fn divScalar(a: NdArray, s: i32) -> Result[NdArray, NdErr] {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   intvector.divScalarInto(cells, a.data, s).unwrapOr(());
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `f` over every cell, row-major — the readable convenience answering a
@@ -740,7 +727,7 @@ pub fn map(a: NdArray, f: (i32) -> i32) -> NdArray {
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   mapCore(cells, a.data, f);
-  NdArray { data: cells, shape: shape }
+  NdArray { data: cells, shape }
 }
 
 /// `f` over every aligned cell pair, row-major — the readable convenience
@@ -768,7 +755,7 @@ pub fn zipMap(a: NdArray, b: NdArray, f: (i32, i32) -> i32) -> Result[NdArray, N
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   zipMapCore(cells, a.data, b.data, f);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 // ------------------------------------------------------------- masks --
@@ -836,7 +823,7 @@ fn maskOf(a: NdArray, b: NdArray, keep: (i32, i32) -> i32) -> Result[NdArray, Nd
   let shape = a.shape.clone();
   let mut cells: Array[i32] = Array.new(a.data.len(), 0);
   zipMapCore(cells, a.data, b.data, keep);
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// The equality mask: a NEW array of `a`'s shape, cell i exactly `1`
@@ -1549,7 +1536,7 @@ pub fn matmul(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
   let mut cells: Array[i32] = Array.new(m * n, 0);
   matmulCore(cells, a.data, b.data, m, k, n);
   let shape: Array[i32] = [m, n];
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// The i32 gemm pass: `out` (m x n, arrived zeroed) accumulates `a` (m x
@@ -1769,15 +1756,7 @@ fn transposeCore(mut out: Array[i32], src: Array[i32], shape: Array[i32]) -> uni
 ///
 /// - never
 pub fn broadcastShape(x: Array[i32], y: Array[i32]) -> Result[Array[i32], NdErr] {
-  match core.broadcastShape(x, y) {
-    Ok(shape) => Ok(shape),
-    Err(e) => Err(match e {
-      core.ShapeErr.RankMismatch(want, got) => NdErr.RankMismatch(want, got),
-      core.ShapeErr.BadShape(dim, value) => NdErr.BadShape(dim, value),
-      core.ShapeErr.OutOfBounds(dim, index, size) => NdErr.OutOfBounds(dim, index, size),
-      core.ShapeErr.SizeMismatch(want, got) => NdErr.SizeMismatch(want, got),
-    }),
-  }
+  Ok(core.broadcastShape(x, y)?)
 }
 
 /// The sub-array window: the cells of `a` whose per-dimension indices
@@ -1874,7 +1853,7 @@ pub fn row(a: NdArray, i: i32) -> Result[NdArray, NdErr] {
   for j in 0..cols {
     cells[j] = a.data[base + j];
   }
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// One column of a rank-2 array as a rank-1 array: the cells
@@ -1912,7 +1891,7 @@ pub fn col(a: NdArray, j: i32) -> Result[NdArray, NdErr] {
   for r in 0..rows {
     cells[r] = a.data[r * cols + j];
   }
-  Ok(NdArray { data: cells, shape: shape })
+  Ok(NdArray { data: cells, shape })
 }
 
 /// The array read at a bigger shape: every cell of `shape` holds the
@@ -1946,23 +1925,11 @@ pub fn col(a: NdArray, j: i32) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn broadcastTo(a: NdArray, shape: Array[i32]) -> Result[NdArray, NdErr] {
-  match validate(shape) {
-    Ok(cells) => {
-      match core.broadcastJoinGate(a.shape, shape) {
-        Ok(_) => {},
-        Err(e) => return Err(match e {
-          core.ShapeErr.RankMismatch(want, got) => NdErr.RankMismatch(want, got),
-          core.ShapeErr.BadShape(dim, value) => NdErr.BadShape(dim, value),
-          core.ShapeErr.OutOfBounds(dim, index, size) => NdErr.OutOfBounds(dim, index, size),
-          core.ShapeErr.SizeMismatch(want, got) => NdErr.SizeMismatch(want, got),
-        }),
-      }
-      let mut out: Array[i32] = Array.new(cells, 0);
-      broadcastCopyCore(out, shape, a.data, a.shape);
-      Ok(NdArray { data: out, shape: shape.clone() })
-    },
-    Err(e) => Err(e),
-  }
+  let cells = validate(shape)?;
+  core.broadcastJoinGate(a.shape, shape)?;
+  let mut out: Array[i32] = Array.new(cells, 0);
+  broadcastCopyCore(out, shape, a.data, a.shape);
+  Ok(NdArray { data: out, shape: shape.clone() })
 }
 
 /// `a + b` cellwise under the broadcast join — the readable convenience
@@ -1990,14 +1957,10 @@ pub fn broadcastTo(a: NdArray, shape: Array[i32]) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn addBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
-  match broadcastShape(a.shape, b.shape) {
-    Ok(shape) => {
-      let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
-      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, addCell);
-      Ok(NdArray { data: cells, shape: shape })
-    },
-    Err(e) => Err(e),
-  }
+  let shape = broadcastShape(a.shape, b.shape)?;
+  let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
+  broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, addCell);
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a - b` cellwise under the broadcast join — the `addBroadcast`
@@ -2020,14 +1983,10 @@ pub fn addBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn subBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
-  match broadcastShape(a.shape, b.shape) {
-    Ok(shape) => {
-      let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
-      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, subCell);
-      Ok(NdArray { data: cells, shape: shape })
-    },
-    Err(e) => Err(e),
-  }
+  let shape = broadcastShape(a.shape, b.shape)?;
+  let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
+  broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, subCell);
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a * b` cellwise under the broadcast join — the `addBroadcast`
@@ -2050,14 +2009,10 @@ pub fn subBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn mulBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
-  match broadcastShape(a.shape, b.shape) {
-    Ok(shape) => {
-      let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
-      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, mulCell);
-      Ok(NdArray { data: cells, shape: shape })
-    },
-    Err(e) => Err(e),
-  }
+  let shape = broadcastShape(a.shape, b.shape)?;
+  let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
+  broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, mulCell);
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `a / b` cellwise under the broadcast join — the `addBroadcast`
@@ -2088,18 +2043,14 @@ pub fn mulBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn divBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
-  match broadcastShape(a.shape, b.shape) {
-    Ok(shape) => {
-      match firstZeroDivisor(b.data) {
-        Some(cell) => return Err(NdErr.DivZero(cell)),
-        None => {},
-      }
-      let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
-      broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, divCell);
-      Ok(NdArray { data: cells, shape: shape })
-    },
-    Err(e) => Err(e),
+  let shape = broadcastShape(a.shape, b.shape)?;
+  match firstZeroDivisor(b.data) {
+    Some(cell) => return Err(NdErr.DivZero(cell)),
+    None => {},
   }
+  let mut cells: Array[i32] = Array.new(joinedCells(shape), 0);
+  broadcastZipCore(cells, shape, a.data, a.shape, b.data, b.shape, divCell);
+  Ok(NdArray { data: cells, shape })
 }
 
 /// `out := a + b` cellwise under the broadcast join, into the caller's
@@ -2132,9 +2083,8 @@ pub fn divBroadcast(a: NdArray, b: NdArray) -> Result[NdArray, NdErr] {
 ///
 /// - never
 pub fn addBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
-  match intoJoinErr(out.shape, a.shape, b.shape) {
-    Some(e) => return Err(e),
-    None => {},
+  if let Some(e) = intoJoinErr(out.shape, a.shape, b.shape) {
+    return Err(e);
   }
   broadcastZipCore(out.data, out.shape, a.data, a.shape, b.data, b.shape, addCell);
   Ok(())
@@ -2159,9 +2109,8 @@ pub fn addBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit
 ///
 /// - never
 pub fn subBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
-  match intoJoinErr(out.shape, a.shape, b.shape) {
-    Some(e) => return Err(e),
-    None => {},
+  if let Some(e) = intoJoinErr(out.shape, a.shape, b.shape) {
+    return Err(e);
   }
   broadcastZipCore(out.data, out.shape, a.data, a.shape, b.data, b.shape, subCell);
   Ok(())
@@ -2186,9 +2135,8 @@ pub fn subBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit
 ///
 /// - never
 pub fn mulBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
-  match intoJoinErr(out.shape, a.shape, b.shape) {
-    Some(e) => return Err(e),
-    None => {},
+  if let Some(e) = intoJoinErr(out.shape, a.shape, b.shape) {
+    return Err(e);
   }
   broadcastZipCore(out.data, out.shape, a.data, a.shape, b.data, b.shape, mulCell);
   Ok(())
@@ -2219,9 +2167,8 @@ pub fn mulBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit
 ///
 /// - never
 pub fn divBroadcastInto(mut out: NdArray, a: NdArray, b: NdArray) -> Result[unit, NdErr] {
-  match intoJoinErr(out.shape, a.shape, b.shape) {
-    Some(e) => return Err(e),
-    None => {},
+  if let Some(e) = intoJoinErr(out.shape, a.shape, b.shape) {
+    return Err(e);
   }
   match firstZeroDivisor(b.data) {
     Some(cell) => return Err(NdErr.DivZero(cell)),

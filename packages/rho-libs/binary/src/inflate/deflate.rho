@@ -262,7 +262,7 @@ fn lzScan(data: Bytes) -> Lz {
   syms.push(256);
   dists.push(0);
   lens.push(0);
-  Lz { syms: syms, dists: dists, lens: lens }
+  Lz { syms, dists, lens }
 }
 
 // ---------------------------------------------------------- bit writer --

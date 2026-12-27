@@ -106,7 +106,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
         } else {
           -1
         };
-        frames.push(PFrame { alts: Array.new(), cat: Array.new(), slot: slot, openPos: pos });
+        frames.push(PFrame { alts: Array.new(), cat: Array.new(), slot, openPos: pos });
         pos += if capturing {
           1
         } else {
@@ -241,15 +241,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
   }
   // The Regex carries its Scratch from birth (vm.rho): one build per
   // compiled pattern, every later search pass reuses it.
-  Ok(
-    Regex {
-      prog: prog,
-      classes: classes,
-      nGroups: nGroups,
-      anchored: anchored,
-      sc: newScratch(prog.len(), nGroups),
-    },
-  )
+  Ok(Regex { prog, classes, nGroups, anchored, sc: newScratch(prog.len(), nGroups) })
 }
 
 // The `(` dispatch: capturing, non-capturing (?:, or the refusals the
@@ -454,7 +446,7 @@ fn parseClass(
         if lo > hi {
           return Err(failErr("bad character range", after));
         }
-        ranges.push(CharRange { lo: lo, hi: hi });
+        ranges.push(CharRange { lo, hi });
         pos = hi2.1;
       } else {
         match item.0 {
@@ -472,7 +464,7 @@ fn parseClass(
       }
     }
   }
-  classes.push(ClassDef { negated: negated, ranges: normalizeRanges(ranges) });
+  classes.push(ClassDef { negated, ranges: normalizeRanges(ranges) });
   Ok((Ast.Class(classes.len() - 1), pos + 1))
 }
 

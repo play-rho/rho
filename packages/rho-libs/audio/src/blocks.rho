@@ -200,7 +200,7 @@ pub struct BiquadBlock {
 ///
 /// - f: the normalized biquad (audio/dsp's constructors build one)
 pub fn biquadBlock(f: dsp.Biquad) -> BiquadBlock {
-  BiquadBlock { f: f, x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
+  BiquadBlock { f, x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
 }
 
 /// The streaming biquad's block walk: the difference equation over the
@@ -242,7 +242,7 @@ pub struct Chain {
 /// - first: the gain stage
 /// - second: the filter stage
 pub fn then(first: GainBlock, second: BiquadBlock) -> Chain {
-  Chain { first: first, second: second }
+  Chain { first, second }
 }
 
 /// The chain's block walk: one block through both stages, in order.

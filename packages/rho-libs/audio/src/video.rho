@@ -541,10 +541,10 @@ pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
       rateNum: rateNum as i32,
       rateDen: rateDen as i32,
       mono: isMono,
-      progressive: progressive,
-      count: count,
+      progressive,
+      count,
       frames: data,
-      offsets: offsets,
+      offsets,
     },
   )
 }

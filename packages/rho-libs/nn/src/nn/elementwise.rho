@@ -197,7 +197,7 @@ fn addImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     return shapeM("shapes differ");
   }
   match vectorf32.add(a.data, b.data) {
-    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data: data }),
+    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data }),
     Err(_) => shapeM("elementwise buffers do not fill their shapes"),
   }
 }
@@ -208,7 +208,7 @@ fn subImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     return shapeM("shapes differ");
   }
   match vectorf32.sub(a.data, b.data) {
-    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data: data }),
+    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data }),
     Err(_) => shapeM("elementwise buffers do not fill their shapes"),
   }
 }
@@ -219,7 +219,7 @@ fn hadamardImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     return shapeM("shapes differ");
   }
   match vectorf32.mul(a.data, b.data) {
-    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data: data }),
+    Ok(data) => Ok(Matrix { rows: a.rows, cols: a.cols, data }),
     Err(_) => shapeM("elementwise buffers do not fill their shapes"),
   }
 }

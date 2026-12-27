@@ -212,7 +212,7 @@ impl Track {
       return Err(MidiErr.Range(0));
     }
     let body = kindBody(kind)?;
-    self.evs.push(Event { delta: delta, kind: kind, body: body });
+    self.evs.push(Event { delta, kind, body });
     Ok(())
   }
 
@@ -228,7 +228,7 @@ impl Track {
 
   // The reader's append: the as-spelled body rides exactly.
   fn pushRaw(mut self, delta: i64, kind: Kind, body: Bytes) {
-    self.evs.push(Event { delta: delta, kind: kind, body: body });
+    self.evs.push(Event { delta, kind, body });
   }
 }
 
@@ -316,7 +316,7 @@ impl Smf {
 ///
 /// - the empty file
 pub fn newFile(format: i32, division: i32) -> Smf {
-  Smf { fmt: format, division: division, trks: Array.new() }
+  Smf { fmt: format, division, trks: Array.new() }
 }
 
 /// The file's read side: the tracks in order and the header's own
@@ -609,7 +609,7 @@ pub fn read(b: Bytes) -> Result[Smf, MidiErr] {
   if at != b.len() {
     return Err(MidiErr.Trailing(at));
   }
-  Ok(Smf { fmt: fmt, division: div, trks: tracks })
+  Ok(Smf { fmt, division: div, trks: tracks })
 }
 
 // One track's events over its declared span [start, end): the delta

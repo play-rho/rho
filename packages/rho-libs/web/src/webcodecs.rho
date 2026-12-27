@@ -401,14 +401,7 @@ impl Layout {
 /// - height: the canvas height in pixels (1 and up)
 /// - stride: the row stride in bytes (at least width * 4)
 pub fn layoutRgba(width: i32, height: i32, stride: i32) -> Layout {
-  Layout {
-    width: width,
-    height: height,
-    format: PixelFormat.Rgba,
-    strideY: stride,
-    strideU: 0,
-    strideV: 0,
-  }
+  Layout { width, height, format: PixelFormat.Rgba, strideY: stride, strideU: 0, strideV: 0 }
 }
 
 /// The packed bgra layout at `stride` bytes per row — the rgba law, the
@@ -420,14 +413,7 @@ pub fn layoutRgba(width: i32, height: i32, stride: i32) -> Layout {
 /// - height: the canvas height in pixels (1 and up)
 /// - stride: the row stride in bytes (at least width * 4)
 pub fn layoutBgra(width: i32, height: i32, stride: i32) -> Layout {
-  Layout {
-    width: width,
-    height: height,
-    format: PixelFormat.Bgra,
-    strideY: stride,
-    strideU: 0,
-    strideV: 0,
-  }
+  Layout { width, height, format: PixelFormat.Bgra, strideY: stride, strideU: 0, strideV: 0 }
 }
 
 /// The planar i420 layout at three stated plane strides — luma at `sY`
@@ -443,14 +429,7 @@ pub fn layoutBgra(width: i32, height: i32, stride: i32) -> Layout {
 /// - sU: the first chroma plane's row stride in bytes
 /// - sV: the second chroma plane's row stride in bytes
 pub fn layoutI420(width: i32, height: i32, sY: i32, sU: i32, sV: i32) -> Layout {
-  Layout {
-    width: width,
-    height: height,
-    format: PixelFormat.I420,
-    strideY: sY,
-    strideU: sU,
-    strideV: sV,
-  }
+  Layout { width, height, format: PixelFormat.I420, strideY: sY, strideU: sU, strideV: sV }
 }
 
 // The chroma plane's dimensions: half the canvas, rounded up — the i420
@@ -966,7 +945,7 @@ pub fn makeFrameAt(data: Bytes, l: Layout, timestampUs: i64) -> Result[VideoFram
   if h > 0 {
     Ok(
       VideoFrame {
-        h: h,
+        h,
         width: l.width,
         height: l.height,
         format: l.format,
@@ -1023,7 +1002,7 @@ impl Pool {
     if h > 0 {
       Ok(
         VideoFrame {
-          h: h,
+          h,
           width: self.width,
           height: self.height,
           format: self.format,
@@ -1145,7 +1124,7 @@ pub fn newPool(width: i32, height: i32, f: PixelFormat) -> Result[Pool, CodecErr
   }
   let h = webcodecsPoolCreateHost(width, height, formatCode(f));
   if h > 0 {
-    Ok(Pool { h: h, width: width, height: height, format: f })
+    Ok(Pool { h, width, height, format: f })
   } else {
     Err(fail(0 - h))
   }
@@ -1278,7 +1257,7 @@ impl Encoder {
       if ts < 0i64 {
         return Err(CodecErr.Dead);
       }
-      out.push(Chunk { data: data, key: self.pendingKeys[i], ts: ts });
+      out.push(Chunk { data, key: self.pendingKeys[i], ts });
       i += 1;
     }
     self.pendingKeys = Array.new();
@@ -1386,7 +1365,7 @@ pub fn newEncoder(name: string, width: i32, height: i32) -> Result[Encoder, Code
   }
   let h = webcodecsEncoderCreateHost(name, width, height);
   if h > 0 {
-    Ok(Encoder { h: h, width: width, height: height, pendingKeys: Array.new(), total: 0 })
+    Ok(Encoder { h, width, height, pendingKeys: Array.new(), total: 0 })
   } else if h == 0 - 5 {
     Err(CodecErr.CanvasMismatch(width, height))
   } else {
@@ -1613,7 +1592,7 @@ pub struct Pipeline {
 /// recorded chunk count, the cadence's key frame, the first frame's own
 /// timestamp riding the chunk's metadata.
 pub fn newPipeline(enc: Encoder, keyEvery: i32) -> Pipeline {
-  Pipeline { enc: enc, steps: 0, keyEvery: if keyEvery < 1 { 1 } else { keyEvery } }
+  Pipeline { enc, steps: 0, keyEvery: if keyEvery < 1 { 1 } else { keyEvery } }
 }
 
 /// The pipeline's walk: the per-frame step, the steps read, the flush.

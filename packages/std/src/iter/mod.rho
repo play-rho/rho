@@ -125,11 +125,8 @@
 /// Prints `4`, `16`, then `20`.
 pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
   let mut out: Array[U] = Array.new();
-  let n = xs.len();
-  let mut i = 0;
-  while i < n {
-    out.push(f(xs[i]));
-    i += 1;
+  for v in xs {
+    out.push(f(v));
   }
   out
 }
@@ -140,14 +137,10 @@ pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
 /// std/sort.retain.
 pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
   let mut out: Array[T] = Array.new();
-  let n = xs.len();
-  let mut i = 0;
-  while i < n {
-    let v = xs[i];
+  for v in xs {
     if keep(v) {
       out.push(v);
     }
-    i += 1;
   }
   out
 }
@@ -175,11 +168,8 @@ pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
 /// Prints `60`, then `0` — the empty array answers init.
 pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
   let mut acc = init;
-  let n = xs.len();
-  let mut i = 0;
-  while i < n {
-    acc = combine(acc, xs[i]);
-    i += 1;
+  for v in xs {
+    acc = combine(acc, v);
   }
   acc
 }
@@ -189,11 +179,8 @@ pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
 /// hand (the unit header shows the shape).
 pub fn sum(xs: Array[i32]) -> i32 {
   let mut total = 0;
-  let n = xs.len();
-  let mut i = 0;
-  while i < n {
-    total += xs[i];
-    i += 1;
+  for v in xs {
+    total += v;
   }
   total
 }
@@ -203,11 +190,8 @@ pub fn sum(xs: Array[i32]) -> i32 {
 /// integer law). Empty in, 0 out.
 pub fn sumI64(xs: Array[i64]) -> i64 {
   let mut total = 0i64;
-  let n = xs.len();
-  let mut i = 0;
-  while i < n {
-    total += xs[i];
-    i += 1;
+  for v in xs {
+    total += v;
   }
   total
 }
@@ -217,11 +201,8 @@ pub fn sumI64(xs: Array[i64]) -> i64 {
 /// in, 0.0 out.
 pub fn sumF64(xs: Array[f64]) -> f64 {
   let mut total = 0.0;
-  let n = xs.len();
-  let mut i = 0;
-  while i < n {
-    total += xs[i];
-    i += 1;
+  for v in xs {
+    total += v;
   }
   total
 }
@@ -299,13 +280,11 @@ pub fn lazyZip[T, U, V](v: Lazy[T, U], ys: Array[V]) -> Array[(U, V)] {
 ///
 /// fn show(a: Array[i32]) -> string {
 ///   let mut out = "";
-///   let mut i = 0;
-///   while i < a.len() {
+///   for i, v in a {
 ///     if i > 0 {
 ///       out += " ";
 ///     }
-///     out += "${a[i]}";
-///     i += 1;
+///     out += "${v}";
 ///   }
 ///   out
 /// }
@@ -336,11 +315,8 @@ pub fn lazyFlatten[T, W](v: Lazy[T, Array[W]]) -> Array[W] {
     let x = data[i];
     if keep(x) {
       let piece: Array[W] = f(x);
-      let m = piece.len();
-      let mut j = 0;
-      while j < m {
-        out.push(piece[j]);
-        j += 1;
+      for w in piece {
+        out.push(w);
       }
       seen += 1;
     }

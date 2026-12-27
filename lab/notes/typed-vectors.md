@@ -100,8 +100,7 @@ one byte under either design:
   over Bytes, checked/borrowed/unchecked quartets exactly like element access
   (plan.ts:153-186), with the bounds-checked expansion and range-analysis
   hooks in fe-access.ts:347-416.
-- **The vectorizer (slice 1, in flight on lane vec148) emits exactly this
-  IR** — "`rho_simd_load_*`/`rho_simd_store_*` calls the emitter expands in
+- **The vectorizer emits exactly this IR** — "`rho_simd_load_*`/`rho_simd_store_*` calls the emitter expands in
   place and `wasm: "v128"` lane binops" (lab/notes/vec.md §2) — so the typed
   layer and the auto-vectorizer meet at the same instructions.
 

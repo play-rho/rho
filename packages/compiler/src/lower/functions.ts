@@ -19,7 +19,7 @@ import {
 import type { Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, STRING_TYPE } from "./shared.js";
+import { BOOL_TYPE, STRING_TYPE, unboxedArrayElem } from "./shared.js";
 import {
   fnInvokeLayout,
   invokeSetValue,
@@ -1381,7 +1381,16 @@ return class extends Base {
         this.evalExpr(t, undefined);
         after();
       } else {
-        const temp = this.evalToTemp(t, "fnTail", true);
+        // A boundary crossing whose answer is an unboxed-element array: the
+        // tail expression boxes into the twin the ABI row spells (see
+        // `evalBoundaryBoxedArray` in lower/returns.ts) — the fn IS the
+        // boundary, and the implicit tail return crosses like a spelled one.
+        const temp =
+          this.currentSig?.isExport === true &&
+          ret.kind === "array" &&
+          unboxedArrayElem(ret.elem) !== undefined
+            ? this.evalBoundaryBoxedArray(t, ret.elem, "fnTail")
+            : this.evalToTemp(t, "fnTail", true);
         after();
         if (temp !== undefined) {
           this.emit({ k: "return", src: temp.index });

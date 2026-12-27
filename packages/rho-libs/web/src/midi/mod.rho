@@ -333,7 +333,7 @@ impl Drop for Output {
 pub fn openInput(name: string) -> Result[Input, MidiErr] {
   let h = midiOpenInputHost(name);
   if h > 0 {
-    Ok(Input { h: h })
+    Ok(Input { h })
   } else {
     Err(failOpen(0 - h))
   }
@@ -352,7 +352,7 @@ pub fn openInput(name: string) -> Result[Input, MidiErr] {
 pub fn openOutput(name: string) -> Result[Output, MidiErr] {
   let h = midiOpenOutputHost(name);
   if h > 0 {
-    Ok(Output { h: h })
+    Ok(Output { h })
   } else {
     Err(failOpen(0 - h))
   }

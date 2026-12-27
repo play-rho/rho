@@ -14,23 +14,23 @@ import "std/text";
 
 // --- defer-cleanup.rho: the example's own walk, replicated ---
 
-struct AccountEx88 {
+struct Account {
   name: string,
   balance: i64,
   reserved: i64,
 }
 
-struct AuditEx88 {
+struct Audit {
   lines: Array[string],
 }
 
-impl AuditEx88 {
+impl Audit {
   fn write(mut self, line: string) {
     self.lines.push(line);
   }
 }
 
-fn transferEx88(mut from: AccountEx88, amount: i64, mut audit: AuditEx88) -> Result[i64, string] {
+fn transfer(mut from: Account, amount: i64, mut audit: Audit) -> Result[i64, string] {
   let saved = from.reserved;
   defer from.reserved = saved;
   defer audit.write("checkpoint: ${from.name} holds ${from.balance}, reserved ${from.reserved}");
@@ -48,42 +48,42 @@ fn transferEx88(mut from: AccountEx88, amount: i64, mut audit: AuditEx88) -> Res
   Ok(from.balance)
 }
 
-fn wrapEx88(mut audit: AuditEx88) -> Result[i64, string] {
+fn wrap(mut audit: Audit) -> Result[i64, string] {
   defer audit.write("wrap: leaving, the failure handed straight out");
-  let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
-  let handed = transferEx88(alice, 200, audit)?;
+  let alice = Account { name: "alice", balance: 120, reserved: 0 };
+  let handed = transfer(alice, 200, audit)?;
   Ok(handed)
 }
 
 // The Drop contrast: the leases release at the frame's end, hooks
 // newest first — the hooks are the type's, the pin runs them for real.
-struct LeaseEx88 {
+struct Lease {
   name: string,
-  audit: AuditEx88,
+  audit: Audit,
 }
 
-impl Drop for LeaseEx88 {
+impl Drop for Lease {
   fn drop(mut self) {
     self.audit.write("release: ${self.name} back to the pool");
   }
 }
 
-fn borrowBothEx88(mut audit: AuditEx88) {
-  let plotter = LeaseEx88 { name: "plotter", audit: audit };
-  let kiln = LeaseEx88 { name: "kiln", audit: audit };
+fn borrowBoth(mut audit: Audit) {
+  let plotter = Lease { name: "plotter", audit: audit };
+  let kiln = Lease { name: "kiln", audit: audit };
   audit.write("both leases held");
 }
 
-fn cleanupEx88() -> i64 {
-  let mut audit = AuditEx88 { lines: Array.new[string]() };
+fn cleanup() -> i64 {
+  let mut audit = Audit { lines: Array.new[string]() };
 
-  let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
-  let moved = transferEx88(alice, 30, audit);
+  let alice = Account { name: "alice", balance: 120, reserved: 0 };
+  let moved = transfer(alice, 30, audit);
 
-  let carol = AccountEx88 { name: "carol", balance: 5, reserved: 0 };
-  let declined = transferEx88(carol, 50, audit);
+  let carol = Account { name: "carol", balance: 5, reserved: 0 };
+  let declined = transfer(carol, 50, audit);
 
-  let ok = wrapEx88(audit);
+  let ok = wrap(audit);
 
   let value = fn(r: Result[i64, string]) -> i64 {
     r.unwrapOr(-1)
@@ -94,16 +94,16 @@ fn cleanupEx88() -> i64 {
   alice.reserved * 1000000 + carol.reserved * 100000 + a * 100 + d * 10 + o
 }
 
-fn cleanupLinesEx88() -> string {
+fn cleanupLines() -> string {
   // The trail the audit replays, newest first — the leases' Drop lines
   // at borrowBoth's frame end, then main's summary line joins it.
-  let mut audit = AuditEx88 { lines: Array.new[string]() };
-  let alice = AccountEx88 { name: "alice", balance: 120, reserved: 0 };
-  let _ = transferEx88(alice, 30, audit);
-  let carol = AccountEx88 { name: "carol", balance: 5, reserved: 0 };
-  let _ = transferEx88(carol, 50, audit);
-  let _ = wrapEx88(audit);
-  borrowBothEx88(audit);
+  let mut audit = Audit { lines: Array.new[string]() };
+  let alice = Account { name: "alice", balance: 120, reserved: 0 };
+  let _ = transfer(alice, 30, audit);
+  let carol = Account { name: "carol", balance: 5, reserved: 0 };
+  let _ = transfer(carol, 50, audit);
+  let _ = wrap(audit);
+  borrowBoth(audit);
   text.join(audit.lines, "\n") +
     "\nmoved 120, declined -1, handed out -1 — every reservation restored"
 }
@@ -114,9 +114,9 @@ fn main() -> i32 {
   s.eq(
     "defer-cleanup: main() (answers 120, -1, -1; both reservations rolled back)",
     11989,
-    cleanupEx88(),
+    cleanup(),
   );
-  s.eq("defer-cleanup: printed lines (trail newest first, checkpoints at the entry balances, the leases' hooks at the frame end)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out\nboth leases held\nrelease: kiln back to the pool\nrelease: plotter back to the pool\nmoved 120, declined -1, handed out -1 — every reservation restored", cleanupLinesEx88());
+  s.eq("defer-cleanup: printed lines (trail newest first, checkpoints at the entry balances, the leases' hooks at the frame end)", "moved 30 from alice\ncheckpoint: alice holds 120, reserved 0\ndeclined: carol holds 5, needs 50\ncheckpoint: carol holds 5, reserved 0\ndeclined: alice holds 120, needs 200\ncheckpoint: alice holds 120, reserved 0\nwrap: leaving, the failure handed straight out\nboth leases held\nrelease: kiln back to the pool\nrelease: plotter back to the pool\nmoved 120, declined -1, handed out -1 — every reservation restored", cleanupLines());
 
   println(s.report());
   s.exitCode()

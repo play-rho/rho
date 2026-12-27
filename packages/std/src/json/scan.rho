@@ -223,25 +223,25 @@ pub fn parseAs[T: FromJson](doc: Bytes) -> Result[T, JErr] {
 // positions from its call sites; 21 is the array comma arm's default).
 fn errJErr(code: i32, pos: i32) -> JErr {
   match code {
-    1 => JErr { msg: "unexpected end of input", pos: pos },
-    2 => JErr { msg: "unexpected character", pos: pos },
-    4 => JErr { msg: "expected object key string", pos: pos },
-    5 => JErr { msg: "expected ':' after object key", pos: pos },
-    6 => JErr { msg: "unescaped control character in string", pos: pos },
-    7 => JErr { msg: "invalid escape sequence", pos: pos },
-    8 => JErr { msg: "bad \\u escape", pos: pos },
-    9 => JErr { msg: "high surrogate not followed by low surrogate", pos: pos },
-    11 => JErr { msg: "lone low surrogate escape", pos: pos },
-    12 => JErr { msg: "unterminated string", pos: pos },
-    13 => JErr { msg: "invalid literal", pos: pos },
-    14 => JErr { msg: "expected a digit in number", pos: pos },
-    15 => JErr { msg: "leading zero in number", pos: pos },
-    16 => JErr { msg: "expected a digit after '.'", pos: pos },
-    17 => JErr { msg: "expected a digit in exponent", pos: pos },
-    18 => JErr { msg: "unterminated object", pos: pos },
-    19 => JErr { msg: "expected ',' or '}' in object", pos: pos },
-    20 => JErr { msg: "unterminated array", pos: pos },
-    _ => JErr { msg: "expected ',' or ']' in array", pos: pos },
+    1 => JErr { msg: "unexpected end of input", pos },
+    2 => JErr { msg: "unexpected character", pos },
+    4 => JErr { msg: "expected object key string", pos },
+    5 => JErr { msg: "expected ':' after object key", pos },
+    6 => JErr { msg: "unescaped control character in string", pos },
+    7 => JErr { msg: "invalid escape sequence", pos },
+    8 => JErr { msg: "bad \\u escape", pos },
+    9 => JErr { msg: "high surrogate not followed by low surrogate", pos },
+    11 => JErr { msg: "lone low surrogate escape", pos },
+    12 => JErr { msg: "unterminated string", pos },
+    13 => JErr { msg: "invalid literal", pos },
+    14 => JErr { msg: "expected a digit in number", pos },
+    15 => JErr { msg: "leading zero in number", pos },
+    16 => JErr { msg: "expected a digit after '.'", pos },
+    17 => JErr { msg: "expected a digit in exponent", pos },
+    18 => JErr { msg: "unterminated object", pos },
+    19 => JErr { msg: "expected ',' or '}' in object", pos },
+    20 => JErr { msg: "unterminated array", pos },
+    _ => JErr { msg: "expected ',' or ']' in array", pos },
   }
 }
 
@@ -260,7 +260,7 @@ value struct StrTok {
 }
 
 fn strErr(i: i32, code: i32, errPos: i32) -> StrTok {
-  StrTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0 }
+  StrTok { i, err: code, errPos, a: 0, bEnd: 0, decLen: 0 }
 }
 
 // UTF-8 length of one scalar.
@@ -294,7 +294,7 @@ fn scanStr(b: Bytes, pos: i32, n: i32) -> StrTok {
   while i < n {
     let c = b.getUnchecked(i);
     if c == 0x22 {
-      return StrTok { i: i + 1, err: 0, errPos: 0, a: pos + 1, bEnd: i, decLen: decLen };
+      return StrTok { i: i + 1, err: 0, errPos: 0, a: pos + 1, bEnd: i, decLen };
     }
     if c < 0x20 {
       return strErr(i, 6, i);
@@ -452,7 +452,7 @@ value struct KeyTok {
 }
 
 fn keyErr(i: i32, code: i32, errPos: i32) -> KeyTok {
-  KeyTok { i: i, err: code, errPos: errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 }
+  KeyTok { i, err: code, errPos, a: 0, bEnd: 0, decLen: 0, pos: 0 }
 }
 
 fn scanKeyColon(b: Bytes, pos: i32, n: i32) -> KeyTok {

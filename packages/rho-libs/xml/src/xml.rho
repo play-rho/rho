@@ -428,7 +428,7 @@ impl Tokenizer {
       if dup {
         self.recover("duplicate attribute", at);
       } else {
-        attrs.push(Attr { name: aname, value: value, quoted: quoted });
+        attrs.push(Attr { name: aname, value, quoted });
       }
     }
     Tok.Open(start, name, attrs, selfClosed)
@@ -622,7 +622,7 @@ impl Tokenizer {
 
   // Record one recovery.
   fn recover(mut self, msg: string, pos: i32) {
-    self.recs.push(Recovery { msg: msg, pos: pos });
+    self.recs.push(Recovery { msg, pos });
   }
 
   // Note a damaged scalar the consuming read just stepped over: the

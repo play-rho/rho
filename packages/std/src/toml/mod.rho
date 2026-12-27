@@ -627,7 +627,7 @@ pub fn fromTree(v: json.Json) -> Result[TomlValue, ParseErr] {
 // The shared no-position error: encode and decode failures name the
 // reason; the line and column stay 0 (the header's positions law).
 fn tomlErr(msg: string) -> ParseErr {
-  ParseErr { msg: msg, line: 0, col: 0 }
+  ParseErr { msg, line: 0, col: 0 }
 }
 
 /// The `TomlValue` a rho value encodes into, through the synthesized

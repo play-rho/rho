@@ -157,7 +157,7 @@ fn sgdStepImpl(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
     return shapeM("shapes differ");
   }
   match vectorf32.axpy(0.0 - lr, grad.data, param.data) {
-    Ok(data) => Ok(Matrix { rows: param.rows, cols: param.cols, data: data }),
+    Ok(data) => Ok(Matrix { rows: param.rows, cols: param.cols, data }),
     Err(_) => shapeM("step buffers do not fill their shapes"),
   }
 }
@@ -182,11 +182,11 @@ fn sgdMomentumStepImpl(
     return shapeDD("shapes differ");
   }
   let nextV = match vectorf32.axpy(mu, velocity.data, grad.data) {
-    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data: data },
+    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data },
     Err(_) => return shapeDD("step buffers do not fill their shapes"),
   };
   let nextP = match vectorf32.axpy(0.0 - lr, nextV.data, param.data) {
-    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data: data },
+    Ok(data) => Matrix { rows: param.rows, cols: param.cols, data },
     Err(_) => return shapeDD("step buffers do not fill their shapes"),
   };
   Ok((nextP, nextV))

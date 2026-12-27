@@ -12,11 +12,11 @@ import "std/text";
 
 // The example's Window: index reads and writes through the impl, the
 // non-trapping tryGet beside it.
-struct WindowEx92 {
+struct Window {
   cells: Array[i32],
 }
 
-impl WindowEx92 {
+impl Window {
   fn tryGet(self, i: i32) -> Option[i32] {
     if i < 0 || i >= self.cells.len() {
       return None;
@@ -25,7 +25,7 @@ impl WindowEx92 {
   }
 }
 
-impl Index for WindowEx92 {
+impl Index for Window {
   type Item = i32;
 
   fn get(self, i: i32) -> i32 {
@@ -37,7 +37,7 @@ impl Index for WindowEx92 {
   }
 }
 
-struct DecodeErrEx92 {
+struct DecodeErr {
   at: i32,
 }
 
@@ -48,10 +48,10 @@ impl From[Bytes] for string {
 }
 
 impl TryFrom[Bytes] for string {
-  fn tryFrom(b: Bytes) -> Result[string, DecodeErrEx92] {
+  fn tryFrom(b: Bytes) -> Result[string, DecodeErr] {
     return match string.fromBytes(b) {
       Some(s) => Ok(s),
-      None => Err(DecodeErrEx92 { at: 0 }),
+      None => Err(DecodeErr { at: 0 }),
     };
   }
 }
@@ -67,7 +67,7 @@ fn main() -> i32 {
 
   // The window: writes land in place, the compound form computes, the
   // trapping read's neighbor answers None through the ordinary method.
-  let mut w = WindowEx92 { cells: [0, 0, 0] };
+  let mut w = Window { cells: [0, 0, 0] };
   w[0] = 900;
   w[1] = 860;
   w[2] = 860;

@@ -37,14 +37,13 @@ fn tabulated() -> i32 {
 }
 
 fn distinctObjects() -> i32 {
-  // Tabulate builds a FRESH object per slot: writing through one element's
-  // binding leaves the other slots exactly as they were.
-  let a: Array[P] = Array.new(3, fn(i) => P { x: i });
-  let mut p1 = a.get(1);
-  p1.x = 100;
+  // Tabulate builds a FRESH value per slot: the round-trip write through the
+  // indexed place lands in slot 1 alone, the other slots reading as built.
+  let mut a: Array[P] = Array.new(3, fn(i) => P { x: i });
+  a[1].x = 100;
   let p0 = a.get(0);
-  let p2 = a.get(2);
   let p1again = a.get(1);
+  let p2 = a.get(2);
   p0.x * 10000 + p1again.x * 100 + p2.x
 }
 

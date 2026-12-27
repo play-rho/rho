@@ -32,9 +32,9 @@ value struct NumTok {
 
 fn numErr(i: i32, code: i32, errPos: i32) -> NumTok {
   NumTok {
-    i: i,
+    i,
     err: code,
-    errPos: errPos,
+    errPos,
     isFloat: 0,
     neg: 0,
     mantOvf: 0,
@@ -171,17 +171,17 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
     };
   }
   NumTok {
-    i: i,
+    i,
     err: 0,
     errPos: 0,
-    isFloat: isFloat,
+    isFloat,
     neg: negI,
     mantOvf: acc.ovf,
     mantN: acc.n,
-    sigCount: sigCount,
-    trailZeros: trailZeros,
-    fracCount: fracCount,
-    expVal: expVal,
+    sigCount,
+    trailZeros,
+    fracCount,
+    expVal,
   }
 }
 

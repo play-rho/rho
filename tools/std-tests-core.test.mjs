@@ -1321,6 +1321,13 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "b3=none",
       "b4=",
       "b5=\"\\xff\\xfe\"",
+      // Constructed non-finite floats take the serialization law's
+      // non-finite arm: ±1e999, NaN riding the positive spelling (it is
+      // unordered, so the sign test never fires). The old writer silently
+      // emitted 0 for the NaN case.
+      "b6=1e999",
+      "b7=1e999",
+      "b8=-1e999",
       // parseAs: parse and the synthesized decode in one call; a decode
       // miss names the member and answers pos -1 (no document offsets).
       "pa1=34",

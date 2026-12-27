@@ -532,7 +532,19 @@ return class extends Base {
     const okC = this.emitConstI32(1, "ok");
     const words: number[] = [];
     if (wasmOf(plan.resultType) !== "none") {
-      words.push(value.index);
+      // The boundary's boxed twin: an unboxed-element array answer crosses
+      // the done import as the ABI row's `array-ref` word — one heap element
+      // per word-pointer slot — so the answer boxes here, at the one hand-off
+      // the module makes to the host's Promise walk. The machine's own
+      // completions stay unboxed (rho-to-rho, both sides ride the s-family);
+      // only this crossing sees the boxed twin (see lower/returns.ts).
+      const arrayElem =
+        plan.resultType.kind === "array" ? plan.resultType.elem : undefined;
+      const answer =
+        arrayElem !== undefined && unboxedArrayElem(arrayElem) !== undefined
+          ? this.boxUnboxedArrayLocal(value, arrayElem, "done")
+          : value;
+      words.push(answer.index);
     }
     this.emit({ k: "call", func: `rho_async_done$${ordinal}`, args: [ordinalC.index, ticket.index, okC.index, ...words] });
     this.emit({ k: "return" });

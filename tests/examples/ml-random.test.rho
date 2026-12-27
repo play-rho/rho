@@ -16,7 +16,7 @@ import "std/text";
 
 // --- seeded-darts.rho: the Monte Carlo table a seed replays forever ---
 
-fn runEx37(seedState: random.Xo, n: i32) -> (random.Xo, i32) {
+fn run(seedState: random.Xo, n: i32) -> (random.Xo, i32) {
   let mut state = seedState;
   let mut inside = 0;
   let mut i = 0;
@@ -34,7 +34,7 @@ fn runEx37(seedState: random.Xo, n: i32) -> (random.Xo, i32) {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn seededDartsEx37() -> (i32, string) {
+fn seededDarts() -> (i32, string) {
   let seed = 1i64;
   let mut state = random.xoshiro256new(seed);
   let nCol = fmt.Spec { width: 8, left: true, ..fmt.spec() };
@@ -46,7 +46,7 @@ fn seededDartsEx37() -> (i32, string) {
   let mut first = 0;
   let mut last = 0;
   for n in steps {
-    let (next, inside) = runEx37(state, n);
+    let (next, inside) = run(state, n);
     state = next;
     let pi = 4.0 * inside as f64 / n as f64;
     if n == 100 {
@@ -55,7 +55,7 @@ fn seededDartsEx37() -> (i32, string) {
     last = inside;
     out += "\n${fmt.i32(n, nCol)} ${fmt.i32(inside, hitCol)}  ${fmt.f64(pi, piCol)}";
   }
-  let (_, replayed) = runEx37(random.xoshiro256new(seed), 100);
+  let (_, replayed) = run(random.xoshiro256new(seed), 100);
   out += "\nreplay : the seed replays, ${replayed} of 100 again";
   out += "\nthe estimate after the last batch: ${last}";
   if replayed != first {
@@ -68,7 +68,7 @@ fn seededDartsEx37() -> (i32, string) {
 // --- mlp-xor.rho: the fixed-weight gate through nn/nn's forward pass ---
 
 // The example's exact printed lines and main's Ok value, built the same way.
-fn mlpXorEx43() -> (i32, string) {
+fn mlpXor() -> (i32, string) {
   let x = nn.ofShape(4, 2, [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]).unwrapOr(
     nn.Matrix { rows: 0, cols: 0, data: [] },
   );
@@ -107,23 +107,23 @@ fn mlpXorEx43() -> (i32, string) {
 
 // --- nn-train.rho: Adam drives a seeded MLP through 800 epochs ---
 
-fn badEx45() -> nn.Matrix {
+fn badInit() -> nn.Matrix {
   nn.Matrix { rows: 1, cols: 1, data: [0.0] }
 }
 
-fn zeroEx45(rows: i32, cols: i32) -> nn.Matrix {
-  nn.zeros(rows, cols).unwrapOr(badEx45())
+fn zero(rows: i32, cols: i32) -> nn.Matrix {
+  nn.zeros(rows, cols).unwrapOr(badInit())
 }
 
-fn initEx45(seed: random.Xo, rows: i32, cols: i32) -> (nn.Matrix, random.Xo) {
-  nn.heInit(rows, cols, seed).unwrapOr((zeroEx45(rows, cols), seed))
+fn init(seed: random.Xo, rows: i32, cols: i32) -> (nn.Matrix, random.Xo) {
+  nn.heInit(rows, cols, seed).unwrapOr((zero(rows, cols), seed))
 }
 
-fn matEx45(rows: i32, cols: i32, v: Array[f32]) -> nn.Matrix {
-  nn.ofShape(rows, cols, v).unwrapOr(badEx45())
+fn mat(rows: i32, cols: i32, v: Array[f32]) -> nn.Matrix {
+  nn.ofShape(rows, cols, v).unwrapOr(badInit())
 }
 
-fn adamEx45(
+fn adam(
   w: nn.Matrix,
   g: nn.Matrix,
   m: nn.Matrix,
@@ -131,59 +131,59 @@ fn adamEx45(
   step: i32,
 ) -> (nn.Matrix, nn.Matrix, nn.Matrix) {
   w.adamStep(g, m, v, 0.05, 0.9, 0.999, 0.00000001, step).unwrapOr(
-    (badEx45(), badEx45(), badEx45()),
+    (badInit(), badInit(), badInit()),
   )
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn nnTrainEx45() -> (i32, string) {
-  let w1i = initEx45(random.xoshiro256new(20261216), 2, 2);
-  let w2i = initEx45(w1i.1, 2, 2);
+fn nnTrain() -> (i32, string) {
+  let w1i = init(random.xoshiro256new(20261216), 2, 2);
+  let w2i = init(w1i.1, 2, 2);
   let mut w1 = w1i.0;
   let mut w2 = w2i.0;
-  let mut b1 = zeroEx45(1, 2);
-  let mut b2 = zeroEx45(1, 2);
-  let mut m1 = zeroEx45(2, 2);
-  let mut v1 = zeroEx45(2, 2);
-  let mut mb1 = zeroEx45(1, 2);
-  let mut vb1 = zeroEx45(1, 2);
-  let mut m2 = zeroEx45(2, 2);
-  let mut v2 = zeroEx45(2, 2);
-  let mut mb2 = zeroEx45(1, 2);
-  let mut vb2 = zeroEx45(1, 2);
-  let mut x = matEx45(4, 2, [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]);
-  let mut tt = matEx45(4, 2, [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0]);
-  let mut ones = matEx45(4, 2, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+  let mut b1 = zero(1, 2);
+  let mut b2 = zero(1, 2);
+  let mut m1 = zero(2, 2);
+  let mut v1 = zero(2, 2);
+  let mut mb1 = zero(1, 2);
+  let mut vb1 = zero(1, 2);
+  let mut m2 = zero(2, 2);
+  let mut v2 = zero(2, 2);
+  let mut mb2 = zero(1, 2);
+  let mut vb2 = zero(1, 2);
+  let mut x = mat(4, 2, [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]);
+  let mut tt = mat(4, 2, [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0]);
+  let mut ones = mat(4, 2, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
   let mut step = 0;
   let losses = nn.trainLoop(800, fn() -> f32 {
-    let h = x.dense(w1, b1.data).unwrapOr(badEx45()).sigmoid();
-    let logits = h.dense(w2, b2.data).unwrapOr(badEx45());
+    let h = x.dense(w1, b1.data).unwrapOr(badInit()).sigmoid();
+    let logits = h.dense(w2, b2.data).unwrapOr(badInit());
     let loss = logits.softmaxCrossEntropy(tt).unwrapOr(9.0);
-    let dz2 = logits.softmaxCrossEntropyGrad(tt).unwrapOr(badEx45());
-    let back2 = h.denseBackward(w2, dz2).unwrapOr((badEx45(), [0.0], badEx45()));
-    let dh2 = back2.2.hadamard(ones.sub(h).unwrapOr(badEx45())).unwrapOr(badEx45());
-    let back1 = x.denseBackward(w1, dh2).unwrapOr((badEx45(), [0.0], badEx45()));
+    let dz2 = logits.softmaxCrossEntropyGrad(tt).unwrapOr(badInit());
+    let back2 = h.denseBackward(w2, dz2).unwrapOr((badInit(), [0.0], badInit()));
+    let dh2 = back2.2.hadamard(ones.sub(h).unwrapOr(badInit())).unwrapOr(badInit());
+    let back1 = x.denseBackward(w1, dh2).unwrapOr((badInit(), [0.0], badInit()));
     step += 1;
-    let s1 = adamEx45(w1, back1.0, m1, v1, step);
+    let s1 = adam(w1, back1.0, m1, v1, step);
     w1 = s1.0;
     m1 = s1.1;
     v1 = s1.2;
-    let s2 = adamEx45(w2, back2.0, m2, v2, step);
+    let s2 = adam(w2, back2.0, m2, v2, step);
     w2 = s2.0;
     m2 = s2.1;
     v2 = s2.2;
-    let sb1 = adamEx45(b1, matEx45(1, 2, back1.1), mb1, vb1, step);
+    let sb1 = adam(b1, mat(1, 2, back1.1), mb1, vb1, step);
     b1 = sb1.0;
     mb1 = sb1.1;
     vb1 = sb1.2;
-    let sb2 = adamEx45(b2, matEx45(1, 2, back2.1), mb2, vb2, step);
+    let sb2 = adam(b2, mat(1, 2, back2.1), mb2, vb2, step);
     b2 = sb2.0;
     mb2 = sb2.1;
     vb2 = sb2.2;
     loss
   });
-  let h = x.dense(w1, b1.data).unwrapOr(badEx45()).sigmoid();
-  let probs = h.dense(w2, b2.data).unwrapOr(badEx45()).softmax();
+  let h = x.dense(w1, b1.data).unwrapOr(badInit()).sigmoid();
+  let probs = h.dense(w2, b2.data).unwrapOr(badInit()).softmax();
   let col = fmt.Spec { prec: 4, ..fmt.spec() };
   let mut out = "loss ${fmt.f64(losses.0, col)} -> ${fmt.f64(losses.1, col)} over 800 epochs";
   let mut correct = 0;
@@ -207,27 +207,27 @@ fn nnTrainEx45() -> (i32, string) {
 
 // --- property-testing.rho: seeded draws, shrinking to the failing case ---
 
-fn keyEx59(o: Option[i32]) -> (bool, i32) {
+fn key(o: Option[i32]) -> (bool, i32) {
   match o {
     Some(v) => (true, v),
     None => (false, 0),
   }
 }
 
-fn commutesEx59(p: (i32, i32)) -> bool {
-  keyEx59(checked.add(p.0, p.1)) == keyEx59(checked.add(p.1, p.0))
+fn commutes(p: (i32, i32)) -> bool {
+  key(checked.add(p.0, p.1)) == key(checked.add(p.1, p.0))
 }
 
-fn smallOnlyEx59(x: i32) -> bool {
+fn smallOnly(x: i32) -> bool {
   x < 100
 }
 
-fn bigOnlyEx59(state: random.Xo, size: i32) -> (random.Xo, i32) {
+fn bigOnly(state: random.Xo, size: i32) -> (random.Xo, i32) {
   let p = state.nextXo();
   (p.0, 1000 + (p.1 & 1023) as i32)
 }
 
-fn halveEx59(v: i32) -> Array[i32] {
+fn halve(v: i32) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   out.push(v / 2);
   if v > 100 {
@@ -237,24 +237,14 @@ fn halveEx59(v: i32) -> Array[i32] {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn propsEx59() -> (i32, string) {
+fn propsWalk() -> (i32, string) {
   let i = props.genI32();
-  let ok = props.check(
-    commutesEx59,
-    props.genPair(i.draw, i.shrink, i.draw, i.shrink),
-    200,
-    20261217,
-  );
+  let ok = props.check(commutes, props.genPair(i.draw, i.shrink, i.draw, i.shrink), 200, 20261217);
   let mut out = "add commutes: pass=${ok.pass} in ${ok.attempts} draws";
-  let bad = props.check(
-    smallOnlyEx59,
-    props.Gen[i32] { draw: bigOnlyEx59, shrink: halveEx59 },
-    200,
-    20261217,
-  );
+  let bad = props.check(smallOnly, props.Gen[i32] { draw: bigOnly, shrink: halve }, 200, 20261217);
   out += "\nevery draw is big: pass=${bad.pass} at draw ${bad.attempts}";
   out += "\nfirst failure: ${bad.failure.unwrapOr(0)}, shrunk to: ${bad.shrunk.unwrapOr(0)}";
-  out += "\nthe shrunk case still fails: ${!smallOnlyEx59(bad.shrunk.unwrapOr(0))}";
+  out += "\nthe shrunk case still fails: ${!smallOnly(bad.shrunk.unwrapOr(0))}";
   out += "\nlaws: green holds ${ok.pass}, red fails ${!bad.pass}, shrink lands on 100 ${bad.shrunk.unwrapOr(0) == 100}";
   if ok.pass && !bad.pass && bad.shrunk.unwrapOr(0) == 100 {
     (1, out)
@@ -266,7 +256,7 @@ fn propsEx59() -> (i32, string) {
 // --- random-shapes.rho: one seed, every shape a simulation asks for ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn randomShapesEx71() -> (i32, string) {
+fn randomShapes() -> (i32, string) {
   let mut x = random.xoshiro256new(20261217);
   let p1 = x.nextF64();
   x = p1.0;
@@ -311,23 +301,23 @@ fn randomShapesEx71() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  let (dartsValue, dartsLines) = seededDartsEx37();
+  let (dartsValue, dartsLines) = seededDarts();
   s.eq("seeded-darts: last batch minus the first (78456 - 77)", 78379, dartsValue);
   s.eq("seeded-darts: printed lines", "seed   : 1\ndarts     in-crop  pi\n100            77  3.0800\n1000          784  3.1360\n10000        7869  3.1476\n100000      78456  3.1382\nreplay : the seed replays, 77 of 100 again\nthe estimate after the last batch: 78456", dartsLines);
 
-  let (xorValue, xorLines) = mlpXorEx43();
+  let (xorValue, xorLines) = mlpXor();
   s.eq("mlp-xor: all four predictions land", 4, xorValue);
   s.eq("mlp-xor: printed lines", "input 0 0 -> 0.0000 (rounds to 0)\ninput 0 1 -> 1.0000 (rounds to 1)\ninput 1 0 -> 1.0000 (rounds to 1)\ninput 1 1 -> 0.0000 (rounds to 0)", xorLines);
 
-  let (trainValue, trainLines) = nnTrainEx45();
+  let (trainValue, trainLines) = nnTrain();
   s.eq("nn-train: all four predictions land after 800 epochs", 4, trainValue);
   s.eq("nn-train: printed lines", "loss 0.7978 -> 0.0120 over 800 epochs\ninput 0 0 -> 0.0064 (rounds to 0)\ninput 0 1 -> 0.9887 (rounds to 1)\ninput 1 0 -> 0.9881 (rounds to 1)\ninput 1 1 -> 0.0178 (rounds to 0)\ncorrect: 4 of 4", trainLines);
 
-  let (propsValue, propsLines) = propsEx59();
+  let (propsValue, propsLines) = propsWalk();
   s.eq("property-testing: green law, red law, shrunk to the floor 100", 1, propsValue);
   s.eq("property-testing: printed lines", "add commutes: pass=true in 200 draws\nevery draw is big: pass=false at draw 1\nfirst failure: 1965, shrunk to: 100\nthe shrunk case still fails: true\nlaws: green holds true, red fails true, shrink lands on 100 true", propsLines);
 
-  let (shapesValue, shapesLines) = randomShapesEx71();
+  let (shapesValue, shapesLines) = randomShapes();
   s.eq("random-shapes: two heads in ten Bernoulli trials", 2, shapesValue);
   s.eq("random-shapes: printed lines", "uniforms x1000: 286 98 119\ngauss pair x1000: -337 -272\nexponential x1000: 189 422\nbernoulli p=0.3, 10 trials: 2 heads\ndeck shuffled: 1 4 3 6 2 1 9 5\nreplay: the saved copy redraws its value: true", shapesLines);
 

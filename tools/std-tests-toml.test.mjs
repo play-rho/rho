@@ -515,6 +515,11 @@ const TOML_API_OUT = [
   "w2=true",
   "w3=true",
   "w4={ d = 1979-05-27T07:32:00Z }",
+  // The writer's re-escape law at exact bytes: the parsed \u0001 escape
+  // (decoded to the control byte the raw form refuses at e30) comes back
+  // as the \u00XX spelling with lower-case hex; formatDoc ends the
+  // document with its newline, like every doc() row.
+  "w5=k = \"a\\u0001b\"\n",
   "t1=true",
   "t2=true",
   "t3=a datetime does not ride the tree",

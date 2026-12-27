@@ -16,7 +16,7 @@ import "std/text";
 // --- collections.rho: map lookups through unwrapOr, and the a[i]
 // read/write sugar (the example's indexing section) ---
 
-fn collectionsEx04() -> i32 {
+fn collections() -> i32 {
   let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };
   let names: Array[string] = ["rho", "wasm"];
   let mut total = 0;
@@ -29,7 +29,7 @@ fn collectionsEx04() -> i32 {
 
 // The example's indexing section, pinned the same way: the sugar reads
 // and writes through the same bounds check, Bytes index to an i32.
-fn indexingEx27() -> i32 {
+fn indexing() -> i32 {
   let mut xs: Array[i32] = Array.new();
   for n in 0..5 {
     xs.push(n * n);
@@ -48,7 +48,7 @@ fn indexingEx27() -> i32 {
 
 // --- sets-bytes-maps.rho: set dedupe, byte walk, remove/keys ---
 
-fn setsBytesMapsEx17() -> i32 {
+fn setsBytesMaps() -> i32 {
   let seen: Set[string] = { "wasm", "rho", "wasm" };
   let unique = seen.len();
   let mut tag = 0;
@@ -84,7 +84,7 @@ fn setsBytesMapsEx17() -> i32 {
 
 // --- bounds-and-unchecked.rho: proven loops skip the checks ---
 
-fn boundsAndUncheckedEx26() -> i32 {
+fn boundsAndUnchecked() -> i32 {
   let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 8 {
@@ -129,51 +129,51 @@ fn boundsAndUncheckedEx26() -> i32 {
 
 // --- print-queue.rho: deque arrivals, heap drain, seq tie-break ---
 
-struct JobEx35 {
+struct Job {
   seq: i32,
   prio: i32,
   name: string,
 }
 
-fn beforeEx35(a: JobEx35, b: JobEx35) -> bool {
+fn before(a: Job, b: Job) -> bool {
   if a.prio != b.prio {
     return a.prio > b.prio;
   }
   a.seq < b.seq
 }
 
-fn labelEx35(name: string) -> string {
+fn jobLabel(name: string) -> string {
   name.padEnd(8, ' ')
 }
 
 // Files every arrival into the heap and logs each landing, exactly as the
 // example's fileAll does — the printed lines are part of the pin.
-fn fileAllEx35(line: deque.Deque[JobEx35], q: pqueue.Heap[JobEx35], mut log: Array[string]) {
+fn fileAll(line: deque.Deque[Job], q: pqueue.Heap[Job], mut log: Array[string]) {
   let mut cur = line;
   let mut h = q;
   while let Some(j) = cur.popFront() {
     h.push(j);
-    log.push("queued : ${labelEx35(j.name)}prio ${j.prio}");
+    log.push("queued : ${jobLabel(j.name)}prio ${j.prio}");
   }
 }
 
-fn printQueueRunsEx35() -> (i32, Array[string]) {
-  let mut line = deque.new[JobEx35]();
-  let arrivals: Array[JobEx35] = [
-    JobEx35 { seq: 0, prio: 3, name: "backup" },
-    JobEx35 { seq: 1, prio: 7, name: "render" },
-    JobEx35 { seq: 2, prio: 3, name: "index" },
-    JobEx35 { seq: 3, prio: 9, name: "payroll" },
-    JobEx35 { seq: 4, prio: 5, name: "report" },
+fn printQueueRuns() -> (i32, Array[string]) {
+  let mut line = deque.new[Job]();
+  let arrivals: Array[Job] = [
+    Job { seq: 0, prio: 3, name: "backup" },
+    Job { seq: 1, prio: 7, name: "render" },
+    Job { seq: 2, prio: 3, name: "index" },
+    Job { seq: 3, prio: 9, name: "payroll" },
+    Job { seq: 4, prio: 5, name: "report" },
   ];
   for j in arrivals {
     line.pushBack(j);
   }
-  let mut q = pqueue.new(beforeEx35);
+  let mut q = pqueue.new(before);
   let mut log: Array[string] = Array.new();
-  fileAllEx35(line, q, log);
-  let lateTail = JobEx35 { seq: 5, prio: 2, name: "archive" };
-  let lateHead = JobEx35 { seq: 6, prio: 8, name: "hotfix" };
+  fileAll(line, q, log);
+  let lateTail = Job { seq: 5, prio: 2, name: "archive" };
+  let lateHead = Job { seq: 6, prio: 8, name: "hotfix" };
   line.pushBack(lateTail);
   line.pushFront(lateHead);
   if let Some(head) = line.front() {
@@ -181,27 +181,27 @@ fn printQueueRunsEx35() -> (i32, Array[string]) {
       log.push("late   : ${head.name} cuts ahead of ${tail.name}");
     }
   }
-  fileAllEx35(line, q, log);
+  fileAll(line, q, log);
   let total = q.len();
   let mut done = 0;
   let mut prioSum = 0;
   while let Some(j) = q.pop() {
     done += 1;
     prioSum += j.prio;
-    log.push("run ${done} of ${total} : ${labelEx35(j.name)}prio ${j.prio}");
+    log.push("run ${done} of ${total} : ${jobLabel(j.name)}prio ${j.prio}");
   }
   (prioSum, log)
 }
 
 // --- leaderboard.rho: an ordered map, in-place updates, one stable sort ---
 
-struct RowEx38 {
+struct Row {
   id: i32,
   name: string,
   pts: i32,
 }
 
-fn nameOfEx38(roster: Array[RowEx38], id: i32) -> string {
+fn nameOf(roster: Array[Row], id: i32) -> string {
   for r in roster {
     if r.id == id {
       return r.name;
@@ -211,14 +211,14 @@ fn nameOfEx38(roster: Array[RowEx38], id: i32) -> string {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn leaderboardEx38() -> (i32, string) {
-  let roster: Array[RowEx38] = [
-    RowEx38 { id: 7, name: "Mara", pts: 0 },
-    RowEx38 { id: 2, name: "Jules", pts: 0 },
-    RowEx38 { id: 11, name: "Tess", pts: 0 },
-    RowEx38 { id: 5, name: "Ansel", pts: 0 },
-    RowEx38 { id: 3, name: "Petr", pts: 0 },
-    RowEx38 { id: 9, name: "Lena", pts: 0 },
+fn leaderboard() -> (i32, string) {
+  let roster: Array[Row] = [
+    Row { id: 7, name: "Mara", pts: 0 },
+    Row { id: 2, name: "Jules", pts: 0 },
+    Row { id: 11, name: "Tess", pts: 0 },
+    Row { id: 5, name: "Ansel", pts: 0 },
+    Row { id: 3, name: "Petr", pts: 0 },
+    Row { id: 9, name: "Lena", pts: 0 },
   ];
   let mut totals = omap.new[i32, i32](fn(a, b) => a < b);
   for r in roster {
@@ -251,13 +251,13 @@ fn leaderboardEx38() -> (i32, string) {
   }
   let mut labels: Array[string] = Array.new();
   for (id, pts) in totals.pairs() {
-    labels.push("${id} ${nameOfEx38(roster, id)}");
+    labels.push("${id} ${nameOf(roster, id)}");
   }
   let mut out = "roster  : ${labels.join(", ")}";
-  let mut table: Array[RowEx38] = Array.new();
+  let mut table: Array[Row] = Array.new();
   for r in roster {
     if let Some(pts) = totals.get(r.id) {
-      table.push(RowEx38 { id: r.id, name: r.name, pts: pts });
+      table.push(Row { id: r.id, name: r.name, pts: pts });
     }
   }
   let ranked = sort.sortBy(table, fn(a, b) => a.pts > b.pts);
@@ -289,7 +289,7 @@ fn leaderboardEx38() -> (i32, string) {
 
 // --- sort-once.rho: one sort, then binary search over it ---
 
-fn sortOnceLinesEx72() -> (i32, string) {
+fn sortOnceLines() -> (i32, string) {
   let pings: Array[i32] = [45, 20, 45, 10, 45, 60, 20, 30];
   let byTime = fn(a: i32, b: i32) -> bool {
     a < b
@@ -323,7 +323,7 @@ fn sortOnceLinesEx72() -> (i32, string) {
 
 // --- route-ledger.rho: counting reads through Map.getOr ---
 
-struct HitEx85 {
+struct Hit {
   route: string,
   status: i32,
   ms: i32,
@@ -331,7 +331,7 @@ struct HitEx85 {
 
 // The fallback is an ordinary argument: this helper counts its own calls,
 // so the pin can hold the eager-evaluation law from both sides.
-fn loudEx85(mut counter: Array[i32], v: i32) -> i32 {
+fn loud(mut counter: Array[i32], v: i32) -> i32 {
   counter.set(0, counter.get(0) + 1);
   v
 }
@@ -339,20 +339,20 @@ fn loudEx85(mut counter: Array[i32], v: i32) -> i32 {
 // The example's exact printed lines and main's answer, built the same way:
 // three tables grown by the counting idiom, the sparse error table read
 // through the fallback, the report over the sorted route set.
-fn ledgerEx85() -> (i32, string) {
-  let log: Array[HitEx85] = [
-    HitEx85 { route: "items", status: 200, ms: 12 },
-    HitEx85 { route: "health", status: 200, ms: 2 },
-    HitEx85 { route: "orders", status: 200, ms: 45 },
-    HitEx85 { route: "items", status: 200, ms: 9 },
-    HitEx85 { route: "orders", status: 500, ms: 38 },
-    HitEx85 { route: "health", status: 200, ms: 3 },
-    HitEx85 { route: "orders", status: 200, ms: 51 },
-    HitEx85 { route: "items", status: 200, ms: 11 },
-    HitEx85 { route: "orders", status: 500, ms: 40 },
-    HitEx85 { route: "cart", status: 200, ms: 22 },
-    HitEx85 { route: "health", status: 200, ms: 2 },
-    HitEx85 { route: "orders", status: 200, ms: 47 },
+fn ledger() -> (i32, string) {
+  let log: Array[Hit] = [
+    Hit { route: "items", status: 200, ms: 12 },
+    Hit { route: "health", status: 200, ms: 2 },
+    Hit { route: "orders", status: 200, ms: 45 },
+    Hit { route: "items", status: 200, ms: 9 },
+    Hit { route: "orders", status: 500, ms: 38 },
+    Hit { route: "health", status: 200, ms: 3 },
+    Hit { route: "orders", status: 200, ms: 51 },
+    Hit { route: "items", status: 200, ms: 11 },
+    Hit { route: "orders", status: 500, ms: 40 },
+    Hit { route: "cart", status: 200, ms: 22 },
+    Hit { route: "health", status: 200, ms: 2 },
+    Hit { route: "orders", status: 200, ms: 47 },
   ];
   let mut hits: Map[string, i32] = Map.new();
   let mut ms: Map[string, i64] = Map.new();
@@ -399,15 +399,15 @@ fn ledgerEx85() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eq("collections: 42 + 100", 142, collectionsEx04());
+  s.eq("collections: 42 + 100", 142, collections());
 
-  s.eq("sets-bytes-maps: 2000 + 7 + 329 + 9 + 100 + 8", 2453, setsBytesMapsEx17());
+  s.eq("sets-bytes-maps: 2000 + 7 + 329 + 9 + 100 + 8", 2453, setsBytesMaps());
 
-  s.eq("bounds-and-unchecked: three walks 84 + mirrored 56", 140, boundsAndUncheckedEx26());
+  s.eq("bounds-and-unchecked: three walks 84 + mirrored 56", 140, boundsAndUnchecked());
 
-  s.eq("collections: indexing section (squares 45 + bytes 37)", 82, indexingEx27());
+  s.eq("collections: indexing section (squares 45 + bytes 37)", 82, indexing());
 
-  let (prioSum, qlog) = printQueueRunsEx35();
+  let (prioSum, qlog) = printQueueRuns();
   s.eq("print-queue: priority sum of all 7 jobs", 37, prioSum);
   let mut wantQ = "queued : backup  prio 3";
   for line in [
@@ -440,16 +440,16 @@ fn main() -> i32 {
     println(line);
   }
 
-  let (uniqueCount, sortLines) = sortOnceLinesEx72();
+  let (uniqueCount, sortLines) = sortOnceLines();
   s.eq("sort-once: five distinct timestamps", 5, uniqueCount);
   s.eq("sort-once: printed lines", "sorted: 10 20 20 30 45 45 45 60\nsearch 30 -> index 3, search 35 -> miss\nwindow [20, 45): indices [1, 4), 3 pings\nthe 45 run: [4, 7), 3 hits\nunique timestamps: 5", sortLines);
   println(sortLines);
 
-  let (lbValue, lbLines) = leaderboardEx38();
+  let (lbValue, lbLines) = leaderboard();
   s.eq("leaderboard: the winner's total", 27, lbValue);
   s.eq("leaderboard: printed lines", "roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess\npos name       pts\n1   Tess       27\n2   Mara       25\n3   Ansel      25\n4   Jules      24\ntie    : Mara stays ahead of Ansel (both 25)\ntop of the table: Tess at 27", lbLines);
 
-  let (ledgerValue, ledgerLines) = ledgerEx85();
+  let (ledgerValue, ledgerLines) = ledger();
   s.eq("route-ledger: the server-error count is main()'s answer", 2, ledgerValue);
   s.eq("route-ledger: printed lines", "12 requests over 4 routes, 2 server errors\nroute   hits err  avg\ncart      1   0   22\nhealth    3   0    2\nitems     3   0   10\norders    5   2   44\nworst avg: orders at 44 ms over 5 hits\necho reads: 0 hits, 0 ms, 0 err", ledgerLines);
   // The fallback laws, from both sides: a hit discards the fallback's
@@ -457,12 +457,8 @@ fn main() -> i32 {
   let calls: Array[i32] = [0];
   let mut probe: Map[string, i32] = Map.new();
   probe.set("hit", 5);
-  s.eq(
-    "route-ledger: the hit answers the table's value",
-    5,
-    probe.getOr("hit", loudEx85(calls, 99)),
-  );
-  s.eq("route-ledger: the miss answers the fallback", 99, probe.getOr("miss", loudEx85(calls, 99)));
+  s.eq("route-ledger: the hit answers the table's value", 5, probe.getOr("hit", loud(calls, 99)));
+  s.eq("route-ledger: the miss answers the fallback", 99, probe.getOr("miss", loud(calls, 99)));
   s.eq("route-ledger: the fallback was evaluated on both reads", 2, calls.get(0));
   s.eq(
     "route-ledger: an empty table answers the fallback",

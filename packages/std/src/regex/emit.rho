@@ -92,7 +92,7 @@ fn emitAst(mut prog: Array[Cell], a: Ast, patLen: i32) -> Result[Frag, RegexErr]
         }
         outs = f.outs;
       }
-      Ok(Frag { entry: entry, outs: outs })
+      Ok(Frag { entry, outs })
     },
     Ast.Alt(list) => emitAlt(prog, list, patLen),
     Ast.Group(child, slot) => {
@@ -225,7 +225,7 @@ fn emitRepeat(
   if n == 0 && m == 0 {
     let j = emitJmp0(prog, patLen)?;
     let outs: Array[i32] = [j * 2];
-    Ok(Frag { entry: j, outs: outs })
+    Ok(Frag { entry: j, outs })
   } else {
     if m == -1 && n == 0 {
       let j = emitJmp0(prog, patLen)?;
@@ -272,7 +272,7 @@ fn emitRepeat(
         for o in outs {
           merged.push(o);
         }
-        Ok(Frag { entry: entry, outs: merged })
+        Ok(Frag { entry, outs: merged })
       }
     }
   }

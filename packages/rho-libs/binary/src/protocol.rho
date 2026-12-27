@@ -280,7 +280,7 @@ impl Table {
     if self.bySeq.has(seq) {
       return Err(ProtErr.DuplicateSeq(seq));
     }
-    self.reqs.push(Request { seq: seq, name: name, deadline: now + ttl });
+    self.reqs.push(Request { seq, name, deadline: now + ttl });
     self.bySeq.set(seq, self.reqs.len() - 1);
     self.sentTotal += 1;
     Ok(())

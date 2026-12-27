@@ -19,7 +19,7 @@ struct WFrame {
 // wasm call stack.
 fn writeJson(v: Json, out: Bytes) {
   let mut stack: Array[WFrame] = Array.new();
-  stack.push(WFrame { v: v, idx: 0 });
+  stack.push(WFrame { v, idx: 0 });
   let mut child: Json = Json.Null;
   while stack.len() > 0 {
     let mut f = stack.pop();
@@ -70,10 +70,10 @@ fn writeJson(v: Json, out: Bytes) {
 fn writeTask(v: Json, out: Bytes, mut stack: Array[WFrame]) {
   match v {
     Json.Arr(_) => {
-      stack.push(WFrame { v: v, idx: 0 });
+      stack.push(WFrame { v, idx: 0 });
     },
     Json.Obj(_) => {
-      stack.push(WFrame { v: v, idx: 0 });
+      stack.push(WFrame { v, idx: 0 });
     },
     _ => {
       writeScalar(v, out);
@@ -150,8 +150,11 @@ fn writeFloat(x: f64, out: Bytes) {
   } else {
     x
   };
-  if ax != 0.0 && ax / 2.0 == ax {
-    // Infinity (NaN cannot reach the serializer: parsing never makes one).
+  // Non-finite floats take mod.rho's serialization law: 1e999 / -1e999,
+  // the spellings that parse back to the same infinities. `ax != ax` is
+  // NaN's only reliable test; a constructed NaN (parsing never makes one)
+  // is unordered, so it never sets neg and rides the positive spelling.
+  if ax != ax || (ax != 0.0 && ax / 2.0 == ax) {
     if neg {
       pushChar(out, '-');
     }
