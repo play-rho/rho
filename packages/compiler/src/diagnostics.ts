@@ -1308,7 +1308,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix:
       "implement the bound's trait for the argument type beside the block (the ordinary `impl Trait for Type`), or call the member on an instance that carries the bound; the coherence law keeps one impl of one trait per type head whatever its bounds, so the fix is an impl for the missing argument, never a second block",
     example:
-      "the call's instance does not carry the bound the block needs: 'bool' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance",
+      "the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds",
     repro: {
       source:
         "trait Dtype {}\nstruct Cell {}\nstruct NdArray[T] { v: T }\nimpl[T: Dtype] NdArray[T] {\n  fn loadWindow(self) -> i32 { return 0; }\n}\nfn main() -> i32 {\n  let a = NdArray[Cell] { v: Cell {} };\n  return a.loadWindow();\n}",

@@ -2212,7 +2212,7 @@ a call, method or member of an impl block that declares its own bounds resolves 
 **Example message.**
 
 ```text
-the call's instance does not carry the bound the block needs: 'bool' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance
+the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
