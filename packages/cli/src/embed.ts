@@ -390,49 +390,123 @@ function importingScopeDeclaresStd(
 }
 
 /**
- * The resolver a host compiles with when the project declares no `std`
- * route: every std-prefixed candidate that the base resolver misses throws
- * the declaration-and-install cure — the standard library is the ordinary
- * `@play-rho/std` npm package, and an import of it needs the rho.toml
- * entry and the install like any other dependency. A project that declares
- * the route gets its base resolver back untouched: a missing unit under a
- * declared dependency is the compiler's own cannot-resolve diagnostic,
- * which names the declared root. A project-local `std/` module (a sibling
- * file or directory beside the importing file) answers through the base
- * resolver before any cure fires — the route is the project's own.
+ * The resolver a host compiles with: every unresolved import whose cure a
+ * HOST can name — one the compiler's own cannot-resolve diagnostic cannot
+ * see — throws here, before the compiler reports a bare miss.
  *
- * The cure fires only for a file whose OWN scope names no std route: a
- * unit inside a transitive package whose manifest declares std (the
- * installed @rho-libs tree) misses the as-written location lawfully — the
- * dependency-root location answers next — so its null flows through and
- * the compiler keeps probing (see importingScopeDeclaresStd).
+ * Two cures, in law order:
+ *
+ * - The undeclared-std cure (the default, every host): a std-prefixed
+ *   candidate that the base resolver misses, in a project whose own scope
+ *   names no std route, names `rho add @play-rho/std` — the standard
+ *   library is the ordinary `@play-rho/std` npm package — with the exact
+ *   rho.toml entry plus the hand install as the fallback. A project that
+ *   declares the route gets the base resolver back untouched: a missing
+ *   unit under a declared dependency is the compiler's own cannot-resolve
+ *   diagnostic, which names the declared root. A project-local `std/`
+ *   module answers through the base resolver before any cure fires — the
+ *   route is the project's own. The cure fires only for a file whose OWN
+ *   scope names no std route: a unit inside a transitive package whose
+ *   manifest declares std (the installed @rho-libs tree) misses the
+ *   as-written location lawfully — the dependency-root location answers
+ *   next — so its null flows through and the compiler keeps probing (see
+ *   importingScopeDeclaresStd).
+ *
+ * - The manifest cure (a rho source with NO governing rho.toml): a
+ *   manifest-less file is a dependency-free convenience until an import
+ *   needs a route. A package-shaped miss (`head/tail` — the as-written
+ *   spelling the base resolver already probed as a local module and found
+ *   nothing under) cannot resolve without a project manifest, so the
+ *   refusal names the manifest cure first: `rho init` scaffolds the
+ *   project, `rho add <package>` declares the route and installs the
+ *   package, the hand entry plus its install is the fallback — and the
+ *   same miss still names the missing local module reading, since a typo
+ *   of the project's own file is the other way to land here.
+ *   Dependency-free files never reach it (nothing misses), and the walk
+ *   answers once per miss — the error path, never the compile path.
+ *   "Governing" is the host's word: a pinned `config` manifest governs
+ *   sources the walk-up cannot reach, so hosts that pin one pass it (the
+ *   third argument — a path answers "governed", `null` answers
+ *   "standalone by config"); without one the wrapper walks up from the
+ *   importing file at resolve time.
+ *
+ * Neither cure derives anything from package.json or node_modules: the
+ * user names the package, the tools name the commands.
  */
 export function resolverWithStdCure(
   scopes: ProjectScope[] | undefined,
   base: NonNullable<ProjectOptions["resolve"]>,
+  manifestPath?: string | null,
 ): NonNullable<ProjectOptions["resolve"]> {
+  const manifestCure = (importingFile: string, named: string): string => {
+    const head = named.includes("/") ? named.slice(0, named.indexOf("/")) : named;
+    return (
+      `${displayPathOf(importingFile)} imports '${named}' and nothing answers — this directory has no rho.toml, ` +
+      `so imports resolve inside the directory alone and a package import has no route: ` +
+      `'rho init' scaffolds the project manifest, then 'rho add <package>' declares the route and installs ` +
+      `the package ('${head} = { version = "..." }' plus its npm install by hand works too); ` +
+      `if '${head}' is a module of your own, its file is simply missing`
+    );
+  };
+  // The module stem a resolver candidate names: the compiler's calls carry
+  // the FILE-module shape (`x/y.rho`), the import the user wrote carries
+  // none (`x/y`) — the display and the shape probe both read the stem.
+  const stemOf = (candidate: string): string =>
+    candidate.endsWith(".rho") ? candidate.slice(0, -".rho".length) : candidate;
+  // Both module shapes the compiler probes for one import, answered
+  // against the importing file's own directory: the cure fires only when
+  // NEITHER exists on disk. A miss the next candidate would still answer —
+  // `x/y` whose directory module `x/y/mod.rho` sits beside the importer,
+  // missed while the resolver probed `x/y.rho` — must flow through to that
+  // probe, never refuse with a cure for a program that resolves.
+  const neitherShapeExists = (importingFile: string, imported: string): boolean => {
+    const baseDir = importingFile === "<root>" ? process.cwd() : path.dirname(importingFile);
+    const stem = stemOf(imported);
+    return !existsSync(path.join(baseDir, `${stem}.rho`)) && !existsSync(path.join(baseDir, stem, "mod.rho"));
+  };
   if (stdRouteDeclared(scopes)) return base;
   return (imported, importingFile) => {
     const answer = base(imported, importingFile);
-    // The cure fires on the shapes that name a std FILE module (`std.rho`,
-    // `std/math.rho` — the import the user wrote, with the shape stripped).
-    // A directory-ENTRY candidate (`std/mod.rho`) is also the compiler's
-    // files-inside-module existence probe for `std/math`'s parent — firing
-    // there would refuse `import "std/math"` with the parent's name before
-    // the real shape ever probed.
-    if (
-      answer === null &&
+    if (answer !== null) return answer;
+    // Every read below rides a miss — the error path, never the compile
+    // path. A host that pinned a manifest (or removed the walk with
+    // `config: null`) answers directly; the default walks up from the
+    // importing file, the compiler's root placeholder standing for the
+    // working directory.
+    const manifestMissing =
+      manifestPath !== undefined
+        ? manifestPath === null
+        : findManifest(importingFile === "<root>" ? process.cwd() : path.dirname(importingFile)) === null;
+    const named = stemOf(imported);
+    const routed = !imported.startsWith("./") && !path.isAbsolute(imported) && imported.includes("/");
+    // A directory-ENTRY candidate (`x/mod.rho`) is also the compiler's
+    // files-inside-module existence probe for `x/y`'s parent — refusing
+    // there would name the parent before the real shape ever probed.
+    const shapeProbe = imported.endsWith("/mod.rho");
+    const shapesMissing = neitherShapeExists(importingFile, imported);
+    const stdMiss =
       !importingScopeDeclaresStd(scopes, importingFile) &&
       (imported === STD_ROUTE_NAME ||
-        (imported.startsWith(`${STD_ROUTE_NAME}/`) && !imported.endsWith("/mod.rho")))
-    ) {
-      const named =
-        imported === STD_ROUTE_NAME || !imported.endsWith(".rho") ? imported : imported.slice(0, -".rho".length);
+        (imported.startsWith(`${STD_ROUTE_NAME}/`) && !imported.endsWith("/mod.rho")));
+    const stdCure =
+      `run 'rho add @play-rho/std' (it declares ` +
+      `'${STD_ROUTE_NAME} = { package = "@play-rho/std", version = "^0.1.0" }' in rho.toml's [dependencies] and installs it), ` +
+      `or declare that entry and run 'npm install @play-rho/std' by hand`;
+    // The manifest cure: a package-shaped miss under no rho.toml at all,
+    // both module shapes having answered nothing on disk. The std reading
+    // rides the same refusal with its exact package named — the generic
+    // entry placeholder would misname it (`std`'s package is
+    // @play-rho/std, not `std`).
+    if (manifestMissing && !shapeProbe && shapesMissing && (routed || stdMiss)) {
       throw new RhoEmbedError(
-        `${displayPathOf(importingFile)} imports '${named}' — the standard library is an ordinary package: ` +
-          `run 'rho add @play-rho/std' (it declares ` +
-          `'${STD_ROUTE_NAME} = { package = "@play-rho/std", version = "^0.1.0" }' in rho.toml's [dependencies] and installs it), ` +
-          `or declare that entry and run 'npm install @play-rho/std' by hand`,
+        stdMiss
+          ? `${manifestCure(importingFile, named)} — the standard library is an ordinary package: ${stdCure}`
+          : manifestCure(importingFile, named),
+      );
+    }
+    if (stdMiss && shapesMissing) {
+      throw new RhoEmbedError(
+        `${displayPathOf(importingFile)} imports '${named}' — the standard library is an ordinary package: ${stdCure}`,
       );
     }
     return answer;
@@ -1199,7 +1273,7 @@ export async function writeStandaloneDeclarations(file: string, opts: Standalone
         compile: () => {
           const project = compileProject!(source, {
             path: file,
-            resolve: resolverWithStdCure(context.projectOptions.scopes, rhoDiskResolver()),
+            resolve: resolverWithStdCure(context.projectOptions.scopes, rhoDiskResolver(), context.manifestPath),
             ...context.projectOptions,
           });
           return {

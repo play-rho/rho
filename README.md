@@ -35,7 +35,8 @@ instruction keeps them distinct:
   how its dependencies change: one command records the route the imports
   spell in the manifest's `[dependencies]` and installs the package
   through the project's package manager — no second, hand-written entry
-  to keep in sync:
+  to keep in sync; `rho deps --check` verifies the manifest and
+  package.json agree:
 
   ```sh
   rho add @play-rho/std

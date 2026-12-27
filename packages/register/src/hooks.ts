@@ -298,7 +298,7 @@ function loadHook(
       path: file,
       // An undeclared std import names the declaration and install steps,
       // before the compiler can report a bare unresolved import.
-      resolve: resolverWithStdCure(projectOptions?.scopes, disk),
+      resolve: resolverWithStdCure(projectOptions?.scopes, disk, hostContext.manifestPath),
       ...projectOptions,
       // The `"paths"` map spelling's base: the package root, the same law
       // the CLI's build applies.

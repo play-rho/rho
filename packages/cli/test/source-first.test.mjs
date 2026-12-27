@@ -150,13 +150,21 @@ describe("source-first: project directories are the interface", () => {
       assert.equal(inProject.status, 0, inProject.stdout + inProject.stderr);
       assert.match(inProject.stdout, /dep-routed add works/);
       // A copy OUTSIDE any project stays single-file — no manifest above it,
-      // no scope table, and the dep-routed import fails to compile.
+      // no scope table, and the dep-routed import fails to compile with the
+      // manifest cure: 'rho init' scaffolds the project the route wants to
+      // join, 'rho add' declares it. The worker stays alive and the verdict
+      // is the failed test, not a crash.
       const outside = join(dir, "elsewhere");
       mkdirSync(outside);
       copyFileSync(join(project, "src", "main.test.rho"), join(outside, "main.test.rho"));
       const single = rho("test", join(outside, "main.test.rho"));
       assert.equal(single.status, 1);
-      assert.match(single.stdout, /failed to compile/);
+      // The verdict is the failed test — the worker stayed alive and the
+      // suite kept counting — while the cure rides the failure's own
+      // record (the manifest cure's full text is the std-less file's
+      // refusal, pinned by the run-path tests).
+      assert.match(single.stdout, /✘ dep-routed add works — failed to compile/);
+      assert.match(single.stdout, /0 passed, 1 failed/);
     }));
 
   it("the single-file flows stay source-first: run and build a bare .rho", () =>

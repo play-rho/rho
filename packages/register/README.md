@@ -48,8 +48,10 @@ Every automatic decision logs one INFO line naming its mode, its signal and
 its profile, once, on the first `.rho` load. Without a manifest the file
 compiles as a single-file program with no dependencies: an import of a
 package — the standard library included — needs the `rho.toml` that
-declares it, and an undeclared `std/…` import refuses naming the rho.toml
-entry and the install step (`npm install @play-rho/std`).
+declares it, and an undeclared `std/…` import refuses naming the cure:
+`rho add @play-rho/std` (which declares the entry and installs the
+package in one step), the hand-written entry beside
+`npm install @play-rho/std` as the fallback.
 
 Options (`rhoRegister({...})`, all optional; unknown keys are refused by
 name): `externs` (the externs host module specifier), `config` (an explicit

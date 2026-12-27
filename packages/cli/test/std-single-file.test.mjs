@@ -10,7 +10,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,7 +70,13 @@ describe("single-file compiles carry no dependencies", () => {
       assert.equal(run.status, 1, run.stdout + run.stderr);
       const first = run.stderr.split("\n")[0];
       assert.match(first, /imports 'std\/hex'/);
+      // A manifest-less file needs its project before any declaration: the
+      // cure names 'rho init' first, then the std route's own add and the
+      // hand entry and install as the fallback.
+      assert.match(first, /this directory has no rho\.toml/);
+      assert.match(first, /'rho init' scaffolds the project manifest, then 'rho add <package>'/);
       assert.match(first, /the standard library is an ordinary package/);
+      assert.match(first, /run 'rho add @play-rho\/std'/);
       assert.match(first, /std = \{ package = "@play-rho\/std", version = "\^0\.1\.0" \}/);
       assert.match(first, /npm install @play-rho\/std/);
       // The cure is the compile's own error channel: a run without the
@@ -78,13 +84,28 @@ describe("single-file compiles carry no dependencies", () => {
       assert.equal(run.stdout, "");
     }));
 
-  it("an undeclared non-std package import refuses naming the declaration law", () =>
+  it("an undeclared non-std package import names the manifest cure", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "app.rho"), 'import "geom/vec";\n\nfn main() -> i32 {\n  0\n}\n');
       const run = rhoIn(dir, "run", "app.rho");
       assert.equal(run.status, 1);
       const first = run.stderr.split("\n")[0];
-      assert.match(first, /cannot resolve import 'geom\/vec'/);
-      assert.match(first, /\[dependencies\]/);
+      assert.match(first, /imports 'geom\/vec' and nothing answers/);
+      assert.match(first, /this directory has no rho\.toml/);
+      assert.match(first, /'rho init' scaffolds the project manifest, then 'rho add <package>'/);
+      assert.match(first, /if 'geom' is a module of your own, its file is simply missing/);
+    }));
+
+  it("a manifest-less local directory module still resolves — the cure never preempts it", () =>
+    inScratch((dir) => {
+      // `geom/vec` as a local DIRECTORY module beside the importer: the
+      // file-module candidate misses, and the cure must wait for the
+      // directory shape the next probe answers.
+      mkdirSync(join(dir, "geom", "vec"), { recursive: true });
+      writeFileSync(join(dir, "geom", "vec", "mod.rho"), "pub fn sum() -> i32 { return 3; }\n");
+      writeFileSync(join(dir, "app.rho"), 'import "geom/vec";\n\nfn main() -> i32 {\n  println(vec.sum());\n  0\n}\n');
+      const run = rhoIn(dir, "run", "app.rho");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), "3");
     }));
 });

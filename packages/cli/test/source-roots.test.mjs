@@ -274,8 +274,9 @@ describe("the dependency graph a manifest-less file resolves", () => {
   it("a single file resolves no dependency: std included, every route names its cure", () =>
     inScratch((dir) => {
       // The table is the whole route law, a manifest-less file included:
-      // `std` is no exception, so the import names the declaration and the
-      // install, exactly as any other undeclared route does.
+      // `std` is no exception. A manifest-less import that needs a route
+      // names the manifest cure first ('rho init', then 'rho add'), and
+      // the std reading names its exact package beside it.
       put(
         dir,
         "main.rho",
@@ -283,7 +284,9 @@ describe("the dependency graph a manifest-less file resolves", () => {
       );
       const run = rhoIn(dir, "run", "main.rho");
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /imports 'std\/case' — the standard library is an ordinary package/);
+      assert.match(run.stderr, /this directory has no rho\.toml/);
+      assert.match(run.stderr, /'rho init' scaffolds the project manifest, then 'rho add <package>'/);
+      assert.match(run.stderr, /the standard library is an ordinary package/);
       assert.match(run.stderr, /run 'rho add @play-rho\/std'/);
       assert.match(run.stderr, /npm install @play-rho\/std/);
 
@@ -296,7 +299,7 @@ describe("the dependency graph a manifest-less file resolves", () => {
       assert.equal(missing.status, 1);
       assert.match(
         missing.stderr,
-        /'geom\/\.\.\.' routes only through \[dependencies\] — run 'rho add <package>' to declare 'geom' and install the npm package that ships it \(rho never guesses the package from node_modules\), or add the entry by hand: 'geom = \{ version = "\.\.\." \}' \(an npm package, then run 'npm install geom'\) or 'geom = "vendor\/geom"' \(a local path\)/,
+        /imports 'geom\/vec' and nothing answers — this directory has no rho\.toml, so imports resolve inside the directory alone and a package import has no route: 'rho init' scaffolds the project manifest, then 'rho add <package>' declares the route and installs the package \('geom = \{ version = "\.\.\." \}' plus its npm install by hand works too\); if 'geom' is a module of your own, its file is simply missing/,
       );
     }));
 
@@ -326,9 +329,10 @@ describe("the dependency graph a manifest-less file resolves", () => {
     inScratch((dir) => {
       // The install a manifest project would route through sits right there
       // — and the single-file compile walks none of it. A manifest-less
-      // file's scope carries no dependency table (the builtin std and libs
-      // are the host's, not a graph), so the import refuses with the same
-      // rho.toml cure it gets over an empty directory.
+      // file's scope carries no dependency table, so the import refuses
+      // with the manifest cure: 'rho init' creates the project the install
+      // wants to join, 'rho add' declares the route — the tree under
+      // node_modules never answers by itself.
       put(dir, "node_modules/geom/vec.rho", "pub fn three() -> i32 { return 3; }\n");
       put(
         dir,
@@ -337,9 +341,10 @@ describe("the dependency graph a manifest-less file resolves", () => {
       );
       const run = rhoIn(dir, "run", "main.rho");
       assert.equal(run.status, 1);
-      assert.equal(
+      assert.match(
         run.stderr.split("\n")[0],
-        "main.rho:1:1: error[E0202]: cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — run 'rho add <package>' to declare 'geom' and install the npm package that ships it (rho never guesses the package from node_modules), or add the entry by hand: 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path)",
+        /imports 'geom\/vec' and nothing answers — this directory has no rho\.toml, so imports resolve inside the directory alone and a package import has no route: 'rho init' scaffolds the project manifest, then 'rho add <package>' declares the route and installs the package/,
       );
+      assert.ok(!run.stderr.includes("node_modules"), "the refusal derives nothing from the installed tree");
     }));
 });

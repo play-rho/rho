@@ -811,7 +811,13 @@ describe("@play-rho/vite-plugin: a declared std dependency", () => {
     );
     // The std units the app imports get no declarations beside them: the
     // dependency's source tree is the package's own surface, not an
-    // app-owned source directory.
+    // app-owned source directory. The tree is read CLEAN — the declaration
+    // files are gitignored workspace-global state any crashed run of any
+    // suite may have left beside the std units, and this pin's law is what
+    // THIS build wrote (nothing), not what survived an earlier one.
+    for (const stray of readdirSync(STD_UNITS_ROOT)) {
+      if (stray.endsWith(".rho.d.ts")) rmSync(join(STD_UNITS_ROOT, stray));
+    }
     const stray = readdirSync(STD_UNITS_ROOT).filter((f) => f.endsWith(".rho.d.ts"));
     assert.deepEqual(stray, [], "no .d.ts files beside the std units");
   });
@@ -995,6 +1001,141 @@ describe("@play-rho/vite-plugin: a declared std dependency", () => {
           const message = error instanceof Error ? error.message : String(error);
           assert.match(message, /imports 'std\//, `the refused std import is named:\n${message}`);
           assert.match(message, /run 'rho add @play-rho\/std'/);
+          return true;
+        });
+      } finally {
+        await server.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
+describe("@play-rho/vite-plugin: the manifest joins the dev loop", () => {
+  /** A one-constant app whose value the manifest's [build.define] overrides. */
+  function writeDefineApp(dir) {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(
+      join(dir, "rho.toml"),
+      ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build.define]", 'LIMIT = "3"', "", ""].join("\n"),
+    );
+    writeFileSync(
+      join(dir, "src", "app.rho"),
+      ["const LIMIT: i32 = 3;", "", "pub fn limit() -> i32 {", "  LIMIT", "}", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+    );
+    writeFileSync(
+      join(dir, "index.ts"),
+      'import { limit } from "./src/app.rho";\n\nexport const results = { limit: await limit() };\n',
+    );
+  }
+
+  it("a rho.toml edit lands the served root's module and a broken manifest refuses the recompile", async () => {
+    // `rho add`/`rho remove` edit rho.toml under a running dev server; the
+    // manifest joins the watcher and the hot-update hook recompiles every
+    // served root whose compile rode it — the same law the CLI's watch
+    // keeps. The recompile is proven by the broken-manifest leg: a define
+    // the const's type refuses makes the NEW compile fail — a stale cache
+    // answering the old bytes would have succeeded.
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-manifest-"));
+    try {
+      writeDefineApp(dir);
+      const plugin = rhoPlugin();
+      const server = await createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [plugin],
+        server: { middlewareMode: true, hmr: false },
+      });
+      try {
+        const before = await server.ssrLoadModule("/index.ts");
+        assert.equal(before.results.limit, 3, "the manifest's define shapes the first compile");
+
+        // The manifest joined the watcher when the root was served.
+        const watched = server.watcher.getWatched();
+        assert.ok(
+          (watched[dir] ?? []).includes("rho.toml"),
+          `rho.toml sits in the watcher: ${JSON.stringify(watched[dir])}`,
+        );
+
+        const appModule = server.moduleGraph.getModuleById(join(dir, "src", "app.rho"));
+        const spy = () => {
+          const sent = [];
+          const originalSend = server.ws.send.bind(server.ws);
+          server.ws.send = (payload) => {
+            sent.push(payload);
+            return originalSend(payload);
+          };
+          return sent;
+        };
+
+        // The broken manifest: the recompile runs and refuses — the
+        // overlay error rides, no module update is handed back, the page
+        // keeps its last good module (the .rho edit's own law).
+        writeFileSync(
+          join(dir, "rho.toml"),
+          ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build.define]", 'LIMIT = "true"', "", ""].join("\n"),
+        );
+        let sent = spy();
+        const refused = plugin.handleHotUpdate({ file: join(dir, "rho.toml"), server, timestamp: Date.now(), modules: [] });
+        assert.deepEqual(refused, [], "the refused recompile hands back no module");
+        assert.deepEqual(
+          sent.map((m) => m.type),
+          ["error"],
+          `the compile refusal rides the overlay: ${JSON.stringify(sent.map((m) => m.type))}`,
+        );
+        assert.match(sent[0].err.message, /E0235/, `the refusal names the define's type law: ${sent[0].err.message}`);
+
+        // The good manifest: the recompile succeeds — the served root's
+        // glue module is handed back and the swap is announced.
+        writeFileSync(
+          join(dir, "rho.toml"),
+          ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build.define]", 'LIMIT = "7"', "", ""].join("\n"),
+        );
+        sent = spy();
+        const update = plugin.handleHotUpdate({ file: join(dir, "rho.toml"), server, timestamp: Date.now(), modules: [] });
+        assert.ok(
+          Array.isArray(update) && update.some((node) => node.id === appModule?.id),
+          `the served root's module is handed back: ${JSON.stringify(update?.map((n) => n.id))}`,
+        );
+        assert.deepEqual(
+          sent.map((m) => m.type),
+          ["custom"],
+          `rho:hot announces the swap: ${JSON.stringify(sent.map((m) => m.type))}`,
+        );
+        assert.equal(sent[0].event, "rho:hot");
+      } finally {
+        await server.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a manifest-less rho source refuses with the rho init cure", async () => {
+    const dir = mkdtempSync(join(SCRATCH_ROOT, "rho-vite-nomanifest-"));
+    try {
+      writeDefineApp(dir);
+      // The import needs a route no manifest-less compile can serve: the
+      // dependency-free file would compile standalone (the convenience
+      // stands), this one cannot.
+      writeFileSync(
+        join(dir, "src", "app.rho"),
+        ['import "geom/vec";', "", "const LIMIT: i32 = 3;", "", "pub fn limit() -> i32 {", "  LIMIT", "}", "", "fn main() -> i32 {", "  0", "}", ""].join("\n"),
+      );
+      rmSync(join(dir, "rho.toml"));
+      const server = await createServer({
+        root: dir,
+        logLevel: "silent",
+        plugins: [rhoPlugin()],
+        server: { middlewareMode: true, hmr: false },
+      });
+      try {
+        await assert.rejects(server.ssrLoadModule("/index.ts"), (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          assert.match(message, /nothing answers/, `the manifest cure is named:\n${message}`);
+          assert.match(message, /this directory has no rho\.toml/);
+          assert.match(message, /'rho init' scaffolds the project manifest, then 'rho add <package>'/);
           return true;
         });
       } finally {

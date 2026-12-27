@@ -779,6 +779,39 @@ describe("rho add / rho remove — one dependency authority", () => {
       assert.equal(run.stdout.trim(), "42");
     });
   });
+
+  it("the acceptance chain: rho init, rho add, the import runs, the books agree", () => {
+    return inScratch(async (dir) => {
+      const e = pmEnv(pm, dir);
+      // The scaffold: a fresh project, no [dependencies] table anywhere.
+      const init = rhoIn(dir, e, "init", "hello");
+      assert.equal(init.status, 0, init.stdout + init.stderr);
+      const project = join(dir, "hello");
+      const manifestPath = join(project, "rho.toml");
+      assert.ok(!/^\[dependencies\]/m.test(readFileSync(manifestPath, "utf8")), "the scaffold declares no dependency (the reference block is commented)");
+
+      // The add, from inside the scaffolded project: the entry the
+      // command writes is the only declaration, the install is the
+      // command's, no hand edit anywhere.
+      const added = rhoIn(project, e, "add", "@rho-libs/testpkg@^0.3.0");
+      assert.equal(added.status, 0, added.stdout + added.stderr);
+      const manifestText = readFileSync(manifestPath, "utf8");
+      assert.match(manifestText, /testpkg = \{ package = "@rho-libs\/testpkg", version = "\^0\.3\.0" \}/);
+      assert.deepEqual(readJson(join(project, "package.json")).dependencies, { "@rho-libs/testpkg": "^0.3.0" });
+      assert.deepEqual(readJson(join(project, "package-lock.json")).dependencies, { "@rho-libs/testpkg": "^0.3.0" });
+
+      // The import runs with no further wiring.
+      put(project, join("src", "main.rho"), mainFor("testpkg"));
+      const run = rhoIn(project, e, "run");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), "42");
+
+      // The three surfaces agree — the check reads them back.
+      const checked = rhoIn(project, e, "deps", "--check");
+      assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+      assert.match(checked.stdout, /\[dependencies\] and package\.json agree/);
+    });
+  });
 });
 
 /** Run `body` with a scratch directory, removed afterwards. */

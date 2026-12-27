@@ -423,7 +423,7 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
                 // install steps, before the compiler can report a bare
                 // unresolved import; a declared std route resolves under
                 // its dependency root like any other.
-                resolve: resolverWithStdCure(context.projectOptions.scopes, disk),
+                resolve: resolverWithStdCure(context.projectOptions.scopes, disk, context.manifestPath),
                 ...context.projectOptions,
                 // The `"paths"` map spelling's base: the package root (the
                 // manifest's directory), the same law the CLI's build
@@ -528,7 +528,17 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
           if (options.dts !== false) {
             writeModuleDeclarations(file, wasm, "@play-rho/esbuild-plugin");
           }
-          return { contents: js, loader: "js" };
+          // The watch graph: every unit the compile pulled in (imported
+          // units are read by the rho resolver, not through esbuild's own
+          // resolution, so they are not on the module graph) plus the
+          // governing rho.toml — `rho add`/`rho remove` and a hand route
+          // or [build] edit recompile the module under esbuild's watch,
+          // the same law the CLI's watch and the vite dev server keep.
+          const watched = [
+            ...outcome.units.map((unit) => unit.path).filter((unitPath) => path.isAbsolute(unitPath) && existsSync(unitPath)),
+            ...(context.manifestPath !== null && existsSync(context.manifestPath) ? [context.manifestPath] : []),
+          ];
+          return { contents: js, loader: "js", ...(watched.length > 0 ? { watchFiles: watched } : {}) };
         } catch (err) {
           // A manifest problem above the file, a compile refusal, an
           // externs refusal or a rho_abi-less module: a clean build failure

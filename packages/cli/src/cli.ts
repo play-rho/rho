@@ -3105,6 +3105,7 @@ import {runDts} from "./commands/dts.js";
 import {runExterns} from "./commands/externs.js";
 import {runInit} from "./commands/init.js";
 import {runAdd, runRemove} from "./commands/add.js";
+import {runDeps} from "./commands/deps.js";
 import {runPack} from "./commands/pack.js";
 import {runPackage} from "./commands/package.js";
 import {runSync} from "./commands/sync.js";
@@ -3280,8 +3281,15 @@ export async function runOneTest(
   // byte-identical to the plain shape.
   const covSink: { report?: EmitReport } = {};
   const covOn = build.coverage === true;
-  const project = resolverGuard(() =>
-    compileProject(source, {
+  // The compile may refuse from the resolver's own cure (an undeclared
+  // std import, a package-shaped import under no rho.toml — the manifest
+  // cure). In the WORKER those are a failed test carrying the refusal,
+  // never an exit: `resolverGuard`'s process.exit here would read as a
+  // crashed worker, and the suite's verdict would be lost. The run arm
+  // keeps its guard — one program, one process.
+  let project;
+  try {
+    project = compileProject(source, {
       path: absFile,
       resolve: resolve ?? diskResolverFor(testScopes),
       ...(covOn
@@ -3301,8 +3309,13 @@ export async function runOneTest(
       // The std/dependency unit names, for the forgotten-import diagnostic.
       dependencyUnits: dependencyUnitsFor(testScopes),
       ...(unitFeatures !== undefined ? { unitFeatures } : {}),
-    }),
-  );
+    });
+  } catch (err) {
+    if (err instanceof RhoEmbedError) {
+      return { name, passed: false, reason: "failed to compile", diagnostic: err.message };
+    }
+    throw err;
+  }
   const result = project.result;
   if (!result.ok || !result.wasm) {
     // A file that does not compile is a failed test carrying the first
@@ -3839,6 +3852,8 @@ async function runCommand(): Promise<void> {
   if (cmd === "add") return runAdd(ctx);
 
   if (cmd === "remove") return runRemove(ctx);
+
+  if (cmd === "deps") return runDeps(ctx);
 
   if (cmd === "package") return runPackage(ctx);
 

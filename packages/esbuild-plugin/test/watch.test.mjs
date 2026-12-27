@@ -154,4 +154,41 @@ describe("@play-rho/esbuild-plugin: the dev loop", { skip: skipLine }, () => {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
+
+  it("a rho.toml edit lands a watch rebuild — the manifest joins the watch graph", async () => {
+    // `rho add`/`rho remove` edit rho.toml under a running bundler; the
+    // manifest rides the plugin's watchFiles (rho.toml is not on esbuild's
+    // module graph — the compile reads it beside the sources), so the edit
+    // invalidates the module and the rebuild compiles through the edited
+    // [build]. The observable is debug = true: the debug carry's
+    // `__LOC(site)` shape is greppable in the bundle, a release build's is
+    // not.
+    const dir = copyFixture("manifest");
+    try {
+      // The project manifest sits there before the first build, so the
+      // served module records it as a watched file.
+      writeFileSync(join(dir, "rho.toml"), ['[package]', 'name = "app"', 'version = "0.1.0"', "", ""].join("\n"));
+      const outfile = join(dir, "out", "app.js");
+      const readOut = () => (existsSync(outfile) ? readFileSync(outfile, "utf8") : "");
+      const ctx = await contextFor(dir);
+      try {
+        await ctx.watch();
+        const firstText = await settledText(readOut, undefined, 8000, "the first watched build's bundle");
+        assert.ok(!firstText.includes("__LOC(site)"), "the first build is a release build (no debug carry)");
+
+        writeFileSync(
+          join(dir, "rho.toml"),
+          ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[build]", "  debug = true", "", ""].join("\n"),
+        );
+        const rebuilt = await settledText(readOut, firstText, 8000, "the watch rebuild's bundle (the rho.toml edit did not land a rebuild)");
+        assert.ok(rebuilt.includes("__LOC(site)"), "the rebuild compiles through the edited [build] (the debug carry rides)");
+        const after = await importResults(outfile, "manifest");
+        assert.equal(after.doubled, 42, "the untouched functions keep their values");
+      } finally {
+        await ctx.dispose();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
 });
