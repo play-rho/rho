@@ -84,7 +84,7 @@ redesign.
   answers the type it declares and states its own failure law in its
   documentation, under one refusal that holds for every index form: no
   overload's answer is a `Result` or an `Option` (the impl is refused
-  naming the trait, the overload and the trap law of item 177), and a read
+  naming the trait, the overload and the trap law), and a read
   that may fail is an ordinary method.
 - The list form dispatches at compile time like the single one, and `dyn
   Index` stays out of the language.
@@ -201,41 +201,6 @@ intermediates (one per binary operator) and nothing per element; the
 generics reference, its site port and `docs/errors.md` carry the law; the
 formatter round-trips the `Rhs` spelling and the LSP's hover names the
 resolved impl; the suite is green.
-
-### 177. A trap entry for libraries
-
-**Release class.** Blocking.
-
-**Why.** A trap is the language's one unrecoverable failure, and every
-index form, division by zero and out-of-range window raises it with a
-located record. The only door that stages a record with a kind and operands
-is `core/raw`'s `trap`, which std units import and no library is meant to.
-A library that must trap — an operator on a shape mismatch broadcasting
-cannot resolve, an index list whose arity is not the array's rank, a buffer
-changed under a callback — has no sanctioned spelling, and an invariant
-checked through an out-of-range access on purpose reports the wrong record.
-
-**Change.**
-
-- One public entry in std raises a trap with a located record. It takes a
-  kind from a small closed set the std names (an invariant failed, an
-  unsupported shape, a buffer changed under a callback) and up to three
-  integer operand words the record carries; the call site is the trap site.
-  A message is not part of the record: the trap hook and the rendered
-  operands speak.
-- The kinds join the ABI's trap chapter with their numbers; the panic hook
-  sees them like every trap; under the `unwind` build the pads run as for
-  any trap.
-- `docs/errors.md` gains the page: what a library uses the entry for (a
-  caller's program bug of the class an index form already is) and what it
-  never uses it for (input a caller can validate — that is a typed error).
-
-**Acceptance.** A library raises the entry and the run ends with a record
-naming the kind, the operands and the call site; the panic hook receives it
-like every trap; under the `unwind` build the pads run; the
-`docs/errors.md` page exists and the diagnostics registry carries the
-entry's kinds; the ABI chapter, the internals memory reference and the
-site's port name them; a claimcheck probe passes.
 
 ### 181. Shared numeric buffers: bulk data resident in the shared memory
 
@@ -727,7 +692,7 @@ model — no new heap type and no new ABI record.
   closure validates its windows before its loop and, after every return from
   the closure and before the next unchecked access, re-reads the buffer's
   data address and length anyway — the kernel's own defense, one comparison
-  — and a mismatch raises the invariant trap (item 177) naming the
+  — and a mismatch raises the invariant trap (std/trap's raise) naming the
   operation. A named kernel runs no caller code between validating its
   windows and walking them unchecked.
 - **Buffer law.** A handle's buffer is owned by the handles over it and by
@@ -1177,7 +1142,7 @@ operation:
   with a zero divisor is found by a pre-scan and answers
   `KerErr.DivZero(cell)` — the language's trapping operator is never
   reached. A float division by zero is IEEE. The one trap a kernel raises
-  is the invariant trap of item 177, for a buffer changed under a callback.
+  is the invariant trap of the library entry, for a buffer changed under a callback.
 - **Required operation families** — fill/copy (overlap-safe); scale, axpy,
   add/sub/mul/div/rem and scalar forms; unary abs/neg/sqrt/exp/log/pow/
   floor/ceil/round/min/max/clip and float relu/sigmoid/tanh; elementwise
@@ -1324,7 +1289,7 @@ faces — with the following complete 0.1 surface:
   conveniences under item 167's callback law, never the named accelerated
   path. Operators follow item 176: array–array and array–scalar `+ - * / %`,
   unary `-` and the compound forms are infallible after validation and trap
-  on a shape mismatch broadcasting cannot resolve (the trap record item 177
+  on a shape mismatch broadcasting cannot resolve (the trap record the entry
   names); the typed path is the function family answering `Result`;
   comparisons answering masks are functions. Complex rows carry the
   elementwise family of item 183.
