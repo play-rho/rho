@@ -1,0 +1,3918 @@
+{
+  "record": "perfmem compile-phase occupancy: the compiler's peak RSS over the real corpus (one fresh child per entry and the whole-corpus single process), the compiled programs' wasm memory occupancy, the temp-labels lever's A/B, and the compile-phase heap profiles",
+  "date": "2026-12-27T06:56:39.212Z",
+  "method": "Every child compiles through the real pipeline (the phase mirror lab/compspeed-profile.mjs compiles). RSS columns are resourceUsage().maxRSS (macOS: bytes) \u2014 load-insensitive, the lane's claim; wall ms ride for sanity only. The wasm leg instantiates the real programs and reads initial/peak pages plus __rho_live_objects. The ab leg is the temp-labels lever's one-compiler A/B through lowerModule's own tempLabels lab switch; the profile leg summarizes node --heap-prof sampled allocations (16 KiB interval).",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "model": "Apple M4 Pro",
+    "cores": 12,
+    "memoryGib": 24,
+    "load_1m_start": 5.16162109375,
+    "load_1m_end": 7.546875,
+    "load_note": "load is recorded for the wall columns' caveat only; the RSS/pages/bytes columns are load-insensitive and are the claim"
+  },
+  "legs": {
+    "entry": {
+      "rows": [
+        {
+          "name": "gen/match-20000",
+          "sourceBytes": 350505,
+          "tempLabels": false,
+          "maxRss": 422215680,
+          "baselineRss": 59760176,
+          "finalHeapUsed": {
+            "heapUsed": 59588984,
+            "heapTotal": 131760128,
+            "rss": 345859904
+          },
+          "retained": {
+            "parse": {
+              "heapUsed": 66794688,
+              "heapTotal": 139821056,
+              "rss": 309220360
+            },
+            "check": {
+              "heapUsed": 70394624,
+              "heapTotal": 142999552,
+              "rss": 306598920
+            },
+            "lower": {
+              "heapUsed": 106244104,
+              "heapTotal": 162201600,
+              "rss": 308007992
+            },
+            "tailrec": {
+              "heapUsed": 106172592,
+              "heapTotal": 162201600,
+              "rss": 308007992
+            },
+            "inline": {
+              "heapUsed": 106221768,
+              "heapTotal": 177405952,
+              "rss": 306582512
+            },
+            "devirt": {
+              "heapUsed": 106250680,
+              "heapTotal": 177405952,
+              "rss": 348758888
+            },
+            "constprop": {
+              "heapUsed": 106253160,
+              "heapTotal": 177930240,
+              "rss": 355886504
+            },
+            "bounds": {
+              "heapUsed": 106316232,
+              "heapTotal": 177930240,
+              "rss": 337126392
+            },
+            "bulkfill": {
+              "heapUsed": 106267528,
+              "heapTotal": 177930240,
+              "rss": 351757928
+            },
+            "bulkcopy": {
+              "heapUsed": 106267600,
+              "heapTotal": 177930240,
+              "rss": 364668808
+            },
+            "presize": {
+              "heapUsed": 106274888,
+              "heapTotal": 177930240,
+              "rss": 364668808
+            },
+            "lcgunroll": {
+              "heapUsed": 106275024,
+              "heapTotal": 177930240,
+              "rss": 364799880
+            },
+            "unroll": {
+              "heapUsed": 106279400,
+              "heapTotal": 177930240,
+              "rss": 364799880
+            },
+            "rc": {
+              "heapUsed": 103368728,
+              "heapTotal": 173080576,
+              "rss": 358950648
+            },
+            "hoist": {
+              "heapUsed": 103389272,
+              "heapTotal": 173080576,
+              "rss": 361801584
+            },
+            "strength": {
+              "heapUsed": 103385088,
+              "heapTotal": 173080576,
+              "rss": 372386200
+            },
+            "coalesce": {
+              "heapUsed": 101166088,
+              "heapTotal": 175439872,
+              "rss": 368306536
+            },
+            "rcverify": {
+              "heapUsed": 101167624,
+              "heapTotal": 175177728,
+              "rss": 367798584
+            },
+            "emit": {
+              "heapUsed": 129201768,
+              "heapTotal": 201277440,
+              "rss": 364128352
+            }
+          },
+          "wallMs": [
+            2289.066166,
+            2404.5417500000003
+          ],
+          "wasmBytes": 846684
+        },
+        {
+          "name": "showcase/imgkit",
+          "sourceBytes": 5065,
+          "tempLabels": false,
+          "maxRss": 275202048,
+          "baselineRss": 56548696,
+          "finalHeapUsed": {
+            "heapUsed": 47296584,
+            "heapTotal": 120258560,
+            "rss": 252649712
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 58968576,
+              "heapTotal": 129761280,
+              "rss": 251699152
+            },
+            "lower": {
+              "heapUsed": 66952904,
+              "heapTotal": 136052736,
+              "rss": 252108800
+            },
+            "tailrec": {
+              "heapUsed": 66970880,
+              "heapTotal": 136052736,
+              "rss": 252108800
+            },
+            "inline": {
+              "heapUsed": 69145832,
+              "heapTotal": 136052736,
+              "rss": 252043264
+            },
+            "devirt": {
+              "heapUsed": 69214600,
+              "heapTotal": 136314880,
+              "rss": 252190768
+            },
+            "constprop": {
+              "heapUsed": 69445968,
+              "heapTotal": 136314880,
+              "rss": 252223584
+            },
+            "bounds": {
+              "heapUsed": 69236976,
+              "heapTotal": 136577024,
+              "rss": 252469392
+            },
+            "bulkfill": {
+              "heapUsed": 69191536,
+              "heapTotal": 136577024,
+              "rss": 252469392
+            },
+            "bulkcopy": {
+              "heapUsed": 69198264,
+              "heapTotal": 136577024,
+              "rss": 252469392
+            },
+            "presize": {
+              "heapUsed": 69203432,
+              "heapTotal": 136577024,
+              "rss": 252469392
+            },
+            "lcgunroll": {
+              "heapUsed": 69209480,
+              "heapTotal": 136577024,
+              "rss": 252469392
+            },
+            "unroll": {
+              "heapUsed": 69247872,
+              "heapTotal": 136314880,
+              "rss": 252321936
+            },
+            "rc": {
+              "heapUsed": 69861168,
+              "heapTotal": 141819904,
+              "rss": 252797120
+            },
+            "hoist": {
+              "heapUsed": 69720280,
+              "heapTotal": 141819904,
+              "rss": 252829888
+            },
+            "strength": {
+              "heapUsed": 69791832,
+              "heapTotal": 141557760,
+              "rss": 252403928
+            },
+            "coalesce": {
+              "heapUsed": 69175008,
+              "heapTotal": 141557760,
+              "rss": 252453080
+            },
+            "rcverify": {
+              "heapUsed": 69207840,
+              "heapTotal": 142606336,
+              "rss": 252584152
+            },
+            "emit": {
+              "heapUsed": 69879784,
+              "heapTotal": 144064512,
+              "rss": 254337360
+            }
+          },
+          "wallMs": [
+            905.5901670000001,
+            1031.170959
+          ],
+          "wasmBytes": 287927
+        },
+        {
+          "name": "showcase/logsum",
+          "sourceBytes": 3379,
+          "tempLabels": false,
+          "maxRss": 243646464,
+          "baselineRss": 56581200,
+          "finalHeapUsed": {
+            "heapUsed": 45799456,
+            "heapTotal": 118423552,
+            "rss": 219635568
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 55722312,
+              "heapTotal": 125829120,
+              "rss": 219913808
+            },
+            "lower": {
+              "heapUsed": 62749160,
+              "heapTotal": 131072000,
+              "rss": 220044952
+            },
+            "tailrec": {
+              "heapUsed": 62590456,
+              "heapTotal": 131072000,
+              "rss": 220077720
+            },
+            "inline": {
+              "heapUsed": 64918184,
+              "heapTotal": 131596288,
+              "rss": 220389016
+            },
+            "devirt": {
+              "heapUsed": 65110920,
+              "heapTotal": 131596288,
+              "rss": 220405400
+            },
+            "constprop": {
+              "heapUsed": 65216856,
+              "heapTotal": 132120576,
+              "rss": 220552928
+            },
+            "bounds": {
+              "heapUsed": 65079280,
+              "heapTotal": 131858432,
+              "rss": 220552904
+            },
+            "bulkfill": {
+              "heapUsed": 65012488,
+              "heapTotal": 131858432,
+              "rss": 220552904
+            },
+            "bulkcopy": {
+              "heapUsed": 64948584,
+              "heapTotal": 131858432,
+              "rss": 220552904
+            },
+            "presize": {
+              "heapUsed": 64965872,
+              "heapTotal": 131858432,
+              "rss": 220552904
+            },
+            "lcgunroll": {
+              "heapUsed": 64959840,
+              "heapTotal": 131858432,
+              "rss": 220552904
+            },
+            "unroll": {
+              "heapUsed": 65088800,
+              "heapTotal": 131858432,
+              "rss": 220552904
+            },
+            "rc": {
+              "heapUsed": 65381392,
+              "heapTotal": 136577024,
+              "rss": 220700432
+            },
+            "hoist": {
+              "heapUsed": 65350208,
+              "heapTotal": 136314880,
+              "rss": 220667664
+            },
+            "strength": {
+              "heapUsed": 65337488,
+              "heapTotal": 136052736,
+              "rss": 220602104
+            },
+            "coalesce": {
+              "heapUsed": 64874600,
+              "heapTotal": 136052736,
+              "rss": 220602104
+            },
+            "rcverify": {
+              "heapUsed": 64975096,
+              "heapTotal": 136839168,
+              "rss": 220618512
+            },
+            "emit": {
+              "heapUsed": 65503944,
+              "heapTotal": 137773056,
+              "rss": 221306784
+            }
+          },
+          "wallMs": [
+            722.225792,
+            853.6699999999998
+          ],
+          "wasmBytes": 277443
+        },
+        {
+          "name": "examples/heart-svg",
+          "sourceBytes": 4714,
+          "tempLabels": false,
+          "maxRss": 242892800,
+          "baselineRss": 56728920,
+          "finalHeapUsed": {
+            "heapUsed": 42888064,
+            "heapTotal": 115277824,
+            "rss": 219962576
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 52396992,
+              "heapTotal": 118489088,
+              "rss": 214046848
+            },
+            "lower": {
+              "heapUsed": 58528744,
+              "heapTotal": 123469824,
+              "rss": 213932208
+            },
+            "tailrec": {
+              "heapUsed": 58536712,
+              "heapTotal": 123469824,
+              "rss": 213948592
+            },
+            "inline": {
+              "heapUsed": 60220856,
+              "heapTotal": 123731968,
+              "rss": 214259888
+            },
+            "devirt": {
+              "heapUsed": 60310848,
+              "heapTotal": 123731968,
+              "rss": 214358216
+            },
+            "constprop": {
+              "heapUsed": 60114512,
+              "heapTotal": 123469824,
+              "rss": 214194424
+            },
+            "bounds": {
+              "heapUsed": 60256000,
+              "heapTotal": 123731968,
+              "rss": 214636792
+            },
+            "bulkfill": {
+              "heapUsed": 60207472,
+              "heapTotal": 123731968,
+              "rss": 214636792
+            },
+            "bulkcopy": {
+              "heapUsed": 60220248,
+              "heapTotal": 123731968,
+              "rss": 214636792
+            },
+            "presize": {
+              "heapUsed": 60212560,
+              "heapTotal": 123731968,
+              "rss": 214636792
+            },
+            "lcgunroll": {
+              "heapUsed": 60218656,
+              "heapTotal": 123731968,
+              "rss": 214636792
+            },
+            "unroll": {
+              "heapUsed": 60274936,
+              "heapTotal": 123731968,
+              "rss": 214636792
+            },
+            "rc": {
+              "heapUsed": 60497928,
+              "heapTotal": 125042688,
+              "rss": 214604072
+            },
+            "hoist": {
+              "heapUsed": 60617192,
+              "heapTotal": 125566976,
+              "rss": 214686040
+            },
+            "strength": {
+              "heapUsed": 60671016,
+              "heapTotal": 125566976,
+              "rss": 214702424
+            },
+            "coalesce": {
+              "heapUsed": 60190600,
+              "heapTotal": 125566976,
+              "rss": 214702424
+            },
+            "rcverify": {
+              "heapUsed": 60311184,
+              "heapTotal": 133169152,
+              "rss": 220306496
+            },
+            "emit": {
+              "heapUsed": 60469136,
+              "heapTotal": 133431296,
+              "rss": 220617816
+            }
+          },
+          "wallMs": [
+            669.7772909999999,
+            739.1462499999998
+          ],
+          "wasmBytes": 153491
+        },
+        {
+          "name": "examples/arc-dial",
+          "sourceBytes": 7523,
+          "tempLabels": false,
+          "maxRss": 237600768,
+          "baselineRss": 56433984,
+          "finalHeapUsed": {
+            "heapUsed": 45743680,
+            "heapTotal": 117522432,
+            "rss": 217799288
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 52866312,
+              "heapTotal": 121110528,
+              "rss": 195155808
+            },
+            "lower": {
+              "heapUsed": 59082272,
+              "heapTotal": 125566976,
+              "rss": 195237728
+            },
+            "tailrec": {
+              "heapUsed": 59090568,
+              "heapTotal": 125566976,
+              "rss": 195237728
+            },
+            "inline": {
+              "heapUsed": 60836576,
+              "heapTotal": 125566976,
+              "rss": 195237728
+            },
+            "devirt": {
+              "heapUsed": 60786640,
+              "heapTotal": 125829120,
+              "rss": 195352416
+            },
+            "constprop": {
+              "heapUsed": 60672304,
+              "heapTotal": 125566976,
+              "rss": 195254112
+            },
+            "bounds": {
+              "heapUsed": 60794656,
+              "heapTotal": 125829120,
+              "rss": 195336080
+            },
+            "bulkfill": {
+              "heapUsed": 60801544,
+              "heapTotal": 125829120,
+              "rss": 195385232
+            },
+            "bulkcopy": {
+              "heapUsed": 60777696,
+              "heapTotal": 125829120,
+              "rss": 195385232
+            },
+            "presize": {
+              "heapUsed": 60770008,
+              "heapTotal": 125829120,
+              "rss": 195385232
+            },
+            "lcgunroll": {
+              "heapUsed": 60776104,
+              "heapTotal": 125829120,
+              "rss": 195385232
+            },
+            "unroll": {
+              "heapUsed": 60832888,
+              "heapTotal": 125829120,
+              "rss": 195385232
+            },
+            "rc": {
+              "heapUsed": 61160064,
+              "heapTotal": 128974848,
+              "rss": 195712960
+            },
+            "hoist": {
+              "heapUsed": 61180592,
+              "heapTotal": 129236992,
+              "rss": 195811288
+            },
+            "strength": {
+              "heapUsed": 61312392,
+              "heapTotal": 129499136,
+              "rss": 195844056
+            },
+            "coalesce": {
+              "heapUsed": 60788632,
+              "heapTotal": 129499136,
+              "rss": 195860440
+            },
+            "rcverify": {
+              "heapUsed": 60772296,
+              "heapTotal": 133955584,
+              "rss": 200776264
+            },
+            "emit": {
+              "heapUsed": 63494240,
+              "heapTotal": 135151616,
+              "rss": 215440040
+            }
+          },
+          "wallMs": [
+            667.4703329999999,
+            714.2105829999998
+          ],
+          "wasmBytes": 179618
+        },
+        {
+          "name": "examples/nn-train",
+          "sourceBytes": 4767,
+          "tempLabels": false,
+          "maxRss": 234962944,
+          "baselineRss": 57072888,
+          "finalHeapUsed": {
+            "heapUsed": 41416680,
+            "heapTotal": 113442816,
+            "rss": 211424832
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 47418744,
+              "heapTotal": 118816768,
+              "rss": 208737448
+            },
+            "lower": {
+              "heapUsed": 51731008,
+              "heapTotal": 121700352,
+              "rss": 208983208
+            },
+            "tailrec": {
+              "heapUsed": 51750368,
+              "heapTotal": 121700352,
+              "rss": 208983208
+            },
+            "inline": {
+              "heapUsed": 53184256,
+              "heapTotal": 123535360,
+              "rss": 208983208
+            },
+            "devirt": {
+              "heapUsed": 53194712,
+              "heapTotal": 123797504,
+              "rss": 209032384
+            },
+            "constprop": {
+              "heapUsed": 53452152,
+              "heapTotal": 123797504,
+              "rss": 209081536
+            },
+            "bounds": {
+              "heapUsed": 53194920,
+              "heapTotal": 123797504,
+              "rss": 209114304
+            },
+            "bulkfill": {
+              "heapUsed": 53185392,
+              "heapTotal": 123797504,
+              "rss": 209114304
+            },
+            "bulkcopy": {
+              "heapUsed": 53107384,
+              "heapTotal": 123797504,
+              "rss": 209130688
+            },
+            "presize": {
+              "heapUsed": 53107672,
+              "heapTotal": 123797504,
+              "rss": 209130688
+            },
+            "lcgunroll": {
+              "heapUsed": 53123608,
+              "heapTotal": 123797504,
+              "rss": 209130688
+            },
+            "unroll": {
+              "heapUsed": 53260336,
+              "heapTotal": 123797504,
+              "rss": 209130688
+            },
+            "rc": {
+              "heapUsed": 53544384,
+              "heapTotal": 124059648,
+              "rss": 209392904
+            },
+            "hoist": {
+              "heapUsed": 53378424,
+              "heapTotal": 124059648,
+              "rss": 209671528
+            },
+            "strength": {
+              "heapUsed": 53509752,
+              "heapTotal": 124059648,
+              "rss": 209769832
+            },
+            "coalesce": {
+              "heapUsed": 53181504,
+              "heapTotal": 124321792,
+              "rss": 209835368
+            },
+            "rcverify": {
+              "heapUsed": 53038424,
+              "heapTotal": 125108224,
+              "rss": 210703816
+            },
+            "emit": {
+              "heapUsed": 54482752,
+              "heapTotal": 126156800,
+              "rss": 211932736
+            }
+          },
+          "wallMs": [
+            526.959959,
+            556.098291
+          ],
+          "wasmBytes": 86029
+        },
+        {
+          "name": "showcase/mathpaper",
+          "sourceBytes": 1258,
+          "tempLabels": false,
+          "maxRss": 225886208,
+          "baselineRss": 57859416,
+          "finalHeapUsed": {
+            "heapUsed": 39959528,
+            "heapTotal": 112656384,
+            "rss": 201282728
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 44956960,
+              "heapTotal": 115933184,
+              "rss": 194040112
+            },
+            "lower": {
+              "heapUsed": 49075248,
+              "heapTotal": 118554624,
+              "rss": 194187592
+            },
+            "tailrec": {
+              "heapUsed": 49111472,
+              "heapTotal": 118816768,
+              "rss": 194187592
+            },
+            "inline": {
+              "heapUsed": 50485016,
+              "heapTotal": 120127488,
+              "rss": 196186656
+            },
+            "devirt": {
+              "heapUsed": 50554624,
+              "heapTotal": 120651776,
+              "rss": 196399648
+            },
+            "constprop": {
+              "heapUsed": 50541680,
+              "heapTotal": 120651776,
+              "rss": 196399696
+            },
+            "bounds": {
+              "heapUsed": 50452120,
+              "heapTotal": 120651776,
+              "rss": 196416080
+            },
+            "bulkfill": {
+              "heapUsed": 50417832,
+              "heapTotal": 120389632,
+              "rss": 196252240
+            },
+            "bulkcopy": {
+              "heapUsed": 50421760,
+              "heapTotal": 120389632,
+              "rss": 196252240
+            },
+            "presize": {
+              "heapUsed": 50422048,
+              "heapTotal": 120389632,
+              "rss": 196252240
+            },
+            "lcgunroll": {
+              "heapUsed": 50432768,
+              "heapTotal": 120389632,
+              "rss": 196252240
+            },
+            "unroll": {
+              "heapUsed": 50465232,
+              "heapTotal": 120389632,
+              "rss": 196252240
+            },
+            "rc": {
+              "heapUsed": 50585152,
+              "heapTotal": 120913920,
+              "rss": 200807472
+            },
+            "hoist": {
+              "heapUsed": 50659528,
+              "heapTotal": 120651776,
+              "rss": 200774704
+            },
+            "strength": {
+              "heapUsed": 50713224,
+              "heapTotal": 120913920,
+              "rss": 200971312
+            },
+            "coalesce": {
+              "heapUsed": 50520696,
+              "heapTotal": 121176064,
+              "rss": 201512080
+            },
+            "rcverify": {
+              "heapUsed": 50553616,
+              "heapTotal": 121962496,
+              "rss": 202118312
+            },
+            "emit": {
+              "heapUsed": 50741400,
+              "heapTotal": 121962496,
+              "rss": 201970904
+            }
+          },
+          "wallMs": [
+            545.0376660000001,
+            624.4348750000001
+          ],
+          "wasmBytes": 187958
+        },
+        {
+          "name": "examples/regex-log",
+          "sourceBytes": 4157,
+          "tempLabels": false,
+          "maxRss": 215171072,
+          "baselineRss": 56106040,
+          "finalHeapUsed": {
+            "heapUsed": 38604904,
+            "heapTotal": 109772800,
+            "rss": 190353232
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 43519400,
+              "heapTotal": 114360320,
+              "rss": 188501480
+            },
+            "lower": {
+              "heapUsed": 46988360,
+              "heapTotal": 116719616,
+              "rss": 188501480
+            },
+            "tailrec": {
+              "heapUsed": 46965336,
+              "heapTotal": 116719616,
+              "rss": 188501480
+            },
+            "inline": {
+              "heapUsed": 47957632,
+              "heapTotal": 117768192,
+              "rss": 188829304
+            },
+            "devirt": {
+              "heapUsed": 48028608,
+              "heapTotal": 118292480,
+              "rss": 189484688
+            },
+            "constprop": {
+              "heapUsed": 48084928,
+              "heapTotal": 118292480,
+              "rss": 189583040
+            },
+            "bounds": {
+              "heapUsed": 48060888,
+              "heapTotal": 118292480,
+              "rss": 189632192
+            },
+            "bulkfill": {
+              "heapUsed": 48060944,
+              "heapTotal": 118292480,
+              "rss": 189681344
+            },
+            "bulkcopy": {
+              "heapUsed": 47964416,
+              "heapTotal": 118292480,
+              "rss": 189697728
+            },
+            "presize": {
+              "heapUsed": 47964528,
+              "heapTotal": 118292480,
+              "rss": 189714112
+            },
+            "lcgunroll": {
+              "heapUsed": 47964664,
+              "heapTotal": 118292480,
+              "rss": 189714112
+            },
+            "unroll": {
+              "heapUsed": 47970152,
+              "heapTotal": 118292480,
+              "rss": 189714112
+            },
+            "rc": {
+              "heapUsed": 48202608,
+              "heapTotal": 118554624,
+              "rss": 190025456
+            },
+            "hoist": {
+              "heapUsed": 48116192,
+              "heapTotal": 118554624,
+              "rss": 190090992
+            },
+            "strength": {
+              "heapUsed": 48154536,
+              "heapTotal": 118554624,
+              "rss": 190222112
+            },
+            "coalesce": {
+              "heapUsed": 47964984,
+              "heapTotal": 118554624,
+              "rss": 190271264
+            },
+            "rcverify": {
+              "heapUsed": 48097552,
+              "heapTotal": 119341056,
+              "rss": 191172432
+            },
+            "emit": {
+              "heapUsed": 48164592,
+              "heapTotal": 120127488,
+              "rss": 191565696
+            }
+          },
+          "wallMs": [
+            405.7765830000001,
+            500.436417
+          ],
+          "wasmBytes": 82500
+        },
+        {
+          "name": "unit/geom",
+          "sourceBytes": 55,
+          "tempLabels": false,
+          "maxRss": 214663168,
+          "baselineRss": 56302936,
+          "finalHeapUsed": {
+            "heapUsed": 40104576,
+            "heapTotal": 113524736,
+            "rss": 191174712
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 48866672,
+              "heapTotal": 114900992,
+              "rss": 187274696
+            },
+            "lower": {
+              "heapUsed": 54433600,
+              "heapTotal": 119357440,
+              "rss": 187700728
+            },
+            "tailrec": {
+              "heapUsed": 54313392,
+              "heapTotal": 119357440,
+              "rss": 187717112
+            },
+            "inline": {
+              "heapUsed": 55663552,
+              "heapTotal": 119357440,
+              "rss": 187749880
+            },
+            "devirt": {
+              "heapUsed": 55822048,
+              "heapTotal": 119619584,
+              "rss": 188028408
+            },
+            "constprop": {
+              "heapUsed": 55835624,
+              "heapTotal": 119881728,
+              "rss": 188044816
+            },
+            "bounds": {
+              "heapUsed": 55738376,
+              "heapTotal": 119619584,
+              "rss": 188028408
+            },
+            "bulkfill": {
+              "heapUsed": 55693272,
+              "heapTotal": 119619584,
+              "rss": 188044792
+            },
+            "bulkcopy": {
+              "heapUsed": 55638016,
+              "heapTotal": 119619584,
+              "rss": 188044792
+            },
+            "presize": {
+              "heapUsed": 55638128,
+              "heapTotal": 119619584,
+              "rss": 188044792
+            },
+            "lcgunroll": {
+              "heapUsed": 55638264,
+              "heapTotal": 119619584,
+              "rss": 188044792
+            },
+            "unroll": {
+              "heapUsed": 55760920,
+              "heapTotal": 119619584,
+              "rss": 188044792
+            },
+            "rc": {
+              "heapUsed": 55942800,
+              "heapTotal": 126959616,
+              "rss": 190404424
+            },
+            "hoist": {
+              "heapUsed": 55939472,
+              "heapTotal": 126959616,
+              "rss": 190420808
+            },
+            "strength": {
+              "heapUsed": 56170200,
+              "heapTotal": 127221760,
+              "rss": 190502776
+            },
+            "coalesce": {
+              "heapUsed": 55579552,
+              "heapTotal": 127221760,
+              "rss": 190502776
+            },
+            "rcverify": {
+              "heapUsed": 55807744,
+              "heapTotal": 128794624,
+              "rss": 192190568
+            },
+            "emit": {
+              "heapUsed": 55795016,
+              "heapTotal": 128794624,
+              "rss": 192256128
+            }
+          },
+          "wallMs": [
+            541.778125,
+            580.6692499999999
+          ],
+          "wasmBytes": 1456
+        },
+        {
+          "name": "unit/image",
+          "sourceBytes": 56,
+          "tempLabels": false,
+          "maxRss": 212811776,
+          "baselineRss": 56155552,
+          "finalHeapUsed": {
+            "heapUsed": 39044992,
+            "heapTotal": 110903296,
+            "rss": 188847128
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 46608112,
+              "heapTotal": 112541696,
+              "rss": 188175216
+            },
+            "lower": {
+              "heapUsed": 51344464,
+              "heapTotal": 116211712,
+              "rss": 188584864
+            },
+            "tailrec": {
+              "heapUsed": 51239576,
+              "heapTotal": 116211712,
+              "rss": 188617632
+            },
+            "inline": {
+              "heapUsed": 52465664,
+              "heapTotal": 117522432,
+              "rss": 188748704
+            },
+            "devirt": {
+              "heapUsed": 52432752,
+              "heapTotal": 122241024,
+              "rss": 189371296
+            },
+            "constprop": {
+              "heapUsed": 52644512,
+              "heapTotal": 122503168,
+              "rss": 189715360
+            },
+            "bounds": {
+              "heapUsed": 52517472,
+              "heapTotal": 122503168,
+              "rss": 189731744
+            },
+            "bulkfill": {
+              "heapUsed": 52462104,
+              "heapTotal": 122503168,
+              "rss": 189731744
+            },
+            "bulkcopy": {
+              "heapUsed": 52406952,
+              "heapTotal": 122241024,
+              "rss": 189469600
+            },
+            "presize": {
+              "heapUsed": 52407064,
+              "heapTotal": 122241024,
+              "rss": 189469600
+            },
+            "lcgunroll": {
+              "heapUsed": 52429008,
+              "heapTotal": 122241024,
+              "rss": 189469600
+            },
+            "unroll": {
+              "heapUsed": 52470176,
+              "heapTotal": 122241024,
+              "rss": 189469600
+            },
+            "rc": {
+              "heapUsed": 52559248,
+              "heapTotal": 122241024,
+              "rss": 189289400
+            },
+            "hoist": {
+              "heapUsed": 52730080,
+              "heapTotal": 122765312,
+              "rss": 189617104
+            },
+            "strength": {
+              "heapUsed": 53007008,
+              "heapTotal": 122765312,
+              "rss": 189715432
+            },
+            "coalesce": {
+              "heapUsed": 52611464,
+              "heapTotal": 123027456,
+              "rss": 189748248
+            },
+            "rcverify": {
+              "heapUsed": 52401248,
+              "heapTotal": 123027456,
+              "rss": 189781064
+            },
+            "emit": {
+              "heapUsed": 52723416,
+              "heapTotal": 123289600,
+              "rss": 189994056
+            }
+          },
+          "wallMs": [
+            504.88425000000007,
+            625.70075
+          ],
+          "wasmBytes": 1456
+        },
+        {
+          "name": "examples/json-walk",
+          "sourceBytes": 4330,
+          "tempLabels": false,
+          "maxRss": 208076800,
+          "baselineRss": 55745832,
+          "finalHeapUsed": {
+            "heapUsed": 38724504,
+            "heapTotal": 110297088,
+            "rss": 183095264
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 43461896,
+              "heapTotal": 114360320,
+              "rss": 179867160
+            },
+            "lower": {
+              "heapUsed": 46948096,
+              "heapTotal": 116719616,
+              "rss": 180178456
+            },
+            "tailrec": {
+              "heapUsed": 46985632,
+              "heapTotal": 116719616,
+              "rss": 180194840
+            },
+            "inline": {
+              "heapUsed": 48166960,
+              "heapTotal": 118292480,
+              "rss": 181210744
+            },
+            "devirt": {
+              "heapUsed": 48194032,
+              "heapTotal": 118292480,
+              "rss": 181194432
+            },
+            "constprop": {
+              "heapUsed": 48126040,
+              "heapTotal": 118554624,
+              "rss": 181423808
+            },
+            "bounds": {
+              "heapUsed": 48117880,
+              "heapTotal": 118554624,
+              "rss": 181440192
+            },
+            "bulkfill": {
+              "heapUsed": 48146936,
+              "heapTotal": 118554624,
+              "rss": 181456576
+            },
+            "bulkcopy": {
+              "heapUsed": 48091360,
+              "heapTotal": 118554624,
+              "rss": 181472960
+            },
+            "presize": {
+              "heapUsed": 48131168,
+              "heapTotal": 118554624,
+              "rss": 181472960
+            },
+            "lcgunroll": {
+              "heapUsed": 48092064,
+              "heapTotal": 118554624,
+              "rss": 181472960
+            },
+            "unroll": {
+              "heapUsed": 48147976,
+              "heapTotal": 118554624,
+              "rss": 181489344
+            },
+            "rc": {
+              "heapUsed": 48582056,
+              "heapTotal": 118554624,
+              "rss": 181604032
+            },
+            "hoist": {
+              "heapUsed": 48350720,
+              "heapTotal": 118816768,
+              "rss": 181718720
+            },
+            "strength": {
+              "heapUsed": 48330424,
+              "heapTotal": 118816768,
+              "rss": 181702336
+            },
+            "coalesce": {
+              "heapUsed": 48081448,
+              "heapTotal": 118816768,
+              "rss": 181833408
+            },
+            "rcverify": {
+              "heapUsed": 48096808,
+              "heapTotal": 119865344,
+              "rss": 183029632
+            },
+            "emit": {
+              "heapUsed": 49790624,
+              "heapTotal": 121176064,
+              "rss": 184668176
+            }
+          },
+          "wallMs": [
+            435.14537500000006,
+            473.1839590000001
+          ],
+          "wasmBytes": 82728
+        },
+        {
+          "name": "unit/regex",
+          "sourceBytes": 51,
+          "tempLabels": false,
+          "maxRss": 206012416,
+          "baselineRss": 56351968,
+          "finalHeapUsed": {
+            "heapUsed": 34199360,
+            "heapTotal": 104693760,
+            "rss": 181061920
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 36545304,
+              "heapTotal": 89735168,
+              "rss": 160005696
+            },
+            "lower": {
+              "heapUsed": 38181088,
+              "heapTotal": 90521600,
+              "rss": 160874240
+            },
+            "tailrec": {
+              "heapUsed": 38193608,
+              "heapTotal": 90521600,
+              "rss": 160890624
+            },
+            "inline": {
+              "heapUsed": 38608088,
+              "heapTotal": 91045888,
+              "rss": 161283840
+            },
+            "devirt": {
+              "heapUsed": 38703408,
+              "heapTotal": 91308032,
+              "rss": 161365760
+            },
+            "constprop": {
+              "heapUsed": 38688048,
+              "heapTotal": 91308032,
+              "rss": 161431320
+            },
+            "bounds": {
+              "heapUsed": 38716904,
+              "heapTotal": 91308032,
+              "rss": 161447704
+            },
+            "bulkfill": {
+              "heapUsed": 38744000,
+              "heapTotal": 91308032,
+              "rss": 161464088
+            },
+            "bulkcopy": {
+              "heapUsed": 38768392,
+              "heapTotal": 91308032,
+              "rss": 161496856
+            },
+            "presize": {
+              "heapUsed": 38719144,
+              "heapTotal": 91308032,
+              "rss": 161496856
+            },
+            "lcgunroll": {
+              "heapUsed": 38709344,
+              "heapTotal": 91308032,
+              "rss": 161496856
+            },
+            "unroll": {
+              "heapUsed": 38730800,
+              "heapTotal": 91308032,
+              "rss": 161496856
+            },
+            "rc": {
+              "heapUsed": 38954200,
+              "heapTotal": 102842368,
+              "rss": 174425632
+            },
+            "hoist": {
+              "heapUsed": 38817816,
+              "heapTotal": 102842368,
+              "rss": 174523936
+            },
+            "strength": {
+              "heapUsed": 38743616,
+              "heapTotal": 102842368,
+              "rss": 174556704
+            },
+            "coalesce": {
+              "heapUsed": 38775944,
+              "heapTotal": 102842368,
+              "rss": 174622240
+            },
+            "rcverify": {
+              "heapUsed": 38693240,
+              "heapTotal": 108609536,
+              "rss": 181209400
+            },
+            "emit": {
+              "heapUsed": 38914168,
+              "heapTotal": 108609536,
+              "rss": 181291320
+            }
+          },
+          "wallMs": [
+            294.749833,
+            330.09895900000004
+          ],
+          "wasmBytes": 1455
+        },
+        {
+          "name": "unit/json",
+          "sourceBytes": 50,
+          "tempLabels": false,
+          "maxRss": 198033408,
+          "baselineRss": 57105512,
+          "finalHeapUsed": {
+            "heapUsed": 36882128,
+            "heapTotal": 106446848,
+            "rss": 173263856
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 41615144,
+              "heapTotal": 110772224,
+              "rss": 169134728
+            },
+            "lower": {
+              "heapUsed": 45021144,
+              "heapTotal": 112869376,
+              "rss": 170052424
+            },
+            "tailrec": {
+              "heapUsed": 45034040,
+              "heapTotal": 112869376,
+              "rss": 170052424
+            },
+            "inline": {
+              "heapUsed": 46116280,
+              "heapTotal": 114442240,
+              "rss": 171281296
+            },
+            "devirt": {
+              "heapUsed": 46164904,
+              "heapTotal": 114704384,
+              "rss": 171330448
+            },
+            "constprop": {
+              "heapUsed": 46111216,
+              "heapTotal": 114704384,
+              "rss": 171445160
+            },
+            "bounds": {
+              "heapUsed": 46076864,
+              "heapTotal": 114704384,
+              "rss": 171445160
+            },
+            "bulkfill": {
+              "heapUsed": 46137408,
+              "heapTotal": 114704384,
+              "rss": 171609048
+            },
+            "bulkcopy": {
+              "heapUsed": 46083848,
+              "heapTotal": 114442240,
+              "rss": 171576280
+            },
+            "presize": {
+              "heapUsed": 46129280,
+              "heapTotal": 114442240,
+              "rss": 171576280
+            },
+            "lcgunroll": {
+              "heapUsed": 46160400,
+              "heapTotal": 114442240,
+              "rss": 171625432
+            },
+            "unroll": {
+              "heapUsed": 46140016,
+              "heapTotal": 114442240,
+              "rss": 171625432
+            },
+            "rc": {
+              "heapUsed": 46401576,
+              "heapTotal": 114966528,
+              "rss": 173083608
+            },
+            "hoist": {
+              "heapUsed": 46333688,
+              "heapTotal": 115228672,
+              "rss": 173460512
+            },
+            "strength": {
+              "heapUsed": 46359056,
+              "heapTotal": 115228672,
+              "rss": 173607968
+            },
+            "coalesce": {
+              "heapUsed": 46191904,
+              "heapTotal": 115228672,
+              "rss": 173673504
+            },
+            "rcverify": {
+              "heapUsed": 46161128,
+              "heapTotal": 115228672,
+              "rss": 173558816
+            },
+            "emit": {
+              "heapUsed": 46266976,
+              "heapTotal": 115490816,
+              "rss": 173952032
+            }
+          },
+          "wallMs": [
+            434.83787499999994,
+            471.058708
+          ],
+          "wasmBytes": 1455
+        },
+        {
+          "name": "unit/nn",
+          "sourceBytes": 47,
+          "tempLabels": false,
+          "maxRss": 193806336,
+          "baselineRss": 56122736,
+          "finalHeapUsed": {
+            "heapUsed": 35910064,
+            "heapTotal": 102776832,
+            "rss": 169348464
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 41188592,
+              "heapTotal": 108675072,
+              "rss": 168250520
+            },
+            "lower": {
+              "heapUsed": 44146832,
+              "heapTotal": 109723648,
+              "rss": 168250520
+            },
+            "tailrec": {
+              "heapUsed": 44158000,
+              "heapTotal": 109723648,
+              "rss": 168250520
+            },
+            "inline": {
+              "heapUsed": 45080424,
+              "heapTotal": 110772224,
+              "rss": 168676624
+            },
+            "devirt": {
+              "heapUsed": 45109568,
+              "heapTotal": 111034368,
+              "rss": 168774928
+            },
+            "constprop": {
+              "heapUsed": 45063320,
+              "heapTotal": 110772224,
+              "rss": 168922408
+            },
+            "bounds": {
+              "heapUsed": 45099400,
+              "heapTotal": 110772224,
+              "rss": 168971560
+            },
+            "bulkfill": {
+              "heapUsed": 45107176,
+              "heapTotal": 110772224,
+              "rss": 168987944
+            },
+            "bulkcopy": {
+              "heapUsed": 45111288,
+              "heapTotal": 110772224,
+              "rss": 169004328
+            },
+            "presize": {
+              "heapUsed": 45111400,
+              "heapTotal": 110772224,
+              "rss": 169004328
+            },
+            "lcgunroll": {
+              "heapUsed": 45111536,
+              "heapTotal": 110772224,
+              "rss": 169004328
+            },
+            "unroll": {
+              "heapUsed": 45227248,
+              "heapTotal": 111034368,
+              "rss": 169069864
+            },
+            "rc": {
+              "heapUsed": 45479352,
+              "heapTotal": 111558656,
+              "rss": 169545024
+            },
+            "hoist": {
+              "heapUsed": 45425232,
+              "heapTotal": 111558656,
+              "rss": 169659808
+            },
+            "strength": {
+              "heapUsed": 45639424,
+              "heapTotal": 111820800,
+              "rss": 169840056
+            },
+            "coalesce": {
+              "heapUsed": 45136992,
+              "heapTotal": 111558656,
+              "rss": 169807264
+            },
+            "rcverify": {
+              "heapUsed": 45241832,
+              "heapTotal": 111558656,
+              "rss": 169807264
+            },
+            "emit": {
+              "heapUsed": 45355272,
+              "heapTotal": 111820800,
+              "rss": 169971104
+            }
+          },
+          "wallMs": [
+            366.05562499999996,
+            418.956541
+          ],
+          "wasmBytes": 1455
+        },
+        {
+          "name": "unit/decimal",
+          "sourceBytes": 57,
+          "tempLabels": false,
+          "maxRss": 178225152,
+          "baselineRss": 56188152,
+          "finalHeapUsed": {
+            "heapUsed": 35697176,
+            "heapTotal": 93863936,
+            "rss": 152454448
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 39740808,
+              "heapTotal": 97140736,
+              "rss": 149521520
+            },
+            "lower": {
+              "heapUsed": 42566864,
+              "heapTotal": 98713600,
+              "rss": 150455552
+            },
+            "tailrec": {
+              "heapUsed": 42582992,
+              "heapTotal": 98713600,
+              "rss": 150455552
+            },
+            "inline": {
+              "heapUsed": 43383544,
+              "heapTotal": 99762176,
+              "rss": 151323976
+            },
+            "devirt": {
+              "heapUsed": 43386752,
+              "heapTotal": 100286464,
+              "rss": 151536992
+            },
+            "constprop": {
+              "heapUsed": 43346656,
+              "heapTotal": 100286464,
+              "rss": 151618912
+            },
+            "bounds": {
+              "heapUsed": 43390416,
+              "heapTotal": 100024320,
+              "rss": 151635296
+            },
+            "bulkfill": {
+              "heapUsed": 43473176,
+              "heapTotal": 100024320,
+              "rss": 151651680
+            },
+            "bulkcopy": {
+              "heapUsed": 43427176,
+              "heapTotal": 100024320,
+              "rss": 151668064
+            },
+            "presize": {
+              "heapUsed": 43398944,
+              "heapTotal": 100024320,
+              "rss": 151668064
+            },
+            "lcgunroll": {
+              "heapUsed": 43399080,
+              "heapTotal": 100024320,
+              "rss": 151668064
+            },
+            "unroll": {
+              "heapUsed": 43429352,
+              "heapTotal": 100024320,
+              "rss": 151668064
+            },
+            "rc": {
+              "heapUsed": 43576080,
+              "heapTotal": 100286464,
+              "rss": 152012128
+            },
+            "hoist": {
+              "heapUsed": 43481104,
+              "heapTotal": 100286464,
+              "rss": 152601952
+            },
+            "strength": {
+              "heapUsed": 43504392,
+              "heapTotal": 100286464,
+              "rss": 152651104
+            },
+            "coalesce": {
+              "heapUsed": 43265216,
+              "heapTotal": 100286464,
+              "rss": 152651104
+            },
+            "rcverify": {
+              "heapUsed": 43321648,
+              "heapTotal": 100286464,
+              "rss": 152749408
+            },
+            "emit": {
+              "heapUsed": 43693608,
+              "heapTotal": 100548608,
+              "rss": 153093472
+            }
+          },
+          "wallMs": [
+            343.10208400000005,
+            400.7579999999999
+          ],
+          "wasmBytes": 1455
+        },
+        {
+          "name": "examples/video-write",
+          "sourceBytes": 3493,
+          "tempLabels": false,
+          "maxRss": 162791424,
+          "baselineRss": 57122064,
+          "finalHeapUsed": {
+            "heapUsed": 34214832,
+            "heapTotal": 72105984,
+            "rss": 135983992
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 35732784,
+              "heapTotal": 71467008,
+              "rss": 136049384
+            },
+            "lower": {
+              "heapUsed": 36294192,
+              "heapTotal": 71319552,
+              "rss": 135590632
+            },
+            "tailrec": {
+              "heapUsed": 36293648,
+              "heapTotal": 71319552,
+              "rss": 135590632
+            },
+            "inline": {
+              "heapUsed": 36670672,
+              "heapTotal": 71581696,
+              "rss": 135672576
+            },
+            "devirt": {
+              "heapUsed": 36718856,
+              "heapTotal": 71581696,
+              "rss": 135705368
+            },
+            "constprop": {
+              "heapUsed": 36716320,
+              "heapTotal": 71581696,
+              "rss": 135705368
+            },
+            "bounds": {
+              "heapUsed": 36754064,
+              "heapTotal": 71581696,
+              "rss": 135721752
+            },
+            "bulkfill": {
+              "heapUsed": 36730824,
+              "heapTotal": 71581696,
+              "rss": 135721752
+            },
+            "bulkcopy": {
+              "heapUsed": 36734176,
+              "heapTotal": 71581696,
+              "rss": 135721752
+            },
+            "presize": {
+              "heapUsed": 36734288,
+              "heapTotal": 71581696,
+              "rss": 135721752
+            },
+            "lcgunroll": {
+              "heapUsed": 36768800,
+              "heapTotal": 71581696,
+              "rss": 135721752
+            },
+            "unroll": {
+              "heapUsed": 36802520,
+              "heapTotal": 71581696,
+              "rss": 135721752
+            },
+            "rc": {
+              "heapUsed": 36842912,
+              "heapTotal": 71843840,
+              "rss": 135803768
+            },
+            "hoist": {
+              "heapUsed": 36855760,
+              "heapTotal": 72105984,
+              "rss": 135836536
+            },
+            "strength": {
+              "heapUsed": 36869704,
+              "heapTotal": 72105984,
+              "rss": 135836536
+            },
+            "coalesce": {
+              "heapUsed": 36803312,
+              "heapTotal": 72105984,
+              "rss": 135836536
+            },
+            "rcverify": {
+              "heapUsed": 36803520,
+              "heapTotal": 72105984,
+              "rss": 135836536
+            },
+            "emit": {
+              "heapUsed": 36972568,
+              "heapTotal": 72105984,
+              "rss": 135983992
+            }
+          },
+          "wallMs": [
+            227.07841700000006,
+            234.46887500000003
+          ],
+          "wasmBytes": 38958
+        },
+        {
+          "name": "unit/inflate",
+          "sourceBytes": 56,
+          "tempLabels": false,
+          "maxRss": 149618688,
+          "baselineRss": 56581440,
+          "finalHeapUsed": {
+            "heapUsed": 33452000,
+            "heapTotal": 76906496,
+            "rss": 122010000
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 35441912,
+              "heapTotal": 77938688,
+              "rss": 119191448
+            },
+            "lower": {
+              "heapUsed": 36822256,
+              "heapTotal": 78725120,
+              "rss": 120141912
+            },
+            "tailrec": {
+              "heapUsed": 36838216,
+              "heapTotal": 78725120,
+              "rss": 120174680
+            },
+            "inline": {
+              "heapUsed": 37197832,
+              "heapTotal": 78987264,
+              "rss": 120764672
+            },
+            "devirt": {
+              "heapUsed": 37286760,
+              "heapTotal": 79249408,
+              "rss": 120879384
+            },
+            "constprop": {
+              "heapUsed": 37229832,
+              "heapTotal": 79511552,
+              "rss": 120977760
+            },
+            "bounds": {
+              "heapUsed": 37316184,
+              "heapTotal": 79511552,
+              "rss": 121026912
+            },
+            "bulkfill": {
+              "heapUsed": 37299968,
+              "heapTotal": 79511552,
+              "rss": 121026912
+            },
+            "bulkcopy": {
+              "heapUsed": 37272608,
+              "heapTotal": 79511552,
+              "rss": 121026912
+            },
+            "presize": {
+              "heapUsed": 37262816,
+              "heapTotal": 79511552,
+              "rss": 121026912
+            },
+            "lcgunroll": {
+              "heapUsed": 37262952,
+              "heapTotal": 79511552,
+              "rss": 121026912
+            },
+            "unroll": {
+              "heapUsed": 37269184,
+              "heapTotal": 79511552,
+              "rss": 121026912
+            },
+            "rc": {
+              "heapUsed": 37545584,
+              "heapTotal": 79773696,
+              "rss": 121518432
+            },
+            "hoist": {
+              "heapUsed": 37422336,
+              "heapTotal": 79773696,
+              "rss": 121878904
+            },
+            "strength": {
+              "heapUsed": 37486856,
+              "heapTotal": 80035840,
+              "rss": 121977256
+            },
+            "coalesce": {
+              "heapUsed": 37407560,
+              "heapTotal": 80035840,
+              "rss": 122010024
+            },
+            "rcverify": {
+              "heapUsed": 37407976,
+              "heapTotal": 80035840,
+              "rss": 122026408
+            },
+            "emit": {
+              "heapUsed": 37625752,
+              "heapTotal": 80297984,
+              "rss": 122239400
+            }
+          },
+          "wallMs": [
+            280.44379100000003,
+            307.240417
+          ],
+          "wasmBytes": 1456
+        },
+        {
+          "name": "examples/bytesio-format",
+          "sourceBytes": 4834,
+          "tempLabels": false,
+          "maxRss": 143556608,
+          "baselineRss": 56417720,
+          "finalHeapUsed": {
+            "heapUsed": 32525400,
+            "heapTotal": 70008832,
+            "rss": 116749008
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 32605400,
+              "heapTotal": 69222400,
+              "rss": 115257848
+            },
+            "lower": {
+              "heapUsed": 33028312,
+              "heapTotal": 69484544,
+              "rss": 115634680
+            },
+            "tailrec": {
+              "heapUsed": 33028376,
+              "heapTotal": 69484544,
+              "rss": 115634680
+            },
+            "inline": {
+              "heapUsed": 33327080,
+              "heapTotal": 69746688,
+              "rss": 115798544
+            },
+            "devirt": {
+              "heapUsed": 33323976,
+              "heapTotal": 69746688,
+              "rss": 115798544
+            },
+            "constprop": {
+              "heapUsed": 33337432,
+              "heapTotal": 69746688,
+              "rss": 115814928
+            },
+            "bounds": {
+              "heapUsed": 33416016,
+              "heapTotal": 69746688,
+              "rss": 115864080
+            },
+            "bulkfill": {
+              "heapUsed": 33459976,
+              "heapTotal": 69746688,
+              "rss": 115896848
+            },
+            "bulkcopy": {
+              "heapUsed": 33418104,
+              "heapTotal": 69746688,
+              "rss": 115896848
+            },
+            "presize": {
+              "heapUsed": 33418216,
+              "heapTotal": 69746688,
+              "rss": 115896848
+            },
+            "lcgunroll": {
+              "heapUsed": 33418352,
+              "heapTotal": 69746688,
+              "rss": 115896848
+            },
+            "unroll": {
+              "heapUsed": 33444008,
+              "heapTotal": 69746688,
+              "rss": 115896848
+            },
+            "rc": {
+              "heapUsed": 33490152,
+              "heapTotal": 69746688,
+              "rss": 115962384
+            },
+            "hoist": {
+              "heapUsed": 33486584,
+              "heapTotal": 69746688,
+              "rss": 115978768
+            },
+            "strength": {
+              "heapUsed": 33477416,
+              "heapTotal": 69746688,
+              "rss": 115978768
+            },
+            "coalesce": {
+              "heapUsed": 33453720,
+              "heapTotal": 69746688,
+              "rss": 115978768
+            },
+            "rcverify": {
+              "heapUsed": 33455984,
+              "heapTotal": 69746688,
+              "rss": 115978768
+            },
+            "emit": {
+              "heapUsed": 33868288,
+              "heapTotal": 70008832,
+              "rss": 116732624
+            }
+          },
+          "wallMs": [
+            195.06783399999995,
+            174.20508400000006
+          ],
+          "wasmBytes": 29641
+        },
+        {
+          "name": "unit/math",
+          "sourceBytes": 50,
+          "tempLabels": false,
+          "maxRss": 128696320,
+          "baselineRss": 56221016,
+          "finalHeapUsed": {
+            "heapUsed": 31587528,
+            "heapTotal": 62144512,
+            "rss": 101085208
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 32998992,
+              "heapTotal": 62570496,
+              "rss": 100069208
+            },
+            "lower": {
+              "heapUsed": 34153584,
+              "heapTotal": 63356928,
+              "rss": 100495288
+            },
+            "tailrec": {
+              "heapUsed": 34153688,
+              "heapTotal": 63356928,
+              "rss": 100495288
+            },
+            "inline": {
+              "heapUsed": 34644072,
+              "heapTotal": 63881216,
+              "rss": 101101592
+            },
+            "devirt": {
+              "heapUsed": 34644184,
+              "heapTotal": 63881216,
+              "rss": 101101592
+            },
+            "constprop": {
+              "heapUsed": 34650376,
+              "heapTotal": 64405504,
+              "rss": 101101640
+            },
+            "bounds": {
+              "heapUsed": 34682856,
+              "heapTotal": 64405504,
+              "rss": 101134408
+            },
+            "bulkfill": {
+              "heapUsed": 34650904,
+              "heapTotal": 64405504,
+              "rss": 101134408
+            },
+            "bulkcopy": {
+              "heapUsed": 34657448,
+              "heapTotal": 64405504,
+              "rss": 101134408
+            },
+            "presize": {
+              "heapUsed": 34660544,
+              "heapTotal": 64405504,
+              "rss": 101134408
+            },
+            "lcgunroll": {
+              "heapUsed": 34660680,
+              "heapTotal": 64405504,
+              "rss": 101150792
+            },
+            "unroll": {
+              "heapUsed": 34682864,
+              "heapTotal": 64405504,
+              "rss": 101150792
+            },
+            "rc": {
+              "heapUsed": 34652560,
+              "heapTotal": 64405504,
+              "rss": 101199944
+            },
+            "hoist": {
+              "heapUsed": 34679672,
+              "heapTotal": 64405504,
+              "rss": 101199944
+            },
+            "strength": {
+              "heapUsed": 34719280,
+              "heapTotal": 64405504,
+              "rss": 101232712
+            },
+            "coalesce": {
+              "heapUsed": 34659808,
+              "heapTotal": 64667648,
+              "rss": 101478472
+            },
+            "rcverify": {
+              "heapUsed": 34628200,
+              "heapTotal": 64405504,
+              "rss": 101281864
+            },
+            "emit": {
+              "heapUsed": 34852928,
+              "heapTotal": 64405504,
+              "rss": 101494856
+            }
+          },
+          "wallMs": [
+            211.61200000000002,
+            213.82908299999997
+          ],
+          "wasmBytes": 1455
+        },
+        {
+          "name": "examples/text-encodings",
+          "sourceBytes": 3664,
+          "tempLabels": false,
+          "maxRss": 127762432,
+          "baselineRss": 56696032,
+          "finalHeapUsed": {
+            "heapUsed": 32990352,
+            "heapTotal": 58212352,
+            "rss": 97642936
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 33938280,
+              "heapTotal": 57163776,
+              "rss": 96856456
+            },
+            "lower": {
+              "heapUsed": 34700008,
+              "heapTotal": 57425920,
+              "rss": 96938376
+            },
+            "tailrec": {
+              "heapUsed": 34700032,
+              "heapTotal": 57425920,
+              "rss": 96938376
+            },
+            "inline": {
+              "heapUsed": 34851776,
+              "heapTotal": 57425920,
+              "rss": 97036704
+            },
+            "devirt": {
+              "heapUsed": 34851888,
+              "heapTotal": 57425920,
+              "rss": 97036704
+            },
+            "constprop": {
+              "heapUsed": 34911088,
+              "heapTotal": 57688064,
+              "rss": 97069472
+            },
+            "bounds": {
+              "heapUsed": 35013288,
+              "heapTotal": 58212352,
+              "rss": 97233360
+            },
+            "bulkfill": {
+              "heapUsed": 35001432,
+              "heapTotal": 58212352,
+              "rss": 97233360
+            },
+            "bulkcopy": {
+              "heapUsed": 34961040,
+              "heapTotal": 57950208,
+              "rss": 97184184
+            },
+            "presize": {
+              "heapUsed": 34961152,
+              "heapTotal": 57950208,
+              "rss": 97184184
+            },
+            "lcgunroll": {
+              "heapUsed": 34961288,
+              "heapTotal": 57950208,
+              "rss": 97200568
+            },
+            "unroll": {
+              "heapUsed": 34978824,
+              "heapTotal": 57950208,
+              "rss": 97200568
+            },
+            "rc": {
+              "heapUsed": 35005752,
+              "heapTotal": 58212352,
+              "rss": 97298872
+            },
+            "hoist": {
+              "heapUsed": 35027384,
+              "heapTotal": 58212352,
+              "rss": 97315256
+            },
+            "strength": {
+              "heapUsed": 35051192,
+              "heapTotal": 58212352,
+              "rss": 97315256
+            },
+            "coalesce": {
+              "heapUsed": 35013352,
+              "heapTotal": 58212352,
+              "rss": 97315256
+            },
+            "rcverify": {
+              "heapUsed": 35008616,
+              "heapTotal": 58212352,
+              "rss": 97315256
+            },
+            "emit": {
+              "heapUsed": 35266224,
+              "heapTotal": 58212352,
+              "rss": 97642936
+            }
+          },
+          "wallMs": [
+            179.074208,
+            187.198625
+          ],
+          "wasmBytes": 26418
+        },
+        {
+          "name": "unit/text",
+          "sourceBytes": 50,
+          "tempLabels": false,
+          "maxRss": 124174336,
+          "baselineRss": 56270192,
+          "finalHeapUsed": {
+            "heapUsed": 31412320,
+            "heapTotal": 54624256,
+            "rss": 94316840
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 32223488,
+              "heapTotal": 55148544,
+              "rss": 93497472
+            },
+            "lower": {
+              "heapUsed": 32945496,
+              "heapTotal": 55148544,
+              "rss": 93628544
+            },
+            "tailrec": {
+              "heapUsed": 32945520,
+              "heapTotal": 55148544,
+              "rss": 93628544
+            },
+            "inline": {
+              "heapUsed": 33090040,
+              "heapTotal": 55148544,
+              "rss": 93628544
+            },
+            "devirt": {
+              "heapUsed": 33126800,
+              "heapTotal": 55148544,
+              "rss": 93628544
+            },
+            "constprop": {
+              "heapUsed": 33191632,
+              "heapTotal": 55410688,
+              "rss": 93710536
+            },
+            "bounds": {
+              "heapUsed": 33246640,
+              "heapTotal": 55672832,
+              "rss": 93792504
+            },
+            "bulkfill": {
+              "heapUsed": 33246000,
+              "heapTotal": 55672832,
+              "rss": 93792504
+            },
+            "bulkcopy": {
+              "heapUsed": 33245928,
+              "heapTotal": 55672832,
+              "rss": 93792504
+            },
+            "presize": {
+              "heapUsed": 33246040,
+              "heapTotal": 55672832,
+              "rss": 93792504
+            },
+            "lcgunroll": {
+              "heapUsed": 33246176,
+              "heapTotal": 55672832,
+              "rss": 93792504
+            },
+            "unroll": {
+              "heapUsed": 33268008,
+              "heapTotal": 55672832,
+              "rss": 93808888
+            },
+            "rc": {
+              "heapUsed": 33279784,
+              "heapTotal": 55672832,
+              "rss": 93923576
+            },
+            "hoist": {
+              "heapUsed": 33313448,
+              "heapTotal": 55672832,
+              "rss": 93939960
+            },
+            "strength": {
+              "heapUsed": 33336312,
+              "heapTotal": 55672832,
+              "rss": 94021928
+            },
+            "coalesce": {
+              "heapUsed": 33295656,
+              "heapTotal": 55672832,
+              "rss": 94038312
+            },
+            "rcverify": {
+              "heapUsed": 33296128,
+              "heapTotal": 55672832,
+              "rss": 94038312
+            },
+            "emit": {
+              "heapUsed": 33517672,
+              "heapTotal": 55934976,
+              "rss": 94300456
+            }
+          },
+          "wallMs": [
+            200.79974999999996,
+            184.38829199999998
+          ],
+          "wasmBytes": 1455
+        },
+        {
+          "name": "unit/csv",
+          "sourceBytes": 49,
+          "tempLabels": false,
+          "maxRss": 118734848,
+          "baselineRss": 56597920,
+          "finalHeapUsed": {
+            "heapUsed": 31170872,
+            "heapTotal": 54886400,
+            "rss": 90400680
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 31969216,
+              "heapTotal": 54099968,
+              "rss": 89679760
+            },
+            "lower": {
+              "heapUsed": 32547080,
+              "heapTotal": 54099968,
+              "rss": 89974672
+            },
+            "tailrec": {
+              "heapUsed": 32547184,
+              "heapTotal": 54099968,
+              "rss": 89974672
+            },
+            "inline": {
+              "heapUsed": 32846992,
+              "heapTotal": 54099968,
+              "rss": 90007440
+            },
+            "devirt": {
+              "heapUsed": 32847216,
+              "heapTotal": 54099968,
+              "rss": 90007440
+            },
+            "constprop": {
+              "heapUsed": 32849592,
+              "heapTotal": 54362112,
+              "rss": 90056592
+            },
+            "bounds": {
+              "heapUsed": 32874584,
+              "heapTotal": 54362112,
+              "rss": 90089384
+            },
+            "bulkfill": {
+              "heapUsed": 32913152,
+              "heapTotal": 54362112,
+              "rss": 90105768
+            },
+            "bulkcopy": {
+              "heapUsed": 32869024,
+              "heapTotal": 54362112,
+              "rss": 90105768
+            },
+            "presize": {
+              "heapUsed": 32876720,
+              "heapTotal": 54362112,
+              "rss": 90105768
+            },
+            "lcgunroll": {
+              "heapUsed": 32869272,
+              "heapTotal": 54362112,
+              "rss": 90105768
+            },
+            "unroll": {
+              "heapUsed": 32908880,
+              "heapTotal": 54362112,
+              "rss": 90105768
+            },
+            "rc": {
+              "heapUsed": 32937296,
+              "heapTotal": 54624256,
+              "rss": 90204072
+            },
+            "hoist": {
+              "heapUsed": 32953472,
+              "heapTotal": 54624256,
+              "rss": 90204072
+            },
+            "strength": {
+              "heapUsed": 32955800,
+              "heapTotal": 54624256,
+              "rss": 90220456
+            },
+            "coalesce": {
+              "heapUsed": 32912008,
+              "heapTotal": 54624256,
+              "rss": 90220456
+            },
+            "rcverify": {
+              "heapUsed": 32912288,
+              "heapTotal": 54624256,
+              "rss": 90220456
+            },
+            "emit": {
+              "heapUsed": 33130032,
+              "heapTotal": 54886400,
+              "rss": 90384296
+            }
+          },
+          "wallMs": [
+            169.798,
+            185.25499999999994
+          ],
+          "wasmBytes": 1455
+        },
+        {
+          "name": "examples/word-frequency",
+          "sourceBytes": 2282,
+          "tempLabels": false,
+          "maxRss": 116768768,
+          "baselineRss": 56106400,
+          "finalHeapUsed": {
+            "heapUsed": 31865520,
+            "heapTotal": 52707328,
+            "rss": 88336176
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 32782232,
+              "heapTotal": 53493760,
+              "rss": 84354816
+            },
+            "lower": {
+              "heapUsed": 33060976,
+              "heapTotal": 53493760,
+              "rss": 84600576
+            },
+            "tailrec": {
+              "heapUsed": 33068816,
+              "heapTotal": 53493760,
+              "rss": 84600576
+            },
+            "inline": {
+              "heapUsed": 33104376,
+              "heapTotal": 53493760,
+              "rss": 84616960
+            },
+            "devirt": {
+              "heapUsed": 33104488,
+              "heapTotal": 53493760,
+              "rss": 84616960
+            },
+            "constprop": {
+              "heapUsed": 33196968,
+              "heapTotal": 54018048,
+              "rss": 84830000
+            },
+            "bounds": {
+              "heapUsed": 33213760,
+              "heapTotal": 54018048,
+              "rss": 84911920
+            },
+            "bulkfill": {
+              "heapUsed": 33179288,
+              "heapTotal": 54018048,
+              "rss": 84911920
+            },
+            "bulkcopy": {
+              "heapUsed": 33135720,
+              "heapTotal": 53755904,
+              "rss": 84797232
+            },
+            "presize": {
+              "heapUsed": 33139856,
+              "heapTotal": 53755904,
+              "rss": 84797232
+            },
+            "lcgunroll": {
+              "heapUsed": 33139992,
+              "heapTotal": 53755904,
+              "rss": 84797232
+            },
+            "unroll": {
+              "heapUsed": 33188104,
+              "heapTotal": 53755904,
+              "rss": 84797232
+            },
+            "rc": {
+              "heapUsed": 33197688,
+              "heapTotal": 53755904,
+              "rss": 84862768
+            },
+            "hoist": {
+              "heapUsed": 33237696,
+              "heapTotal": 53755904,
+              "rss": 84895536
+            },
+            "strength": {
+              "heapUsed": 33281072,
+              "heapTotal": 53755904,
+              "rss": 84944688
+            },
+            "coalesce": {
+              "heapUsed": 33244040,
+              "heapTotal": 53755904,
+              "rss": 84944688
+            },
+            "rcverify": {
+              "heapUsed": 33244344,
+              "heapTotal": 53755904,
+              "rss": 84944688
+            },
+            "emit": {
+              "heapUsed": 33386352,
+              "heapTotal": 54018048,
+              "rss": 86255408
+            }
+          },
+          "wallMs": [
+            147.94975,
+            152.92720799999995
+          ],
+          "wasmBytes": 15321
+        },
+        {
+          "name": "examples/fixed-arrays",
+          "sourceBytes": 4029,
+          "tempLabels": false,
+          "maxRss": 106545152,
+          "baselineRss": 57286192,
+          "finalHeapUsed": {
+            "heapUsed": 30121808,
+            "heapTotal": 48349184,
+            "rss": 77538640
+          },
+          "retained": {
+            "check": {
+              "heapUsed": 30118528,
+              "heapTotal": 47562752,
+              "rss": 76555600
+            },
+            "lower": {
+              "heapUsed": 30293560,
+              "heapTotal": 47562752,
+              "rss": 76752208
+            },
+            "tailrec": {
+              "heapUsed": 30293664,
+              "heapTotal": 47562752,
+              "rss": 76752208
+            },
+            "inline": {
+              "heapUsed": 30320064,
+              "heapTotal": 47562752,
+              "rss": 76801360
+            },
+            "devirt": {
+              "heapUsed": 30365024,
+              "heapTotal": 47562752,
+              "rss": 76834128
+            },
+            "constprop": {
+              "heapUsed": 30368056,
+              "heapTotal": 47562752,
+              "rss": 76883280
+            },
+            "bounds": {
+              "heapUsed": 30393568,
+              "heapTotal": 47562752,
+              "rss": 76883280
+            },
+            "bulkfill": {
+              "heapUsed": 30393704,
+              "heapTotal": 47562752,
+              "rss": 76883280
+            },
+            "bulkcopy": {
+              "heapUsed": 30393840,
+              "heapTotal": 47562752,
+              "rss": 76883280
+            },
+            "presize": {
+              "heapUsed": 30394080,
+              "heapTotal": 47562752,
+              "rss": 76883280
+            },
+            "lcgunroll": {
+              "heapUsed": 30394232,
+              "heapTotal": 47562752,
+              "rss": 76883280
+            },
+            "unroll": {
+              "heapUsed": 30394432,
+              "heapTotal": 47562752,
+              "rss": 76883280
+            },
+            "rc": {
+              "heapUsed": 30463384,
+              "heapTotal": 47824896,
+              "rss": 77030736
+            },
+            "hoist": {
+              "heapUsed": 30466656,
+              "heapTotal": 47824896,
+              "rss": 76981584
+            },
+            "strength": {
+              "heapUsed": 30525840,
+              "heapTotal": 47824896,
+              "rss": 77047120
+            },
+            "coalesce": {
+              "heapUsed": 30642808,
+              "heapTotal": 48087040,
+              "rss": 77210960
+            },
+            "rcverify": {
+              "heapUsed": 30518800,
+              "heapTotal": 48087040,
+              "rss": 77260112
+            },
+            "emit": {
+              "heapUsed": 30657848,
+              "heapTotal": 48349184,
+              "rss": 77522256
+            }
+          },
+          "wallMs": [
+            139.12554199999997,
+            182.79762500000004
+          ],
+          "wasmBytes": 9816
+        }
+      ],
+      "note": "one fresh child per entry, release lowering; maxRSS is that child's peak (macOS: bytes); wallMs per repeat, load-caveated; a killed child records the environment cap as its row"
+    },
+    "total": {
+      "maxRss": 441335808,
+      "baselineRss": 61726280,
+      "finalHeapUsed": {
+        "heapUsed": 69283088,
+        "heapTotal": 144375808,
+        "rss": 364844928
+      },
+      "curve": [
+        {
+          "name": "showcase/logsum",
+          "heapUsedAfterGc": {
+            "heapUsed": 45743984,
+            "heapTotal": 116572160,
+            "rss": 207426680
+          },
+          "wasmBytes": 277443,
+          "sourceBytes": 3379
+        },
+        {
+          "name": "showcase/mathpaper",
+          "heapUsedAfterGc": {
+            "heapUsed": 42547336,
+            "heapTotal": 116047872,
+            "rss": 212358792
+          },
+          "wasmBytes": 187958,
+          "sourceBytes": 1258
+        },
+        {
+          "name": "showcase/imgkit",
+          "heapUsedAfterGc": {
+            "heapUsed": 48946808,
+            "heapTotal": 122863616,
+            "rss": 224632184
+          },
+          "wasmBytes": 287927,
+          "sourceBytes": 5065
+        },
+        {
+          "name": "unit/json",
+          "heapUsedAfterGc": {
+            "heapUsed": 41963816,
+            "heapTotal": 113688576,
+            "rss": 223173936
+          },
+          "wasmBytes": 1455,
+          "sourceBytes": 50
+        },
+        {
+          "name": "unit/inflate",
+          "heapUsedAfterGc": {
+            "heapUsed": 39123344,
+            "heapTotal": 110100480,
+            "rss": 222600520
+          },
+          "wasmBytes": 1456,
+          "sourceBytes": 56
+        },
+        {
+          "name": "unit/regex",
+          "heapUsedAfterGc": {
+            "heapUsed": 39779280,
+            "heapTotal": 111673344,
+            "rss": 223042912
+          },
+          "wasmBytes": 1455,
+          "sourceBytes": 51
+        },
+        {
+          "name": "unit/math",
+          "heapUsedAfterGc": {
+            "heapUsed": 38937224,
+            "heapTotal": 110280704,
+            "rss": 222371192
+          },
+          "wasmBytes": 1455,
+          "sourceBytes": 50
+        },
+        {
+          "name": "unit/text",
+          "heapUsedAfterGc": {
+            "heapUsed": 38269184,
+            "heapTotal": 109838336,
+            "rss": 222240096
+          },
+          "wasmBytes": 1455,
+          "sourceBytes": 50
+        },
+        {
+          "name": "unit/geom",
+          "heapUsedAfterGc": {
+            "heapUsed": 45298592,
+            "heapTotal": 119455744,
+            "rss": 223616664
+          },
+          "wasmBytes": 1456,
+          "sourceBytes": 55
+        },
+        {
+          "name": "unit/image",
+          "heapUsedAfterGc": {
+            "heapUsed": 44467496,
+            "heapTotal": 116572160,
+            "rss": 224321248
+          },
+          "wasmBytes": 1456,
+          "sourceBytes": 56
+        },
+        {
+          "name": "unit/nn",
+          "heapUsedAfterGc": {
+            "heapUsed": 42225264,
+            "heapTotal": 113688576,
+            "rss": 223600352
+          },
+          "wasmBytes": 1455,
+          "sourceBytes": 47
+        },
+        {
+          "name": "unit/csv",
+          "heapUsedAfterGc": {
+            "heapUsed": 38811520,
+            "heapTotal": 109576192,
+            "rss": 223403720
+          },
+          "wasmBytes": 1455,
+          "sourceBytes": 49
+        },
+        {
+          "name": "unit/decimal",
+          "heapUsedAfterGc": {
+            "heapUsed": 41776520,
+            "heapTotal": 113426432,
+            "rss": 223452872
+          },
+          "wasmBytes": 1455,
+          "sourceBytes": 57
+        },
+        {
+          "name": "examples/arc-dial",
+          "heapUsedAfterGc": {
+            "heapUsed": 47131184,
+            "heapTotal": 120504320,
+            "rss": 224960488
+          },
+          "wasmBytes": 179618,
+          "sourceBytes": 7523
+        },
+        {
+          "name": "examples/bytesio-format",
+          "heapUsedAfterGc": {
+            "heapUsed": 38711768,
+            "heapTotal": 110100480,
+            "rss": 224387000
+          },
+          "wasmBytes": 29641,
+          "sourceBytes": 4834
+        },
+        {
+          "name": "examples/text-encodings",
+          "heapUsedAfterGc": {
+            "heapUsed": 39167360,
+            "heapTotal": 110624768,
+            "rss": 224468944
+          },
+          "wasmBytes": 26418,
+          "sourceBytes": 3664
+        },
+        {
+          "name": "examples/heart-svg",
+          "heapUsedAfterGc": {
+            "heapUsed": 46892152,
+            "heapTotal": 120504320,
+            "rss": 229695656
+          },
+          "wasmBytes": 153491,
+          "sourceBytes": 4714
+        },
+        {
+          "name": "examples/fixed-arrays",
+          "heapUsedAfterGc": {
+            "heapUsed": 38377808,
+            "heapTotal": 110886912,
+            "rss": 230350992
+          },
+          "wasmBytes": 9816,
+          "sourceBytes": 4029
+        },
+        {
+          "name": "examples/nn-train",
+          "heapUsedAfterGc": {
+            "heapUsed": 44884656,
+            "heapTotal": 119193600,
+            "rss": 231121136
+          },
+          "wasmBytes": 86029,
+          "sourceBytes": 4767
+        },
+        {
+          "name": "examples/video-write",
+          "heapUsedAfterGc": {
+            "heapUsed": 39784136,
+            "heapTotal": 112459776,
+            "rss": 230793456
+          },
+          "wasmBytes": 38958,
+          "sourceBytes": 3493
+        },
+        {
+          "name": "examples/regex-log",
+          "heapUsedAfterGc": {
+            "heapUsed": 43436752,
+            "heapTotal": 116572160,
+            "rss": 234742072
+          },
+          "wasmBytes": 82500,
+          "sourceBytes": 4157
+        },
+        {
+          "name": "examples/json-walk",
+          "heapUsedAfterGc": {
+            "heapUsed": 43616536,
+            "heapTotal": 117358592,
+            "rss": 234381624
+          },
+          "wasmBytes": 82728,
+          "sourceBytes": 4330
+        },
+        {
+          "name": "examples/word-frequency",
+          "heapUsedAfterGc": {
+            "heapUsed": 39056784,
+            "heapTotal": 111149056,
+            "rss": 234184992
+          },
+          "wasmBytes": 15321,
+          "sourceBytes": 2282
+        },
+        {
+          "name": "gen/match-20000",
+          "heapUsedAfterGc": {
+            "heapUsed": 69356808,
+            "heapTotal": 144375808,
+            "rss": 364844928
+          },
+          "wasmBytes": 846684,
+          "sourceBytes": 350505
+        }
+      ],
+      "wallMsTotal": 13927.928750000005
+    },
+    "wasm": [
+      {
+        "name": "showcase/logsum",
+        "moduleBytes": 277443,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 7.601208000000042
+      },
+      {
+        "name": "showcase/mathpaper",
+        "moduleBytes": 187958,
+        "initialPages": 1,
+        "peakPages": 3,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "wallMs": 57.7620409999945
+      },
+      {
+        "name": "showcase/imgkit",
+        "moduleBytes": 287927,
+        "initialPages": 1,
+        "peakPages": 233,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233,
+          233
+        ],
+        "wallMs": 1375.7237500000047
+      },
+      {
+        "name": "unit/json",
+        "moduleBytes": 1455,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.024457999999867752
+      },
+      {
+        "name": "unit/inflate",
+        "moduleBytes": 1456,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.023083000000042375
+      },
+      {
+        "name": "unit/regex",
+        "moduleBytes": 1455,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.021249999997962732
+      },
+      {
+        "name": "unit/math",
+        "moduleBytes": 1455,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.02733299999817973
+      },
+      {
+        "name": "unit/text",
+        "moduleBytes": 1455,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.028042000005370937
+      },
+      {
+        "name": "unit/geom",
+        "moduleBytes": 1456,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.028790999996999744
+      },
+      {
+        "name": "unit/image",
+        "moduleBytes": 1456,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.025791000000026543
+      },
+      {
+        "name": "unit/nn",
+        "moduleBytes": 1455,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.02412499999627471
+      },
+      {
+        "name": "unit/csv",
+        "moduleBytes": 1455,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.023208000005979557
+      },
+      {
+        "name": "unit/decimal",
+        "moduleBytes": 1455,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [],
+        "wallMs": 0.025166999999783002
+      },
+      {
+        "name": "examples/arc-dial",
+        "moduleBytes": 179618,
+        "initialPages": 1,
+        "peakPages": 7,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7
+        ],
+        "wallMs": 17.59404199999699
+      },
+      {
+        "name": "examples/bytesio-format",
+        "moduleBytes": 28521,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 1.4904999999998836
+      },
+      {
+        "name": "examples/text-encodings",
+        "moduleBytes": 26418,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 0.722542000003159
+      },
+      {
+        "name": "examples/heart-svg",
+        "moduleBytes": 153491,
+        "initialPages": 1,
+        "peakPages": 7,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7
+        ],
+        "wallMs": 10.832875000000058
+      },
+      {
+        "name": "examples/fixed-arrays",
+        "moduleBytes": 9816,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 0.2914999999993597
+      },
+      {
+        "name": "examples/nn-train",
+        "moduleBytes": 86029,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 46.73174999999901
+      },
+      {
+        "name": "examples/video-write",
+        "moduleBytes": 38958,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 1.7014169999965816
+      },
+      {
+        "name": "examples/regex-log",
+        "moduleBytes": 82500,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 5.928999999996449
+      },
+      {
+        "name": "examples/json-walk",
+        "moduleBytes": 82512,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": 0,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 3.6729580000028363
+      },
+      {
+        "name": "examples/word-frequency",
+        "moduleBytes": 15321,
+        "initialPages": 1,
+        "peakPages": 1,
+        "live": 0,
+        "ret": null,
+        "writeSamplesPages": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "wallMs": 1.057582999994338
+      },
+      {
+        "name": "gen/match-20000",
+        "skipped": "compile-only corpus entry"
+      }
+    ]
+  },
+  "elapsedMs": 58885.855792,
+  "reading": "Compile-phase peak RSS over the real corpus: worst single entry gen/match-20000 at 402.7 MiB; every other entry compiles under 403 MiB. The WHOLE corpus compiled sequentially in ONE process peaks at 420.9 MiB with the post-gc retained heap growing 22.5 MiB across the 24-entry session (the cache/retention channel: no runaway growth). The exact per-phase attribution rides every entry row (post-gc retained heap at each phase boundary); for the worst entry it reads parse 64 -> check 67 -> lower 101 (the IR: the biggest compiler-owned step) -> passes ~flat -> emit 123 (the wasm bytes + string pool) MiB. Wasm runtime occupancy: every program instantiates and runs leak-free (__rho_live_objects == 0), max peak 233 pages (14.6 MiB) of linear memory.",
+  "wall_status": "pending-quiet \u2014 walls ride for sanity only and this run rode a loaded shared machine (1m load 5.2 -> 7.5); every RSS/page/byte column is exact and load-insensitive and is the claim.",
+  "gaps": []
+}
