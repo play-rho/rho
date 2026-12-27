@@ -237,86 +237,6 @@ like every trap; under the `unwind` build the pads run; the
 entry's kinds; the ABI chapter, the internals memory reference and the
 site's port name them; a claimcheck probe passes.
 
-### 178. Typed scalar loads and stores over byte storage
-
-**Release class.** Blocking.
-
-**Why.** The narrow integer types are complete as scalars, but an array of
-them is word-wide (`Array[i8]` holds a four-byte word per element), and
-the 16-bit float storage types are the only non-byte cells the language
-packs. The numeric stack's stored dtypes — int8, uint8, int16, uint16, the
-8-bit floats, the 4-bit formats — are to live as bytes (item 168): a byte
-buffer is already compact, already carries the 16-byte lane windows,
-already crosses to the host as a `Uint8Array` the host reinterprets with
-any typed-array class, and nothing computes narrower than the machine word
-anyway, which is how the hardware computes too. What byte storage lacks is
-the scalar path: a typed read of an `i32` or an `f32` at a byte offset is
-assembled from byte reads and shifts by `std/bits`' bit-level readers —
-several instructions where one serves — so a scalar kernel over stored
-dtypes would lose to a JS TypedArray loop before it started. One zero-copy
-law is also unwritten: a host view's life against the memory's growth.
-
-**Change.**
-
-- `Bytes`, `Array[byte]` and `Slice[byte]` gain typed scalar loads and
-  stores at a byte offset — `loadI8`, `loadU8`, `loadI16`, `loadU16`,
-  `loadI32`, `loadU32`, `loadI64`, `loadF32`, `loadF64` and their `store`
-  twins — little-endian by the wasm memory law. Each is bounds-checked
-  against the byte length (the whole width must fit; the index-out-of-bounds
-  record names the offset and the length) and has an `*Unchecked` twin;
-  each lowers to one wasm load or store instruction, sign- or zero-extending
-  as its name says.
-- Alignment becomes a stated law of two parts. A buffer's data starts
-  8-aligned, so a typed array over a whole buffer and a lane load over a
-  window at a multiple of the lane width are aligned. Every scalar load and
-  store of this item accepts any byte offset — a `Slice[byte]` begins where
-  the slice begins — and lowers to the same one instruction; the offsets 1,
-  3 and 7 are pinned.
-- The lane windows over byte storage are unchanged (the `I8x16` and `I16x8`
-  windows, `loadBytesF32x4`/`loadBytesI32x4`, the wider families by
-  bitcast); their `*Unchecked` twins are verified to exist for every width
-  a stored dtype uses.
-- No packed `Array[i8]`, `Array[i16]` or `Array[u16]` and no 8-bit float
-  scalar type joins the language: the numeric stack stores those dtypes as
-  bytes. The word-wide arrays keep their layout, and their documentation
-  says the numeric stack does not use them for storage.
-- The host boundary gains no kind: byte storage crosses as it does today (a
-  `Uint8Array` by copy, a zero-copy view under `[web.views]`) and a host
-  reinterprets it with the class the dtype names. `Array[u32]` and
-  `Array[u64]` have no host kind today and gain none: their rows cross as
-  bytes, as every row can (item 167).
-- **The view's life is the boundary's standing law**, not a numeric one.
-  The reference and the hosts documentation restate what the ABI reference
-  already states for `[web.views]`: a zero-copy view is valid until a call
-  that may grow memory and is owned by the host until the glue's
-  `release(view)` — read by the host as "until the next call into the
-  module". The documentation names every event that ends an ordinary
-  view's validity, because linear memory growing is only one: a buffer's
-  block also moves when an alias grows it, and a freed block is reused by
-  the next allocation of its class (`spec/internals/memory.md`), so a
-  module built with `fixed-memory` has removed one class only and no view
-  is durable for its sake. A host that must hold a buffer across calls
-  takes the numeric handle's pin door (item 167).
-
-**Acceptance.** IR pins show one instruction per load and store and the
-checked form's check shape; the alignment pins hold (a typed array over a
-whole buffer is aligned; a load at each of the offsets 0, 1, 3 and 7
-answers the same value); a load whose width ends exactly at the buffer's
-last byte succeeds and one whose width crosses it traps with the record
-naming the offset and the length; the byte order is pinned (a stored `i32`
-reads back the same through `loadI32`, through a `Bytes` window beginning
-one byte before it, and after a round trip through the host); a sub-range
-of a buffer loads and stores independently of the bytes around it; a
-scalar kernel over byte-stored `i32` and `f32` data times with the same
-kernel over `Array[i32]`/`Array[f32]` within the calibrated noise, with
-the record under `lab/results/`; the view-life tests pass (an ordinary
-view is not used past a call into the module, as the boundary law states;
-a block freed and taken back by the next allocation is observed from the
-host; a view over a plain memory is detached by a growth and a view over a
-shared memory is not); the builtins reference, the hosts and ABI
-documentation, the syntax index and the site's port change in the same
-landing; the suite and the claimcheck probes are green.
-
 ### 181. Shared numeric buffers: bulk data resident in the shared memory
 
 **Release class.** Blocking — the shared buffer is a published surface (the
@@ -367,7 +287,7 @@ the record, the design section's mechanism, whole:
   the read side first by its stated contract). A range-parallel split gives
   one output range to exactly one worker, whatever its inputs.
 - **The host's view.** The host reaches the shared memory through the view
-  whose life item 178 names, and the law of concurrent access is stated, not
+  whose life the ABI's view-life law names, and the law of concurrent access is stated, not
   implied: the host writes a span only while no worker runs on it, and reads
   what a worker published only after the publish-then-flag hand-off; any
   other host access while workers run is a data race, and the documentation
@@ -890,7 +810,7 @@ model — no new heap type and no new ABI record.
 - **Host boundary.** A view never crosses as a detached handle: a buffer
   crosses as bytes or as the typed array its storage type already names,
   copied by default and zero-copy under `[web.views]` under the view-life
-  law of item 178 — an ordinary view ends at the next call into the module,
+  view-life law — an ordinary view ends at the next call into the module,
   and the pin door is the host's long-lived view; an imported array or
   buffer is copied by `from`/`fromBytes` or read through a view for the
   call's duration. A host view is a view: the host reads and writes the
@@ -1025,7 +945,7 @@ primitive are the compiler's own.
     are lane operations and the rest are `Scalar` rows or an emulated lane
     sequence, by measurement (item 170's law).
   - `i8`, `byte` (the unsigned 8-bit dtype; the language has no `u8` type),
-    `i16`, `u16` — storage is bytes (`Array[byte]` or `Bytes`, item 178's
+    `i16`, `u16` — storage is bytes (`Array[byte]` or `Bytes`, the typed loads'
     typed loads and stores), compute `i32`, lanes `I8x16`/`I16x8` widened to
     `I32x4`; the dtype parameter is the scalar type and its `Store` is the
     byte.
