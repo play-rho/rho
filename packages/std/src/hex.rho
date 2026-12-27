@@ -255,12 +255,10 @@ pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
 ///     Err(e) => println("err: ${e.msg}"),
 ///   }
 ///   let bad = ["abc", "6z"];
-///   let mut i = 0;
-///   while i < bad.len() {
-///     if let Err(e) = hex.decode(bad[i]) {
+///   for s in bad {
+///     if let Err(e) = hex.decode(s) {
 ///       println("err at ${e.pos}: ${e.msg}");
 ///     }
-///     i += 1;
 ///   }
 ///   0
 /// }

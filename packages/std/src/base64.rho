@@ -167,12 +167,10 @@ pub fn encodeStr(s: string) -> string {
 ///     Err(e) => println("err: ${e.msg}"),
 ///   }
 ///   let bad = ["Zm9", "Z=99", "AB=="];
-///   let mut i = 0;
-///   while i < bad.len() {
-///     if let Err(e) = base64.decode(bad[i]) {
+///   for s in bad {
+///     if let Err(e) = base64.decode(s) {
 ///       println("err at ${e.pos}: ${e.msg}");
 ///     }
-///     i += 1;
 ///   }
 ///   0
 /// }

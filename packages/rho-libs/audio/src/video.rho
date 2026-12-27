@@ -364,8 +364,8 @@ fn parseUint(b: Bytes, start: i32, end: i32) -> i64 {
     return -1;
   }
   let mut v: i64 = 0;
-  for i in start..end {
-    let d = b[i] - 48;
+  for c in b[start..end] {
+    let d = c - 48;
     if d < 0 || d > 9 {
       return -1;
     }
