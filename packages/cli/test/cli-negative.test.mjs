@@ -46,6 +46,21 @@ async function inScratch(body) {
 
 const OK_MAIN = "fn main() -> i32 {\n  0\n}\n";
 
+/**
+ * The engine local-budget twin: `[f64; 100000]` lowers 3 declared locals
+ * per element — 300,003 in main, far past the engine's 50,000-local limit
+ * (50,000 instantiate, the 50,001st refuses) — and the compiler emits it
+ * green, because no rho diagnostic names a size. The same shape and width
+ * the compiler suite pins its refusal home at
+ * (feature-edges-audit.test.ts); the width-30,000 scalar literal this
+ * file's over-ceiling pins once held refuses nowhere since the
+ * hoisted-pair cure made its locals width-independent, and its green run
+ * is pinned in run-wasm.test.mjs.
+ */
+function engineBudgetTwin() {
+  return "fn main() -> i32 {\n  let a: [f64; 100000] = [1.0; 100000];\n  return a[99999] as i32;\n}\n";
+}
+
 describe("CLI refusal paths", () => {
   it("rejects a --stack-budget beyond 2^31-1, naming the flag and the bound", () =>
     inScratch((dir) => {
@@ -553,17 +568,15 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
 
   // A wasm-valid, rho_abi-valid source whose functions pass the compiler
   // (which imposes no size budget) and fail the engine's own local budget
-  // at instantiate: the run is the CLI's named refusal over the engine's
+  // at instantiate — 50,000 declared locals instantiate, the 50,001st
+  // refuses: the run is the CLI's named refusal over the engine's
   // complaint, exit 1 — never the raw Node stack the uncaught CompileError
-  // used to print.
-  it("run: an over-ceiling source is a named engine-voice refusal, not a raw stack", () =>
+  // used to print. The shape is the engineBudgetTwin above; see its note
+  // for why the boundary sits there now.
+  it("run: a source past the engine's local budget is a named engine-voice refusal, not a raw stack", () =>
     inScratch((dir) => {
-      const file = join(dir, "wide.rho");
-      const elems = Array.from({ length: 30000 }, (_, i) => i % 97);
-      writeFileSync(
-        file,
-        `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut s = 0;\n  for v in a { s += v; }\n  return s;\n}\n`,
-      );
+      const file = join(dir, "over.rho");
+      writeFileSync(file, engineBudgetTwin());
       const result = rho("run", file);
       assert.equal(result.status, 1);
       assert.match(result.stderr, /^error: /);
@@ -573,19 +586,15 @@ describe("CLI entry-point refusals and the test verdict's exact law (round four)
     }));
 
   // `rho build` hears the same engine voice before the artifact lands: the
-  // final bytes are validated once per build output, so an over-ceiling
-  // program is a named refusal with nothing written — never exit 0 shipping
-  // a module no engine can load. A program the engine accepts builds
-  // exactly as before.
-  it("build: an over-ceiling program is a named refusal with nothing written; a normal build is unchanged", () =>
+  // final bytes are validated once per build output, so a program past the
+  // engine's local budget (the twin again) is a named refusal with nothing
+  // written — never exit 0 shipping a module no engine can load. A program
+  // the engine accepts builds exactly as before.
+  it("build: a program past the engine's local budget is a named refusal with nothing written; a normal build is unchanged", () =>
     inScratch((dir) => {
-      const file = join(dir, "wide.rho");
-      const elems = Array.from({ length: 30000 }, (_, i) => i % 97);
-      writeFileSync(
-        file,
-        `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut s = 0;\n  for v in a { s += v; }\n  return s;\n}\n`,
-      );
-      const out = join(dir, "wide.wasm");
+      const file = join(dir, "over.rho");
+      writeFileSync(file, engineBudgetTwin());
+      const out = join(dir, "over.wasm");
       const refused = rho("build", file, "-o", out);
       assert.equal(refused.status, 1);
       assert.match(refused.stderr, /^error: /);

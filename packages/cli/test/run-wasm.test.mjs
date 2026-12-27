@@ -11,10 +11,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { RHO_ABI_MAJOR, RHO_ABI_MINOR, compile, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -84,6 +84,39 @@ function abiMajorByteOffset(wasm) {
 }
 
 const hasWasmtime = spawnSync("wasmtime", ["--version"], { encoding: "utf8" }).status === 0;
+
+/** The repo root (the test walks up until the tools directory answers) —
+ * the bounded-child pin caps its child with the repo's own watchdog, the
+ * way wide-literal.test.ts does. */
+function repoRoot() {
+  let dir = fileURLToPath(new URL(".", import.meta.url));
+  for (;;) {
+    if (existsSync(dir + "tools/memwatch.py")) return dir;
+    const parent = fileURLToPath(new URL("..", pathToFileURL(dir.endsWith("/") ? dir : dir + "/")));
+    if (parent === dir) throw new Error("repo root with tools/memwatch.py not found");
+    dir = parent;
+  }
+}
+
+const hasMemwatch = (() => {
+  if (spawnSync("python3", ["--version"], { encoding: "utf8" }).status !== 0) return false;
+  try {
+    return existsSync(repoRoot() + "tools/memwatch.py");
+  } catch {
+    return false;
+  }
+})();
+
+/** Run `args` under the repo's watchdog runner — the child and its whole
+ * process tree die at the named budgets, so a heavy or regressed leg lands
+ * as a failed assert here instead of a dead test host. */
+function memwatch(args, env = {}) {
+  return spawnSync(
+    "python3",
+    [repoRoot() + "tools/memwatch.py", "run", ...args],
+    { encoding: "utf8", timeout: 180000, env: { ...process.env, ...env } },
+  );
+}
 
 describe("rho run on a compiled module", () => {
   it("prints the same stdout with the same exit status as running the source", async () => {
@@ -192,20 +225,88 @@ describe("rho run on a compiled module", () => {
     });
   });
 
-  it("refuses a module the engine's own validation rejects, in the CLI's voice — no raw stack", async () => {
+  it("runs the width the engine's local budget once refused — the hoisted-pair cure made the 30000-wide literal legal", { skip: hasMemwatch ? false : "python3 is not on PATH: the bounded-child pin caps with the repo's tools/memwatch.py" }, async () => {
     await inScratch((dir) => {
-      // A wasm-valid, rho_abi-valid module whose functions pass the
-      // compiler (which imposes no size budget) and fail the engine's own
-      // local budget at instantiate — the class every other refusal family
-      // answers with a named `error:` line, so the engine's death speaks
-      // in the CLI's voice too, exit 1.
-      const elems = Array.from({ length: 30000 }, (_, i) => i % 97);
+      // The width this file once pinned as an engine refusal: the
+      // 30,000-element scalar literal used to lower two IR temporaries per
+      // element (~60k declared locals in main) and the engine's own local
+      // budget refused the module at instantiate. The hoisted
+      // receiver/element pair (the wide-literal cure; wide-literal.test.ts
+      // holds the shape pin) makes main's declared local count
+      // width-independent — 56 measured at any width — so the same width
+      // now builds through the gate and runs to its own semantics: the
+      // silent program's stdout is the CLI's echo of main's return
+      // (1,439,055, the sum of i % 97 over 30,000 elements) and the exit
+      // status is that i32 truncated to a byte, 79. The child is
+      // watchdog-capped like the wide-literal suite's, so the suite's
+      // process never feels the leg: a regression to the per-element
+      // temporary shape reds this pin at the old law (the ~60k-local module
+      // meets the engine's refusal — the gate's assert fails) or, at the
+      // memory-breaching widths between the two laws, under the cap inside
+      // the child.
+      const child = `
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const cli = process.env.RHO_RUNWASM_CLI;
+const dir = process.env.RHO_RUNWASM_DIR;
+const elems = Array.from({ length: 30000 }, (_, i) => i % 97);
+const file = dir + "/wide.rho";
+const src = ["fn main() -> i32 {", "  let a = [" + elems.join(", ") + "];", "  let mut s = 0;", "  for v in a { s += v; }", "  return s;", "}", ""].join("\\n");
+writeFileSync(file, src);
+const build = spawnSync(process.execPath, [cli, "build", file, "-o", dir + "/wide.wasm"], { encoding: "utf8" });
+process.stdout.write("BUILD:" + JSON.stringify({ status: build.status, stderr: build.stderr }) + "\\n");
+if (build.status !== 0) process.exit(0);
+const run = spawnSync(process.execPath, [cli, "run", dir + "/wide.wasm"], { encoding: "utf8" });
+process.stdout.write("RUN:" + JSON.stringify({ status: run.status, stdout: run.stdout, stderr: run.stderr }) + "\\n");
+process.exit(0);
+`;
+      const wrapped = memwatch(
+        ["--process-mib", "1024", "--tree-mib", "2048", "--timeout", "120", "--quiet", "--",
+          process.execPath, "--input-type=module", "-e", child],
+        { RHO_RUNWASM_CLI: CLI, RHO_RUNWASM_DIR: dir },
+      );
+      assert.equal(
+        wrapped.status, 0,
+        `the watchdog-capped child did not survive the formerly-refusing width ` +
+          `(exit ${wrapped.status}; a first-call memory breach means the per-element ` +
+          `temporary shape is back)\nstdout: ${wrapped.stdout}\nstderr: ${wrapped.stderr}`,
+      );
+      const buildLine = wrapped.stdout.split("\n").find((l) => l.startsWith("BUILD:"));
+      const runLine = wrapped.stdout.split("\n").find((l) => l.startsWith("RUN:"));
+      assert.ok(buildLine, `child printed no build line\nstdout: ${wrapped.stdout}\nstderr: ${wrapped.stderr}`);
+      assert.ok(runLine, `child printed no run line\nstdout: ${wrapped.stdout}\nstderr: ${wrapped.stderr}`);
+      const built = JSON.parse(buildLine.slice("BUILD:".length));
+      assert.equal(built.status, 0, `the gate must accept the cured width: ${built.stderr}`);
+      const run = JSON.parse(runLine.slice("RUN:".length));
+      assert.equal(run.status, 79, `main's own truncated return: ${run.stderr}`);
+      assert.equal(run.stdout, "1439055\n");
+      assert.equal(run.stderr, "");
+    });
+  });
+
+  it("refuses a module past the engine's local budget — the 50,001st declared local — in the CLI's voice — no raw stack", async () => {
+    await inScratch((dir) => {
+      // The engine boundary itself, at its new edge: a function declares at
+      // most 50,000 locals before the engine refuses (the 50,001st is
+      // measured refusing; locals-ceiling.test.ts holds the compiler-side
+      // law under it). The scalar literal's locals stopped depending on
+      // width, so the nearest spelling that reaches the budget is the
+      // `[T; N]` repeat twin — its frame lowers 3 locals per element,
+      // crossing at N = 16,666 — and the compiler suite pins its refusal
+      // home at this shape and width (feature-edges-audit.test.ts). A
+      // wasm-valid, rho_abi-valid module the compiler emits green (no rho
+      // diagnostic names a size) still dies at instantiate, and the death
+      // speaks in the CLI's voice, exit 1 — never the raw Node stack an
+      // uncaught CompileError printed. The second engine wall, measured but
+      // unpinned: the function-size limit (7,654,321 bytes) answers the
+      // scalar literal near width 133,000 with the same CompileError class
+      // and the same voice.
       const compiled = compile(
-        `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut s = 0;\n  for v in a { s += v; }\n  return s;\n}\n`,
-        { path: join(dir, "wide.rho") },
+        "fn main() -> i32 {\n  let a: [f64; 100000] = [1.0; 100000];\n  return a[99999] as i32;\n}\n",
+        { path: join(dir, "over.rho") },
       );
       assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
-      const out = join(dir, "wide.wasm");
+      const out = join(dir, "over.wasm");
       writeFileSync(out, compiled.wasm);
       const proc = rho("run", out);
       assert.equal(proc.status, 1);
