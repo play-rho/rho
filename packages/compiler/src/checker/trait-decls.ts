@@ -83,10 +83,13 @@ const SIMD_LANES_SET: ReadonlySet<string> = new Set(["f32x4", "i32x4", "f64x2", 
 export function primOperatorTraitSupport(trait: string, name: string): boolean {
   switch (trait) {
     case "Add":
+      // `+` is the one arithmetic operator string carries (concatenation);
+      // the other three hold on the numeric types only.
+      return PRIM_NUMERIC.has(name) || name === "string";
     case "Sub":
     case "Mul":
     case "Div":
-      return PRIM_NUMERIC.has(name) || name === "string";
+      return PRIM_NUMERIC.has(name);
     case "Rem":
     case "BitAnd":
     case "BitOr":

@@ -1206,6 +1206,48 @@ describe("operator overloading: the traits' primitive half", () => {
     );
   });
 
+  it("Sub, Mul and Div admit no string: only Add carries concatenation, so the bound refuses at the call", async () => {
+    expectError(
+      `
+      fn twiceSub[T: Sub](a: T, b: T) -> T {
+        a.sub(b)
+      }
+      fn main() -> i32 {
+        let s = twiceSub[string]("abc", "b");
+        return 0;
+      }
+    `,
+      "'string' does not implement 'Sub' (bound of parameter 'T' in 'twiceSub') — the trait holds on a primitive only where its operator is defined: 'string' carries none of 'Sub'",
+    );
+    expectError(
+      `
+      fn twiceMul[T: Mul](a: T, b: T) -> T {
+        a.mul(b)
+      }
+      fn main() -> i32 {
+        let s = twiceMul[string]("ab", "cd");
+        return 0;
+      }
+    `,
+      "'string' does not implement 'Mul' (bound of parameter 'T' in 'twiceMul') — the trait holds on a primitive only where its operator is defined: 'string' carries none of 'Mul'",
+    );
+    // The Add spelling keeps holding: the method materializes, the program
+    // compiles and runs.
+    await runMain(
+      `
+      fn twiceAdd[T: Add](a: T, b: T) -> T {
+        a.add(b)
+      }
+      fn main() -> i32 {
+        let s = twiceAdd[string]("ab", "cd");
+        println(s);
+        return 0;
+      }
+    `,
+      0,
+    );
+  });
+
   it("a method the primitive has no operator for refuses with the operator named", () => {
     expectError(
       `
