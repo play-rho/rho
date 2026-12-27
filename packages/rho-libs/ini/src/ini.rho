@@ -540,10 +540,8 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
 
 // Copy the source bytes [a, b) into `out`.
 fn pushRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
-  let mut i = a;
-  while i < b {
-    out.push(src[i]);
-    i += 1;
+  for v in src[a..b] {
+    out.push(v);
   }
 }
 
@@ -724,10 +722,8 @@ fn pushEscapedByte(mut out: Bytes, c: i32) {
 
 // The bytes [a, b) of the source, each escaped for a JSON string.
 fn pushEscapedRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
-  let mut i = a;
-  while i < b {
-    pushEscapedByte(out, src[i]);
-    i += 1;
+  for c in src[a..b] {
+    pushEscapedByte(out, c);
   }
 }
 
@@ -757,10 +753,8 @@ fn outCapHint(src: Bytes, items: i32, sections: i32) -> i32 {
 // item term.
 fn totalItems(p: IniPlan) -> i32 {
   let mut n = 0;
-  let mut s = 0;
-  while s < p.secItems.len() {
-    n += p.secItems[s].len();
-    s += 1;
+  for items in p.secItems {
+    n += items.len();
   }
   n
 }
@@ -941,6 +935,9 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
     return;
   }
   out.push(0x22);
+  // One root view over the source; each segment's window re-slices it per
+  // iteration (a loop body may not slice the owning bytes again).
+  let all = src[0..src.len()];
   let mut j = from;
   while j < to {
     let a = p.segs[j];
@@ -966,9 +963,7 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
     } else {
       // Raw text; `"` and `\` cannot appear inside a parsed quoted
       // value but can in a raw one, and both must be escaped here.
-      let mut b2 = a;
-      while b2 < b {
-        let c = src[b2];
+      for c in all[a..b] {
         if c == 0x22 {
           pushStr(out, "\\\"");
         } else {
@@ -990,7 +985,6 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
             }
           }
         }
-        b2 += 1;
       }
     }
     j += 2;

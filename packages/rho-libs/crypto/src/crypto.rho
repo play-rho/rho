@@ -177,16 +177,14 @@ fn sha256Pad(b: Bytes) -> Bytes {
     total += 64 - rem;
   }
   let mut m: Bytes = Bytes.new(total);
-  let mut i = 0;
-  while i < len {
-    m.push(b[i]);
-    i += 1;
+  for v in b {
+    m.push(v);
   }
   m.push(0x80);
   while m.len() < total - 8 {
     m.push(0);
   }
-  i = 0;
+  let mut i = 0;
   while i < 8 {
     m.push((bitLen >> (7 - i) * 8 & 0xFF) as i32);
     i += 1;
@@ -260,14 +258,11 @@ fn sha256Digest(m: Bytes) -> Bytes {
     base += 64;
   }
   let mut out: Bytes = Bytes.new(32);
-  i = 0;
-  while i < 8 {
-    let v = h[i];
+  for v in h {
     out.push((v as u32 >> 24) as i32 & 0xFF);
     out.push((v as u32 >> 16) as i32 & 0xFF);
     out.push((v as u32 >> 8) as i32 & 0xFF);
     out.push(v & 0xFF);
-    i += 1;
   }
   out
 }
@@ -409,10 +404,8 @@ fn sha512Pad(b: Bytes) -> Bytes {
     total += 128 - rem;
   }
   let mut m: Bytes = Bytes.new(total);
-  let mut i = 0;
-  while i < len {
-    m.push(b[i]);
-    i += 1;
+  for v in b {
+    m.push(v);
   }
   m.push(0x80);
   while m.len() < total - 16 {
@@ -420,7 +413,7 @@ fn sha512Pad(b: Bytes) -> Bytes {
   }
   // The reserved high eight bytes are zeros, the low eight carry the bit
   // count big-endian.
-  i = 0;
+  let mut i = 0;
   while i < 8 {
     m.push(0);
     i += 1;
@@ -502,9 +495,7 @@ fn sha512Digest(m: Bytes) -> Bytes {
     base += 128;
   }
   let mut out: Bytes = Bytes.new(64);
-  i = 0;
-  while i < 8 {
-    let v = h[i];
+  for v in h {
     out.push((v as u64 >> 56 & 0xFF) as i32);
     out.push((v as u64 >> 48 & 0xFF) as i32);
     out.push((v as u64 >> 40 & 0xFF) as i32);
@@ -513,7 +504,6 @@ fn sha512Digest(m: Bytes) -> Bytes {
     out.push((v as u64 >> 16 & 0xFF) as i32);
     out.push((v as u64 >> 8 & 0xFF) as i32);
     out.push((v & 0xFF) as i32);
-    i += 1;
   }
   out
 }
@@ -607,27 +597,19 @@ pub fn hmacSha512(key: Bytes, msg: Bytes) -> Bytes {
   let block = 128;
   let kb = hmacKeyPad(key, block, sha512);
   let mut inner: Bytes = Bytes.new(block + msg.len());
-  let mut i = 0;
-  while i < block {
-    inner.push(kb[i] as i32 ^ 0x36);
-    i += 1;
+  for b in kb {
+    inner.push(b as i32 ^ 0x36);
   }
-  i = 0;
-  while i < msg.len() {
-    inner.push(msg[i]);
-    i += 1;
+  for m in msg {
+    inner.push(m);
   }
   let innerHash = sha512(inner);
   let mut outer: Bytes = Bytes.new(block + 64);
-  i = 0;
-  while i < block {
-    outer.push(kb[i] as i32 ^ 0x5C);
-    i += 1;
+  for b in kb {
+    outer.push(b as i32 ^ 0x5C);
   }
-  i = 0;
-  while i < 64 {
-    outer.push(innerHash[i]);
-    i += 1;
+  for h in innerHash {
+    outer.push(h);
   }
   sha512(outer)
 }
