@@ -125,12 +125,16 @@ describe("the third-party leg: a rho npm source package", () => {
     });
   });
 
-  it("with node_modules gone, rho run refuses with the npm install hint", () => {
+  it("with node_modules gone, rho run refuses naming the cure commands", () => {
     withNodeModules(() => {
       const run = spawnSync(process.execPath, [RHO, "run"], { cwd: CONSUMER, encoding: "utf8" });
       assert.equal(run.status, 1, "the missing install must fail the build");
       assert.match(run.stderr, /dependency 'rho-demo-cipher' \(\{ npm = "\^1\.0\.0" \}\) is not installed/);
-      assert.match(run.stderr, /run 'npm install rho-demo-cipher'/);
+      // The cure names `rho add` first (the landing's own command — it
+      // declares the route and installs); the npm by-hand spelling rides
+      // as the alternative, and the never-fetches law closes the line.
+      assert.match(run.stderr, /run 'rho add rho-demo-cipher' to install it, or 'npm install rho-demo-cipher' by hand/);
+      assert.match(run.stderr, /rho never fetches; installing is the package manager's job/);
     });
   });
 });

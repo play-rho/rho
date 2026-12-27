@@ -435,14 +435,22 @@ export const collections = [
     'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut m: Map[string, i32] = Map.new();\n  let mut s: Set[string] = Set.new();\n  let mut b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
     "", 4],
   // The set-literal twin of lit/map-literal-eq-builtin, on the shape the
-  // showcase migration used (a fixed add-chain becoming one literal): same
-  // length, insert call sequence identical, residual bytes are the staging
-  // glue the literal front-end shares with the map literal.
+  // showcase migration used (a fixed add-chain becoming one literal): the
+  // insert call sequence stays the same builtin calls, and the residual
+  // bytes are the staging glue the literal front-end shares with the map
+  // literal. Since the arraycure merge the literal's hoisted group slot
+  // fills with one groupInit over the slot's base local (the cure that
+  // replaced the per-member slot fill the twin still spells as three add
+  // calls), so the residual additionally carries the fill's re-encoded
+  // body — measured 873 differing bytes over the shared prefix and a
+  // 24-byte length delta on this probe's three-entry shape; the budgets
+  // sit above both with headroom, and the run law (same result, both
+  // leak-free) still pins the insert behavior.
   ["sugar/set-literal-eq-add-chain",
     'fn main() -> i32 {\n  let seen: Set[string] = { "wasm", "rho", "wasm" };\n  return seen.len();\n}\n',
     "CODE-EQ",
     { twin: 'fn main() -> i32 {\n  let mut seen: Set[string] = Set.new();\n  seen.add("wasm");\n  seen.add("rho");\n  seen.add("wasm");\n  return seen.len();\n}\n',
-      maxDiffBytes: 120 }],
+      maxDiffBytes: 1200, maxLenDelta: 32 }],
   // Method sugar on a GENERIC call's result whose argument is a light
   // closure: the receiver's instantiated element type enters the same sugar
   // resolution as any other call result (the closure replays cleanly and its

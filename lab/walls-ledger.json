@@ -2847,6 +2847,113 @@
       "engines": "rho on V8, interleaved before/after arms per lever (two marginal pairs — the parse's comment stream and the static string pool's Uint8Array — both through the same windows; each ref-materialized arm is built at its lever commit with the repo's own tsc, node_modules symlinked, and loaded as one of two module graphs in one process)",
       "reason": "the perfcure2 front-end levers (774e6ed85's scanComments re-tokenize elimination on the project path and its single-file doc-attach and lint twins, 14afd670b's static string pool riding a Uint8Array with the dead per-entry bytes field gone), every window's calibration healthy and no leg's quiet anchor inflated past 3x on the recorded working-day windows (1-minute load ~12 rising through ~20-24, each window's own loadaverages in the record; only within-window ratios are claims); no re-take of its own",
       "note": "row exists so the coverage law sees the file; the per-lever ratios live in the record's levers block, and the poolmem leg reads as a memory delta (heapUsed across lowerModule + emitWasm), not a wall"
+    },
+    {
+      "record": "perfmem-compile-rss.json",
+      "kind": "absolute",
+      "harness": "lab/perfmem-rss.mjs",
+      "engines": "rho on V8, one fresh child per corpus entry plus the whole-corpus single process, all through the real pipeline; the RSS/pages/bytes columns are exact and load-insensitive (the claim), the wall ms ride for sanity only",
+      "retake": {
+        "command": [
+          "node",
+          "lab/perfmem-rss.mjs",
+          "--json",
+          "results/walls-retake/perfmem-compile-rss.json",
+          "--legs",
+          "entry,total,wasm"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/perfmem-compile-rss.json",
+        "headlines": [
+          "legs.total.maxRss",
+          "legs.entry.rows[0].maxRss"
+        ]
+      },
+      "note": "the compile-phase occupancy record: the worst single entry (gen/match-20000) peaks at 402.7 MiB and the whole 24-entry corpus in one process at 420.9 MiB, the post-gc retained heap growing 22.5 MiB across the session (the cache/retention channel, no runaway growth); the exact per-phase attribution rides every entry row"
+    },
+    {
+      "record": "perfmem-heapprofile.json",
+      "kind": "absolute",
+      "harness": "lab/perfmem-rss.mjs",
+      "engines": "node --heap-prof (16 KiB sampling interval requested) over the real pipeline, one child per entry, the profile leg's summarizer (lab/perfmem-heapprofile-sum.mjs's exported summarizeProfile)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/perfmem-rss.mjs",
+          "--json",
+          "results/walls-retake/perfmem-heapprofile.json",
+          "--legs",
+          "profile"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/perfmem-heapprofile.json",
+        "headlines": [
+          "legs.profile.rows[0].totalSampledBytes"
+        ]
+      },
+      "note": "the qualitative attribution record, not totals: the sampling heap profiler under-samples the lowering's tight allocation loops (the sample stream skews to process startup — the std-source decode and the ESM module compile), so the sampled-byte columns say where samples land and the exact occupancy answers live in perfmem-compile-rss.json"
+    },
+    {
+      "record": "templabels-ab.json",
+      "kind": "absolute",
+      "harness": "lab/perfmem-rss.mjs",
+      "engines": "rho on V8, both sides riding ONE compiler through lowerModule's tempLabels lab switch (the same shape strengthDivRem serves the i64-division record), interleaved on/off per entry, one fresh child per side; every measured pair's wasm sha256 asserted identical (the labels never enter the bytes)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/perfmem-rss.mjs",
+          "--json",
+          "results/walls-retake/templabels-ab.json",
+          "--legs",
+          "ab"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/templabels-ab.json",
+        "headlines": [
+          "legs.ab.rows[0].lowerRetainedDeltaBytes",
+          "legs.ab.rows[0].on.lowerRetainedHeapUsed"
+        ]
+      },
+      "note": "the temp-labels lever's occupancy A/B: the label strings cost 43.70 MiB of live heap summed over the corpus, dominated by gen/match-20000 at 18.87 MiB — what a debug-instrumented compile pays; a release build never mints them (the verdict names the release-path readers that do not exist), and the bytes never move (24 pairs byte-identical)"
+    },
+    {
+      "record": "wide-literal-liftoff-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/wide-literal-probe.mjs (the kept minimization probe; the first-call RSS sweep rode the lane's scratch driver under tools/memwatch.py, not kept)",
+      "engines": "rho on V8 at the engine's baseline tier (Liftoff), the before side the pre-cure compiler and the after side the cure, each built from its commit era; first-call peak RSS under a 1536 MiB watchdog is the headline, main-call ms and compile ms ride beside it",
+      "reason": "the two sides are commit eras of the literal lowering (the per-element temp shape versus the hoisted receiver/value pair) and the A/B's RSS sweep was the lane's scratch driver — the recipe a re-take rebuilds is spelled by the record's own incident/minimization/cure/ab blocks, with the kept probe separating the merge and locals axes; no re-take of its own",
+      "note": "item 166's first-call Liftoff exhaustion record: pre-cure first-call memory grows with merges x declared locals (width squared, the breach threshold between 4096 and 6144 at the fuzz cap), the cure holds every measured width at bounded memory (w12416 peak 196 MiB, w30000 315 MiB past the old engine local-count refusal) while every cured width returns the pre-cure oracle value; packages/compiler/test/wide-literal.test.ts pins the shape"
+    },
+    {
+      "record": "memdiet-pool-ab.json",
+      "kind": "absolute",
+      "harness": "lab/memdiet-pool-ab.mjs",
+      "engines": "rho on V8, both sides in one interleaved run, one fresh child per (side, fixture) — the pre-pool compiler (the base-commit dist the harness header's worktree recipe builds into lab/.memdiet-old-dist) against the working tree's dist; peak RSS and the compile/instantiate walls are the claim, the wasm sha256s are the byte-identity witnesses",
+      "retake": {
+        "command": [
+          "node",
+          "lab/memdiet-pool-ab.mjs",
+          "--out",
+          "results/walls-retake/memdiet-pool-ab.json"
+        ],
+        "env": "the before side's dist rebuild rides the harness header's recipe (git worktree add at the base commit the record header names, build the compiler there, copy its dist into lab/.memdiet-old-dist)",
+        "cwd": "repo",
+        "out": "results/walls-retake/memdiet-pool-ab.json",
+        "headlines": [
+          "sides.after.match-5000.maxRssMib",
+          "sides.before.chain-1000.maxRssMib",
+          "sides.after.chain-1000.maxRssMib",
+          "sides.after.match-5000.compileMs"
+        ]
+      },
+      "note": "the reusable-scalar-temp pool lever's A/B: the pre-pool zone peak scales as merge points x locals (width squared — the Liftoff cache-state law the literal fixtures' control rows confirm unchanged), the pooled side stays at the per-step maximum; the ungated control and 23 of the 24 corpus entries compile byte-identically across the sides (gen/match-20000, the one gated entry, changes), and literal-30000 instantiates only through the pooled compiler (the pre-pool side refuses at the engine's local-count bound)"
+    },
+    {
+      "record": "bench-run-2026-12-27-gate3.json",
+      "kind": "dated-copy",
+      "harness": "lab/bench-run.mjs",
+      "reason": "gate 3's dated walls re-take over the driver's standard corpus on the post-memdiet/post-widelit/post-arraycure gate tree (the record's date field names its day) — single pass, no min-of-N, a re-take record never a pin, taken under sibling-lane load (loads 5-36) with the quiet re-take refused by name in the record (calibration 0.89x, load 4.90); the driver prints its table to stdout and commits no file of its own, so the row exists so the coverage law sees the committed capture, no re-take of its own",
+      "note": "the bench corpus's three tiny kernels compile at 1.19/2.08/1.39 ms and run clean — far below where the compile levers act, so the flat walls are the expected reading; the loaded-era numbers are a floor, nothing here is promotable to a quiet band (the record's own scope note)"
     }
   ]
 }

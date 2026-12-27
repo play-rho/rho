@@ -280,6 +280,16 @@ describe("the failure-mode matrix — every command's usage refusal is a 2 namin
       args: [],
       pattern: /refusing to scaffold into non-empty .* — pass --force/,
     },
+    {
+      // The dependency surface's three commands refuse at the same class:
+      // add/remove take a package or route argument (none here), deps
+      // reads a project's table (none above the scratch directory).
+      command: "add",
+      args: [],
+      pattern: /error: missing input file/,
+    },
+    { command: "remove", args: [], pattern: /error: missing input file/ },
+    { command: "deps", args: [], pattern: /error: no rho\.toml found in this directory or above/ },
     { command: "package", args: ["loose.rho"], pattern: /'loose\.rho' is not a project directory or a rho\.toml/ },
     { command: "pack", args: ["missing-dir"], pattern: /'missing-dir' is not a project directory or a rho\.toml/ },
     { command: "sync", args: ["missing-dir"], pattern: /'missing-dir' is not a project directory or a rho\.toml/ },
