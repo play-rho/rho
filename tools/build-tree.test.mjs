@@ -128,10 +128,9 @@ describe("build-tree hygiene (the 139 acceptance's teeth)", () => {
 
   it("the root build script ends in the tree-clean check", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-    assert.equal(
-      pkg.scripts.build,
-      "pnpm -r build && node tools/build-tree-clean.mjs",
-      "the build gate must run the tree-clean check — the acceptance's exact point",
+    assert.ok(
+      pkg.scripts.build.endsWith("&& node tools/build-tree-clean.mjs"),
+      "the build gate must run the tree-clean check as its last command — the acceptance's exact point (the recursive build itself rides the memory-bounded runner, so the check's position is the pinned shape, not the wrapper's spelling)",
     );
   });
 
