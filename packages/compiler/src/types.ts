@@ -753,7 +753,6 @@ function flatPayloadMembers(type: RhoType): ValueStructMember[] {
  * (the widest per-slot spans define them).
  */
 export function inlineEnumSlotSpan(def: EnumDef, slot: number): { start: number; count: number } {
-  const members = inlineEnumMembers(def);
   let start = 1; // member 0 is the tag
   for (let s = 0; s < slot; s++) {
     let widest = 0;
@@ -900,9 +899,6 @@ export function isPackedView(type: RhoType): boolean {
  * prefix because the receiver's type already said it.
  */
 export type SimdLanes = "f32x4" | "i32x4" | "f64x2" | "i64x2" | "i16x8" | "i8x16";
-
-/** The six lane families, in their canonical order. */
-const SIMD_LANES: readonly SimdLanes[] = ["f32x4", "i32x4", "f64x2", "i64x2", "i16x8", "i8x16"];
 
 /** Whether this prim name is one of the six lane families' internal names. */
 function isSimdLanesName(name: string): name is SimdLanes {

@@ -2,8 +2,8 @@
 
 import { BYTE_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, WIDE_SLOT, WORD_SLOT } from "./collections.js";
 import { IrBinOp, IrFunc, IrInstr, isOverflowCheckedBinop } from "../../ir.js";
-import { SimdLanes, WasmVal, groupTypeMembers, isGroupType } from "../../types.js";
-import { chainSpanNeutral, INVERT_CMP, instrReadLocals, instrReadsLocal, isSaturatedByteCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
+import { SimdLanes, groupTypeMembers, isGroupType } from "../../types.js";
+import { chainSpanNeutral, instrReadLocals, instrReadsLocal, isSaturatedByteCast, isInvertibleComparison, producerDst, writesLocal } from "./plan-chain.js";
 import { isPlainIntegerDivision } from "./traps.js";
 
 // ---------------------------------------------------------------------------
@@ -1293,28 +1293,13 @@ export function planFunc(fn: IrFunc): FnPlan {
     const served = plan.constUse.get(member);
     return served !== undefined && served.some((e) => e.local === local);
   };
-  const headReads = (instr: IrInstr): number[] => {
-    switch (instr.k) {
-      case "binop":
-        return [instr.lhs, instr.rhs];
-      case "unop":
-      case "convert":
-      case "reinterpret":
-      case "convertInt":
-        return [instr.src];
-      case "enumTag":
-      case "loadField":
-      case "loadPayload":
-        return [instr.local];
-      default:
-        return [];
-    }
-  };
-  // `headReads(x).every(...)` and `headReads(x).filter((l) => l !== tip)
-  // .every(...)` without the arrays: the same predicate, walked in the same
-  // operand order, with `skip` standing for the filtered-out ride tip (-1 =
-  // no skip; local indices are never negative). A head reads at most two
-  // locals, so an array per call would be one or two slots of
+  // One head instr's read set — `binop`'s two operands, the unop/convert
+  // family's single source, the tag/field/payload family's local — every
+  // read must ride. The array-building formulation (`headReads(x).every(...)`
+  // and `headReads(x).filter((l) => l !== tip).every(...)`) walks the same
+  // predicate in the same operand order; `skip` stands for the filtered-out
+  // ride tip (-1 = no skip; local indices are never negative). A head reads
+  // at most two locals, so an array per call would be one or two slots of
   // allocator churn per candidate per window step.
   const headReadsHold = (instr: IrInstr, skip: number): boolean => {
     switch (instr.k) {

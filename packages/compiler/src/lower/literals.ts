@@ -34,7 +34,6 @@ import {
   groupTypeMembers,
   isFixArray,
   isGroupType,
-  isHalfFloat,
   isHeap,
   isValueStruct,
   typeName,
@@ -42,14 +41,15 @@ import {
   valueStructMembers,
   wasmOf,
 } from "../types.js";
-import { unboxedArrayElem, unboxedHelperName,
-  I32_TYPE,
-  arrayElemSuffix,
-  arrayElemTag,
-  isByteType,
-  isUnitType,
-  slotSuffix,
-  wideSlotSuffix,
+import {
+ unboxedArrayElem,
+ unboxedHelperName,
+ I32_TYPE,
+ arrayElemSuffix,
+ arrayElemTag,
+ isUnitType,
+ slotSuffix,
+ wideSlotSuffix,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
 

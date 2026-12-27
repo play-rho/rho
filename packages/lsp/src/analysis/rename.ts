@@ -4,7 +4,7 @@
  * `collectReferences` and the project-wide `collectProjectReferences`.
  */
 
-import type { AnalysisCompiler, AssignStmt, BinaryExpr, BlockExpr, CallExpr, ConstDecl, EnumDecl, Expr, ExprStmt, ExternDecl, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, LetStmt, Module, PathExpr, Pattern, ProjectModuleInfo, Span, Stmt, StructDecl, TraitDecl, VariantPat } from "./compiler-types.js";
+import type { AnalysisCompiler, BlockExpr, EnumDecl, Expr, FnDecl, Module, PathExpr, Pattern, ProjectModuleInfo, Span, Stmt, TraitDecl, VariantPat } from "./compiler-types.js";
 import {
   isIdentCharCode,
   positionToOffset,

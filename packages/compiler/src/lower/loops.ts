@@ -1,31 +1,9 @@
 // The lowering pass, the for-loop family: slice/string/table/fixed-array/zip.
 
 import {
-  ArrayLitExpr,
-  AssignStmt,
-  BinaryExpr,
-  BlockExpr,
-  BreakStmt,
-  CallExpr,
-  CastExpr,
   DestructurePattern,
   Expr,
-  FieldExpr,
   ForStmt,
-  IfExpr,
-  IndexExpr,
-  InterpStringExpr,
-  LetStmt,
-  LoopExpr,
-  MapLitExpr,
-  MatchExpr,
-  ReturnStmt,
-  SetLitExpr,
-  Stmt,
-  StructLitExpr,
-  TryExpr,
-  TupleExpr,
-  WhileStmt,
 } from "../ast.js";
 import {
   IrArgConv,

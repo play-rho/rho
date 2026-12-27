@@ -3,7 +3,7 @@
  * the rename target resolution, and `implementationsOf`.
  */
 
-import type { AnalysisCompiler, AssignStmt, BinaryExpr, BlockExpr, CallExpr, Expr, ExprStmt, ExternDecl, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, LetStmt, PathExpr, SliceExpr, Span, Stmt } from "./compiler-types.js";
+import type { AnalysisCompiler, BlockExpr, CallExpr, Expr, ExternDecl, FnDecl, Span, Stmt } from "./compiler-types.js";
 import {
   formatTypeExpr,
   positionToOffset,

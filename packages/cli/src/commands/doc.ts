@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { docExampleBlocks, isRhoDocBlock } from "@play-rho/compiler/doc-text";
 import type { CapabilitiesUnit } from "../doc.js";
-import { entryPath, findManifest, loadManifest } from "../manifest.js";
+import { entryPath, findManifest } from "../manifest.js";
 import { isProjectInput, manifestFromInput, printDiagnostics, projectInput, readSource } from "./project.js";
 import { refuseWasmInput, isWasmPath } from "./wasm.js";
 import { USAGE_EXIT, displayPath, parseArgs, withManifestErrors } from "./shared.js";
@@ -116,7 +116,6 @@ export async function runDoc({ args, cmd }: CommandContext): Promise<void> {
       }
     } else {
       if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
-      const docPath = input;
       units.push({ name: stemOf(input), source: readSource(input) });
     }
     const { rows, diagnostics } = inferUnitsCapabilities(units);

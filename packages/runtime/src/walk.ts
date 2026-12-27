@@ -329,7 +329,7 @@ export function makeCompositeWalk(env: CompositeEnv): {
   readSlot: (d: never, base: number, off: number) => unknown;
   readObj: (d: never, ptr: number) => unknown;
 } {
-  const { views, alloc, allocObj, free, enc, error, fail, tableNew, tableInsert, handleAccept, handleWrap } = env;
+  const { views, alloc, allocObj, enc, error, fail, tableNew, tableInsert, handleAccept, handleWrap } = env;
   const V = views;
 
   // The view the walk holds between allocations: every allocation event

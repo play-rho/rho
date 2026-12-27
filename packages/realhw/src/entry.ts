@@ -31,8 +31,6 @@ import {
   recordRealEncoderSession,
   decodeRealChunks,
   canonicalFrameBytes,
-  type RealEncoderSession,
-  type RealDecodedFrame,
 } from "./webcodecs.js";
 import { RealGpuHost, WebgpuBridge, serveWebgpuOp, proxyDeviceFacts, WEBGPU_OPS } from "./webgpu.js";
 

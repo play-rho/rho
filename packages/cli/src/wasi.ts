@@ -405,7 +405,7 @@ export function wasiByteImports(
   /** A caller-named path under the root: decoded, unescaped, joined. */
   const pathUnder = (ptr: number, len: number): string | undefined => {
     if (memory === undefined || root === undefined) return undefined;
-    const { view, bytes } = refreshViews();
+    const { bytes } = refreshViews();
     if (ptr < 0 || len < 0 || ptr + len > bytes.length) return undefined;
     const name = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(ptr, ptr + len));
     // Preview1 paths are relative to the preopen; a leading slash names

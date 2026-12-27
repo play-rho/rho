@@ -6,7 +6,7 @@
 
 import type * as Compiler from "@play-rho/compiler";
 import { resolveMethodDocumentation } from "@play-rho/compiler/builtins-doc";
-import type { CallExpr, CheckResult, ConstDecl, EnumDecl, EnumDef, Expr, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, Module, PathExpr, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TraitDecl, TypeExpr, VariantLayout } from "./compiler-types.js";
+import type { CheckResult, ConstDecl, EnumDef, Expr, FnDecl, ProjectModuleInfo, RhoType, Span, StructDecl, StructDef, Token, TraitDecl, TypeExpr, VariantLayout } from "./compiler-types.js";
 import {
   builtinFunctionOf,
   builtinTypeOf,

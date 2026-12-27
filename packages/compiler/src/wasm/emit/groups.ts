@@ -183,7 +183,6 @@ function emitGroupArrayPushBody(layout: GroupArrayLayout): Uint8Array {
 
 /** Emit `rho_array_popg<sig>(a: i32) -> <members>` — the last element, member-wise. */
 function emitGroupArrayPopBody(layout: GroupArrayLayout, checked = true): Uint8Array {
-  const n = layout.members.length;
   // param: 0 = a; locals: 1 = newLen, 2 = base
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, ValType.I32]));
@@ -695,7 +694,6 @@ function emitUnboxedElementLoad(w: ByteWriter, baseL: number, m: UnboxedMember):
 
 /** Emit `rho_array_pushs<sig>(a: i32, ptr: i32)`: the group growth law, then the boxed struct's fields decompose member-wise (handles dup). */
 function emitUnboxedArrayPushBody(layout: UnboxedStructLayout): Uint8Array {
-  const n = layout.members.length;
   // params: 0 = a, 1 = ptr; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap,
   // 6 = newData, 7 = i, 8 = base, 9 = dup scratch
   const LEN = 2;

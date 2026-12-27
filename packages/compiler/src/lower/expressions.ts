@@ -1,29 +1,13 @@
 // The lowering pass, the evalExpr dispatcher, closure/method-value/enum allocation, value blocks and if.
 
 import {
-  ArrayLitExpr,
-  BinaryExpr,
   BlockExpr,
-  BytesLitExpr,
-  CallExpr,
-  CastExpr,
   ClosureExpr,
   Expr,
   FieldExpr,
-  IdentExpr,
   IfExpr,
   IndexExpr,
-  IntLitExpr,
-  InterpStringExpr,
-  LoopExpr,
-  MapLitExpr,
   MatchArm,
-  MatchExpr,
-  SetLitExpr,
-  SliceExpr,
-  StructLitExpr,
-  TryExpr,
-  TupleExpr,
 } from "../ast.js";
 import { EnumCtorInfo, MethodValueInfo } from "../checker.js";
 import {

@@ -315,10 +315,7 @@ export function scanBodyCalls(body: Uint8Array): number[] {
 
 /** Valtype bytes, mirrored from encoder.ts to keep this module standalone. */
 const VT_I32 = 0x7f;
-const VT_I64 = 0x7e;
 const VT_F32 = 0x7d;
-const VT_F64 = 0x7c;
-const VT_V128 = 0x7b;
 
 /** The stack-slot weight of one wasm value type, in 8-byte units. */
 function weightOf(type: number): number {

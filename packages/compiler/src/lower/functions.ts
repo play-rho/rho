@@ -1232,7 +1232,6 @@ return class extends Base {
       true,
     );
     if (retRaw !== undefined && layout.resultOffset !== undefined && resultValue !== undefined) {
-      const { width } = invokeSlotWidth(resultValue);
       const wasm: WasmVal =
         resultValue.kind === "scalar" && (resultValue.name === "i64" || resultValue.name === "u64")
           ? "i64"

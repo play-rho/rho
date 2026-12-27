@@ -4,7 +4,7 @@
  * implement-missing-methods fix.
  */
 
-import type { IdentExpr, ImplDecl, PathExpr, Span } from "./compiler-types.js";
+import type { ImplDecl, Span } from "./compiler-types.js";
 import {
   formatTypeExpr,
   positionToOffset,

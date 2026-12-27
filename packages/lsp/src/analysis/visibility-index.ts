@@ -4,7 +4,7 @@
  * the query entries (`findEnclosingFn`, `findAstContext`, `visibleLocalAt`).
  */
 
-import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, CheckResult, EnumDecl, EnumDef, Expr, ExprStmt, FnDecl, ForStmt, IdentExpr, IfExpr, ImplDecl, LetStmt, Module, PathExpr, Pattern, Span, Stmt, StructDecl, StructDef, TraitDecl, TypeExpr, TypeParamBound, VariantPat } from "./compiler-types.js";
+import type { BlockExpr, CheckResult, EnumDef, Expr, FnDecl, ImplDecl, Module, Pattern, Span, Stmt, StructDef, TraitDecl, TypeExpr, TypeParamBound } from "./compiler-types.js";
 import { spanContainsInclusive, type AnalysisDoc } from "./doc.js";
 import {
   closureParamBinding,

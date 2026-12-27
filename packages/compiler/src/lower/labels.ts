@@ -1,33 +1,13 @@
 // The lowering pass, labeled loops: flag locals, escape scans, guards, body-end exits.
 
 import {
-  ArrayLitExpr,
-  AssignStmt,
-  BinaryExpr,
   BlockExpr,
   BreakStmt,
-  CallExpr,
-  CastExpr,
-  ClosureExpr,
   ContinueStmt,
   Expr,
-  FieldExpr,
   ForStmt,
-  IfExpr,
-  IndexExpr,
-  IndexTarget,
-  InterpStringExpr,
-  LetStmt,
   LoopExpr,
-  MapLitExpr,
-  MatchExpr,
-  ReturnStmt,
-  SetLitExpr,
-  SliceExpr,
   Stmt,
-  StructLitExpr,
-  TryExpr,
-  TupleExpr,
   WhileStmt,
 } from "../ast.js";
 import { IrInstr, IrLocal } from "../ir.js";

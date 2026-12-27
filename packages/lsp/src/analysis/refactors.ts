@@ -4,7 +4,7 @@
  */
 
 import type * as Compiler from "@play-rho/compiler";
-import type { AssignStmt, BinaryExpr, BlockExpr, CallExpr, Expr, ExprStmt, FnDecl, FnSignature, ForStmt, IdentExpr, IfExpr, LetStmt, Module, PathExpr, Pattern, SliceExpr, Span, Stmt, VariantPat } from "./compiler-types.js";
+import type { BlockExpr, CallExpr, Expr, FnDecl, FnSignature, IfExpr, LetStmt, Module, Pattern, Span, Stmt } from "./compiler-types.js";
 import {
   formatRhoType,
   positionToOffset,

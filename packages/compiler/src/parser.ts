@@ -1461,7 +1461,7 @@ class Parser {
     let bounds: TypeParamBound[] | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       if (this.at("Const")) {
-        const kw = this.advance(); // 'const'
+        this.advance(); // 'const'
         const nameTok = this.expect("Ident", "const parameter name");
         if (!nameTok) break;
         const name = nameTok.text;
@@ -3445,7 +3445,7 @@ class Parser {
     } else if (this.at("Ident")) {
       const first = this.advance();
       if (this.at("Comma")) {
-        const comma = this.advance();
+        this.advance();
         indexName = first.text;
         indexNameSpan = first.span;
         if (this.at("LParen")) {
@@ -4458,7 +4458,7 @@ class Parser {
               "single-element tuples are not supported; '(x)' is just 'x'",
               commaTok.span,
             );
-            const rparen = this.expect("RParen", "')'");
+            this.expect("RParen", "')'");
             return inner;
           }
           const elems: Expr[] = [inner];
@@ -4818,7 +4818,7 @@ class Parser {
     if (kind === "Colon") {
       // Map literal. (A struct-literal-like `x: v` after a bare expression is
       // intentionally not recoverable here: map keys are expressions.)
-      const colon = this.advance();
+      this.advance();
       const firstValue = this.parseExpr(true);
       const entries: MapLitEntry[] = [
         { key: first, value: firstValue, span: mergeSpans(first.span, firstValue.span) },

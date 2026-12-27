@@ -24,7 +24,6 @@
  * convenience over the same controller.
  */
 
-import { verifyRcBalance } from "./rc.js";
 import { walkInstrs, writerOf } from "./irwalk.js";
 import type { IrInstr, IrModule } from "./ir.js";
 

@@ -3,7 +3,7 @@
  * hints (`inlayHintsOf`).
  */
 
-import type { AssignStmt, BlockExpr, CallExpr, Expr, ExprStmt, ExternDecl, LetStmt, Module, Stmt } from "./compiler-types.js";
+import type { BlockExpr, CallExpr, Expr, ExternDecl, LetStmt, Module, Stmt } from "./compiler-types.js";
 import { formatRhoType, spanToRange, type AnalysisDoc, type LspPosition, type LspRange } from "./doc.js";
 
 // ---------------------------------------------------------------------------

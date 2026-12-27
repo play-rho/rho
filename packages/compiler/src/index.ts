@@ -4,8 +4,7 @@
  */
 
 import { parse, ParseResult } from "./parser.js";
-import { scanComments, type CommentToken } from "./lexer.js";
-import { attachedDocRun } from "./doc-text.js";
+import { type CommentToken } from "./lexer.js";
 import { type FnDecl, type Item } from "./ast.js";
 import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import { checkModule, CheckResult } from "./checker.js";
@@ -14,7 +13,6 @@ import { incrementalDebugLevel } from "./incremental.js";
 import type { ConstPropResult } from "./constprop.js";
 import { VectorizeReport } from "./vec.js";
 import { RcVerifyResult } from "./rc.js";
-import { UnwindPadResult } from "./unwind.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { displayDirnameOf, displayPathRelativeTo } from "./wasm/emit/sourcemap.js";
 import { simdSurfaceEnabled } from "./features.js";
@@ -25,9 +23,6 @@ import { Diagnostic, makeError, makeSpan, offsetToLineCol, Span } from "./span.j
 import {
   IrModule,
   TRAP_RECORD_ADDR,
-  TRAP_ENTRY_LIVE,
-  ALLOC_LOG_STATE_ADDR,
-  ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
