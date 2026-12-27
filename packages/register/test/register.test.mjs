@@ -463,7 +463,7 @@ describe("@play-rho/register: the host's mode decides debug", () => {
       assert.notEqual(refused.status, 0);
       const text = `${refused.stderr}`;
       assert.match(text, /imports 'std\/math'/);
-      assert.match(text, /declare it in rho\.toml's \[dependencies\]/);
+      assert.match(text, /run 'rho add @play-rho\/std'/);
       assert.match(text, /npm install @play-rho\/std/);
       // Declaring the route (and the install under the fixture's
       // node_modules) compiles the same project.

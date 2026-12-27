@@ -821,7 +821,7 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
       assert.ok(hit, `an E0202 is published, got: ${JSON.stringify(published!.diagnostics.map((d) => d.code))}`);
       assert.equal(
         hit!.message,
-        "cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — add 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path) to rho.toml's [dependencies]",
+        "cannot resolve import 'geom/vec'; tried 'geom/vec.rho', 'geom/vec/mod.rho': imports resolve against the importing file's directory; 'geom/...' routes only through [dependencies] — run 'rho add <package>' to declare 'geom' and install the npm package that ships it (rho never guesses the package from node_modules), or add the entry by hand: 'geom = { version = \"...\" }' (an npm package, then run 'npm install geom') or 'geom = \"vendor/geom\"' (a local path)",
         "the refusal spells the candidate law and the routed cure",
       );
       assert.equal(hit!.severity, DiagnosticSeverity.Error);

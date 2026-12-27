@@ -584,6 +584,57 @@ const COMMAND_MANUALS: CommandManual[] = [
     exit: "Exit status: 0 scaffolded; 2 a usage refusal — a non-empty target without --force, or a target that exists and is not a directory.",
   },
   {
+    name: "add",
+    usage: "add <package>[@<range>] [--as <route>]",
+    summary: "Declare a dependency in rho.toml's [dependencies] and install it",
+    options: [
+      {
+        flag: "<package>[@<range>]",
+        text: "an npm package: a range spelled with @ is requested verbatim, otherwise the range package.json already carries, else the registry's latest; the recorded range is the one the install wrote",
+      },
+      {
+        flag: "--as <route>",
+        text: "the import route the dependency answers under (default: the package name's unscoped basename — @rho-libs/ndarray routes as ndarray)",
+      },
+    ],
+    notes: [
+      "rho.toml is the one authority for rho imports: the [dependencies] entry and the npm dependency are one declaration — package.json is keyed by the npm package name (never the alias, never devDependencies), the lockfile is the package manager's.",
+      "Installs through the project's package manager: pnpm where a pnpm lockfile or workspace marker sits, npm otherwise; a yarn lockfile refuses (an install would desync it).",
+      "A pure rho package's package.json is the generated publication projection: rewritten from rho.toml after the edit; a mixed app's authored JS surface is untouched, and an application without one gets the minimal app manifest.",
+      "The installed package must carry rho.toml — a JS-only package refuses and its npm entry stays for JS/TS consumption; imports never resolve through undeclared node_modules.",
+      "Path/vendored dependencies stay hand-written rho.toml entries; 'rho remove <route>' undoes an add.",
+    ],
+    examples: [
+      { line: "rho add @rho-libs/ndarray", comment: "declare route 'ndarray' and install" },
+      { line: "rho add words@^4.0.0 --as text", comment: "spell the range and the import route" },
+      { line: "rho add @play-rho/std", comment: "the standard library, the ordinary way" },
+    ],
+    exit:
+      "Exit status: 0 added; 1 the install failed, the range could not be resolved, or the package is not a rho source package; 2 a usage refusal — no rho.toml above the directory, a bad package name or route, an already-declared route.",
+  },
+  {
+    name: "remove",
+    usage: "remove <route>",
+    summary: "Remove a [dependencies] entry and uninstall its package",
+    options: [
+      {
+        flag: "<route>",
+        text: "the [dependencies] entry's key — the import route the dependency answers under, not the npm package name",
+      },
+    ],
+    notes: [
+      "A registry dependency is uninstalled through the project's package manager (package.json and the lockfile follow); a path dependency only drops its rho.toml entry.",
+      "A route the manifest does not declare refuses — a package sitting in node_modules without a declared entry rides another package's install or a hand 'npm install', and the package manager is what removes it.",
+      "The publication projection regenerates when package.json is rho-generated; an authored JS surface is untouched.",
+    ],
+    examples: [
+      { line: "rho remove ndarray", comment: "drop the route, the npm entry and the installed tree" },
+      { line: "rho remove geom", comment: "a vendored path dependency: the entry only" },
+    ],
+    exit:
+      "Exit status: 0 removed; 1 the package manager's uninstall failed (the entry stands); 2 a usage refusal — no rho.toml above the directory, or a route the [dependencies] table does not declare.",
+  },
+  {
     name: "package",
     usage: "package [<dir>]",
     summary: "Zip a project for distribution",

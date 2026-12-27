@@ -25,6 +25,14 @@ export {
 export type { AuthoringManifest, AuthoringPackage, ParsedDependency } from "./manifest.js";
 export { nodeModulesPackageRoot, resolveDependency } from "./resolve.js";
 export type { DependencyOrigin, ResolvedDependency } from "./resolve.js";
+export {
+  defaultRouteForPackage,
+  insertDependencyEntry,
+  parseAddSpec,
+  removeDependencyEntry,
+  renderDependencyEntry,
+} from "./addremove.js";
+export type { AddSpec, ManifestEdit } from "./addremove.js";
 export { packageTableField, scanBasicString } from "./pkgtable.js";
 export { mergeAuthoredSurface, publicationProjection, syncState } from "./projection.js";
 export type { MergedPublication, ProjectedDependencies, PublicationProjection, SyncState } from "./projection.js";

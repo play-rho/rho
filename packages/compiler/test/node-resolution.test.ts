@@ -304,7 +304,7 @@ describe("node_modules resolution: a third-party rho npm package", () => {
       assert.ok(diag, `expected the cannot-resolve error: ${JSON.stringify(project.result.diagnostics.map((d) => d.message))}`);
       assert.ok(
         diag!.message.includes(
-        "add 'ghost = { version = \"...\" }' (an npm package, then run 'npm install ghost') or 'ghost = \"vendor/ghost\"' (a local path) to rho.toml's [dependencies]",
+        "run 'rho add <package>' to declare 'ghost' and install the npm package that ships it (rho never guesses the package from node_modules), or add the entry by hand: 'ghost = { version = \"...\" }' (an npm package, then run 'npm install ghost') or 'ghost = \"vendor/ghost\"' (a local path)",
       ),
         diag!.message,
       );
