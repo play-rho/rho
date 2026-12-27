@@ -254,7 +254,7 @@ function isNextLine(source: string, from: number, to: number): boolean {
  */
 export function attachedDocRun(
   source: string,
-  comments: { text: string; start: number; end: number }[],
+  comments: readonly { text: string; start: number; end: number }[],
   anchor: number,
 ): string[] | undefined {
   // The last comment that ends before the anchor; comments arrive in

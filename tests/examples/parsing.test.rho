@@ -14,32 +14,32 @@ import "std/test";
 
 // --- word-frequency.rho: Cmp ordering, map counting, stable ranking ---
 
-struct WordEx25 {
+struct Word {
   text: string,
   count: i32,
 }
 
-impl Cmp for WordEx25 {
-  fn cmp(self, other: WordEx25) -> i32 {
+impl Cmp for Word {
+  fn cmp(self, other: Word) -> i32 {
     return self.count - other.count;
   }
 }
 
-fn bumpEx25(mut counts: Map[string, i32], word: string) {
+fn bump(mut counts: Map[string, i32], word: string) {
   let seen = counts.get(word).unwrapOr(0);
   counts.set(word, seen + 1);
 }
 
 // The ranked podium lines and the value main answers, exactly as the
 // example computes them.
-fn wordFrequencyEx25() -> (i32, string) {
+fn wordFrequency() -> (i32, string) {
   let text = "the quick brown fox jumps over the lazy dog the end the fox";
   let counts: Map[string, i32] = Map.new();
   let mut cur = "";
   for c in text {
     if c == ' ' {
       if cur.len() > 0 {
-        bumpEx25(counts, cur);
+        bump(counts, cur);
         cur = "";
       }
     } else {
@@ -47,13 +47,13 @@ fn wordFrequencyEx25() -> (i32, string) {
     }
   }
   if cur.len() > 0 {
-    bumpEx25(counts, cur);
+    bump(counts, cur);
   }
-  let mut words: Array[WordEx25] = Array.new();
+  let mut words: Array[Word] = Array.new();
   for (word, count) in counts {
-    words.push(WordEx25 { text: word, count: count });
+    words.push(Word { text: word, count: count });
   }
-  let mut a: Array[WordEx25] = Array.new();
+  let mut a: Array[Word] = Array.new();
   for w in words {
     let mut slot = a.len();
     a.push(w);
@@ -81,7 +81,7 @@ fn wordFrequencyEx25() -> (i32, string) {
 
 // --- transport-checksum.rho: base64 wire + CRC-32 guard ---
 
-fn checksumLinesEx33() -> (i32, string) {
+fn checksumLines() -> (i32, string) {
   let payload = "hello, playground!";
   let bytes = payload.intoBytes();
   let tag = hash.u32Hex(hash.crc32Bytes(bytes));
@@ -127,7 +127,7 @@ fn checksumLinesEx33() -> (i32, string) {
 
 // --- ini.rho: parse a config, read it back normalized ---
 
-fn secNameEx58(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
+fn secName(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
   let view = src[plan.secNameStart[s]..plan.secNameEnd[s]];
   let mut name = "".intoBytes();
   for b in view {
@@ -136,7 +136,7 @@ fn secNameEx58(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
   string.fromBytes(name).unwrapOr("?")
 }
 
-fn lookupEx58(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
+fn lookup(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
   let items = plan.secItems[s];
   let mut k = 0;
   while k < items.len() {
@@ -150,20 +150,20 @@ fn lookupEx58(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
 
 // The example's exact stdout, built the same way its show() builds it
 // (the JSON line rides `print`, so it joins the normalized line).
-fn iniLinesEx58() -> (i32, string) {
+fn iniRun() -> (i32, string) {
   let src = "; service config\nport = 8080\n\n[server]\nhost = 127.0.0.1\ntimeout = 30\n\n[cache]\nkind = lru\ncapacity = 1024\nbanner = \"hit, run\"".intoBytes();
   let plan = match ini.parse(src) {
     Ok(p) => p,
     Err(e) => return (-1, "rejected at line ${e.line}, column ${e.col}: ${e.msg}"),
   };
-  let mut names = secNameEx58(src, plan, 0);
+  let mut names = secName(src, plan, 0);
   let mut s = 1;
   while s < plan.secItems.len() {
-    names += ", ${secNameEx58(src, plan, s)}";
+    names += ", ${secName(src, plan, s)}";
     s += 1;
   }
   let mut out = "sections: ${names}";
-  let Some(t) = string.fromBytes(lookupEx58(src, plan, 1, "timeout".intoBytes())) else { return (-1, out); };
+  let Some(t) = string.fromBytes(lookup(src, plan, 1, "timeout".intoBytes())) else { return (-1, out); };
   out += "\nserver.timeout = ${t}";
   // The JSON document ends with its own newline (the example rides it with
   // a plain `print`), so the normalized line adds no separator of its own.
@@ -200,7 +200,7 @@ fn iniLinesEx58() -> (i32, string) {
 // --- regex-log.rho: anchored captures, findAll, the linear-time walls ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn regexLogEx66() -> (i32, string) {
+fn regexLog() -> (i32, string) {
   let lines: Array[string] = [
     "2026-12-17T09:00:01Z INFO user=kim request=/api/items status=200 duration=42",
     "2026-12-17T09:00:05Z INFO user=ana request=/api/items status=200 duration=88",
@@ -289,7 +289,7 @@ fn regexLogEx66() -> (i32, string) {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  let (wfValue, wfPodium) = wordFrequencyEx25();
+  let (wfValue, wfPodium) = wordFrequency();
   s.eq("word-frequency: top count 4 minus the podium 3", 1, wfValue);
   s.eq(
     "word-frequency: the podium, biggest counts first, ties in arrival order",
@@ -297,15 +297,15 @@ fn main() -> i32 {
     wfPodium,
   );
 
-  let (csValue, csLines) = checksumLinesEx33();
+  let (csValue, csLines) = checksumLines();
   s.eq("transport-checksum: payload is 18 bytes", 18, csValue);
   s.eq("transport-checksum: printed lines", "payload : hello, playground!\nencoded : aGVsbG8sIHBsYXlncm91bmQh\ncrc32   : efe92de7\ndecoded : 18 bytes, checksum matches\ntampered : checksum mismatch - rejected\npayload: 18 bytes", csLines);
 
-  let (iniValue, iniLines) = iniLinesEx58();
+  let (iniValue, iniLines) = iniRun();
   s.eq("ini: three sections x100 + six items", 306, iniValue);
   s.eq("ini: stdout (the JSON line rides print and joins the normalized line)", "sections: , server, cache\nserver.timeout = 30\njson: {\"\":{\"port\":\"8080\"},\"server\":{\"host\":\"127.0.0.1\",\"timeout\":\"30\"},\"cache\":{\"kind\":\"lru\",\"capacity\":\"1024\",\"banner\":\"hit, run\"}}\nnormalized: port = 8080 / [server] / host = 127.0.0.1 / timeout = 30 / [cache] / kind = lru / capacity = 1024 / banner = hit, run\nwriteIni is a fixed point: true\nrejected \"[oops]\" + bare key: expected '=' at line 2, column 4", iniLines);
 
-  let (reValue, reLines) = regexLogEx66();
+  let (reValue, reLines) = regexLog();
   s.eq("regex-log: six of seven lines parse", 6, reValue);
   s.eq("regex-log: printed lines", "parsed 6 of 7 lines (1 malformed)\nlevels INFO=4 WARN=1 ERROR=1\nslowest request 214ms /api/search by sue\npaths /api/items=4 /api/search=2\n18 key=value pairs across the whole log\na backreference is refused: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\nthe pathological (a+)+$ answers false in one linear pass", reLines);
 

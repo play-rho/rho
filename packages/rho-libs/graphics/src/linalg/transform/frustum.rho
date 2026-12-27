@@ -88,7 +88,7 @@ fn frustumPlane[T](n: Vec4[T], d: T) -> FrustumPlane[T] {
   let n3 = Vec3[T] { x: n.x, y: n.y, z: n.z };
   let len = n3.length();
   if len == 0.0 {
-    return FrustumPlane[T] { n: n3, d: d };
+    return FrustumPlane[T] { n: n3, d };
   }
   FrustumPlane[T] { n: Vec3[T] { x: n3.x / len, y: n3.y / len, z: n3.z / len }, d: d / len }
 }

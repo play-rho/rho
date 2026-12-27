@@ -530,7 +530,7 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
     digits.push(digitVal(cs[k2], 10));
     k2 += 1;
   }
-  Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen })
+  Ok(Scanned { neg, digits, exp10: exp10 - fracLen })
 }
 
 /// The one-stop float conversion: correctly rounded, ties to even.

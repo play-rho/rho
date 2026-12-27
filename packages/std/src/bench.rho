@@ -129,7 +129,7 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
     k += 1;
   }
   BenchResult {
-    name: name,
+    name,
     batches: batchCount,
     iters: perBatch,
     minMs: ordered[0],

@@ -299,7 +299,7 @@ fn built(rows: i32, cols: i32) -> Matrix {
     data.push(0.0);
     i += 1;
   }
-  Matrix { rows: rows, cols: cols, data: data }
+  Matrix { rows, cols, data }
 }
 
 /// A matrix adopting `data` as its row-major storage: rows x cols must be
@@ -311,7 +311,7 @@ pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] 
   if data.len() != rows * cols as i64 {
     return shapeM("data length does not fill the shape");
   }
-  Ok(Matrix { rows: rows, cols: cols, data: data })
+  Ok(Matrix { rows, cols, data })
 }
 
 /// A fresh rows x cols matrix of zeros. Non-positive or oversized

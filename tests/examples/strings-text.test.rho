@@ -12,7 +12,7 @@ import "std/text";
 // --- printing.rho: print, println, interpolation, composite Show ---
 
 // The example's exact printed lines, built the same way its main builds them.
-fn printingLinesEx11() -> string {
+fn printingLines() -> string {
   let lang = "rho";
   let names: Array[string] = ["rho", "wasm", "rocks"];
   let rings = 3;
@@ -25,13 +25,13 @@ fn printingLinesEx11() -> string {
   out
 }
 
-fn printingEx11() -> i32 {
+fn printing() -> i32 {
   "rho".len() * 3
 }
 
 // --- strings.rho: bytes vs characters, charAt by position ---
 
-fn stringsEx20() -> i32 {
+fn strings() -> i32 {
   let s = "héllo 😀";
   let bytes = s.len();
   let chars = s.charsCount();
@@ -57,7 +57,7 @@ fn stringsEx20() -> i32 {
 // --- case-map.rho: the two case layers over one sentence ---
 
 // The example's exact printed lines, built the same way its main builds them.
-fn caseMapLinesEx49() -> string {
+fn caseMapLines() -> string {
   let s = "Héllo wörld — ο ω Я ж ü 42.";
   let up = s.upper();
   let low = s.lower();
@@ -71,7 +71,7 @@ fn caseMapLinesEx49() -> string {
   out
 }
 
-fn caseMapEx49() -> i32 {
+fn caseMap() -> i32 {
   let s = "Héllo wörld — ο ω Я ж ü 42.";
   let up = s.upper();
   let sa = s.chars();
@@ -88,7 +88,7 @@ fn caseMapEx49() -> i32 {
 // --- hex-codec.rho: encode bytes, decode strictly ---
 
 // The example's exact printed lines, built the same way its main builds them.
-fn hexLinesEx57() -> string {
+fn hexLines() -> string {
   let payload = "rho".intoBytes();
   let lower = hex.encode(payload, false);
   let upper = hex.encodeStr("rho", true);
@@ -127,7 +127,7 @@ fn hexLinesEx57() -> string {
   out
 }
 
-fn hexEx57() -> i32 {
+fn hexCodec() -> i32 {
   let payload = "rho".intoBytes();
   let upper = hex.encodeStr("rho", true);
   let mut back = "".intoBytes();
@@ -143,7 +143,7 @@ fn hexEx57() -> i32 {
 
 // --- text-encodings.rho: UTF-8 streaming, UTF-16 pairs, Latin-1 ---
 
-fn hex4Ex70(v: i32) -> string {
+fn hex4(v: i32) -> string {
   let mut out = "";
   let mut shift = 12;
   while shift >= 0 {
@@ -159,7 +159,7 @@ fn hex4Ex70(v: i32) -> string {
   out
 }
 
-fn hexCpEx70(v: i32) -> string {
+fn hexCp(v: i32) -> string {
   let mut digits: Array[i32] = Array.new();
   let mut rest = v;
   while rest > 0 {
@@ -181,7 +181,7 @@ fn hexCpEx70(v: i32) -> string {
   out
 }
 
-fn takeEx70(b: Bytes, from: i32, n: i32) -> Bytes {
+fn take(b: Bytes, from: i32, n: i32) -> Bytes {
   let mut out = Bytes.new();
   for byte in b[from..from + n] {
     out.push(byte);
@@ -190,7 +190,7 @@ fn takeEx70(b: Bytes, from: i32, n: i32) -> Bytes {
 }
 
 // The example's exact printed lines, built the same way its main builds them.
-fn encodingsLinesEx70() -> string {
+fn encodingsLines() -> string {
   let s = "Café α😀42";
   let units = s.utf16Units();
   let chars = s.charsCount();
@@ -199,9 +199,9 @@ fn encodingsLinesEx70() -> string {
   let mut out = "${chars} chars, ${bytes} utf-8 bytes, ${units16} utf-16 units";
   let wire = s.intoBytes();
   let mut feed = text.utf8FeedNew();
-  let p1 = feed.push(takeEx70(wire, 0, 4));
+  let p1 = feed.push(take(wire, 0, 4));
   feed = p1.feed;
-  let p2 = feed.push(takeEx70(wire, 4, wire.len() - 4));
+  let p2 = feed.push(take(wire, 4, wire.len() - 4));
   feed = p2.feed;
   let got1 = p1.cps.len();
   let got2 = p2.cps.len();
@@ -221,8 +221,8 @@ fn encodingsLinesEx70() -> string {
   if let Ok(cps) = folded {
     astral = cps[6];
   }
-  out += "\nunit 6 = ${hex4Ex70(units[6])}, unit 7 = ${hex4Ex70(units[7])}";
-  out += "\none code point ${hexCpEx70(astral)} from the pair";
+  out += "\nunit 6 = ${hex4(units[6])}, unit 7 = ${hex4(units[7])}";
+  out += "\none code point ${hexCp(astral)} from the pair";
   let mut cafBytes = Bytes.new();
   if let Ok(b) = "Café".latin1Encode() {
     cafBytes = b;
@@ -238,7 +238,7 @@ fn encodingsLinesEx70() -> string {
   out
 }
 
-fn encodingsEx70() -> i32 {
+fn encodings() -> i32 {
   let s = "Café α😀42";
   let units = s.utf16Units();
   let folded = text.utf16ToCodePoints(units);
@@ -253,7 +253,7 @@ fn encodingsEx70() -> i32 {
 // --- prefix, exponent types and a dynamic width or precision          ---
 
 // The example's exact printed lines, built the same way its main builds them.
-fn formatSpecLinesEx81() -> string {
+fn formatSpecLines() -> string {
   let pi = 3.14159;
   let mask = 255;
   let code = 42;
@@ -270,7 +270,7 @@ fn formatSpecLinesEx81() -> string {
   out
 }
 
-fn formatSpecsEx81() -> i32 {
+fn formatSpecs() -> i32 {
   let pi = 3.14159;
   let code = 42;
   let total = 1234567;
@@ -300,22 +300,22 @@ fn formatSpecsEx81() -> i32 {
 fn main() -> i32 {
   let mut s = test.suite();
 
-  s.eq("printing: main() (rho 3 chars x 3 rings)", 9, printingEx11());
-  s.eq("printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLinesEx11());
+  s.eq("printing: main() (rho 3 chars x 3 rings)", 9, printing());
+  s.eq("printing: printed lines", "2 + 3 = 5\nrho 1.5 true A 255 8192\n[rho, wasm, rocks]\n[\"rho\", \"wasm\", \"rocks\"]\n[\"rho\", \"wasm\", \"rocks\"] has 3 strings\n3 x rings", printingLines());
 
-  s.eq("strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, stringsEx20());
+  s.eq("strings: gap 4 x100 + seen 7 + wide 20 + 233 + 0", 660, strings());
 
-  s.eq("case-map: 13 characters changed by upper", 13, caseMapEx49());
-  s.eq("case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext.toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case.lower(s): true fixed=true\n13 characters changed case", caseMapLinesEx49());
+  s.eq("case-map: 13 characters changed by upper", 13, caseMap());
+  s.eq("case-map: printed lines", "upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.\nlower: héllo wörld — ο ω я ж ü 42.\ntext.toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.\nlower(upper(s)) == case.lower(s): true fixed=true\n13 characters changed case", caseMapLines());
 
-  s.eq("hex-codec: 0x72 + 3 bytes x5 + digitVal 10", 139, hexEx57());
-  s.eq("hex-codec: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3\n'r' decodes to 10, 3 bytes back", hexLinesEx57());
+  s.eq("hex-codec: 0x72 + 3 bytes x5 + digitVal 10", 139, hexCodec());
+  s.eq("hex-codec: printed lines", "lower 72686f upper 72686F\nround trip: 3 bytes back, byte for byte: true\ndigitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')\nrejected \"7r68\": invalid hex digit at 1\nrejected \"726\": odd length at 3\n'r' decodes to 10, 3 bytes back", hexLines());
 
-  s.eq("text-encodings: U+1F600 folded from the pair", 128512, encodingsEx70());
-  s.eq("text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF\nastral pairs: 128512", encodingsLinesEx70());
+  s.eq("text-encodings: U+1F600 folded from the pair", 128512, encodings());
+  s.eq("text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF\nastral pairs: 128512", encodingsLines());
 
-  s.eq("format-specs: every spec compares equal", 0, formatSpecsEx81());
-  s.eq("format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
+  s.eq("format-specs: every spec compares equal", 0, formatSpecs());
+  s.eq("format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLines());
 
   println(s.report());
   s.exitCode()

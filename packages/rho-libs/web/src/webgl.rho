@@ -550,7 +550,7 @@ impl Drop for Ctx {
 /// Prints `webgl.replay-tri 8x8` — the recorded session's identity, ready
 /// to create with.
 pub fn settings(name: string, width: i32, height: i32) -> Settings {
-  Settings { name: name, width: width, height: height }
+  Settings { name, width, height }
 }
 
 /// Create the context for the recorded session `s`. A refusal answers the
@@ -595,7 +595,7 @@ pub fn settings(name: string, width: i32, height: i32) -> Settings {
 pub fn new(s: Settings) -> Result[Ctx, WebglErr] {
   let h = webglCreateHost(s.name, s.width, s.height);
   if h > 0 {
-    Ok(Ctx { h: h })
+    Ok(Ctx { h })
   } else {
     Err(failCreate(0 - h))
   }
@@ -833,7 +833,7 @@ impl Ctx {
     };
     let id = webglCreateShaderHost(self.h, code);
     if id > 0 {
-      Ok(Shader { ctx: self.h, id: id })
+      Ok(Shader { ctx: self.h, id })
     } else {
       Err(fail(self.h, 0 - id))
     }
@@ -866,7 +866,7 @@ impl Ctx {
   pub fn createProgram(self) -> Result[Program, WebglErr] {
     let id = webglCreateProgramHost(self.h);
     if id > 0 {
-      Ok(Program { ctx: self.h, id: id })
+      Ok(Program { ctx: self.h, id })
     } else {
       Err(fail(self.h, 0 - id))
     }
@@ -917,7 +917,7 @@ impl Ctx {
   pub fn createBuffer(self) -> Result[Buffer, WebglErr] {
     let id = webglCreateBufferHost(self.h);
     if id > 0 {
-      Ok(Buffer { ctx: self.h, id: id })
+      Ok(Buffer { ctx: self.h, id })
     } else {
       Err(fail(self.h, 0 - id))
     }
@@ -1047,7 +1047,7 @@ impl Ctx {
   pub fn createTexture(self) -> Result[Texture, WebglErr] {
     let id = webglCreateTextureHost(self.h);
     if id > 0 {
-      Ok(Texture { ctx: self.h, id: id })
+      Ok(Texture { ctx: self.h, id })
     } else {
       Err(fail(self.h, 0 - id))
     }

@@ -6,8 +6,10 @@
  *
  * The lints ride a dedicated pass over each module's own source and AST,
  * NOT the checker: their shapes live in comments (which the parser drops)
- * and in statement lists (which no type rule needs), so the pass lexes the
- * comments back with `scanComments` and pattern-matches the AST the parser
+ * and in statement lists (which no type rule needs), so the pass reads the
+ * comments back — the caller's threaded parse stream when one rides the
+ * info (`ParseOptions.onComment`; the records are exactly `scanComments`'),
+ * a `scanComments` pass otherwise — and pattern-matches the AST the parser
  * already built. The pass runs only where a voice asks for it —
  * `ProjectOptions.lints` names the modules under the lint command's or the
  * language server's eye — so `rho check` and `rho build` keep
@@ -174,11 +176,15 @@ export function lintModule(input: LintModuleInput): Diagnostic[] {
  */
 export function redundantCastLints(
   casts: ReadonlyArray<RedundantCast>,
-  info: { source: string; base: number },
+  info: { source: string; base: number; comments?: readonly CommentToken[] },
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   if (casts.length === 0) return out;
-  const comments = scanComments(info.source);
+  // The parse's own comment stream when the caller threaded one (the records
+  // are byte-identical to the scan — the same lexer emits them file-locally
+  // in source order); a caller without one falls back to the scanComments
+  // pass, exactly as before.
+  const comments = info.comments ?? scanComments(info.source);
   const moduleEnd = info.base + info.source.length;
   for (const { cast, from, to } of casts) {
     // The removable region: the ` as T` text between the operand and the
@@ -299,11 +305,13 @@ function castRegionStart(source: string, operandEnd: number, typeStart: number):
  */
 export function unwrapOrLints(
   matches: ReadonlyArray<UnwrapOrMatch>,
-  info: { source: string; base: number },
+  info: { source: string; base: number; comments?: readonly CommentToken[] },
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   if (matches.length === 0) return out;
-  const comments = scanComments(info.source);
+  // The parse's own comment stream when the caller threaded one; otherwise
+  // the scanComments fallback, exactly as before (see redundantCastLints).
+  const comments = info.comments ?? scanComments(info.source);
   const moduleEnd = info.base + info.source.length;
   for (const { match, scrutinee, binding, fallback, base } of matches) {
     if (match.span.start < info.base || match.span.start >= moduleEnd) continue;

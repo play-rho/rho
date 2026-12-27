@@ -17,7 +17,7 @@ import "std/test";
 // --- image-pipeline.rho: encode, decode, downscale, gray, checksum ---
 
 // The example's exact printed lines and main's answer, built the same way.
-fn imagePipelineEx40() -> (i32, string) {
+fn imagePipeline() -> (i32, string) {
   let mut img = image.newImage(32, 16);
   let mut y = 0;
   while y < 16 {
@@ -67,7 +67,7 @@ fn imagePipelineEx40() -> (i32, string) {
 
 // --- video-motion.rho: the hand-built stream and the writer agree ---
 
-fn planeEx42(
+fn motionPlane(
   w: i32,
   h: i32,
   base: i32,
@@ -89,7 +89,7 @@ fn planeEx42(
   out
 }
 
-fn fillEx42(n: i32, value: i32) -> Bytes {
+fn motionFill(n: i32, value: i32) -> Bytes {
   let mut out = Bytes.new();
   for _ in 0..n {
     out.push(value);
@@ -98,7 +98,7 @@ fn fillEx42(n: i32, value: i32) -> Bytes {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn videoMotionEx42() -> (i32, string) {
+fn videoMotion() -> (i32, string) {
   let w = 12;
   let h = 8;
   let frames = 3;
@@ -108,9 +108,9 @@ fn videoMotionEx42() -> (i32, string) {
   for k in 0..frames {
     clip.push(
       video.Y4mFrame {
-        y: planeEx42(w, h, base, bright, k * 3, 3, 4),
-        u: fillEx42(24, 128),
-        v: fillEx42(24, 128),
+        y: motionPlane(w, h, base, bright, k * 3, 3, 4),
+        u: motionFill(24, 128),
+        v: motionFill(24, 128),
       },
     );
   }
@@ -169,7 +169,7 @@ fn videoMotionEx42() -> (i32, string) {
 
 // --- picture-ppm.rho: a PPM written to stdout, one cast per byte ---
 
-fn picturePpmEx46() -> (i32, string) {
+fn picturePpm() -> (i32, string) {
   let mut img = image.newImage(8, 8);
   let mut y = 0;
   while y < 8 {
@@ -195,7 +195,7 @@ fn picturePpmEx46() -> (i32, string) {
 
 // --- video-write.rho: a generated animation into a y4m stream ---
 
-fn fillEx63(n: i32, value: i32) -> Bytes {
+fn writerFill(n: i32, value: i32) -> Bytes {
   let mut out = Bytes.new(n);
   let mut i = 0;
   while i < n {
@@ -205,7 +205,7 @@ fn fillEx63(n: i32, value: i32) -> Bytes {
   out
 }
 
-fn headerOfEx63(stream: Bytes) -> string {
+fn headerOf(stream: Bytes) -> string {
   let mut nl = 0;
   while nl < stream.len() && stream[nl] != 10 {
     nl += 1;
@@ -219,12 +219,12 @@ fn headerOfEx63(stream: Bytes) -> string {
   string.fromBytes(head).unwrapOr("?")
 }
 
-fn checksumEx63(stream: Bytes) -> i32 {
+fn writerChecksum(stream: Bytes) -> i32 {
   hash.fnv1a32Bytes(stream) & 2147483647
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn videoWriteEx63() -> (i32, string) {
+fn videoWrite() -> (i32, string) {
   let w = 24;
   let h = 18;
   let frames = 6;
@@ -251,8 +251,8 @@ fn videoWriteEx63() -> (i32, string) {
     clip.push(
       video.Y4mFrame {
         y: y,
-        u: fillEx63(video.chromaSize(w, h), 128),
-        v: fillEx63(video.chromaSize(w, h), 128),
+        u: writerFill(video.chromaSize(w, h), 128),
+        v: writerFill(video.chromaSize(w, h), 128),
       },
     );
     k += 1;
@@ -269,7 +269,7 @@ fn videoWriteEx63() -> (i32, string) {
   match spec.write(clip) {
     Ok(stream) => {
       out += "wrote ${frames} frames into ${stream.len()} bytes";
-      out += "\nheader ${headerOfEx63(stream)}";
+      out += "\nheader ${headerOf(stream)}";
       match video.read(stream) {
         Ok(clipIn) => {
           out += "\nread back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
@@ -287,7 +287,7 @@ fn videoWriteEx63() -> (i32, string) {
             },
           }
           out += "\nmotion score ${clipIn.motionScore()}";
-          out += "\nchecksum ${checksumEx63(stream)}";
+          out += "\nchecksum ${writerChecksum(stream)}";
           (clipIn.frameCount(), out)
         },
         Err(e) => {
@@ -305,7 +305,7 @@ fn videoWriteEx63() -> (i32, string) {
 
 // --- heart-svg.rho: a bezier heart rendered and pinned byte for byte ---
 
-fn imgSumEx64(img: image.Image) -> i64 {
+fn heartSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
@@ -315,7 +315,7 @@ fn imgSumEx64(img: image.Image) -> i64 {
   s
 }
 
-fn checksumEx64(png: Bytes) -> i64 {
+fn heartChecksum(png: Bytes) -> i64 {
   let mut h: i64 = 2166136261;
   for i in 0..png.len() {
     h = (h ^ png[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
@@ -324,7 +324,7 @@ fn checksumEx64(png: Bytes) -> i64 {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn heartSvgEx64() -> (i32, string) {
+fn heartSvg() -> (i32, string) {
   let w = 56;
   let h = 50;
   let canvas = image.newImage(w, h);
@@ -357,13 +357,13 @@ fn heartSvgEx64() -> (i32, string) {
   match svg.fillPath(canvas, heart, pen) {
     Ok(n) => {
       let mut out = "heart fill covered ${n} pixels";
-      out += "\ncanvas ${w}x${h}, image sum ${imgSumEx64(canvas)}";
+      out += "\ncanvas ${w}x${h}, image sum ${heartSum(canvas)}";
       let png = image.encodePng(canvas);
       let mut same = false;
       match image.decodePng(png) {
         Ok(back) => {
           same = image.pixelsEqual(back, canvas);
-          out += "\npng ${png.len()} bytes, decode round trip ${same}, checksum ${checksumEx64(png)}";
+          out += "\npng ${png.len()} bytes, decode round trip ${same}, checksum ${heartChecksum(png)}";
         },
         Err(e) => {
           out += "\ndecode failed: ${image.errMsg(e)}";
@@ -411,7 +411,7 @@ fn heartSvgEx64() -> (i32, string) {
 
 // --- arc-dial.rho: arc strokes, recounted pixels and the rendered mask ---
 
-fn imgSumEx67(img: image.Image) -> i64 {
+fn dialSum(img: image.Image) -> i64 {
   let mut s: i64 = 0;
   let mut i = 0;
   while i < img.pixels.len() {
@@ -421,7 +421,7 @@ fn imgSumEx67(img: image.Image) -> i64 {
   s
 }
 
-fn checksumEx67(png: Bytes) -> i64 {
+fn dialChecksum(png: Bytes) -> i64 {
   let mut h: i64 = 2166136261;
   for i in 0..png.len() {
     h = (h ^ png[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
@@ -430,7 +430,7 @@ fn checksumEx67(png: Bytes) -> i64 {
 }
 
 // The example's exact printed lines and main's answer, built the same way.
-fn arcDialEx67() -> (i32, string) {
+fn arcDial() -> (i32, string) {
   let w = 64;
   let h = 64;
   let canvas = image.newImage(w, h);
@@ -607,41 +607,41 @@ fn arcDialEx67() -> (i32, string) {
     out += "\n${line}";
     row += 1;
   }
-  let sum = imgSumEx67(canvas);
+  let sum = dialSum(canvas);
   out += "\ncanvas ${w}x${h}, image sum ${sum}";
   let png = image.encodePng(canvas);
   let round = match image.decodePng(png) {
     Ok(back) => image.pixelsEqual(back, canvas),
     Err(_) => false,
   };
-  out += "\npng ${png.len()} bytes, decode round trip ${round}, checksum ${checksumEx67(png)}";
+  out += "\npng ${png.len()} bytes, decode round trip ${round}, checksum ${dialChecksum(png)}";
   (ringPixels, out)
 }
 
 fn main() -> i32 {
   let mut s = test.suite();
 
-  let (ipValue, ipLines) = imagePipelineEx40();
+  let (ipValue, ipLines) = imagePipeline();
   s.eq("image-pipeline: the gray 16x8 plane is 384 bytes", 384, ipValue);
   s.eq("image-pipeline: printed lines", "source  : 32x16, 1536 bytes\npng     : 1113 bytes, decode matches\nresized : 16x8, gray crc32 = f075426b", ipLines);
 
-  let (vmValue, vmLines) = videoMotionEx42();
+  let (vmValue, vmLines) = videoMotion();
   s.eq("video-motion: three frames of a walking bar", 3, vmValue);
   s.eq("video-motion: printed lines", "the writer agrees byte for byte: true\nstream: 12x8 at 25:1 fps, 3 frames, 4:2:0\nframe 0 mean luma 43.375\nframe 1 mean luma 43.375\nframe 2 mean luma 43.375\nmotion score 54.75", vmLines);
 
-  let (ppValue, ppLines) = picturePpmEx46();
+  let (ppValue, ppLines) = picturePpm();
   s.eq("picture-ppm: the PPM is 203 bytes", 203, ppValue);
   s.eq("picture-ppm: the raster and the summary line", "P6\n8 8\n255\n!!!,!'7!-B!3M!9X!?c!En!K!,',,-7,3B,9M,?X,Ec,Kn,Q!7-,73779B7?M7EX7Kc7Qn7W!B3,B97B?BBEMBKXBQcBWnB]!M9,M?7MEBMKMMQXMWcM]nMc!X?,XE7XKBXQMXWXX]cXcnXi!cE,cK7cQBcWMc]Xccccinco!nK,nQ7nWBn]MncXnicnonnu\nwrote 8x8 as a PPM: 203 bytes for the playground's canvas", ppLines);
 
-  let (vwValue, vwLines) = videoWriteEx63();
+  let (vwValue, vwLines) = videoWrite();
   s.eq("video-write: six frames read back", 6, vwValue);
   s.eq("video-write: printed lines", "wrote 6 frames into 3961 bytes\nheader YUV4MPEG2 W24 H18 F12:1 Ip C420mpeg2\nread back 24x18 at 12:1 fps, 6 frames, 4:2:0\nframe 3 mean luma 55.0\nmotion score 10.0\nchecksum 966379983", vwLines);
 
-  let (hsValue, hsLines) = heartSvgEx64();
+  let (hsValue, hsLines) = heartSvg();
   s.eq("heart-svg: the fill covered 1360 pixels", 1360, hsValue);
   s.eq("heart-svg: printed lines", "heart fill covered 1360 pixels\ncanvas 56x50, image sum 530800\npng 293 bytes, decode round trip true, checksum 6925742\n............................\n.....######......######.....\n...##########.###########...\n..########################..\n..########################..\n..#######################...\n...#####################....\n.....##################.....\n.......##############.......\n.........##########.........\n...........#####............\n.............#..............\n............................\nred pixels match the fill count: true (ppm 8413 bytes)", hsLines);
 
-  let (adValue, adLines) = arcDialEx67();
+  let (adValue, adLines) = arcDial();
   s.eq("arc-dial: the ring covered 296 pixels", 296, adValue);
   s.eq("arc-dial: printed lines", "dial ring covered 296 pixels\n12 ticks 92 pixels, gauge sweep 94 pixels, needle 63 pixels\narc endpoints land exactly on their declared points: true\n................................\n.............######.............\n.........##############.........\n......####||...||...@|####......\n.....###..++++++++++@@..###.....\n....##||.++++....@@@+++.||##....\n...##....++.....@@@..++....##...\n...##||........@@@.......|||#...\n...##||........@@........|||#...\n...##......................##...\n....##||................||##....\n.....###................###.....\n......####||...||...||####......\n.........#######|######.........\n.............######.............\n................................\ncanvas 64x64, image sum 523604\npng 488 bytes, decode round trip true, checksum 704264240", adLines);
 

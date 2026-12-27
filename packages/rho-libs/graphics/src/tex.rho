@@ -392,13 +392,13 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
   }
   Ok(
     TexFont {
-      face: face,
-      sizePts: sizePts,
+      face,
+      sizePts,
       upem: face.unitsPerEm,
       asc: spOf(m.asc),
       desc: spOf(m.desc),
       adv: spOf(m.adv),
-      spaceW: spaceW,
+      spaceW,
       spaceStretch: spaceW / 2,
       spaceShrink: spaceW / 3,
       extraSpace: spaceW / 3,
@@ -408,9 +408,9 @@ pub fn fontNew(face: font.Face, sizePts: f64) -> Result[TexFont, TexErr] {
         0
       },
       hyphenCp: 45,
-      cw: cw,
-      ch: ch,
-      cd: cd,
+      cw,
+      ch,
+      cd,
     },
   )
 }
@@ -613,7 +613,7 @@ impl Typeset {
       start = step;
       prevHyph = thisHyph;
     }
-    Ok(Breaks { at: at, fit: fit, bad: bad, dem: dem, over: over, total: total })
+    Ok(Breaks { at, fit, bad, dem, over, total })
   }
 
   /// The paragraph laid out: line placement plus the vertical law (THE
@@ -1239,9 +1239,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
             if infeasible {
               // Deactivate: widths only grow, this candidate can never
               // fit again (tex.web's deactivation law).
-              let mut dead = actives[a];
-              dead.dead = true;
-              actives[a] = dead;
+              actives[a].dead = true;
               live -= 1;
             } else {
               if b <= t.tolerance {
@@ -1321,15 +1319,7 @@ fn dpPass(t: Typeset, nodes: Array[i64], emergency: i64, lastResort: bool) -> Ar
             }
           }
           actives.push(
-            Active {
-              idx: i,
-              snap: snap,
-              dem: minD[fit],
-              fit: fit,
-              hyph: thisHyph,
-              prev: src,
-              dead: false,
-            },
+            Active { idx: i, snap, dem: minD[fit], fit, hyph: thisHyph, prev: src, dead: false },
           );
         }
       }

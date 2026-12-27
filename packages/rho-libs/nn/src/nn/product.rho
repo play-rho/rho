@@ -90,7 +90,7 @@ fn matmulImpl(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
     return shapeM("inner dimensions do not match");
   }
   match gemm.matmulF32(a.data, b.data, a.rows, a.cols, b.cols) {
-    Ok(data) => Ok(Matrix { rows: a.rows, cols: b.cols, data: data }),
+    Ok(data) => Ok(Matrix { rows: a.rows, cols: b.cols, data }),
     Err(_) => shapeM("product dimensions must be non-negative"),
   }
 }

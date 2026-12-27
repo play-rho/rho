@@ -79,6 +79,7 @@ import { BUILD_TARGETS } from "./capabilities.js";
 import {
   Token,
   TokenKind,
+  type CommentToken,
   rawStringLiteralValue,
   splitInterpBody,
   splitInterpolation,
@@ -5742,6 +5743,17 @@ export interface ParseOptions {
    * walk is gone.
    */
   spanBase?: number;
+  /**
+   * The comment collector the lex hands each comment to, in source order.
+   * The records are exactly `scanComments`' — the same lexer emits them, the
+   * offsets stay FILE-LOCAL regardless of `spanBase` (the hook's contract),
+   * and both comment kinds (line and nested block) ride it — so a caller
+   * that parses once can feed the doc-attach pass and the comment-reading
+   * lints from this stream instead of re-tokenizing the text. A caller that
+   * passes no collector pays nothing; one that needs comments without a
+   * parse keeps its `scanComments` pass.
+   */
+  onComment?: (comment: CommentToken) => void;
 }
 
 /**
@@ -5755,7 +5767,7 @@ export interface ParseOptions {
  */
 export function parse(source: string, knownFeatures?: readonly string[], options?: ParseOptions): ParseResult {
   const spanBase = options?.spanBase ?? 0;
-  const lex = tokenize(source, undefined, spanBase);
+  const lex = tokenize(source, options?.onComment, spanBase);
   const parser = new Parser(lex.tokens, lex.diagnostics, 0, knownFeatures, spanBase);
   return parser.parseModule();
 }

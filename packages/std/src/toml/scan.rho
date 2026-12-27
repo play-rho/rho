@@ -82,7 +82,7 @@ fn step(c: Cur, b: Bytes, k: i32) -> Cur {
     }
     j += 1;
   }
-  Cur { i: c.i + k, line: line, col: col }
+  Cur { i: c.i + k, line, col }
 }
 
 // The 1-based line and column of a byte offset (the UTF-8 gate's error
@@ -228,11 +228,11 @@ fn scanKeyPath(b: Bytes, mut c: Cur, n: i32) -> KeyTok {
 
 // The token builders: a cursor's three words in, one token out.
 fn keyTok(c: Cur, err: i32, keys: Array[Bytes]) -> KeyTok {
-  KeyTok { i: c.i, line: c.line, col: c.col, err: err, keys: keys }
+  KeyTok { i: c.i, line: c.line, col: c.col, err, keys }
 }
 
 fn curOf(i: i32, line: i32, col: i32) -> Cur {
-  Cur { i: i, line: line, col: col }
+  Cur { i, line, col }
 }
 
 // The per-expression state map the inline-table rules ride: fresh per

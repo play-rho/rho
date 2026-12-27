@@ -89,7 +89,7 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("each open block's documented next code is its first free slot: W0217 for warnings, E0250 for the checker, E0305 for capabilities", () => {
+  it("each open block's documented next code is its first free slot: W0218 for warnings, E0253 for the checker, E0306 for capabilities", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering, and holds the
     // registry's `next` markers honest against the allocations themselves.
@@ -139,9 +139,11 @@ describe("diagnostics numbering law", () => {
     // a required extern), E0249
     // the extern class member law (one host door per declared shape),
     // E0250 the async marks' laws (the await and registration laws
-    // the async surface spells), and E0251 the import visibility law
-    // (a cross-module use of a non-pub declaration) — so the next
-    // checker family takes E0252. The capability block took E0300-E0305 — the build feature
+    // the async surface spells), E0251 the import visibility law
+    // (a cross-module use of a non-pub declaration), and E0252 the
+    // unboxed twin write law (the lost field write through an
+    // unboxed-element array's boxed twin) — so the next
+    // checker family takes E0253. The capability block took E0300-E0305 — the build feature
     // gates family (E0300), the panic hook's registration family (E0301),
     // the host surface's wasi-tier gate (E0302), the target-arm coverage
     // family (E0303 — a name whose every declaration is target-selected
@@ -176,7 +178,7 @@ describe("diagnostics numbering law", () => {
       );
     }
     assert.equal(documented.get("W02"), "W0218");
-    assert.equal(documented.get("E02"), "E0252");
+    assert.equal(documented.get("E02"), "E0253");
     assert.equal(documented.get("E03"), "E0306");
   });
 

@@ -575,7 +575,7 @@ fn findAbiSection(b: Bytes) -> Option[(i32, i32)] {
   if !headerOk(b) {
     return None;
   }
-  let mut r = Reader { b: b, pos: 8, failed: false };
+  let mut r = Reader { b, pos: 8, failed: false };
   while r.pos < b.len() {
     let id = r.byte();
     let size = r.u32();
@@ -677,7 +677,7 @@ pub fn abiVersion(module: Bytes) -> Option[u32] {
 fn pushSimple(mut pool: Array[AbiValue], kind: ValueKind) -> i32 {
   pool.push(
     AbiValue {
-      kind: kind,
+      kind,
       name: "",
       size: 0,
       tag: 0,
@@ -696,8 +696,8 @@ fn pushSimple(mut pool: Array[AbiValue], kind: ValueKind) -> i32 {
 fn pushNamed(mut pool: Array[AbiValue], kind: ValueKind, name: string) -> i32 {
   pool.push(
     AbiValue {
-      kind: kind,
-      name: name,
+      kind,
+      name,
       size: 0,
       tag: 0,
       fields: Array.new(),
@@ -726,18 +726,7 @@ fn pushComposite(
   errInner: i32,
 ) -> i32 {
   pool.push(
-    AbiValue {
-      kind: kind,
-      name: name,
-      size: size,
-      tag: tag,
-      fields: fields,
-      variants: variants,
-      offset: offset,
-      errOffset: errOffset,
-      inner: inner,
-      errInner: errInner,
-    },
+    AbiValue { kind, name, size, tag, fields, variants, offset, errOffset, inner, errInner },
   );
   pool.len() - 1
 }
@@ -828,7 +817,7 @@ fn readNodeBody(
       if r.failed {
         return -1;
       }
-      fields.push(AbiField { name: fieldName, offset: offset, typeIndex: edge });
+      fields.push(AbiField { name: fieldName, offset, typeIndex: edge });
       i += 1;
     }
     let row = pushComposite(
@@ -872,10 +861,10 @@ fn readNodeBody(
         if r.failed {
           return -1;
         }
-        slots.push(AbiSlot { offset: offset, typeIndex: edge });
+        slots.push(AbiSlot { offset, typeIndex: edge });
         j += 1;
       }
-      variants.push(AbiVariant { name: variantName, slots: slots });
+      variants.push(AbiVariant { name: variantName, slots });
       i += 1;
     }
     let row = pushComposite(
@@ -996,7 +985,7 @@ fn materialize(
       }
       slots.push(AbiSlot { offset: s.offset, typeIndex: resolved });
     }
-    variants.push(AbiVariant { name: v.name, slots: slots });
+    variants.push(AbiVariant { name: v.name, slots });
   }
   let mut inner = row.inner;
   if inner != -1 {
@@ -1018,12 +1007,12 @@ fn materialize(
       name: row.name,
       size: row.size,
       tag: row.tag,
-      fields: fields,
-      variants: variants,
+      fields,
+      variants,
       offset: row.offset,
       errOffset: row.errOffset,
-      inner: inner,
-      errInner: errInner,
+      inner,
+      errInner,
     },
   );
   finalPool.len() - 1
@@ -1151,7 +1140,7 @@ fn readParam(
       }
     }
   }
-  Some(AbiParam { name: name, typeIndex: typeIndex, defaultValue: d })
+  Some(AbiParam { name, typeIndex, defaultValue: d })
 }
 
 /// One record's [start, end) span, as the record walk collected it.
@@ -1191,7 +1180,7 @@ fn recordSpans(r0: Reader, end: i32) -> Array[RecordSpan] {
         return Array.new();
       }
       lastKind = kind;
-      spans.push(RecordSpan { kind: kind, start: r.pos, end: recordEnd });
+      spans.push(RecordSpan { kind, start: r.pos, end: recordEnd });
     } else if kindByte & RECORD_MUST_UNDERSTAND != 0 {
       // An unknown must-understand record: the reader refuses.
       return Array.new();
@@ -1456,7 +1445,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
               },
             }
             if face == 1 {
-              handles.push(AbiHandle { typeIndex: resolved, methods: methods });
+              handles.push(AbiHandle { typeIndex: resolved, methods });
             }
             i += 1;
           }
@@ -1530,13 +1519,7 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
                   }
                 }
                 exports.push(
-                  AbiExport {
-                    name: name,
-                    kind: k,
-                    params: params,
-                    hasResult: hasResult == 1,
-                    resultIndex: resultIndex,
-                  },
+                  AbiExport { name, kind: k, params, hasResult: hasResult == 1, resultIndex },
                 );
               },
               None => {
@@ -1645,10 +1628,10 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
               AbiImport {
                 module: moduleName,
                 field: fieldName,
-                params: params,
+                params,
                 hasResult: hasResult == 1,
-                resultIndex: resultIndex,
-                optionalSlot: optionalSlot,
+                resultIndex,
+                optionalSlot,
                 throws: throwsByte == 1,
               },
             );
@@ -1662,16 +1645,16 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       Some(
         Abi {
           version: abiMajor as u32,
-          compiler: compiler,
-          features: features,
-          capabilities: capabilities,
-          exports: exports,
-          imports: imports,
-          types: types,
-          handles: handles,
+          compiler,
+          features,
+          capabilities,
+          exports,
+          imports,
+          types,
+          handles,
           coreMajor: coreMajor as u32,
           coreMinor: coreMinor as u32,
-          buildId: buildId,
+          buildId,
           values: pool,
         },
       )

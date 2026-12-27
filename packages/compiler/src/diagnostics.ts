@@ -1246,6 +1246,24 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0252",
+    name: "unboxed-twin-write",
+    phase: "type checker",
+    family: "the unboxed twin write law",
+    summary:
+      "a field or place write through a local whose value is the boxed twin an unboxed-element array's index read handed out — `Array[S]` over a plain struct whose elements ride the inline strided storage: every index read over such an array boxes a fresh twin (the member words copied out, the heap-field handles dup'd), so the write mutates the twin alone and the element never sees it. A write through any other read's result stays legal: a boxed-array read hands out the shared element object the slot points at, a value-struct array read hands out the group copy the value law keeps, a clone is the explicit copy, and a descent through the twin's heap-typed fields reaches shared pointees the write is visible in",
+    cause:
+      "the struct-array lever's storage change breaks the alias the spelling promises: a plain struct everywhere else is a reference type (`let y = p; y.f = v` mutates p's object), so `let mut x = a[i]; x.f = v` reads as an element write — but the lever's `a[i]` allocates a fresh boxed twin per read, the write lands in the copy and dies with it, and no path of the program can observe it; the supported mutation surface is the round-trip place, which the lowering spells as one get-box, the field write, and the set-decompose",
+    fix:
+      "write the round-trip place the message spells (`a[0].x = v` — the statement shape the write already has, addressed straight at the element), or make the copy explicit when a scratch value is what you meant (`let mut p = a[0].clone(); p.x = v;`); a whole-element store-back (`a[i] = x`) is the other way the twin's value returns",
+    example:
+      "cannot assign to 'p.x': 'p' holds the boxed twin the index read 'a[0]' handed out — an array whose element type stores inline boxes a fresh element per read, so this write mutates the twin and the array's element never sees it — write the element in place ('a[0].x = v'), or bind an explicit copy ('let mut p = a[0].clone();') when a scratch value is what you meant",
+    repro: {
+      source:
+        "struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let mut a: Array[Point] = Array.new();\n  a.push(Point { x: 1, y: 2 });\n  let mut p = a[0];\n  p.x = 5;\n  return 0;\n}",
+    },
+  },
+  {
     code: "E0300",
     name: "feature-disabled",
     phase: "type checker",
@@ -1729,8 +1747,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0205 is the checker's fallback voice, the checker block runs through E0251 (E0231-E0234 are the #[export] attribute and the export-closure families; E0221 the generic-declaration family, E0222 closure inference, E0213 the Map/Set key-type law, E0224 collection construction without type information, E0235 the build-time constant override family, E0208 the float literal fit family, E0229 the associated-member binding law, E0230 the impl-ownership and extension-method families, E0236 the comptime evaluation law, E0239 the binary dependency link surfaces, E0240 the [lib.instantiate] instantiation lists, E0241 the link door boundary, E0237 the const generic arguments family, E0242 the real-time allocation law, E0243-E0245 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0246 the fn-value position family, E0247 the fn invoke set family, E0238 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0248 the worker export's module law, E0249 the extern class member law, E0250 the async marks' laws, E0251 the import visibility law — the cross-module use of a non-pub declaration) and the next checker family takes the table's next code",
-    next: "E0252",
+      "type checking and the project driver; E0205 is the checker's fallback voice, the checker block runs through E0252 (E0231-E0234 are the #[export] attribute and the export-closure families; E0221 the generic-declaration family, E0222 closure inference, E0213 the Map/Set key-type law, E0224 collection construction without type information, E0235 the build-time constant override family, E0208 the float literal fit family, E0229 the associated-member binding law, E0230 the impl-ownership and extension-method families, E0236 the comptime evaluation law, E0239 the binary dependency link surfaces, E0240 the [lib.instantiate] instantiation lists, E0241 the link door boundary, E0237 the const generic arguments family, E0242 the real-time allocation law, E0243-E0245 the throws extern's wrap families — the double wrap, the optional dispatch and the unit return, E0246 the fn-value position family, E0247 the fn invoke set family, E0238 the layout constants' shape family — sizeOf / alignOf / offsetOf asked off the law, E0248 the worker export's module law, E0249 the extern class member law, E0250 the async marks' laws, E0251 the import visibility law — the cross-module use of a non-pub declaration, E0252 the unboxed twin write law — the lost field write through an unboxed-element array's boxed twin) and the next checker family takes the table's next code",
+    next: "E0253",
   },
   {
     prefix: "E03",

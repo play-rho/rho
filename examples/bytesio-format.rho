@@ -12,21 +12,11 @@
 // same two's-complement i64.
 import "std/bytesio";
 
-// Two hex digits (byte printing for the endianness demo).
+// Two hex digits (byte printing for the endianness demo): the format
+// spec lays them out — zero-filled, two wide, upper case — where a
+// hand-rolled nibble ladder used to re-implement it.
 fn hex2(v: i32) -> string {
-  let hi = v >> 4 & 0xF;
-  let lo = v & 0xF;
-  let h = if hi < 10 {
-    0x30 + hi
-  } else {
-    0x41 + hi - 10
-  };
-  let l = if lo < 10 {
-    0x30 + lo
-  } else {
-    0x41 + lo - 10
-  };
-  "${h as byte as char}${l as byte as char}"
+  "${v & 0xFF:02X}"
 }
 
 // The decode's one error rendering: BioErr already carries the message

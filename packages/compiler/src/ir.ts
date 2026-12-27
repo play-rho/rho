@@ -1286,7 +1286,6 @@ export interface IrFunc {
 export interface StringPoolEntry {
   offset: number;
   len: number;
-  bytes: number[];
   /**
    * Pool-relative offset of the literal's build-time side index (the scalar
    * count word, then each scalar's byte offset), present exactly when the
@@ -1428,9 +1427,11 @@ export interface IrModule {
    * crossed to the host.
    */
   boundaryThunks?: string[];
-  /** Concatenated UTF-8 bytes of all string literals (offsets are pool-relative). */
+  /** Concatenated UTF-8 bytes of all string literals (offsets are pool-relative).
+   * One byte per pool byte — a Uint8Array, compacted to exact size at the
+   * lowering boundary. */
   stringPool: {
-    bytes: number[];
+    bytes: Uint8Array;
     entries: Map<string, StringPoolEntry>;
   };
   /**

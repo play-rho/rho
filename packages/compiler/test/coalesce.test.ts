@@ -370,7 +370,7 @@ describe("coalesce: the operand copies fold", () => {
         { k: "simdExtractLane", dst: 2, src: 1, lane: 0, lanes: "f32x4" }, // d = t[0]
       ] as IrInstr[],
     });
-    const vetoed: IrModule = { structs: [], enums: [], funcs: [module(true)], stringPool: { bytes: [], entries: new Map() }, heapStart: 0 };
+    const vetoed: IrModule = { structs: [], enums: [], funcs: [module(true)], stringPool: { bytes: new Uint8Array(0), entries: new Map() }, heapStart: 0 };
     coalesceTempLocals(vetoed);
     const body = vetoed.funcs[0]!.body;
     assert.equal(body.some((i) => i.k === "loadLocal"), true, "the copy survived the veto");
@@ -379,7 +379,7 @@ describe("coalesce: the operand copies fold", () => {
 
     // The dominance twin: the same copy with NO rewrite between — the fold
     // renames the extract's read onto v and deletes the copy.
-    const clean: IrModule = { structs: [], enums: [], funcs: [module(false)], stringPool: { bytes: [], entries: new Map() }, heapStart: 0 };
+    const clean: IrModule = { structs: [], enums: [], funcs: [module(false)], stringPool: { bytes: new Uint8Array(0), entries: new Map() }, heapStart: 0 };
     coalesceTempLocals(clean);
     const foldedBody = clean.funcs[0]!.body;
     assert.equal(foldedBody.some((i) => i.k === "loadLocal"), false, "the fold deleted the copy");
@@ -482,7 +482,7 @@ describe("coalesce: the depth-3 cascade and the loop-carried veto", () => {
         body: body(withLoopCarriedWrite),
       },
     ],
-    stringPool: { bytes: [], entries: new Map() },
+    stringPool: { bytes: new Uint8Array(0), entries: new Map() },
     heapStart: 0,
   });
 

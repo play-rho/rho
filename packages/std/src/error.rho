@@ -83,6 +83,6 @@ impl Show for Context[E] {
 pub fn context[T, E](r: Result[T, E], msg: string) -> Result[T, Context[E]] {
   match r {
     Ok(v) => Ok(v),
-    Err(e) => Err(Context[E] { msg: msg, inner: e }),
+    Err(e) => Err(Context[E] { msg, inner: e }),
   }
 }

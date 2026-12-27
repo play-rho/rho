@@ -768,7 +768,7 @@ fn fitDec(mut digs: Array[i32], mut neg: bool, mut scale: i32) -> Dec {
   if limbs.len() > 4 {
     f4 = limbs[4];
   }
-  Dec { neg: neg, scale: scale, m0: f0, m1: f1, m2: f2, m3: f3, m4: f4 }
+  Dec { neg, scale, m0: f0, m1: f1, m2: f2, m3: f3, m4: f4 }
 }
 
 // The magnitude as plain decimal digits, least significant first (empty
@@ -896,11 +896,8 @@ fn padLow(digs: Array[i32], k: i32) -> Array[i32] {
     out.push(0);
     i += 1;
   }
-  let n = digs.len();
-  let mut j = 0;
-  while j < n {
-    out.push(digs[j]);
-    j += 1;
+  for v in digs {
+    out.push(v);
   }
   out
 }
@@ -1061,10 +1058,8 @@ fn mulDigits(a: Array[i32], b: Array[i32]) -> Array[i32] {
     k += 1;
   }
   let mut digits: Array[i32] = Array.new();
-  k = 0;
-  while k < total {
-    digits.push(slots[k] as i32);
-    k += 1;
+  for s in slots {
+    digits.push(s as i32);
   }
   while digits.len() > 0 && digits[digits.len() - 1] == 0 {
     digits.pop();
@@ -1137,14 +1132,11 @@ fn mulSmall(digs: Array[i32], m: i32) -> Array[i32] {
 // digits + 1 (the rounding bump; the magnitude grows by one).
 fn bumpDigits(digs: Array[i32]) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
-  let n = digs.len();
-  let mut i = 0;
   let mut carry = 1;
-  while i < n {
-    let cur = digs[i] + carry;
+  for d in digs {
+    let cur = d + carry;
     out.push(cur % 10);
     carry = cur / 10;
-    i += 1;
   }
   while carry > 0 {
     out.push(carry % 10);

@@ -82,10 +82,8 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   // Both fills below push exactly n entries, so the reservation serves each
   // fill loop with no intermediate growth.
   let mut out: Array[T] = Array.new(n);
-  let mut i = 0;
-  while i < n {
-    out.push(a[i]);
-    i += 1;
+  for v in a {
+    out.push(v);
   }
   if n < 2 {
     return out;
@@ -112,16 +110,12 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   // Exactly one buffer is still empty (the odd-parity swap moved `a`'s copy
   // across); fill it from the one that is not.
   if src.len() == 0 {
-    let mut k = 0;
-    while k < n {
-      src.push(out[k]);
-      k += 1;
+    for v in out {
+      src.push(v);
     }
   } else {
-    let mut k = 0;
-    while k < n {
-      out.push(src[k]);
-      k += 1;
+    for v in src {
+      out.push(v);
     }
   }
   let mut width = 1;
@@ -313,10 +307,7 @@ pub fn dedupAdjacent[T](mut a: Array[T], eq: (T, T) -> bool) -> Array[T] {
   // The kept count is at most the input length: the reservation covers the
   // no-duplicates walk, and a truncated result just leaves slack slots.
   let mut out: Array[T] = Array.new(a.len());
-  let n = a.len();
-  let mut i = 0;
-  while i < n {
-    let v = a[i];
+  for v in a {
     let mut dup = false;
     if out.len() > 0 {
       dup = eq(out[out.len() - 1], v);
@@ -324,7 +315,6 @@ pub fn dedupAdjacent[T](mut a: Array[T], eq: (T, T) -> bool) -> Array[T] {
     if !dup {
       out.push(v);
     }
-    i += 1;
   }
   out
 }

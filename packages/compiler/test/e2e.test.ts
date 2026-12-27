@@ -385,7 +385,7 @@ describe("end-to-end wasm execution", () => {
           body: [{ k: "loadStaticString", dst: 0, dataOffset: 0, len: 5 }],
         },
       ],
-      stringPool: { bytes: [104, 101, 108, 108, 111], entries: new Map() },
+      stringPool: { bytes: Uint8Array.of(104, 101, 108, 108, 111), entries: new Map() },
       heapStart: 80,
     };
 

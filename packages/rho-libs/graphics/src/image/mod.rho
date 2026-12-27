@@ -274,7 +274,7 @@ pub fn newImage(width: i32, height: i32) -> Image {
     pixels.push(0);
     i += 1;
   }
-  Image { width: width, height: height, pixels: pixels }
+  Image { width, height, pixels }
 }
 
 // A fresh image whose pixel buffer is reserved but EMPTY: the push-based
@@ -282,7 +282,7 @@ pub fn newImage(width: i32, height: i32) -> Image {
 // pushes never reallocate (the known-size-builder law). newImage is the
 // zero-filled twin for callers that write pixels by index.
 fn blankImage(width: i32, height: i32) -> Image {
-  Image { width: width, height: height, pixels: Bytes.new(width * height * 3) }
+  Image { width, height, pixels: Bytes.new(width * height * 3) }
 }
 
 /// Byte-for-byte equality of two images: same dimensions and same pixel
@@ -442,5 +442,5 @@ pub fn pngFromCanvasView(pixels: Bytes, w: i32, h: i32) -> Result[Bytes, ImageEr
     px[i] = pixels[i];
     i += 1;
   }
-  Ok(encodePngRgba(Rgba { w: w, h: h, pixels: px }))
+  Ok(encodePngRgba(Rgba { w, h, pixels: px }))
 }

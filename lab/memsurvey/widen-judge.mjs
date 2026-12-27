@@ -33,7 +33,7 @@ function baseModule(funcs) {
     structs: [STRUCT_T.def],
     enums: [],
     funcs,
-    stringPool: { bytes: [], entries: new Map() },
+    stringPool: { bytes: new Uint8Array(0), entries: new Map() },
     constPool: { base: 4096, objects: [] },
   };
 }

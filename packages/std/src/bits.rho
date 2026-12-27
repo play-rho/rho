@@ -326,12 +326,12 @@ pub struct BitR {
 
 /// An MSB-first reader over `b` from bit 0 (the first bit of byte 0).
 pub fn readerMSB(b: Bytes) -> BitR {
-  BitR { b: b, pos: 0, acc: 0, cnt: 0, msb: true }
+  BitR { b, pos: 0, acc: 0, cnt: 0, msb: true }
 }
 
 /// An LSB-first reader over `b` from bit 0, same shape.
 pub fn readerLSB(b: Bytes) -> BitR {
-  BitR { b: b, pos: 0, acc: 0, cnt: 0, msb: false }
+  BitR { b, pos: 0, acc: 0, cnt: 0, msb: false }
 }
 
 /// An MSB-first reader starting at bit `bitPos` from the start of `b` —

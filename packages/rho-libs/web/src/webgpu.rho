@@ -579,7 +579,7 @@ impl Drop for Dev {
 /// Prints `webgpu.replay-gauss` — the recorded session's identity, ready
 /// to create with.
 pub fn settings(name: string) -> Settings {
-  Settings { name: name }
+  Settings { name }
 }
 
 /// Create the device for the recorded session `s`. A refusal answers the
@@ -621,7 +621,7 @@ pub fn settings(name: string) -> Settings {
 pub fn new(s: Settings) -> Result[Dev, WgpuErr] {
   let h = webgpuCreateHost(s.name);
   if h > 0 {
-    Ok(Dev { h: h })
+    Ok(Dev { h })
   } else {
     Err(failCreate(0 - h))
   }
@@ -897,7 +897,7 @@ impl Dev {
   pub fn createBuffer(self, size: i64, usage: i32) -> Result[Buffer, WgpuErr] {
     let id = webgpuCreateBufferHost(self.h, size, usage);
     if id > 0 {
-      Ok(Buffer { dev: self.h, id: id, size: size })
+      Ok(Buffer { dev: self.h, id, size })
     } else {
       Err(fail(self.h, 0 - id))
     }
@@ -910,7 +910,7 @@ impl Dev {
   pub fn createTexture(self, w: i32, h: i32, usage: i32) -> Result[Texture, WgpuErr] {
     let id = webgpuCreateTextureHost(self.h, w, h, usage);
     if id > 0 {
-      Ok(Texture { dev: self.h, id: id, w: w, h: h })
+      Ok(Texture { dev: self.h, id, w, h })
     } else {
       Err(fail(self.h, 0 - id))
     }
@@ -924,7 +924,7 @@ impl Dev {
   pub fn createShaderModule(self, src: string) -> Result[ShaderModule, WgpuErr] {
     let id = webgpuCreateShaderModuleHost(self.h, src);
     if id > 0 {
-      Ok(ShaderModule { dev: self.h, id: id })
+      Ok(ShaderModule { dev: self.h, id })
     } else {
       Err(fail(self.h, 0 - id))
     }
@@ -935,7 +935,7 @@ impl Dev {
   pub fn createComputePipeline(self, m: ShaderModule) -> Result[ComputePipeline, WgpuErr] {
     let id = webgpuCreateComputePipelineHost(self.h, m.id);
     if id > 0 {
-      Ok(ComputePipeline { dev: self.h, id: id })
+      Ok(ComputePipeline { dev: self.h, id })
     } else {
       Err(fail(self.h, 0 - id))
     }
@@ -948,7 +948,7 @@ impl Dev {
   pub fn createCommandEncoder(self) -> Result[CommandEncoder, WgpuErr] {
     let id = webgpuCreateEncoderHost(self.h);
     if id > 0 {
-      Ok(CommandEncoder { dev: self.h, id: id })
+      Ok(CommandEncoder { dev: self.h, id })
     } else {
       Err(fail(self.h, 0 - id))
     }

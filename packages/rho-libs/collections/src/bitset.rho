@@ -138,7 +138,7 @@ impl Eq for Bitset {
 /// - a `Bitset` with no allocated words
 pub fn new() -> Bitset {
   let words: Array[i64] = Array.new();
-  Bitset { words: words }
+  Bitset { words }
 }
 
 /// The Bitset surface: the reads borrow the set, the mutators record
@@ -264,7 +264,7 @@ impl Bitset {
       words.push(av | bv);
       i += 1;
     }
-    let mut out = Bitset { words: words };
+    let mut out = Bitset { words };
     out.trim();
     out
   }
@@ -282,7 +282,7 @@ impl Bitset {
       words.push(self.words[i] & b.words[i]);
       i += 1;
     }
-    let mut out = Bitset { words: words };
+    let mut out = Bitset { words };
     out.trim();
     out
   }
@@ -300,7 +300,7 @@ impl Bitset {
       words.push(self.words[i] & (bv ^ -1i64));
       i += 1;
     }
-    let mut out = Bitset { words: words };
+    let mut out = Bitset { words };
     out.trim();
     out
   }
@@ -312,7 +312,7 @@ impl Bitset {
     for w in self.words {
       words.push(w ^ -1i64);
     }
-    let mut out = Bitset { words: words };
+    let mut out = Bitset { words };
     out.trim();
     out
   }

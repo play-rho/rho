@@ -165,7 +165,7 @@ fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
 fn conv2dValidImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   let k = checkKernel(input, kernel)?;
   match kconv.conv2dValidF32(input.data, input.rows, input.cols, kernel.data, k) {
-    Ok(data) => Ok(Matrix { rows: input.rows - k + 1, cols: input.cols - k + 1, data: data }),
+    Ok(data) => Ok(Matrix { rows: input.rows - k + 1, cols: input.cols - k + 1, data }),
     Err(_) => kernelM("the kernel window does not fit the input"),
   }
 }
@@ -179,7 +179,7 @@ fn conv2dSameImpl(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
     return kernelM("kernel must be odd for same padding");
   }
   match kconv.conv2dSameF32(input.data, input.rows, input.cols, kernel.data, k) {
-    Ok(data) => Ok(Matrix { rows: input.rows, cols: input.cols, data: data }),
+    Ok(data) => Ok(Matrix { rows: input.rows, cols: input.cols, data }),
     Err(_) => kernelM("the kernel window does not fit the input"),
   }
 }

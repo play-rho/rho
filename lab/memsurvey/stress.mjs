@@ -88,11 +88,11 @@ function strpoolCase(n, dense) {
   const header = STR_DATA; // 24-byte header, data at +24
   const len = 8;
   const stride = header + ((len + 3) & ~3);
-  const bytes = new Array(n * stride).fill(0x41);
+  const bytes = new Uint8Array(n * stride).fill(0x41);
   const entries = new Map();
   for (let i = 0; i < n; i++) {
     const offset = i * stride;
-    entries.set(`s${i}`, { offset, len, bytes: [], idxOff: undefined });
+    entries.set(`s${i}`, { offset, len, idxOff: undefined });
   }
   const body = [];
   let dst = 0;
@@ -149,7 +149,7 @@ function constpoolCase(n, dense) {
   }
   const module = {
     constPool: { base: 4096, objects },
-    stringPool: { bytes: [], entries: new Map() },
+    stringPool: { bytes: new Uint8Array(0), entries: new Map() },
   };
   const run = measure(`constpool N=${n}${dense ? " dense" : " gap"}`, () =>
     planConstPoolSegments(module, [{ name: "main", body }]),

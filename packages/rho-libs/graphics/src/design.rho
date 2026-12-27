@@ -529,12 +529,9 @@ pub fn drawImage(mut dst: image.Rgba, src: image.Rgba, m: geom.Mat2d) -> Result[
   if dst.w < 1 || dst.h < 1 {
     return Err(DesignErr.BadArgs("drawImage needs a non-empty destination"));
   }
-  let inv = match m.matInvert() {
-    Err(_) => {
-      return Err(DesignErr.BadArgs("drawImage needs an invertible transform"));
-    },
-    Ok(v) => v,
-  };
+  let inv = m.matInvert().mapErr(
+    fn(_) => DesignErr.BadArgs("drawImage needs an invertible transform"),
+  )?;
   // The forward bbox of the source's four corners, floored/ceiled and
   // clipped to the destination once — the pixels the draw can touch.
   let c0 = m.matApply(0.0, 0.0);
@@ -641,7 +638,7 @@ pub struct GradStop {
 /// One stop, built. The validation is the constructor's (`gradLinear` /
 /// `gradRadial` refuse a bad list before the first pixel).
 pub fn stop(t: f64, c: color.Rgba) -> GradStop {
-  GradStop { t: t, c: c }
+  GradStop { t, c }
 }
 
 /// One pixel-color function `(x, y) -> color.Rgba` — the unit's paint
@@ -966,7 +963,7 @@ pub fn rectPoly(x: f64, y: f64, w: f64, h: f64) -> Result[geom.Poly, DesignErr] 
   }
   let xy: Array[f64] = [x, y, x + w, y, x + w, y + h, x, y + h];
   let ends: Array[i32] = [4];
-  Ok(geom.Poly { xy: xy, ringEnds: ends })
+  Ok(geom.Poly { xy, ringEnds: ends })
 }
 
 // The kappa of the standard four-cubic circle approximation: 4/3 (2^1/2
@@ -1056,7 +1053,7 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom.
     q += 1;
   }
   ends.push(count / 2);
-  Ok(geom.Poly { xy: xy, ringEnds: ends })
+  Ok(geom.Poly { xy, ringEnds: ends })
 }
 
 /// Paint a `geom.Poly`'s exact ANTI-ALIASED coverage with the solid
@@ -1094,13 +1091,7 @@ pub struct Pen {
 /// them on the struct (the graphics/font.Face law: the unit's functions are
 /// the surface, the fields readable).
 pub fn penNew(width: f64) -> Pen {
-  Pen {
-    width: width,
-    cap: geom.LineCap.Butt,
-    join: geom.LineJoin.Miter,
-    miterLimit: 4.0,
-    tol: 0.25,
-  }
+  Pen { width, cap: geom.LineCap.Butt, join: geom.LineJoin.Miter, miterLimit: 4.0, tol: 0.25 }
 }
 
 /// Stroke the polyline `xy` (interleaved x y; a closed path closes

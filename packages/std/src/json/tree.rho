@@ -103,10 +103,8 @@ fn sortMembersInPlace(mut mems: Array[Member]) {
   // each pass merges every adjacent run pair, the run ends doubling, so
   // the passes cost O(m) each and there are O(log runs) of them.
   let mut scratch: Array[Member] = Array.new(n);
-  let mut k = 0;
-  while k < n {
-    scratch.push(mems[k]);
-    k += 1;
+  for m in mems {
+    scratch.push(m);
   }
   let mut src = mems;
   let mut dst = scratch;
@@ -310,7 +308,7 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
         let mTop = fMTop.pop();
         if isObj == 1 {
           let key = fKey.pop();
-          mArena.push(Member { key: key, val: v });
+          mArena.push(Member { key, val: v });
           if c == 0x2C {
             let kh = scanKeyColon(b, i + 1, n);
             if kh.err != 0 {
@@ -358,5 +356,5 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
       }
     }
   }
-  Err(JErr { msg: "unreachable", pos: pos })
+  Err(JErr { msg: "unreachable", pos })
 }
