@@ -17,23 +17,26 @@ reduction folds, `dot` and the gemm — while i64 and the walks the
 kernels do not ship are ordinary loops the vectorizer handles. Pure
 rho; no host, no unsafe surface, no vector types in any signature.
 
-The package ships rho sources at its root: a project depending on it
-with
+In a rho project, add the package by name: `rho add` records the route the
+imports spell in the manifest's `[dependencies]` and installs the package
+through the project's package manager — the manual fallback is the same
+entry beside `npm install @rho-libs/ndarray`.
+
+```sh
+rho add @rho-libs/ndarray
+```
 
 ```toml
 [dependencies]
 ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }
 ```
 
-```sh
-npm install @rho-libs/ndarray
-```
-
-resolves import "ndarray/<module>"; under node_modules/@rho-libs/ndarray/
-(npm installs; the compiler never fetches). The modules' kernels imports
-ride the kernels route the package's own manifest declares — npm installs
-kernels beside it — and the package's version is the toolchain's one
-version. The generated API reference is on the
+`import "ndarray/<module>";` then resolves under
+`node_modules/@rho-libs/ndarray/` — npm installs, the compiler never
+fetches. The modules' kernels imports ride the kernels route the
+package's own manifest declares — `rho add` installs kernels beside it —
+and the package's version is the toolchain's one version. The generated
+API reference is on the
 [package page](https://play-rho.github.io/rho/libs/ndarray/).
 
 ## Example
@@ -60,84 +63,10 @@ fn main() -> i32 {
 Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]`, then `9.0 6`, then
 `[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1`.
 
-## The design
-
-- **One canonical order.** Row-major, the layout kernels' gemm spells: the
-  last index varies fastest, dimension `d` steps by the product of the
-  dimensions after it. The array's own flat IS that layout, so `matmul`
-  feeds `gemm.matmul` directly — no input copy.
-- **No hidden copies.** `get`/`set` are direct flat indexing — nothing
-  copies on the accessor path (an allocation walk in the package's test
-  wiring holds this). The operations that DO copy say so in their own
-  docs: `from` (the array owns its cells), `reshape`/`flatten` (a new array,
-  one documented pass), `toArray`, `clone`, and `shape` (the shape is the
-  array's own, so reading it answers a fresh array).
-- **Two elementwise registers.** The convenience forms — `add` through
-  `divScalar`, `map`/`zipMap`, the six mask comparisons — answer a NEW
-  array: readable expressions, one documented allocation per answer. The
-  no-temporary forms — `addInto`/`subInto`/`mulInto`/`divInto` and their
-  scalar twins, the fused `mulAddInto(out, a, b, c)`, and
-  `scaleInPlace(a, k)` — write into the caller's own array and allocate
-  nothing (the compiled test wiring walks the generated IR and pins zero
-  real allocations across the family). `out` may be the same array as any
-  input: every core reads each cell before it writes it, so
-  `mulAddInto(c, a, b, c)` is the exact `c = a * b + c` idiom and
-  `addInto(a, a, b)` is `a += b`.
-- **Scalar reductions, one stated rule each.** `sum`, `product`, `min`,
-  `max` and `countTrue` read the cells in one pass and answer a scalar —
-  nothing copies. Every float fold is the flat row-major order, cell 0
-  through cell n-1, one IEEE operation per cell, so each answer is one
-  fixed bit pattern under every build; a NaN cell poisons the fold; and
-  there is no empty case — the checked shape keeps every array at least
-  one cell, so a fold always has its first cell. The integer widths take the
-  wide faces: i32 `sum`/`product`/`norm`/`norm1`/`normInf` answer i64 or
-  f64 with the cells widened before any product or magnitude forms, and
-  i64's MIN magnitude corner answers the language's own abs wrap, stated
-  in the docs.
-- **The copy is the transpose.** `transpose` answers a NEW array — the
-  shape reversed, the cells transposed, one documented pass. Two
-  ndarrays never share cells and the borrow model carries no strided
-  view, so the copy IS the answer: a transpose hides nothing, and the
-  round trip is exact at every rank. `dot`/`matmul` ride the kernels'
-  own cores entered with the arrays' own flats — the stored row-major
-  layout, no input copy (at the widths the kernels ship none — i64 dot,
-  the integer gemms — the plain loop is the honest answer), and every
-  refuser checks its shape before any work.
-- **A window copies; a broadcast writes its own cells.** The same rule
-  shapes the windows and the broadcasting: a rho slice is a borrowed
-  flat window that cannot live inside a struct or an `Option`, so no
-  array type can carry a view — and a strided view (a sub-matrix, a
-  transposing view) has no representation at all. `window`, `row` and
-  `col` therefore answer NEW arrays in one documented pass, and a set
-  through either side never reaches the other. Broadcasting follows
-  NumPy's rule — ranks align from the right, a dimension of 1 stretches,
-  anything else is a typed shape refusal: `broadcastShape` names the
-  joined shape, `broadcastTo` answers a stretched copy, the four
-  broadcast zips answer joined-shape arrays, and the `*BroadcastInto`
-  twins write the same cells into the caller's own array, allocating
-  nothing. The walks read their sources strided and write their answers
-  in the flat row-major order, cell 0 through cell n-1 — one fixed
-  result under every build.
-- **Typed shape errors, no traps.** Every recoverable mistake — a shape of
-  the wrong length, a zero or negative dimension, an index over its
-  dimension, a cell-count disagreement, an elementwise shape mismatch —
-  answers `NdErr`, matched by variant and payload. Every two-array
-  operation gates the shapes first (same rank, same every dimension —
-  equal cell counts alone refuse `SizeMismatch(want, got)`), every Into
-  form checks before its first write, and nothing a caller can pass traps.
-  A zero integer divisor refuses as `DivZero(cell)` naming the first zero
-  divisor's flat cell (or `-1` for a scalar divisor) before any write —
-  the kernels' own integer-division contract; the language's `MIN / -1`
-  corner keeps the language's own trap, exactly as it does through the
-  kernels. Float division is plain IEEE: a zero divisor answers an
-  infinity or a NaN per cell, never a refusal.
-- **Deterministic everything.** One fixed copy order (cell 0, cell 1, …),
-  one fixed display (nested brackets, outermost first, cells through the
-  language's own number display), per-cell elementwise semantics with no
-  cross-cell order to state, and results bit-identical under every build —
-  the package has no `std/simd` import and no `#[cfg(simd)]` branch: the
-  kernels own the widening, so only speed moves between builds, never a
-  shape, an error or a value.
+The package's design notes — the canonical order, the copy rules and
+the typed-error contract each operation keeps — live in the
+repository's
+[ecosystem notes](https://github.com/play-rho/rho/blob/master/docs/ecosystem.md#the-ndarray-design).
 
 ## The modules
 

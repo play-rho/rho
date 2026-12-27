@@ -40,8 +40,9 @@
             Node.js 24 or newer is the only requirement. One
             <code>npm install -g @play-rho/cli</code> puts the <code>rho</code> command
             on your <code>PATH</code> — your shell and your npm scripts see the same
-            <code>rho</code>. A project adds the standard library the way it adds any
-            npm package: <code>npm install @play-rho/std</code>.
+            <code>rho</code>. A rho project adds a library by package name:
+            <code>rho add @play-rho/std</code> records the manifest's dependency
+            and installs it in one step.
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> npm install -g @play-rho/cli

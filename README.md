@@ -28,16 +28,30 @@ npm install -g @play-rho/cli
 rho --version
 ```
 
-Add a rho library to your project the same way you add any other npm
-package:
+The two kinds of project rho touches install differently, and every rho
+instruction keeps them distinct:
 
-```sh
-npm install @play-rho/std
-npm install @rho-libs/ndarray
-```
+- **A project writing rho code** carries a `rho.toml`, and `rho add` is
+  how its dependencies change: one command records the route the imports
+  spell in the manifest's `[dependencies]` and installs the package
+  through the project's package manager — no second, hand-written entry
+  to keep in sync:
+
+  ```sh
+  rho add @play-rho/std
+  rho add @rho-libs/ndarray
+  ```
+
+- **A JavaScript or TypeScript project calling a rho-built package** has
+  an ordinary npm dependency and nothing else — no `rho.toml`, no `rho`
+  CLI, no plugin:
+
+  ```sh
+  npm install <the-package>
+  ```
 
 The [getting-started guide](https://play-rho.github.io/rho/docs/start/)
-walks through installing a library, publishing it, and calling it from
+walks through writing a library, publishing it, and calling it from
 TypeScript.
 
 ## Quick start
@@ -208,7 +222,8 @@ and the generated `package.json` — the manifest the consumer's npm reads:
 The tarball is a complete npm package; consumers do not receive rho sources.
 Once it is published, any consumer installs it by package name and calls it —
 plain ES module, plain types, `tsc --strict` green with no extra
-configuration:
+configuration, and the consumer's project stays plain npm: no `rho.toml`, no
+`rho` CLI, no plugin:
 
 ```sh
 npm install sample

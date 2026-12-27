@@ -8,16 +8,19 @@ denseBackward — riding the shared
 
 ## Install
 
-Declare the dependency in your project's `rho.toml` and install the package
-with npm (kernels comes along as a declared dependency):
+In a rho project, add the package by name: `rho add` records the route the
+imports spell in the manifest's `[dependencies]` and installs the package
+through the project's package manager — kernels comes along as the
+package's own declared dependency, and the manual fallback is the same
+entry beside `npm install @rho-libs/nn`:
+
+```sh
+rho add @rho-libs/nn
+```
 
 ```toml
 [dependencies]
 nn = { package = "@rho-libs/nn", version = "^0.1.0" }
-```
-
-```sh
-npm install @rho-libs/nn
 ```
 
 `import "nn/nn";` then resolves under `node_modules/@rho-libs/nn/` — npm

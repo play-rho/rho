@@ -82,14 +82,14 @@ by `node --test tools/release-gates.test.mjs` (green, run 2026-12-25: pass 10; r
 
 ## 3. Item closure — todo.md's remaining items and what each owes the release
 
-todo.md (read 2026-12-27) holds three items: 118 (the engine matrix's first
-green composite run, owner-blocked), 161 (npm-first installation and
-end-user documentation — the publication action it names is owner-blocked,
-its prepare-and-verify work is in the item) and 162 (the website
+todo.md (read 2026-12-27; 161 landed the same day — its publication action
+is owner-blocked, the prepared-and-verified packages and the README law
+stay pinned by the gates) holds two items: 118 (the engine matrix's first
+green composite run, owner-blocked) and 162 (the website
 assessment — the decision note is written, `docs/website-decision.md`,
 recommending keep; the owner review the acceptance names is row O7's
-neighbor, not entered as a row below yet). Rows for 161 and 162 join this
-table when the lanes landing them name what they owe the release; nothing
+neighbor, not entered as a row below yet). A row for 162 joins this
+table when the lane landing it names what it owes the release; nothing
 here judges that yet.
 "An item leaves this file in the commit that meets its acceptance" — at the
 moment of release todo.md must carry no item whose acceptance the release
