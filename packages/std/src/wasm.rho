@@ -493,14 +493,12 @@ impl Reader {
   /// Four IEEE-754 little-endian bytes as an f32.
   fn f32(mut self) -> f32 {
     let mut bits: u32 = 0;
-    let mut i = 0;
-    while i < 4 {
+    for i in 0..4 {
       let byte = self.byte();
       if self.failed {
         return 0.0;
       }
       bits = bits | (byte & 255) as u32 << i * 8;
-      i += 1;
     }
     f32.fromBits(bits as i32)
   }
@@ -508,14 +506,12 @@ impl Reader {
   /// Eight IEEE-754 little-endian bytes as an f64.
   fn f64(mut self) -> f64 {
     let mut bits: i64 = 0;
-    let mut i = 0;
-    while i < 8 {
+    for i in 0..8 {
       let byte = self.byte();
       if self.failed {
         return 0.0;
       }
       bits = bits | (byte & 255) as i64 << i * 8;
-      i += 1;
     }
     f64.fromBits(bits)
   }
@@ -528,14 +524,12 @@ impl Reader {
       return "";
     }
     let mut raw: Array[i32] = Array.new();
-    let mut i = 0;
-    while i < len {
+    for _ in 0..len {
       let byte = self.byte();
       if self.failed {
         return "";
       }
       raw.push(byte);
-      i += 1;
     }
     let mut buf = Bytes.new();
     for b in raw {
@@ -809,8 +803,7 @@ fn readNodeBody(
       return -1;
     }
     let mut fields: Array[AbiField] = Array.new();
-    let mut i = 0;
-    while i < count {
+    for _ in 0..count {
       let fieldName = r.name();
       let offset = r.u32();
       let edge = readEdge(r, sectionPool);
@@ -818,7 +811,6 @@ fn readNodeBody(
         return -1;
       }
       fields.push(AbiField { name: fieldName, offset, typeIndex: edge });
-      i += 1;
     }
     let row = pushComposite(
       sectionPool,
@@ -846,26 +838,22 @@ fn readNodeBody(
       return -1;
     }
     let mut variants: Array[AbiVariant] = Array.new();
-    let mut i = 0;
-    while i < count {
+    for _ in 0..count {
       let variantName = r.name();
       let slotCount = r.u32() as i32;
       if r.failed {
         return -1;
       }
       let mut slots: Array[AbiSlot] = Array.new();
-      let mut j = 0;
-      while j < slotCount {
+      for _ in 0..slotCount {
         let offset = r.u32();
         let edge = readEdge(r, sectionPool);
         if r.failed {
           return -1;
         }
         slots.push(AbiSlot { offset, typeIndex: edge });
-        j += 1;
       }
       variants.push(AbiVariant { name: variantName, slots });
-      i += 1;
     }
     let row = pushComposite(
       sectionPool,
@@ -1248,131 +1236,101 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       let mut knownNodes: Array[bool] = Array.new();
       let mut nodeRows: Array[i32] = Array.new();
       let mut nodeCount = 0;
-      match spanOf(spans, RECORD_TYPES) {
-        None => {
+      // A missing required record answers None through ? — the same
+      // refusal the old two-arm match spelled, without the arm nesting.
+      let (s, e) = spanOf(spans, RECORD_TYPES)?;
+      r = Reader { b: module, pos: s, failed: false };
+      nodeCount = r.u32() as i32;
+      if r.failed {
+        return None;
+      }
+      for _ in 0..nodeCount {
+        if r.pos + 12 > e {
           return None;
-        },
-        Some((s, e)) => {
-          r = Reader { b: module, pos: s, failed: false };
-          nodeCount = r.u32() as i32;
-          if r.failed {
+        }
+        r.pos += 8; // the structural hash (recorded, never re-derived)
+        let bodyLength = r.rawU32();
+        if r.failed {
+          return None;
+        }
+        let nodeEnd = r.pos + bodyLength;
+        if nodeEnd > e {
+          return None;
+        }
+        let kindCode = r.byte();
+        if r.failed {
+          return None;
+        }
+        // A known composite kind decodes; anything else skips (the
+        // frame makes it skippable — the forward-compatibility law).
+        if kindCode >= 4 && kindCode <= 7 {
+          let idx = readNodeBody(r, kindCode, sectionPool, nodeRows);
+          if r.failed || idx < 0 || r.pos != nodeEnd {
             return None;
           }
-          let mut i = 0;
-          while i < nodeCount {
-            if r.pos + 12 > e {
-              return None;
-            }
-            r.pos += 8; // the structural hash (recorded, never re-derived)
-            let bodyLength = r.rawU32();
-            if r.failed {
-              return None;
-            }
-            let nodeEnd = r.pos + bodyLength;
-            if nodeEnd > e {
-              return None;
-            }
-            let kindCode = r.byte();
-            if r.failed {
-              return None;
-            }
-            // A known composite kind decodes; anything else skips (the
-            // frame makes it skippable — the forward-compatibility law).
-            if kindCode >= 4 && kindCode <= 7 {
-              let idx = readNodeBody(r, kindCode, sectionPool, nodeRows);
-              if r.failed || idx < 0 || r.pos != nodeEnd {
-                return None;
-              }
-              knownNodes.push(true);
-            } else {
-              r.pos = nodeEnd;
-              knownNodes.push(false);
-              sectionPool.push(placeholderRow());
-              nodeRows.push(sectionPool.len() - 1);
-            }
-            i += 1;
-          }
-          if r.pos != e {
-            return None;
-          }
-        },
+          knownNodes.push(true);
+        } else {
+          r.pos = nodeEnd;
+          knownNodes.push(false);
+          sectionPool.push(placeholderRow());
+          nodeRows.push(sectionPool.len() - 1);
+        }
+      }
+      if r.pos != e {
+        return None;
       }
       // The active set the cycle law guards: one row per node.
       let mut active: Array[bool] = Array.new();
-      let mut k = 0;
-      while k < nodeCount {
+      for _ in 0..nodeCount {
         active.push(false);
-        k += 1;
       }
       // The identity: the compiler version string, the build id beside it
       // (consumed; the rho surface does not expose it).
       let mut compiler = "";
       let mut buildId = "";
-      match spanOf(spans, RECORD_IDENTITY) {
-        None => {
-          return None;
-        },
-        Some((s, e)) => {
-          r = Reader { b: module, pos: s, failed: false };
-          compiler = r.name();
-          // The build id rides beside the compiler version: the string the
-          // build's --build-id spelled, empty when the build named none.
-          buildId = r.name();
-          if r.failed || r.pos != e {
-            return None;
-          }
-        },
+      let (s, e) = spanOf(spans, RECORD_IDENTITY)?;
+      r = Reader { b: module, pos: s, failed: false };
+      compiler = r.name();
+      // The build id rides beside the compiler version: the string the
+      // build's --build-id spelled, empty when the build named none.
+      buildId = r.name();
+      if r.failed || r.pos != e {
+        return None;
       }
       // The features and the capabilities: name lists.
       let mut features: Array[string] = Array.new();
       let mut capabilities: Array[string] = Array.new();
-      match spanOf(spans, RECORD_FEATURES) {
-        None => {
-          return None;
-        },
-        Some((s, e)) => {
-          r = Reader { b: module, pos: s, failed: false };
-          let count = r.u32() as i32;
-          if r.failed {
-            return None;
-          }
-          let mut i = 0;
-          while i < count {
-            let f = r.name();
-            if r.failed {
-              return None;
-            }
-            features.push(f);
-            i += 1;
-          }
-          if r.pos != e {
-            return None;
-          }
-        },
+      let (s, e) = spanOf(spans, RECORD_FEATURES)?;
+      r = Reader { b: module, pos: s, failed: false };
+      let count = r.u32() as i32;
+      if r.failed {
+        return None;
       }
-      match spanOf(spans, RECORD_CAPABILITIES) {
-        None => {
+      for _ in 0..count {
+        let f = r.name();
+        if r.failed {
           return None;
-        },
-        Some((s, e)) => {
-          r = Reader { b: module, pos: s, failed: false };
-          let count = r.u32() as i32;
-          if r.failed {
-            return None;
-          }
-          let mut i = 0;
-          while i < count {
-            let c = r.name();
-            if r.failed {
-              return None;
-            }
-            capabilities.push(c);
-            i += 1;
-          }
-          if r.pos != e {
-            return None;
-          }
-        },
+        }
+        features.push(f);
+      }
+      if r.pos != e {
+        return None;
+      }
+      let (s, e) = spanOf(spans, RECORD_CAPABILITIES)?;
+      r = Reader { b: module, pos: s, failed: false };
+      let count = r.u32() as i32;
+      if r.failed {
+        return None;
+      }
+      for _ in 0..count {
+        let c = r.name();
+        if r.failed {
+          return None;
+        }
+        capabilities.push(c);
+      }
+      if r.pos != e {
+        return None;
       }
       // The exported types: pool node ids, materialized (children first),
       // each row carrying its face byte (abi 1.5): 0 the value face, 1 the
@@ -1380,159 +1338,128 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       // naming the wasm export whose signature row spells the method whole.
       let mut types: Array[i32] = Array.new();
       let mut handles: Array[AbiHandle] = Array.new();
-      match spanOf(spans, RECORD_EXPORTED_TYPES) {
-        None => {
+      let (s, e) = spanOf(spans, RECORD_EXPORTED_TYPES)?;
+      r = Reader { b: module, pos: s, failed: false };
+      let count = r.u32() as i32;
+      if r.failed {
+        return None;
+      }
+      for _ in 0..count {
+        let id = r.u32() as i32;
+        if r.failed || id >= nodeCount || !knownNodes[id] {
           return None;
-        },
-        Some((s, e)) => {
-          r = Reader { b: module, pos: s, failed: false };
-          let count = r.u32() as i32;
+        }
+        // The face byte (abi 1.5): 0 the value face, 1 the handle face
+        // with its method table (a u32 count, then that many method
+        // names, each naming the wasm export whose signature row spells
+        // the method whole). One byte per row — the method names ride
+        // into the handles table below, because the pairing law needs
+        // them after the export rows decode. The rho surface does not
+        // expose faces, but the bytes must be consumed — a row read
+        // short leaves the walk's own cursor inside the record and the
+        // section refuses.
+        let face = r.byte();
+        if r.failed {
+          return None;
+        }
+        let mut methods: Array[string] = Array.new();
+        if face == 1 {
+          let methodCount = r.u32() as i32;
           if r.failed {
             return None;
           }
-          let mut i = 0;
-          while i < count {
-            let id = r.u32() as i32;
-            if r.failed || id >= nodeCount || !knownNodes[id] {
-              return None;
-            }
-            // The face byte (abi 1.5): 0 the value face, 1 the handle face
-            // with its method table (a u32 count, then that many method
-            // names, each naming the wasm export whose signature row spells
-            // the method whole). One byte per row — the method names ride
-            // into the handles table below, because the pairing law needs
-            // them after the export rows decode. The rho surface does not
-            // expose faces, but the bytes must be consumed — a row read
-            // short leaves the walk's own cursor inside the record and the
-            // section refuses.
-            let face = r.byte();
+          for _ in 0..methodCount {
+            let methodName = r.name();
             if r.failed {
               return None;
             }
-            let mut methods: Array[string] = Array.new();
-            if face == 1 {
-              let methodCount = r.u32() as i32;
-              if r.failed {
-                return None;
-              }
-              let mut m = 0;
-              while m < methodCount {
-                let methodName = r.name();
-                if r.failed {
-                  return None;
-                }
-                methods.push(methodName);
-                m += 1;
-              }
-            } else if face != 0 {
-              return None;
-            }
-            let resolved = materialize(sectionPool, nodeRows[id], active, nodeRows, pool);
-            if resolved == -1 {
-              r.failed = true;
-              return None;
-            }
-            match pool[resolved].kind {
-              ValueKind.StructV => {
-                types.push(resolved);
-              },
-              ValueKind.EnumV => {
-                types.push(resolved);
-              },
-              _ => {
-                r.failed = true;
-                return None;
-              },
-            }
-            if face == 1 {
-              handles.push(AbiHandle { typeIndex: resolved, methods });
-            }
-            i += 1;
+            methods.push(methodName);
           }
-          if r.pos != e {
+        } else if face != 0 {
+          return None;
+        }
+        let resolved = materialize(sectionPool, nodeRows[id], active, nodeRows, pool);
+        if resolved == -1 {
+          r.failed = true;
+          return None;
+        }
+        match pool[resolved].kind {
+          ValueKind.StructV => {
+            types.push(resolved);
+          },
+          ValueKind.EnumV => {
+            types.push(resolved);
+          },
+          _ => {
+            r.failed = true;
             return None;
-          }
-        },
+          },
+        }
+        if face == 1 {
+          handles.push(AbiHandle { typeIndex: resolved, methods });
+        }
+      }
+      if r.pos != e {
+        return None;
       }
       // The exports: the wasm export section's order, plumbing included.
       let mut exports: Array[AbiExport] = Array.new();
-      match spanOf(spans, RECORD_EXPORTS) {
-        None => {
+      let (s, e) = spanOf(spans, RECORD_EXPORTS)?;
+      r = Reader { b: module, pos: s, failed: false };
+      let count = r.u32() as i32;
+      if r.failed {
+        return None;
+      }
+      for _ in 0..count {
+        let name = r.name();
+        let kindByte = r.byte();
+        if r.failed {
           return None;
-        },
-        Some((s, e)) => {
-          r = Reader { b: module, pos: s, failed: false };
-          let count = r.u32() as i32;
-          if r.failed {
-            return None;
-          }
-          let mut i = 0;
-          while i < count {
-            let name = r.name();
-            let kindByte = r.byte();
+        }
+        let kind = match kindByte {
+          0 => Some(ExportKind.Fn),
+          2 => Some(ExportKind.Memory),
+          3 => Some(ExportKind.Global),
+          _ => None,
+        };
+        match kind {
+          Some(k) => {
+            let paramCount = r.u32() as i32;
             if r.failed {
               return None;
             }
-            let mut kind: Option[ExportKind] = None;
-            if kindByte == 0 {
-              kind = Some(ExportKind.Fn);
+            let mut params: Array[AbiParam] = Array.new();
+            for _ in 0..paramCount {
+              params.push(readParam(r, sectionPool, active, nodeRows, pool, true)?);
             }
-            if kindByte == 2 {
-              kind = Some(ExportKind.Memory);
+            let hasResult = r.byte();
+            if r.failed || hasResult != 0 && hasResult != 1 {
+              return None;
             }
-            if kindByte == 3 {
-              kind = Some(ExportKind.Global);
-            }
-            match kind {
-              Some(k) => {
-                let paramCount = r.u32() as i32;
-                if r.failed {
-                  return None;
-                }
-                let mut params: Array[AbiParam] = Array.new();
-                let mut j = 0;
-                while j < paramCount {
-                  match readParam(r, sectionPool, active, nodeRows, pool, true) {
-                    Some(p) => {
-                      params.push(p);
-                    },
-                    None => {
-                      return None;
-                    },
-                  }
-                  j += 1;
-                }
-                let hasResult = r.byte();
-                if r.failed || hasResult != 0 && hasResult != 1 {
-                  return None;
-                }
-                let mut resultIndex = -1;
-                if hasResult == 1 {
-                  let edge = readEdge(r, sectionPool);
-                  if r.failed {
-                    return None;
-                  }
-                  resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
-                  if resultIndex == -1 {
-                    r.failed = true;
-                    return None;
-                  }
-                }
-                exports.push(
-                  AbiExport { name, kind: k, params, hasResult: hasResult == 1, resultIndex },
-                );
-              },
-              None => {
+            let mut resultIndex = -1;
+            if hasResult == 1 {
+              let edge = readEdge(r, sectionPool);
+              if r.failed {
+                return None;
+              }
+              resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
+              if resultIndex == -1 {
                 r.failed = true;
                 return None;
-              },
+              }
             }
-            i += 1;
-          }
-          if r.pos != e {
+            exports.push(
+              AbiExport { name, kind: k, params, hasResult: hasResult == 1, resultIndex },
+            );
+          },
+          None => {
+            r.failed = true;
             return None;
-          }
-        },
+          },
+        }
+      }
+      if r.pos != e {
+        return None;
       }
       // The handle faces' pairing law: every method name a face row
       // carries names the wasm export whose row spells the method whole —
@@ -1556,91 +1483,74 @@ pub fn readAbi(module: Bytes) -> Option[Abi] {
       // The imports: the reachable externs, keyed by the (module, field)
       // pair; an extern refuses defaults, so no has-default bytes ride.
       let mut imports: Array[AbiImport] = Array.new();
-      match spanOf(spans, RECORD_IMPORTS) {
-        None => {
+      let (s, e) = spanOf(spans, RECORD_IMPORTS)?;
+      r = Reader { b: module, pos: s, failed: false };
+      let count = r.u32() as i32;
+      if r.failed {
+        return None;
+      }
+      for _ in 0..count {
+        let moduleName = r.name();
+        let fieldName = r.name();
+        let paramCount = r.u32() as i32;
+        if r.failed {
           return None;
-        },
-        Some((s, e)) => {
-          r = Reader { b: module, pos: s, failed: false };
-          let count = r.u32() as i32;
+        }
+        let mut params: Array[AbiParam] = Array.new();
+        for _ in 0..paramCount {
+          params.push(readParam(r, sectionPool, active, nodeRows, pool, false)?);
+        }
+        let hasResult = r.byte();
+        if r.failed || hasResult != 0 && hasResult != 1 {
+          return None;
+        }
+        let mut resultIndex = -1;
+        if hasResult == 1 {
+          let edge = readEdge(r, sectionPool);
           if r.failed {
             return None;
           }
-          let mut i = 0;
-          while i < count {
-            let moduleName = r.name();
-            let fieldName = r.name();
-            let paramCount = r.u32() as i32;
-            if r.failed {
-              return None;
-            }
-            let mut params: Array[AbiParam] = Array.new();
-            let mut j = 0;
-            while j < paramCount {
-              match readParam(r, sectionPool, active, nodeRows, pool, false) {
-                Some(p) => {
-                  params.push(p);
-                },
-                None => {
-                  return None;
-                },
-              }
-              j += 1;
-            }
-            let hasResult = r.byte();
-            if r.failed || hasResult != 0 && hasResult != 1 {
-              return None;
-            }
-            let mut resultIndex = -1;
-            if hasResult == 1 {
-              let edge = readEdge(r, sectionPool);
-              if r.failed {
-                return None;
-              }
-              resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
-              if resultIndex == -1 {
-                r.failed = true;
-                return None;
-              }
-            }
-            // The optional cells: a 0 byte spells the hard import, a 1 byte
-            // the `optional` extern, whose row then names the slot in the
-            // module's exported `rho_optional` table.
-            let optionalByte = r.byte();
-            if r.failed || optionalByte != 0 && optionalByte != 1 {
-              return None;
-            }
-            let mut optionalSlot = -1;
-            if optionalByte == 1 {
-              optionalSlot = r.u32() as i32;
-              if r.failed {
-                return None;
-              }
-            }
-            // The trailing throws cell: 0 the default propagate law, 1 the
-            // `throws`-marked group whose boundary catch wraps the row's
-            // own result into the JsError composite.
-            let throwsByte = r.byte();
-            if r.failed || throwsByte != 0 && throwsByte != 1 {
-              return None;
-            }
-            imports.push(
-              AbiImport {
-                module: moduleName,
-                field: fieldName,
-                params,
-                hasResult: hasResult == 1,
-                resultIndex,
-                optionalSlot,
-                throws: throwsByte == 1,
-              },
-            );
-            i += 1;
-          }
-          if r.pos != e {
+          resultIndex = resolveRef(sectionPool, edge, active, nodeRows, pool);
+          if resultIndex == -1 {
+            r.failed = true;
             return None;
           }
-        },
+        }
+        // The optional cells: a 0 byte spells the hard import, a 1 byte
+        // the `optional` extern, whose row then names the slot in the
+        // module's exported `rho_optional` table.
+        let optionalByte = r.byte();
+        if r.failed || optionalByte != 0 && optionalByte != 1 {
+          return None;
+        }
+        let mut optionalSlot = -1;
+        if optionalByte == 1 {
+          optionalSlot = r.u32() as i32;
+          if r.failed {
+            return None;
+          }
+        }
+        // The trailing throws cell: 0 the default propagate law, 1 the
+        // `throws`-marked group whose boundary catch wraps the row's
+        // own result into the JsError composite.
+        let throwsByte = r.byte();
+        if r.failed || throwsByte != 0 && throwsByte != 1 {
+          return None;
+        }
+        imports.push(
+          AbiImport {
+            module: moduleName,
+            field: fieldName,
+            params,
+            hasResult: hasResult == 1,
+            resultIndex,
+            optionalSlot,
+            throws: throwsByte == 1,
+          },
+        );
+      }
+      if r.pos != e {
+        return None;
       }
       Some(
         Abi {

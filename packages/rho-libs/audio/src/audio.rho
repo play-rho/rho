@@ -1165,10 +1165,12 @@ impl Clip {
       let frame = self.samples[k * ch..k * ch + ch];
       let mut peak = 0.0;
       for v in frame {
-        let a = if v as f64 < 0.0 {
-          0.0 - v as f64
+        // f32 widens where the value flows: the f64 expectation names
+        // both branches, no cast to spell.
+        let a: f64 = if v < 0.0 {
+          0.0 - v
         } else {
-          v as f64
+          v
         };
         if a > peak {
           peak = a;

@@ -216,10 +216,8 @@ pub fn contains(s: string, needle: string) -> bool {
 /// the empty string. O(count * len) bytes, exact.
 pub fn repeat(s: string, count: i32) -> string {
   let mut out = "";
-  let mut i = 0;
-  while i < count {
+  for _ in 0..count {
     out += s;
-    i += 1;
   }
   out
 }

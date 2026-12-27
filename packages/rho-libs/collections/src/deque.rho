@@ -93,10 +93,8 @@ struct Slot[T] {
 pub fn new[T]() -> Deque[T] {
   let mut buf: Array[Slot[T]] = Array.new();
   let hole: Slot[T] = Slot { v: None };
-  let mut i = 0;
-  while i < 4 {
+  for _ in 0..4 {
     buf.push(hole);
-    i += 1;
   }
   Deque { buf, head: 0, len: 0 }
 }
@@ -125,15 +123,11 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
   };
   let mut buf: Array[Slot[T]] = Array.new();
   let hole: Slot[T] = Slot { v: None };
-  let mut i = 0;
-  while i < cap {
+  for _ in 0..cap {
     buf.push(hole);
-    i += 1;
   }
-  let mut j = 0;
-  while j < n {
-    buf[j] = Slot { v: Some(items[j]) };
-    j += 1;
+  for j, item in items {
+    buf[j] = Slot { v: Some(item) };
   }
   Deque { buf, head: 0, len: n }
 }
@@ -418,10 +412,8 @@ impl Deque[T] {
     }
     let mut buf: Array[Slot[T]] = Array.new();
     let hole: Slot[T] = Slot { v: None };
-    let mut i = 0;
-    while i < 2 * cap {
+    for _ in 0..2 * cap {
       buf.push(hole);
-      i += 1;
     }
     let mut i2 = 0;
     while i2 < self.len {

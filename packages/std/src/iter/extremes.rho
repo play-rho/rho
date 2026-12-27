@@ -360,11 +360,14 @@ pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
   } else {
     n
   };
-  let total = xs.len();
-  let mut i = 0;
-  while i < count && i < total {
-    out.push(xs[i]);
-    i += 1;
+  // The same clamp law the copy spells: stop at the input's end.
+  let cap = if count < xs.len() {
+    count
+  } else {
+    xs.len()
+  };
+  for v in xs[0..cap] {
+    out.push(v);
   }
   out
 }

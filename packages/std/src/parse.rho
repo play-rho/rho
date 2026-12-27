@@ -340,10 +340,8 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
   let limbShift = k / 30;
   let bitShift = k - limbShift * 30;
   let mut out: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < limbShift {
+  for _ in 0..limbShift {
     out.push(0);
-    i += 1;
   }
   let mut carry: i64 = 0;
   for limb in a {
@@ -372,13 +370,16 @@ fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
   let bitShift = k - limbShift * 30;
   let mut sticky = false;
   // Bits below the cut: everything in limbs [0, limbShift) moved out whole,
-  // plus the low `bitShift` bits of limb `limbShift`.
-  let mut i = 0;
-  while i < limbShift && i < a.len() {
-    if a[i] != 0 {
+  // plus the low `bitShift` bits of limb `limbShift`. The scan clamps to a.
+  let cut = if limbShift < a.len() {
+    limbShift
+  } else {
+    a.len()
+  };
+  for v in a[0..cut] {
+    if v != 0 {
       sticky = true;
     }
-    i += 1;
   }
   if !sticky && bitShift > 0 && limbShift < a.len() {
     if a[limbShift] & (1i64 << bitShift) - 1 != 0 {
@@ -518,17 +519,15 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
     return failScanned("unexpected character", i);
   }
   // Concatenate integer and fraction digits; the fraction length moves the
-  // exponent (value = digits * 10^(exp10 - fracLen)).
+  // exponent (value = digits * 10^(exp10 - fracLen)). Two range walks: the
+  // fraction's digits sit past the '.' at intStart + intLen, and one slice
+  // of `cs` would move it out from under the second walk.
   let mut digits: Array[i64] = Array.new();
-  let mut k = intStart;
-  while k < intStart + intLen {
+  for k in intStart..intStart + intLen {
     digits.push(digitVal(cs[k], 10));
-    k += 1;
   }
-  let mut k2 = intStart + intLen + 1;
-  while k2 < intStart + intLen + 1 + fracLen {
+  for k2 in intStart + intLen + 1..intStart + intLen + 1 + fracLen {
     digits.push(digitVal(cs[k2], 10));
-    k2 += 1;
   }
   Ok(Scanned { neg, digits, exp10: exp10 - fracLen })
 }
@@ -640,10 +639,8 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     // Fast path (Clinger): mantissa below 2^53 times an exact table power
     // is one exact rounding.
     let mut m: i64 = 0;
-    let mut i = 0;
-    while i < keep {
-      m = m * 10 + digs[i];
-      i += 1;
+    for d in digs[0..keep] {
+      m = m * 10 + d;
     }
     if m < 9007199254740992 {
       let mf = m as f64;
@@ -801,10 +798,14 @@ fn bigShrRemainder(v: Array[i64], s: i32) -> Array[i64] {
   let limbShift = s / 30;
   let bitShift = s - limbShift * 30;
   let mut out: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < limbShift && i < v.len() {
-    out.push(v[i]);
-    i += 1;
+  // The kept limbs clamp to v (a short v copies whole).
+  let cap = if limbShift < v.len() {
+    limbShift
+  } else {
+    v.len()
+  };
+  for x in v[0..cap] {
+    out.push(x);
   }
   if bitShift > 0 && limbShift < v.len() {
     out.push(v[limbShift] & (1i64 << bitShift) - 1);

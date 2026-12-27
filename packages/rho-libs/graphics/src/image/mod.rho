@@ -269,10 +269,8 @@ pub struct Image {
 pub fn newImage(width: i32, height: i32) -> Image {
   let mut pixels: Bytes = Bytes.new(width * height * 3);
   let n = width * height * 3;
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     pixels.push(0);
-    i += 1;
   }
   Image { width, height, pixels }
 }
@@ -295,12 +293,11 @@ pub fn pixelsEqual(a: Image, b: Image) -> bool {
   if b.pixels.len() != n {
     return false;
   }
-  let mut i = 0;
-  while i < n {
-    if a.pixels[i] != b.pixels[i] {
+  // Equal lengths: the zip form walks the whole shared span.
+  for x, y in a.pixels, b.pixels {
+    if x != y {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -437,10 +434,8 @@ pub fn pngFromCanvasView(pixels: Bytes, w: i32, h: i32) -> Result[Bytes, ImageEr
   }
   let n = w * h * 4;
   let mut px = Bytes.new(n, 0);
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     px[i] = pixels[i];
-    i += 1;
   }
   Ok(encodePngRgba(Rgba { w, h, pixels: px }))
 }

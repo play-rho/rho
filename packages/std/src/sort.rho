@@ -397,14 +397,15 @@ pub fn fill[T](mut a: Array[T], v: T, start: i32, end: i32) -> i32 {
 pub fn retain[T](mut a: Array[T], keep: (T) -> bool) -> i32 {
   let n = a.len();
   let mut w = 0;
-  let mut i = 0;
-  while i < n {
-    let v = a[i];
+  // The walk reads each cell fresh off the live array (the for-index
+  // freshness law), and w never passes the cursor, so the compaction's
+  // own writes never clobber a cell the walk has not read yet. The plain
+  // for-in, not a slice: the compaction writes through the same array.
+  for v in a {
     if keep(v) {
       a[w] = v;
       w += 1;
     }
-    i += 1;
   }
   while a.len() > w {
     a.pop();

@@ -28,10 +28,9 @@ fn appendCubic(
   let q2 = m.matApply(x2, y2);
   let p3 = m.matApply(x, y);
   let pts = geom.flattenCubic(p0, q1, q2, p3, tol)?;
-  let mut k = 2;
-  while k < pts.len() {
-    xy.push(pts[k]);
-    k += 1;
+  // The first point is the previous curve's last: the copy starts at 2.
+  for v in pts[2..pts.len()] {
+    xy.push(v);
   }
   Ok(pts.len() / 2 - 1)
 }
@@ -52,10 +51,8 @@ fn appendQuad(
   let q1 = m.matApply(x1, y1);
   let p2 = m.matApply(x, y);
   let pts = geom.flattenQuad(p0, q1, p2, tol)?;
-  let mut k = 2;
-  while k < pts.len() {
-    xy.push(pts[k]);
-    k += 1;
+  for v in pts[2..pts.len()] {
+    xy.push(v);
   }
   Ok(pts.len() / 2 - 1)
 }

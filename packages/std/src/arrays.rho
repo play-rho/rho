@@ -116,10 +116,8 @@ pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
     b.len()
   };
   let mut out: Array[(T, U)] = Array.new(n);
-  let mut i = 0;
-  while i < n {
-    out.push((a[i], b[i]));
-    i += 1;
+  for x, y in a, b {
+    out.push((x, y));
   }
   out
 }
@@ -252,10 +250,8 @@ pub fn repeat[T](v: T, n: i32) -> Array[T] {
   };
   // Exactly `count` pushes follow: the reservation skips the growth chain.
   let mut out: Array[T] = Array.new(count);
-  let mut i = 0;
-  while i < count {
+  for _ in 0..count {
     out.push(v);
-    i += 1;
   }
   out
 }
@@ -358,14 +354,11 @@ pub fn range(start: i32, end: i32, step: i32) -> Array[i32] {
 /// Prints `a.b.c`, then `rho`.
 pub fn joinChars(xs: Array[char], sep: string) -> string {
   let mut out = "";
-  let n = xs.len();
-  let mut i = 0;
-  while i < n {
+  for i, x in xs {
     if i > 0 {
       out += sep;
     }
-    out += "${xs[i]}";
-    i += 1;
+    out += "${x}";
   }
   out
 }

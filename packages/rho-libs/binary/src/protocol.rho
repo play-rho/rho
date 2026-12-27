@@ -378,10 +378,7 @@ impl Table {
   pub fn tick(mut self, now: i64) -> Array[string] {
     let mut gone: Array[string] = Array.new();
     let mut kept: Array[Request] = Array.new();
-    let n = self.reqs.len();
-    let mut i = 0;
-    while i < n {
-      let r = self.reqs[i];
+    for i, r in self.reqs {
       if self.liveAt(i) {
         if r.deadline <= now {
           gone.push(r.name);
@@ -391,16 +388,12 @@ impl Table {
           kept.push(r);
         }
       }
-      i += 1;
     }
     // The compaction: the survivors' slots move, so the index re-points at
     // them — one pass over the kept set, the map ending with exactly one
     // entry per live request (the liveness law's other half).
-    let m = kept.len();
-    let mut j = 0;
-    while j < m {
-      self.bySeq.set(kept[j].seq, j);
-      j += 1;
+    for j, r in kept {
+      self.bySeq.set(r.seq, j);
     }
     self.reqs = kept;
     gone

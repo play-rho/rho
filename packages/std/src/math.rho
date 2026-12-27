@@ -2536,8 +2536,7 @@ pub fn divRound(a: f64, b: f64, m: RoundMode) -> f64 {
   // final remainder the exact sticky.
   let mut r = sa;
   let mut q = 0i64;
-  let mut i = 0;
-  while i < 55 {
+  for _ in 0..55 {
     r = r + r;
     if r >= sb {
       r = r - sb;
@@ -2545,7 +2544,6 @@ pub fn divRound(a: f64, b: f64, m: RoundMode) -> f64 {
     } else {
       q = q << 1;
     }
-    i += 1;
   }
   let t0 = msbOf(q);
   let e = ea - eb - 55 + t0;

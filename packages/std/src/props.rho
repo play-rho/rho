@@ -171,14 +171,12 @@ pub fn genString() -> Gen[string] {
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out = "";
-    let mut i = 0;
-    while i < n {
+    for _ in 0..n {
       let c = st.nextIntIn(32i64, 255i64);
       st = c.0;
       // `+=` is the amortized in-place append; reassigning through
       // interpolation of the whole previous string would be quadratic.
       out += "${c.1 as i32 as byte as char}";
-      i += 1;
     }
     (st, out)
   }, shrink: fn(v: string) -> Array[string] {
@@ -221,12 +219,10 @@ pub fn genArray[T](elemDraw: (random.Xo, i32) -> (random.Xo, T)) -> Gen[Array[T]
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out: Array[T] = Array.new();
-    let mut i = 0;
-    while i < n {
+    for _ in 0..n {
       let one = elemDraw(st, size);
       st = one.0;
       out.push(one.1);
-      i += 1;
     }
     (st, out)
   }, shrink: fn(v: Array[T]) -> Array[Array[T]] {
@@ -235,10 +231,8 @@ pub fn genArray[T](elemDraw: (random.Xo, i32) -> (random.Xo, T)) -> Gen[Array[T]
       let e: Array[T] = Array.new();
       out.push(e);
       let mut e2: Array[T] = Array.new();
-      let mut i = 0;
-      while i < v.len() / 2 {
-        e2.push(v[i]);
-        i += 1;
+      for x in v[0..v.len() / 2] {
+        e2.push(x);
       }
       out.push(e2);
     }
@@ -262,12 +256,10 @@ pub fn genBytes() -> Gen[Bytes] {
     let mut st = p.0;
     let n = p.1 as i32;
     let mut out = Bytes.new();
-    let mut i = 0;
-    while i < n {
+    for _ in 0..n {
       let b = st.nextIntIn(0i64, 255i64);
       st = b.0;
       out.push(b.1 as i32);
-      i += 1;
     }
     (st, out)
   }, shrink: fn(v: Bytes) -> Array[Bytes] {
@@ -277,17 +269,13 @@ pub fn genBytes() -> Gen[Bytes] {
       out.push(Bytes.new());
       if n > 1 {
         let mut half = Bytes.new();
-        let mut i = 0;
-        while i < n / 2 {
+        for i in 0..n / 2 {
           half.push(v[i]);
-          i += 1;
         }
         out.push(half);
         let mut shorter = Bytes.new();
-        let mut j = 0;
-        while j < n - 1 {
+        for j in 0..n - 1 {
           shorter.push(v[j]);
-          j += 1;
         }
         out.push(shorter);
       }

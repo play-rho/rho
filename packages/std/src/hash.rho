@@ -204,8 +204,7 @@ fn crc32TableBuild() -> Array[u32] {
   let mut n = 0;
   while n < 256 {
     let mut c = n as u32;
-    let mut k = 0;
-    while k < 8 {
+    for _ in 0..8 {
       if c & 1u32 == 1u32 {
         // The register rides u32, so `>>` IS the logical shift: the sign
         // bit cannot pollute the XOR even once the polynomial's top bit
@@ -214,7 +213,6 @@ fn crc32TableBuild() -> Array[u32] {
       } else {
         c = c >> 1;
       }
-      k += 1;
     }
     table.push(c);
     n += 1;
@@ -470,10 +468,8 @@ fn crc64TableBuild() -> Array[i64] {
   let mut n = 0;
   while n < 256 {
     let mut c = n as i64 << 56;
-    let mut k = 0;
-    while k < 8 {
+    for _ in 0..8 {
       c = c << 1 ^ c >> 63 & crc64Poly();
-      k += 1;
     }
     table.push(c);
     n += 1;

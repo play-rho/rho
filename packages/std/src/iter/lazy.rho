@@ -632,10 +632,8 @@ impl View for Lazy[T, U] {
           // survivors, copied fresh (the product's per-window array); no
           // per-accept shift anywhere in the walk.
           let mut win: Array[U] = Array.new(n);
-          let mut k = m - n;
-          while k < m {
+          for k in m - n..m {
             win.push(vals[k]);
-            k += 1;
           }
           out.push(win);
         }

@@ -634,10 +634,8 @@ pub fn writePdf(doc: Pdf) -> Bytes {
   // Object k's byte offset, 1-based; every byte of `doc` below is ASCII,
   // so the string length IS the byte offset (THE WRITER).
   let mut offs: Array[i32] = Array.new(total + 1);
-  let mut z = 0;
-  while z <= total {
+  for _ in 0..total + 1 {
     offs.push(0);
-    z += 1;
   }
   let mut out = "%PDF-1.4\n";
   offs[1] = out.len();
@@ -671,11 +669,9 @@ pub fn writePdf(doc: Pdf) -> Bytes {
   let xrefAt = out.len();
   out += "xref\n0 ${total + 1}\n";
   out += "0000000000 65535 f \n";
-  let mut o = 1;
-  while o <= total {
+  for o in 1..total + 1 {
     out += "${offs[o]}".padStart(10, '0');
     out += " 00000 n \n";
-    o += 1;
   }
   out += "trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n";
   out.intoBytes()

@@ -514,10 +514,8 @@ impl Reader {
       return Err(IoErr.Truncated(self.pos));
     }
     let mut out = Bytes.new(n);
-    let mut i = 0;
-    while i < n {
+    for _ in 0..n {
       out.push(self.take());
-      i += 1;
     }
     Ok(Some(out))
   }
@@ -550,10 +548,8 @@ impl Reader {
     let mut out = Bytes.new(self.unread());
     match self.src {
       IoSrc.Content(b) => {
-        let mut i = self.pos;
-        while i < b.len() {
+        for i in self.pos..b.len() {
           out.push(b[i]);
-          i += 1;
         }
         self.pos = b.len();
       },
@@ -817,11 +813,9 @@ impl Reader {
       return Err(IoErr.Truncated(self.pos));
     }
     let mut v: i64 = 0;
-    let mut k = 0;
-    while k < 8 {
+    for _ in 0..8 {
       let b = self.take();
       v = v << 8 | (b & 0xFF) as i64;
-      k += 1;
     }
     Ok(v)
   }

@@ -88,22 +88,21 @@ pub fn toLower(s: string) -> string {
 pub fn compare(a: string, b: string) -> i32 {
   let ca = a.chars();
   let cb = b.chars();
-  let na = ca.len();
-  let nb = cb.len();
-  let mut i = 0;
-  while i < na && i < nb {
-    let x = ca[i] as i32;
-    let y = cb[i] as i32;
-    if x < y {
+  // The zip form walks to the shorter side — exactly the shared prefix.
+  for x, y in ca, cb {
+    let xi = x as i32;
+    let yi = y as i32;
+    if xi < yi {
       return -1;
     }
-    if x > y {
+    if xi > yi {
       return 1;
     }
-    i += 1;
   }
   // One string is a prefix of the other (or they are equal): the shorter
   // sorts first.
+  let na = ca.len();
+  let nb = cb.len();
   if na < nb {
     return -1;
   }
@@ -142,16 +141,14 @@ fn upperFold(c: char) -> i32 {
 pub fn eqIgnoreCase(a: string, b: string) -> bool {
   let ca = a.chars();
   let cb = b.chars();
-  let n = ca.len();
-  if n != cb.len() {
+  if ca.len() != cb.len() {
     return false;
   }
-  let mut i = 0;
-  while i < n {
-    if upperFold(ca[i]) != upperFold(cb[i]) {
+  // Equal lengths: the zip form walks the whole shared length.
+  for x, y in ca, cb {
+    if upperFold(x) != upperFold(y) {
       return false;
     }
-    i += 1;
   }
   true
 }
@@ -227,22 +224,16 @@ pub fn editDistance(a: string, b: string) -> i32 {
   // re-seeded per row). Every slot of cur is written before it is read,
   // so the swap below reuses both arrays row after row.
   let mut prev: Array[i32] = Array.new();
-  let mut j = 0;
-  while j <= cn {
-    prev.push(j);
-    j += 1;
+  for v in 0..cn + 1 {
+    prev.push(v);
   }
   let mut cur: Array[i32] = Array.new();
-  j = 0;
-  while j <= cn {
+  for _ in 0..cn + 1 {
     cur.push(0);
-    j += 1;
   }
-  let mut i = 1;
-  while i <= rn {
+  for i in 1..rn + 1 {
     cur[0] = i;
-    j = 1;
-    while j <= cn {
+    for j in 1..cn + 1 {
       // The unit cost law: the diagonal costs 1 exactly when the two
       // characters differ; otherwise the cell is the best of the three
       // neighbors' one-step moves.
@@ -264,14 +255,12 @@ pub fn editDistance(a: string, b: string) -> i32 {
       } else {
         best
       };
-      j += 1;
     }
     // Swap the rows: prev becomes the row just finished, cur the scratch
     // the next row overwrites whole.
     let t = prev;
     prev = cur;
     cur = t;
-    i += 1;
   }
   prev[cn]
 }

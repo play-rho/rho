@@ -361,14 +361,11 @@ fn writeHeader(path: Array[Bytes], isArr: bool, mut out: Bytes) {
   } else {
     appendText(out, "[");
   }
-  let n = path.len();
-  let mut i = 0;
-  while i < n {
+  for i, key in path {
     if i > 0 {
       appendText(out, ".");
     }
-    writeKey(path[i], out);
-    i += 1;
+    writeKey(key, out);
   }
   if isArr {
     appendText(out, "]]\n");

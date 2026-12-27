@@ -11,10 +11,8 @@ import "std/math";
 fn applyLut(img: Image, lut: Array[i32]) -> Image {
   let mut out = blankImage(img.width, img.height);
   let n = img.width * img.height * 3;
-  let mut i = 0;
-  while i < n {
-    out.pixels.push(lut[img.pixels[i]]);
-    i += 1;
+  for p in img.pixels[0..n] {
+    out.pixels.push(lut[p]);
   }
   out
 }

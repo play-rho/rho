@@ -210,18 +210,15 @@ impl Omap[K, V] {
     // prices.
     let mut ks: Array[K] = Array.new(n + 1);
     let mut vs: Array[V] = Array.new(n + 1);
-    let mut i = 0;
-    while i < idx {
+    for i in 0..idx {
       ks.push(self.ks[i]);
       vs.push(self.vs[i]);
-      i += 1;
     }
     ks.push(k);
     vs.push(v);
-    while i < n {
+    for i in idx..n {
       ks.push(self.ks[i]);
       vs.push(self.vs[i]);
-      i += 1;
     }
     Omap { ks, vs, less: self.less }
   }
@@ -378,11 +375,8 @@ impl Omap[K, V] {
   /// iteration story of this module, `for (k, v) in m.pairs()`.
   pub fn pairs(self) -> Array[(K, V)] {
     let mut out: Array[(K, V)] = Array.new(self.ks.len());
-    let n = self.ks.len();
-    let mut i = 0;
-    while i < n {
-      out.push((self.ks[i], self.vs[i]));
-      i += 1;
+    for k, v in self.ks, self.vs {
+      out.push((k, v));
     }
     out
   }

@@ -16286,10 +16286,8 @@ fn decomposeAll(dec: DecompTable, cs: Array[char]) -> Array[i32] {
       }
       if lo < dec.keys.len() && dec.keys[lo] == cp {
         let to = dec.offs[lo + 1];
-        let mut k = dec.offs[lo];
-        while k < to {
+        for k in dec.offs[lo]..to {
           cps.push(dec.vals[k]);
-          k += 1;
         }
       } else {
         cps.push(cp);
@@ -16341,14 +16339,14 @@ fn compose(cps: Array[i32], pt: PairTable, cc: Ranges) -> Array[i32] {
   let mut out: Array[i32] = Array.new();
   let mut starter = -1;
   let mut lastCC = 0;
-  let mut i = 0;
-  while i < cps.len() {
-    let ccv = rangesAt(cc, cps[i]);
+  for cp in cps {
+    let ccv = rangesAt(cc, cp);
     if starter >= 0 && (lastCC == 0 || lastCC < ccv) {
-      let c = composePair(pt, out[starter], cps[i]);
+      let c = composePair(pt, out[starter], cp);
       if c >= 0 {
         out[starter] = c;
-        i += 1;
+        // The composed mark never lands: the for-in continue moves the
+        // walk to the next code point, exactly the old skip-one.
         continue;
       }
     }
@@ -16358,8 +16356,7 @@ fn compose(cps: Array[i32], pt: PairTable, cc: Ranges) -> Array[i32] {
     } else {
       lastCC = ccv;
     }
-    out.push(cps[i]);
-    i += 1;
+    out.push(cp);
   }
   out
 }

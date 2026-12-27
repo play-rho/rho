@@ -392,8 +392,7 @@ fn writeFrameEntry(mut st: TableState, mut states: Map[string, i32], v: TomlValu
   let n = st.keys.len();
   let mut path: Array[Seg] = pathCopy(st.base);
   let mut ents = st.ents;
-  let mut i = 0;
-  while i < n - 1 {
+  for i in 0..n - 1 {
     let seg = Seg { key: st.keys[i], idx: 0 - 1 };
     path.push(seg);
     let sk = stateKey(path);
@@ -421,7 +420,6 @@ fn writeFrameEntry(mut st: TableState, mut states: Map[string, i32], v: TomlValu
       },
       _ => return 20,
     }
-    i += 1;
   }
   let seg = Seg { key: st.keys[n - 1], idx: 0 - 1 };
   path.push(seg);

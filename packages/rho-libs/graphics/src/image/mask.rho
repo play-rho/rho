@@ -49,8 +49,7 @@ impl Mask {
     }
     let mut out = maskClear(self.w, self.h);
     let n = self.w * self.h;
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       let va = self.cov[i] as i32;
       let vb = b.cov[i] as i32;
       out.cov[i] = if va > vb {
@@ -58,7 +57,6 @@ impl Mask {
       } else {
         vb
       };
-      i += 1;
     }
     Ok(out)
   }
@@ -69,10 +67,8 @@ impl Mask {
 pub fn maskClear(w: i32, h: i32) -> Mask {
   let mut cov: Bytes = Bytes.new(w * h);
   let n = w * h;
-  let mut i = 0;
-  while i < n {
+  for _ in 0..n {
     cov.push(0);
-    i += 1;
   }
   Mask { w, h, cov }
 }
@@ -83,10 +79,8 @@ pub fn maskClear(w: i32, h: i32) -> Mask {
 pub fn maskFromAlpha(img: Rgba) -> Mask {
   let mut out = maskClear(img.w, img.h);
   let n = img.w * img.h;
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     out.cov[i] = img.pixels[i * 4 + 3];
-    i += 1;
   }
   out
 }

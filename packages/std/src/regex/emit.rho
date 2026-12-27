@@ -169,17 +169,14 @@ fn splitTo(sp: i32, target: i32, lazy: bool) -> Cell {
 fn emitAlt(mut prog: Array[Cell], list: Array[Ast], patLen: i32) -> Result[Frag, RegexErr] {
   let k = list.len();
   let mut splits: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < k - 1 {
+  for _ in 0..k - 1 {
     let sp = emitSplit00(prog, patLen)?;
     splits.push(sp);
-    i += 1;
   }
   let mut entries: Array[i32] = Array.new();
   let mut allOuts: Array[i32] = Array.new();
-  i = 0;
-  while i < k {
-    let f = emitAst(prog, list[i], patLen)?;
+  for ast in list {
+    let f = emitAst(prog, ast, patLen)?;
     entries.push(f.entry);
     let mut outs = f.outs;
     if outs.len() == 0 {
@@ -190,17 +187,14 @@ fn emitAlt(mut prog: Array[Cell], list: Array[Ast], patLen: i32) -> Result[Frag,
     for o in outs {
       allOuts.push(o);
     }
-    i += 1;
   }
-  i = 0;
-  while i < k - 1 {
+  for i in 0..k - 1 {
     let secondTarget = if i + 1 < k - 1 {
       splits[i + 1]
     } else {
       entries[k - 1]
     };
     prog[splits[i]] = Cell { inst: Inst.Split(entries[i], secondTarget) };
-    i += 1;
   }
   Ok(Frag { entry: splits[0], outs: allOuts })
 }
@@ -252,8 +246,7 @@ fn emitRepeat(
         let mut outs = head.1;
         let cnt = m - n;
         let mut exits: Array[i32] = Array.new();
-        let mut k = 0;
-        while k < cnt {
+        for _ in 0..cnt {
           let sp = emitSplit00(prog, patLen)?;
           if entry == -1 {
             entry = sp;
@@ -263,7 +256,6 @@ fn emitRepeat(
           prog[sp] = splitTo(sp, f.entry, lazy);
           exits.push(exitSite(sp, lazy));
           outs = f.outs;
-          k += 1;
         }
         let mut merged: Array[i32] = Array.new();
         for e in exits {
@@ -307,8 +299,7 @@ fn emitCopies(
 ) -> Result[(i32, Array[i32]), RegexErr] {
   let mut entry = -1;
   let mut outs: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < count {
+  for _ in 0..count {
     let f = emitAst(prog, child, patLen)?;
     if entry == -1 {
       entry = f.entry;
@@ -316,7 +307,6 @@ fn emitCopies(
       patchAll(prog, outs, f.entry);
     }
     outs = f.outs;
-    i += 1;
   }
   Ok((entry, outs))
 }
