@@ -9,7 +9,7 @@ import {
   TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
 } from "../src/index.js";
-import type { IrInstr, IrModule } from "../src/index.js";
+import type { IrFunc, IrInstr, IrModule } from "../src/index.js";
 
 /** Compile (TCO on unless overridden), run main(), and leak-check. */
 async function runMain(
@@ -385,11 +385,27 @@ ${churn}
   function loweredWalkWithFlag(): { ir: IrModule; flagSlot: number } {
     const checked = check(MATCH_WALK);
     assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
-    const ir = lowerModule(checked);
+    // The pins here are release-shape pins: the returned ir is the RELEASE
+    // lowering (default options). The flag temp is only FOUND through a
+    // second, debug lowering — a debug build mints the `$t<count>.<label>`
+    // labels (a release build leaves them absent, per the release lever),
+    // and it stamps instruction spans the release body does not carry, so
+    // the debug body is never the pin's subject. What lets the slot index
+    // carry over is minting order: both lowerings declare the same locals
+    // in the same order, and that is pinned right here, so a future
+    // lowering that breaks the carry-over fails loudly instead of injecting
+    // a violation into the wrong slot.
+    const ir = lowerModule(checked, {});
+    const debugIr = lowerModule(checked, { debug: true });
     const fn = ir.funcs.find((f) => f.name === "walk");
     assert.ok(fn, "walk lowered");
-    for (const instr of fn.body) {
-      if (instr.k === "declareLocal" && fn.locals[instr.local]?.name?.endsWith(".armOk")) {
+    const debugFn = debugIr.funcs.find((f) => f.name === "walk");
+    assert.ok(debugFn, "walk lowered (debug)");
+    const declared = (f: IrFunc): number[] =>
+      f.body.filter((i) => i.k === "declareLocal").map((i) => i.local);
+    assert.deepEqual(declared(fn), declared(debugFn), "debug and release mint the same locals in the same order");
+    for (const instr of debugFn.body) {
+      if (instr.k === "declareLocal" && debugFn.locals[instr.local]?.name?.endsWith(".armOk")) {
         return { ir, flagSlot: instr.local };
       }
     }
