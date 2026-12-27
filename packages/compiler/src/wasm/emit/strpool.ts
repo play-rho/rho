@@ -9,7 +9,7 @@ import { STR_CAP, STR_DATA, STR_IDX } from "./layout.js";
 /** One data segment as the plan carries it (the same shape datasection.ts builds). */
 interface StringPoolSegment {
   addr: number;
-  bytes: number[];
+  bytes: Uint8Array;
 }
 
 /** The pruned pool's emit plan: the data segments, their byte weight, and the live spans. */
@@ -254,12 +254,13 @@ export function planStringPoolSegments(input: {
   let runSpans: { start: number; end: number }[] = [];
   const flushRun = (): void => {
     if (runStart < 0) return;
-    const bytes = new Array<number>(runEnd - runStart).fill(0);
+    // The run's bytes start zeroed (a fresh Uint8Array is exactly that) and
+    // every live entry's span copies in one `set` from the marked blob — the
+    // per-element walk it replaced paid a read per byte.
+    const bytes = new Uint8Array(runEnd - runStart);
     for (const span of runSpans) {
       if (span.start < runEnd && span.end > runStart) {
-        for (let i = span.start; i < span.end; i++) {
-          bytes[i - runStart] = pool.bytes[i]!;
-        }
+        bytes.set(pool.bytes.subarray(span.start, span.end), span.start - runStart);
       }
     }
     segments.push({ addr: poolBase + runStart, bytes });

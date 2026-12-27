@@ -110,6 +110,7 @@ import { sha256Hex } from "./sha256.js";
 import type { PendingClosure } from "./lower/shared.js";
 import type { Lowerer } from "./lower/core.js";
 import type { IrFunc } from "./ir.js";
+import type { ByteWriter } from "./wasm/encoder.js";
 
 /**
  * The incremental layer's debug trace knob (`RHO_INCREMENTAL_DEBUG`), read
@@ -864,7 +865,10 @@ interface RecordedUnit {
 
 /** The lowerer's mutable internals, as the session reads them. */
 interface LowererInternals {
-  poolBytes: number[];
+  /** The static string pool's growable bytes; `truncate` is the rollback's
+   * `number[].length` truncation (the replay fallback undoes a unit's
+   * appended suffix). */
+  poolBytes: ByteWriter;
   poolEntries: Map<string, unknown>;
   table: string[];
   closureCounter: number;
@@ -1537,7 +1541,7 @@ export class ReuseSession {
     unit: RecordedUnit,
   ): void {
     for (const key of addedPoolKeys) l.poolEntries.delete(key);
-    l.poolBytes.length = saved.poolLen;
+    l.poolBytes.truncate(saved.poolLen);
     l.table.length = saved.tableLen;
     for (const key of addedSlotKeys) {
       l.fnRefSlots.delete(key);

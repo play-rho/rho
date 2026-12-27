@@ -1,5 +1,6 @@
 // The lowering pass: Lowerer state, construction and shared emit helpers, plus the fragment method contract.
 
+import { ByteWriter } from "../wasm/encoder.js";
 import {
   ArrayLitExpr,
   AssignStmt,
@@ -93,10 +94,8 @@ import {
   LabeledJumpSite,
   LoopCtx,
   MatchValue,
-  POOL_PUSH_CHUNK,
   PendingClosure,
   ScopeEntry,
-  i32LeBytes,
   isUnitType,
 } from "./shared.js";
 
@@ -209,7 +208,15 @@ export class Lowerer {
    */
   readonly sourceText: string | undefined;
   readonly displayPath: string | undefined;
-  readonly poolBytes: number[] = [];
+  /**
+   * The static string pool's bytes, grown through a ByteWriter (a doubling
+   * Uint8Array): one host-heap byte per pool byte, and a literal's bytes copy
+   * in one `set` — the number[] it replaced cost ~8 bytes of host heap per
+   * pool byte and pushed per element. lower.ts compacts it to an exact-size
+   * Uint8Array when the IR module is built (the writer's doubling buffer may
+   * run ~2x the pool).
+   */
+  readonly poolBytes: ByteWriter = new ByteWriter(256);
   readonly poolEntries = new Map<string, { offset: number; len: number; idxOff?: number }>();
   /**
    * Aggregate-constant mentions awaiting their static addresses. A mention
@@ -549,7 +556,7 @@ export class Lowerer {
   addString(value: string): { offset: number; len: number; idxOff?: number } {
     const existing = this.poolEntries.get(value);
     if (existing !== undefined) return existing;
-    const encoded = Array.from(new TextEncoder().encode(value));
+    const encoded = new TextEncoder().encode(value);
     // Every literal becomes a complete string OBJECT in the static pool whose
     // strong-rc header carries the immortal sentinel: dup and drop are no-ops
     // on it and in-place concat refuses it, so the literal never heap-freys
@@ -557,15 +564,14 @@ export class Lowerer {
     // strong_rc, weak_rc, type tag, len, capacity, the side-index slot, then
     // the UTF-8 bytes, padded so the next object starts 4-byte aligned.
     const offset = this.poolBytes.length;
-    const immortal: number[] = [
-      ...i32LeBytes(IMMORTAL_RC),
-      0, 0, 0, 0, // weak_rc
-      ...i32LeBytes(STRING_TYPE_TAG),
-      ...i32LeBytes(encoded.length),
-      ...i32LeBytes(encoded.length), // capacity
-      0, 0, 0, 0, // side-index slot: 0 = not built; patched below for non-ASCII
-      ...encoded,
-    ];
+    this.poolBytes
+      .rawU32(IMMORTAL_RC)
+      .rawU32(0) // weak_rc
+      .rawU32(STRING_TYPE_TAG)
+      .rawU32(encoded.length)
+      .rawU32(encoded.length) // capacity
+      .rawU32(0); // side-index slot: 0 = not built; patched below for non-ASCII
+    this.poolBytes.raw(encoded);
     // A literal that holds a non-ASCII scalar carries its side index in the
     // pool too: the scalar-count word, then the byte offset of each scalar
     // (strictly increasing), appended after the object and patched into the
@@ -574,8 +580,11 @@ export class Lowerer {
     // the slot 0 — its character index IS the byte index.
     let idxOff: number | undefined;
     if (encoded.some((b) => b >= 0x80)) {
-      while (immortal.length % 4 !== 0) immortal.push(0);
-      idxOff = offset + immortal.length;
+      while (this.poolBytes.length % 4 !== 0) this.poolBytes.byte(0);
+      // The writer's length IS the pool-relative offset: the side index
+      // lands right here, after the padded object (the old number[] formula
+      // spelled the same point as `offset + immortal.length`).
+      idxOff = this.poolBytes.length;
       const offsets: number[] = [];
       let i = 0;
       while (i < encoded.length) {
@@ -583,16 +592,10 @@ export class Lowerer {
         const b = encoded[i]!;
         i += b < 0x80 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4;
       }
-      immortal.push(...i32LeBytes(offsets.length));
-      for (const off of offsets) immortal.push(...i32LeBytes(off));
+      this.poolBytes.rawU32(offsets.length);
+      for (const off of offsets) this.poolBytes.rawU32(off);
     }
-    while (immortal.length % 4 !== 0) immortal.push(0);
-    // Copy in bounded chunks: spreading `immortal` into push() passes every
-    // byte as a call argument, and a large literal (~100KB and up) overflows
-    // the engine's argument-count limit with a RangeError.
-    for (let i = 0; i < immortal.length; i += POOL_PUSH_CHUNK) {
-      this.poolBytes.push(...immortal.slice(i, i + POOL_PUSH_CHUNK));
-    }
+    while (this.poolBytes.length % 4 !== 0) this.poolBytes.byte(0);
     const entry: { offset: number; len: number; idxOff?: number } = { offset, len: encoded.length };
     if (idxOff !== undefined) entry.idxOff = idxOff;
     this.poolEntries.set(value, entry);

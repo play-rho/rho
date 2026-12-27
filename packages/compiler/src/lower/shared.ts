@@ -93,14 +93,6 @@ export function isStepSpillableWasm(w: WasmVal | "none"): w is WasmVal {
  */
 export const STATIC_STRING_DATA_OFFSET = 24;
 
-/**
- * Largest run of pool bytes copied per `push` call. Function-call spreads have
- * an engine argument-count limit (~64K in V8), so one literal's bytes must
- * never go through a single spread; chunks of this size keep every call far
- * under it.
- */
-export const POOL_PUSH_CHUNK = 4096;
-
 export const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
   "+": "add",
   "-": "sub",
