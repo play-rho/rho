@@ -200,12 +200,17 @@ return class extends Base {
     const base = instance.def.genericBase;
     const args = instance.def.typeArgs;
     if (base === undefined || args === undefined) {
-      // A concrete type's own-parameter method (an inherent `impl Suite` or
-      // an `ext Circle` block): the collection registered the declaration in
-      // the per-call-site template table with no owner bindings to fix, so
-      // the call infers the method's own parameters from its arguments —
-      // exactly the generic impl's shape minus the owner family.
-      const method = this.concreteGenericMethods.get(instance.def.name)?.get(methodName);
+      // A concrete type's own-parameter method (an inherent `impl Suite`, a
+      // trait impl serving a generic requirement, or an `ext Circle` block):
+      // the collection registered the declaration in the per-call-site
+      // template table with no owner bindings to fix, so the call infers the
+      // method's own parameters from its arguments — exactly the generic
+      // impl's shape minus the owner family. The trait-impl entry carries
+      // the trait's name onto every materialized signature (the
+      // static-dispatch law's table).
+      const inherent = this.concreteGenericMethods.get(instance.def.name)?.get(methodName);
+      const traitServed = inherent === undefined ? this.traitGenericMethods.get(instance.def.name)?.get(methodName) : undefined;
+      const method = inherent ?? traitServed?.decl;
       if (method === undefined) return undefined;
       return {
         method,
@@ -216,6 +221,7 @@ return class extends Base {
         mangleBase: `${instance.def.name}__${methodName}`,
         displayKey: displayTypeName(instance.def.name),
         originLabel: `impl ${instance.def.name}`,
+        ...(inherent === undefined && traitServed !== undefined ? { traitName: traitServed.traitName } : {}),
       };
     }
     const entries = this.matchingGenericImpls(base, args, instance.def.constArgs);
@@ -237,6 +243,48 @@ return class extends Base {
         mangleBase: `${instance.def.name}__${methodName}`,
         displayKey: displayTypeName(instance.def.name),
         originLabel: `impl ${base}[${this.implHeaderSpellingArgs(entry, genericDecl.typeParams)}]`,
+      };
+    }
+    // A concrete-instantiation trait impl (`impl Make for Box[i32]`) registers
+    // under the instance's own key: the owner family is already concrete in
+    // its header, so the call binds only the method's own parameters.
+    const servedInstance = this.traitGenericMethods.get(displayTypeName(instance.def.name))?.get(methodName);
+    if (servedInstance !== undefined) {
+      return {
+        method: servedInstance.decl,
+        ownerParams: [],
+        ownerBindings: new Map(),
+        ownParams: servedInstance.decl.typeParams ?? [],
+        instanceType: instance,
+        mangleBase: `${instance.def.name}__${methodName}`,
+        displayKey: displayTypeName(instance.def.name),
+        originLabel: `impl ${displayTypeName(instance.def.name)}`,
+        traitName: servedInstance.traitName,
+      };
+    }
+    // The generic trait impl templates (`impl Builder for Box[T]`): one per
+    // (trait, base) — coherence — so the template declaring the method with
+    // its own parameters answers (the inherent probes above had their
+    // chance, and the collection's uniqueness law left one declaring impl
+    // per name). The receiver binds the base's parameters; the call binds
+    // the method's own; the trait's name rides every materialized signature.
+    for (const [traitName, implDecl] of this.genericTraitImpls.get(base) ?? []) {
+      const method: FnDecl | undefined = implDecl.methods.find((m) => m.name === methodName);
+      if (method === undefined || !this.isGenericDecl(method.typeParams)) continue;
+      const genericDecl = this.genericStructs.get(base) ?? this.genericEnums.get(base);
+      if (genericDecl === undefined || genericDecl.typeParams === undefined) continue;
+      const ownerBindings = new Map<string, RhoType>();
+      genericDecl.typeParams.forEach((param, i) => ownerBindings.set(param, args[i]!));
+      return {
+        method,
+        ownerParams: genericDecl.typeParams,
+        ownerBindings,
+        ownParams: method.typeParams ?? [],
+        instanceType: instance,
+        mangleBase: `${instance.def.name}__${methodName}`,
+        displayKey: displayTypeName(instance.def.name),
+        originLabel: `impl ${traitName} for ${base}[${genericDecl.typeParams.join(", ")}]`,
+        traitName,
       };
     }
     // The ext blocks: every ext of the base matches every instantiation
@@ -309,7 +357,7 @@ return class extends Base {
     template: MethodTemplate,
     _expected: RhoType | undefined,
   ): RhoType {
-    const { method, ownerParams, ownerBindings, ownParams, instanceType, mangleBase, displayKey } = template;
+    const { method, ownerParams, ownerBindings, ownParams, instanceType, mangleBase, displayKey, traitName } = template;
     const bindings = new Map<string, RhoType | undefined>(ownParams.map((p) => [p, undefined]));
     for (const [k, v] of ownerBindings) bindings.set(k, v);
 
@@ -479,6 +527,10 @@ return class extends Base {
           isImplMethod: true,
         };
         if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
+        // A template found in a trait impl stamps the trait's name on every
+        // materialized signature, so a call through a bound reads the
+        // static-dispatch law unchanged (the bound must name the trait).
+        if (traitName !== undefined) sig.traitName = traitName;
         clone = deepCloneAst(method);
       } finally {
         this.currentSelfType = prevSelf;
@@ -669,9 +721,11 @@ return class extends Base {
       this.refuseSliceReturnType(shell.returnType, method.returnType?.span ?? method.nameSpan, traitName);
       sig = shell.sig;
       sig.traitName = traitName;
-      // The trait's requirement signatures are concrete (traits have no type
-      // parameters of their own), so they resolve against this instance and
-      // must agree with the impl's concrete signature.
+      // This eager path answers the CONCRETE requirements only (a method
+      // with its own parameters materializes per call site through the
+      // generic-method probe, `traitMethodTemplateOf`'s guard), so the
+      // requirement's signature resolves against this instance and must
+      // agree with the impl's concrete signature.
       reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan, traitName);
       clone = shell.clone;

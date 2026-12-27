@@ -253,10 +253,11 @@ export function fnSignature(fn: FnDecl): string {
   return `${head} ${name}(${paramsText(fn.params)})${ret}`;
 }
 
-/** A trait method's signature line, spelled like a fn without a body. */
-function traitMethodSignature(method: { name: string; params: Param[]; returnType?: TypeExpr }): string {
+/** A trait method's signature line, spelled like a fn without a body — the requirement's own type parameters riding their bounds. */
+function traitMethodSignature(method: { name: string; typeParams?: string[]; typeParamBounds?: TypeParamBound[]; params: Param[]; returnType?: TypeExpr }): string {
+  const tp = typeParamsText(method.typeParams, method.typeParamBounds);
   const ret = method.returnType !== undefined ? ` -> ${typeText(method.returnType)}` : "";
-  return `fn ${method.name}(${paramsText(method.params)})${ret}`;
+  return `fn ${method.name}${tp}(${paramsText(method.params)})${ret}`;
 }
 
 // ---------------------------------------------------------------------------

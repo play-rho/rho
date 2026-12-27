@@ -399,12 +399,19 @@ function objectSafeReturnType(method: TraitMethodSig): boolean {
  * parameter cousins). A trait that declares associated types or consts has
  * no object form the same way one step up: the members are per-impl names,
  * so no single vtable can spell the signatures that read them
- * (`Option[Item]`).
+ * (`Option[Item]`). A trait with a requirement method declaring its own
+ * type parameters refuses the same way one more step up — a generic
+ * signature is one vtable slot the box's every caller would have to pin,
+ * and dispatch pins nothing at run time; the trait is reached through a
+ * bound (the same law a generic fn's static-only form follows).
  */
 export function canBeTraitObject(trait: TraitDecl): boolean {
   if ((trait.assocTypes?.length ?? 0) > 0 || (trait.assocConsts?.length ?? 0) > 0) return false;
   return trait.methods.every(
     (method) =>
+      // A requirement method with its own type parameters has no vtable
+      // spelling (see above) — the trait stays bound-only, stated.
+      (method.typeParams?.length ?? 0) === 0 &&
       // Self may appear only in the RECEIVER (the first parameter — the
       // operator traits' `other: Self` is position 1 and refuses here, which
       // is what keeps them static-only, stated).

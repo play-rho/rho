@@ -568,10 +568,12 @@ return class extends Base {
       if (method.params[0]?.mutSelf === true) {
         sig.mutSelf = true;
       }
-      // The trait's requirement signatures are concrete (traits have no type
-      // parameters of their own), so they resolve against this instance and
-      // must agree with the impl's concrete signature. Associated members in
-      // the requirement's spelling resolve through this impl's bindings.
+      // This eager path answers the CONCRETE requirements only (a method
+      // with its own parameters materializes per call site through the
+      // generic-method probe, `traitMethodTemplateOf`'s guard), so the
+      // requirement's signature resolves against this instance and must
+      // agree with the impl's concrete signature. Associated members in the
+      // requirement's spelling resolve through this impl's bindings.
       reqRet = this.withAssocTraitContext(traitName, () =>
         req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit,
       );

@@ -830,10 +830,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "generic declarations & methods",
     summary:
-      "the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters (the trait's requirement signature is concrete), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)",
+      "the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters against a concrete requirement signature (a generic requirement is served by the impl method's own parameters — the trait-method-parameters law), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)",
     cause:
-      "a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a trait impl's method must match the trait's concrete requirement signature, or the program instantiates recursively without bound so no finite instance set exists",
-    fix: "rename the offending parameter, move the own-parameter method into an inherent impl or an ext block (a trait impl's method carries exactly the trait's concrete signature), or break a runaway recursion by making the recursion's types concrete at a finite depth",
+      "a generic declaration breaks its shape law — type parameters must be fresh names nothing else owns, a trait impl's method must match the trait's requirement signature (its own parameters serving a generic requirement, none against a concrete one), or the program instantiates recursively without bound so no finite instance set exists",
+    fix: "rename the offending parameter, match the trait's requirement signature (declare the impl method's own parameters for a generic requirement, drop them for a concrete one) or move the method into an inherent impl or an ext block, or break a runaway recursion by making the recursion's types concrete at a finite depth",
     example:
       "method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter",
     repro: {

@@ -486,6 +486,14 @@ export interface MethodTemplate {
   displayKey: string;
   /** Where the template was found, spelled for the diagnostics. */
   originLabel: string;
+  /**
+   * The trait the template serves, when it was found in a trait impl (`impl
+   * Builder for Widget { fn make[T](...) }`): the materialized signature
+   * carries the trait's name, so a call through a bound reads the
+   * static-dispatch law unchanged. Inherent and ext templates leave it
+   * unset (their signatures carry no trait).
+   */
+  traitName?: string;
 }
 
 export interface FnValueInfo {
