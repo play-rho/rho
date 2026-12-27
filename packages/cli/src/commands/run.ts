@@ -257,11 +257,9 @@ export async function runRun({ args, cmd }: CommandContext): Promise<void> {
   // failures report what the record says, without a source position.
   let project: ProjectCompileResult | undefined;
   // The run report (`--report`): the sink the compiler's onReport fills
-  // with the counter-table metadata, and the instrumented build options
-  // the source paths compile with (undefined — plain build — when no
-  // report was asked for).
+  // with the counter-table metadata the after-main read turns into the
+  // printed counters (the report text itself needs nothing else).
   const runReportSink: { report?: EmitReport } = {};
-  let runReportBuild: EmitOptions | undefined;
   // Whether the run binds the `rho.oom` hook: the resolved build options'
   // decision for a module this run compiles, the module's own import
   // section for a prebuilt one. --wasmtime cannot provide the hook at all.
@@ -289,7 +287,6 @@ export async function runRun({ args, cmd }: CommandContext): Promise<void> {
         : baseOpts),
       ...(leakReport || leakCheckActive ? { allocLog: true } : {}),
     };
-    if (wantRunReport) runReportBuild = buildOpts;
     oomHook = buildOpts.oom === "hook";
     if (useWasmtime && oomHook) refuseWasmtimeOomHook();
     const projectCompileStart = Date.now();
@@ -471,7 +468,6 @@ export async function runRun({ args, cmd }: CommandContext): Promise<void> {
       // and a plain run of the same file are different entries).
       ...(workers > 0 ? { trapRecordReset: false } : {}),
     };
-    if (wantRunReport) runReportBuild = runBuildOpts;
     oomHook = runBuildOpts.oom === "hook";
     if (useWasmtime && oomHook) refuseWasmtimeOomHook();
     const source = readSource(input);
