@@ -816,7 +816,7 @@ fn advanceById(face: Face, gid: i32) -> f64 {
 /// The three scaled line metrics (see `metrics`): `asc` the scaled
 /// ascender, `desc` the scaled descender (typically negative), `adv` the
 /// scaled baseline-to-baseline line advance.
-pub struct Metrics {
+struct Metrics {
   asc: f64,
   desc: f64,
   adv: f64,

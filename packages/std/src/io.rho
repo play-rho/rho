@@ -399,7 +399,7 @@ pub fn slice(b: Bytes, at: i32, n: i32) -> Bytes {
 /// A `Reader` over the bytes the program owns: `read` serves the buffer's
 /// remaining prefix, `0` at its end. The cursor is the reader's own — a
 /// copy of the value is another view of the SAME position.
-pub struct BytesCursor {
+struct BytesCursor {
   src: Bytes,
   pos: i32,
 }
@@ -441,7 +441,7 @@ impl Reader for BytesCursor {
 /// growable buffer has no short write), `intoBytes` hands the buffer
 /// itself out — rho objects are references, so later writes show through
 /// what you hold.
-pub struct ByteSink {
+struct ByteSink {
   out: Bytes,
 }
 
@@ -596,7 +596,7 @@ impl Reader for LimitReader {
 
 /// A `Reader` that counts the bytes it hands out (the pass-through meter
 /// the wc-style tools read after the loop).
-pub struct CountingReader {
+struct CountingReader {
   inner: dyn Reader,
   n: i64,
 }
@@ -625,7 +625,7 @@ impl Reader for CountingReader {
 
 /// A `Writer` that writes into every sink it carries, in order; the first
 /// refusal (or a sink that takes nothing) is the write's answer.
-pub struct MultiWriter {
+struct MultiWriter {
   sinks: Array[dyn Writer],
 }
 

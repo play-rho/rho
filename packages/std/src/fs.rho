@@ -158,7 +158,7 @@ fn kindOf(t: i32) -> FileKind {
 
 /// One stat: the size, the kind, and the three host timestamps in
 /// nanoseconds since the epoch (accessed, modified, created).
-pub struct FileStat {
+struct FileStat {
   size: i64,
   kind: FileKind,
   accessedNs: i64,
