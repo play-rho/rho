@@ -741,9 +741,16 @@ return class extends Base {
       );
     }
 
+    // The iterator adoption carve (traitMethodSlotOf's): a mangled slot
+    // taken by an inherent `next` keeps its fnOrder position — the trait's
+    // member replaces the body in place, never a second push (one mangled
+    // name lowers once). A fresh key pushes as always.
+    const overwrite = this.functions.has(mangled);
     this.functions.set(mangled, sig);
     this.fnDecls.set(mangled, clone);
-    this.fnOrder.push(mangled);
+    if (!overwrite) {
+      this.fnOrder.push(mangled);
+    }
     typeMethods.set(methodName, sig);
     this.pendingInstances.push({
       mangled,

@@ -797,6 +797,12 @@ export interface CheckResult {
   localTypes: Map<LetStmt, RhoType>;
   /** Declared type of every for-loop variable. */
   forVarTypes: Map<ForStmt, RhoType>;
+  /**
+   * The iterator-loop lowering record (see the Checker's `forIterators`): a
+   * plain `for` whose iterable implements the iterator trait carries one row,
+   * keyed by the ForStmt. The zip form never takes one (its sides refuse).
+   */
+  forIterators: Map<ForStmt, ForIteratorRecord>;
   /** A zip form's two element types, keyed by the ForStmt (see forZipTypes). */
   forZipTypes: Map<ForStmt, [RhoType, RhoType]>;
   /**
@@ -1177,6 +1183,25 @@ export interface LoopBreakRecord {
   valued: boolean;
   /** The loop expression's own expected type, guiding break-value inference. */
   expected: RhoType | undefined;
+}
+
+/**
+ * One iterator `for`'s lowering record: the plain `for` whose iterable's type
+ * implements the iterator trait (`spec/internals/numeric-surface.md` section
+ * 12 fixes the trait's name and member set). The checker resolves the impl's
+ * `next` — mangled, per the ordinary impl-method law — and the Option the
+ * pulls answer; the lowerer reads the row and lowers the `while let` shape.
+ * `optionType` is the impl's `next` return type (`Option[Item]`), from which
+ * the tag compare and the payload read derive; `itemType` is the yielded
+ * value's type, the loop variable's.
+ */
+export interface ForIteratorRecord {
+  /** The impl's `next` under its mangled name (a plain 1-receiver fn). */
+  nextMangled: string;
+  /** The yielded value's type: the impl's `Item` binding. */
+  itemType: RhoType;
+  /** The `next` answer: `Option[Item]`, the tag/payload shape the loop reads. */
+  optionType: RhoType;
 }
 
 /**

@@ -116,6 +116,82 @@
 /// }
 /// ```
 
+/// The one-at-a-time iteration protocol: a type whose values yield items one
+/// at a time drives `for`. `for v in it` accepts any value whose type
+/// implements this trait and lowers to the `while let` form — the loop's
+/// scope owns the iterator as a `mut` binding and every call to `next`
+/// advances it — so a hand-written iterator is exactly the `let mut it =
+/// ...; while let Some(v) = it.next() { ... }` shape spelled as a loop.
+///
+/// THE SHAPE. `next` takes `mut self` and answers the yield: a
+/// reference-struct iterator writes its cursor fields through the
+/// reference, and a value-struct iterator's `mut self` writes the binding
+/// back (the law a `let mut` value binding already keeps for any `mut self`
+/// method). The yielded value is bound fresh per iteration; an iterator
+/// yielding its own reference type is refused by the ordinary slice and
+/// scope laws, never relaxed for `for`. `break`, `continue` and loop labels
+/// keep their law. The builtin sequences keep their specialized lowering —
+/// no builtin type implements this trait — and the zip form (`for a, b in
+/// xs, ys`) keeps its sequence law and is not extended to iterators.
+///
+/// THE MEMBER SET is fixed at publication: one associated type `Item` (the
+/// yield) and one method `next`. The trait carries an associated member, so
+/// it has no `dyn` form — dispatch stays compile-time, exactly the lazy
+/// view's own trait law. A type adopting the trait declares `next` in the
+/// impl; the xml reader's and the audio blocks' existing `next` methods are
+/// the shape's precedents, and an inherent method of the same name neither
+/// satisfies the trait (the impl must still declare it) nor collides with
+/// it — the trait impl's member is the one the trait reads.
+///
+/// The name `Item` is shared with the `View` trait's and the compiler's
+/// `Index` trait's `Item` by design, not accident: associated types live in
+/// their trait's namespace, so each resolves through its own trait bound and
+/// never reads as another trait's answer.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/iter";
+///
+/// struct CountDown { n: i32 }
+///
+/// impl iter.Iterator for CountDown {
+///   type Item = i32;
+///   fn next(mut self) -> Option[i32] {
+///     if self.n <= 0 {
+///       return None;
+///     }
+///     let v = self.n;
+///     self.n = self.n - 1;
+///     return Some(v);
+///   }
+/// }
+///
+/// fn main() -> i32 {
+///   // The loop owns the iterator; every pull advances it, and the
+///   // yielded values arrive in order, fresh per iteration.
+///   let mut sum = 0;
+///   let c = CountDown { n: 4 };
+///   for v in c {
+///     sum += v;
+///   }
+///   println(sum);
+///   0
+/// }
+/// ```
+///
+/// Prints `10` (4 + 3 + 2 + 1).
+pub trait Iterator {
+  /// What the iterator yields: one value per `next` call. The impl binds it
+  /// (`type Item = i32;`), and `for` binds the loop variable to it.
+  type Item;
+
+  /// Pull the next value: `Some` while values remain, `None` to end. Takes
+  /// `mut self` — the loop's own `mut` binding advances in place — and the
+  /// loop calls it once per iteration, first before the condition.
+  fn next(mut self) -> Option[Self.Item];
+}
+
 /// Each element of `xs` through `f`, in input order, as a NEW array.
 /// map(empty, f) is empty. The input is never mutated; the answer array is
 /// freshly allocated (the unit header states the eager-shape law).
