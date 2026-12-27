@@ -799,15 +799,16 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         // their gather walk and the cell counter (row and col are bare
         // loops over the flat — nothing at all), the join law rides the
         // spine's broadcastShape (whose body carries the validate
-        // pre-pass), the stretch calls the constructor's validator and
-        // the copy walk, the zips call the join law, the cell counter
-        // and the zip walk — each helper in its wrapper spelling beside
-        // the folded spine spelling, the NdErr mapper riding every
-        // folded validator.
+        // pre-pass and, on the error path, the `?` crossing's mapper
+        // through the From bridge), the stretch calls the constructor's
+        // validator and the copy walk, the zips call the join law, the
+        // cell counter and the zip walk — each helper in its wrapper
+        // spelling beside the folded spine spelling, the NdErr mapper
+        // riding every folded validator.
         window: new Set([...spineOf("windowCore"), `${unit}.joinedCells`, "core.joinedCells"]),
         row: new Set([]),
         col: new Set([]),
-        broadcastShape: new Set(["core.broadcastShape", "core.validate"]),
+        broadcastShape: new Set(["core.broadcastShape", "core.validate", `${unit}.shapeErr`]),
         broadcastTo: new Set([
           `${unit}.validate`,
           "core.validate",
@@ -819,6 +820,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           `${unit}.broadcastShape`,
           "core.broadcastShape",
           "core.validate",
+          `${unit}.shapeErr`,
           `${unit}.joinedCells`,
           "core.joinedCells",
           ...spineOf("broadcastZipCore"),
@@ -827,6 +829,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           `${unit}.broadcastShape`,
           "core.broadcastShape",
           "core.validate",
+          `${unit}.shapeErr`,
           `${unit}.joinedCells`,
           "core.joinedCells",
           ...spineOf("broadcastZipCore"),
@@ -835,6 +838,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
           `${unit}.broadcastShape`,
           "core.broadcastShape",
           "core.validate",
+          `${unit}.shapeErr`,
           `${unit}.joinedCells`,
           "core.joinedCells",
           ...spineOf("broadcastZipCore"),
@@ -877,6 +881,7 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
         `${unit}.broadcastShape`,
         "core.broadcastShape",
         "core.validate",
+        `${unit}.shapeErr`,
         `${unit}.joinedCells`,
         "core.joinedCells",
         ...spineOf("broadcastZipCore"),

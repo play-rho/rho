@@ -611,10 +611,7 @@ pub fn stat(path: string) -> Result[FileStat, io.IoError] {
 
 /// Whether the path exists (a stat that answers anything at all).
 pub fn exists(path: string) -> bool {
-  match stat(path) {
-    Ok(_) => true,
-    Err(_) => false,
-  }
+  stat(path).isOk()
 }
 
 /// Remove the file (or symlink) at `path`.

@@ -283,10 +283,7 @@ fn fixedLit() -> Huff {
     lengths.push(8);
   }
   let built = buildHuff(lengths, 288, false, "", "", 0);
-  match built {
-    Ok(h) => h,
-    Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
-  }
+  built.unwrapOr(Huff { count: emptyCount(), symbol: Array.new() })
 }
 
 // The fixed distance table: 32 codes of 5 bits (codes 30 and 31 never
@@ -297,10 +294,7 @@ fn fixedDist() -> Huff {
     lengths.push(5);
   }
   let built = buildHuff(lengths, 32, false, "", "", 0);
-  match built {
-    Ok(h) => h,
-    Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
-  }
+  built.unwrapOr(Huff { count: emptyCount(), symbol: Array.new() })
 }
 
 // ------------------------------------------------------- length/distance --

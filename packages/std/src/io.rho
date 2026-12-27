@@ -290,15 +290,10 @@ fn strLines() -> Array[string] {
 pub fn readLines[R: Reader](mut r: R) -> Result[Array[string], IoError] {
   let mut lines = strLines();
   while true {
-    match readLn(r) {
-      Ok(Some(line)) => {
-        lines.push(line);
-      },
-      Ok(None) => {
-        return Ok(lines);
-      },
-      Err(e) => return Err(e),
-    }
+    let Some(line) = readLn(r)? else {
+      return Ok(lines);
+    };
+    lines.push(line);
   }
   // Unreachable: the loop above only exits by returning. The typed answer
   // keeps the instantiation re-check's walk of the whole body on the
