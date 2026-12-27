@@ -192,12 +192,15 @@ return class extends Base {
       });
       if (bad) continue;
       const sig = this.instantiateGenericFn(decl, bindings, 1);
-      // The door boundary: a door's signature carries the flat set only —
-      // the kinds a shared-heap call hands over raw (the scalars, string,
-      // the buffers). A fn value has no door spelling (the callee would
-      // call it through a table the two modules do not share — the handle
-      // wave's business), and the same refusal covers every other
-      // non-boundary shape, naming the type and the fix.
+      // The instantiation seed's own gate: an instantiation door's
+      // signature carries the flat set only — the kinds a shared-heap call
+      // hands over raw (the scalars, string, the buffers). A fn value has
+      // no door spelling (the callee would call it through a table the two
+      // modules do not share — the handle wave's business), and the same
+      // refusal covers every other non-boundary shape, naming the type and
+      // the fix. The package's plain exports' doors are the wider law's —
+      // the export boundary's own set, spelled whole in the section's rows
+      // and read back by the generated surface.
       const doorValues = [...sig.params.map((p) => p.type), sig.returnType];
       for (const value of doorValues) {
         if (flatDoorValue(value) === undefined) {
