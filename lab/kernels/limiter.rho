@@ -1,4 +1,4 @@
-// Lab kernel (item 96, i16x8 family): a 16-bit audio limiter's boost stage.
+// Lab kernel (i16x8 family): a 16-bit audio limiter's boost stage.
 //
 // 32768 signed i16 frames (little-endian byte pairs in a Bytes object) pass
 // through one gain: boost = (frame * g + 16384) >> 15 (the Q15 rounding

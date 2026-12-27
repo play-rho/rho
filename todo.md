@@ -600,6 +600,221 @@ installed editor; the full suite is green.
 
 ## Toolchain, libraries and distribution
 
+### 191. One bigint: the float paths ride the canonical limb engine
+
+**Release class.** Included — a structural debt with pinned behavior; it
+holds no gate and its deferral forces no breaking change.
+
+**Why.** The 30-bit little-endian limb representation ("an `Array[i64]`,
+limb 0 lowest, every intermediate product inside i64") is implemented three
+times. `std/bigint` is the canonical public engine. `std/parse`'s
+`parseF64` slow path carries a private mini-engine — eleven private fns —
+and calls `bigint.bitLen` and `bigint.divmodBig` in the same float path, so
+one algorithm rides both engines. `std/json`'s `bignum.rho` is a whole
+private engine (twenty-odd private fns) behind the exact-decimal slow path,
+delegating exactly one operation to `bigint`. The drift duplication breeds
+is already visible: the limb mask literal is spelled bare in one copy and
+type-suffixed in another. `std/fmt` shows the destination shape: it rides
+`std/bigint` wholly through four thin private wrappers, its comment states
+the design, and tree-shaking means an integer-only program pulls none of
+it.
+
+**Change.**
+
+- `parse` and `json` import `std/bigint` for the general operations
+  (add, sub, mul, compare, shift, small divmod, from/to digits) and delete
+  their private copies, the `fmt` shape: the engine lives in `std/bigint`,
+  each consumer keeps only its algorithm-specific helpers — the in-place
+  multiply-small-add, the sticky right shift, the round-even ratio are
+  float-path machinery no general engine should publish, and stay beside
+  their algorithms.
+- The design decision this item settles, stated so it can be landed whole:
+  if the migration needs a helper `std/bigint` does not publish, the choice
+  is promoting it (every `std/bigint` name is permanent API under the 0.x
+  law and takes its doc comment and pins) versus keeping it private beside
+  its algorithm. A shared private "internals" unit is not an option — every
+  unit under `src/` is importable, so it is public the moment it exists.
+  Emitted size is not the blocker: the tree-shaker prunes at function
+  granularity, so consolidation costs bytes only for code the consumer's
+  own path reaches.
+
+**Acceptance.** The four exactness families — `parseF64`'s
+correctly-rounded pins, json's number-law pins, fmt's decimal pins and
+bigint's own suite — answer green against the shared implementation with
+byte-identical outputs, and the drift census shows the limb engine's
+general shapes in one home with only the algorithm-specific residue beside
+their float paths. A project built before and after the consolidation
+emits byte-identical wasm for an integer-only program (nothing new becomes
+reachable).
+
+### 192. toml's datetime validator rides `std/time`'s `daysInMonth`
+
+**Release class.** Included — a structural debt with pinned behavior; the
+public surface does not move.
+
+**Why.** The month-length rule (4-100-400 leap for February, 30 for
+April/June/September/November, 31 otherwise) is implemented twice:
+`std/time` publishes `daysInMonth` (February delegated to `isLeapYear`, 0
+for a month outside 1..12 — the documented law), and `std/toml`'s
+`numbers.rho` carries a private twin for its datetime validator — the leap
+rule inlined, the predicate itself duplicated a second time inside the
+February arm, and no out-of-range answer (the caller range-checks first, so
+the else-arm answers 31 unconditionally). A change to either copy is a
+silent divergence waiting for the other.
+
+**Change.** `toml/numbers.rho` imports `std/time` and deletes its private
+twin whole; time's 0 answer is the safe superset and the caller's existing
+two-digit range check keeps. The import edge is the only structural cost,
+and the catalog already carries heavier ones (json's family imports
+bigint); tree-shaking bounds the emitted size.
+
+**Acceptance.** toml's datetime validation answers green through the
+shared path — the day-past-month-length refusals and the leap-century years
+(1900, 2000, 2100) among them — with the toml suite's pins byte-identical,
+and the time suite is untouched; a grep census shows one `daysInMonth`
+spelling in the tree.
+
+### 193. The checker's generic-argument inference stops materializing the binding keys
+
+**Release class.** Included — a measured allocation cost on the hottest
+inference path, with nothing missing.
+
+**Why.** `inferFromArg`'s function-type, tuple and fixed-array arms
+(`packages/compiler/src/checker/mono.ts`) guard the "resolve only when the
+annotation mentions no type parameter" law by spreading the bindings map
+into a fresh array — `[...bindings.keys()].some((name) =>
+typeExprMentionsAny(te, [name]))` — and `typeExprMentionsAny` allocates
+another one-element array per candidate name. Bindings are small, but the
+guard sits on the recursive walk over every call site's argument types,
+the checker's hottest inference path, and pays two throwaway allocations
+per candidate on every generic annotation the walk descends into.
+
+**Change.** The arms iterate `bindings.keys()` directly, and the mention
+test takes a single name (the existing any-of spelling stays for callers
+that genuinely hold a list). No behavioral surface: the guard answers the
+same predicate.
+
+**Acceptance.** The generic-inference and monomorphization suites are
+green unchanged, and the frontend profile legs show the inference walk's
+allocation line drop with every diagnostic byte-identical; the wasmparity
+sweep pins the emitted bytes.
+
+### 194. The six unvisited libraries carry the surface census header
+
+**Release class.** Included — documentation of a published surface that
+already holds its law; no signature moves.
+
+**Why.** The `@rho-libs` modules of audio, csv, graphics, nn and web each
+open with a SURFACE CENSUS header stating what lives on the type and what
+stays free — the method-surface migration's design record, so the next
+surface change amends a census instead of re-deriving it. The sibling
+libraries the migration did not visit — `collections`, `binary`,
+`crypto`, `decimal`, `ini`, `xml` — carry none. Underneath, their surfaces
+are already method-first (no free fn taking its own domain type first
+survives in any of the six), so the gap is the missing record, not a
+missing migration.
+
+**Change.** One census header per module in the six libraries, in the
+audio/csv style, with the builders-and-factories-stay-free note where a
+constructor legitimately takes no receiver. Documentation only; no
+signature moves and no re-ordering.
+
+**Acceptance.** A tools check asserts every module under
+`packages/rho-libs/*/src` opens with the census header (a new module
+without one reds the suite), and the six libraries' api suites stay green
+unchanged.
+
+### 195. The `cfg(not(...))` twin's refusal is pinned to its message
+
+**Release class.** Included — a test gap with nothing missing; the
+behavior already holds.
+
+**Why.** In the compiler's unit-features suite, the negative twin for
+`#[cfg(not(project-feature))]` — the build where the feature IS enabled and
+the `not` arm compiles out — asserts only that the compile failed. Its
+sibling above it (the positive-cfg refusal) pins the exact code and both
+message halves. A registry renumber or a message rewrite that made the
+twin's refusal unreadable would pass the suite; the errors page's
+compiled-reproducer law wants the exact diagnostic.
+
+**Change.** The twin asserts the diagnostic its compiled-out call
+produces — the exact code and the message's named halves — in the
+sibling's shape.
+
+**Acceptance.** The suite pins the exact diagnostic: perturbing the
+message template or the code in a scratch build reds the twin, and the
+suite is green on the unperturbed tree.
+
+### 196. The std test pack maps every `@rho-libs` unit to the drivers that pin it
+
+**Release class.** Included — documentation of the existing pinning map;
+the edges are already pinned.
+
+**Why.** The `@rho-libs` libraries' hostile batteries and edge classes
+live in the std test pack under `packages/std/tests/` — `codec_hostile`
+imports binary's codec and io, `xml_hostile` imports xml, and the
+collections/decimal/ini/crypto edges ride their `_api` drivers plus the
+doc-fence pins — but nothing in the pack's own documentation says which
+library's edges ride which driver. A future driver rename could silently
+strand a library's edges: the map exists only in the files' import lists.
+
+**Change.** One table in the std pack's README (or the tests tree's own
+README) mapping every `@rho-libs` unit to the driver files that pin it,
+with the doc-fence pins named where a library's edges ride those too; a
+tools check walks the table and refuses a named driver file that no longer
+exists.
+
+**Acceptance.** The mapping check passes on the tree and reds when a
+driver file is renamed in a scratch copy; the pack's own suites are
+unchanged.
+
+### 197. The unswitch and unroll candidate gates join the cadence pins
+
+**Release class.** Included — a measured-cost guard for levers already
+linear; performance work holding no gate.
+
+**Why.** The unswitch and unroll rewrites record each producer's position
+during discovery (the identity rescans are gone), but the per-candidate
+gates they feed are watched by no cadence shape: the scaling suite's
+cadence pins are many-functions, big-match, generic-heavy, string-heavy,
+wide-struct and instances — none drives deep unswitch chains or a wide
+fill/copy candidate field — so a regression that re-walks a whole function
+per candidate would land unnoticed.
+
+**Change.** One cadence shape in the scaling suite: one function holding
+hundreds of small loops over a wide fill/copy field (the candidate field
+the gates walk), scaling without a quadratic blowup beside the existing
+shapes.
+
+**Acceptance.** The new shape rides the pinned cadence window on the quiet
+clock, and planting a per-candidate full-body walk in a scratch build reds
+it; the suite skips on a loaded machine exactly as the other cadence pins
+do.
+
+### 198. The examples' display strings read as the forms they showcase
+
+**Release class.** Included — clarity churn in showcase files, pinned
+output unchanged.
+
+**Why.** `examples/projects/rholex` builds two display strings with `+`
+chains around an interpolated helper — `"invalid digit '" +
+visibleRange(...) + "' in binary literal"` and the unknown-escape twin —
+where one interpolation spells the same string; `examples/ext-methods`'s
+`report` hand-rolls the separator loop (`line += sep; line += show(...)`)
+where `text.join(items.map(show), sep)` is the gathers-and-joins shape and
+`join`'s in-place pass is the measured one. Both files exist to teach the
+surfaces they under-use: rholex is canon for its site's learners, and the
+ext block's body could showcase the ext sugar and the join idiom at once.
+
+**Change.** The two rholex literals become single interpolations;
+ext-methods' `report` answers `text.join(items.map(show), sep)`. The prose
+around them (endianness notes, surrogate spellings, the ext block's
+defaulted-parameter lesson) is untouched.
+
+**Acceptance.** `tools/examples.test.mjs` compiles and runs both files
+clean and leak-free in formatted form, the pinning `tests/examples` suites
+hold every printed line byte-exact, and `rho fmt --check` stays clean.
+
 ## 0.1.0 numerical language and libraries
 
 The following are 0.1.0's work, and nothing in the group is postponed to a

@@ -1,4 +1,4 @@
-// Lab kernel (item 96, i32x4.dot_i16x8_s): nndot.rho's windowed twin.
+// Lab kernel (i32x4 dot_i16x8_s shape): nndot.rho's windowed twin.
 //
 // Eight lanes reduce per window: ONE i32x4.dot_i16x8_s pairs the i16
 // products and sums the adjacent pairs into the four i32 lanes; the four

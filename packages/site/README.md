@@ -267,4 +267,4 @@ short, durable copy; the "Install" section keeps the npm flow. The std
 reference's per-unit taglines and the example titles are localized in their
 copy layers; the std units' per-function summaries stay English (they sit
 beside signatures, like code documentation). The integration of new language
-features into this copy happens after the language lanes merge.
+features into this copy follows the merge that lands them.

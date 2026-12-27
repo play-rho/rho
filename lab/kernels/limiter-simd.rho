@@ -1,4 +1,4 @@
-// Lab kernel (item 96, i16x8 family): limiter.rho's windowed twin.
+// Lab kernel (i16x8 family): limiter.rho's windowed twin.
 //
 // Eight frames move per window: the Q15 rounding multiply is ONE
 // i16x8.q15mulr_sat_s and the mix ONE i16x8.add_sat_s per window (the

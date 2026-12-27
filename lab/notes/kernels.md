@@ -1,6 +1,6 @@
 # kernels — the @rho-libs/kernels A/B record
 
-source: lab/results/kernels.json (sha256 82a2106c628c18a9, record date
+source: lab/results/kernels.json (sha256 255044186aa747e5, record date
 2026-12-26) — this note's numbers table is generated from that record, and
 `tools/doc-drift.test.mjs` fails when the record re-takes and the marker or
 the table lags. The authority for every ratio below is the record; if this

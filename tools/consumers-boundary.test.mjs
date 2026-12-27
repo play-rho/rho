@@ -7,8 +7,8 @@
  * (SIMD_SURFACE_METHOD_NAMES: the splats, the window loads/stores, the
  * lane ops, the bitcast bridges) — may appear only in the files the
  * allowlist below names, each entry one of the not-yet-migrated arms the
- * inventory groups (lab/notes/simd-consumers-inventory.md) with the record
- * that owns its refusal or pending decision. A migrated path carries none
+ * table groups, with the record that owns its refusal or pending
+ * decision. A migrated path carries none
  * of the surface and imports the shared kernel it rides instead (the
  * nn/product.rho matmul pair rides kernels/gemm's public matmulF32, the
  * nn/conv.rho conv2d pair and audio/dsp.rho's FIR ride kernels/conv —

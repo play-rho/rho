@@ -80,25 +80,20 @@ const SKIP_FILES = new Set([
   // list itself, so they cite its vocabulary as evidence: the
   // release-readiness ledger (the owner's checklist, the todo.md
   // register's release-side twin: its rows are keyed by the items they
-  // track and their evidence cells are dated run records — `git show
-  // lane-<name>:…` recipes and re-run outputs naming the branch and the
-  // commands the run used) and the item-139 acceptance ledger (the
-  // merger's per-clause audit record naming the branch it audited).
+  // track and their evidence cells are dated run records — recipes and
+  // re-run outputs naming the branch and the commands the run used).
   // Revoicing the vocabulary out of an evidence cell would falsify the
-  // run it cites, so these keep the exemption through the cut (the
+  // run it cites, so this keeps the exemption through the cut (the
   // owner-decision ledger's verdict, lab/notes/owner-decisions-2026-12-27.md
-  // §2). The records that once rode this entry and were since revoiced at
-  // their sites (the did-you-mean survey, the typed-vectors note, the
-  // comment dispositions, the test-gap audit) left the list with their
-  // last cures — the exemption belongs to the vocabulary a record still
-  // carries, never to its name. The working list itself stays outside the
-  // scan by construction for the same reason.
+  // §2). The records that once rode this entry left it either with their
+  // last cures (the did-you-mean survey, the typed-vectors note, the
+  // comment dispositions, the test-gap audit — revoiced at their sites)
+  // or with the records themselves retired (the acceptance ledger, the
+  // examples audit, the dead-file sweep) — the exemption belongs to the
+  // vocabulary a record still carries, never to its name. The working
+  // list itself stays outside the scan by construction for the same
+  // reason.
   join(REPO, "docs", "RELEASE-READINESS.md"),
-  join(REPO, "lab", "notes", "acceptance-ledger.md"),
-  // The examples-audit census is the renumber lane's read-only decision
-  // record: it names the branch and master commit it audited and cites
-  // working-list items as evidence for its proposals.
-  join(REPO, "lab", "notes", "examples-audit-2026-12.md"),
   // The owner-decision ledger is the legacy sweep's decision record: its
   // marker census names the shouters it recommends banning, so the note
   // must spell the patterns to state its own finding — the same reason
@@ -108,9 +103,6 @@ const SKIP_FILES = new Set([
   // note: the branch spellings it sweeps from the CI logs are the data the
   // verdict rides, not the vocabulary the census polices.
   join(REPO, "lab", "notes", "scaling-cadence-ci-red.md"),
-  // The dead-file sweep is the cleanup audit's decision record: its table
-  // names the branches and records it judged as the findings' evidence.
-  join(REPO, "lab", "notes", "dead-file-sweep-2026-12.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
