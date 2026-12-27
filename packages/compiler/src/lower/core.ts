@@ -241,6 +241,13 @@ export class Lowerer {
   emitList: IrInstr[] = [];
   scopes: Map<string, ScopeEntry>[] = [new Map()];
   tempCount = 0;
+  /**
+   * The open reusable-scalar-temp pool (see `beginScalarTempPool`), or
+   * undefined when temps mint the ordinary one-local-per-temp way. Never
+   * nested: a region opens and closes its own pool and no lowering path
+   * inside it opens another.
+   */
+  tempPool: { freeByClass: Map<WasmVal | "none", IrLocal[]>; taken: IrLocal[] } | undefined;
   /** Innermost first: the loops whose bodies are being lowered. */
   loopStack: LoopCtx[] = [];
   /**
@@ -547,6 +554,28 @@ export class Lowerer {
 
   newTemp(type: RhoType, label: string): IrLocal {
     this.tempCount++;
+    // The reusable-scalar-temp pool (see `beginScalarTempPool`): inside a
+    // gated lowering region a SCALAR PRIMITIVE temp draws from the pool's
+    // free list of its wasm class instead of minting one local per temp.
+    // Only primitives pool: a group-typed temp is one local per scalar
+    // member (its members' widths come from the member list, so an
+    // aggregate can never alias a single-class slot), and heap temps never
+    // pool (an RC slot's declare/drop law is per-local). A pooled slot is
+    // handed out once per allocation and returns to the free list only at
+    // the region's release mark, so two live temps can never alias one
+    // slot.
+    const pool = this.tempPool;
+    const wasm = wasmOf(type);
+    if (pool !== undefined && type.kind === "prim" && wasm !== "none") {
+      const slot = pool.freeByClass.get(wasm)?.pop();
+      if (slot !== undefined) {
+        pool.taken.push(slot);
+        return slot;
+      }
+      const fresh = this.makeLocal(type, undefined, false, true);
+      pool.taken.push(fresh);
+      return fresh;
+    }
     // The `$t<count>.<label>` debug label is minted only on a debug build
     // (EmitOptions.debug) or when the lab A/B harness forces it
     // (`tempLabels`): nothing in the release pipeline reads a temporary's
@@ -561,6 +590,67 @@ export class Lowerer {
       false,
       true,
     );
+  }
+
+  /**
+   * Open a reusable-scalar-temp pool. Inside the region every scalar
+   * PRIMITIVE temp `newTemp` mints draws from the pool instead of growing
+   * the function's local list, and `scalarPoolRelease` returns the temps
+   * minted since the given mark to the free list.
+   *
+   * Why: a lowered region whose temp count scales with its width (a wide
+   * match's arm chain) otherwise makes the FUNCTION's local count scale
+   * with the width — and the wasm engine's Liftoff baseline compiler
+   * retains a cache-state snapshot per control merge, each snapshot sized
+   * to the function's whole local list, so its compilation zone grows as
+   * (merge points x locals). At thousands of arms that is gigabytes of
+   * native memory at instantiate. With the pool the local count stays at
+   * the region's per-step maximum, so the same engine law turns linear in
+   * the width.
+   *
+   * Soundness: the pool's caller guarantees the minted temps' reads all sit
+   * INSIDE the released span (an arm's dispatch block) — sequential,
+   * mutually exclusive regions — so a reused slot is never two live values
+   * at once. Only primitives pool: a group-typed temp is one local per
+   * scalar member (its members' widths come from the member list, so an
+   * aggregate can never alias a single-class slot), and heap temps never
+   * pool (an RC slot's declare/drop law is per-local). Allocation is LIFO
+   * over the free list, so the same source lowers to the same slot
+   * assignment every run (the determinism law). The balance verifier
+   * re-checks the whole module after the lowering ran, like any
+   * lowering-time shape.
+   */
+  beginScalarTempPool(): void {
+    this.tempPool = { freeByClass: new Map(), taken: [] };
+  }
+
+  /** Close the pool region: every temp mints the ordinary way again. */
+  endScalarTempPool(): void {
+    this.tempPool = undefined;
+  }
+
+  /** The taken-slot watermark to release later (`-1` when no pool is open). */
+  scalarPoolMark(): number {
+    return this.tempPool !== undefined ? this.tempPool.taken.length : -1;
+  }
+
+  /**
+   * Return the temps minted since `mark` to the pool's free list. The mark
+   * must sit inside the region whose reads are complete: everything after
+   * it is provably dead at the release point (the caller's law).
+   */
+  scalarPoolRelease(mark: number): void {
+    const pool = this.tempPool;
+    if (pool === undefined || mark < 0) return;
+    while (pool.taken.length > mark) {
+      const slot = pool.taken.pop()!;
+      let free = pool.freeByClass.get(slot.wasm);
+      if (free === undefined) {
+        free = [];
+        pool.freeByClass.set(slot.wasm, free);
+      }
+      free.push(slot);
+    }
   }
 
   emit(instr: IrInstr): void {

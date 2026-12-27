@@ -31,11 +31,18 @@ scratch/
 worktrees/
 
 # Era build snapshots the lab A/B drivers compare against (the perfhot,
-# cachestat, packcrc and methodscan recipes; each driver's header carries the rebuild recipe)
+# cachestat, packcrc, methodscan and memdiet recipes; each driver's header
+# carries the rebuild recipe)
 lab/.cachestat-old-dist/
 lab/.methodold-dist/
 lab/.packcrc-old-dist/
 lab/.perfhot-old-dist/
+lab/.memdiet-old-dist/
+
+# The memdiet pool A/B's per-run control program (lab/memdiet-pool-ab.mjs
+# rewrites it per run, not provenance — the committed record JSON beside it
+# stays tracked)
+lab/.memdiet-ab-control.rho
 
 # The pre-change csv/ini sources the csvsize writer A/B's before-side compiles
 # (lab/csvsize-writer-ab.mjs's header carries the rebuild recipe)
