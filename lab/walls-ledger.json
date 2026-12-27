@@ -39,11 +39,11 @@
       "note": "row exists so the coverage law sees the file; no independent re-take"
     },
     {
-      "record": "kernels149.json",
+      "record": "kernels.json",
       "kind": "ab-eras",
-      "harness": "lab/kernels149-ab.mjs",
+      "harness": "lab/kernels-ab.mjs",
       "engines": "rho on V8, both sides in one interleaved run (the default build against the same tree's features-off build)",
-      "reason": "the two sides are one tree's two builds (the default build and the same drivers' features: [] build), not two commit eras — the era machinery has no second side to pin; the record's own method block carries the recipe, and the vectorizer's landing re-runs the harness and re-takes the record (the note's own law, lab/notes/kernels149.md)",
+      "reason": "the two sides are one tree's two builds (the default build and the same drivers' features: [] build), not two commit eras — the era machinery has no second side to pin; the record's own method block carries the recipe, and the vectorizer's landing re-runs the harness and re-takes the record (the note's own law, lab/notes/kernels.md)",
       "note": "the kernels package's honest A/B (the accelerated arm against the scalar loop, per spelling); the loaded-era reading whose within-record ratios are the claim, every absolute wall provisional under its load"
     },
     {
@@ -557,7 +557,7 @@
       "note": "the 2026-12-19 devirt-era snapshot (devirt.ts landed f3998e8a the same day); refreshed on master"
     },
     {
-      "record": "perf14-lcg-coalesce.json",
+      "record": "lcg-coalesce.json",
       "kind": "absolute",
       "harness": "lab/run.mjs",
       "engines": "rho on V8, rust on V8, wasmtime when on PATH",
@@ -566,16 +566,16 @@
           "node",
           "lab/run.mjs",
           "--out",
-          "results/walls-retake/perf14-lcg-coalesce.json"
+          "results/walls-retake/lcg-coalesce.json"
         ],
         "cwd": "repo",
-        "out": "results/walls-retake/perf14-lcg-coalesce.json",
+        "out": "results/walls-retake/lcg-coalesce.json",
         "headlines": [
           "kernels.luma.rho_ms",
           "kernels.fir.rho_ms"
         ]
       },
-      "note": "the perf14 LCG-fill coalescing era snapshot; refreshed on master (the lever landed stacked with the chain-ride work)"
+      "note": "the LCG-fill coalescing era snapshot; refreshed on master (the lever landed stacked with the chain-ride work)"
     },
     {
       "record": "compspeed-before.json",
@@ -2280,14 +2280,14 @@
       "note": "the constprop chain-flatten lever's REFUTATION record: answer-exact through the differential corpus, the compiler suite and claimcheck, and 5.7-7.0x slower on the pass window of the deep-match shapes it targets (17.0M entries folded, ~508 per flattened layer — the COW tables sit at BLOCKING_TABLE_CAP exactly there), so the lever re-enters the per-arm clone storm the copy-on-write lever removed; the code is reverted, the harness header spells the base-snapshot regeneration, and the note carries the three exactness fixes (full-chain fold, split-parent-relative fresh, set()'s live-map re-read) plus the mass-bounded variant's recorded-not-taken verdict"
     },
     {
-      "record": "kernels149.json",
+      "record": "kernels.json",
       "kind": "absolute",
-      "harness": "lab/kernels149-ab.mjs",
+      "harness": "lab/kernels-ab.mjs",
       "engines": "rho on V8 (3 warm-ups then min-of-3 interleaved rounds per arm, the order rotated per round, one calibration kernel read between rounds; the bit-exactness law asserted across builds and spellings before any timing counts)",
       "retake": {
         "command": [
           "node",
-          "lab/kernels149-ab.mjs",
+          "lab/kernels-ab.mjs",
           "--outDir",
           "{out}"
         ],
@@ -2304,7 +2304,7 @@
       "record": "kernelcons.json",
       "kind": "absolute",
       "harness": "lab/kernelcons-ab.mjs",
-      "engines": "rho on V8 (the kernels149 method: verbatim old loop as the cfg-pair baseline vs the kernels-call spelling, interleaved, byte-identical checksums across sides and builds asserted before any timing counts, min over rounds with per-round calibration)",
+      "engines": "rho on V8 (the kernels method: verbatim old loop as the cfg-pair baseline vs the kernels-call spelling, interleaved, byte-identical checksums across sides and builds asserted before any timing counts, min over rounds with per-round calibration)",
       "retake": {
         "command": [
           "node",
@@ -2329,14 +2329,14 @@
       "note": "the did-you-mean suggestion scan's quadratic-lever A/B: the pre-fix scan against the budget gate, length-window prefilter and direct map iterables fix, both compilers interleaved in one process so every leg samples the same load window, check-dominated legs carrying the lever; the ratios are the claim and the load caveat rides the record"
     },
     {
-      "record": "vec148-coverage.json",
+      "record": "vec-coverage.json",
       "kind": "absolute",
-      "harness": "lab/vec148-coverage-ab.mjs",
+      "harness": "lab/vec-coverage-ab.mjs",
       "engines": "rho on V8 (one process, kernels timed whole per side per round, side order alternating, min of 9 rounds after 2 warm-ups; a zero-rep base timed as a third interleaved side gives the kernel-only ratio by subtraction; stdout bit-equality and live-objects==0 enforced per run; the SIMD-off differential compiles and runs every kernel before any timing counts)",
       "retake": {
         "command": [
           "node",
-          "lab/vec148-coverage-ab.mjs",
+          "lab/vec-coverage-ab.mjs",
           "--outDir",
           "{out}"
         ],
@@ -2507,7 +2507,7 @@
           "summary.per_config_ratio_wasmtime.dspmap-i32-16"
         ]
       },
-      "note": "the fixed-array windows' recognizer legs + A/B (the perfopt audit's rank-8 lever, vec148's owed item, landed at 02767414d): ONE scalar source per config — the frame-slot dispatch loop over a [f32; 16]-class local — compiled twice by this compiler, default (the pass full-widens the loop into straight-line windows over the frame slots) against features:[] (the tier off); the committed record rode ten concurrent sibling lanes (its load_note reads 3.71-10.15) so its absolutes are floors and the within-record ratios are the reading — the quiet re-take re-answers it with the era-free harness (same source, both arms)"
+      "note": "the fixed-array windows' recognizer legs + A/B (the perfopt audit's rank-8 lever, the vectorizer coverage extension's owed lever, landed at 02767414d): ONE scalar source per config — the frame-slot dispatch loop over a [f32; 16]-class local — compiled twice by this compiler, default (the pass full-widens the loop into straight-line windows over the frame slots) against features:[] (the tier off); the committed record rode ten concurrent sibling lanes (its load_note reads 3.71-10.15) so its absolutes are floors and the within-record ratios are the reading — the quiet re-take re-answers it with the era-free harness (same source, both arms)"
     },
     {
       "record": "csvsize-writers.json",
@@ -2516,35 +2516,35 @@
       "note": "the csv and ini writers' presize A/B (the perfopt audit's below-the-line finding, landed at c9ee77c03): the output buffer built once from the plan's own counts against the push-per-byte doubling ladder, behavior identity proven per run; the within-record ratios are the reading (committed: the shipped hint presize flat-to-faster on every leg, the rejected exact-count cure's ~1.5x regression recorded in rejectedExactCountCure)"
     },
     {
-      "record": "kernelsgemm155.json",
+      "record": "kernelsgemm.json",
       "kind": "absolute",
-      "harness": "lab/kernelsgemm155-ab.mjs",
+      "harness": "lab/kernelsgemm-ab.mjs",
       "engines": "rho on V8 (in-process, one instance per arm, min-of-N interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-N interleaved spawns, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); three arms per f32 config - nn's hand F32x4 walk spelled verbatim, the plain optimized triple loop, and the kernels gemm call under the default build and features:[]",
-      "note": "the gemm155 lane's three-way gate for the matmul vector walk (kernels/gemm's blocked register-tiled cores): the interleave-carried ratios are the claims - gemm over nn's hand arm, gemm over the plain loop, gemm over the SIMD-off baseline - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers",
+      "note": "the kernelsgemm three-way gate for the matmul vector walk (kernels/gemm's blocked register-tiled cores): the interleave-carried ratios are the claims - gemm over nn's hand arm, gemm over the plain loop, gemm over the SIMD-off baseline - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers",
       "retake": {
         "command": [
           "node",
-          "lab/kernelsgemm155-ab.mjs",
+          "lab/kernelsgemm-ab.mjs",
           "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
         "headlines": [
-          "v8.configs.gemm155-f32-64.ratios.gemm over nn (default build, v8)",
-          "v8.configs.gemm155-f32-64.ratios.gemm over simdOff (v8)",
-          "wasmtime.configs.gemm155-f32-64.ratios.gemm over nn (default build, wasmtime)"
+          "v8.configs.gemm-f32-64.ratios.gemm over nn (default build, v8)",
+          "v8.configs.gemm-f32-64.ratios.gemm over simdOff (v8)",
+          "wasmtime.configs.gemm-f32-64.ratios.gemm over nn (default build, wasmtime)"
         ]
       }
     },
     {
-      "record": "ndarray155.json",
+      "record": "ndarray.json",
       "kind": "absolute",
-      "harness": "lab/ndarray155-ab.mjs",
+      "harness": "lab/ndarray-ab.mjs",
       "engines": "rho on V8 (one instance per arm, 3 warm-ups then min-of-ROUNDS interleaved rounds — the --rounds flag, 3 by default — the order rotated per round, one calibration kernel read between rounds, the naive-JS arm interleaved beside the rho arms) and wasmtime when on PATH (one process per spawn, min of --wasmtimeSpawns timed spawns per side, 5 by default; both engines ride the same module bytes, the cross-engine checksum law asserted before any timing counts)",
       "retake": {
         "command": [
           "node",
-          "lab/ndarray155-ab.mjs",
+          "lab/ndarray-ab.mjs",
           "--outDir",
           "{out}"
         ],
@@ -2561,62 +2561,62 @@
       "note": "the ndarray library paths' A/B (the ndarray lane's landing record): every benchmarked library path — the allocating elementwise family, the no-temporary/Into family, the broadcast zips, the reductions, the matmul — against the naive rho loop a consumer could hand-roll and, on the V8 leg, a naive Float32Array arm; the record's advertisedGains block carries the per-config verdicts under its 1.10 parity bar on both engines, and the misses stay named beside them (the 64-cell rows' wrapper share, the broadcast stretch walk)"
     },
     {
-      "record": "nnmig159.json",
+      "record": "nnmig.json",
       "kind": "absolute",
-      "harness": "lab/nnmig159-ab.mjs",
+      "harness": "lab/nnmig-ab.mjs",
       "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per config the migrated public API (Matrix.matmul / Matrix.matmulBlocked, one call into kernels/gemm.matmulF32, shape checks and call boundary inside the timed call) against the pre-migration hand pairs spelled verbatim from the old nn/product.rho, both builds, byte-identical checksums asserted across every arm and build before any timing counts",
       "retake": {
         "command": [
           "node",
-          "lab/nnmig159-ab.mjs",
+          "lab/nnmig-ab.mjs",
           "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
         "headlines": [
-          "v8.configs.nnmig159-bench-64.ratios.migrated matmul over hand (default build, v8)",
-          "wasmtime.configs.nnmig159-bench-64.ratios.migrated matmul over hand (default build, wasmtime)",
-          "v8.configs.nnmig159-scale-tile.ratios.migrated matmul over hand (default build, v8)",
-          "v8.configs.nnmig159-api-blocked.ratios.migrated matmul over hand (default build, v8)",
-          "v8.configs.nnmig159-api-sq3.ratios.migrated matmul over hand (default build, v8)"
+          "v8.configs.nnmig-bench-64.ratios.migrated matmul over hand (default build, v8)",
+          "wasmtime.configs.nnmig-bench-64.ratios.migrated matmul over hand (default build, wasmtime)",
+          "v8.configs.nnmig-scale-tile.ratios.migrated matmul over hand (default build, v8)",
+          "v8.configs.nnmig-api-blocked.ratios.migrated matmul over hand (default build, v8)",
+          "v8.configs.nnmig-api-sq3.ratios.migrated matmul over hand (default build, v8)"
         ]
       },
       "note": "the nn-matmul migration's consumer record (the consumers migration's first slice off the raw SIMD surface): parity-or-better binds at the shapes where matmul is a measured cost center and holds — the api-blocked twin, the scale driver's second tile and the 64^3 bench shape read better on both engines (the wasmtime ratios land far under the V8 ones; the features=[] consumer side gains the contiguous i-k-j scalar walk, so the SIMD-off bulk rows improve too) — while the tiny correctness-pin shapes (api-sq3, api-ns, api-rowcol, mlp-dense) carry the shared kernel's fixed per-call boundary premium, named in the record's gate as the measured miss it is with the absolute per-call context. The interleave-carried ratios are the claims, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers"
     },
     {
-      "record": "kernelsbytes155.json",
+      "record": "kernelsbytes.json",
       "kind": "absolute",
-      "harness": "lab/kernelsbytes155-ab.mjs",
+      "harness": "lab/kernelsbytes-ab.mjs",
       "engines": "rho on V8 (in-process, one instance per arm, min-of-N interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-N interleaved spawns, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); three arms per config - the kernels/bytes call under the default build, the same call under features:[] (the scalar arm), and the plain naive byte loop spelled in-driver",
       "retake": {
         "command": [
           "node",
-          "lab/kernelsbytes155-ab.mjs",
+          "lab/kernelsbytes-ab.mjs",
           "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
         "headlines": [
-          "v8.configs.bytes155-add-4096.ratios",
-          "v8.configs.bytes155-add-4096.\"bytes over simdOff (v8)\"",
-          "wasmtime.configs.bytes155-add-4096.ratios"
+          "v8.configs.bytes-add-4096.ratios",
+          "v8.configs.bytes-add-4096.\"bytes over simdOff (v8)\"",
+          "wasmtime.configs.bytes-add-4096.ratios"
         ]
       },
-      "note": "the kernelsbytes155 lane's two-way gate for the byte-string window kernels (kernels/bytes - fill/copy, the SWAR mod-256 row add, the RGB plane pair, the saturating pack): the interleave-carried ratios are the claims - the window walk over the SIMD-off scalar arm (the declared minimum, gated on the fast suite by tools/kernelsbytes155.test.mjs) and over the plain naive byte loop (parity-or-better) - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers"
+      "note": "the kernelsbytes two-way gate for the byte-string window kernels (kernels/bytes - fill/copy, the SWAR mod-256 row add, the RGB plane pair, the saturating pack): the interleave-carried ratios are the claims - the window walk over the SIMD-off scalar arm (the declared minimum, gated on the fast suite by tools/kernelsbytes.test.mjs) and over the plain naive byte loop (parity-or-better) - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers"
     },
     {
-      "record": "kernels155a.json",
+      "record": "kernels-engines.json",
       "kind": "absolute",
-      "harness": "lab/kernels155-ab.mjs",
+      "harness": "lab/kernels-engines-ab.mjs",
       "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 16 warm-ups, min-of-3 interleaved healthy rounds with a calibration reading between rounds, a round past the burst bar poisoned and never counted, live-objects==0 per run) and wasmtime (one spawnSync process per measurement, min-of-2 rounds under the same calibration guard, the driver's clocked spelling reading the WASI preview1 monotonic clock around its rep loop so the measurement is the run, not the spawn); three readings per operation - the kernels call under the default build (the explicit #[cfg(simd)] window arm) over features:[] (the scalar arm, the declared minimum), over the unguarded in-driver naive loop (the declared parity reading), and over the hand-written expert arm (the nn/dsp spelling, no off side by construction)",
       "retake": {
         "command": [
           "node",
-          "lab/kernels155-ab.mjs",
+          "lab/kernels-engines-ab.mjs",
           "--outDir",
           "{out}",
           "--out",
-          "kernels155a.json"
+          "kernels-engines.json"
         ],
         "out": "results/walls-retake/",
         "headlines": [
@@ -2627,7 +2627,7 @@
           "configs.countEq-f32-4096.v8.ratios.kernels vs hand"
         ]
       },
-      "note": "the kernels155a lane's elementwise/copy/fill/reduction window-arm record (every op the lane touched at the 4096 bulk plus the 16/37/100/1000/4095 sweep sizes, both engines): the interleave-carried ratios are the claims - the window arm over the features:[] scalar arm is the declared minimum (gated on the fast suite by tools/kernels-perf.test.mjs), the naive-loop and hand-arm readings the parity context - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers. The record was assembled chunk-wise (--only passes spliced back with --merge-into, a foreground-pass affair on quiet windows: a several-minutes background run reads the machine's background-QoS throttle as ~20x calibration and every round poisons), so a quiet re-take rides the same chunked spelling rather than one foreground monolith"
+      "note": "the kernels-engines window-arm record (every op the harness covers at the 4096 bulk plus the 16/37/100/1000/4095 sweep sizes, both engines): the interleave-carried ratios are the claims - the window arm over the features:[] scalar arm is the declared minimum (gated on the fast suite by tools/kernels-perf.test.mjs), the naive-loop and hand-arm readings the parity context - and every absolute wall is provisional under the load the per-round calibration ratios name beside the numbers. The record was assembled chunk-wise (--only passes spliced back with --merge-into, a foreground-pass affair on quiet windows: a several-minutes background run reads the machine's background-QoS throttle as ~20x calibration and every round poisons), so a quiet re-take rides the same chunked spelling rather than one foreground monolith"
     },
     {
       "record": "lsp-documents-verify.json",
@@ -2658,14 +2658,14 @@
       "note": "the prune gate's post-landing verification (the lsp-documents-prune.json row's law re-run on the merged tree, same fixture and query corpus, one fresh record): the prune toggles between the legs (old leg unpruned, new leg pruned), the toggle gate held with retained at 70.1% and the wire at 40.9% of the old leg, the rounds' min reading -29.92% retained, the open-to-settled paired wall beside it under the same corrected per-doc basis (the drop-ladder exclusive mass and the one-at-a-time marginal slope, never the whole-heap division). A post-merge retake reads both eras as the same code - the retention delta collapses toward zero and the paired ratio stays the canary, exactly the family rows' law"
     },
     {
-      "record": "gfxmig159.json",
+      "record": "gfxmig.json",
       "kind": "absolute",
-      "harness": "lab/gfxmig159-ab.mjs",
+      "harness": "lab/gfxmig-ab.mjs",
       "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 30 interleaved warm calls then min-of-9 interleaved rounds with the order rotated per round, live-objects==0 per run); per shape the migrated tree (branch lane-mig159gfx) against the same shapes compiled from the base commit a904c8f71's graphics package (materialized fresh per run with git archive), both builds, byte-identical checksum lines asserted across every side before any timing counts",
       "retake": {
         "command": [
           "node",
-          "lab/gfxmig159-ab.mjs",
+          "lab/gfxmig-ab.mjs",
           "--outDir",
           "{out}"
         ],
@@ -2677,27 +2677,27 @@
           "shapes.png-decode-4097x96-up.ratios.migratedAccelOverMigratedBase"
         ]
       },
-      "note": "the graphics leg's consumer record (item 159: the PNG row pair and the YUV converts moved onto kernels/bytes' byte-window primitives): the yuv shape's migratedOverMasterAccel is the stage composition's glue overhead against the pre-migration hand arm and migratedAccelOverMigratedBase the retained acceleration class (the hand arm's 12.8x over the per-pixel baseline reads 11.0x through the kernel stages); the decode shape's delta reads inside its own base-sanity noise floor on the loaded machine (the decode is inflate+expansion dominated - the row pair's own rows ride kernelsbytes155.json), and the graphics-owned chain core (the byte-to-i32 widen and the fixed-point lane chains) stays the recorded exception in tools/consumers-boundary.test.mjs"
+      "note": "the graphics leg's consumer record (item 159: the PNG row pair and the YUV converts moved onto kernels/bytes' byte-window primitives): the yuv shape's migratedOverMasterAccel is the stage composition's glue overhead against the pre-migration hand arm and migratedAccelOverMigratedBase the retained acceleration class (the hand arm's 12.8x over the per-pixel baseline reads 11.0x through the kernel stages); the decode shape's delta reads inside its own base-sanity noise floor on the loaded machine (the decode is inflate+expansion dominated - the row pair's own rows ride kernelsbytes.json), and the graphics-owned chain core (the byte-to-i32 widen and the fixed-point lane chains) stays the recorded exception in tools/consumers-boundary.test.mjs"
     },
     {
-      "record": "kernelsconv159.json",
+      "record": "kernelsconv.json",
       "kind": "absolute",
-      "harness": "lab/kernelsconv159-ab.mjs",
+      "harness": "lab/kernelsconv-ab.mjs",
       "engines": "rho on V8 (in-process, one instance per arm held across every timed call, 3 warm-ups then min-of-3 interleaved rounds with a calibration reading between rounds, live-objects==0 per run) and wasmtime (min-of-3 interleaved spawns, per-arm pass counts sized to clear the spawn overhead, each arm's own two-pass spawn wall subtracted, the per-pass work the ratios read); per conv2d config the kernels call (conv2dValidIntoF32 / conv2dSameIntoF32) against nn's hand F32x4 walks spelled verbatim from the pre-migration nn/conv.rho and the plain scalar loops, per FIR config the kernels convolveF64 against audio's hand F64x2 arm spelled verbatim from the pre-migration dsp.rho, and the resample row holds audio's own pair; both builds, byte-identical checksums asserted across every arm and build before any timing counts",
       "retake": {
         "command": [
           "node",
-          "lab/kernelsconv159-ab.mjs",
+          "lab/kernelsconv-ab.mjs",
           "--outDir",
           "{out}"
         ],
         "out": "results/walls-retake/",
         "headlines": [
-          "v8.configs.conv159-valid-64.ratios.\"kern over nn (default build, v8)\"",
-          "v8.configs.conv159-valid-64.ratios.\"kern over simdOff (v8)\"",
-          "wasmtime.configs.conv159-valid-64.ratios.\"kern over nn (default build, wasmtime)\"",
-          "v8.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, v8)\"",
-          "wasmtime.configs.conv159-fir-32x4096.ratios.\"kern over audio (default build, wasmtime)\"",
+          "v8.configs.conv-valid-64.ratios.\"kern over nn (default build, v8)\"",
+          "v8.configs.conv-valid-64.ratios.\"kern over simdOff (v8)\"",
+          "wasmtime.configs.conv-valid-64.ratios.\"kern over nn (default build, wasmtime)\"",
+          "v8.configs.conv-fir-32x4096.ratios.\"kern over audio (default build, v8)\"",
+          "wasmtime.configs.conv-fir-32x4096.ratios.\"kern over audio (default build, wasmtime)\"",
           "resampleDecision.verdict"
         ]
       },

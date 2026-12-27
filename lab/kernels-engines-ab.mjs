@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The @rho-libs/kernels A/B re-take (lab/results/kernels155.json) — the
- * kernels155 lane's record: every operation the lane touched, measured
+ * The @rho-libs/kernels A/B re-take (lab/results/kernels-engines.json) — the
+ * both-engines record: every operation the harness covers, measured
  * three ways on BOTH engines,
  *
  *   (A) vs its own scalar baseline — the same driver compiled with
@@ -21,7 +21,7 @@
  * reductions) carry (A) and (B) with their documented ~1.0x reading and
  * the reason; no acceleration is claimed for them.
  *
- * Counting basis (lab/kernels149-ab.mjs's, unchanged): one timed run = one
+ * Counting basis (lab/kernels-ab.mjs's, unchanged): one timed run = one
  * main() call = the fixed fill + `reps` passes + one checksum line, spelled
  * identically on every side; the bit-exactness law holds first (byte-
  * identical stdout across sides AND builds — a divergence is a bug, not a
@@ -46,7 +46,7 @@
  * average and the per-round calibration ratios beside the numbers.
  * Ratios, not walls, are the contract.
  *
- * Usage: pnpm build && node lab/kernels155-ab.mjs [--rounds 3] [--skip-wasmtime]
+ * Usage: pnpm build && node lab/kernels-engines-ab.mjs [--rounds 3] [--skip-wasmtime]
  */
 
 import { writeFileSync, writeFileSync as writeFs, mkdtempSync, rmSync } from "node:fs";
@@ -65,10 +65,10 @@ const args = parseArgs({
   options: {
     rounds: { type: "string", default: "3" },
     outDir: { type: "string", default: join(REPO, "lab/results") },
-    // The record file's name inside outDir — kernels155.json is the
-    // harness's own default; a lane re-taking the record under its own
-    // name (kernels155a.json) passes --out instead of forking the file.
-    out: { type: "string", default: "kernels155.json" },
+    // The record file's name inside outDir — kernels-engines.json, the
+    // committed record; a side-take passes --out instead of forking the
+    // committed file.
+    out: { type: "string", default: "kernels-engines.json" },
     "skip-wasmtime": { type: "boolean", default: false },
     only: { type: "string", default: "" },
     "merge-into": { type: "string", default: "" },
@@ -95,7 +95,7 @@ const WATCHDOG = setInterval(() => {
   const idleMinutes = (Date.now() - lastProgress) / 60000;
   if (idleMinutes > 10) {
     console.error(
-      `kernels155-ab: no progress for ${idleMinutes.toFixed(0)} minutes — the run is wedged (a lost child exit notification is the known shape); exiting 70 so the operator restarts it`,
+      `kernels-engines-ab: no progress for ${idleMinutes.toFixed(0)} minutes — the run is wedged (a lost child exit notification is the known shape); exiting 70 so the operator restarts it`,
     );
     process.exit(70);
   }
@@ -128,7 +128,7 @@ function detectWasmtime() {
 }
 
 // ------------------------------------------------------------------
-// The operation table — one entry per operation the lane touched. The
+// The operation table — one entry per operation the harness covers. The
 // driver factory below spells the three sides from an entry. `sizes`
 // names the extra (non-bulk) sizes the record carries; the bulk 4096 row
 // is always taken. `class` is the performance class the package's docs
@@ -662,7 +662,7 @@ function driverSource(op, side, size, reps, clocked = false) {
 async function compileDriver(source, name, build) {
   touch();
   const project = compiler.compileProject(source, {
-    path: `/kernels155-ab/${name}.rho`,
+    path: `/kernels-engines-ab/${name}.rho`,
     scopes: SCOPES,
     resolve: RESOLVE,
     ...(build !== undefined ? { build } : {}),
@@ -703,7 +703,7 @@ async function instantiateArmV8(wasm) {
  * The run dominates at the wasmtime rep counts, so the spawn share is a
  * same-sided overhead both arms pay. */
 function runWasmtime(wasmBytes, slug) {
-  const dir = mkdtempSync(join(tmpdir(), "kernels155-"));
+  const dir = mkdtempSync(join(tmpdir(), "kernels-engines-"));
   const tmpPath = join(dir, `${slug}.wasm`);
   try {
     writeFs(tmpPath, wasmBytes);
@@ -782,9 +782,9 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    `lab/kernels155-ab.mjs — every operation the kernels155 lane touched, three ways on both engines: (A) the package call under the default build (the explicit #[cfg(simd)] window arm) against the SAME driver compiled with features: [] (the #[cfg(not(simd))] scalar arm — the declared minimum speedup, \`declaredMinSpeedup\`, beside its measured \`kernels on/off\` reading); (B) against the unguarded in-driver plain loop the auto-vectorizer is free to widen (the \`kernels vs naive\` reading beside \`declaredParity\`); (C) against the hand-written domain arm — the explicit window walk an expert spells in-driver (the nn/dsp spelling), the \`kernels vs hand\` reading; the hand arm needs the tier by construction and carries no off side. The Scalar-class rows carry (A)+(B) with their documented ~1.0x reading and the reason; no acceleration is claimed for them. One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically everywhere; the bit-exactness law holds first (byte-identical stdout across sides AND builds — a divergence is a bug, not a rounding story) and live objects 0 after every V8 run. V8 leg: one instance per arm held across every timed call, ${WARMUPS} warm-ups, min-of-${ROUNDS} interleaved healthy rounds (order rotated per round), one calibrationReading() between rounds, a round past the 1.8 burst bar poisoned and never counted. wasmtime leg: the same drivers in a clocked spelling — the module reads the WASI preview1 monotonic clock (clock_time_get through std's raw seam; rho's own rho_clock namespace is a rho-host binding plain wasmtime does not carry) around its rep loop and prints ms=<delta> ahead of the checksum cells, so the measurement is the RUN — the seconds-long process spawn of a loaded machine never enters the reading. One spawnSync wasmtime process per measurement, min-of-${WASMTIME_ROUNDS} rounds under the same calibration guard, the checksum law comparing the lines' non-ms tails across sides and builds. Sizes: 4096-element bulk per operation plus the 16/37/4095 sweep rows the op entries name; the sub-4095 sizes ride the V8 leg only (a wasmtime run that small is spawn-dominated — the row's engineNote says so). Only within-record ratios are claims; every absolute wall is provisional under its load`,
+    `lab/kernels-engines-ab.mjs — every operation the harness covers, three ways on both engines: (A) the package call under the default build (the explicit #[cfg(simd)] window arm) against the SAME driver compiled with features: [] (the #[cfg(not(simd))] scalar arm — the declared minimum speedup, \`declaredMinSpeedup\`, beside its measured \`kernels on/off\` reading); (B) against the unguarded in-driver plain loop the auto-vectorizer is free to widen (the \`kernels vs naive\` reading beside \`declaredParity\`); (C) against the hand-written domain arm — the explicit window walk an expert spells in-driver (the nn/dsp spelling), the \`kernels vs hand\` reading; the hand arm needs the tier by construction and carries no off side. The Scalar-class rows carry (A)+(B) with their documented ~1.0x reading and the reason; no acceleration is claimed for them. One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically everywhere; the bit-exactness law holds first (byte-identical stdout across sides AND builds — a divergence is a bug, not a rounding story) and live objects 0 after every V8 run. V8 leg: one instance per arm held across every timed call, ${WARMUPS} warm-ups, min-of-${ROUNDS} interleaved healthy rounds (order rotated per round), one calibrationReading() between rounds, a round past the 1.8 burst bar poisoned and never counted. wasmtime leg: the same drivers in a clocked spelling — the module reads the WASI preview1 monotonic clock (clock_time_get through std's raw seam; rho's own rho_clock namespace is a rho-host binding plain wasmtime does not carry) around its rep loop and prints ms=<delta> ahead of the checksum cells, so the measurement is the RUN — the seconds-long process spawn of a loaded machine never enters the reading. One spawnSync wasmtime process per measurement, min-of-${WASMTIME_ROUNDS} rounds under the same calibration guard, the checksum law comparing the lines' non-ms tails across sides and builds. Sizes: 4096-element bulk per operation plus the 16/37/4095 sweep rows the op entries name; the sub-4095 sizes ride the V8 leg only (a wasmtime run that small is spawn-dominated — the row's engineNote says so). Only within-record ratios are claims; every absolute wall is provisional under its load`,
   methodNote:
-    "the floors (`declaredMinSpeedup`) and parity bounds (`declaredParity`) are the DECLARED minimums the lane states for its Accelerated classes — the perf gate (tools/kernels-perf.test.mjs) pins the two headline floors against regressions — and every measured ratio sits beside its declaration as the reading, whatever it lands at. The hand arm (C) is spelled from the same lane-family surfaces the package's arms use, so (C) is the what-an-expert-writes baseline, not a different algorithm. The sub-4095 rows exist to show the wrapper-dominated small-size shape: at 16/37 cells the wrapper's shape checks and the call dominate, so an accelerated row's on/off reading decays toward parity and its vs-naive and vs-hand columns name the wrapper's own cost against those wrapper-free in-driver walks — the bulk rows are where the classes pay",
+    "the floors (`declaredMinSpeedup`) and parity bounds (`declaredParity`) are the DECLARED minimums stated for the Accelerated classes — the perf gate (tools/kernels-perf.test.mjs) pins the two headline floors against regressions — and every measured ratio sits beside its declaration as the reading, whatever it lands at. The hand arm (C) is spelled from the same lane-family surfaces the package's arms use, so (C) is the what-an-expert-writes baseline, not a different algorithm. The sub-4095 rows exist to show the wrapper-dominated small-size shape: at 16/37 cells the wrapper's shape checks and the call dominate, so an accelerated row's on/off reading decays toward parity and its vs-naive and vs-hand columns name the wrapper's own cost against those wrapper-free in-driver walks — the bulk rows are where the classes pay",
   loadCaveat: `the machine carries ~9 concurrent lanes right now — the A/B arms run interleaved in one process (V8) or back-to-back per round (wasmtime) so both sides sample the same load window, and the ratios are the reading, never the absolute walls. Load average at start ${loadStart.map((v) => v.toFixed(2)).join(" ")} against the saturation bar ${osMod.cpus().length * 10} (calibration.ts's SATURATION_LOADAVG_PER_CORE x cores); each config carries its per-round calibration ratios beside the numbers`,
   wasmtimeVersion: null,
   burstNotes: [],
@@ -1053,7 +1053,7 @@ if (mergePath) {
   old.retaken = {
     date: new Date().toISOString().slice(0, 10),
     rows: [...new Set([...previousRows, ...Object.keys(record.configs)])],
-    note: "these rows were taken by a --only pass of this chunked run and spliced back — either the chunk re-took rows a load window poisoned (a calibration ratio past the burst bar on every attempt) or it extends the record's sweep; every number in this file remains lab/kernels155-ab.mjs's own output, and a foreground pass is the shape that reads healthy (a several-minutes background process reads the machine's background-QoS throttle as ~20x calibration and every round poisons)",
+    note: "these rows were taken by a --only pass of this chunked run and spliced back — either the chunk re-took rows a load window poisoned (a calibration ratio past the burst bar on every attempt) or it extends the record's sweep; every number in this file remains lab/kernels-engines-ab.mjs's own output, and a foreground pass is the shape that reads healthy (a several-minutes background process reads the machine's background-QoS throttle as ~20x calibration and every round poisons)",
     loadAverageAtRetakeStart: loadStart.map((v) => v.toFixed(2)).join(" "),
     loadAverageAtRetakeEnd: record.loadAverageAtEnd,
   };

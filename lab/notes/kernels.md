@@ -1,6 +1,6 @@
-# kernels149 — the @rho-libs/kernels A/B record
+# kernels — the @rho-libs/kernels A/B record
 
-source: lab/results/kernels149.json (sha256 b4fdb5be8dd9f3f4, record date
+source: lab/results/kernels.json (sha256 82a2106c628c18a9, record date
 2026-12-26) — this note's numbers table is generated from that record, and
 `tools/doc-drift.test.mjs` fails when the record re-takes and the marker or
 the table lags. The authority for every ratio below is the record; if this
@@ -11,12 +11,12 @@ The package: the numeric kernels — fill/copy, map/zipMap, scale/axpy, the
 elementwise arithmetic with scalar forms, the exact reductions, dot and
 row-major gemm over contiguous typed arrays, plus the byte-string window
 family over `Bytes` and `Slice[byte]` (`kernels/bytes`, its own record
-`lab/results/kernelsbytes155.json`) — every one-dimensional kernel carries
+`lab/results/kernelsbytes.json`) — every one-dimensional kernel carries
 an EXPLICIT SIMD window arm under `#[cfg(simd)]` beside its scalar fallback
 and states its performance class (Accelerated / Scalar with the reason),
 and the matmul cores are the blocked register-tiled vector walk under the
 same gate. This note is the measured reading beside
-`lab/results/kernels149.json`; the harness is `lab/kernels149-ab.mjs`. The
+`lab/results/kernels.json`; the harness is `lab/kernels-ab.mjs`. The
 record this note was generated from rode the current tree — the explicit
 cores are what every `kernels on/off` column reads, and the superseded
 first-pass finding (the auto-vectorizer tier leaving the cores at ~1.0x
@@ -88,16 +88,16 @@ Three findings, in the order a reader needs them:
    and the measured contract lives here beside them.
 
 The package-level readings beside this record: the matmul three-way
-(`lab/results/kernelsgemm155.json` — nn's hand arm, the plain loop and
+(`lab/results/kernelsgemm.json` — nn's hand arm, the plain loop and
 the SIMD-off baseline, both engines, re-taken in the same batch), the
-byte-window family's two-way (`lab/results/kernelsbytes155.json`), the
+byte-window family's two-way (`lab/results/kernelsbytes.json`), the
 consumer-shaped adoption comparisons (`lab/results/kernelcons.json`,
 re-taken from its own run in the same batch) and the ndarray-level API
-record (`lab/results/ndarray155.json`). No D1 "landed whole /
+record (`lab/results/ndarray.json`). No D1 "landed whole /
 non-gating" row remains for the numeric stack: the performance debt the
 readiness ledger carried for 148/149/150 is measured, gated and closed
 here — the records above are the evidence, and the calibrated gates
-(`tools/kernelsgemm155.test.mjs`, `tools/kernelsbytes155.test.mjs`, the
+(`tools/kernelsgemm.test.mjs`, `tools/kernelsbytes.test.mjs`, the
 kernels-perf pins) fail on a planted regression instead of naming one.
 
 ## The dependency, stated
@@ -105,7 +105,7 @@ kernels-perf pins) fail on a planted regression instead of naming one.
 The accelerated arms' numbers are the explicit cores' own, and the wider
 compiler work (the vectorizer's coverage, the window lowering, the bulk
 passes) still moves the `naive` columns with no change to this package or
-this harness. The drivers and sizes are pinned in `lab/kernels149-ab.mjs`
+this harness. The drivers and sizes are pinned in `lab/kernels-ab.mjs`
 so a re-run re-takes the same record rather than a new one. The
 consumer-facing readings — the adoption-shaped comparisons against the
 domain arms and the no-go rows the consumers migration decides — live in
@@ -115,8 +115,8 @@ batch as this record.
 ## How to re-take
 
 ```
-pnpm build && node lab/kernels149-ab.mjs          # min-of-3 healthy rounds
-node lab/kernels149-ab.mjs --rounds 5             # more healthy rounds
+pnpm build && node lab/kernels-ab.mjs          # min-of-3 healthy rounds
+node lab/kernels-ab.mjs --rounds 5             # more healthy rounds
 ```
 
 The burst guard skips misbiased rounds (calibration ratio > 1.8) and the

@@ -18,7 +18,7 @@ import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 
 /**
- * The conv159 lane's pins: @rho-libs/kernels' convolution capability
+ * The kernelsconv gate's pins: @rho-libs/kernels' convolution capability
  * pairs (the 2-D valid/same walks and the FIR walk under #[cfg(simd)],
  * the plain scalar walks under #[cfg(not(simd))]) held to their two laws
  * on the fast suite.
@@ -50,8 +50,8 @@ import { repoDependencyTable } from "./package-catalog.mjs";
  *
  * The full records (nn's hand conv arms, audio's hand FIR arm, the plain
  * scalar loops and the SIMD-off baselines, both engines, the size sweep,
- * and the resample decision row) live in lab/results/kernelsconv159.json,
- * measured by lab/kernelsconv159-ab.mjs.
+ * and the resample decision row) live in lab/results/kernelsconv.json,
+ * measured by lab/kernelsconv-ab.mjs.
  */
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
@@ -291,7 +291,7 @@ async function declaredMinimum(t, label, driverLines, compileName) {
   if (speedup < DECLARED_MIN_SPEEDUP) {
     const calMid = calibrationReading();
     if (poisonedRounds > 0 || calMid.verdict !== "healthy") {
-      t.skip(`the gate read ${speedup.toFixed(2)}x against its ${DECLARED_MIN_SPEEDUP}x floor with ${poisonedRounds} poisoned calibration windows (closing calibration ratio ${calMid.ratio.toFixed(2)}x) — a burst-poisoned round compresses a thin-margin ratio with no spread the kernel sees, and the pin skips rather than answer it; the quiet record numbers live in lab/results/kernelsconv159.json`);
+      t.skip(`the gate read ${speedup.toFixed(2)}x against its ${DECLARED_MIN_SPEEDUP}x floor with ${poisonedRounds} poisoned calibration windows (closing calibration ratio ${calMid.ratio.toFixed(2)}x) — a burst-poisoned round compresses a thin-margin ratio with no spread the kernel sees, and the pin skips rather than answer it; the quiet record numbers live in lab/results/kernelsconv.json`);
       return;
     }
     ({ mins, poisonedRounds } = readRounds(1));
@@ -309,7 +309,7 @@ async function declaredMinimum(t, label, driverLines, compileName) {
     }
     assert.ok(
       speedup >= DECLARED_MIN_SPEEDUP,
-      `${label}: the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see lab/results/kernelsconv159.json for the recorded run`,
+      `${label}: the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see lab/results/kernelsconv.json for the recorded run`,
     );
   }
   assert.ok(
@@ -318,10 +318,10 @@ async function declaredMinimum(t, label, driverLines, compileName) {
   );
 }
 
-describe("conv159: the convolution capability pairs (kernels/conv)", () => {
+describe("kernelsconv: the convolution capability pairs (kernels/conv)", () => {
   it("the vector arms and the scalar arms answer identical bits under both builds", async () => {
-    const accel = compileConvDriver(BOTH_BUILDS_DRIVER, "conv159-both-accel");
-    const base = compileConvDriver(BOTH_BUILDS_DRIVER, "conv159-both-base", {
+    const accel = compileConvDriver(BOTH_BUILDS_DRIVER, "conv-both-accel");
+    const base = compileConvDriver(BOTH_BUILDS_DRIVER, "conv-both-base", {
       features: [],
     });
     // The ABI recordings follow the bytes: the default build's module
@@ -367,7 +367,7 @@ describe("conv159: the convolution capability pairs (kernels/conv)", () => {
       "}",
       "",
     ].join("\n");
-    await declaredMinimum(t, "valid 66x66 k3", driver, "conv159-valid");
+    await declaredMinimum(t, "valid 66x66 k3", driver, "conv-valid");
   });
 
   it("the FIR walk holds its declared minimum over the SIMD-off baseline at 32 taps x 4096 samples", async (t) => {
@@ -389,6 +389,6 @@ describe("conv159: the convolution capability pairs (kernels/conv)", () => {
       "}",
       "",
     ].join("\n");
-    await declaredMinimum(t, "fir 32x4096", driver, "conv159-fir");
+    await declaredMinimum(t, "fir 32x4096", driver, "conv-fir");
   });
 });

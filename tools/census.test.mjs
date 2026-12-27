@@ -87,7 +87,7 @@ const SKIP_FILES = new Set([
   // carries, never to its name. The working list itself stays outside the
   // scan by construction for the same reason.
   join(REPO, "docs", "RELEASE-READINESS.md"),
-  join(REPO, "lab", "notes", "item139-acceptance-ledger.md"),
+  join(REPO, "lab", "notes", "acceptance-ledger.md"),
   // The examples-audit census is the renumber lane's read-only decision
   // record: it names the branch and master commit it audited and cites
   // working-list items as evidence for its proposals.

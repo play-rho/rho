@@ -27,7 +27,7 @@
 /// mix moves. The tile arithmetic is stated once on the core pair's
 /// comment; the measured three-way records against nn's hand walk, the
 /// plain triple loop and the SIMD-off baseline, on both engines and
-/// across sizes, live in `lab/results/kernelsgemm155.json`.
+/// across sizes, live in `lab/results/kernelsgemm.json`.
 ///
 /// THE SHAPE LAWS. Every dimension must be zero or positive
 /// (`NegativeDim` names an offender); zero is legal and answers the exact
@@ -72,7 +72,7 @@ import "vector";
 // width, the build's features list picks the arm, the arms answer
 // identical bits — the equality pin lives in tests/kernels/gemm.test.rho
 // (the default build holds the vector walk against the naive reference)
-// and the both-builds agreement leg in tools/kernelsgemm155.test.mjs.
+// and the both-builds agreement leg in tools/kernelsgemm.test.mjs.
 
 /// The f64 core behind matmulInto: `a` (m x k) times `b` (k x n) into
 /// `out` (m x n), all shapes validated, `out` zero-filled, `k > 0`. Every
@@ -487,7 +487,7 @@ fn scalarColsF32(
 /// tiled vector walk (the module header's THE SPEED section, the core
 /// pair's comment for the tile arithmetic); under `features = []` the
 /// same call is the plain scalar walk. Identical bits either way. The
-/// measured records live in `lab/results/kernelsgemm155.json`.
+/// measured records live in `lab/results/kernelsgemm.json`.
 ///
 /// # Params
 ///
@@ -608,7 +608,7 @@ pub fn matmul(
 /// Speed class: the same one the f64 entry spells — the register-tiled
 /// F32x4 walk under the default build, the plain scalar walk under
 /// `features = []`, identical bits either way; records in
-/// `lab/results/kernelsgemm155.json`.
+/// `lab/results/kernelsgemm.json`.
 ///
 /// # Params
 ///

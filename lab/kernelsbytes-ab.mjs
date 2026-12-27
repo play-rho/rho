@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The kernels-bytes A/B (lab/results/kernelsbytes155.json) — the
- * kernelsbytes155 lane's measured gate: @rho-libs/kernels' byte-string
+ * The kernels-bytes A/B (lab/results/kernelsbytes.json) — the measured
+ * gate for @rho-libs/kernels' byte-string
  * window kernels (kernels/bytes) against the two arms the law names:
  *
  *   1. kernels' own SIMD-off baseline (the same call compiled under
@@ -19,7 +19,7 @@
  * remainder pixel counts (47, 100).
  *
  * Two engines: the V8 harness (in-process, one instance per arm held
- * across every timed call, the counting basis lab/kernelsgemm155-ab.mjs
+ * across every timed call, the counting basis lab/kernelsgemm-ab.mjs
  * pinned) and wasmtime (`wasmtime run <module.wasm>`, per-arm pass counts
  * sized to clear the spawn overhead, the arm's own two-pass spawn wall
  * subtracted). V8 timing: 3 warm-ups, then min-of-3 interleaved rounds
@@ -31,7 +31,7 @@
  * scalar add's own mod-256 arithmetic — so a divergence is a bug, not a
  * rounding story). Only within-record ratios are claims; every absolute
  * wall is provisional under its load. Usage: pnpm build && node
- * lab/kernelsbytes155-ab.mjs [--rounds 3] [--skip-wasmtime]
+ * lab/kernelsbytes-ab.mjs [--rounds 3] [--skip-wasmtime]
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -364,7 +364,7 @@ const OPS = {
 
 const CONFIGS = [
   {
-    name: "bytes155-fill-4096",
+    name: "bytes-fill-4096",
     reason: "bulk row fill: 4096 bytes — the I8x16 splat walk at a row width",
     op: "fill",
     n: 4096,
@@ -372,7 +372,7 @@ const CONFIGS = [
     repsWt: { bytes: 20000, naive: 20000 },
   },
   {
-    name: "bytes155-add-4096",
+    name: "bytes-add-4096",
     reason: "the PNG defilter's row width class: the SWAR byte add at 4096 bytes",
     op: "add",
     n: 4096,
@@ -380,7 +380,7 @@ const CONFIGS = [
     repsWt: { bytes: 20000, naive: 20000 },
   },
   {
-    name: "bytes155-add-65535",
+    name: "bytes-add-65535",
     reason: "PNG-scale row with a 15-byte tail (65535 % 16): the walk plus its scalar remainder",
     op: "add",
     n: 65535,
@@ -388,7 +388,7 @@ const CONFIGS = [
     repsWt: { bytes: 1200, naive: 1200 },
   },
   {
-    name: "bytes155-add-63",
+    name: "bytes-add-63",
     reason: "sub-group tail: 63 bytes — three groups and the scalar remainder, the small-row law",
     op: "add",
     n: 63,
@@ -396,7 +396,7 @@ const CONFIGS = [
     repsWt: { bytes: 60000, naive: 60000 },
   },
   {
-    name: "bytes155-copy-4096",
+    name: "bytes-copy-4096",
     reason: "the defilter's row copy at 4096 bytes: window loads to window stores",
     op: "copy",
     n: 4096,
@@ -404,7 +404,7 @@ const CONFIGS = [
     repsWt: { bytes: 20000, naive: 20000 },
   },
   {
-    name: "bytes155-copy-4095",
+    name: "bytes-copy-4095",
     reason: "the row copy one byte under a full group set: 4095 % 16 rides the scalar tail",
     op: "copy",
     n: 4095,
@@ -412,7 +412,7 @@ const CONFIGS = [
     repsWt: { bytes: 20000, naive: 20000 },
   },
   {
-    name: "bytes155-pack-4096",
+    name: "bytes-pack-4096",
     reason: "the saturating pack at 4096 cells: two-stage narrow to one 16-byte store",
     op: "pack",
     n: 4096,
@@ -420,7 +420,7 @@ const CONFIGS = [
     repsWt: { bytes: 15000, naive: 15000 },
   },
   {
-    name: "bytes155-pack-4095",
+    name: "bytes-pack-4095",
     reason: "the pack with a 15-cell scalar tail",
     op: "pack",
     n: 4095,
@@ -428,7 +428,7 @@ const CONFIGS = [
     repsWt: { bytes: 15000, naive: 15000 },
   },
   {
-    name: "bytes155-deinterleave-4096px",
+    name: "bytes-deinterleave-4096px",
     reason: "the RGB plane split at a 4096-pixel row: three loads, nine shuffles, three stores per sixteen pixels",
     op: "deinterleave",
     n: 4096,
@@ -436,7 +436,7 @@ const CONFIGS = [
     repsWt: { bytes: 3000, naive: 3000 },
   },
   {
-    name: "bytes155-deinterleave-47px",
+    name: "bytes-deinterleave-47px",
     reason: "the plane split at a remainder row: two groups and a 15-pixel scalar tail",
     op: "deinterleave",
     n: 47,
@@ -444,7 +444,7 @@ const CONFIGS = [
     repsWt: { bytes: 60000, naive: 60000 },
   },
   {
-    name: "bytes155-interleave-4096px",
+    name: "bytes-interleave-4096px",
     reason: "the plane join at a 4096-pixel row: the split inverted",
     op: "interleave",
     n: 4096,
@@ -452,7 +452,7 @@ const CONFIGS = [
     repsWt: { bytes: 3000, naive: 3000 },
   },
   {
-    name: "bytes155-interleave-100px",
+    name: "bytes-interleave-100px",
     reason: "the plane join at a remainder row: six groups and a 4-pixel scalar tail",
     op: "interleave",
     n: 100,
@@ -499,8 +499,8 @@ function sourceFor(config, side, reps) {
 async function compileDriver(lines, name, build) {
   const source = lines.join("\n");
   const project = compiler.compileProject(source, {
-    path: `/kernelsbytes155/${name}.rho`,
-    scopes: [{ dir: "/kernelsbytes155", dependencies: repoDependencyTable() }],
+    path: `/kernelsbytes/${name}.rho`,
+    scopes: [{ dir: "/kernelsbytes", dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
     ...(build !== undefined ? { build } : {}),
   });
@@ -629,7 +629,7 @@ async function runWasmtimeLeg(bin, config) {
   // Per-arm pass counts: each arm's work is sized to clear the spawn
   // overhead; the checksum is a per-pass value so the arms still answer
   // byte-identical lines.
-  const dir = mkdtempSync(join(tmpdir(), "bytes155-wt-"));
+  const dir = mkdtempSync(join(tmpdir(), "bytes-wt-"));
   try {
     const files = {};
     const tinyFiles = {};
@@ -746,7 +746,7 @@ async function runWasmtimeLeg(bin, config) {
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "kernelsbytes155",
+  lane: "kernelsbytes",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,
@@ -755,7 +755,7 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/kernelsbytes155-ab.mjs — @rho-libs/kernels' byte-string window kernels (kernels/bytes: fillInto, copyInto, addInto, packInto, deinterleave3Into, interleave3Into under the default build) against two arms: the same call compiled under features: [] (which runs the #[cfg(not(simd))] scalar arm — the declared-minimum gate) and the plain naive byte loop spelled in-driver (the no-library alternative — the parity-or-better gate). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads a per-pass cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (byte lanes carry no rounding — the SWAR add is the scalar add's own mod-256 arithmetic — so a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
+    "lab/kernelsbytes-ab.mjs — @rho-libs/kernels' byte-string window kernels (kernels/bytes: fillInto, copyInto, addInto, packInto, deinterleave3Into, interleave3Into under the default build) against two arms: the same call compiled under features: [] (which runs the #[cfg(not(simd))] scalar arm — the declared-minimum gate) and the plain naive byte loop spelled in-driver (the no-library alternative — the parity-or-better gate). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads a per-pass cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (byte lanes carry no rounding — the SWAR add is the scalar add's own mod-256 arithmetic — so a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
     "the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
@@ -774,7 +774,7 @@ const record = {
     declaredMinimumOverSimdOff: {
       statement:
         "the window walks answer at least 2.0x over the same calls' SIMD-off baseline (features: []) at every bulk shape of 4096 bytes or pixels and larger, on both engines; the sub-group shapes (63 bytes, 47 pixels) name their own readings beside them",
-      gate: "tools/kernelsbytes155.test.mjs holds the add-4096 and deinterleave-4096px V8 legs of this line on the fast suite",
+      gate: "tools/kernelsbytes.test.mjs holds the add-4096 and deinterleave-4096px V8 legs of this line on the fast suite",
     },
   },
   v8: { configs: {} },
@@ -851,7 +851,7 @@ for (const config of configs) {
   }
 }
 
-const outPath = join(args.values.outDir, "kernelsbytes155.json");
+const outPath = join(args.values.outDir, "kernelsbytes.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`record written: ${outPath}`);
 console.log(`load average at start: ${record.loadAverageAtStart}`);

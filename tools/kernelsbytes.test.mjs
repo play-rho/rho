@@ -18,11 +18,11 @@ import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 
 /**
- * The kernelsbytes155 lane's pins: @rho-libs/kernels' byte-string window
+ * The kernelsbytes gate's pins: @rho-libs/kernels' byte-string window
  * kernels (kernels/bytes — the fill/copy/add walks, the RGB plane pair and
  * the saturating pack, each an explicit `#[cfg(simd)]` window walk beside
  * its `#[cfg(not(simd))]` scalar twin) held to their two laws on the fast
- * suite, in the shape tools/kernelsgemm155.test.mjs pins the matmul pair.
+ * suite, in the shape tools/kernelsgemm.test.mjs pins the matmul pair.
  *
  * 1. The both-builds agreement: one driver over every accelerated walk's
  *    paths (whole 16-byte groups, the scalar tails, single-pixel and
@@ -49,8 +49,8 @@ import { repoDependencyTable } from "./package-catalog.mjs";
  *
  * The full three-way records (the window walk against the plain naive byte
  * loop and the SIMD-off baseline, both engines, the size sweep including
- * the tail shapes) live in lab/results/kernelsbytes155.json, measured by
- * lab/kernelsbytes155-ab.mjs.
+ * the tail shapes) live in lab/results/kernelsbytes.json, measured by
+ * lab/kernelsbytes-ab.mjs.
  */
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
@@ -246,10 +246,10 @@ const GATES = [
   },
 ];
 
-describe("kernelsbytes155: the byte-string window kernels (kernels/bytes)", () => {
+describe("kernelsbytes: the byte-string window kernels (kernels/bytes)", () => {
   it("the window walks and the scalar arms answer identical bytes under both builds", async () => {
-    const accel = compileBytesDriver(BOTH_BUILDS_DRIVER, "bytes155-both-accel");
-    const base = compileBytesDriver(BOTH_BUILDS_DRIVER, "bytes155-both-base", {
+    const accel = compileBytesDriver(BOTH_BUILDS_DRIVER, "bytes-both-accel");
+    const base = compileBytesDriver(BOTH_BUILDS_DRIVER, "bytes-both-base", {
       features: [],
     });
     // The ABI recordings follow the bytes: the default build's module
@@ -270,8 +270,8 @@ describe("kernelsbytes155: the byte-string window kernels (kernels/bytes)", () =
       // The gate's own A/B: the same driver under the default build and
       // under features: [], interleaved back to back, calibrated per round.
       const driver = gate.driver("${reps}").replace("${reps}", String(gate.reps));
-      const accel = compileBytesDriver(driver, `bytes155-gate-${gate.name}-accel`);
-      const base = compileBytesDriver(driver, `bytes155-gate-${gate.name}-base`, {
+      const accel = compileBytesDriver(driver, `bytes-gate-${gate.name}-accel`);
+      const base = compileBytesDriver(driver, `bytes-gate-${gate.name}-base`, {
         features: [],
       });
 
@@ -353,7 +353,7 @@ describe("kernelsbytes155: the byte-string window kernels (kernels/bytes)", () =
         }
         assert.ok(
           speedup >= gate.min,
-          `the window walk answered ${speedup.toFixed(3)}x over the scalar arm against the declared minimum ${gate.min}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the window arm is dead or slower than its scalar twin; see lab/results/kernelsbytes155.json for the recorded run`,
+          `the window walk answered ${speedup.toFixed(3)}x over the scalar arm against the declared minimum ${gate.min}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the window arm is dead or slower than its scalar twin; see lab/results/kernelsbytes.json for the recorded run`,
         );
       }
       assert.ok(

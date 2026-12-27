@@ -1,4 +1,4 @@
-// The nnmig159 migration's bit-law probe: every equivalence the elementwise
+// The nnmig migration's bit-law probe: every equivalence the elementwise
 // and optimizer migration rides, held bitwise on adversarial inputs — the
 // pre-migration fused walks (the unit's own capability-pair spellings) beside
 // the kernels calls the migration writes, over signed zeros, infinities,

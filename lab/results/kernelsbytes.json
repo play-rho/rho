@@ -1,5 +1,5 @@
 {
-  "lane": "kernelsbytes155",
+  "lane": "kernelsbytes",
   "date": "2026-12-26",
   "machine": {
     "node": "v26.15.0",
@@ -7,7 +7,7 @@
     "cpus": 12,
     "cpu": "Apple M4 Pro"
   },
-  "method": "lab/kernelsbytes155-ab.mjs — @rho-libs/kernels' byte-string window kernels (kernels/bytes: copyInto, addInto, packInto, deinterleave3Into, interleave3Into under the default build, and fillInto the Scalar member) against two arms: the same call compiled under features: [] (which runs the #[cfg(not(simd))] scalar arm — the declared-minimum gate) and the plain naive byte loop spelled in-driver (the no-library alternative — the parity-or-better gate). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads a per-pass cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (byte lanes carry no rounding — the SWAR add is the scalar add's own mod-256 arithmetic — so a divergence is a bug, not a rounding story). Taken on the loaded working-day machine (loadAverageAtStart below, and each chunk's own beside it) in FIVE foreground chunks of the config table (the record's chunkLoads name them; every config's rounds, calibrations and both engine legs complete within its own chunk — no cell cites two runs). Only within-record ratios are claims, every absolute wall is provisional under its load",
+  "method": "lab/kernelsbytes-ab.mjs — @rho-libs/kernels' byte-string window kernels (kernels/bytes: copyInto, addInto, packInto, deinterleave3Into, interleave3Into under the default build, and fillInto the Scalar member) against two arms: the same call compiled under features: [] (which runs the #[cfg(not(simd))] scalar arm — the declared-minimum gate) and the plain naive byte loop spelled in-driver (the no-library alternative — the parity-or-better gate). Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted from every wall, the same interleaved-rounds-and-calibration counting). One timed run = one main() call = the fixed fill + the passes + one checksum line; the checksum reads a per-pass cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (byte lanes carry no rounding — the SWAR add is the scalar add's own mod-256 arithmetic — so a divergence is a bug, not a rounding story). Taken on the loaded working-day machine (loadAverageAtStart below, and each chunk's own beside it) in FIVE foreground chunks of the config table (the record's chunkLoads name them; every config's rounds, calibrations and both engine legs complete within its own chunk — no cell cites two runs). Only within-record ratios are claims, every absolute wall is provisional under its load",
   "loadAverageAtStart": "chunk A: 13.27 37.71 37.81; chunk B: 7.31 28.61 34.25; chunk C: 6.96 27.15 33.59; chunk D: 9.23 26.33 33.15; chunk E: 11.93 26.34 33.07",
   "loadCaveat": "the loaded working-day machine shared with sibling lanes (the 1-minute average rode 6-18 through the batches); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
   "chunkLoads": {
@@ -27,7 +27,7 @@
     "parityOrBetterVsNaive": "the bytes/on over naive/on ratios (V8 min walls, wasmtime per-pass work) — parity read as 1.10 at the sub-group shapes where the wrapper's share shows, under 1.0 expected at bulk",
     "declaredMinimumOverSimdOff": {
       "statement": "the window walks answer at least 2.0x over the same calls' SIMD-off baseline (features: []) at every bulk shape of 4096 bytes or pixels and larger, on both engines; the sub-group shapes (63 bytes, 47 pixels) name their own readings beside them",
-      "gate": "tools/kernelsbytes155.test.mjs holds the add-4096 and deinterleave-4096px V8 legs of this line on the fast suite"
+      "gate": "tools/kernelsbytes.test.mjs holds the add-4096 and deinterleave-4096px V8 legs of this line on the fast suite"
     }
   },
   "advertisedGains": {
@@ -36,7 +36,7 @@
     "missCount": 1,
     "misses": [
       {
-        "config": "bytes155-deinterleave-47px",
+        "config": "bytes-deinterleave-47px",
         "v8OverNaive": 0.7148,
         "wasmtimeOverNaive": 2.2797
       }
@@ -45,7 +45,7 @@
   "reproduceCheck": {
     "note": "two headline rows re-taken in a separate early foreground run (load 18.15 41.06 38.95) against the committed chunks (loads 6.96-13.27) — the within-noise agreement is the fresh-eyes check the lane's law asks before recording",
     "rows": {
-      "bytes155-add-4096": {
+      "bytes-add-4096": {
         "firstTake": {
           "bytes over naive (default build, v8)": 0.0383,
           "bytes over simdOff (v8)": 0.0381
@@ -55,7 +55,7 @@
           "bytes over simdOff (v8)": 0.0359
         }
       },
-      "bytes155-deinterleave-4096px": {
+      "bytes-deinterleave-4096px": {
         "firstTake": {
           "bytes over naive (default build, v8)": 0.2561,
           "bytes over simdOff (v8)": 0.2594
@@ -69,7 +69,7 @@
   },
   "v8": {
     "configs": {
-      "bytes155-fill-4096": {
+      "bytes-fill-4096": {
         "reason": "bulk row fill: 4096 bytes — the I8x16 splat walk at a row width",
         "checksum": "90",
         "reps": 4000,
@@ -132,7 +132,7 @@
         },
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
-      "bytes155-add-4096": {
+      "bytes-add-4096": {
         "reason": "the PNG defilter's row width class: the SWAR byte add at 4096 bytes",
         "checksum": "190",
         "reps": 3000,
@@ -195,7 +195,7 @@
         },
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
-      "bytes155-add-65535": {
+      "bytes-add-65535": {
         "reason": "PNG-scale row with a 15-byte tail (65535 % 16): the walk plus its scalar remainder",
         "checksum": "194",
         "reps": 300,
@@ -258,7 +258,7 @@
         },
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
-      "bytes155-add-63": {
+      "bytes-add-63": {
         "reason": "sub-group tail: 63 bytes — three groups and the scalar remainder, the small-row law",
         "checksum": "249",
         "reps": 40000,
@@ -321,7 +321,7 @@
         },
         "chunk": "chunk B (load 7.31 28.61 34.25)"
       },
-      "bytes155-copy-4096": {
+      "bytes-copy-4096": {
         "reason": "the defilter's row copy at 4096 bytes: window loads to window stores",
         "checksum": "44",
         "reps": 4000,
@@ -384,7 +384,7 @@
         },
         "chunk": "chunk B (load 7.31 28.61 34.25)"
       },
-      "bytes155-copy-4095": {
+      "bytes-copy-4095": {
         "reason": "the row copy one byte under a full group set: 4095 % 16 rides the scalar tail",
         "checksum": "95",
         "reps": 4000,
@@ -447,7 +447,7 @@
         },
         "chunk": "chunk B (load 7.31 28.61 34.25)"
       },
-      "bytes155-pack-4096": {
+      "bytes-pack-4096": {
         "reason": "the saturating pack at 4096 cells: two-stage narrow to one 16-byte store",
         "checksum": "110",
         "reps": 3000,
@@ -510,7 +510,7 @@
         },
         "chunk": "chunk C (load 6.96 27.15 33.59)"
       },
-      "bytes155-pack-4095": {
+      "bytes-pack-4095": {
         "reason": "the pack with a 15-cell scalar tail",
         "checksum": "0",
         "reps": 3000,
@@ -573,7 +573,7 @@
         },
         "chunk": "chunk C (load 6.96 27.15 33.59)"
       },
-      "bytes155-deinterleave-4096px": {
+      "bytes-deinterleave-4096px": {
         "reason": "the RGB plane split at a 4096-pixel row: three loads, nine shuffles, three stores per sixteen pixels",
         "checksum": "144",
         "reps": 600,
@@ -664,7 +664,7 @@
         },
         "chunk": "chunk E (load 11.93 26.34 33.07)"
       },
-      "bytes155-deinterleave-47px": {
+      "bytes-deinterleave-47px": {
         "reason": "the plane split at a remainder row: two groups and a 15-pixel scalar tail",
         "checksum": "69",
         "reps": 40000,
@@ -741,7 +741,7 @@
         },
         "chunk": "chunk D (load 9.23 26.33 33.15)"
       },
-      "bytes155-interleave-4096px": {
+      "bytes-interleave-4096px": {
         "reason": "the plane join at a 4096-pixel row: the split inverted",
         "checksum": "135",
         "reps": 600,
@@ -832,7 +832,7 @@
         },
         "chunk": "chunk E (load 11.93 26.34 33.07)"
       },
-      "bytes155-interleave-100px": {
+      "bytes-interleave-100px": {
         "reason": "the plane join at a remainder row: six groups and a 4-pixel scalar tail",
         "checksum": "244",
         "reps": 30000,
@@ -899,7 +899,7 @@
   },
   "wasmtime": {
     "configs": {
-      "bytes155-fill-4096": {
+      "bytes-fill-4096": {
         "reason": "bulk row fill: 4096 bytes — the I8x16 splat walk at a row width",
         "checksum": "90",
         "repsWt": {
@@ -980,7 +980,7 @@
         },
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
-      "bytes155-add-4096": {
+      "bytes-add-4096": {
         "reason": "the PNG defilter's row width class: the SWAR byte add at 4096 bytes",
         "checksum": "95",
         "repsWt": {
@@ -1061,7 +1061,7 @@
         },
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
-      "bytes155-add-65535": {
+      "bytes-add-65535": {
         "reason": "PNG-scale row with a 15-byte tail (65535 % 16): the walk plus its scalar remainder",
         "checksum": "48",
         "repsWt": {
@@ -1142,7 +1142,7 @@
         },
         "chunk": "chunk A (load 13.27 37.71 37.81)"
       },
-      "bytes155-add-63": {
+      "bytes-add-63": {
         "reason": "sub-group tail: 63 bytes — three groups and the scalar remainder, the small-row law",
         "checksum": "74",
         "repsWt": {
@@ -1223,7 +1223,7 @@
         },
         "chunk": "chunk B (load 7.31 28.61 34.25)"
       },
-      "bytes155-copy-4096": {
+      "bytes-copy-4096": {
         "reason": "the defilter's row copy at 4096 bytes: window loads to window stores",
         "checksum": "172",
         "repsWt": {
@@ -1304,7 +1304,7 @@
         },
         "chunk": "chunk B (load 7.31 28.61 34.25)"
       },
-      "bytes155-copy-4095": {
+      "bytes-copy-4095": {
         "reason": "the row copy one byte under a full group set: 4095 % 16 rides the scalar tail",
         "checksum": "65",
         "repsWt": {
@@ -1385,7 +1385,7 @@
         },
         "chunk": "chunk B (load 7.31 28.61 34.25)"
       },
-      "bytes155-pack-4096": {
+      "bytes-pack-4096": {
         "reason": "the saturating pack at 4096 cells: two-stage narrow to one 16-byte store",
         "checksum": "3",
         "repsWt": {
@@ -1466,7 +1466,7 @@
         },
         "chunk": "chunk C (load 6.96 27.15 33.59)"
       },
-      "bytes155-pack-4095": {
+      "bytes-pack-4095": {
         "reason": "the pack with a 15-cell scalar tail",
         "checksum": "200",
         "repsWt": {
@@ -1547,7 +1547,7 @@
         },
         "chunk": "chunk C (load 6.96 27.15 33.59)"
       },
-      "bytes155-deinterleave-4096px": {
+      "bytes-deinterleave-4096px": {
         "reason": "the RGB plane split at a 4096-pixel row: three loads, nine shuffles, three stores per sixteen pixels",
         "checksum": "26",
         "repsWt": {
@@ -1642,7 +1642,7 @@
         },
         "chunk": "chunk E (load 11.93 26.34 33.07)"
       },
-      "bytes155-deinterleave-47px": {
+      "bytes-deinterleave-47px": {
         "reason": "the plane split at a remainder row: two groups and a 15-pixel scalar tail",
         "checksum": "37",
         "repsWt": {
@@ -1723,7 +1723,7 @@
         },
         "chunk": "chunk D (load 9.23 26.33 33.15)"
       },
-      "bytes155-interleave-4096px": {
+      "bytes-interleave-4096px": {
         "reason": "the plane join at a 4096-pixel row: the split inverted",
         "checksum": "206",
         "repsWt": {
@@ -1804,7 +1804,7 @@
         },
         "chunk": "chunk E (load 11.93 26.34 33.07)"
       },
-      "bytes155-interleave-100px": {
+      "bytes-interleave-100px": {
         "reason": "the plane join at a remainder row: six groups and a 4-pixel scalar tail",
         "checksum": "154",
         "repsWt": {

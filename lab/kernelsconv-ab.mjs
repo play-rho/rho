@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The kernels-conv A/B (lab/results/kernelsconv159.json) — the mig159conv
- * lane's measured record: @rho-libs/kernels' convolution kernels (conv.
+ * The kernels-conv A/B (lab/results/kernelsconv.json) — the measured
+ * record for @rho-libs/kernels' convolution kernels (conv.
  * conv2dValidIntoF32 / conv2dSameIntoF32 / convolveF64 under the default
  * build) against the arms they replace or sit beside:
  *
@@ -22,7 +22,7 @@
  *      evidence for the resample exception this record owns.
  *
  * Two engines: the V8 bench harness (in-process, one instance per arm held
- * across every timed call, the counting basis lab/kernelsgemm155-ab.mjs
+ * across every timed call, the counting basis lab/kernelsgemm-ab.mjs
  * pinned: 3 warm-ups, then min-of-3 interleaved rounds, order rotated per
  * round, one calibrationReading() between rounds, a calibration ratio past
  * the 1.8x burst bar naming the round poisoned in the record while its
@@ -39,7 +39,7 @@
  * the same ascending order — a divergence is a bug, not a rounding story).
  *
  * Only within-record ratios are claims; every absolute wall is provisional
- * under its load. Usage: pnpm build && node lab/kernelsconv159-ab.mjs
+ * under its load. Usage: pnpm build && node lab/kernelsconv-ab.mjs
  * [--rounds 3] [--skip-wasmtime] [--only frag,frag]
  */
 
@@ -672,8 +672,8 @@ function sourceFor(config, side, reps) {
 async function compileDriver(lines, name, build) {
   const source = Array.isArray(lines) ? lines.join("\n") : lines;
   const project = compiler.compileProject(source, {
-    path: `/kernelsconv159/${name}.rho`,
-    scopes: [{ dir: "/kernelsconv159", dependencies: repoDependencyTable() }],
+    path: `/kernelsconv/${name}.rho`,
+    scopes: [{ dir: "/kernelsconv", dependencies: repoDependencyTable() }],
     resolve: diskResolver(),
     ...(build !== undefined ? { build } : {}),
   });
@@ -792,7 +792,7 @@ function wasmtimeRun(bin, wasmPath) {
 
 async function runWasmtimeLeg(bin, config) {
   const sides = config.sides;
-  const dir = mkdtempSync(join(tmpdir(), "conv159-wt-"));
+  const dir = mkdtempSync(join(tmpdir(), "conv-wt-"));
   try {
     const files = {};
     const tinyFiles = {};
@@ -919,7 +919,7 @@ const FIR_SIDES = ["kern", "audio", "plain"];
 
 const CONFIGS = [
   {
-    name: "conv159-valid-64",
+    name: "conv-valid-64",
     kind: "valid",
     reason: "medium: 66x66 input, k = 3 -> a 64x64 output; the shape the calibrated gate holds",
     rows: 66,
@@ -930,7 +930,7 @@ const CONFIGS = [
     repsWt: { kern: 3000, nn: 2000, plain: 300 },
   },
   {
-    name: "conv159-valid-128",
+    name: "conv-valid-128",
     kind: "valid",
     reason: "bulk: 130x130 input, k = 5 -> 126x126 output, ~793K f32 MACs per pass",
     rows: 130,
@@ -941,7 +941,7 @@ const CONFIGS = [
     repsWt: { kern: 400, nn: 200, plain: 20 },
   },
   {
-    name: "conv159-valid-tail",
+    name: "conv-valid-tail",
     kind: "valid",
     reason: "tail-unfriendly: 20x19 input, k = 5 -> 16x15 output (no 16-column block, three 4-column blocks, a 3-wide scalar tail in every row)",
     rows: 20,
@@ -952,7 +952,7 @@ const CONFIGS = [
     repsWt: { kern: 40000, nn: 40000, plain: 4000 },
   },
   {
-    name: "conv159-valid-k1",
+    name: "conv-valid-k1",
     kind: "valid",
     reason: "k == 1: 24x24 input, a one-tap kernel — the empty-group walk every column rides",
     rows: 24,
@@ -963,7 +963,7 @@ const CONFIGS = [
     repsWt: { kern: 40000, nn: 40000, plain: 4000 },
   },
   {
-    name: "conv159-valid-tiny-1x1k1",
+    name: "conv-valid-tiny-1x1k1",
     kind: "valid",
     reason: "tiny: 1x1 input, k = 1 -> a 1x1 output; the wrapper and the guard are the whole cost",
     rows: 1,
@@ -974,7 +974,7 @@ const CONFIGS = [
     repsWt: { kern: 400000, nn: 400000, plain: 400000 },
   },
   {
-    name: "conv159-same-40",
+    name: "conv-same-40",
     kind: "same",
     reason: "the nn_api pin shape: 40x40 input, k = 3 — the 40x40 same convolution the std driver pins",
     rows: 40,
@@ -985,7 +985,7 @@ const CONFIGS = [
     repsWt: { kern: 8000, nn: 8000, plain: 1000 },
   },
   {
-    name: "conv159-same-128",
+    name: "conv-same-128",
     kind: "same",
     reason: "bulk: 128x128 input, k = 3 — the interior band wide enough for whole 16-column blocks on every interior row",
     rows: 128,
@@ -996,7 +996,7 @@ const CONFIGS = [
     repsWt: { kern: 400, nn: 250, plain: 30 },
   },
   {
-    name: "conv159-same-16k5",
+    name: "conv-same-16k5",
     kind: "same",
     reason: "rim-heavy: 16x16 input, k = 5 — the interior band (12 columns) narrower than one 16-column block; the scalar rim dominates",
     rows: 16,
@@ -1007,7 +1007,7 @@ const CONFIGS = [
     repsWt: { kern: 40000, nn: 40000, plain: 6000 },
   },
   {
-    name: "conv159-same-tail",
+    name: "conv-same-tail",
     kind: "same",
     reason: "rim plus narrow: 9x13 input, k = 3 — every row a rim row or a narrow interior",
     rows: 9,
@@ -1018,7 +1018,7 @@ const CONFIGS = [
     repsWt: { kern: 200000, nn: 200000, plain: 30000 },
   },
   {
-    name: "conv159-fir-32x4096",
+    name: "conv-fir-32x4096",
     kind: "fir",
     reason: "the FIR shape: 32 taps over 4096 samples — the shape audio's A/B record measured its 4.3x at",
     na: 32,
@@ -1028,7 +1028,7 @@ const CONFIGS = [
     repsWt: { kern: 300, audio: 150, plain: 30 },
   },
   {
-    name: "conv159-fir-4x1024",
+    name: "conv-fir-4x1024",
     kind: "fir",
     reason: "small-taps: 4 taps over 1024 samples — the allocation-dominated band where the walks wash out",
     na: 4,
@@ -1038,7 +1038,7 @@ const CONFIGS = [
     repsWt: { kern: 3000, audio: 2000, plain: 2000 },
   },
   {
-    name: "conv159-fir-tail",
+    name: "conv-fir-tail",
     kind: "fir",
     reason: "tail: 16 taps over 4095 samples — a 4110-sample answer, 513 eight-cell blocks plus a 6-cell scalar tail",
     na: 16,
@@ -1048,7 +1048,7 @@ const CONFIGS = [
     repsWt: { kern: 600, audio: 300, plain: 60 },
   },
   {
-    name: "conv159-fir-taps1",
+    name: "conv-fir-taps1",
     kind: "fir",
     reason: "one tap: 1 tap over 64 samples — the walk degenerates to a scaled copy, every cell one block",
     na: 1,
@@ -1058,7 +1058,7 @@ const CONFIGS = [
     repsWt: { kern: 40000, audio: 40000, plain: 40000 },
   },
   {
-    name: "conv159-fir-tiny-2x3",
+    name: "conv-fir-tiny-2x3",
     kind: "fir",
     reason: "tiny: 2 taps, 3 samples, a 4-sample answer — the allocation-and-call boundary is the whole cost; the wrapper-bound reading the migration gate names beside it",
     na: 2,
@@ -1068,7 +1068,7 @@ const CONFIGS = [
     repsWt: { kern: 400000, audio: 400000, plain: 400000 },
   },
   {
-    name: "conv159-fir-reversed",
+    name: "conv-fir-reversed",
     kind: "fir",
     reason: "the honest no-go: 257 taps over 32 samples — the FIR shape law reversed, the padded traffic paid per output block (audio's doc names the same row)",
     na: 257,
@@ -1078,7 +1078,7 @@ const CONFIGS = [
     repsWt: { kern: 300, audio: 150, plain: 150 },
   },
   {
-    name: "conv159-resample",
+    name: "conv-resample",
     kind: "resample",
     reason: "the resample decision: 4096 stereo frames 48000 -> 44100 — audio's F64x2 arm against its own scalar twin (the 1.4x-class gap the exception record cites)",
     frames: 4096,
@@ -1094,7 +1094,7 @@ const CONFIGS = [
 // ------------------------------------------------------------ main --
 
 const record = {
-  lane: "kernelsconv159",
+  lane: "kernelsconv",
   date: new Date().toISOString().slice(0, 10),
   machine: {
     node: process.version,
@@ -1103,7 +1103,7 @@ const record = {
     cpu: osMod.cpus()[0]?.model ?? "unknown",
   },
   method:
-    "lab/kernelsconv159-ab.mjs — @rho-libs/kernels' convolution kernels (conv2dValidIntoF32 / conv2dSameIntoF32 / convolveF64 under the default build) against nn's hand-written F32x4 conv2d walks (spelled verbatim from nn/conv.rho pre-migration, their #[cfg(not(simd))] twins beside them as the pair law), audio's hand-written F64x2 FIR arm (spelled verbatim from dsp.rho pre-migration, its scalar twin beside it), the plain scalar loops, and kernels' own SIMD-off baselines (the same conv calls compiled under features: [], which run the #[cfg(not(simd))] arms) — plus audio's resample pair (spelled verbatim from audio.rho) as the decision evidence for the resample exception this record owns. Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, a measured two-pass spawn wall subtracted from every wall, the empty-driver wall recorded beside the numbers). One timed run = one main() call = the fixed fill + the passes + one checksum line; the scaffolding (allocation, guard, checksum) is the same source text on every side — only the hot walk differs; the checksum reads the LAST pass's cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (every arm takes the same ascending tap chains — a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
+    "lab/kernelsconv-ab.mjs — @rho-libs/kernels' convolution kernels (conv2dValidIntoF32 / conv2dSameIntoF32 / convolveF64 under the default build) against nn's hand-written F32x4 conv2d walks (spelled verbatim from nn/conv.rho pre-migration, their #[cfg(not(simd))] twins beside them as the pair law), audio's hand-written F64x2 FIR arm (spelled verbatim from dsp.rho pre-migration, its scalar twin beside it), the plain scalar loops, and kernels' own SIMD-off baselines (the same conv calls compiled under features: [], which run the #[cfg(not(simd))] arms) — plus audio's resample pair (spelled verbatim from audio.rho) as the decision evidence for the resample exception this record owns. Two engines: the V8 harness (one instance per arm held across every timed call; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a calibration ratio past the 1.8x burst bar naming the round poisoned in the record while its samples still ride the min) and wasmtime (wasmtime run <module.wasm>, per-arm pass counts sized to clear the spawn overhead, a measured two-pass spawn wall subtracted from every wall, the empty-driver wall recorded beside the numbers). One timed run = one main() call = the fixed fill + the passes + one checksum line; the scaffolding (allocation, guard, checksum) is the same source text on every side — only the hot walk differs; the checksum reads the LAST pass's cell so the wasmtime leg's per-arm pass counts answer identical lines. Laws before timing on both engines: byte-identical checksum lines across every arm AND both builds (every arm takes the same ascending tap chains — a divergence is a bug, not a rounding story). Only within-record ratios are claims, every absolute wall is provisional under its load",
   loadAverageAtStart: loadStart.map((v) => v.toFixed(2)).join(" "),
   loadCaveat:
     "the working-day machine shared with sibling lanes; the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
@@ -1126,7 +1126,7 @@ const record = {
     declaredMinimumOverSimdOff: {
       statement:
         "the vector walks answer at least 2.5x over kernels' own SIMD-off baselines (the same calls under features: []) at valid-64, valid-128, same-128 and fir-32x4096, on both engines; the rim-heavy and tiny rows read their own smaller factors beside the gate (the scalar rim dominates a 12-column interior at 1.5-1.7x; the wrapper-bound rows ~1.0x)",
-      gate: "tools/kernelsconv159.test.mjs holds the valid-64 f32 and fir-32x4096 V8 legs of this line on the fast suite",
+      gate: "tools/kernelsconv.test.mjs holds the valid-64 f32 and fir-32x4096 V8 legs of this line on the fast suite",
     },
     resampleDecision:
       "the resample row holds audio's existing pair (its F64x2 arm over its own scalar twin): the measured gap names the exception decision this record owns — see the resampleDecision block",
@@ -1137,9 +1137,9 @@ const record = {
     primitiveItNeeds:
       "the walk is EXPRESSIBLE — audio's own #[cfg(simd)] arm spells it — but only as a single-consumer shape: per-lane frame positions ride multiply/divide then I32x4.truncSatF64x2SZero, the two source frames per lane gather at data-dependent interleaved addresses (samples[i0 * channels + ch]) so no window load feeds them, the hold-last edge is a per-frame branch, and the length refusal (the true frame count leaving the i32 domain, computed in i64) is audio's own AudioErr.BadParams — no vector.KerErr variant names it",
     measuredGap:
-      "the smallest of the SIMD twins' wins: lab/results/simd-library.json measured the pair at 1.396x (V8, min-of-15 interleaved rounds, load 27.36); this record's conv159-resample row re-measures it beside the conv sweep — the F64x2 arm takes 0.5226x of its own scalar twin's wall on V8 (1.91x) and 0.3657x on wasmtime (2.73x, this run's load named beside the numbers)",
+      "the smallest of the SIMD twins' wins: lab/results/simd-library.json measured the pair at 1.396x (V8, min-of-15 interleaved rounds, load 27.36); this record's conv-resample row re-measures it beside the conv sweep — the F64x2 arm takes 0.5226x of its own scalar twin's wall on V8 (1.91x) and 0.3657x on wasmtime (2.73x, this run's load named beside the numbers)",
     whyNotBehindAReusableKernel:
-      "every migration this lane and the gemm155 slice moved wins because the walk was the shared cost center of two or more consumers (gemm: nn's matmul and dense; FIR: audio's dsp and reverb-adjacent paths; conv2d: nn's valid and same); resample has exactly one consumer, and a kernels primitive would measure identically to the arm it replaced — the win rides the blend lanes, not the gather, so the migration buys no performance and re-homes audio's clip-shaped error and padding laws into a package whose surface answers caller-independent array shapes",
+      "every migration this lane and the gemm migration moved wins because the walk was the shared cost center of two or more consumers (gemm: nn's matmul and dense; FIR: audio's dsp and reverb-adjacent paths; conv2d: nn's valid and same); resample has exactly one consumer, and a kernels primitive would measure identically to the arm it replaced — the win rides the blend lanes, not the gather, so the migration buys no performance and re-homes audio's clip-shaped error and padding laws into a package whose surface answers caller-independent array shapes",
     allowlistEntry:
       "tools/consumers-boundary.test.mjs's pending register keeps packages/rho-libs/audio/src/audio.rho (resampleImpl) with this block as its owner; the entry must still name live surface tokens, so a future migration cannot regress silently and the exception cannot linger without a decision",
   },
@@ -1276,6 +1276,6 @@ for (const config of configs) {
   }
 }
 
-const outPath = join(args.values.outDir, "kernelsconv159.json");
+const outPath = join(args.values.outDir, "kernelsconv.json");
 writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`);
 console.log(`wrote ${outPath}`);

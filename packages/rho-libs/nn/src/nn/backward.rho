@@ -9,7 +9,7 @@
 // multiply by 1.0 exact for every value, the ones row reading gradOut in
 // its own row-major order — no transpose allocation), the pre-migration
 // walks' exact bits under every build (the bit-law probe in
-// tests/nnmig159/probes holds the shape — and the transpose(dY) x ones
+// tests/nnmig/probes holds the shape — and the transpose(dY) x ones
 // twin — to the direct column sums and the four-lane window walk bitwise,
 // on signed zeros, infinities, subnormals and NaNs). The conv2d pair and
 // the maxpool routing below stay scalar: the strided-window shapes and the
@@ -205,7 +205,7 @@ fn onesM(rows: i32, cols: i32) -> Matrix {
 // started at +0.0, the multiply by 1.0 exact for every value, so db keeps
 // the pre-migration column walk's exact bits (the dW and dX legs rode the
 // same matmul before and after). The bit-law probe in
-// tests/nnmig159/probes holds the shape — and the transpose(dY) x ones
+// tests/nnmig/probes holds the shape — and the transpose(dY) x ones
 // twin — against the direct column sums and the four-lane window walk
 // bitwise, on signed zeros, infinities, subnormals and NaNs.
 fn denseBackwardImpl(

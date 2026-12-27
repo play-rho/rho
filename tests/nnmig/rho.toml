@@ -7,7 +7,7 @@
 # like any consumer spells them; the repo's own node_modules carries the
 # installs (tools/std-install.mjs).
 [package]
-name = "nnmig159-drivers"
+name = "nnmig-drivers"
 version = "0.1.0"
 
 [dependencies]

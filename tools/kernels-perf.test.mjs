@@ -3,7 +3,7 @@
 // states its class; the manifest leg in kernels-tests.test.mjs holds docs
 // and manifest to each other) promises that the default build walks the
 // explicit SIMD window arm and `features: []` answers with the scalar
-// loop; the record lab/results/kernels155a.json carries the measured
+// loop; the record lab/results/kernels-engines.json carries the measured
 // ratios. This gate exists so a silent regression — an arm dropped to
 // scalar, a walk de-wide, a wrapper growing a hot branch — fails the
 // suite instead of quietly eroding the record's claims.
@@ -39,7 +39,7 @@
 //   calibration-class guards — the same split the compiler's pins spell.
 //
 // The ratio contract, and why ratios only: both arms of a config sample
-// the same interleaved window in one process (the kernels149 harness's
+// the same interleaved window in one process (the kernels harness's
 // counting basis), so load inflates both sides together and the min-of-
 // healthy-rounds ratio survives. Every absolute wall is provisional under
 // its load; no assertion here reads one. The floors are the regression
@@ -88,12 +88,12 @@ const parityFactorOf = (config) => (process.arch === "x64" ? X64_PARITY_SLACK : 
 
 /** One config: name, reason, the rho driver per spelling (a `${reps}` hole
  * the pin fills), the reps, the declared floor the gate holds. The driver
- * shape is the kernels149 harness's: one main() = fixed fill + reps passes
+ * shape is the kernels harness's: one main() = fixed fill + reps passes
  * + one checksum line, spelled identically on every side. */
 const CONFIGS = [
   {
     name: "add-i32",
-    reason: "the record's headline gap (kernels149 read 0.98x on/off): the I32x4 window arm against its own features=[] scalar arm — the fresh record (lab/results/kernels155a.json) reads 7.0x on/off on V8 and 3.0x under wasmtime",
+    reason: "the first take's headline gap (the superseded pre-explicit-core record read 0.98x on/off): the I32x4 window arm against its own features=[] scalar arm — the fresh record (lab/results/kernels-engines.json) reads 7.0x on/off on V8 and 3.0x under wasmtime",
     reps: 200,
     floor: 2.0,
     parityFactor: 1.35,
@@ -139,7 +139,7 @@ const CONFIGS = [
   },
   {
     name: "copy-f64",
-    reason: "the second headline gap (kernels149 read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm — the fresh record (lab/results/kernels155a.json) reads 3.0x on/off on V8 and 3.1x under wasmtime",
+    reason: "the second headline gap (the superseded pre-explicit-core record read 1.00x on/off and ~2x slower than the plain loop): the F64x2 window copy against its own scalar arm — the fresh record (lab/results/kernels-engines.json) reads 3.0x on/off on V8 and 3.1x under wasmtime",
     reps: 400,
     floor: 1.4,
     parityFactor: 1.35,
@@ -183,7 +183,7 @@ const CONFIGS = [
   },
   {
     name: "countEq-i32",
-    reason: "the dual-accumulator window count (the shape the kernels155a record's fix landed: two interleaved I32x4 mask-count chains so no window waits behind the previous add) against its own scalar count — the fresh record (lab/results/kernels155a.json) reads 2.9-3.1x on/off on V8; the single-accumulator shape this floor guards read ~1.0x there, so a de-wide or accumulator regression lands under the floor",
+    reason: "the dual-accumulator window count (the shape the kernels-engines record's fix landed: two interleaved I32x4 mask-count chains so no window waits behind the previous add) against its own scalar count — the fresh record (lab/results/kernels-engines.json) reads 2.9-3.1x on/off on V8; the single-accumulator shape this floor guards read ~1.0x there, so a de-wide or accumulator regression lands under the floor",
     reps: 400,
     floor: 2.0,
     parityFactor: 1.35,

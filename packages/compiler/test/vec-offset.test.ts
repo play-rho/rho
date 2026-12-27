@@ -5,7 +5,7 @@ import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
 
 /**
  * The offset windows (the perfwin lane's rank-2 lever, evidence
- * `lab/results/kernels149.json`'s gemm no-go): an access may index
+ * `lab/results/kernels.json`'s gemm no-go): an access may index
  * `base + counter` where the base is loop-invariant on the widened loop —
  * a non-negative constant, or a non-heap i32 local nothing under the loop
  * subtree writes — instead of exactly the counter. That is the i-k-j gemm

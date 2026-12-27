@@ -192,7 +192,7 @@
 // (addPrevRow16) are one-call wrappers over @rho-libs/kernels' byte-window
 // primitives — the accelerated arm lives in the kernel (bytes.copyInto /
 // bytes.addInto), the units carry no cfg pair of their own, and the
-// capability record rides lab/results/kernelsbytes155.json. The unit's own
+// capability record rides lab/results/kernelsbytes.json. The unit's own
 // remaining pair is the YUV chain core (yuvChainInto / rgbChainInto). The
 // push-built copies — the PPM raster,
 // `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window

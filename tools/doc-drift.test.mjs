@@ -44,10 +44,10 @@
  *   fails when that statement is gone; its hash and date lines stay
  *   scanned.
  *
- * The benchmark-note freshness law lives here too: `lab/notes/kernels149.md`
+ * The benchmark-note freshness law lives here too: `lab/notes/kernels.md`
  * names the record it was generated from in a `source:` line, and the pin
  * holds the marker's hash and record date against the committed
- * `lab/results/kernels149.json` — and the note's numbers table against the
+ * `lab/results/kernels.json` — and the note's numbers table against the
  * record's ratios. A re-taken record reds the note until it is regenerated.
  *
  * The scanner sees its own patterns: the fixture leg plants every banned
@@ -212,10 +212,10 @@ function exemption(file, text) {
 // The benchmark-note freshness law
 // ---------------------------------------------------------------------------
 
-const KERNELS_NOTE = join(REPO, "lab", "notes", "kernels149.md");
-const KERNELS_RECORD = join(REPO, "lab", "results", "kernels149.json");
+const KERNELS_NOTE = join(REPO, "lab", "notes", "kernels.md");
+const KERNELS_RECORD = join(REPO, "lab", "results", "kernels.json");
 const SOURCE_MARKER =
-  /source:\s*lab\/results\/kernels149\.json\s*\(sha256\s+([0-9a-f]{8,64})(?:,[^)]*record\s+date\s*(\d{4}-\d{2}-\d{2}))?[^)]*\)/;
+  /source:\s*lab\/results\/kernels\.json\s*\(sha256\s+([0-9a-f]{8,64})(?:,[^)]*record\s+date\s*(\d{4}-\d{2}-\d{2}))?[^)]*\)/;
 
 // ---------------------------------------------------------------------------
 // The pins
@@ -328,7 +328,7 @@ describe("the documentation drift pin", () => {
   it("the kernels note's source marker names the committed record it was generated from", () => {
     const note = readFileSync(KERNELS_NOTE, "utf8");
     const match = SOURCE_MARKER.exec(note);
-    assert.ok(match !== null, "lab/notes/kernels149.md lost its source: marker — the note must name the record it was generated from");
+    assert.ok(match !== null, "lab/notes/kernels.md lost its source: marker — the note must name the record it was generated from");
     const [, hash, date] = match;
     const recordText = readFileSync(KERNELS_RECORD, "utf8");
     const actual = createHash("sha256").update(recordText).digest("hex");

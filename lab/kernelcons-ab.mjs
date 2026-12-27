@@ -10,7 +10,7 @@
  * build (features: []) legs beside the configs whose adoption replaces a
  * #[cfg(simd)] arm, since those arms' baseline twins must keep agreeing.
  *
- * The counting basis is lab/kernels149-ab.mjs's: one timed run = one
+ * The counting basis is lab/kernels-ab.mjs's: one timed run = one
  * main() call = the fixed fill + `reps` passes + one checksum line,
  * spelled identically on every side (the scaffolding — the output
  * allocation, the shape guard — is the SAME source text on both sides of
@@ -634,7 +634,7 @@ async function compileDriver(lines, name, build) {
 }
 
 /** One instance PER ARM, held across every timed call (the counting basis
- * lab/kernels149-ab.mjs pinned: a fresh instance per run measures Liftoff
+ * lab/kernels-ab.mjs pinned: a fresh instance per run measures Liftoff
  * alone). The stdout sink accumulates every main() call's line; the
  * checksum law reads the LAST line. */
 async function instantiateArm(wasm) {
@@ -692,12 +692,12 @@ function buildNoGos(configs) {
   // points at the post-migration consumer record — the arms are gone from
   // the unit, so there is no refusal left to stand.
   const landed = (numbers, decision) =>
-    `the migration landed: the arms, their baseline twins and the identical-results pins moved with the adoption — the pins run under both builds, the boundary register dropped the entries, and the post-migration consumer record (the public API riding the kernels call against the hand arms, whole-call walls) is lab/results/nnmig159.json. This row's fresh walk-level numbers, the ones the decision rode: ${numbers}; ${decision}`;
+    `the migration landed: the arms, their baseline twins and the identical-results pins moved with the adoption — the pins run under both builds, the boundary register dropped the entries, and the post-migration consumer record (the public API riding the kernels call against the hand arms, whole-call walls) is lab/results/nnmig.json. This row's fresh walk-level numbers, the ones the decision rode: ${numbers}; ${decision}`;
   return [
     {
       site: "audio/dsp convolve (the FIR)",
       reason:
-        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; the kernels cores' own fresh three-way re-take is the kernels155 lane's, pending at this record's writing), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
+        "no kernels primitive expresses a convolution — the FIR is a sliding-window accumulation over overlapping reads, not a whole-array elementwise form, dot or gemm; and dsp's #[cfg(simd)] arm is a measured win the scalar cores cannot hold (lab/results/simd-library.json: fir 0.210x of its scalar twin; the kernels cores' own fresh three-way re-take is the kernels-engines lane's, pending at this record's writing), so a kernels migration would both change no shape and pay several times the wall. The pair and its bit-exactness pin stay untouched",
     },
     {
       site: "audio/resample (Clip.resample)",
@@ -707,12 +707,12 @@ function buildNoGos(configs) {
     {
       site: "graphics/image PNG row copies (copyRow16, addPrevRow16)",
       reason:
-        "the primitives now exist: kernels/bytes carries the byte-window ops the rows spell — bytes.copyInto is the window copy and bytes.addInto is the same SWAR mod-256 byte add the Up-filter arm rides, byte-identical by construction and measured in lab/results/kernelsbytes155.json (the window walk over its own SIMD-off scalar arm and over the naive byte loop, both engines, the tail shapes included). The measured refusal is structural no more; the ADOPTION stays the consumers migration's call (the unit's arms, their baseline twins and the both-builds decode pin stay untouched until a slice moves them and its pins move with them)",
+        "the primitives now exist: kernels/bytes carries the byte-window ops the rows spell — bytes.copyInto is the window copy and bytes.addInto is the same SWAR mod-256 byte add the Up-filter arm rides, byte-identical by construction and measured in lab/results/kernelsbytes.json (the window walk over its own SIMD-off scalar arm and over the naive byte loop, both engines, the tail shapes included). The measured refusal is structural no more; the ADOPTION stays the consumers migration's call (the unit's arms, their baseline twins and the both-builds decode pin stay untouched until a slice moves them and its pins move with them)",
     },
     {
       site: "graphics/image YUV converts (yuvFromRgbImage, rgbFromYuvImage)",
       reason:
-        "the byte-window half now exists: kernels/bytes carries the RGB plane pair (deinterleave3Into / interleave3Into, nine shuffles per sixteen pixels) and the saturating pack (packInto) the converts' deinterleave-and-pack stages spell — lab/results/kernelsbytes155.json measures them against the naive byte loop and their own scalar arms. The fixed-point i32 lane chains stay the unit's own fused walk (the measured 12x class of win, lab/results/simd-library.json: yuv 0.080x of its scalar twin): a plane-shaped restructure would split the fused pass into plane passes and pays only if the migration measures it faster — the consumers migration's call, with the byte-exact pins holding both arms under both builds either way. Untouched until a slice moves",
+        "the byte-window half now exists: kernels/bytes carries the RGB plane pair (deinterleave3Into / interleave3Into, nine shuffles per sixteen pixels) and the saturating pack (packInto) the converts' deinterleave-and-pack stages spell — lab/results/kernelsbytes.json measures them against the naive byte loop and their own scalar arms. The fixed-point i32 lane chains stay the unit's own fused walk (the measured 12x class of win, lab/results/simd-library.json: yuv 0.080x of its scalar twin): a plane-shaped restructure would split the fused pass into plane passes and pays only if the migration measures it faster — the consumers migration's call, with the byte-exact pins holding both arms under both builds either way. Untouched until a slice moves",
     },
     {
       site: "nn/product matmul + matmulBlocked",
@@ -721,12 +721,12 @@ function buildNoGos(configs) {
           configs["nn-matmul-64"].minMs["old/on"],
         )}ms while the kernels call needs ${fmtMs(configs["nn-matmul-64"].minMs["kernels/on"])}ms; ${
           matmul.text
-        }. The migration landed: the gemm-shaped hands moved onto the kernels call with their identical-results pins (the boundary register dropped the entry), and the post-migration consumer record is lab/results/nnmig159.json — this row stands as the walk-level A/B the decision rode. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm155.json (the gemm155 lane's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes155 lane's batch on the same build) and the kernels155 lane's whole-kernels three-way re-take, lab/results/kernels155.json, pending at this record's writing — no kernels149 number is cited above`,
+        }. The migration landed: the gemm-shaped hands moved onto the kernels call with their identical-results pins (the boundary register dropped the entry), and the post-migration consumer record is lab/results/nnmig.json — this row stands as the walk-level A/B the decision rode. The kernel-side context this row's fresh numbers ride beside: lab/results/kernelsgemm.json (the gemm155 lane's three-way record — nn's hand arm, the plain loop and the SIMD-off baseline, both engines across the sizes; re-taken by the kernelsbytes lane's batch on the same build) and the kernels-engines lane's whole-kernels three-way re-take, lab/results/kernels-engines.json, pending at this record's writing — no kernels number is cited above`,
     },
     {
       site: "nn/elementwise add/sub/hadamard/scale — MIGRATED",
       reason:
-        `the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits (the bit-law probe tests/nnmig159/probes holds every equivalence bitwise on signed zeros, infinities, subnormals and NaNs, both builds); the refreshed default-build walk-level numbers across the family: add ${fmtMs(
+        `the whole-array shapes are expressible (vectorf32 addInto/subInto/mulInto/scaleInto) with identical bits (the bit-law probe tests/nnmig/probes holds every equivalence bitwise on signed zeros, infinities, subnormals and NaNs, both builds); the refreshed default-build walk-level numbers across the family: add ${fmtMs(
           configs["nn-add-4096"].minMs["old/on"],
         )}ms old vs ${fmtMs(configs["nn-add-4096"].minMs["kernels/on"])}ms kernels at 4096, tail ${fmtMs(
           configs["nn-add-2050"].minMs["old/on"],
@@ -748,7 +748,7 @@ function buildNoGos(configs) {
           momentum.text
         } — two kernels passes against one fused walk. adamStep refuses structurally besides: its per-cell chain (m', v', the bias-corrected division, the sqrt with the epsilon outside) has no kernels form, and a decomposition is five passes with three temp arrays where the unit spells one fused loop — it stays the scalar fused loop. ${landed(
           `momentum ${ratio("nn-sgd-momentum-4096")}x kernels over the fused walk`,
-          "the whole-call walls and the chained-pass ordering proof ride lab/results/nnmig159.json and the bit-law probe",
+          "the whole-call walls and the chained-pass ordering proof ride lab/results/nnmig.json and the bit-law probe",
         )}`,
     },
     {
@@ -761,7 +761,7 @@ function buildNoGos(configs) {
     {
       site: "nn/elementwise activations and vector stats beyond sum",
       reason:
-        "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — the map-closure row's fresh re-take is the kernels155 lane's, pending at this record's writing: lab/results/kernels155.json — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched",
+        "no kernels form holds the laws: relu's strict-> branch and maxpool's tie law have no primitive (f32x4Max's wasm law is not the strict law), sigmoid/tanh/softmax are f64 transcendental chains rounded once on store (a closure in a kernels map measured parity at best — the map-closure row's fresh re-take is the kernels-engines lane's, pending at this record's writing: lab/results/kernels-engines.json — and softmax's row max/sum are reductions over row windows), argmax's first-index tie law has no kernels spelling, mse is one fused diff-square-reduce, mean rides sum and moves with it. Untouched",
     },
   ];
 }
@@ -787,11 +787,11 @@ const record = {
     "configs (this record)":
       "lab/kernelcons-ab.mjs's own run on the current build — every minMs and ratio above is this run's, taken back to back under the load caveat",
     "ndarray context":
-      "lab/results/ndarray155.json — the ndarray library paths ride the same kernels cores; its elementwise/Into/reduction/matmul rows are the library-shaped view of the same substrate at the same build",
+      "lab/results/ndarray.json — the ndarray library paths ride the same kernels cores; its elementwise/Into/reduction/matmul rows are the library-shaped view of the same substrate at the same build",
     "raw-kernel refresh":
-      "lab/results/kernels155a.json — the kernels155a lane's three-way re-take of every kernels operation on both engines; the no-go rows cite this record's own numbers beside it and simd-library.json",
+      "lab/results/kernels-engines.json — the three-way re-take of every kernels operation on both engines; the no-go rows cite this record's own numbers beside it and simd-library.json",
     "gemm refresh":
-      "lab/results/kernelsgemm155.json — the gemm155 lane's three-way record (nn's hand arm, the plain loop and the SIMD-off baseline, both engines), re-taken by the kernelsbytes155 lane's batch on this same build; the matmul row's kernel side rides beside it",
+      "lab/results/kernelsgemm.json — the kernelsgemm three-way record (nn's hand arm, the plain loop and the SIMD-off baseline, both engines), re-taken in the kernelsbytes batch on this same build; the matmul row's kernel side rides beside it",
     "structural rows (FIR, resample, YUV wins)":
       "lab/results/simd-library.json — still the current record for the scalar-twin comparisons the structural no-go rows cite",
   },

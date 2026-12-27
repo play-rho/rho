@@ -5,7 +5,7 @@ import type { IrInstr, IrModule, VectorizeRemark } from "../src/index.js";
 
 /**
  * The guard admission (the perfopt lane's rank-1 lever, evidence
- * `lab/results/kernels149.json`): the checked-wrapper spelling — validate,
+ * `lab/results/kernels.json`): the checked-wrapper spelling — validate,
  * then loop — used to refuse every library kernel loop, because the
  * inliner splices the bare core into its checked wrapper and the merged
  * prefix's early-return guards hit the scanned-stretch scan's refusal

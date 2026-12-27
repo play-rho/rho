@@ -18,7 +18,7 @@ import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 
 /**
- * The gemm155 lane's pins: @rho-libs/kernels' matmul capability pair (the
+ * The kernelsgemm gate's pins: @rho-libs/kernels' matmul capability pair (the
  * blocked register-tiled vector walk under #[cfg(simd)], the plain scalar
  * i-k-j walk under #[cfg(not(simd))]) held to its two laws on the fast
  * suite.
@@ -44,7 +44,7 @@ import { repoDependencyTable } from "./package-catalog.mjs";
  *
  * The full three-way records (nn's hand arm and the plain triple loop
  * beside these two, both engines, the size sweep) live in
- * lab/results/kernelsgemm155.json, measured by lab/kernelsgemm155-ab.mjs.
+ * lab/results/kernelsgemm.json, measured by lab/kernelsgemm-ab.mjs.
  */
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
@@ -170,10 +170,10 @@ const BOTH_BUILDS_DRIVER = [
   "",
 ].join("\n");
 
-describe("gemm155: the matmul capability pair (kernels/gemm)", () => {
+describe("kernelsgemm: the matmul capability pair (kernels/gemm)", () => {
   it("the vector arm and the scalar arm answer identical bits under both builds", async () => {
-    const accel = compileGemmDriver(BOTH_BUILDS_DRIVER, "gemm155-both-accel");
-    const base = compileGemmDriver(BOTH_BUILDS_DRIVER, "gemm155-both-base", {
+    const accel = compileGemmDriver(BOTH_BUILDS_DRIVER, "gemm-both-accel");
+    const base = compileGemmDriver(BOTH_BUILDS_DRIVER, "gemm-both-base", {
       features: [],
     });
     // The ABI recordings follow the bytes: the default build's module
@@ -218,8 +218,8 @@ describe("gemm155: the matmul capability pair (kernels/gemm)", () => {
       "",
     ].join("\n");
 
-    const accel = compileGemmDriver(driver, "gemm155-gate-accel");
-    const base = compileGemmDriver(driver, "gemm155-gate-base", { features: [] });
+    const accel = compileGemmDriver(driver, "gemm-gate-accel");
+    const base = compileGemmDriver(driver, "gemm-gate-base", { features: [] });
 
     const makeArm = async (project) => {
       const stdout = { text: "" };
@@ -298,7 +298,7 @@ describe("gemm155: the matmul capability pair (kernels/gemm)", () => {
       }
       assert.ok(
         speedup >= DECLARED_MIN_SPEEDUP,
-        `the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see lab/results/kernelsgemm155.json for the recorded run`,
+        `the vector walk answered ${speedup.toFixed(3)}x over the SIMD-off baseline against the declared minimum ${DECLARED_MIN_SPEEDUP}x (min on ${mins.on.toFixed(3)}ms, min off ${mins.off.toFixed(3)}ms, ${poisonedRounds} poisoned calibration windows) — the vector arm is dead or slower than its scalar twin; see lab/results/kernelsgemm.json for the recorded run`,
       );
     }
     assert.ok(

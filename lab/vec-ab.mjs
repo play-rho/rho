@@ -341,7 +341,7 @@ const kernelSource = MODE === "autovec" ? autovecKernelSource : MODE === "reduce
 // (`c[b0 + j] = ...` over a loop-invariant base) — compiled twice by this
 // compiler: the default build (the pass fires) is the "simd" arm, the
 // `features: []` build (the tier off, the plain scalar loop) is the "scalar"
-// arm. That is the kernels149 differential, so the bit-identity law is the
+// arm. That is the kernels differential, so the bit-identity law is the
 // pass's own: same source, same semantics, and the two arms must print the
 // same bytes or the widening broke. The compile-side recognizer legs assert
 // the differential: the default build's IR carries window calls, the off
