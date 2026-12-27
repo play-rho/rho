@@ -11,6 +11,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  checkProject,
   compile,
   readRhoAbi,
   pruneLinkedModule,
@@ -584,5 +585,62 @@ describe("the instantiation list's laws (E0242, E0243)", () => {
     assert.ok(row !== undefined && row.kind === "fn", "the instantiation compiles behind its door");
     assert.equal(row.params.length, 1);
     assert.equal(row.params[0]!.kind, "scalar");
+  });
+});
+
+describe("the link: the unlisted-door call refusal (E0204)", () => {
+  it("a generic call whose instantiation the dependency does not ship refuses naming the two fixes", () => {
+    // The dependency lists `dup[i32]` under [lib.instantiate], so its
+    // section ships exactly that instantiation's door; the surface module
+    // answers `dup__i32` and nothing else for the generic. The consumer
+    // spells the plain generic call with a string argument — an
+    // instantiation the door list does not offer — and the checker must
+    // refuse with E0204's own voice (depend on the sources, or ask for
+    // the instantiation), never a plain undefined-name error.
+    const lib = compileOk(LIB_SOURCE, LIB_BUILD);
+    const main = [
+      'import "image";',
+      "fn main() -> i32 {",
+      '  let s = image.dup("x");',
+      "  0",
+      "}",
+    ].join("\n");
+    const project = checkProject(main, {
+      path: "/p/src/main.rho",
+      resolve: () => null,
+      linkDeps: [{ name: "image", wasm: lib }],
+    });
+    assert.equal(project.ok, false, "the unlisted instantiation must refuse");
+    const e0204 = project.diagnostics.filter((d) => d.code === "E0204");
+    assert.ok(
+      e0204.some(
+        (d) => d.message.includes("no listed instantiation answers this call") && d.message.includes("[lib.instantiate]"),
+      ),
+      `the refusal names the unlisted door: ${JSON.stringify(e0204.map((d) => d.message))}`,
+    );
+  });
+
+  it("the listed instantiation's mangled call answers, so the refusal is about the door list", () => {
+    // The twin positive: the same dependency answers the LISTED
+    // instantiation through its mangled door — the negative above is
+    // about the door list, not the link surface as a whole.
+    const lib = compileOk(LIB_SOURCE, LIB_BUILD);
+    const main = [
+      'import "image";',
+      "fn main() -> i32 {",
+      "  let n = image.dup__i32(10);",
+      "  0",
+      "}",
+    ].join("\n");
+    const project = checkProject(main, {
+      path: "/p/src/main.rho",
+      resolve: () => null,
+      linkDeps: [{ name: "image", wasm: lib }],
+    });
+    assert.equal(
+      project.ok,
+      true,
+      `the listed door must answer: ${project.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ")}`,
+    );
   });
 });
