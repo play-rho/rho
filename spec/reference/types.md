@@ -652,6 +652,35 @@ and stays legal, as does every write through a boxed-array read (the slot's
 shared element object) and every member write on a value-struct array's
 group copy (the value law's own).
 
+Two more shapes hold the same twin and refuse the same way. The `for`
+loop's element bind runs this read once per iteration — the loop variable
+owns a fresh boxed twin each round, the same allocation the spelled read
+makes — so `for mut v in a { v.x = 9; }` writes the round's twin and the
+element never sees it; the refusal names the bind and its two ways out:
+the loop's index bind with the in-loop indexed place (`for mut i, v in a`
+then `a[i].x = 9` — the place paragraph above already underwrites), or a
+clone mutated as the scratch it is (`let mut c = v.clone();`). And a
+mut-method call whose receiver resolves to the twin — plainly (`p.bump()`),
+or through a chain of the twin's own inline words (`p.g.bump()` over a
+value-struct field, whose group-ABI write-back routes through the twin's
+own words) — hands the callee the twin's object, so its mutations die with
+it; the refusal names the call and its ways out: the in-place writes the
+round-trip place spells, or an explicit copy mutated and stored back
+(`let mut c = a[0].clone(); c.bump(); a[0] = c;`). A descent through a
+heap-typed field keeps the receiver honest too (`o.inner.grow()` writes
+the shared pointee) — the same walk judges the call that judges the write,
+and an unjudgeable chain stays silent. One sibling shape is NOT a twin:
+`pop` moves the last element's words into a fresh box and retires the slot
+(beyond the new length, unreachable), so the popped binding is the value's
+only home — `let mut p = a.pop(); p.x = 5;` is the ordinary owned-object
+write, visible through the binding and its aliases, and the checker never
+fires there. And one sibling shape the bind law deliberately stays silent
+on: a `for` over a SLICE view of such an array boxes a fresh twin per step
+too, but the in-place fix the refusal would name has no spelling there —
+the view's element read comes back by value and is no place (E0205 owns
+that refusal) — so the slice bind stays unmarked rather than fire a
+refusal whose fix the program cannot write.
+
 A user type joins the surface with the `Index` trait, a compiler-provided
 declaration (a user `trait Index` is rejected as a duplicate) the impl needs no
 trait of its own:
