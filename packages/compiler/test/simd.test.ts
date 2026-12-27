@@ -10,6 +10,7 @@ import {
   simdSupported as simdSupportedProbe,
   TRAP_KIND_INDEX_OOB,
   TRAP_RECORD_ADDR,
+  trapState,
 } from "../src/index.js";
 
 /**
@@ -1578,5 +1579,39 @@ describe("the narrow pairs: the receiver the LOW half, the argument the HIGH hal
 }`,
       1,
     );
+  });
+});
+
+describe("window trap under panic = unwind", () => {
+  // The window-trap legs above are abort builds. The fitting-tail shape —
+  // a length that is not a multiple of 4, where the last full window fits
+  // and the next index refuses — must behave identically when the build
+  // unwinds: the record locates the refusal exactly, and the pads release
+  // everything the trapping path held.
+  it("the refusing next index traps through the pads with the same record, leak-free", async () => {
+    const source = `
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 6 {
+          xs.push((i + 1) as f32);
+          i = i + 1;
+        }
+        let v = xs.loadF32x4(3).bits();
+        println(v.f32x4ExtractLane(0));
+        return 0;
+      }
+    `;
+    const result = compile(source, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => unknown)(), WebAssembly.RuntimeError);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_INDEX_OOB);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 4, true), 3, "the refusing index");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 6, "the length that is not a multiple of 4");
+    const state = trapState(instance);
+    assert.equal(state.leaked, 0);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });
