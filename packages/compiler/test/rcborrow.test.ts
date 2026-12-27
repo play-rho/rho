@@ -566,41 +566,36 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
     assert.equal(onLoop.dropField, 1);
   });
 
-  it("the get/mutate/set loop loses every per-iteration pair: the loop body keeps only its borrowed calls", () => {
-    // The escape-proto particles dance: `let mut p = ps.get(i); p.a =
-    // p.a + p.b; ps.set(i, p)` — per statement, three dup/drop pairs (the
-    // storeField base spanning the two field-read windows, nested
-    // outer-first) around borrows of the freshly gotten element. The loop
-    // body's RC traffic goes to zero; the borrowed get/set calls (the
-    // array's element machinery — a container the shadow stack never
-    // owns) stay, and the element transfers into set stay consumed.
+  it("the round-trip mutate loop carries no per-iteration pair: the body keeps only its borrowed calls", () => {
+    // The escape-proto particles dance, on the spelling the unboxed twin
+    // write law (E0252) leaves: `ps[i].a = ps[i].a + ps[i].b` — the
+    // get/mutate/set loop through a bound twin (`let mut p = ps.get(i);
+    // p.a = ...; ps.set(i, p)`) refused, since the twin write dies unseen;
+    // the round-trip place lowers as the same s get (a fresh twin per
+    // statement, statement-local), the field writes on the twin's own
+    // slots, and the s set decomposing it back. A statement-local fresh
+    // object carries no dup window for the sandwich to strip, so the loop
+    // body's RC traffic is the same pair-free shape on both builds — one
+    // surviving pair beside the loop (the tabulate push's receiver idiom)
+    // and the element machinery's calls (not RC traffic) unchanged.
     const src = `
       struct P { a: i32, b: i32 }
       fn main() -> i32 {
         let mut ps: Array[P] = Array.new(4, fn(i: i32) -> P { return P { a: i, b: 2 * i }; });
         let mut i = 0;
         while i < 4 {
-          let mut p = ps.get(i);
-          p.a = p.a + p.b;
-          p.b = p.a - p.b;
-          ps.set(i, p);
+          ps[i].a = ps[i].a + ps[i].b;
+          ps[i].b = ps[i].a - ps[i].b;
           i += 1;
         }
-        ps.get(0).a + ps.get(3).b
+        ps[0].a + ps[3].b
       }
     `;
     const off = compile(src, { borrowSandwichOpt: false });
     assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
     const offLoop = loopCounts(off.ir!, "main");
-    // The struct-array lever moved the shapes: P qualifies, so the get boxes
-    // a twin per iteration and the field writes ride the twin's
-    // struct-def'd slots — nine pairs on the elision-off build (the
-    // pointer-law shapes answered six). The sandwich still strips the
-    // loop-carried traffic: one pair survives on the on build (the tabulate
-    // push's receiver idiom, not this loop's), and the drop side elides
-    // whole.
-    assert.equal(offLoop.dup, 9);
-    assert.equal(offLoop.drop, 8);
+    assert.equal(offLoop.dup, 1);
+    assert.equal(offLoop.drop ?? 0, 0);
     const on = compile(src, { borrowSandwichOpt: true });
     assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
     const onLoop = loopCounts(on.ir!, "main");
