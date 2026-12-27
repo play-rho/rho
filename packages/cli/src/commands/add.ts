@@ -61,7 +61,13 @@ import {
   routeName,
   syncState,
 } from "@play-rho/resolver";
-import { publicationProjectionFor, loadManifest, type Manifest, type ManifestDependency } from "../manifest.js";
+import {
+  ManifestError as CliManifestError,
+  publicationProjectionFor,
+  loadManifest,
+  type Manifest,
+  type ManifestDependency,
+} from "../manifest.js";
 import { enclosingManifest } from "./project.js";
 import { USAGE_EXIT, displayPath, logInfo, parseArgs, withManifestErrors } from "./shared.js";
 import type { CommandContext } from "./context.js";
@@ -127,8 +133,13 @@ function detectPackageManager(dir: string): PackageManager {
   }
 }
 
-/** A ManifestError as the command's own refusal (exit 2), letting other errors throw. */
-function manifestRefusal(body: () => PackageManager): PackageManager {
+/**
+ * The shared resolver's `ManifestError` as the command's own usage refusal
+ * (exit 2), letting other errors throw. The arms throw that class — the
+ * resolver's, not this package's — because their refusals originate in the
+ * shared add/remove edit layer and the package-manager detection.
+ */
+function resolverRefusal<T>(body: () => T): T {
   try {
     return body();
   } catch (err) {
@@ -242,7 +253,12 @@ function regenerateProjection(manifest: Manifest): void {
     writeFileSync(target, projection.json, "utf8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new ManifestError(`failed to write '${displayPath(target)}': ${msg}`);
+    // This package's own ManifestError class, so the shared
+    // withManifestErrors wrapper (which tests for it) turns the throw into
+    // one clean exit-1 line instead of a stack trace.
+    throw new CliManifestError(
+      `failed to write '${displayPath(target)}': ${msg} — the manifest edit stands; free the file and rerun 'rho sync' to regenerate the projection`,
+    );
   }
   console.log(`rewrote ${displayPath(target)} from rho.toml's publication projection`);
 }
@@ -318,10 +334,10 @@ export async function runAdd({ args, cmd }: CommandContext): Promise<void> {
     false,
     false,
   );
-  const spec = withManifestErrors(() => parseAddSpec(input));
+  const spec = resolverRefusal(() => parseAddSpec(input));
   const manifest = enclosingManifest(cmd);
   const route = aliasRouteOf(cmd, values.get("--as")) ?? defaultRouteForPackage(spec.name);
-  const pm = manifestRefusal(() => detectPackageManager(manifest.dir));
+  const pm = resolverRefusal(() => detectPackageManager(manifest.dir));
 
   const declared = declaredDependency(manifest, route);
   if (declared !== undefined && declared.kind === "path") {
@@ -453,7 +469,7 @@ export async function runAdd({ args, cmd }: CommandContext): Promise<void> {
   console.log(`installed ${spec.name}@${range} with ${pm}${alreadyInstalled ? " (already carried)" : ""}`);
 
   const fresh = withManifestErrors(() => loadManifest(manifest.filePath));
-  if (owned) regenerateProjection(fresh);
+  if (owned) withManifestErrors(() => regenerateProjection(fresh));
   console.log(`import "${route}/..." resolves through the declared route now`);
   process.exit(0);
 }
@@ -498,7 +514,7 @@ export async function runRemove({ args, cmd }: CommandContext): Promise<void> {
     process.exit(USAGE_EXIT);
   }
   const manifest = enclosingManifest(cmd);
-  const pm = manifestRefusal(() => detectPackageManager(manifest.dir));
+  const pm = resolverRefusal(() => detectPackageManager(manifest.dir));
 
   const declared = declaredDependency(manifest, input);
   if (declared === undefined) {
@@ -537,6 +553,6 @@ export async function runRemove({ args, cmd }: CommandContext): Promise<void> {
   }
 
   const fresh = withManifestErrors(() => loadManifest(manifest.filePath));
-  if (owned) regenerateProjection(fresh);
+  if (owned) withManifestErrors(() => regenerateProjection(fresh));
   process.exit(0);
 }
