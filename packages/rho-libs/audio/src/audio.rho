@@ -1108,7 +1108,7 @@ impl Clip {
     for v in ir {
       wet.push(v);
     }
-    let conv = dsp.fftConvolve(dry, wet)?;
+    let conv = dry.fftConvolve(wet)?;
     let n = self.samples.len();
     let mut out: Array[f32] = Array.new();
     for i in 0..n {

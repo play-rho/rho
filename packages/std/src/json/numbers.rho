@@ -79,7 +79,7 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
     i += 1;
   }
   let c0 = peekAt(b, i, n);
-  if !text.isAsciiDigit(c0 as byte as char) {
+  if !c0 as byte as char.isAsciiDigit() {
     return numErr(i, 14, i);
   }
   // The digit accumulator: negated so i64.MIN fits; mantOvf marks the
@@ -94,12 +94,12 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
   let mut seenNonZero = false;
   if c0 == 0x30 {
     let n1 = peekAt(b, i + 1, n);
-    if text.isAsciiDigit(n1 as byte as char) {
+    if n1 as byte as char.isAsciiDigit() {
       return numErr(i + 1, 15, i + 1);
     }
     i += 1;
   } else {
-    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+    while i < n && b.getUnchecked(i) as byte as char.isAsciiDigit() {
       let d = b.getUnchecked(i) - 0x30;
       seenNonZero = true;
       if d == 0 {
@@ -117,10 +117,10 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
   if peekAt(b, i, n) == 0x2E {
     isFloat = 1;
     i += 1;
-    if i >= n || !text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+    if i >= n || !b.getUnchecked(i) as byte as char.isAsciiDigit() {
       return numErr(i, 16, i);
     }
-    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+    while i < n && b.getUnchecked(i) as byte as char.isAsciiDigit() {
       let d = b.getUnchecked(i) - 0x30;
       if d != 0 {
         seenNonZero = true;
@@ -153,11 +153,11 @@ fn scanNum(b: Bytes, pos: i32, n: i32) -> NumTok {
         i += 1;
       }
     }
-    if i >= n || !text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+    if i >= n || !b.getUnchecked(i) as byte as char.isAsciiDigit() {
       return numErr(i, 17, i);
     }
     let mut e: i64 = 0;
-    while i < n && text.isAsciiDigit(b.getUnchecked(i) as byte as char) {
+    while i < n && b.getUnchecked(i) as byte as char.isAsciiDigit() {
       e = e * 10 + (b.getUnchecked(i) - 0x30);
       if e > 1000000 {
         e = 1000000; // saturate: beyond every exponent this format keeps
@@ -262,18 +262,18 @@ fn slowFloat(b: Bytes, t: NumTok, start: i32) -> Json {
     j += 1;
   }
   let mut inFrac = false;
-  while j < end {
-    let c = b.getUnchecked(j);
+  // The digit/exponent walk over the token's own window; an exponent
+  // marker ends the mantissa (the old spelling bumped the cursor to end).
+  for c in b[j..end] {
     if c == 0x2E {
       inFrac = true;
     } else {
       if c == 0x65 || c == 0x45 {
-        j = end;
+        break;
       } else {
         d.push(c - 0x30);
       }
     }
-    j += 1;
   }
   let e10 = t.expVal - t.fracCount;
   Json.Float(exactDecimalToDouble(d, e10, t.neg == 1))

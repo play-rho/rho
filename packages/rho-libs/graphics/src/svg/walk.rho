@@ -631,7 +631,7 @@ pub fn fillPath(img: image.Image, d: string, fill: SvgFill) -> Result[i32, SvgEr
     return Err(SvgErr.BadArgs("fill needs a non-empty image", 0));
   }
   let poly = pathPoly(d, fill.transform, fill.tol)?;
-  let painted = geom.fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b)?;
+  let painted = img.fillRings(poly, fill.rule, fill.r, fill.g, fill.b)?;
   Ok(painted)
 }
 
@@ -712,7 +712,7 @@ pub fn strokePath(img: image.Image, d: string, s: SvgStroke) -> Result[i32, SvgE
   let mut total = 0;
   let mut p = 0;
   while p < outlines.len() {
-    total += geom.fillRings(img, outlines.get(p), geom.FillRule.Nonzero, s.r, s.g, s.b)?;
+    total += img.fillRings(outlines.get(p), geom.FillRule.Nonzero, s.r, s.g, s.b)?;
     p += 1;
   }
   Ok(total)

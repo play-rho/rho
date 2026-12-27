@@ -960,17 +960,17 @@ pub fn cobsEncode(payload: Bytes) -> Bytes {
       block.push(b);
       if block.len() == 254 {
         out.push(0xFF);
-        bytesio.extendFrom(out, block);
+        out.extendFrom(block);
         block = Bytes.new();
       }
     } else {
       out.push(block.len() + 1);
-      bytesio.extendFrom(out, block);
+      out.extendFrom(block);
       block = Bytes.new();
     }
   }
   out.push(block.len() + 1);
-  bytesio.extendFrom(out, block);
+  out.extendFrom(block);
   out
 }
 
@@ -1078,7 +1078,7 @@ pub fn cobsUnframe(frame: Bytes) -> Result[Bytes, CdcErr] {
 /// delimiter.
 pub fn frameCrc32(payload: Bytes) -> Bytes {
   let inner = Bytes.new(payload.len() + 4);
-  bytesio.extendFrom(inner, payload);
+  inner.extendFrom(payload);
   bytesio.writeU32LE(inner, hash.crc32Bytes(payload));
   cobsFrame(inner)
 }

@@ -177,7 +177,7 @@ fn underscoresOk(b: Bytes, a: i32, end: i32) -> bool {
       }
       let before = b.getUnchecked(i - 1);
       let after = b.getUnchecked(i + 1);
-      if !text.isAsciiDigit(before as byte as char) || !text.isAsciiDigit(after as byte as char) {
+      if !before as byte as char.isAsciiDigit() || !after as byte as char.isAsciiDigit() {
         return false;
       }
     }
@@ -231,18 +231,17 @@ fn scanFloatParts(b: Bytes, mut c: Cur, n: i32) -> NumTok {
   let mut sawExp = false;
   // The integer part: digits with their underscores (the placement law
   // checks the run once its shape is known).
-  if c.i >= n || !text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) {
+  if c.i >= n || !b.getUnchecked(c.i) as byte as char.isAsciiDigit() {
     return numErr(c, 13);
   }
   if b.getUnchecked(c.i) == 0x30 && c.i + 1 < n &&
-    (text.isAsciiDigit(b.getUnchecked(c.i + 1) as byte as char) ||
-      b.getUnchecked(c.i + 1) == 0x5F) {
+    (b.getUnchecked(c.i + 1) as byte as char.isAsciiDigit() || b.getUnchecked(c.i + 1) == 0x5F) {
     // The decimal integer-part law: `00.5` and `0_1` refuse where
     // `0.5` and `0` stand.
     return numErr(c, 15);
   }
   while c.i < n &&
-    (text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) || b.getUnchecked(c.i) == 0x5F) {
+    (b.getUnchecked(c.i) as byte as char.isAsciiDigit() || b.getUnchecked(c.i) == 0x5F) {
     c = step(c, b, 1);
   }
   // The fraction and the exponent: their digit runs carry underscores
@@ -250,11 +249,11 @@ fn scanFloatParts(b: Bytes, mut c: Cur, n: i32) -> NumTok {
   if c.i < n && b.getUnchecked(c.i) == 0x2E {
     let mut p = step(c, b, 1);
     if p.i < n &&
-      (text.isAsciiDigit(b.getUnchecked(p.i) as byte as char) || b.getUnchecked(p.i) == 0x5F) {
+      (b.getUnchecked(p.i) as byte as char.isAsciiDigit() || b.getUnchecked(p.i) == 0x5F) {
       sawFrac = true;
       c = p;
       while c.i < n &&
-        (text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) || b.getUnchecked(c.i) == 0x5F) {
+        (b.getUnchecked(c.i) as byte as char.isAsciiDigit() || b.getUnchecked(c.i) == 0x5F) {
         c = step(c, b, 1);
       }
     }
@@ -265,11 +264,11 @@ fn scanFloatParts(b: Bytes, mut c: Cur, n: i32) -> NumTok {
       p = step(p, b, 1);
     }
     if p.i < n &&
-      (text.isAsciiDigit(b.getUnchecked(p.i) as byte as char) || b.getUnchecked(p.i) == 0x5F) {
+      (b.getUnchecked(p.i) as byte as char.isAsciiDigit() || b.getUnchecked(p.i) == 0x5F) {
       sawExp = true;
       c = p;
       while c.i < n &&
-        (text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) || b.getUnchecked(c.i) == 0x5F) {
+        (b.getUnchecked(c.i) as byte as char.isAsciiDigit() || b.getUnchecked(c.i) == 0x5F) {
         c = step(c, b, 1);
       }
     }
@@ -281,8 +280,7 @@ fn scanFloatParts(b: Bytes, mut c: Cur, n: i32) -> NumTok {
   // after the digits — refuses here: it cannot open anything else.
   if c.i < n {
     let ch = b.getUnchecked(c.i);
-    if text.isAsciiDigit(ch as byte as char) || ch == 0x2E || ch == 0x65 || ch == 0x45 ||
-      ch == 0x5F {
+    if ch as byte as char.isAsciiDigit() || ch == 0x2E || ch == 0x65 || ch == 0x45 || ch == 0x5F {
       return numErr(c, 13);
     }
   }
@@ -315,7 +313,7 @@ fn twoDigits(b: Bytes, mut c: Cur, n: i32) -> (Cur, i32) {
   if c.i + 1 < n {
     let hi = b.getUnchecked(c.i);
     let lo = b.getUnchecked(c.i + 1);
-    if text.isAsciiDigit(hi as byte as char) && text.isAsciiDigit(lo as byte as char) {
+    if hi as byte as char.isAsciiDigit() && lo as byte as char.isAsciiDigit() {
       return (step(c, b, 2), (hi as i32 - 0x30) * 10 + (lo as i32 - 0x30));
     }
   }
@@ -334,8 +332,8 @@ fn expectByte(b: Bytes, mut c: Cur, n: i32, want: i32) -> (Cur, i32) {
 // The value keeps the literal bytes exactly as written.
 fn scanDatetime(b: Bytes, mut c: Cur, n: i32, start: i32) -> NumTok {
   // Local time: two digits then `:`.
-  if c.i + 2 < n && text.isAsciiDigit(b.getUnchecked(c.i) as byte as char) &&
-    text.isAsciiDigit(b.getUnchecked(c.i + 1) as byte as char) &&
+  if c.i + 2 < n && b.getUnchecked(c.i) as byte as char.isAsciiDigit() &&
+    b.getUnchecked(c.i + 1) as byte as char.isAsciiDigit() &&
     b.getUnchecked(c.i + 2) == 0x3A {
     let (c2, e) = scanTimeBody(b, c, n);
     if e < 0 {
@@ -347,7 +345,7 @@ fn scanDatetime(b: Bytes, mut c: Cur, n: i32, start: i32) -> NumTok {
   let mut p = c;
   let mut k = 0;
   while k < 4 {
-    if p.i >= n || !text.isAsciiDigit(b.getUnchecked(p.i) as byte as char) {
+    if p.i >= n || !b.getUnchecked(p.i) as byte as char.isAsciiDigit() {
       return numErr(c, 20);
     }
     p = step(p, b, 1);
@@ -421,7 +419,7 @@ fn scanOptionalTime(b: Bytes, mut c: Cur, n: i32) -> (Cur, i32) {
   // A date-time delimiter must be followed by the time's first digit;
   // and a space delimiter must have that digit right after (a space
   // then anything else is the next token's territory).
-  if !text.isAsciiDigit(peekByte(b, step(c, b, 1), n) as byte as char) {
+  if !peekByte(b, step(c, b, 1), n) as byte as char.isAsciiDigit() {
     if ch == 0x20 {
       return (c, 0);
     }
@@ -471,7 +469,7 @@ fn scanTimeBody(b: Bytes, mut c: Cur, n: i32) -> (Cur, i32) {
   if c.i < n && b.getUnchecked(c.i) == 0x2E {
     let mut p = step(c, b, 1);
     let mut count = 0;
-    while p.i < n && text.isAsciiDigit(b.getUnchecked(p.i) as byte as char) {
+    while p.i < n && b.getUnchecked(p.i) as byte as char.isAsciiDigit() {
       p = step(p, b, 1);
       count += 1;
     }
@@ -509,10 +507,8 @@ fn scanTimeBody(b: Bytes, mut c: Cur, n: i32) -> (Cur, i32) {
 // The bytes of `b` in [a, end) — the datetime literal's own slice.
 fn sliceBytes(b: Bytes, a: i32, end: i32) -> Bytes {
   let mut out: Bytes = Bytes.new();
-  let mut i = a;
-  while i < end {
-    out.push(b.getUnchecked(i));
-    i += 1;
+  for v in b[a..end] {
+    out.push(v);
   }
   out
 }

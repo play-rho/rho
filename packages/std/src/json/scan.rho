@@ -356,7 +356,7 @@ fn scanStr(b: Bytes, pos: i32, n: i32) -> StrTok {
 // already validated the sequence and measured its length — this walk only
 // writes, and the two agree because they read the same grammar.
 fn decodeEscapeInto(b: Bytes, i: i32, mut out: Bytes, n: i32) -> i32 {
-  match bytesio.peek(b, i + 1) {
+  match b.peek(i + 1) {
     0x22 => {
       out.push(0x22);
       i + 2

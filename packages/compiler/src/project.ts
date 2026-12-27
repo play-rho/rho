@@ -677,37 +677,6 @@ function shiftSpans<T>(value: T, base: number): T {
   return value;
 }
 
-/**
- * The clone-free twin of `shiftSpans`: shift every `{ start, end }` span of
- * `value` by `base` in place and return `value` itself. The spans land on
- * the exact numbers the clone would carry, and every object keeps its
- * identity — the caller takes this path only for a parse result this run
- * freshly owns (no host-held supply recorded it, nobody else references it),
- * so the objects the clone handed out and the objects walked here are
- * equally private to the run.
- */
-function shiftSpansInPlace<T>(value: T, base: number): T {
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) shiftSpansInPlace(value[i], base);
-    return value;
-  }
-  if (value !== null && typeof value === "object") {
-    const source = value as Record<string, unknown>;
-    const keys = Object.keys(source);
-    for (let i = 0; i < keys.length; i++) {
-      shiftSpansInPlace(source[keys[i]!], base);
-    }
-    const start = source.start;
-    const end = source.end;
-    if (typeof start === "number" && typeof end === "number") {
-      source.start = start + base;
-      source.end = end + base;
-    }
-    return value;
-  }
-  return value;
-}
-
 function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
   return { ...diag, start: diag.start + base, end: diag.end + base };
 }
@@ -721,14 +690,16 @@ function shiftDiagnostic(diag: Diagnostic, base: number): Diagnostic {
  * lints keep their own scans for those). One scanComments pass per file, a
  * reverse walk per item — the pass is O(comments + items). Shared with the
  * single-file fast path in index.ts (the barrel), which parses without the
- * loader.
+ * loader. `base` is the coordinate space the items' spans were born in
+ * (0 for a file-local parse): the comment scan reads file-local offsets, so
+ * a born-composite parse subtracts its base here.
  */
-export function attachDocRuns(source: string, items: Module["items"]): void {
+export function attachDocRuns(source: string, items: Module["items"], base = 0): void {
   const comments = scanComments(source);
   if (comments.length === 0) return;
   for (const item of items) {
     if (item.kind !== "FnDecl" && item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
-    const run = attachedDocRun(source, comments, item.span.start);
+    const run = attachedDocRun(source, comments, item.span.start - base);
     if (run !== undefined) item.doc = run.join("\n");
   }
 }
@@ -1110,6 +1081,16 @@ function loadModuleFile(
   // against the served text and this build's cfg vocabulary — see
   // suppliedParseMatches.
   const supplied = state.options.parsedModules?.get(displayPath);
+  // Whether a supply rides the WHOLE load (the host table's presence), not
+  // just this one file: one recorded entry — or the table itself — moves
+  // every fresh parse of the load back to file-local birth coordinates,
+  // because a recorded entry must stay the pristine parse it recorded. With
+  // no supply anywhere on the load (every one-shot CLI compile, every
+  // playground type-check) the run exclusively owns every fresh parse, and
+  // each one is BORN in composite coordinates (the parse runs at this
+  // file's base) — the spans land where a post-parse walk would have put
+  // them, and no walk remains to run.
+  const supplyRides = state.options.parsedModules !== undefined;
   let parsed: { module: Module; diagnostics: readonly Diagnostic[] };
   let fromSupply: boolean;
   if (supplied !== undefined && suppliedParseMatches(supplied, source, state.unitFeatures?.declared)) {
@@ -1119,41 +1100,44 @@ function loadModuleFile(
     // The project features' declared names join the cfg vocabulary for every
     // file of this build (the parser refuses an unknown name pointing at the
     // manifest's [features] table as the fix).
-    const fresh = parse(source, state.unitFeatures?.declared);
+    const fresh = supplyRides
+      ? parse(source, state.unitFeatures?.declared)
+      : parse(source, state.unitFeatures?.declared, { spanBase: base });
     // The doc attach pass: each top-level declaration's `///` run (the
     // contiguous run ending on the line directly above it — doc-text's
     // convention) rides the AST as one string, so the pipeline's consumers —
     // the `rho_abi` section's docs record, `rho doc`, the lints — read the
-    // same words without re-scanning comments. Before the span shift: the
-    // run's anchors are file-local offsets, and the shift's structural copy
-    // carries the attached string through.
-    attachDocRuns(source, fresh.module.items);
+    // same words without re-scanning comments. The pass reads the run's
+    // anchors in FILE coordinates (it scans this source): a born-composite
+    // parse hands it the base to subtract.
+    attachDocRuns(source, fresh.module.items, supplyRides ? 0 : base);
     parsed = fresh;
     fromSupply = false;
   }
 
-  // Cloning shifts every span of this file into composite coordinates. The
-  // root (base 0) keeps its own nodes so the returned rootModule and the
+  // The coordinates the served parse ran in: file-local for a supply hit
+  // (the recorded entry replays pristine) and for any fresh parse under a
+  // supply (the record side needs the pristine parse); composite for the
+  // exclusive-ownership fresh parse.
+  const bornComposite = !fromSupply && !supplyRides;
+  // The root (base 0) keeps its own nodes so the returned rootModule and the
   // checker's per-node maps address the same objects for the root file —
   // except a supplied root parse, which enters as a structural copy: the
   // merge below rewrites names on the run's own nodes, and the host's
   // cached object must stay the pristine parse it recorded.
   //
-  // A fresh parse of an IMPORTED file (base past the root's) shifts in place
-  // when no supply is riding this load: the run exclusively owns the fresh
-  // AST (nothing else references it, and nothing records it), so shifting
-  // spans on the run's own objects lands the exact numbers and the exact
-  // privacy the structural copy bought — at none of its cost. Any
-  // supply on the load (a recorded entry, or the host table itself) keeps
-  // the copy, because the recorded object must stay the pristine parse.
+  // A born-composite parse needs no shift at all — its spans already carry
+  // the file's base. Every other imported file's parse (a supply hit, or a
+  // fresh parse under a supply) enters as the structural copy shifted from
+  // its file-local birth: the copy keeps the recorded object pristine.
   const ast: Module =
     base === 0
       ? fromSupply
         ? shiftSpans(parsed.module, 0)
         : parsed.module
-      : fromSupply || state.options.parsedModules !== undefined
-        ? shiftSpans(parsed.module, base)
-        : shiftSpansInPlace(parsed.module, base);
+      : bornComposite
+        ? parsed.module
+        : shiftSpans(parsed.module, base);
 
   // A synthesized module's extern fields (the link dependencies' `$name`
   // doors): the source spells legal rho identifiers, the wasm field rides
@@ -1168,7 +1152,10 @@ function loadModuleFile(
     }
   }
   for (const diag of parsed.diagnostics) {
-    state.diagnostics.push(shiftDiagnostic(diag, base));
+    // A born-composite parse's diagnostics carry the base at birth; the
+    // file-local births (a supply hit, a fresh parse under a supply) move
+    // here exactly as before.
+    state.diagnostics.push(shiftDiagnostic(diag, bornComposite ? 0 : base));
   }
 
   // The supply's record side: a fresh parse of an IMPORTED file (base past

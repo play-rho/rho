@@ -20,14 +20,13 @@ jobs:
   test:
     name: Build, type-check and test (node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
-    # Runner-environment cap (the evidence is in the runs, not the tree):
-    # with the pinned wasm toolchain aboard, `pnpm test` measures 15-20m on
-    # the 4-vCPU hosted runner (the release gate's whole-corpus suite leg,
-    # a superset, measured 844s on the same fleet) — run 51992537593's
-    # node 26 job was killed by this job's old 15m cap mid-suite on
-    # 2026-12-26 and the run red with no test failure at all. 30m carries
-    # the real duration with room; the cap bounds a hang, never a gate.
-    timeout-minutes: 30
+    # The cap is hang headroom, not a duration target: the first attempt at
+    # a full green run (PR run 51990013071) was killed by this 15m cap
+    # mid-suite on both nodes — install/build/typecheck took 64s and
+    # `pnpm test` alone ran 14m+ and was still inside the cli package's
+    # fast suite (the tools leg alone measured 8m40s). A full green run
+    # needs ~18-21m on the hosted runners; 40 carries about twice that.
+    timeout-minutes: 40
     # The suite runs on the engines.node floor (24) and the newest Node line
     # (26) so a forward incompatibility surfaces while 24 is still supported.
     # Raising the floor is a separate decision.

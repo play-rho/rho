@@ -602,19 +602,18 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   } else {
     total
   };
+  // One root view over the digit run; the sticky scan and the kept-digit
+  // build re-slice it (a field path yields one root view).
+  let run = sc.digits[start..end];
   let mut sticky = false;
-  let mut k = start + keep;
-  while k < end {
-    if sc.digits[k] != 0 {
+  for d in run[keep..total] {
+    if d != 0 {
       sticky = true;
     }
-    k += 1;
   }
   let mut digs: Array[i64] = Array.new();
-  let mut k2 = start;
-  while k2 < start + keep {
-    digs.push(sc.digits[k2]);
-    k2 += 1;
+  for d in run[0..keep] {
+    digs.push(d);
   }
   // Decimal exponent of the leading digit decides overflow/underflow
   // without any bignum work: the value lies in [10^decExp, 10^(decExp+1)).

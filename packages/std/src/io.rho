@@ -206,13 +206,12 @@ pub trait Seek {
 
 // The one internal slice: a fresh copy of `b[at, at+n)`. The bounds are the
 // caller's discipline here — every call site holds a count a read or write
-// just answered — so the checked reader stays out of the hot loops.
+// just answered — so the checked reader stays out of the hot loops. The
+// copy itself borrows the range as a view.
 fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
   let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
-    out.push(b[at + i]);
-    i += 1;
+  for v in b[at..at + n] {
+    out.push(v);
   }
   out
 }
@@ -468,7 +467,7 @@ impl ByteSink {
 /// Every write appends the whole buffer; the sink cannot fail.
 impl Writer for ByteSink {
   fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
-    bytesio.extendFrom(self.out, buf);
+    self.out.extendFrom(buf);
     Ok(buf.len())
   }
 }
@@ -560,7 +559,7 @@ impl BufWriter {
 /// write never becomes a small host call.
 impl Writer for BufWriter {
   fn write(mut self, buf: Bytes) -> Result[i32, IoError] {
-    bytesio.extendFrom(self.buf, buf);
+    self.buf.extendFrom(buf);
     let staged = self.buf.len();
     if staged >= 4096 {
       self.drain()?;

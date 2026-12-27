@@ -212,12 +212,17 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
     lo
   };
   // Exactly the clamped window's pushes follow: the reservation skips the
-  // growth chain.
+  // growth chain. The window never traps — an inverted pair (start past
+  // end) clamps to the empty window, the same law the reservation's
+  // one-argument form carries.
+  let to = if hi < from {
+    from
+  } else {
+    hi
+  };
   let mut out: Array[T] = Array.new(hi - from);
-  let mut i = from;
-  while i < hi {
-    out.push(a[i]);
-    i += 1;
+  for v in a[from..to] {
+    out.push(v);
   }
   out
 }

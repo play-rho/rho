@@ -289,13 +289,13 @@ impl Y4mSpec {
     }
     let marker = "FRAME\n".intoBytes();
     let out: Bytes = Bytes.new(total as i32);
-    bytesio.extendFrom(out, header);
+    out.extendFrom(header);
     for f in frames {
-      bytesio.extendFrom(out, marker);
-      bytesio.extendFrom(out, f.y);
+      out.extendFrom(marker);
+      out.extendFrom(f.y);
       if !self.mono {
-        bytesio.extendFrom(out, f.u);
-        bytesio.extendFrom(out, f.v);
+        out.extendFrom(f.u);
+        out.extendFrom(f.v);
       }
     }
     Ok(out)

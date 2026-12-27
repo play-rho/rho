@@ -639,10 +639,8 @@ pub fn abiSection(module: Bytes) -> Option[Bytes] {
   match findAbiSection(module) {
     Some((start, end)) => {
       let mut buf = Bytes.new();
-      let mut p = start;
-      while p < end {
-        buf.push(module[p]);
-        p += 1;
+      for v in module[start..end] {
+        buf.push(v);
       }
       Some(buf)
     },

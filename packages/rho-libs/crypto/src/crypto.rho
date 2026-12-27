@@ -150,7 +150,7 @@ const K256_TABLE: Array[i32] = [
 // The SHA-256 initial hash value, H[0..7]: the first 32 bits of the
 // fractional parts of the square roots of the first 8 primes (FIPS 180-4
 // 4.2.3, 5.3.3), the same signed spelling K256_TABLE uses. The digest
-// binds arrays.copyOf(H256_INIT), never the constant itself: the working
+// binds H256_INIT.copyOf(), never the constant itself: the working
 // H mutates per block, and a write through an alias of a constant lands
 // in the static object (the immutable law) — the next digest would start
 // from the last one's final H.
@@ -200,7 +200,7 @@ fn sha256Pad(b: Bytes) -> Bytes {
 // variables, and the eight additions back into H. Answers the 32-byte
 // big-endian digest.
 fn sha256Digest(m: Bytes) -> Bytes {
-  let mut h = arrays.copyOf(H256_INIT);
+  let mut h = H256_INIT.copyOf();
   let mut w: Array[i32] = Array.new();
   let mut i = 0;
   while i < 64 {
@@ -381,7 +381,7 @@ const K512_TABLE: Array[i64] = [
 // The SHA-512 initial hash value, H[0..7]: the first 64 bits of the
 // fractional parts of the square roots of the first 8 primes (FIPS 180-4
 // 5.3.5), the same signed spelling K512_TABLE uses. The digest binds
-// arrays.copyOf(H512_INIT) for the same law H256_INIT spells: the working
+// H512_INIT.copyOf() for the same law H256_INIT spells: the working
 // H mutates per block, and an alias's write would land in the constant.
 const H512_INIT: Array[i64] = [
   7640891576956012808i64,
@@ -437,7 +437,7 @@ fn sha512Pad(b: Bytes) -> Bytes {
 // per 128-byte block the 80-word schedule, then 80 rounds, the eight
 // additions back into H, and the 64-byte big-endian digest.
 fn sha512Digest(m: Bytes) -> Bytes {
-  let mut h = arrays.copyOf(H512_INIT);
+  let mut h = H512_INIT.copyOf();
   let mut w: Array[i64] = Array.new();
   let mut i = 0;
   while i < 80 {

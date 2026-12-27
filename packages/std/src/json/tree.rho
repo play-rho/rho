@@ -279,7 +279,7 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
           v = Json.Null;
           i += 4;
           wantValue = false;
-        } else if c == 0x2D || text.isAsciiDigit(c as byte as char) {
+        } else if c == 0x2D || c as byte as char.isAsciiDigit() {
           let t = scanNum(b, i, n);
           if t.err != 0 {
             return Err(errJErr(t.err, t.errPos));

@@ -185,7 +185,7 @@ pub struct Reader {
 ///
 /// fn main() -> i32 {
 ///   let mut b = Bytes.new();
-///   bytesio.writeU16LE(b, 0x0102);
+///   b.writeU16LE(0x0102);
 ///   let mut r = io.overBytes(b);
 ///   if let Ok(v) = r.readU16LE() {
 ///     println("${v}");
@@ -377,7 +377,7 @@ impl Reader {
           if chunk.len() == 0 {
             self.atEnd = true;
           } else {
-            bytesio.extendFrom(self.buf, chunk);
+            self.buf.extendFrom(chunk);
           }
         }
         self.unread() >= n
@@ -449,7 +449,7 @@ impl Reader {
           self.atEnd = true;
           return false;
         }
-        bytesio.extendFrom(self.buf, chunk);
+        self.buf.extendFrom(chunk);
         true
       },
     }
@@ -749,7 +749,7 @@ impl Reader {
   ///
   /// fn main() -> i32 {
   ///   let mut b = Bytes.new();
-  ///   bytesio.writeU32LE(b, 0x01020304);
+  ///   b.writeU32LE(0x01020304);
   ///   let mut r = io.overBytes(b);
   ///   if let Ok(v) = r.readU32LE() {
   ///     println("${v}");
@@ -942,87 +942,87 @@ impl Writer {
   /// writes its two's-complement low byte, exactly what the language's
   /// byte store does).
   pub fn writeByte(mut self, v: i32) {
-    bytesio.writeU8(self.buf, v);
+    self.buf.writeU8(v);
   }
 
   /// Append one byte from an i32's low byte — the signed spelling of
   /// writeByte.
   pub fn writeI8(mut self, v: i32) {
-    bytesio.writeI8(self.buf, v);
+    self.buf.writeI8(v);
   }
 
   /// Append two bytes, low byte first.
   pub fn writeU16LE(mut self, v: i32) {
-    bytesio.writeU16LE(self.buf, v);
+    self.buf.writeU16LE(v);
   }
 
   /// Append two bytes, high byte first.
   pub fn writeU16BE(mut self, v: i32) {
-    bytesio.writeU16BE(self.buf, v);
+    self.buf.writeU16BE(v);
   }
 
   /// Signed intent alias of writeU16LE (the low 16 bits are the two's
   /// complement: writeI16LE(-1) appends FF FF).
   pub fn writeI16LE(mut self, v: i32) {
-    bytesio.writeI16LE(self.buf, v);
+    self.buf.writeI16LE(v);
   }
 
   /// Signed intent alias of writeU16BE.
   pub fn writeI16BE(mut self, v: i32) {
-    bytesio.writeI16BE(self.buf, v);
+    self.buf.writeI16BE(v);
   }
 
   /// Append four bytes, least significant first.
   pub fn writeU32LE(mut self, v: i32) {
-    bytesio.writeU32LE(self.buf, v);
+    self.buf.writeU32LE(v);
   }
 
   /// Append four bytes, most significant first.
   pub fn writeU32BE(mut self, v: i32) {
-    bytesio.writeU32BE(self.buf, v);
+    self.buf.writeU32BE(v);
   }
 
   /// Signed intent alias of writeU32LE.
   pub fn writeI32LE(mut self, v: i32) {
-    bytesio.writeI32LE(self.buf, v);
+    self.buf.writeI32LE(v);
   }
 
   /// Signed intent alias of writeU32BE.
   pub fn writeI32BE(mut self, v: i32) {
-    bytesio.writeI32BE(self.buf, v);
+    self.buf.writeI32BE(v);
   }
 
   /// Append eight bytes, least significant first.
   pub fn writeU64LE(mut self, v: i64) {
-    bytesio.writeU64LE(self.buf, v);
+    self.buf.writeU64LE(v);
   }
 
   /// Append eight bytes, most significant first.
   pub fn writeU64BE(mut self, v: i64) {
-    bytesio.writeU64BE(self.buf, v);
+    self.buf.writeU64BE(v);
   }
 
   /// Signed intent alias of writeU64LE.
   pub fn writeI64LE(mut self, v: i64) {
-    bytesio.writeI64LE(self.buf, v);
+    self.buf.writeI64LE(v);
   }
 
   /// Signed intent alias of writeU64BE.
   pub fn writeI64BE(mut self, v: i64) {
-    bytesio.writeI64BE(self.buf, v);
+    self.buf.writeI64BE(v);
   }
 
   /// Append every byte of `src`, copying: the buffers stay independent,
   /// and later writes to either never affect the other (the bytesio
   /// `extendFrom` law).
   pub fn writeBytes(mut self, src: Bytes) {
-    bytesio.extendFrom(self.buf, src);
+    self.buf.extendFrom(src);
   }
 
   /// Append the UTF-8 bytes of `s` (the exact byte sequence the string
   /// holds in memory, one code point at a time).
   pub fn writeStr(mut self, s: string) {
-    bytesio.extendFrom(self.buf, s.intoBytes());
+    self.buf.extendFrom(s.intoBytes());
   }
 
   /// Bytes written so far. Writers are append-only, so this IS the write

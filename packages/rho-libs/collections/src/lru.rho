@@ -444,7 +444,7 @@ impl Cache[V] {
     for (k, cell) in self.m {
       ents.push(Ent { k: k, stamp: cell.stamp, hits: cell.hits, v: cell.v });
     }
-    let ordered = sort.sortBy(ents, fn(a: Ent[V], b: Ent[V]) -> bool {
+    let ordered = ents.sortBy(fn(a: Ent[V], b: Ent[V]) -> bool {
       self.victimBefore(a.stamp, a.hits, b.stamp, b.hits)
     });
     let mut out: Array[(string, V)] = Array.new();

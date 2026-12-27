@@ -16,10 +16,10 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
   cd.push(cs[1] as i32);
   cd.push(cs[2] as i32);
   cd.push(cs[3] as i32);
-  bytesio.extendFrom(cd, body);
+  cd.extendFrom(body);
   let crc = hash.crc32Bytes(cd);
   pushBe32(out, body.len());
-  bytesio.extendFrom(out, cd);
+  out.extendFrom(cd);
   pushBe32(out, crc);
 }
 

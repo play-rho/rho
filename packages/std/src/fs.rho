@@ -116,10 +116,8 @@ const RIGHT_FD_FILESTAT_SET_SIZE: i32 = 1 << 22;
 // std/io keeps; every call site holds a count a host call just answered.
 fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
   let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
-    out.push(b[at + i]);
-    i += 1;
+  for v in b[at..at + n] {
+    out.push(v);
   }
   out
 }

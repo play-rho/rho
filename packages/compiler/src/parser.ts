@@ -339,11 +339,29 @@ class Parser {
    */
   private readonly knownFeatures: readonly string[] | undefined;
 
-  constructor(tokens: Token[], initialDiagnostics: Diagnostic[], startDepth = 0, knownFeatures?: readonly string[]) {
+  /**
+   * The coordinate space this parse runs in: 0 for a file parsed in its own
+   * coordinates (every direct caller), the file's composite offset for a
+   * multi-module load's born-composite parse. The tokens arrive already in
+   * these coordinates — the lexer minted their spans at the base — so the
+   * parser reads it only where a span is minted from a raw anchor: the
+   * truncation note (a post-parse shift would have moved its (0,0) birth to
+   * (base, base)).
+   */
+  private readonly spanBase: number;
+
+  constructor(
+    tokens: Token[],
+    initialDiagnostics: Diagnostic[],
+    startDepth = 0,
+    knownFeatures?: readonly string[],
+    spanBase = 0,
+  ) {
     this.tokens = tokens;
     this.diagnostics = [...initialDiagnostics];
     this.depth = startDepth;
     this.knownFeatures = knownFeatures;
+    this.spanBase = spanBase;
     this.afterLexerTruncation = initialDiagnostics.some(
       (d) => d.code === "E0001" || d.code === "E0006",
     );
@@ -545,7 +563,13 @@ class Parser {
 
     const endSpan = this.prev().span;
     if (this.truncated && !this.diagnostics.some((d) => d.code === DIAGNOSTIC_LIMIT_CODE)) {
-      this.diagnostics.push(diagnosticLimitNote());
+      // The note's span rides the parse's coordinate space: a post-parse
+      // shift would have moved the (0,0) birth to (base, base), so the
+      // born-composite parse mints it there directly.
+      const note = diagnosticLimitNote();
+      note.start += this.spanBase;
+      note.end += this.spanBase;
+      this.diagnostics.push(note);
     }
     const module: Module = {
       kind: "Module",
@@ -4830,8 +4854,9 @@ class Parser {
   }
 
   /**
-   * Parse the expression inside `${...}`. Its text is lexed on its own, so
-   * every span is moved by `offset` to address the whole file.
+   * Parse the expression inside `${...}`. Its text is lexed on its own at
+   * span base `offset` — the body's composite position in the whole file —
+   * so every birthed span and diagnostic addresses the whole file directly.
    */
   private parseInterpolation(text: string, offset: number): Expr {
     const whole = makeSpan(offset, offset + text.length);
@@ -4839,19 +4864,12 @@ class Parser {
       this.error("expected an expression in string interpolation", whole);
       return { kind: "ErrorExpr", span: whole };
     }
-    const lexed = tokenize(text);
-    for (const token of lexed.tokens) {
-      token.span = makeSpan(token.span.start + offset, token.span.end + offset);
-    }
-    for (const diag of lexed.diagnostics) {
-      diag.start += offset;
-      diag.end += offset;
-    }
+    const lexed = tokenize(text, undefined, offset);
     // A '#' lexes now (the attribute marker), but an interpolation carries
     // expressions only — the one near-miss gets its own pointed line instead
     // of the parser's two generic reports around the same token.
     if (lexed.tokens[0]?.kind === "Hash") {
-      // The token spans above are already shifted into file coordinates.
+      // The token spans above are already born in file coordinates.
       this.error(
         "a '#' inside a string interpolation starts no expression — attributes ride above items, interpolation bodies carry expressions",
         lexed.tokens[0].span,
@@ -5712,6 +5730,20 @@ class Parser {
   }
 }
 
+/** The optional parse settings beyond the source itself. */
+export interface ParseOptions {
+  /**
+   * The coordinate space the parse runs in: 0 (the default) lexes and
+   * parses the file in its own coordinates; a multi-module load hands the
+   * file's composite offset so the AST's spans and this parse's diagnostics
+   * are BORN in composite coordinates — the loader takes the parse result
+   * as-is instead of walking every node to shift the spans after the fact.
+   * The numbers land exactly where the shift would have put them; only the
+   * walk is gone.
+   */
+  spanBase?: number;
+}
+
 /**
  * Lex and parse rho source code into an AST Module plus all collected diagnostics.
  * `knownFeatures` names the project features the manifest's `[features]`
@@ -5721,8 +5753,9 @@ class Parser {
  * under every caller: a contract states an engine capability, not a
  * selection switch.
  */
-export function parse(source: string, knownFeatures?: readonly string[]): ParseResult {
-  const lex = tokenize(source);
-  const parser = new Parser(lex.tokens, lex.diagnostics, 0, knownFeatures);
+export function parse(source: string, knownFeatures?: readonly string[], options?: ParseOptions): ParseResult {
+  const spanBase = options?.spanBase ?? 0;
+  const lex = tokenize(source, undefined, spanBase);
+  const parser = new Parser(lex.tokens, lex.diagnostics, 0, knownFeatures, spanBase);
   return parser.parseModule();
 }

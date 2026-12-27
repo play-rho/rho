@@ -23,10 +23,10 @@ fn appendCubic(
   y: f64,
   tol: f64,
 ) -> Result[i32, SvgErr] {
-  let p0 = geom.matApply(m, cx, cy);
-  let q1 = geom.matApply(m, x1, y1);
-  let q2 = geom.matApply(m, x2, y2);
-  let p3 = geom.matApply(m, x, y);
+  let p0 = m.matApply(cx, cy);
+  let q1 = m.matApply(x1, y1);
+  let q2 = m.matApply(x2, y2);
+  let p3 = m.matApply(x, y);
   let pts = geom.flattenCubic(p0, q1, q2, p3, tol)?;
   let mut k = 2;
   while k < pts.len() {
@@ -48,9 +48,9 @@ fn appendQuad(
   y: f64,
   tol: f64,
 ) -> Result[i32, SvgErr] {
-  let p0 = geom.matApply(m, cx, cy);
-  let q1 = geom.matApply(m, x1, y1);
-  let p2 = geom.matApply(m, x, y);
+  let p0 = m.matApply(cx, cy);
+  let q1 = m.matApply(x1, y1);
+  let p2 = m.matApply(x, y);
   let pts = geom.flattenQuad(p0, q1, p2, tol)?;
   let mut k = 2;
   while k < pts.len() {

@@ -118,7 +118,7 @@
 ///   let mut p1 = Bytes.new();
 ///   p1.push(2);
 ///   let mut wire = codec.frameCrc32(p0);
-///   bytesio.extendFrom(wire, codec.frameCrc32(p1));
+///   wire.extendFrom(codec.frameCrc32(p1));
 ///   let mut s = protocol.stream();
 ///   let mut seen = 0;
 ///   for p in s.feed(take(wire, 4, wire.len())) {
@@ -542,8 +542,8 @@ impl Stream {
   /// fn main() -> i32 {
   ///   // Three frames arrive as one chunk; every payload surfaces.
   ///   let mut wire = frame(9);
-  ///   bytesio.extendFrom(wire, frame(8));
-  ///   bytesio.extendFrom(wire, frame(7));
+  ///   wire.extendFrom(frame(8));
+  ///   wire.extendFrom(frame(7));
   ///   let mut s = protocol.stream();
   ///   for p in s.feed(wire) {
   ///     println("got ${hex.encode(p, false)}");
@@ -556,7 +556,7 @@ impl Stream {
   /// Prints `got 09`, `got 08`, `got 07`, then `frames 3 resyncs 0
   /// buffered 0` — the whole conversation, nothing held back.
   pub fn feed(mut self, chunk: Bytes) -> Array[Bytes] {
-    bytesio.extendFrom(self.buf, chunk);
+    self.buf.extendFrom(chunk);
     let mut out: Array[Bytes] = Array.new();
     let mut base = 0;
     let mut consumed = 0;
