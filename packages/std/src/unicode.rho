@@ -16605,8 +16605,7 @@ pub fn graphemes(s: string) -> Array[string] {
   // it per iteration (a loop body may not slice the owning array again).
   let all = cs[0..cs.len()];
   let mut out: Array[string] = Array.new();
-  let mut k = 0;
-  while k < starts.len() {
+  for k in 0..starts.len() {
     let end = if k + 1 < starts.len() {
       starts[k + 1]
     } else {
@@ -16617,7 +16616,6 @@ pub fn graphemes(s: string) -> Array[string] {
       piece.push(c);
     }
     out.push(stringOfChars(piece));
-    k += 1;
   }
   out
 }
