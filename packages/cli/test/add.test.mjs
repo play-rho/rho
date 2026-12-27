@@ -14,6 +14,11 @@
  * installed tree under node_modules, copied from a fixture package. Every
  * run starts the built CLI as a new process, exactly the way a user does,
  * and the resolution legs (`rho run`) compile the real dependency graph.
+ * The fabrication has refusal knobs too: FAKE_PM_FAIL fails the install,
+ * FAKE_PM_VIEW_FAIL fails the registry lookup, FAKE_PM_RESPELL records a
+ * re-spelled range the way a real package manager re-spells a request, and
+ * FAKE_PM_MUTATE_MANIFEST drops the rho.toml row mid-install the way a
+ * concurrent edit would.
  */
 
 import { describe, it, before } from "node:test";
@@ -71,7 +76,7 @@ function makeFakePm() {
     "#!/usr/bin/env node",
     "// The fake package manager the rho add tests drive: records its argv and",
     "// fabricates what a real npm/pnpm run leaves on disk.",
-    'import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";',
+    'import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";',
     'import { basename, join } from "node:path";',
     "const args = process.argv.slice(2);",
     "const command = args[0] ?? '';",
@@ -90,38 +95,55 @@ function makeFakePm() {
     "  writeFileSync(file, JSON.stringify(doc, null, 2) + String.fromCharCode(10));",
     "}",
     "if (command === 'view') {",
+    "  if (process.env.FAKE_PM_VIEW_FAIL === '1') { console.error('fake pm: the registry lookup refused'); process.exit(1); }",
     "  console.log(args.includes('--json') ? JSON.stringify('0.3.0') : '0.3.0');",
     "  process.exit(0);",
     "}",
     "if (command === 'install' || command === 'add') {",
     "  if (process.env.FAKE_PM_FAIL === '1') { console.error('fake pm: the install refused'); process.exit(1); }",
-    "  const pkg = readDeps(join(cwd, 'package.json'));",
-    "  pkg.dependencies = pkg.dependencies ?? {};",
-    "  pkg.dependencies[name] = range;",
-    "  writeDeps(join(cwd, 'package.json'), pkg);",
+    "  const recorded = process.env.FAKE_PM_RESPELL === '1' ? '0.3.0' : range;",
+    "  if (process.env.FAKE_PM_MUTATE_MANIFEST === '1') {",
+    "    try {",
+    "      const manifest = join(cwd, 'rho.toml');",
+    "      const kept = readFileSync(manifest, 'utf8').split(String.fromCharCode(10)).filter((l) => !l.startsWith(name + ' = ') && !l.startsWith(basename(name) + ' = '));",
+    "      writeFileSync(manifest, kept.join(String.fromCharCode(10)), 'utf8');",
+    "    } catch {}",
+    "  }",
+    "  if (process.env.FAKE_PM_SEAL_MANIFEST === '1') { try { chmodSync(join(cwd, 'rho.toml'), 0o000); } catch {} }",
+    "  if (process.env.FAKE_PM_SKIP_PACKAGE_JSON !== '1') {",
+    "    const pkg = readDeps(join(cwd, 'package.json'));",
+    "    pkg.dependencies = pkg.dependencies ?? {};",
+    "    pkg.dependencies[name] = recorded;",
+    "    writeDeps(join(cwd, 'package.json'), pkg);",
+    "  }",
     "  const lock = readDeps(join(cwd, 'package-lock.json'));",
     "  lock.name = lock.name ?? basename(cwd);",
     "  lock.version = lock.version ?? '0.0.0';",
     "  lock.lockfileVersion = 3;",
     "  lock.dependencies = lock.dependencies ?? {};",
-    "  lock.dependencies[name] = range;",
+    "  lock.dependencies[name] = recorded;",
     "  writeDeps(join(cwd, 'package-lock.json'), lock);",
-    "  const root = join(cwd, 'node_modules', ...name.split('/'));",
-    "  rmSync(root, { recursive: true, force: true });",
-    "  mkdirSync(root, { recursive: true });",
-    "  if (process.env.FAKE_PM_NO_RHO === '1') {",
-    "    writeDeps(join(root, 'package.json'), { name, version: '0.3.0', main: 'index.js' });",
-    "    writeFileSync(join(root, 'index.js'), 'export const double = (x) => x * 2;' + String.fromCharCode(10));",
-    "  } else {",
-    "    cpSync(process.env.FAKE_PM_TEMPLATE, root, { recursive: true });",
+    "  if (process.env.FAKE_PM_NO_INSTALL !== '1') {",
+    "    const root = join(cwd, 'node_modules', ...name.split('/'));",
+    "    rmSync(root, { recursive: true, force: true });",
+    "    mkdirSync(root, { recursive: true });",
+    "    if (process.env.FAKE_PM_NO_RHO === '1') {",
+    "      writeDeps(join(root, 'package.json'), { name, version: '0.3.0', main: 'index.js' });",
+    "      writeFileSync(join(root, 'index.js'), 'export const double = (x) => x * 2;' + String.fromCharCode(10));",
+    "    } else {",
+    "      cpSync(process.env.FAKE_PM_TEMPLATE, root, { recursive: true });",
+    "    }",
     "  }",
     "  process.exit(0);",
     "}",
     "if (command === 'uninstall' || command === 'remove') {",
+    "  if (process.env.FAKE_PM_FAIL === '1') { console.error('fake pm: the uninstall refused'); process.exit(1); }",
     "  const target = args[1] ?? '';",
     "  rmSync(join(cwd, 'node_modules', ...target.split('/')), { recursive: true, force: true });",
-    "  const pkg = readDeps(join(cwd, 'package.json'));",
-    "  if (pkg.dependencies !== undefined) { delete pkg.dependencies[target]; writeDeps(join(cwd, 'package.json'), pkg); }",
+    "  if (process.env.FAKE_PM_SKIP_PACKAGE_JSON !== '1') {",
+    "    const pkg = readDeps(join(cwd, 'package.json'));",
+    "    if (pkg.dependencies !== undefined) { delete pkg.dependencies[target]; writeDeps(join(cwd, 'package.json'), pkg); }",
+    "  }",
     "  const lock = readDeps(join(cwd, 'package-lock.json'));",
     "  if (lock.dependencies !== undefined) { delete lock.dependencies[target]; writeDeps(join(cwd, 'package-lock.json'), lock); }",
     "  process.exit(0);",
@@ -447,6 +469,314 @@ describe("rho add / rho remove — one dependency authority", () => {
       assert.equal(added.status, 2);
       assert.match(added.stderr, /no rho\.toml found in this directory or above/);
       assert.match(added.stderr, /'rho init' scaffolds one/);
+    });
+  });
+
+  it("add in a yarn project refuses by name — rho never desyncs yarn.lock", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      put(dir, "yarn.lock", "yarn's own text\n");
+      const text = readFileSync(join(dir, "rho.toml"), "utf8");
+      const added = rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0");
+      assert.equal(added.status, 2);
+      assert.match(added.stderr, /yarn\.lock found above/);
+      assert.match(added.stderr, /an npm or pnpm install would desync the yarn lockfile/);
+      assert.match(added.stderr, /add the dependency with yarn and declare the rho\.toml entry by hand/);
+      assert.equal(readFileSync(join(dir, "rho.toml"), "utf8"), text);
+      assert.deepEqual(readPmLog(dir), [], "no package manager ran");
+      // The detector is one law for both arms: remove refuses the same way.
+      const removed = rhoIn(dir, env, "remove", "testpkg");
+      assert.equal(removed.status, 2);
+      assert.match(removed.stderr, /yarn\.lock found above/);
+    });
+  });
+
+  it("--as colliding with a path dependency refuses: rho add drives registry packages", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "geom");
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'arr = "vendor/geom"', ""].join("\n"));
+      const text = readFileSync(join(dir, "rho.toml"), "utf8");
+      const added = rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0", "--as", "arr");
+      assert.equal(added.status, 2);
+      assert.match(added.stderr, /dependency route 'arr' is already declared as a path dependency \(arr = "vendor\/geom"\)/);
+      assert.match(added.stderr, /'rho add' drives registry packages/);
+      assert.match(added.stderr, /remove the path entry first or import the package under another route/);
+      assert.equal(readFileSync(join(dir, "rho.toml"), "utf8"), text);
+      assert.deepEqual(readPmLog(dir), [], "no package manager ran");
+    });
+  });
+
+  it("remove of a path dependency drops the row and never touches the package manager", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "geom");
+      put(dir, "rho.toml", ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', ""].join("\n"));
+      const removed = rhoIn(dir, env, "remove", "geom");
+      assert.equal(removed.status, 0, removed.stdout + removed.stderr);
+      assert.match(removed.stdout, /removed geom = "vendor\/geom" from/);
+      assert.ok(!removed.stdout.includes("uninstalled"), "a path dependency has no package-manager uninstall");
+      assert.deepEqual(readPmLog(dir), [], "no package manager ran");
+      const text = readFileSync(join(dir, "rho.toml"), "utf8");
+      assert.match(text, /\[dependencies\]/, "the table stays, the row went");
+      assert.ok(!/geom = /.test(text));
+    });
+  });
+
+  it("remove of a declared-but-never-installed route still works: the entry goes", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      put(dir, "rho.toml", appManifest(['[dependencies]', 'testpkg = { package = "@rho-libs/testpkg", version = "^0.3.0" }'].join("\n")));
+      const removed = rhoIn(dir, env, "remove", "testpkg");
+      assert.equal(removed.status, 0, removed.stdout + removed.stderr);
+      assert.deepEqual(readPmLog(dir).at(-1).argv, ["uninstall", "@rho-libs/testpkg"], "the uninstall is attempted on the declared surface");
+      assert.match(removed.stdout, /removed testpkg = \{ package = "@rho-libs\/testpkg", version = "\^0\.3\.0" \} from/);
+      assert.ok(!/testpkg = /.test(readFileSync(join(dir, "rho.toml"), "utf8")));
+    });
+  });
+
+  it("a declared-but-uninstalled add completes the install, keeping the declared range", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      put(dir, "rho.toml", appManifest(['[dependencies]', 'testpkg = { package = "@rho-libs/testpkg", version = "^0.3.0" }'].join("\n")));
+      const added = rhoIn(dir, env, "add", "@rho-libs/testpkg");
+      assert.equal(added.status, 0, added.stdout + added.stderr);
+      assert.deepEqual(readPmLog(dir).at(-1).argv, ["install", "@rho-libs/testpkg@^0.3.0", "--save-exact", "--no-audit", "--no-fund"]);
+      assert.ok(!added.stdout.includes("updated"), "the declared range stands; no row rewrite");
+      assert.match(added.stdout, /installed @rho-libs\/testpkg\@\^0\.3\.0 with npm/);
+      const run = rhoIn(dir, env, "run");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), "42");
+    });
+  });
+
+  it("the install's re-spelled range updates the row to what the install recorded", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      // The manifest spells the short operator; a real npm/pnpm records the
+      // version it installed — the fake's FAKE_PM_RESPELL fabricates that.
+      put(dir, "rho.toml", appManifest(['[dependencies]', 'testpkg = { package = "@rho-libs/testpkg", version = "^0.3" }'].join("\n")));
+      const added = rhoIn(dir, { ...env, FAKE_PM_RESPELL: "1" }, "add", "@rho-libs/testpkg");
+      assert.equal(added.status, 0, added.stdout + added.stderr);
+      assert.match(
+        added.stdout,
+        /updated testpkg = \{ package = "@rho-libs\/testpkg", version = "\^0\.3" \} to testpkg = \{ package = "@rho-libs\/testpkg", version = "0\.3\.0" \} in .*rho\.toml \(the install's recorded range\)/,
+      );
+      assert.match(readFileSync(join(dir, "rho.toml"), "utf8"), /version = "0\.3\.0"/);
+      const run = rhoIn(dir, env, "run");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), "42");
+    });
+  });
+
+  it("a manifest rewritten under a running add refuses: the row the command aimed at is gone", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      put(dir, "rho.toml", appManifest(['[dependencies]', 'testpkg = { package = "@rho-libs/testpkg", version = "^0.3" }'].join("\n")));
+      const added = rhoIn(dir, { ...env, FAKE_PM_RESPELL: "1", FAKE_PM_MUTATE_MANIFEST: "1" }, "add", "@rho-libs/testpkg");
+      assert.equal(added.status, 2);
+      assert.match(added.stderr, /the \[dependencies\] row for 'testpkg' is gone from rho\.toml/);
+      assert.match(added.stderr, /the manifest changed while 'rho add' ran; rerun the command/);
+    });
+  });
+
+  it("an npm missing from PATH refuses the install and leaves rho.toml untouched", () => {
+    return inScratch(async (dir) => {
+      const noPmPath = mkdtempSync(join(tmpdir(), "rho-add-nopath-"));
+      try {
+        const env = { PATH: noPmPath, FAKE_PM_LOG: join(dir, "pm-log.jsonl"), FAKE_PM_TEMPLATE: pm.templateDir };
+        writeApp(dir, "testpkg");
+        const text = readFileSync(join(dir, "rho.toml"), "utf8");
+        const added = rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0");
+        assert.equal(added.status, 1);
+        assert.match(added.stdout, /wrote .*package\.json \(the minimal app manifest/, "the minimal npm manifest precedes the install attempt");
+        assert.match(added.stderr, /'npm' could not run \(/);
+        assert.match(added.stderr, /rho\.toml is untouched; install '@rho-libs\/testpkg' with the project's package manager/);
+        assert.equal(readFileSync(join(dir, "rho.toml"), "utf8"), text);
+      } finally {
+        rmSync(noPmPath, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("a registry the package manager cannot answer names the explicit-range spell", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      const text = readFileSync(join(dir, "rho.toml"), "utf8");
+      const added = rhoIn(dir, { ...env, FAKE_PM_VIEW_FAIL: "1" }, "add", "testpkg");
+      assert.equal(added.status, 1);
+      assert.match(added.stderr, /cannot read the registry's latest version for 'testpkg'/);
+      assert.match(added.stderr, /spell the range explicitly: 'rho add testpkg@<range>'/);
+      assert.equal(readFileSync(join(dir, "rho.toml"), "utf8"), text);
+    });
+  });
+
+  it("a pnpm project's add without a range reads the plain registry answer", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      put(dir, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+      const added = rhoIn(dir, env, "add", "testpkg");
+      assert.equal(added.status, 0, added.stdout + added.stderr);
+      const log = readPmLog(dir);
+      assert.deepEqual(log.find((row) => row.argv[0] === "view")?.argv, ["view", "testpkg", "version"], "pnpm view prints plain text, no --json");
+      assert.deepEqual(log.at(-1), { pm: "pnpm", argv: ["add", "testpkg@^0.3.0"] });
+      assert.match(readFileSync(join(dir, "rho.toml"), "utf8"), /testpkg = \{ version = "\^0\.3\.0" \}/);
+    });
+  });
+
+  it("a malformed package name is one clean usage refusal, not a stack trace", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      const added = rhoIn(dir, env, "add", "two words");
+      assert.equal(added.status, 2);
+      assert.match(added.stderr, /error: 'two words' is not a package name/);
+      assert.doesNotMatch(added.stderr, /ManifestError|^\s+at /, "the refusal is one line, not a thrown trace");
+    });
+  });
+
+  it("an unreadable manifest mid-run refuses the edit, naming the file", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      const added = rhoIn(dir, { ...env, FAKE_PM_SEAL_MANIFEST: "1" }, "add", "@rho-libs/testpkg@^0.3.0");
+      assert.equal(added.status, 1);
+      assert.match(added.stderr, /error: failed to read '.*rho\.toml'/);
+    });
+  });
+
+  it("an unwritable manifest refuses the edit and the install stands alone", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      chmodSync(join(dir, "rho.toml"), 0o444);
+      try {
+        const added = rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0");
+        assert.equal(added.status, 1);
+        assert.match(added.stderr, /error: failed to write '.*rho\.toml'/);
+        assert.equal(readFileSync(join(dir, "rho.toml"), "utf8").includes("testpkg"), false, "the manifest stands unchanged");
+      } finally {
+        chmodSync(join(dir, "rho.toml"), 0o644);
+      }
+    });
+  });
+
+  it("a projection rewrite that cannot write refuses cleanly, naming the rerun-sync cure", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      assert.equal(rhoIn(dir, env, "sync").status, 0);
+      chmodSync(join(dir, "package.json"), 0o444);
+      try {
+        // The package manager's --no-save-style flow: the tree and lockfile
+        // land, package.json stays as the projection wrote it.
+        const added = rhoIn(dir, { ...env, FAKE_PM_SKIP_PACKAGE_JSON: "1" }, "add", "@rho-libs/testpkg@^0.3.0");
+        assert.equal(added.status, 1);
+        assert.match(added.stderr, /error: failed to write '.*package\.json': .* — the manifest edit stands; free the file and rerun 'rho sync' to regenerate the projection/);
+        assert.match(readFileSync(join(dir, "rho.toml"), "utf8"), /testpkg = \{ package = "@rho-libs\/testpkg", version = "\^0\.3\.0" \}/);
+      } finally {
+        chmodSync(join(dir, "package.json"), 0o644);
+      }
+    });
+  });
+
+  it("remove's projection rewrite refuses the same way when the file will not take the regeneration", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      assert.equal(rhoIn(dir, env, "sync").status, 0);
+      assert.equal(rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0").status, 0);
+      chmodSync(join(dir, "package.json"), 0o444);
+      try {
+        const removed = rhoIn(dir, { ...env, FAKE_PM_SKIP_PACKAGE_JSON: "1" }, "remove", "testpkg");
+        assert.equal(removed.status, 1);
+        assert.match(removed.stderr, /error: failed to write '.*package\.json'.*rerun 'rho sync'/);
+        assert.ok(!/testpkg = /.test(readFileSync(join(dir, "rho.toml"), "utf8")), "the manifest edit itself stood");
+      } finally {
+        chmodSync(join(dir, "package.json"), 0o644);
+      }
+    });
+  });
+
+  it("an install that reports success but lays no tree refuses before any manifest edit", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      const text = readFileSync(join(dir, "rho.toml"), "utf8");
+      const added = rhoIn(dir, { ...env, FAKE_PM_NO_INSTALL: "1" }, "add", "@rho-libs/testpkg@^0.3.0");
+      assert.equal(added.status, 1);
+      assert.match(added.stderr, /'@rho-libs\/testpkg' did not land under node_modules/);
+      assert.match(added.stderr, /the install reported success but no package root resolves; rho\.toml is untouched/);
+      assert.equal(readFileSync(join(dir, "rho.toml"), "utf8"), text);
+    });
+  });
+
+  it("remove takes a dependency route, not a package path or file", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      const removed = rhoIn(dir, env, "remove", "@rho-libs/testpkg");
+      assert.equal(removed.status, 2);
+      assert.match(removed.stderr, /'@rho-libs\/testpkg' is not a dependency route/);
+      assert.match(removed.stderr, /'rho remove <route>' names the \[dependencies\] entry's key/);
+    });
+  });
+
+  it("remove of an undeclared route with no hoisted tree names the declared-routes cure", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      const removed = rhoIn(dir, env, "remove", "ghost");
+      assert.equal(removed.status, 2);
+      assert.match(removed.stderr, /'ghost' is not declared in rho\.toml's \[dependencies\] — nothing to remove/);
+      assert.match(removed.stderr, /'rho remove' takes a declared route \(the \[dependencies\] keys in rho\.toml\)/);
+    });
+  });
+
+  it("a failed uninstall refuses and the rho.toml entry stands", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      assert.equal(rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0").status, 0);
+      const text = readFileSync(join(dir, "rho.toml"), "utf8");
+      const removed = rhoIn(dir, { ...env, FAKE_PM_FAIL: "1" }, "remove", "testpkg");
+      assert.equal(removed.status, 1);
+      assert.match(removed.stderr, /'npm uninstall @rho-libs\/testpkg' failed \(exit 1\)/);
+      assert.match(removed.stderr, /the rho\.toml entry stands/);
+      assert.equal(readFileSync(join(dir, "rho.toml"), "utf8"), text);
+    });
+  });
+
+  it("--as spelling a scoped npm identity refuses: a route is a path segment", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      const added = rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0", "--as", "@scope/pkg");
+      assert.equal(added.status, 2);
+      assert.match(added.stderr, /invalid route '@scope\/pkg' for 'rho add'/);
+      assert.match(added.stderr, /a scoped npm identity is not a route/);
+    });
+  });
+
+  it("an unparseable package.json is an absent dependencies table, and the add still lands", () => {
+    return inScratch(async (dir) => {
+      const env = pmEnv(pm, dir);
+      writeApp(dir, "testpkg");
+      put(dir, "package.json", "{ not json at all");
+      const added = rhoIn(dir, env, "add", "@rho-libs/testpkg@^0.3.0");
+      assert.equal(added.status, 0, added.stdout + added.stderr);
+      assert.match(readFileSync(join(dir, "rho.toml"), "utf8"), /testpkg = \{ package = "@rho-libs\/testpkg", version = "\^0\.3\.0" \}/);
+      assert.equal(readJson(join(dir, "package.json")).dependencies["@rho-libs/testpkg"], "^0.3.0", "the install rewrote the broken file into shape");
+      const run = rhoIn(dir, env, "run");
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), "42");
     });
   });
 });
