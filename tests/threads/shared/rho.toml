@@ -14,6 +14,14 @@ version = "0.1.0"
 features = ["threads", "simd"]
 shared-region-bytes = 16384
 
+# The host door's wire: spanView carries the span as its flat member
+# expansion (four scalar words), so the embedder's raw exports call — and
+# the generated glue's plain-object argument — both spell the same door.
+# The proofs' own exports are scalar or absent; the flat wire changes
+# nothing for them.
+[abi]
+canonical = "flat"
+
 [dependencies]
 std = { package = "@play-rho/std", version = "^0.1.0" }
 kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }

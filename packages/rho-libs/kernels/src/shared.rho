@@ -46,15 +46,23 @@
 /// returns a span, and a view over a reused span reads the new occupant's
 /// bytes because the view is memory, not a lease.
 ///
-/// THE STATE BLOCK. Sixteen bytes at the arena's base, every cell moved
-/// through std/atomic's sequentially consistent forms (the cells are
-/// coordination — main writes them, any thread that validates a span may
-/// read them, so no plain access ever races them):
+/// THE STATE BLOCK. The first 32 bytes at the arena's base, every cell
+/// moved through std/atomic's sequentially consistent forms (the cells
+/// are coordination — main writes them, any thread that validates a span
+/// may read them, so no plain access ever races them):
 ///
 ///   +0   cursor      the next free byte offset within the data area
 ///   +4   generation  the hand-out counter (0 = fresh; hand-outs answer 1, 2, ...)
 ///   +8   end         the data area's size in bytes
 ///   +12  dataStart   the data area's first address
+///   +16  frameBase   the serial the last reset reclaimed through: a
+///                    span is live iff its generation is past this word,
+///                    which is what makes every hand-out of the CURRENT
+///                    frame simultaneously live (a bump hands out
+///                    disjoint ranges — the frame's spans coexist) while
+///                    every span of a reclaimed frame reads stale
+///                    (its generation is at or below the base)
+///   +20..31          reserved (zero; keeps the block's 32-byte shape)
 ///
 /// `init` rounds the data area's start up to 16 bytes past the base and
 /// every hand-out's size up to a multiple of 16, so EVERY span is
@@ -64,8 +72,9 @@
 /// empty: every alloc answers `KerErr.ArenaFull` and nothing else changes.
 /// Re-initializing an arena over a base with live spans out is the
 /// caller's own corruption (the same law std/parallel's `ringInit`
-/// states): the cursor and the counter restart, and the stale spans'
-/// generation counts no longer name any hand-out the new arena made.
+/// states): the cursor restarts and the reclaimed spans' bytes belong to
+/// the new hand-outs — while the counter only climbs, so a stale span's
+/// count can never name any hand-out the re-laid arena makes.
 ///
 /// THE OPERATIONS. A span's bytes move through the typed scalar loads and
 /// stores over raw addresses — one PLAIN wasm load or store each, at any
@@ -188,12 +197,14 @@ import "vector";
 /// One hand-out of the shared arena: the base address of the span's first
 /// byte, its byte length, the hand-out count it was handed at, and the
 /// arena that handed it out (the state block's address — the identity the
-/// staleness check reads). A span is a value the owning thread holds: heap
-/// objects never cross a thread, so a worker receives its span's words
-/// through the region cells the program laid out, and the operations below
-/// take the raw addresses directly.
+/// staleness check reads). A VALUE struct — four i32 words, no heap
+/// object, the flat wire's own expansion at the boundary — so a hand-out
+/// allocates nothing and the host door's export carries the span's fields
+/// as plain arguments. The words are still the owning thread's: a worker
+/// receives its span's words through the region cells the program laid
+/// out, and the operations below take the raw addresses directly.
 #[cfg(threads)]
-pub struct NdSpan {
+pub value struct NdSpan {
   /// The span's first byte's address — 16-aligned (the hand-out law).
   base: i32,
   /// The byte length the caller asked for. The arena reserved it rounded
@@ -208,16 +219,19 @@ pub struct NdSpan {
   arena: i32,
 }
 
-/// Whether `span` is still live: its generation equals the counter its
-/// arena holds now. Worker-safe (one atomic load, no allocation); the
-/// cheap probe a worker or a protocol runs beside its flag waits — the
-/// checked doors run the same comparison as their typed refusal's gate.
-/// An arena that was re-initialized over the same base makes every count
-/// the old arena handed out stale here (the counter restarted), which is
-/// the reuse law working: nothing the old frame handed out reads as live.
+/// Whether `span` is still live: its generation names a hand-out the
+/// arena has not reclaimed — past the frame base the last reset laid
+/// down. Every hand-out of the CURRENT frame answers true (a bump hands
+/// out disjoint ranges, so the frame's spans coexist); every span of a
+/// reclaimed frame answers false, and the checked doors refuse it.
+/// Worker-safe (one atomic load, no allocation); the cheap probe a
+/// worker or a protocol runs beside its flag waits — the checked doors
+/// run the same comparison as their typed refusal's gate. The counter
+/// itself never reuses a value, so a re-laid arena's hand-outs cannot
+/// name an old frame's counts.
 #[cfg(threads)]
 pub fn spanIsLive(span: NdSpan) -> bool {
-  atomic.loadI32(span.arena + 4) == span.generation
+  span.generation > atomic.loadI32(span.arena + 16)
 }
 
 // ------------------------------------------------------------ arena --
@@ -240,27 +254,36 @@ pub struct SharedArena {
 /// program's flag cells — stays below it; `init` rounds the data area's
 /// start up to 16 bytes past the base and stores what is left as the data
 /// area, so every hand-out is 16-aligned whatever alignment `base`
-/// carried). The fresh arena's cursor and counter are zero; the first
-/// hand-out answers generation 1. Main thread, before any worker reads a
-/// span of it; re-initializing over live spans is the caller's own
-/// corruption (see the state block's law). A capacity too small for the
-/// state block lays an empty data area: every alloc answers
-/// `KerErr.ArenaFull`.
+/// carried). A fresh region's state cells read zero, so a fresh arena's
+/// cursor and frame base are zero and its first hand-out answers
+/// generation 1. THE
+/// COUNTER IS THE REGION'S LIFETIME COUNT, not the frame's: `init`
+/// adopts whatever value the generation cell already holds and the
+/// hand-outs continue upward from there — an arena re-laid over the same
+/// base (a second `init` on the caller's own choice) never hands a value
+/// out again, so a stale span's count can never name a newer hand-out.
+/// Main thread, before any worker reads a span of it; re-initializing
+/// over live spans is the caller's own corruption (see the state block's
+/// law). A capacity too small for the state block lays an empty data
+/// area: every alloc answers `KerErr.ArenaFull`.
 #[cfg(threads)]
 pub fn arenaInit(base: i32, capacity: i32) -> SharedArena {
   let dataStart = (base + STATE_BYTES + 15) & -16;
   let rawEnd = base + capacity - dataStart;
   let end = if rawEnd < 0 { 0 } else { rawEnd };
   atomic.storeI32(base + 0, 0);
-  atomic.storeI32(base + 4, 0);
   atomic.storeI32(base + 8, end);
   atomic.storeI32(base + 12, dataStart);
+  // A fresh region's cells read zero, so the first frame's base is 0 and
+  // the first hand-out answers generation 1; a re-laid arena adopts the
+  // counter and the frame base the cells already hold (the lifetime
+  // laws, never restarted by a re-init).
   SharedArena { base }
 }
 
 /// The state block's byte size — the data area starts 16-aligned at or
-/// after `base + 16`.
-const STATE_BYTES: i32 = 16;
+/// after `base + 32` (the five state cells and their padding).
+const STATE_BYTES: i32 = 32;
 
 /// The hand-out counter's wrap point: the counter increases by one per
 /// hand-out and refuses every further hand-out once it sits here, so a
@@ -314,14 +337,17 @@ impl SharedArena {
   }
 
   /// Reclaim every span at once: the cursor returns to the data area's
-  /// start and the next hand-out lands over the old frame's bytes. The
-  /// counter does NOT reset — it never reuses a value — so every span of
-  /// the reclaimed frame goes stale here and the arena's checked doors
-  /// refuse it (`KerErr.SpanStale`). The OWNING thread's call, structurally
-  /// refused for a worker: the handle is a heap object and heap objects
-  /// never cross a thread.
+  /// start, the serial the reclaim passes becomes the new frame base,
+  /// and the next hand-out lands over the old frame's bytes. Every span
+  /// of the reclaimed frame reads stale from here (its generation is at
+  /// or below the frame base) and the arena's checked doors refuse it
+  /// (`KerErr.SpanStale`); the counter itself does NOT reset — it never
+  /// reuses a value. The OWNING thread's call, structurally refused for
+  /// a worker: the handle is a heap object and heap objects never cross
+  /// a thread.
   #[cfg(threads)]
   pub fn reset(self) {
+    atomic.storeI32(self.base + 16, atomic.loadI32(self.base + 4));
     atomic.storeI32(self.base + 0, 0);
   }
 
