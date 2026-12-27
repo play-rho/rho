@@ -116,7 +116,7 @@
 /// against the recorded adapter's own limit.
 ///
 /// THE COMPOSITION. The bytes cross as the module's own words:
-/// `u32Bytes`/`f32Bytes` and `u32At`/`f32At` encode and decode one
+/// `u32Bytes`/`f32Bytes` and `u32At` encode and decode one
 /// little-endian word per element, `stageRows` builds the upload's
 /// padded block, and the texel readers decode the stated-stride
 /// download.
@@ -416,11 +416,6 @@ pub const RENDER_ATTACHMENT: i32 = 64;
 /// the layout law's own width.
 pub const TEXEL_BYTES: i32 = 4;
 
-/// The maximum workgroup count per dimension the recorded sessions state
-/// when they carry no tighter limit of their own — the WebGPU spec's
-/// default `maxComputeWorkgroupsPerDimension`.
-pub const MAX_WORKGROUPS_PER_DIMENSION: i32 = 65535;
-
 /// The identity read's ask, in bytes: the largest recorded adapter string
 /// the field reads hold (a recorded identity string longer than this is
 /// the `InvalidArgument` refusal, named).
@@ -669,12 +664,6 @@ pub fn u32At(data: Bytes, index: i32) -> i32 {
   } else {
     data.get(at) as i32 | data.get(at + 1) << 8 | data.get(at + 2) << 16 | data.get(at + 3) << 24
   }
-}
-
-/// The `index`-th little-endian f32 word of a mapped read. A word
-/// position past the buffer answers 0.0 — the refused-read law.
-pub fn f32At(data: Bytes, index: i32) -> f32 {
-  f32.fromBits(u32At(data, index))
 }
 
 /// The bytes a `w` x `h` extent rides under `bytesPerRow` to the row: the
