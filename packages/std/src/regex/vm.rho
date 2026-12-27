@@ -75,16 +75,12 @@ fn pushThread(
     let base = pc * nslots;
     if srcBase >= 0 {
       let sbase = srcBase * nslots;
-      let mut k = 0;
-      while k < nslots {
+      for k in 0..nslots {
         caps[base + k] = caps[sbase + k];
-        k += 1;
       }
     } else {
-      let mut k = 0;
-      while k < nslots {
+      for k in 0..nslots {
         caps[base + k] = -1;
-        k += 1;
       }
     }
     if saveSlot >= 0 {
