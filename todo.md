@@ -230,55 +230,6 @@ addresses exist and are pinned (one instruction each); the threads
 reference, the atomics reference, the hosts documentation and the site's
 port carry the law; the suite's threads legs run in CI and are green.
 
-### 186. A trait member without a receiver, called through the type parameter
-
-**Release class.** Blocking — the numeric protocol's identities,
-conversions and cell access (item 168) are written against it, and so is
-every generic function a user writes over a dtype.
-
-**Why.** Every method takes `self` today, a trait member included (E0230),
-and a type-qualified call is refused (`Pt.origin()` reads `Pt` as a
-struct, not an enum; probed 2026-12-28). A protocol member that needs no
-value — an identity (`zero`), a conversion (`widen`), a cell load from a
-buffer — therefore has no spelling except a dummy receiver: a value of the
-type passed only to be called on. The dense array would carry a witness of
-its dtype parameter in every handle, the 8-bit float markers would need an
-instance to exist only to be called on, and a user's generic function
-could not name an identity at all, because the handle's fields are not
-surface.
-
-**Change.**
-
-- A trait member may omit `self` — `trait Numeric { fn zero() -> Self; }`
-  — and an impl spells the member the same way.
-- Inside generic code the member is called through a type parameter that
-  carries the bound: `T.zero()`, `T.load(buffer, i)`. The call resolves at
-  compile time to the impl's member exactly as a trait method call on a
-  receiver does, and monomorphizes to a direct call with no receiver
-  argument. Every trait the bound reaches, a supertrait's included, offers
-  its receiverless members through the parameter.
-- The member is not callable on a concrete type in 0.1.0 (`i32.zero()`
-  stays refused), and a static path through a projection
-  (`T.C.fromBits`) stays refused as the static-path refusal.
-- A trait may mix members with and without a receiver; a member with a
-  receiver keeps its law untouched.
-- The LSP's hover and completion, the formatter, the generics reference,
-  its site port and `docs/errors.md` change in the same landing.
-
-**Acceptance.** Programs under `tests/syntax/` compile, format idempotently
-and run: a trait with receiverless members implemented for two types and
-called from a generic function through a bounded parameter; a member whose
-parameters name associated types (`fn load(a: Array[Self.Store], i: i32) ->
-Self`); a supertrait's receiverless member reached through a subtrait's
-bound; a trait mixing both kinds; the refusals (a receiverless member called
-on a concrete type; called through an unbounded parameter; a receiver passed
-to a receiverless member; a receiverless call on a member that takes one)
-with their `docs/errors.md` pages; every existing trait, impl and bounded
-generic unchanged. IR review shows one direct call per instantiation and no
-receiver argument; the formatter round-trips the spelling without losing a
-comment; the LSP's hover and fix-its are exercised through the installed
-editor; the full suite is green.
-
 ### 191. One bigint: the float paths ride the canonical limb engine
 
 **Release class.** Included — a structural debt with pinned behavior; it
@@ -763,14 +714,14 @@ primitive are the compiler's own.
   (`divChecked` and `remChecked`, answering a `Result` for the zero
   divisor), the saturating `saturatingAdd`, `saturatingSub` and
   `saturatingMul` as default bodies in the accumulator, and the saturating
-  conversion from `f64`, all without a receiver (item 186). The six integer
+  conversion from `f64`, all without a receiver. The six integer
   compute types implement it; the checked and saturating families of item
   170 are written against it, never per width.
 - **`Cell`** is the cell protocol — one impl per storable row, `bool`
   included, with `Eq` as a supertrait (item 167's equality law compares
   cells by it): `type Store` (the cell type), the cell width and a tag
   naming the row as associated consts, and the element-indexed scalar
-  `load`/`store` over the buffer. Its members take no receiver (item 186):
+  `load`/`store` over the buffer. Its members take no receiver:
   `T.load(buffer, i)`. A user type becomes a dense-array element type by its
   own `impl Cell for T`.
 - **`Dtype`** is the storage-and-compute protocol: `Cell` with `type
