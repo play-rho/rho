@@ -13,6 +13,7 @@ coverage/
 *.wat
 .vscode-test/
 tools/fuzz-fail/
+tools/fuzz-quarantine/
 tools/coverage-v8/
 
 # Release artifacts produced by vsce and pnpm pack

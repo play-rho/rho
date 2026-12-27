@@ -210,9 +210,39 @@
 // Usage: node tools/fuzz.mjs [--seeds N] [--start S] [--mode MODE] [--quiet]
 //        [--emit-rate N] — generate N gen programs + N multi projects and
 //        print each tracked surface's emission rate per 1000 (no compilation)
+//        [--run-mib N] — per-child resident-memory ceiling in MiB (default
+//        2048, the 2 GiB law) [--run-seconds S] — per-child wall timeout
+//        (default 30; mut keeps its own 1.2 s) [--log FILE] — append the
+//        per-seed resume boundary and quarantine notices to FILE
 // Any violation is written to tools/fuzz-fail/ with the seed and mode, and
 // the process exits 1.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+//
+// Every executable program a seed draws runs in its own child process under
+// the memory watchdog (tools/memwatch.py — override the path with
+// RHO_MEMWATCH; the run refuses to start unbounded when it is missing,
+// exiting 125). The watchdog wraps each child in a hard per-process
+// resident-memory budget and a wall timeout, so the one thing the
+// generators cannot bound by construction — native memory inside V8's lazy
+// compilation of a huge generated function — costs the child its budget,
+// never the campaign its window. A breached seed is QUARANTINED, not
+// abandoned as an ordinary trap or engine boundary: the record lands in
+// tools/fuzz-quarantine/<mode>-<seed>.json with the seed, mode, generator
+// kind, observed peak and a replay hint, and the window moves on to the
+// next seed — a memory kill is never retried or re-entered. The resume
+// boundary is logged per seed BEFORE the generated program is entered
+// (`seed N started (mode=M)`; stdout unless --quiet, always to --log), so
+// a supervisor resuming an interrupted window resumes AFTER the last
+// started seed and never re-runs the failing draw. A seed counts as
+// executed only when its run completed under the child budget — a compile
+// alone, an instantiation alone or a killed child never counts clean. The
+// window's exit status stays tied to the compiler's verdicts: a quarantine
+// is the containment working and is named in the summary and in the
+// records, not reded on top — a watchdog red would make every ordinary
+// full-mix window red until the underlying engine class is cured, hiding
+// the compiler's own failures behind the fence. The watchdog is the runner
+// of item 164; the harness itself must still be launched under it (the
+// lane rule), which bounds the in-thread compile the same way.
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import zlib from "node:zlib";
 import os from "node:os";
@@ -225,7 +255,6 @@ import {
   parse,
   formatResult,
   instantiateRho,
-  rhoClockGroupFor,
   compileProject,
 } from "../packages/compiler/dist/src/index.js";
 
@@ -4645,8 +4674,19 @@ function genMixedNestProgram(r) {
 // siblings share (the okOr family's `?` chains ride the question and
 // resultMain shapes, the offset windows ride the bounds counting loop and
 // the Bytes carriers) — keeping the total 129 and the wall time flat.
+/**
+ * The gen dispatch, wrapped so the drawn generator's band rides the result
+ * (a quarantine record names it) — the single f() the wrapper consumes is
+ * the same one the body drew before, so the draw order is untouched.
+ */
 function genProgram(r) {
   const roll = r.f() * 129;
+  const g = genProgramDraw(r, roll);
+  if (g !== undefined && typeof g === "object") return { ...g, genKind: Math.floor(roll / 3) };
+  return g;
+}
+
+function genProgramDraw(r, roll) {
   if (roll < 3) return { src: genClassicProgram(r) };
   if (roll < 6) return genCollectionLiteralProgram(r);
   if (roll < 9) return genBoundsProgram(r);
@@ -4715,34 +4755,11 @@ function genProgram(r) {
 // Kept in its own mode: no other program this harness generates touches the
 // host. Host-side marshaling: i64 is BigInt, byte arrives 0..255, bool as
 // boolean; the impls are pure functions of the arguments, so two runs (and
-// the formatted rerun) agree.
+// the formatted rerun) agree. The stubs themselves are rebuilt from the
+// drawn specs inside the bounded child — the deterministic impl lives in the
+// child runner, the only place a host function can still meet the module.
 const EXTERN_PARAM_TYPES = ["i32", "i64", "f64", "byte", "bool"];
 const EXTERN_NAMES = ["add", "scale", "mix", "probe", "gain", "delta", "fold", "tail", "mark", "bump"];
-
-/** A deterministic pure-JS impl for one generated extern signature. */
-function externEnvImpl(spec) {
-  const k = spec.name.length + spec.params.length;
-  return (...args) => {
-    let h = k;
-    spec.params.forEach((p, i) => {
-      const a = args[i];
-      switch (p.type) {
-        case "i32": h += a | 0; break;
-        case "i64": h += Number(a % 9973n); break;
-        case "f64": h += Math.trunc(a) % 9991; break;
-        case "byte": h += a; break;
-        case "bool": h += a ? 1 : 0; break;
-      }
-    });
-    switch (spec.ret) {
-      case "i32": return (h * 3 + 1) | 0;
-      case "i64": return BigInt((h % 100003) + 1);
-      case "f64": return ((h % 97) + 1) / 4;
-      case "bool": return (h & 1) === 0;
-      default: return undefined;
-    }
-  };
-}
 
 // ---------- async surface generator (the async face's boundary kinds) ----------
 /**
@@ -4885,9 +4902,10 @@ function genExternProgram(r) {
     }
   }
   main += `  return x0;\n}\n`;
-  const env = {};
-  for (const spec of specs) env[spec.name] = externEnvImpl(spec);
-  return { src: sprinkleComment(r, decls + main), env };
+  // The host stubs are rebuilt from these specs inside the bounded child
+  // (functions cannot cross the channel; the child carries the same
+  // deterministic externEnvImpl the runs used when they executed in-thread).
+  return { src: sprinkleComment(r, decls + main), envSpecs: specs };
 }
 
 // ---------- inflate mode ----------
@@ -5320,9 +5338,21 @@ function mutate(r, src) {
  * budget the instantiate refuses in the engine's own voice, the boundary
  * the feature-edges pin holds AS IT IS. Values are unpinned on this draw.
  */
+/**
+ * The stress draw, wrapped so the generator kind rides the result: a
+ * quarantine record names it (seed, mode, generator kind, observed peak),
+ * and the draw order is untouched — the two ints the wrapper consumes are
+ * the same two the body drew before.
+ */
 function genStress(r) {
   const kind = r.int(0, 10);
   const n = r.int(20, 300);
+  const drawn = genStressDraw(r, kind, n);
+  if (typeof drawn === "string") return { src: drawn, genKind: kind };
+  return { ...drawn, genKind: kind };
+}
+
+function genStressDraw(r, kind, n) {
   switch (kind) {
     case 10: {
       // The wide array literal: the per-element temp lowering at widths
@@ -5642,26 +5672,124 @@ function typeEq(a, b) {
   return a === b;
 }
 
-// Mutated programs may loop forever (a mutation can make a `while`
-// condition tautological, e.g. `while i <= i`). A synchronous wasm call
-// cannot be interrupted, so mutated programs execute in a fresh Worker that
-// the driver terminates on timeout: the run is abandoned (counted, not a
-// failure), and the thread survives. Generated programs (gen/expr/stress/
-// multi/extern) terminate by construction and run in-thread.
+// Every executable program a seed draws — the generated families (gen,
+// stress, inflate, async and every other runCompiled caller), the corpus
+// mutants and the surface shapes alike — runs in a child process of its own,
+// launched under the memory watchdog (tools/memwatch.py, item 164's runner).
+// The watchdog gives the child a hard per-process resident-memory budget and
+// a wall timeout; what the generators cannot bound by construction — native
+// memory inside V8's lazy compilation of a huge generated function — can
+// therefore only ever cost the child its budget, never this process its
+// window. A breach quarantines the seed (recorded with seed, mode, generator
+// kind and observed peak) and the campaign moves on; a memory kill is never
+// retried, and the per-seed resume boundary logged before the generated
+// program is entered keeps an automatic resumption past it, never on it.
 const MUT_RUN_MS = 1200;
 let runExceeded = 0;
 // Runs abandoned because the program tripped one of rho's defined trap
 // records (1 index OOB, 2 OOM, 3 division fault, 4 call depth, 5 assert).
 const runTrapped = {};
 
-const RUNNER_SRC = `
+// ---------- quarantine ----------
+// The bounded child's breach verdicts: a seed the watchdog killed for memory
+// or whose run crossed the wall timeout is a finding to preserve, never an
+// ordinary trap or a legal engine boundary, and never a window to re-enter.
+const quarantineDir = join(here, "fuzz-quarantine");
+let quarantined = 0;
+const quarantineReasons = { memory: 0, timeout: 0 };
+let lastQuarantine = null; // { seed, mode } — the guard against re-running a quarantined seed's program
+const wasQuarantined = (seed) => lastQuarantine !== null && lastQuarantine.seed === seed;
+// The program's own throw propagates to the family's driver exactly as the
+// in-thread run's did: the child carries the underlying stack, and a verdict
+// without one (a bare trap record, a norun) still throws with its kind named.
+function verdictThrow(v) {
+  return new Error(v.message ?? `run did not complete (${v.kind}${v.trapKind !== undefined ? `, rho trap kind ${v.trapKind}` : ""})`);
+}
+
+function quarantine(ctx, info) {
+  quarantined++;
+  quarantineReasons[info.reason] = (quarantineReasons[info.reason] || 0) + 1;
+  lastQuarantine = { seed: ctx.seed, mode: ctx.mode };
+  mkdirSync(quarantineDir, { recursive: true });
+  const base = join(quarantineDir, `${ctx.mode}-${ctx.seed}`);
+  const record = {
+    seed: ctx.seed,
+    mode: ctx.mode,
+    ...(ctx.kind !== undefined ? { kind: ctx.kind } : {}),
+    reason: info.reason,
+    fired: info.fired ?? null,
+    peakMib: info.peakMib ?? null,
+    peakTreeMib: info.peakTreeMib ?? null,
+    limitMib: info.limitMib ?? null,
+    elapsedSeconds: info.elapsedSeconds ?? null,
+    detail: info.detail ?? null,
+    // The replay must ride the same --mode the campaign ran: the mode draw
+    // is part of the seed's draw sequence, so a different --mode answers a
+    // different program.
+    replay: `node tools/fuzz.mjs --mode ${only} --start ${ctx.seed} --seeds 1`,
+    recordedAt: new Date().toISOString(),
+  };
+  writeFileSync(`${base}.json`, JSON.stringify(record, null, 2) + "\n");
+  if (typeof ctx.src === "string") writeFileSync(`${base}.rho`, ctx.src);
+  const kindText = ctx.kind !== undefined ? ` kind=${ctx.kind}` : "";
+  // This run's watchdog names its own kill ("peak over the budget"); a
+  // resident patrol reaching the grandchild first leaves the watchdog's
+  // last sample as the peak, and the record's fired field names the killer.
+  const peakText = info.peakMib !== null && info.peakMib !== undefined
+    ? (info.fired === "external-sigkill"
+      ? `last observed peak ${info.peakMib} MiB, budget ${info.limitMib ?? "?"} MiB (a resident patrol killed the child)`
+      : `peak ${info.peakMib} MiB over the ${info.limitMib ?? "?"} MiB budget`)
+    : `${info.reason} budget`;
+  const line = `  ... seed ${ctx.seed} QUARANTINED (${info.reason}, ${peakText}, mode=${ctx.mode}${kindText}) — recorded in tools/fuzz-quarantine/${ctx.mode}-${ctx.seed}.json; never retried`;
+  console.error(line);
+  appendSeedLog(line);
+}
+
+// ---------- the resume boundary ----------
+// The last started seed is logged BEFORE the generated program is entered
+// (not only each 500-seed milestone), so an auto-respawn supervisor resumes
+// after it — never re-running the failing draw. stdout unless --quiet
+// (quiet means no per-seed noise, the campaign summary still names every
+// seed's verdict); --log always carries it, which is what a supervisor
+// tails.
+let seedLogPath = null;
+function appendSeedLog(line) {
+  if (seedLogPath !== null) {
+    try {
+      appendFileSync(seedLogPath, line + "\n");
+    } catch (e) {
+      console.error(`fuzz: cannot append to --log ${seedLogPath}: ${e.message}`);
+      seedLogPath = null;
+    }
+  }
+}
+function seedStarted(seed, mode) {
+  const line = `  ... seed ${seed} started (mode=${mode})`;
+  if (!quiet) console.log(line);
+  appendSeedLog(line);
+}
+
+// ---------- the watchdog ----------
+function memwatchScript() {
+  const override = process.env.RHO_MEMWATCH;
+  if (override !== undefined && override !== "") return override;
+  const p = join(here, "memwatch.py");
+  return existsSync(p) ? p : null;
+}
+
+// The child runner: one wasm module, the run contract on stdin (base64 wasm,
+// the rounds, the async pump flag, the extern specs), one JSON verdict line
+// on stdout. Everything expensive — instantiation and every main() round
+// alike — happens here under the watchdog's budget; the parent only compares
+// verdicts. rho writes a trap record at 3840 before trapping: 0 none, 1
+// index OOB, 2 out of memory, 3 division fault, 4 call depth, 5 failed
+// assert. All five are the language's defined runtime behavior, so a
+// mutated program that trips one is a defined trap of a (possibly
+// pathological) program, not a compiler failure — the runner reports the
+// kind and the driver judges it per family. An engine-level throw with no
+// record stays a reported failure.
+const GUARD_RUNNER_SRC = `
 import { instantiateRho, rhoClockGroupFor } from ${JSON.stringify(new URL("../packages/compiler/dist/src/index.js", import.meta.url).href)};
-// rho writes a trap record at 3840 before trapping: 0 none, 1 index OOB,
-// 2 out of memory, 3 division fault, 4 call depth, 5 failed assert. All five
-// are the language's defined runtime behavior, so a mutated program that
-// trips one is a defined trap of a (possibly pathological) program, not a
-// compiler failure — the runner reports the kind and the driver abandons the
-// run. An engine-level throw with no record stays a reported failure.
 function rhoTrapKind(instance) {
   try {
     const mem = instance.exports && instance.exports.memory;
@@ -5671,130 +5799,10 @@ function rhoTrapKind(instance) {
   } catch {}
   return 0;
 }
-process.on("message", async (msg) => {
-  if (msg === "die") process.exit(0);
-  try {
-    const results = [];
-    // A mutated corpus source that kept its original's clock externs (the
-    // extern-clock example sits in the corpus) still runs, and stays
-    // deterministic: the two runs read the same constants, so the driver's
-    // nondeterminism oracle keeps its meaning. Same law as the driver's
-    // deterministicClockImports — duplicated here because functions cannot
-    // cross the IPC channel.
-    const clockGroup = rhoClockGroupFor(msg.wasm);
-    let clockImports;
-    if (clockGroup !== undefined) {
-      const ns = Object.keys(clockGroup)[0];
-      const det = {};
-      for (const field of Object.keys(clockGroup[ns])) {
-        det[field] = field.endsWith("wallEpochMs") ? () => 1700000000000 : () => 1000000;
-      }
-      clockImports = { [ns]: det };
-    }
-    for (let i = 0; i < 2; i++) {
-      let out = "";
-      const instance = await instantiateRho(msg.wasm, (t) => { out += t; }, undefined,
-        clockImports !== undefined ? { imports: clockImports } : undefined);
-      let ret;
-      try {
-        ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
-      } catch (e) {
-        if (e && e.name === "RhoExit") { process.send({ kind: "exit" }); return; }
-        const kind = rhoTrapKind(instance);
-        if (kind > 0) { process.send({ kind: "trapped", trapKind: kind }); return; }
-        throw e;
-      }
-      if (ret === undefined) { process.send({ kind: "norun" }); return; }
-      const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
-      results.push({ out, ret, live });
-    }
-    process.send({ kind: "ok", results });
-  } catch (e) {
-    process.send({ kind: e && e.name === "RhoExit" ? "exit" : "throw", message: String(e && e.stack || e) });
-  }
-});
-`;
-
-function runCompiledWorker(wasm, label, seed, mode, src) {
-  return new Promise((resolve) => {
-    const { spawn } = childProcess;
-    const child = spawn(process.execPath, ["--input-type=module", "-e", RUNNER_SRC], {
-      cwd: repo,
-      stdio: ["ignore", "ignore", "pipe", "ipc"],
-      // Advanced serialization is what carries the wasm Uint8Array over the
-      // IPC channel intact; the JSON default turns it into a plain object.
-      serialization: "advanced",
-    });
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill("SIGKILL");
-      runExceeded++;
-      if (!quiet) console.log(`  ... seed ${seed} run exceeded ${MUT_RUN_MS}ms (non-terminating program, run abandoned)`);
-      resolve();
-    }, MUT_RUN_MS);
-    child.on("message", (m) => {
-      if (settled) return;
-      if (m.kind === "ok") {
-        settled = true;
-        clearTimeout(timer);
-        child.kill("SIGKILL");
-        const [r0, r1] = m.results;
-        ranOk++;
-        if (r1.live > 0) fail(label, seed, mode, src, `leaked ${r1.live} objects after main()`);
-        if (r0.out !== r1.out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(r0.out)} vs ${JSON.stringify(r1.out)}`);
-        if (!typeEq(r0.ret, r1.ret)) fail(label, seed, mode, src, `nondeterministic main(): ${r0.ret} vs ${r1.ret}`);
-        resolve();
-      } else if (m.kind === "norun" || m.kind === "exit") {
-        settled = true;
-        clearTimeout(timer);
-        child.kill("SIGKILL");
-        resolve();
-      } else if (m.kind === "trapped") {
-        // A rho trap record (OOB / OOM / div / depth / assert): the defined
-        // runtime behavior of a mutated — often pathological — program, the
-        // memory cousin of a non-terminating loop. Abandoned, not a failure.
-        settled = true;
-        clearTimeout(timer);
-        child.kill("SIGKILL");
-        runTrapped[m.trapKind] = (runTrapped[m.trapKind] || 0) + 1;
-        if (!quiet) console.log(`  ... seed ${seed} trapped (rho trap kind ${m.trapKind}, run abandoned)`);
-        resolve();
-      } else {
-        settled = true;
-        clearTimeout(timer);
-        child.kill("SIGKILL");
-        fail(label, seed, mode, src, `worker run threw: ${m.message}`);
-        resolve();
-      }
-    });
-    child.on("error", (e) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      fail(label, seed, mode, src, `worker spawn failed: ${e}`);
-      resolve();
-    });
-    child.send({ wasm: wasm.slice() });
-  });
-}
-
-/**
- * Runs a compiled module twice, asserting identical stdout, identical
- * main() result and no leaked objects. `hostImports` supplies extern
- * imports (extern mode); every other mode runs host-free. Returns the
- * first run's { out, ret } so the formatter semantic oracle can reuse it,
- * or null when the program had nothing to run (unit/no main) or the run
- * was worker-isolated (mut mode).
- */
-// A mutated corpus source can keep the clock externs its original declared
-// (examples/extern-clock.rho sits in the corpus). Those modules still
-// run, and stay deterministic: the runner binds CONSTANTS for the clock —
-// the same reading every run, so the nondeterminism oracle (same stdout,
-// same main()) keeps its meaning and no run depends on the wall clock.
-// Fields ride rhoClockGroupFor's law: the exact field name the section
-// spells, or the plain name after its `file.` qualifier.
+// A program's clock externs (the extern-clock example sits in the corpus)
+// still run, and stay deterministic: the two runs read the same constants,
+// so the driver's nondeterminism oracle keeps its meaning. Duplicated here
+// because functions cannot cross the channel.
 function deterministicClockImports(wasm) {
   const group = rhoClockGroupFor(wasm);
   if (group === undefined) return undefined;
@@ -5805,50 +5813,407 @@ function deterministicClockImports(wasm) {
   }
   return { [ns]: det };
 }
+// The extern family's host stubs, rebuilt from the specs the generator
+// drew — the same deterministic stubs the parent's externEnvImpl built
+// in-thread before the runs moved into this child.
+function externEnvImpl(spec) {
+  const k = spec.name.length + spec.params.length;
+  return (...args) => {
+    let h = k;
+    spec.params.forEach((p, i) => {
+      const a = args[i];
+      switch (p.type) {
+        case "i32": h += a | 0; break;
+        case "i64": h += Number(a % 9973n); break;
+        case "f64": h += Math.trunc(a) % 9991; break;
+        case "byte": h += a; break;
+        case "bool": h += a ? 1 : 0; break;
+      }
+    });
+    switch (spec.ret) {
+      case "i32": return (h * 3 + 1) | 0;
+      case "i64": return BigInt((h % 100003) + 1);
+      case "f64": return ((h % 97) + 1) / 4;
+      case "bool": return (h & 1) === 0;
+      default: return undefined;
+    }
+  };
+}
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+let spec;
+try {
+  spec = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+} catch (e) {
+  console.error("guard runner: malformed contract on stdin: " + e.message);
+  process.exit(1);
+}
+const wasm = Uint8Array.from(Buffer.from(spec.wasm, "base64"));
+const results = [];
+let verdict = null;
+try {
+  for (let i = 0; i < spec.rounds; i++) {
+    let out = "";
+    let instance;
+    const opts = {};
+    if (spec.oomHook === true) opts.oomHook = true;
+    if (spec.pump === true) {
+      // The async battery's recorded pump, on the RAW protocol: the host
+      // stubs capture (extern ordinal, args, ticket), main runs, then every
+      // recorded ticket resolves with args[0] * 2 + 1 in FIFO order (the
+      // registry's own order), and the drain turns let the delivered
+      // machines finish before the leak check reads.
+      const mod = new WebAssembly.Module(wasm.slice());
+      const queue = [];
+      const group = {};
+      let externIndex = 0;
+      for (const imp of WebAssembly.Module.imports(mod)) {
+        if (imp.kind === "function" && imp.module === "host") {
+          const idx = externIndex++;
+          group[imp.name] = (...a) => {
+            queue.push({ impIndex: idx, args: a, ticket: a[a.length - 1] });
+            return 0;
+          };
+        }
+      }
+      opts.imports = { host: group };
+      try {
+        instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, opts);
+      } catch (e) {
+        verdict = { kind: "compile-error", name: e && e.name, message: String(e && e.stack || e) };
+        break;
+      }
+      let ret;
+      try {
+        ret = instance.exports.main();
+      } catch (e) {
+        const kind = rhoTrapKind(instance);
+        if (kind > 0) { verdict = { kind: "trapped", trapKind: kind, message: String(e && e.stack || e) }; break; }
+        verdict = { kind: "throw", message: String(e && e.stack || e) };
+        break;
+      }
+      try {
+        while (queue.length > 0) {
+          const job = queue.shift();
+          (instance.exports["rho_async_resolve$" + job.impIndex])(job.ticket, 1, job.args[0] * 2 + 1, 0, 0);
+        }
+        for (let turn = 0; turn < 50; turn++) {
+          await new Promise((r) => setImmediate(r));
+          if (instance.exports.__rho_live_objects() === 0) break;
+        }
+      } catch (e) {
+        const kind = rhoTrapKind(instance);
+        if (kind > 0) { verdict = { kind: "trapped", trapKind: kind, message: String(e && e.stack || e) }; break; }
+        verdict = { kind: "throw", message: String(e && e.stack || e) };
+        break;
+      }
+      const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
+      results.push({ out, ret, live });
+      continue;
+    }
+    // Plain contract: the program's own clock externs bind deterministically,
+    // the extern family's specs rebuild their stubs, the surface's oom hook
+    // rides the option.
+    const clock = deterministicClockImports(wasm);
+    if (spec.envSpecs !== undefined || clock !== undefined) {
+      opts.imports = {
+        ...(spec.envSpecs !== undefined ? { env: Object.fromEntries(spec.envSpecs.map((s) => [s.name, externEnvImpl(s)])) } : {}),
+        ...(clock ?? {}),
+      };
+    }
+    try {
+      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, opts);
+    } catch (e) {
+      verdict = { kind: "compile-error", name: e && e.name, boundary: e instanceof WebAssembly.CompileError, message: String(e && e.stack || e) };
+      break;
+    }
+    let ret;
+    try {
+      ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
+    } catch (e) {
+      if (e && e.name === "RhoExit") { verdict = { kind: "exit" }; break; }
+      const kind = rhoTrapKind(instance);
+      if (kind > 0) { verdict = { kind: "trapped", trapKind: kind, message: String(e && e.stack || e) }; break; }
+      verdict = { kind: "throw", message: String(e && e.stack || e) };
+      break;
+    }
+    if (ret === undefined) { verdict = { kind: "norun" }; break; }
+    const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
+    results.push({ out, ret, live });
+  }
+} catch (e) {
+  verdict = { kind: "throw", message: String(e && e.stack || e) };
+}
+if (verdict === null) verdict = { kind: "ok", results };
+console.log(JSON.stringify(verdict));
+`;
 
+// The watchdog's own event log, one file per child under a temp directory
+// removed at exit: a resident patrol (the machine's `memwatch watch`
+// daemon) may SIGKILL the grandchild before this run's watchdog samples —
+// the child still dies at the budget, and the watchdog's log then carries
+// the observed peak the quiet stderr withholds.
+let watchdogLogDir = null;
+let watchdogLogSeq = 0;
+function watchdogLogFile() {
+  if (watchdogLogDir === null) {
+    watchdogLogDir = mkdtempSync(join(os.tmpdir(), "fuzz-watchdog-"));
+    process.on("exit", () => {
+      try { rmSync(watchdogLogDir, { recursive: true, force: true }); } catch {}
+    });
+  }
+  watchdogLogSeq++;
+  return join(watchdogLogDir, `watch-${watchdogLogSeq}.log`);
+}
+
+/**
+ * Runs one compiled module in a child process under the memory watchdog:
+ * a hard per-process resident budget (--run-mib, the 2 GiB law) and a wall
+ * timeout (--run-seconds; mut keeps its own 1.2 s) wrap the whole run
+ * contract. Returns
+ *   { verdict }        — the child's own verdict (kind ok/norun/exit/
+ *                        trapped/throw/compile-error); the caller maps it
+ *                        to the family's laws,
+ *   { quarantined }    — the watchdog killed the child (memory) or the run
+ *                        crossed the wall (timeout): the record is already
+ *                        written, the caller skips every further oracle for
+ *                        the seed,
+ *   { failed }         — the harness failed around the child (no verdict,
+ *                        a crash the watchdog did not classify): the caller
+ *                        fails the seed.
+ * A watchdog that cannot itself run (exit 125, spawn failure) stops the
+ * campaign outright: unbounded runs are refused, never fallen back to.
+ */
+function guardedRun(wasm, contract, ctx) {
+  return new Promise((resolve) => {
+    const budgetMib = runBudgetMib;
+    const wallSeconds = contract.timeoutSeconds ?? runWallSeconds;
+    const wlog = watchdogLogFile();
+    const argv = [
+      "python3", memwatchPath, "run",
+      "--process-mib", String(budgetMib),
+      "--tree-mib", String(budgetMib),
+      "--timeout", String(wallSeconds),
+      // These children are sub-second jobs (node start, compiler import,
+      // instantiate, run): the runner's default 0.1 s sweep can land twice
+      // inside one child's whole life, so the budget would ride on the
+      // child's shape. A 20 ms sweep always lands inside one.
+      "--interval", "0.02",
+      "--quiet",
+      "--log", wlog,
+      "--",
+      process.execPath, "--input-type=module", "-e", GUARD_RUNNER_SRC,
+    ];
+    const child = childProcess.spawn(argv[0], argv.slice(1), {
+      cwd: repo,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    // The watchdog owns the wall; this cap only answers a watchdog that
+    // never comes back (hung sampler, lost child), so it is wide: twice the
+    // wall, at least ten seconds past it.
+    const capMs = Math.max(wallSeconds * 2, wallSeconds + 10) * 1000;
+    const capTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill("SIGKILL");
+      resolve({ failed: `the bounded child did not return within ${capMs / 1000}s (watchdog hung?)` });
+    }, capMs);
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(capTimer);
+      resolve(result);
+    };
+    child.stdout.on("data", (c) => { stdout += c; });
+    child.stderr.on("data", (c) => { stderr += c; });
+    child.stdin.on("error", () => { /* the child may die before reading; close() classifies */ });
+    child.on("error", (e) => {
+      finish({ failed: `the memory watchdog could not be started: ${e}` });
+    });
+    child.on("close", (code) => {
+      // The watchdog's own log carries every event it wrote (even under
+      // --quiet), including the peak it sampled before a patrol outside
+      // this run's watchdog did the killing.
+      let watchLog = "";
+      try { watchLog = readFileSync(wlog, "utf8"); } catch {}
+      try { rmSync(wlog, { force: true }); } catch {}
+      const events = stderr + "\n" + watchLog;
+      const peakProcess = events.match(/peakProcess=([0-9.]+)MiB/);
+      const peakTree = events.match(/peakTree=([0-9.]+)MiB/);
+      const limitProcess = events.match(/processLimit=([0-9.]+)MiB/);
+      const limitTree = events.match(/treeLimit=([0-9.]+)MiB/);
+      const elapsed = events.match(/elapsed=([0-9.]+)s/);
+      const peakOf = (m) => (m ? Number(m[1]) : null);
+      const breachInfo = (reason, fired, limitM) => ({
+        reason,
+        fired,
+        peakMib: peakOf(peakProcess),
+        peakTreeMib: peakOf(peakTree),
+        limitMib: peakOf(limitM),
+        elapsedSeconds: peakOf(elapsed),
+        detail: events.split("\n").filter((l) => l.includes("KILLED") || l.includes("memwatch")).join(" | ").slice(0, 400),
+      });
+      if (code === 137) {
+        // The child tree was SIGKILLed over memory: by this run's watchdog
+        // (the KILLED line names which budget fired) or by the machine's
+        // resident patrol reaching the grandchild first — either way the
+        // child died at the budget. Quarantine the seed — recorded with its
+        // seed, mode, generator kind and observed peak — and never re-enter
+        // it.
+        const killedAsTree = events.includes("reason=tree-footprint");
+        const fired = events.includes("KILLED")
+          ? (killedAsTree ? "tree-footprint" : "process-footprint")
+          : "external-sigkill";
+        quarantine(ctx, breachInfo("memory", fired, killedAsTree ? limitTree : limitProcess));
+        finish({ quarantined: true });
+      } else if (code === 124) {
+        // The wall timeout fired. For mut that is the expected
+        // non-terminating mutant (the caller classifies it); for every
+        // generated family it is a quarantine like a memory kill.
+        if (contract.mutTimeout === true) {
+          runExceeded++;
+          if (!quiet) console.log(`  ... seed ${ctx.seed} run exceeded ${MUT_RUN_MS}ms (non-terminating program, run abandoned)`);
+          finish({ timedOut: true });
+        } else {
+          quarantine(ctx, breachInfo("timeout", "timeout", limitProcess));
+          finish({ quarantined: true });
+        }
+      } else if (code === 125 && (stderr.includes("memwatch:") || watchLog.includes("memwatch:"))) {
+        console.error(`fuzz: the memory watchdog failed to run (${memwatchPath}):`);
+        console.error(stderr.trim());
+        console.error("  refusing to continue unbounded; land tools/memwatch.py or point RHO_MEMWATCH at a working runner.");
+        process.exit(125);
+      } else if (code === 126 || code === 127) {
+        console.error(`fuzz: the memory watchdog command could not be executed (exit ${code}):`);
+        console.error(stderr.trim());
+        console.error("  refusing to continue unbounded; check python3 on PATH and RHO_MEMWATCH.");
+        process.exit(125);
+      } else if (code === 0) {
+        const lines = stdout.split("\n").filter((l) => l.trim() !== "");
+        const last = lines.length > 0 ? lines[lines.length - 1] : "";
+        let verdict;
+        try {
+          verdict = JSON.parse(last);
+        } catch {
+          finish({ failed: `the runner produced no verdict (stdout: ${stdout.slice(-200).trim()})` });
+          return;
+        }
+        finish({ verdict });
+      } else {
+        finish({ failed: `the runner exited ${code} without a verdict (stderr: ${stderr.slice(-200).trim()})` });
+      }
+    });
+    child.stdin.write(JSON.stringify({
+      wasm: Buffer.from(wasm).toString("base64"),
+      rounds: contract.rounds,
+      ...(contract.pump !== undefined ? { pump: contract.pump } : {}),
+      ...(contract.envSpecs !== undefined ? { envSpecs: contract.envSpecs } : {}),
+      ...(contract.oomHook !== undefined ? { oomHook: contract.oomHook } : {}),
+    }));
+    child.stdin.end();
+  });
+}
+
+/**
+ * mut's worker: a mutated corpus program may loop forever or be pathological
+ * in ways the generated families never are, so its classifications are its
+ * own — the wall timeout is the expected non-terminating mutant (abandoned,
+ * counted, not a failure), a rho trap record is a defined trap of a
+ * pathological program (abandoned, counted), and everything else is judged
+ * exactly like the generated families: a watchdog memory kill quarantines
+ * the seed, a real throw fails it.
+ */
+async function runCompiledWorker(wasm, label, seed, mode, src) {
+  const out = await guardedRun(wasm, { rounds: 2, timeoutSeconds: MUT_RUN_MS / 1000, mutTimeout: true }, { label, seed, mode, src });
+  if (out.quarantined) return null;
+  if (out.failed) {
+    fail(label, seed, mode, src, `worker run failed: ${out.failed}`);
+    return null;
+  }
+  if (out.timedOut) return null; // the expected non-terminating mutant; guardedRun counted it
+  const m = out.verdict;
+  if (m.kind === "ok") {
+    const [r0, r1] = m.results;
+    ranOk++;
+    if (r1.live > 0) fail(label, seed, mode, src, `leaked ${r1.live} objects after main()`);
+    if (r0.out !== r1.out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(r0.out)} vs ${JSON.stringify(r1.out)}`);
+    if (!typeEq(r0.ret, r1.ret)) fail(label, seed, mode, src, `nondeterministic main(): ${r0.ret} vs ${r1.ret}`);
+    return null;
+  }
+  if (m.kind === "norun" || m.kind === "exit") return null;
+  if (m.kind === "trapped") {
+    // A rho trap record (OOB / OOM / div / depth / assert): the defined
+    // runtime behavior of a mutated — often pathological — program, the
+    // memory cousin of a non-terminating loop. Abandoned, not a failure.
+    runTrapped[m.trapKind] = (runTrapped[m.trapKind] || 0) + 1;
+    if (!quiet) console.log(`  ... seed ${seed} trapped (rho trap kind ${m.trapKind}, run abandoned)`);
+    return null;
+  }
+  fail(label, seed, mode, src, `worker run threw: ${m.message}`);
+  return null;
+}
+
+/**
+ * Runs a compiled module twice, asserting identical stdout, identical
+ * main() result and no leaked objects. `hostImports` carries the extern
+ * family's specs (the child rebuilds the deterministic stubs from them);
+ * every other mode runs host-free. Every round executes in a child process
+ * under the memory watchdog — a seed counts as executed only when its run
+ * completed under the child budget. Returns the first run's { out, ret } so
+ * the formatter semantic oracle can reuse it, or null when the program had
+ * nothing to run (unit/no main), the run was worker-isolated (mut mode), or
+ * the seed was quarantined (the record owns the seed's verdict).
+ */
 async function runCompiled(wasm, label, seed, mode, src, hostImports, meta) {
   if (mode === "mut") return runCompiledWorker(wasm, label, seed, mode, src);
-  const clock = deterministicClockImports(wasm);
-  const imports =
-    hostImports !== undefined || clock !== undefined
-      ? { imports: { ...(hostImports !== undefined ? { env: hostImports } : {}), ...(clock ?? {}) } }
-      : undefined;
   // An engineBoundary draw runs once: its values are unpinned (a mirror
   // would check nothing at the widths past the engine's budget anyway) and
   // the second full run of a tens-of-thousands-temps function buys only
   // wall time. The leak check rides the one round.
   const rounds = meta?.engineBoundary === true ? 1 : 2;
-  const runs = [];
-  for (let i = 0; i < rounds; i++) {
-    let out = "";
-    let instance;
-    try {
-      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, imports);
-    } catch (e) {
-      // RhoExit is a defined program behavior (exit()); OOM on a bounded
-      // generated program is not. An engineBoundary draw's own legal
-      // verdict is the engine's validation refusal at instantiate — the
-      // boundary answered, counted, no failure.
-      if (e && e.name === "RhoExit") return null;
-      if (meta?.engineBoundary === true && e instanceof WebAssembly.CompileError) {
-        engineBoundaryHits++;
-        return null;
-      }
-      fail(label, seed, mode, src, `instantiation/run threw: ${e.stack || e}`);
+  const out = await guardedRun(wasm, { rounds, ...(hostImports !== undefined ? { envSpecs: hostImports } : {}) },
+    { label, seed, mode, src, kind: meta?.genKind });
+  if (out.quarantined) return null;
+  if (out.failed) {
+    fail(label, seed, mode, src, `bounded run failed: ${out.failed}`);
+    return null;
+  }
+  const v = out.verdict;
+  if (v.kind === "ok") {
+    const runs = [];
+    for (let i = 0; i < v.results.length; i++) {
+      const r = v.results[i];
+      runs.push({ out: r.out, ret: r.ret });
+      ranOk++;
+      if (r.live > 0 && i === v.results.length - 1) fail(label, seed, mode, src, `leaked ${r.live} objects after main()`);
+    }
+    if (runs.length === 2) {
+      if (runs[0].out !== runs[1].out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
+      if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, mode, src, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+    }
+    return runs[0];
+  }
+  if (v.kind === "norun") return null; // no valid entry point; nothing to run
+  if (v.kind === "compile-error") {
+    // RhoExit at instantiate is a defined program behavior (exit()); an
+    // engineBoundary draw's own legal verdict is the engine's validation
+    // refusal at instantiate — the boundary answered, counted, no failure.
+    // The child answers instanceof WebAssembly.CompileError, the check the
+    // in-thread run made here.
+    if (meta?.engineBoundary === true && v.boundary === true) {
+      engineBoundaryHits++;
       return null;
     }
-    const ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
-    if (ret === undefined) return null; // no valid entry point; nothing to run
-    const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
-    runs.push({ out, ret });
-    ranOk++;
-    if (live > 0 && i === rounds - 1) fail(label, seed, mode, src, `leaked ${live} objects after main()`);
+    if (v.name === "RhoExit") return null;
+    fail(label, seed, mode, src, `instantiation/run threw: ${v.message}`);
+    return null;
   }
-  if (runs.length === 2) {
-    if (runs[0].out !== runs[1].out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
-    if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, mode, src, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
-  }
-  return runs[0];
+  // exit / trapped / throw: the program's own throw propagates exactly as
+  // the in-thread run's did — the drivers' catches own the message.
+  throw verdictThrow(v);
 }
 
 /**
@@ -5858,55 +6223,41 @@ async function runCompiled(wasm, label, seed, mode, src, hostImports, meta) {
  * order), and the drain turns let the delivered machines finish before
  * the leak check reads. Two full rounds pin the determinism (the stdout
  * and the main value must repeat byte for byte across runs) and the
- * balance (zero live objects after the drain). The host stubs stay on the
- * RAW protocol: no asyncHosts wrap, the ticket is the last wasm argument,
- * and the resolve export's ordinal is the extern's declaration order (the
- * only declared externs are the battery's own async ones).
+ * balance (zero live objects after the drain). The pump protocol runs in
+ * the bounded child (the stubs and every resolve call execute under the
+ * watchdog's budget); the parent judges the verdicts. The host stubs stay
+ * on the RAW protocol: no asyncHosts wrap, the ticket is the last wasm
+ * argument, and the resolve export's ordinal is the extern's declaration
+ * order (the only declared externs are the battery's own async ones).
  */
 async function runAsyncCompiled(wasm, label, seed, src) {
-  const runs = [];
-  for (let i = 0; i < 2; i++) {
-    const mod = new WebAssembly.Module(wasm.slice());
-    const queue = [];
-    const group = {};
-    let externIndex = 0;
-    for (const imp of WebAssembly.Module.imports(mod)) {
-      if (imp.kind === "function" && imp.module === "host") {
-        const idx = externIndex++;
-        group[imp.name] = (...a) => {
-          queue.push({ impIndex: idx, args: a, ticket: a[a.length - 1] });
-          return 0;
-        };
-      }
-    }
-    let instance;
-    let out = "";
-    try {
-      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, { imports: { host: group } });
-    } catch (e) {
-      fail(label, seed, "async", src, `instantiation threw: ${e.stack || e}`);
-      return null;
-    }
-    const ret = instance.exports.main();
-    while (queue.length > 0) {
-      const job = queue.shift();
-      (instance.exports[`rho_async_resolve$${job.impIndex}`])(job.ticket, 1, job.args[0] * 2 + 1, 0, 0);
-    }
-    for (let turn = 0; turn < 50; turn++) {
-      await new Promise((r) => setImmediate(r));
-      if (instance.exports.__rho_live_objects() === 0) break;
-    }
-    const live = instance.exports.__rho_live_objects();
-    runs.push({ out, ret });
-    if (live > 0) fail(label, seed, "async", src, `leaked ${live} objects after the pump drained`);
+  const out = await guardedRun(wasm, { rounds: 2, pump: true }, { label, seed, mode: "async", src });
+  if (out.quarantined) return null;
+  if (out.failed) {
+    fail(label, seed, "async", src, `bounded run failed: ${out.failed}`);
+    return null;
   }
-  if (runs[0].out !== runs[1].out) {
-    fail(label, seed, "async", src, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
+  const v = out.verdict;
+  if (v.kind === "compile-error") {
+    fail(label, seed, "async", src, `instantiation threw: ${v.message}`);
+    return null;
   }
-  if (!typeEq(runs[0].ret, runs[1].ret)) {
-    fail(label, seed, "async", src, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+  if (v.kind === "norun") return null; // no runnable main; the caller's mirror check stays off
+  if (v.kind === "ok") {
+    const [r0, r1] = v.results;
+    if (r0.live > 0) fail(label, seed, "async", src, `leaked ${r0.live} objects after the pump drained`);
+    if (r1.live > 0) fail(label, seed, "async", src, `leaked ${r1.live} objects after the pump drained`);
+    if (r0.out !== r1.out) {
+      fail(label, seed, "async", src, `nondeterministic stdout: ${JSON.stringify(r0.out)} vs ${JSON.stringify(r1.out)}`);
+    }
+    if (!typeEq(r0.ret, r1.ret)) {
+      fail(label, seed, "async", src, `nondeterministic main(): ${r0.ret} vs ${r1.ret}`);
+    }
+    return { out: r0.out, ret: r0.ret };
   }
-  return runs[0];
+  // exit / trapped / throw: the program's own throw propagates exactly as
+  // the in-thread run's did — the drivers' catches own the message.
+  throw verdictThrow(v);
 }
 
 // ---------- bounds-elision oracle ----------
@@ -5960,7 +6311,7 @@ function checkElision(ir, want, label, seed, mode, src) {
 let fmtChecked = 0;
 let fmtSemCompared = 0;
 let fmtSemSkipped = 0;
-const fmtSkip = { unchanged: 0, noRunnableMain: 0, workerIsolated: 0, multiFile: 0 };
+const fmtSkip = { unchanged: 0, noRunnableMain: 0, workerIsolated: 0, multiFile: 0, quarantined: 0 };
 
 /**
  * The structural formatter contract for anything parseable: the formatted
@@ -6045,12 +6396,17 @@ function checkFormatter(src, label, seed, mode) {
  * run the formatted text too — it must print the same stdout and return the
  * same main() value, with the same zero-leak law. Reuses the original's
  * first run (`origRun`) instead of running it again; every skip is counted.
+ * The formatted text's run executes in the bounded child like every other
+ * run — a formatted rerun never re-enters a seed the watchdog already
+ * quarantined (the record owns the seed's verdict, and re-running the same
+ * program would only re-cross the same budget).
  */
 async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hostImports, compileOpts) {
   if (res === null) return; // unparseable: never eligible, structural oracle skipped it too
   if (origRun === null || origRun === undefined) {
     fmtSemSkipped++;
-    fmtSkip.noRunnableMain++;
+    if (origRun === null && wasQuarantined(seed)) fmtSkip.quarantined++;
+    else fmtSkip.noRunnableMain++;
     return;
   }
   if (res.text === src) {
@@ -6066,28 +6422,35 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
     fail(label, seed, mode, res.text, `formatted program must compile: ${fc.diagnostics[0]?.message}`);
     return;
   }
-  let out = "";
-  let instance;
-  try {
-    instance = await instantiateRho(fc.wasm.slice(), (t) => { out += t; }, undefined,
-      hostImports ? { imports: { env: hostImports } } : undefined);
-  } catch (e) {
-    if (e && e.name === "RhoExit") {
+  const out = await guardedRun(fc.wasm, { rounds: 1, ...(hostImports !== undefined ? { envSpecs: hostImports } : {}) },
+    { label, seed, mode, src: res.text });
+  if (out.quarantined) return; // the record owns the seed's verdict
+  if (out.failed) {
+    fail(label, seed, mode, res.text, `formatted program run threw: ${out.failed}`);
+    return;
+  }
+  const v = out.verdict;
+  if (v.kind === "compile-error") {
+    if (v.name === "RhoExit") {
       fail(label, seed, mode, res.text, "formatted program exits where the original did not");
     } else {
-      fail(label, seed, mode, res.text, `formatted program run threw: ${e.stack || e}`);
+      fail(label, seed, mode, res.text, `formatted program run threw: ${v.message}`);
     }
     return;
   }
-  const ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
-  if (ret === undefined) {
+  if (v.kind === "norun") {
     fail(label, seed, mode, res.text, "formatted program lost its runnable main()");
     return;
   }
-  const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
-  if (live > 0) fail(label, seed, mode, res.text, `formatted program leaked ${live} objects`);
-  if (out !== origRun.out) fail(label, seed, mode, src, `formatter changed behavior: stdout ${JSON.stringify(origRun.out)} -> ${JSON.stringify(out)}`);
-  if (!typeEq(ret, origRun.ret)) fail(label, seed, mode, src, `formatter changed behavior: main() ${origRun.ret} -> ${ret}`);
+  if (v.kind !== "ok") {
+    // exit / trapped / throw: the program's own throw propagates exactly as
+    // the in-thread run's did — fuzzOne's oracle-threw catch owns it.
+    throw verdictThrow(v);
+  }
+  const r = v.results[0];
+  if (r.live > 0) fail(label, seed, mode, res.text, `formatted program leaked ${r.live} objects`);
+  if (r.out !== origRun.out) fail(label, seed, mode, src, `formatter changed behavior: stdout ${JSON.stringify(origRun.out)} -> ${JSON.stringify(r.out)}`);
+  if (!typeEq(r.ret, origRun.ret)) fail(label, seed, mode, src, `formatter changed behavior: main() ${origRun.ret} -> ${r.ret}`);
   fmtSemCompared++;
 }
 
@@ -6168,8 +6531,11 @@ async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
     const orig = await runCompiled(c.wasm, label, seed, mode, src, hostImports, meta);
     if (meta?.expect !== undefined) {
       // The generator's JS mirror of the loop semantics: main() must equal
-      // it exactly (i32 wrap included), elided accesses included.
+      // it exactly (i32 wrap included), elided accesses included. A
+      // quarantined seed's verdict is the record's — no mirror failure on
+      // top, and no re-entry of the program the watchdog killed.
       if (orig === null) {
+        if (wasQuarantined(seed)) return;
         fail(label, seed, mode, src, "bounds-shape program produced no run to mirror-check");
       } else {
         mirrorChecked++;
@@ -6364,30 +6730,37 @@ const SURFACE_OOM_SRC = [
  * The surface mode's runner: runCompiled's determinism and leak law, plus
  * the `rho.oom` binding a hook-mode build imports (instantiateRho binds it
  * only when asked — the default build imports nothing in the namespace).
+ * The runs execute in the bounded child like every other family's; the oom
+ * differential below stays in-thread — its shapes are fixed sources whose
+ * capped legs run under a two-page memory cap, bounded by construction.
  */
 async function runSurfaceCompiled(wasm, label, seed, note, oomHook) {
-  const runs = [];
-  for (let i = 0; i < 2; i++) {
-    let out = "";
-    let instance;
-    try {
-      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined,
-        oomHook ? { oomHook: true } : undefined);
-    } catch (e) {
-      if (e && e.name === "RhoExit") return null;
-      fail(label, seed, "surface", note, `instantiation/run threw: ${e.stack || e}`);
-      return null;
-    }
-    const ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
-    if (ret === undefined) return null;
-    const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
-    runs.push({ out, ret });
-    ranOk++;
-    if (live > 0 && i === 1) fail(label, seed, "surface", note, `leaked ${live} objects after main()`);
+  const out = await guardedRun(wasm, { rounds: 2, ...(oomHook ? { oomHook: true } : {}) },
+    { label, seed, mode: "surface", src: note });
+  if (out.quarantined) return null;
+  if (out.failed) {
+    fail(label, seed, "surface", note, `bounded run failed: ${out.failed}`);
+    return null;
   }
-  if (runs[0].out !== runs[1].out) fail(label, seed, "surface", note, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
-  if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, "surface", note, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
-  return runs[0];
+  const v = out.verdict;
+  if (v.kind === "compile-error") {
+    if (v.name === "RhoExit") return null;
+    fail(label, seed, "surface", note, `instantiation/run threw: ${v.message}`);
+    return null;
+  }
+  if (v.kind === "norun") return null;
+  if (v.kind === "ok") {
+    const runs = v.results.map((r) => ({ out: r.out, ret: r.ret }));
+    ranOk += runs.length;
+    const last = v.results[v.results.length - 1];
+    if (last.live > 0) fail(label, seed, "surface", note, `leaked ${last.live} objects after main()`);
+    if (runs[0].out !== runs[1].out) fail(label, seed, "surface", note, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
+    if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, "surface", note, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+    return runs[0];
+  }
+  // exit / trapped / throw: the program's own throw propagates exactly as
+  // the in-thread run's did — the drivers' catches own the message.
+  throw verdictThrow(v);
 }
 
 async function fuzzSurface(r, seed, label) {
@@ -6514,6 +6887,9 @@ async function fuzzSurface(r, seed, label) {
   familyCounts.surfaceRuns++;
   const orig = await runSurfaceCompiled(pc.result.wasm, label, seed, `${note} [${variant.name}]`, variant.build?.oom === "hook");
   if (orig === null) {
+    // A quarantined seed's verdict is the record's — no "produced no run"
+    // failure on top, and no re-entry of the program the watchdog killed.
+    if (wasQuarantined(seed)) return;
     return fail(label, seed, "surface", caseFiles.map((f) => f[1]).join("\n---\n"), `surface shape produced no run (${note}, ${variant.name})`);
   }
   if (BigInt(orig.ret) !== BigInt(expect)) {
@@ -8190,6 +8566,13 @@ const only = arg("--mode", "all");
 const quiet = process.argv.includes("--quiet");
 const emitRateN = parseInt(arg("--emit-rate", "0"), 10);
 const seconds = parseInt(arg("--seconds", "420"), 10);
+// The bounded child's budgets: the per-process resident-memory law is the
+// item's 2 GiB, the wall timeout generous enough for any bounded generated
+// program yet far under a stuck child's forever. mut keeps its own 1.2 s
+// wall (MUT_RUN_MS) — its timeouts are the expected non-terminating mutant.
+const runBudgetMib = parseInt(arg("--run-mib", "2048"), 10);
+const runWallSeconds = parseFloat(arg("--run-seconds", "30"));
+seedLogPath = arg("--log", null);
 const sources = collectSources();
 if (sources.length === 0) {
   console.error("no .rho sources found for mutation; run from the repo or build first");
@@ -8339,6 +8722,16 @@ if (process.argv.includes("--fmt-sweep")) {
   process.exit(failures === 0 ? 0 : 1);
 }
 
+// The watchdog gate: every executable generated program runs under the
+// memory watchdog, so a run without it would be an unbounded run — refused
+// outright, never fallen back to.
+const memwatchPath = memwatchScript();
+if (memwatchPath === null || !existsSync(memwatchPath)) {
+  console.error(`fuzz: the memory watchdog is missing (${memwatchPath === null ? join(here, "memwatch.py") + " — the repo default" : memwatchPath}).`);
+  console.error("  Generated programs must run under a bounded child, never in this process unbounded — land tools/memwatch.py or point RHO_MEMWATCH at the runner.");
+  process.exit(125);
+}
+
 outer:
 for (let k = 0; k < totalSeeds; k++) {
   if (Date.now() - t0 > seconds * 1000) {
@@ -8367,6 +8760,10 @@ for (let k = 0; k < totalSeeds; k++) {
   })();
   const label = `seed=${seed}`;
   if (!quiet && k % 500 === 0) console.log(`  ... ${k}/${totalSeeds} (${((Date.now() - t0) / 1000) | 0}s)`);
+  // The resume boundary: logged before the generated program is entered, so
+  // an interrupted window (or a supervisor restarting one) resumes after
+  // this seed — the failing draw is never re-run.
+  seedStarted(seed, mode);
   processed++;
   try {
     await fuzzSeed(r, seed, mode, label);
@@ -8436,20 +8833,25 @@ async function fuzzSeed(r, seed, mode, label) {
     const c = compile(src);
     spanLaw(c.diagnostics, src, `expr@${seed}`, seed, "expr");
     if (!c.ok) { fail(`expr@${seed}`, seed, "expr", src, `oracle program rejected: ${c.diagnostics[0]?.message}`); return; }
-    let out = "";
-    const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
-    const ret = instance.exports.main();
+    // The run executes in the bounded child like every other generated
+    // program; the oracle value check rides the verdict here.
+    const out = await guardedRun(c.wasm, { rounds: 1 }, { label: `expr@${seed}`, seed, mode: "expr", src });
+    if (out.quarantined) return; // the record owns the seed's verdict
+    if (out.failed) { fail(`expr@${seed}`, seed, "expr", src, `bounded run failed: ${out.failed}`); return; }
+    const v = out.verdict;
+    if (v.kind !== "ok") throw verdictThrow(v);
+    const first = v.results[0];
     const want = BigInt(e.v);
-    if (BigInt(ret) !== want) {
-      fail(`expr@${seed}`, seed, "expr", src, `miscompile: main()=${ret}, oracle=${want}`);
+    if (BigInt(first.ret) !== want) {
+      fail(`expr@${seed}`, seed, "expr", src, `miscompile: main()=${first.ret}, oracle=${want}`);
     }
-    if (instance.exports.__rho_live_objects() !== 0) {
-      fail(`expr@${seed}`, seed, "expr", src, `leaked ${instance.exports.__rho_live_objects()}`);
+    if (first.live !== 0) {
+      fail(`expr@${seed}`, seed, "expr", src, `leaked ${first.live}`);
     }
     // The exact-value program is the cheapest semantic-oracle input there
     // is: the formatted text must return the same oracle value.
     const res = checkFormatter(src, `expr@${seed}`, seed, "expr");
-    await checkFormatterSemantics(res, src, `expr@${seed}`, seed, "expr", { out, ret }, undefined);
+    await checkFormatterSemantics(res, src, `expr@${seed}`, seed, "expr", { out: first.out, ret: first.ret }, undefined);
   } else if (mode === "gen") {
     const g = genProgram(r);
     await fuzzOne(r, seed, "gen", g.src, label, undefined, g);
@@ -8461,11 +8863,10 @@ async function fuzzSeed(r, seed, mode, label) {
     await fuzzOne(r, seed, "mut", src, label);
   } else if (mode === "stress") {
     const drawn = genStress(r);
-    if (typeof drawn === "string") {
-      await fuzzOne(r, seed, "stress", drawn, label);
-    } else {
-      await fuzzOne(r, seed, "stress", drawn.src, label, undefined, drawn.meta);
-    }
+    // The generator kind rides the meta, so a quarantine record names it
+    // alongside the seed and mode.
+    const meta = { ...(drawn.meta ?? {}), genKind: drawn.genKind };
+    await fuzzOne(r, seed, "stress", drawn.src, label, undefined, meta);
   } else if (mode === "multi") {
     const gen = genMulti(r);
     const files = Array.isArray(gen) ? gen : gen.files;
@@ -8546,10 +8947,21 @@ async function fuzzSeed(r, seed, mode, label) {
           spanLaw(fpc.result.diagnostics, files.map((f) => f[1]).join("\n---\n"), label, seed, "multi");
           if (!fpc.result.ok) {
             fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatted project must compile: ${fpc.result.diagnostics[0]?.message}`);
+          } else if (orig === null && wasQuarantined(seed)) {
+            // The original's quarantine owns the seed's verdict: the
+            // formatted text compiles the same program, so re-running it
+            // would only re-cross the same budget.
+            fmtSemSkipped++;
+            fmtSkip.quarantined++;
           } else {
             const frun = await runCompiled(fpc.result.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
             if (frun === null) {
-              fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), "formatted project exits where the original did not");
+              if (wasQuarantined(seed)) {
+                fmtSemSkipped++;
+                fmtSkip.quarantined++;
+              } else {
+                fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), "formatted project exits where the original did not");
+              }
             } else {
               if (frun.out !== orig.out) fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatter changed behavior (multi): stdout ${JSON.stringify(orig.out)} -> ${JSON.stringify(frun.out)}`);
               if (!typeEq(frun.ret, orig.ret)) fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatter changed behavior (multi): main() ${orig.ret} -> ${frun.ret}`);
@@ -8596,7 +9008,7 @@ async function fuzzSeed(r, seed, mode, label) {
     }
   } else if (mode === "extern") {
     const gen = genExternProgram(r);
-    await fuzzOne(r, seed, "extern", gen.src, label, gen.env);
+    await fuzzOne(r, seed, "extern", gen.src, label, gen.envSpecs);
   } else if (mode === "inflate") {
     const gen = genInflateCase(r);
     // The driver imports the std units through a virtual file map: the
@@ -8637,6 +9049,9 @@ async function fuzzSeed(r, seed, mode, label) {
       return;
     }
     if (run === null) {
+      // A quarantined seed's verdict is the record's; the driver never
+      // re-enters the program the watchdog killed.
+      if (wasQuarantined(seed)) return;
       fail(label, seed, "inflate", gen.src, "driver produced no run");
       return;
     }
@@ -8661,12 +9076,31 @@ async function fuzzSeed(r, seed, mode, label) {
         spanLaw(fpc.result.diagnostics, res.text, label, seed, "inflate");
         if (!fpc.result.ok) {
           fail(label, seed, "inflate", gen.src, `formatted driver must compile: ${fpc.result.diagnostics[0]?.message}`);
+        } else if (wasQuarantined(seed)) {
+          // The original's quarantine owns the seed's verdict; the formatted
+          // driver compiles the same program, so re-running it would only
+          // re-cross the same budget.
+          fmtSemSkipped++;
+          fmtSkip.quarantined++;
         } else {
-          let fout = "";
-          const finst = await instantiateRho(fpc.result.wasm.slice(), (t) => { fout += t; });
-          finst.exports.main();
-          if (fout !== run.out) fail(label, seed, "inflate", gen.src, `formatter changed behavior: ${JSON.stringify(run.out)} -> ${JSON.stringify(fout)}`);
-          fmtSemCompared++;
+          // The formatted driver's run executes in the bounded child like
+          // every other run; the unit's own law (no input traps) rides the
+          // verdicts the same way the original run's does.
+          const frun = await guardedRun(fpc.result.wasm, { rounds: 1 }, { label, seed, mode: "inflate", src: res.text });
+          if (frun.quarantined) {
+            fmtSemSkipped++;
+            fmtSkip.quarantined++;
+          } else if (frun.failed) {
+            fail(label, seed, "inflate", gen.src, `formatter threw: ${frun.failed}`);
+          } else if (frun.verdict.kind !== "ok") {
+            // The run's own throw propagates as the in-thread rerun's did —
+            // the driver's formatter-threw catch owns it.
+            throw verdictThrow(frun.verdict);
+          } else {
+            const fout = frun.verdict.results[0].out;
+            if (fout !== run.out) fail(label, seed, "inflate", gen.src, `formatter changed behavior: ${JSON.stringify(run.out)} -> ${JSON.stringify(fout)}`);
+            fmtSemCompared++;
+          }
         }
       }
     } catch (e) {
@@ -8675,14 +9109,25 @@ async function fuzzSeed(r, seed, mode, label) {
   }
 }
 
-const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile})`;
+const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile}, quarantined ${fmtSkip.quarantined})`;
 const familySummary = `families: manifest ${familyCounts.manifestAccepted} accepted / ${familyCounts.manifestRefused} refused (${familyCounts.manifestMutated} mutated, ${familyCounts.manifestDifferential} differential, ${familyCounts.manifestCompiled} compiled), surface ${familyCounts.surfaceRuns} runs + ${familyCounts.surfaceOomShapes} oom shapes, supply ${familyCounts.supplyReplays} replays + ${familyCounts.supplyLies} lies, routes ${familyCounts.routesAccepted} accepted / ${familyCounts.routesRefused} refused (${familyCounts.routesKeywordPins} keyword pins, ${familyCounts.routesGhostRefused} ghost refusals, ${familyCounts.routesCompiled} compiled, ${familyCounts.routesMutatedMiss} mutated entry misses, ${familyCounts.routesMutatedRefused} mutated refusals), fmtgen ${familyCounts.fmtgenCases} cases + ${familyCounts.fmtgenParsePins} parse pins, smap ${familyCounts.smapMaps} maps / ${familyCounts.smapEntries} entries (${familyCounts.smapEqualities} file-set equalities, ${familyCounts.smapEmbedded} embedded decodes, ${familyCounts.smapDeterministic} determinism pins, ${familyCounts.smapSkips} skips)`;
 const trapNames = { 1: "OOB", 2: "OOM", 3: "DIV", 4: "DEPTH", 5: "ASSERT" };
 const trappedTotal = Object.values(runTrapped).reduce((a, b) => a + b, 0);
 const trapSummary = trappedTotal === 0
   ? ""
   : `, ${trappedTotal} trapped runs abandoned (${Object.entries(runTrapped).map(([k, v]) => `${trapNames[k] ?? "?"}=${v}`).join(" ")})`;
+// A quarantined seed is a finding to preserve, never an ordinary trap or a
+// legal engine boundary: every breach prints its own line, lands its record
+// in tools/fuzz-quarantine/, and is named in the summary. The window's exit
+// status stays tied to the compiler's verdicts — a quarantine means the
+// containment worked, the record holds the evidence, and a resuming
+// supervisor moves past the last started seed; reding every ordinary
+// full-mix window on a contained, separately-tracked engine class would
+// hide the compiler's own failures behind the watchdog.
+const quarantineSummary = quarantined === 0
+  ? ""
+  : `, ${quarantined} quarantined (memory ${quarantineReasons.memory ?? 0}, timeout ${quarantineReasons.timeout ?? 0})`;
 console.log(failures === 0
-  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned, ${engineBoundaryHits} engine-boundary refusals${trapSummary}, ${fmtSummary}, ${familySummary}, ${((Date.now() - t0) / 1000) | 0}s`
-  : `FUZZ FAILED — ${failures} failure(s); see ${failDir}`);
+  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned, ${engineBoundaryHits} engine-boundary refusals${trapSummary}${quarantineSummary}, ${fmtSummary}, ${familySummary}, ${((Date.now() - t0) / 1000) | 0}s`
+  : `FUZZ FAILED — ${failures} failure(s); see ${failDir}${quarantineSummary}`);
 process.exit(failures === 0 ? 0 : 1);
