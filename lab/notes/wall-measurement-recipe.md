@@ -37,3 +37,12 @@ pnpm build && node lab/run.mjs --out results/<pass>.json
 - The quiet window is the bar for quoting walls without a load caveat: a
   number quoted outside `lab/results/` and the pages fed by it should come
   from a run that met the preconditions above, or must state its load.
+
+## Named budgets
+
+The memory-bounded runner's named ceilings and the measurements that moved them.
+
+- `pnpm test`'s ndarray leg (`tools/ndarray-tests.test.mjs`): defaults 2048/4096 MiB until 2026-12-28, when the ndarray storage/array suites (the
+  `NdArray[T]` handle and its views) pushed the leg's peak to 2150.5 MiB process / 2166.1 MiB tree (measured on an M4 Pro, one warm run, exit 0
+  under 4096/8192) — the leg now names 4096 MiB per process and 8192 MiB per tree in the root `test` script. Its prior peaks are in
+  `lab/results/memdiet-pool-ab.json`.
