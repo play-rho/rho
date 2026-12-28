@@ -1368,6 +1368,8 @@ export class Checker {
     libInstantiate?: readonly string[];
     /** The link dependencies' generic items, by surface module internal name. */
     linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
+    /** The project's modules in dependency order (each after its imports; root last). */
+    implCollectionOrder?: readonly string[];
     /** The build's `[abi] canonical = "flat"` policy: the flat boundary wire carries the inline groups. */
     canonicalFlat?: boolean;
   }) {
@@ -1383,11 +1385,15 @@ export class Checker {
     this.libraryBuild = opts?.libraryBuild === true;
     this.libInstantiateKeys = opts?.libInstantiate;
     this.linkDepGenericItems = opts?.linkDepGenericItems;
+    this.implCollectionOrder = opts?.implCollectionOrder;
     this.canonicalFlat = opts?.canonicalFlat === true;
   }
 
   /** The link dependencies' generic items, by surface module internal name. */
   linkDepGenericItems: ReadonlyMap<string, readonly string[]> | undefined;
+
+  /** The project's modules in dependency order (each after its imports; root last). */
+  implCollectionOrder: readonly string[] | undefined;
 
   /** The library build's `[lib.instantiate]` keys, when the build named any. */
   libInstantiateKeys: readonly string[] | undefined;
@@ -1696,6 +1702,8 @@ export interface Checker {
   supertraitClosure(traitName: string): string[];
   isSupertraitOf(superName: string, traitName: string): boolean;
   checkPendingSupertraitImpls(): void;
+  /** The impl block's rank in the driver's dependencies-first module list (see impls.ts). */
+  implCollectionRank(decl: ImplDecl): number;
   synthesizeInheritedDefaults(decl: ImplDecl, traitDecl: TraitDecl, mangle: (name: string) => string): void;
   checkBoundsSatisfied(
     bounds: TypeParamBound[] | undefined,

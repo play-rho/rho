@@ -2166,7 +2166,15 @@ return class extends Base {
     const implItems = module.items.filter((item) => item.kind === "ImplDecl") as ImplDecl[];
     const owned = implItems.filter((item) => item.originModule === "" || item.originModule === undefined);
     const imported = implItems.filter((item) => item.originModule !== "" && item.originModule !== undefined);
+    // implCollectionOrder puts a module after its imports: an impl header's
+    // instantiation reads the bounds its dependencies registered at their
+    // own collection — the load order interleaves siblings, so it must
+    // never decide whose impls answer. Stable, and the root's blocks rank
+    // last (the imports-first law).
     const implOrder = [...imported, ...owned];
+    if (this.implCollectionOrder !== undefined) {
+      implOrder.sort((a, b) => this.implCollectionRank(a) - this.implCollectionRank(b));
+    }
     for (const item of implOrder) {
       if (this.isFromJsonConversionImpl(item)) {
         this.collectFromJsonImpl(item);

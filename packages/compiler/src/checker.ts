@@ -247,6 +247,17 @@ export function checkModule(
      * generic item names the two fixes instead of a plain undefined name).
      */
     linkDepGenericItems?: ReadonlyMap<string, readonly string[]>;
+    /**
+     * The project's modules in dependency order (each module's internal name
+     * listed after every module it imports; the root last), built by the
+     * project driver from the load's import graph. The impl blocks collect
+     * in this order — a module's impl headers instantiate the generic types
+     * whose bounds read the impls its dependencies registered at their own
+     * collection, so the load order (which interleaves siblings) must never
+     * decide whose impls answer. Absent: the single-file path, whose order
+     * is the file's own.
+     */
+    implCollectionOrder?: readonly string[];
     /** The build's `[abi] canonical = "flat"` policy — the flat wire carries the inline groups at the boundary. */
     canonicalFlat?: boolean;
   },

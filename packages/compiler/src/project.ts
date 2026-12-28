@@ -3470,9 +3470,40 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
     }
     if (first.source === entry.source) mintAliases.set(record.name, first.name);
   }
+  // The impl blocks' collection order: each module listed after every module
+  // it (transitively) imports, the root last — a post-order walk of the
+  // load's import graph (cycles are refused at load, so the walk is a DAG).
+  // The checker collects impl blocks in this order: an imported impl
+  // header's instantiation reads the bounds its dependencies' impl blocks
+  // registered at their own collection, and the load order (which
+  // interleaves an importer's siblings between its dependencies) must never
+  // decide whose impls answer.
+  const importedModules = new Map<string, Set<string>>();
+  for (const info of state.order) {
+    const record = state.moduleOf.get(info);
+    if (record === undefined) continue;
+    let set = importedModules.get(record.name);
+    if (set === undefined) {
+      set = new Set();
+      importedModules.set(record.name, set);
+    }
+    for (const imp of info.imports) {
+      if (imp.module !== undefined) set.add(imp.module);
+    }
+  }
+  const implCollectionOrder: string[] = [];
+  const topoSeen = new Set<string>();
+  const visitImports = (name: string): void => {
+    if (topoSeen.has(name)) return;
+    topoSeen.add(name);
+    for (const dep of importedModules.get(name) ?? []) visitImports(dep);
+    implCollectionOrder.push(name);
+  };
+  for (const record of state.moduleOrder) visitImports(record.name);
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: !simdSurfaceEnabled(options.build),
     features: state.features,
+    implCollectionOrder,
     ...(options.build?.define !== undefined ? { define: options.build.define } : {}),
     // The host-surface gate: the build's `[host] wasi` setting (the
     // manifest's `[host]` table, the compiler option's spelling) and the

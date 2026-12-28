@@ -32,8 +32,10 @@ import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { loadGateSkip } from "./load-gate.mjs";
 
 // The CLI legs compile through the proof project's declared routes; the
-// install rides the repo's node_modules.
-ensureStdInstall(["std", "kernels"]);
+// install rides the repo's node_modules. The manifest declares ndarray
+// (the shared-span overlap proof), so its link installs beside std and
+// kernels — a fresh checkout's node_modules carries none of them.
+ensureStdInstall(["std", "kernels", "ndarray"]);
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(rootDir, "packages", "std");

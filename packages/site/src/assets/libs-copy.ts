@@ -157,6 +157,10 @@ export const LIBS_COPY: Copy = {
       "the dense row-major ndarray over `Array[i64]`, written in rho — the wide-integer twin (its copy walks an ordinary loop: the kernels package ships no i64 copy kernel).",
     "lib.tagline.ndarray/storage":
       "the ndarray package's storage slot: the error vocabulary the typed errors name, the owning buffer, and the two-case storage enum the handle holds its cells through.",
+    "lib.tagline.ndarray/numeric":
+      "the ndarray package's numeric half: arithmetic, the unary math and activation families, the comparison masks, the axis-aware reductions and statistics, the linear algebra and the sort/search surface, one implementation for every row of the dtype table.",
+    "lib.tagline.ndarray/anyarray":
+      "the erased handle: one byte buffer with a shape and a dtype tag and no type parameter, for data whose dtype is known only at run time (a file's header, a host's message).",
     "lib.tagline.ndarray/array":
       "the ndarray package's handle: one struct over the storage slot with an element offset and the inline shape and stride tables, the view names that share the buffer in O(1), the borrowing accessors, the equality and clone rules, and the pin entry point.",
     "lib.tagline.ndarray/numeric":
@@ -337,6 +341,10 @@ export const LIBS_COPY: Copy = {
       "`Array[i64]` 上的稠密行主多维数组，用 rho 写成——宽整数孪生（其拷贝走普通循环：kernels 包不附带 i64 拷贝内核）。",
     "lib.tagline.ndarray/storage":
       "ndarray 包的存储槽：类型化错误命名的错误词汇、持有缓冲，以及句柄借以保存其单元的两种情形的存储枚举。",
+    "lib.tagline.ndarray/numeric":
+      "ndarray 包的数值半面：算术、一元数学与激活族、比较掩码、按轴归约与统计、线性代数与排序/查找表面，对 dtype 表的每一行只用一份实现。",
+    "lib.tagline.ndarray/anyarray":
+      "擦除句柄：一个带形状与 dtype 标记、不带类型参数的字节缓冲，服务于运行时才知道 dtype 的数据（文件的头部、宿主的消息）。",
     "lib.tagline.ndarray/array":
       "ndarray 包的句柄：架在存储槽之上的一个结构体，带元素偏移与内联形状、步长表，以 O(1) 共享缓冲的视图名，借用访问器，相等与克隆规则，以及固定入口。",
     "lib.tagline.ndarray/numeric":
