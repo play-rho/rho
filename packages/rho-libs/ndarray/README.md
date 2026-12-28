@@ -466,18 +466,18 @@ healthy run, `Singular` on an exactly singular input),
 square-and-multiply), and `isPositiveDefinite` (a Cholesky attempt,
 no factor built). Every `*Into` form factors the caller's buffer in
 place: `luInto`'s answer and the caller's handle share the one buffer
-under the dense array's law (assignment shares), and a factorization
+(assignment shares), and a factorization
 refusal leaves the buffer's cells exactly as the walk abandoned them.
 
 Every routine answers `Result` with the one error type `LinErr` —
 `ShapeMismatch(axis, got, want)`, `Singular`,
 `NotPositiveDefinite`, `RankDeficient(rank)`, `NotFinite` — and the
-IEEE law holds: a NaN or infinite input answers `NotFinite` (each
+IEEE rules hold: a NaN or infinite input answers `NotFinite` (each
 routine scans its own inputs before any write), `det` underflows to
 zero and overflows to an infinity by the same honest rule, and no NaN
 or infinity ever reaches a caller as a silent finite wrong answer.
 
-The tolerances are stated numbers, pinned defaults. Every rank
+The tolerances are stated numbers with fixed defaults. Every rank
 decision compares a pivot against the relative tolerance
 
 ```
@@ -487,7 +487,7 @@ tol = ||A||∞ · ε · max(m, n)        ε = 2^-53 (f64 row), 2^-24 (f32 row)
 (`||A||∞` the induced infinity norm, the largest absolute row sum).
 Every routine that makes such a decision takes an optional tolerance
 argument (`tol: Option[f64]`, default `None`): `None` is the formula's
-number, `Some(t)` replaces it whole — `Some(0.0)` is the strict law
+number, `Some(t)` replaces it whole — `Some(0.0)` is the strict form
 where only an exact zero pivot refuses — and a negative value rides as
 zero. The defaults are surface: the suites pin them against the
 formula.
@@ -510,13 +510,13 @@ Above their measured block thresholds the factorizations run blocked:
 the panel through the diagonal rides the unblocked walk, the trailing
 update rides the kernels package's GEMM. The thresholds are measured,
 not guessed — `lab/results/linalg-blocked.json` records the
-blocked-vs-unblocked A/B per routine and width, and the landed width
-law sits at or below the measured wins (LU and Cholesky blocked from
+blocked-vs-unblocked A/B per routine and width, and the chosen
+thresholds sit at or below the measured wins (LU and Cholesky blocked from
 n = 128, QR from n = 256, block width 64; below the floor a routine is
 the unblocked walk itself). Both forms are deterministic — one fixed
 bit pattern per input under every build and engine; where the GEMM's
 rounded block sum replaces the step-by-step chain the two forms differ
-in the last bits, a documented per-form rounding, not a pinned one.
+in the last bits, a documented per-form rounding, named in the record.
 
 ```rho
 import "ndarray/dense";
@@ -552,10 +552,10 @@ pin the whole surface.
 The tests compile and run the whole surface (`tests/ndarray/
 linalg-*.test.rho`): the exact small systems bit for bit at both
 widths, the `P·A = L·U` and `Q·R` reconstructions, every typed refusal
-matched by variant and payload with the partial-state law, the forced
+matched by variant and payload with the partial-state guarantee, the forced
 pivot swap and the growth-2 system, the Hilbert systems against the
 exact reference tables, the tolerance boundary one epsilon either way,
-the in-place buffer sharing, and the phase-two derived battery — rank,
+the in-place buffer sharing, and the derived battery — rank,
 the condition estimate within its Hager factor, the matrix powers, the
 pivoted QR's rank reveal and permutation.
 

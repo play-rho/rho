@@ -81,4 +81,5 @@ unit named beside it. Every path named below is a file in the tree.
 | `ndarray/densei64` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
 | `ndarray/storage` | `tests/ndarray/handle.test.rho` | — |
 | `ndarray/array` | `tests/ndarray/handle.test.rho` | — |
+| `ndarray/linalg` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho` | — |
 | `tensors/tensors` | `tests/tensors/doors.test.rho`, `tests/tensors/hostile.test.rho`, `tests/tensors/versions.test.rho` | — |

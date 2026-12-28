@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The linalg blocked-vs-unblocked A/B (lab/results/linalg-blocked.json) —
- * the measured gate for the item-188 record's blocked law: a blocked
+ * the measured gate for the dense linear algebra record's blocked law: a blocked
  * routine is shown faster than its own unblocked form on large matrices,
  * the threshold recorded, per width.
  *
