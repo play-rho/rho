@@ -356,6 +356,15 @@ export interface PendingFnInstance {
   ownerBounds?: TypeParamBound[];
   /** Instantiation chain depth of this instance (runaway guard). */
   depth: number;
+  /**
+   * Drain bookkeeping: `checking` marks the instance whose body is on the
+   * checker's stack right now, `checked` marks one the drain already
+   * finished. A nested drain (a slice-returning generic call inside a body
+   * being checked) walks the queue past in-flight and finished entries
+   * instead of re-entering them, so the drain is re-entrancy safe.
+   */
+  checking?: boolean;
+  checked?: boolean;
 }
 
 /**
@@ -1039,6 +1048,14 @@ export class Checker {
   constBindings: Map<string, ConstArgValue> | undefined = undefined;
   /** Monomorphized function bodies waiting to be checked after top-level ones. */
   pendingInstances: PendingFnInstance[] = [];
+  /**
+   * Nesting count of `processPendingInstances` calls. A body checked during
+   * the drain can trigger a nested drain (a generic slice-returning callee
+   * whose owner set the call-site law reads before its own body is reached);
+   * only the outermost drain clears the queue, so a nested drain never drops
+   * entries the suspended outer drain has not visited yet.
+   */
+  pendingDrainDepth = 0;
   /** Nested generic-instantiation depth (types and instance bodies alike). */
   instanceDepth = 0;
   /**

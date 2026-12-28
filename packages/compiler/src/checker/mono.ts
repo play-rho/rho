@@ -920,49 +920,71 @@ return class extends Base {
     // tail, which made draining I queued instances O(I^2). Checking a body
     // appends new instances to this same array, so the cursor simply keeps
     // reading until it reaches the live length; semantics are unchanged.
-    let head = 0;
-    while (head < this.pendingInstances.length) {
-      const instance = this.pendingInstances[head++]!;
-      if (instance.depth > Checker.MAX_INSTANTIATION_DEPTH) {
-        this.error(
-          `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${instance.mangled}'; a generic type or function recurses without converging`,
-          instance.decl.nameSpan,
-          "E0227",
-        );
-        continue;
+    // The drain is re-entrant: checking a body can meet a slice-returning
+    // generic call whose owner set the call-site law drains for (see
+    // `recordSliceCallResult`), so a nested `processPendingInstances` runs
+    // while this frame is suspended inside `checkFnBody`. Each entry carries
+    // its own `checking`/`checked` marks: the nested drain skips the body
+    // that is on the stack right now (it cannot be checked twice, and its
+    // owner set stays unresolved — the caller's sound over-approximation
+    // handles that) and any body already finished, then walks on to the
+    // entries ahead. Only the outermost drain clears the queue, so the
+    // nested frame never drops entries the suspended outer frame still owns.
+    this.pendingDrainDepth++;
+    try {
+      let head = 0;
+      while (head < this.pendingInstances.length) {
+        const instance = this.pendingInstances[head++]!;
+        if (instance.checking === true || instance.checked === true) continue;
+        if (instance.depth > Checker.MAX_INSTANTIATION_DEPTH) {
+          this.error(
+            `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${instance.mangled}'; a generic type or function recurses without converging`,
+            instance.decl.nameSpan,
+            "E0227",
+          );
+          instance.checked = true;
+          continue;
+        }
+        instance.checking = true;
+        const prevBindings = this.typeBindings;
+        const prevConstBindings = this.constBindings;
+        const prevSelf = this.currentSelfType;
+        const prevParamBounds = this.instanceParamBounds;
+        const prevBounds = this.activeBounds;
+        this.typeBindings = instance.bindings;
+        this.constBindings = instance.constBindings;
+        this.currentSelfType = instance.selfType;
+        this.instanceParamBounds = instance.paramBounds;
+        // The body's type positions resolve against the declaration's own
+        // bounds (a projection `T.Item` reads the traits bounding `T`). An
+        // impl-materialized method joins its OWNER's merged bounds (the
+        // declaration's and the impl block's): inside the block the parameter
+        // carries every bound, and a projection spelled outside any bare
+        // parameter still resolves.
+        this.activeBounds =
+          instance.ownerBounds !== undefined && instance.ownerBounds.length > 0
+            ? [...instance.ownerBounds, ...(instance.decl.typeParamBounds ?? [])]
+            : instance.decl.typeParamBounds;
+        this.instanceDepth = instance.depth;
+        try {
+          this.checkFnBody(instance.decl, this.functions.get(instance.mangled)!);
+        } finally {
+          instance.checking = false;
+          instance.checked = true;
+          this.instanceDepth = 0;
+          this.typeBindings = prevBindings;
+          this.constBindings = prevConstBindings;
+          this.currentSelfType = prevSelf;
+          this.instanceParamBounds = prevParamBounds;
+          this.activeBounds = prevBounds;
+        }
       }
-      const prevBindings = this.typeBindings;
-      const prevConstBindings = this.constBindings;
-      const prevSelf = this.currentSelfType;
-      const prevParamBounds = this.instanceParamBounds;
-      const prevBounds = this.activeBounds;
-      this.typeBindings = instance.bindings;
-      this.constBindings = instance.constBindings;
-      this.currentSelfType = instance.selfType;
-      this.instanceParamBounds = instance.paramBounds;
-      // The body's type positions resolve against the declaration's own
-      // bounds (a projection `T.Item` reads the traits bounding `T`). An
-      // impl-materialized method joins its OWNER's merged bounds (the
-      // declaration's and the impl block's): inside the block the parameter
-      // carries every bound, and a projection spelled outside any bare
-      // parameter still resolves.
-      this.activeBounds =
-        instance.ownerBounds !== undefined && instance.ownerBounds.length > 0
-          ? [...instance.ownerBounds, ...(instance.decl.typeParamBounds ?? [])]
-          : instance.decl.typeParamBounds;
-      this.instanceDepth = instance.depth;
-      try {
-        this.checkFnBody(instance.decl, this.functions.get(instance.mangled)!);
-      } finally {
-        this.instanceDepth = 0;
-        this.typeBindings = prevBindings;
-        this.constBindings = prevConstBindings;
-        this.currentSelfType = prevSelf;
-        this.instanceParamBounds = prevParamBounds;
-        this.activeBounds = prevBounds;
+    } finally {
+      this.pendingDrainDepth--;
+      if (this.pendingDrainDepth === 0) {
+        this.pendingInstances = []; // fully drained; release the consumed entries
       }
     }
-    this.pendingInstances = []; // fully drained; release the consumed entries
   }
 
   /**
