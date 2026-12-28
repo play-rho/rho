@@ -282,10 +282,13 @@ side until the gate clears:
    rewrites read the loop tree, and the frozen-value law becomes a
    dataflow fact (a value whose chain never reaches the induction)
    instead of a copy-chase.
-6. **Unrolling** (today `unroll.ts`, with `lcgunroll.ts`'s recurrence
-   rewrite beside it). The counting-loop unroll reads trip counts from
-   the range analysis on the loop tree. The growth budget and the size
-   level's stand-down carry over unchanged.
+6. **Unrolling** (today `unroll.ts`, with the legacy LCG-recurrence
+   pass beside it; after the flip both live on the substrate —
+   `oir/unroll.ts` carries `oirCountingUnrollLoops` and
+   `oirLcgUnrollLoops`, the MIR treatments `mirunroll.ts` and
+   `mirlcgunroll.ts` beside them). The counting-loop unroll reads trip
+   counts from the range analysis on the loop tree. The growth budget
+   and the size level's stand-down carry over unchanged.
 7. **SIMD vectorization** (today `vec.ts`). Last, highest-risk, and
    the pass whose MIR form is most spelling-bound. Legality comes from
    the declared analyses (dependence distance on the loop tree, alias
@@ -624,7 +627,19 @@ decision above: the optimizer moves whole, and the move is in flight.
   reads), the build-law voiding edges (a foreign call, an alias parked in
   a multi-write local, a second build loop), affine-offset details; the
   downstream strength/unroll misses ride these (the register claims
-  sites the bounds pass did not elide). The measured run-cost of the
+  sites the bounds pass did not elide). Two measured size pins outside
+  the six files ride the same accounting and were missing from this
+  paragraph's first count: `const-use.test.ts`'s luma-fill push probe
+  (recorded 6191 against the legacy pass's output; the flipped tree
+  answers 6161 — the substrate folds the push shape 30 bytes tighter)
+  and its set-fill probe (recorded 5834; the flipped tree answers 5974
+  — the substrate's set-value reposition does not yet lift the
+  four-channel byte-set shape, ~35 re-materialized chain links at ~4
+  bytes apiece). Both pins' value and refusal neighbors pass and the
+  differential gate holds the observable face corpus-wide, so the
+  deltas are size, not behavior; the pins stay red pending the
+  substrate cure exactly like the fingerprints, and this paragraph is
+  their record. The measured run-cost of the
   biggest named miss: the snapshot-bound loop answers ~1.28x the legacy
   pipeline's at best-of-interleaved-rounds (the len-bound and
   param-bound shapes hold at ~1.03-1.04x). Where the substrate refuses a
