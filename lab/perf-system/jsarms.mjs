@@ -255,7 +255,15 @@ export function decodeBf16Bits(h) {
   return bitsToF32(sign | (exp << 23) | (man << 16));
 }
 
-/** f16 encode, RNE (the compiler's inline law). */
+/** f16 encode, RNE (the compiler's inline law, `lower/halffloat.ts`):
+ * the normal band rounds at the fixed cut 13, the subnormal band rounds
+ * the 24-bit significand at the variable cut s = 126 - exp (the RNE
+ * trick generalized to the variable shift). The subnormal cut was
+ * previously spelled 125 - exp here — an off-by-one against the
+ * compiler's law that doubled every f16 subnormal on re-encode, hidden
+ * inside the value law's 1e-6 relative tolerance; corrected to the
+ * compiler's cut (the committed census record's convert-row js checksums
+ * predate the fix by a hair inside that same tolerance). */
 export function encodeF16Bits(x) {
   const f = Math.fround(x);
   const bits = float32Bits(f) | 0;
@@ -266,7 +274,7 @@ export function encodeF16Bits(x) {
   const exp = abs >> 23;
   const man = abs & 0x7fffff;
   let out = 0;
-  if (exp === 255) {
+  if (exp >= 143) {
     out = 0x7c00;
   } else if (exp >= 113) {
     let e16 = exp - 112;
@@ -280,7 +288,7 @@ export function encodeF16Bits(x) {
     out = e16 > 30 ? 0x7c00 : (e16 << 10) | m16;
   } else if (exp >= 102) {
     const m = man | 0x800000;
-    const sh = 125 - exp;
+    const sh = 126 - exp;
     const q = m >>> sh;
     const rem = m & ((1 << sh) - 1);
     const half = 1 << (sh - 1);
