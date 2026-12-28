@@ -205,6 +205,40 @@ ${lit}
 }
 
 /**
+ * One function holding many small loops over a wide fill/copy field. Each
+ * block adds a fill loop (a local-bound store loop, the shape the unswitch
+ * bound gate walks) and a copy/read loop (a get-only loop with a +2 step, so
+ * the unroll step gate refuses it without consuming the per-function rewrite
+ * cap). Both loops are rejected at candidate gates rather than rewritten, so
+ * the field stays wide through the whole discovery walk.
+ */
+function wideFillCopyField(n: number): string {
+  const parts = [
+    "fn main() -> i32 {",
+    "  let mut field: Array[i32] = Array.new(256, 0);",
+    "  let mut acc = 0;",
+    "  let fillSpan = 8;",
+    "  let copySpan = 65;",
+    "  let mut i = 0;",
+    "  let mut j = 0;",
+  ];
+  for (let k = 0; k < n; k++) {
+    parts.push(`  i = 0;
+  while i < fillSpan {
+    field[i] = ${k};
+    i += 1;
+  }
+  j = 0;
+  while j < copySpan {
+    acc += field[j];
+    j += 2;
+  }`);
+  }
+  parts.push("  field[0] + acc", "}");
+  return parts.join("\n");
+}
+
+/**
  * One monomorphized instance per distinct nominal struct: each `use_i` calls
  * the generic `wrap`, which calls the generic `id`, so checking enqueues ~3
  * bodies per function and the monomorphization queue drains tens of
@@ -428,6 +462,12 @@ describe("compile scaling cadence", () => {
     const gate = scalingWallGate(t);
     if (gate.skipped) return;
     assertScalingCadence(t, gate, "wide-struct", wideStruct, 1000);
+  });
+
+  it("a wide fill/copy loop field scales without a quadratic blowup", (t) => {
+    const gate = scalingWallGate(t);
+    if (gate.skipped) return;
+    assertScalingCadence(t, gate, "wide-fill-copy-field", wideFillCopyField, 25);
   });
 
   it("a 16000-field struct literal compiles well under a sixth of a second", (t) => {
