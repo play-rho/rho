@@ -57,7 +57,9 @@
 
 import "ops";
 import "protocol";
+import "shared";
 import "std/math";
+import "std/parallel";
 import "vector";
 
 // The fixed block size of the reduction order.
@@ -885,4 +887,259 @@ pub fn normInf[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector
     i += 1;
   }
   return Ok(best);
+}
+
+// ---------------------------------------------- the range-parallel arms ---
+// The threads build's pooled face over THE REDUCTION ORDER: the cell
+// range is cut into the same blocks of 8192, each block is accumulated
+// by the same fixed lane schedule, and the block results are combined in
+// block index order — ONE algorithm, whose only freedom is which worker
+// computes which block. The workers write their per-BLOCK partials into
+// a span of the shared arena (one accumulator per block, disjoint cells,
+// the fixed contiguous split over the BLOCK range), and the owning
+// thread folds them in block order after the arrivals — the fold tree is
+// the serial walk's fold tree, so the pooled answer is the serial answer
+// BIT for BIT at every worker count. Below the measured threshold the
+// driver runs the same walk over the whole block range and folds — the
+// same algorithm, one worker's worth of blocks.
+
+/// The reduction arm's measured threshold in cells: at or above it the
+/// pooled driver publishes to the pool, below it the serial walk runs.
+/// The number is the record's (lab/results/threads-arms.json — the
+/// interleaved serial/pooled rounds per engine, the crossing named); a
+/// change lands as a record amendment with its measured record (the
+/// numeric-surface spec's threads-arms section, section 20's policy).
+#[cfg(threads)]
+pub fn sumSharedThreshold() -> i32 {
+  return SUM_SHARED_CELLS;
+}
+
+// The wired threshold constant — see `sumSharedThreshold` for the law.
+const SUM_SHARED_CELLS: i32 = 16384;
+
+// The pool's per-block partial stride: the f32 row accumulates in f32
+// (four bytes), every other bound row accumulates in an eight-byte
+// accumulator (f64, i64, u64).
+fn sumSharedStride[T: protocol.Dtype]() -> i32 {
+  if T.TAG == 1 {
+    return 4;
+  }
+  return 8;
+}
+
+// One span cell as the row's compute value — the TAG match the ndarray
+// package's `spanCellLoad` door spells (kernels cannot import that
+// door; the bound is the same six full-width rows).
+fn sumSharedCell[T: protocol.Dtype + protocol.Real](base: i32, i: i32) -> T.Compute {
+  let addr = base + i * T.WIDTH;
+  match T.TAG {
+    0 => return shared.loadF64(addr) as T.Compute,
+    1 => return shared.loadF32(addr) as T.Compute,
+    6 => return shared.loadI64(addr) as T.Compute,
+    7 => return shared.loadI32(addr) as T.Compute,
+    10 => return shared.loadI64(addr) as u64 as T.Compute,
+    _ => return shared.loadI32(addr) as u32 as T.Compute,
+  }
+}
+
+/// The sum arm's worker half: worker `workerId` of a `workers`-worker
+/// pool computes the per-BLOCK partials of `sum(x[0..n])` for the blocks
+/// the fixed contiguous split hands it (`std/parallel.sliceStart` /
+/// `sliceLen` over the BLOCK range — one block to exactly one worker),
+/// each block accumulated by the lane schedule `sum` spells, each
+/// partial stored to its block's cell of `partials` (stride
+/// `sumSharedStride[T]()`). The pool's coordination is the caller's
+/// (`workerMain`'s waitGo/arrive loop, std/parallel's documented
+/// recipe): this face runs ONE published chunk.
+///
+/// WORKER-SAFE MEANS ALLOCATION-FREE. A worker body receives raw words
+/// and must not touch the heap — the allocator and every RC header are
+/// the owning thread's (the shared-memory section's law), so the face
+/// answers a VERDICT CODE, never an enum: `0` the blocks ran, `1` a span
+/// was stale (nothing written), `2` the partials span lacks
+/// `blockCount * stride` bytes (nothing written). Both spans must be
+/// LIVE; a negative `n` answers the empty walk. The schedule is `sum`'s
+/// word for word, so a pooled answer is the serial answer bit for bit
+/// whatever the worker count (the fold's law is `sumSharedFold`'s).
+#[cfg(threads)]
+pub fn sumSharedWorker[T: protocol.Dtype + protocol.Real](
+  n: i32,
+  x: shared.NdSpan,
+  partials: shared.NdSpan,
+  workers: i32,
+  workerId: i32,
+) -> i32 {
+  if n <= 0 {
+    return 0;
+  }
+  if !shared.spanIsLive(x) {
+    return 1;
+  }
+  if !shared.spanIsLive(partials) {
+    return 1;
+  }
+  let blocks = (n + REDUCE_BLOCK - 1) / REDUCE_BLOCK;
+  let stride = sumSharedStride[T]();
+  if blocks * stride > shared.spanLen(partials) {
+    return 2;
+  }
+  let xBase = shared.spanBase(x);
+  let pBase = shared.spanBase(partials);
+  let lanes = T.Compute.LANES;
+  let b0 = parallel.sliceStart(blocks, workers, workerId);
+  let bEnd = b0 + parallel.sliceLen(blocks, workers, workerId);
+  let mut b = b0;
+  while b < bEnd {
+    let bs = b * REDUCE_BLOCK;
+    let mut be = bs + REDUCE_BLOCK;
+    if be > n {
+      be = n;
+    }
+    let mut a0 = T.Compute.widen(T.Compute.zero());
+    let mut a1 = T.Compute.widen(T.Compute.zero());
+    let mut a2 = T.Compute.widen(T.Compute.zero());
+    let mut a3 = T.Compute.widen(T.Compute.zero());
+    let mut i = bs;
+    while i + lanes <= be {
+      a0 = a0 + T.Compute.widen(sumSharedCell[T](xBase, i));
+      a1 = a1 + T.Compute.widen(sumSharedCell[T](xBase, i + 1));
+      if lanes == 4 {
+        a2 = a2 + T.Compute.widen(sumSharedCell[T](xBase, i + 2));
+        a3 = a3 + T.Compute.widen(sumSharedCell[T](xBase, i + 3));
+      }
+      i += lanes;
+    }
+    let r = be - i;
+    let mut k = 0;
+    while k < r {
+      let w = T.Compute.widen(sumSharedCell[T](xBase, i + k));
+      if k == 0 {
+        a0 = a0 + w;
+      } else if k == 1 {
+        a1 = a1 + w;
+      } else {
+        a2 = a2 + w;
+      }
+      k += 1;
+    }
+    let mut block = a0 + a1;
+    if lanes == 4 {
+      block = a0 + a1 + (a2 + a3);
+    }
+    let pAddr = pBase + b * stride;
+    match T.TAG {
+      0 => shared.storeF64(pAddr, block as f64),
+      1 => shared.storeF32(pAddr, block as f32),
+      _ => shared.storeI64(pAddr, block as i64),
+    }
+    b += 1;
+  }
+  return 0;
+}
+
+/// The sum arm's fold: the owning thread combines the pool's per-block
+/// partials in BLOCK INDEX order — `total = total + partial` left to
+/// right, the serial walk's own fold tree — and truncates the
+/// accumulator to the row's compute type. The spans must be LIVE
+/// (`KerErr.SpanStale`) and `partials` must hold `blockCount * stride`
+/// bytes (`KerErr.BufferTooSmall`). An empty `n` answers zero. This is
+/// the second half of `sum`'s algorithm: the worker faces compute the
+/// same per-block results the serial walk computes, and this fold
+/// combines them in the order the serial walk combines them, so the
+/// answer depends on the length and the values alone — never on the
+/// worker count.
+#[cfg(threads)]
+pub fn sumSharedFold[T: protocol.Dtype + protocol.Real](
+  n: i32,
+  partials: shared.NdSpan,
+) -> Result[T.Compute, vector.KerErr] {
+  let zero = T.Compute.truncate(T.Compute.widen(T.Compute.zero()));
+  if n <= 0 {
+    return Ok(zero);
+  }
+  if !shared.spanIsLive(partials) {
+    return Err(vector.KerErr.SpanStale);
+  }
+  let blocks = (n + REDUCE_BLOCK - 1) / REDUCE_BLOCK;
+  let stride = sumSharedStride[T]();
+  if blocks * stride > shared.spanLen(partials) {
+    return Err(vector.KerErr.BufferTooSmall(blocks * stride, shared.spanLen(partials)));
+  }
+  let pBase = shared.spanBase(partials);
+  let mut total = T.Compute.widen(T.Compute.zero());
+  let mut b = 0;
+  while b < blocks {
+    let pAddr = pBase + b * stride;
+    let part = match T.TAG {
+      0 => shared.loadF64(pAddr) as T.Compute.Acc,
+      1 => shared.loadF32(pAddr) as T.Compute.Acc,
+      10 => shared.loadI64(pAddr) as u64 as T.Compute.Acc,
+      _ => shared.loadI64(pAddr) as T.Compute.Acc,
+    };
+    total = total + part;
+    b += 1;
+  }
+  return Ok(T.Compute.truncate(total));
+}
+
+/// The sum arm's pooled driver — the owning thread's call. At or above
+/// `sumSharedThreshold()` cells with two or more workers it publishes
+/// ONE chunk (`std/parallel.publishChunk(seq, n)`) and parks in
+/// `waitChunk` until every worker's arrival: each pool member runs
+/// `sumSharedWorker` over its own blocks (the program's `workerMain`
+/// loop wires the face to its published words — the pool recipe's
+/// shape), then the driver folds the partials in block order and
+/// answers `(the sequence it published, the sum)` — keep counting from
+/// that sequence. Below the threshold, or with fewer than two workers,
+/// it runs the same walk over the whole block range (one worker's worth
+/// of blocks) and answers `(-1, the sum)` — nothing was published; the
+/// caller's sequence does not move. The validations are answered before
+/// anything is published: a stale span answers `KerErr.SpanStale`, a
+/// short partials span `KerErr.BufferTooSmall`, with the pool unparked
+/// and nothing written.
+///
+/// The answer law is THE REDUCTION ORDER's: the blocks, the lane
+/// schedule and the fold order are the serial walk's own, so the pooled
+/// answer equals the serial answer bit for bit at every worker count —
+/// and equals `sum` over the same cells (the proof holds the three
+/// together).
+#[cfg(threads)]
+pub fn sumSharedPooled[T: protocol.Dtype + protocol.Real](
+  n: i32,
+  x: shared.NdSpan,
+  partials: shared.NdSpan,
+  workers: i32,
+  seq: i32,
+) -> Result[(i32, T.Compute), vector.KerErr] {
+  let zero = T.Compute.truncate(T.Compute.widen(T.Compute.zero()));
+  if n <= 0 {
+    return Ok((-1, zero));
+  }
+  if !shared.spanIsLive(x) {
+    return Err(vector.KerErr.SpanStale);
+  }
+  if !shared.spanIsLive(partials) {
+    return Err(vector.KerErr.SpanStale);
+  }
+  let blocks = (n + REDUCE_BLOCK - 1) / REDUCE_BLOCK;
+  let stride = sumSharedStride[T]();
+  if blocks * stride > shared.spanLen(partials) {
+    return Err(vector.KerErr.BufferTooSmall(blocks * stride, shared.spanLen(partials)));
+  }
+  if n < SUM_SHARED_CELLS || workers < 2 {
+    let verdict = sumSharedWorker[T](n, x, partials, 1, 0);
+    if verdict != 0 {
+      return Err(vector.KerErr.SpanStale);
+    }
+    match sumSharedFold[T](n, partials) {
+      Ok(v) => return Ok((-1, v)),
+      Err(e) => return Err(e),
+    }
+  }
+  parallel.publishChunk(seq, n);
+  parallel.waitChunk();
+  match sumSharedFold[T](n, partials) {
+    Ok(v) => return Ok((seq, v)),
+    Err(e) => return Err(e),
+  }
 }

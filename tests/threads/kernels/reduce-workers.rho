@@ -1,0 +1,406 @@
+// The float reduction arm's pooled proof (reduce.sumSharedPooled /
+// sumSharedWorker / sumSharedFold): one shared arena, the input span and
+// the per-block partials span resident in it, the pool computing the
+// blocked fixed-order partials while the heap `reduce.sum` computes the
+// same sum over the same words — the answers must match BIT for BIT,
+// whatever the scheduler did with the workers. The f32 and the f64 rows
+// both run; the small shape (100 cells) answers -1 below the arm's
+// threshold and runs the serial walk — the gate pin.
+//
+// The protocol (the region's own layout; the arena rides the tail):
+//
+//   db+0   the mode word — 0 = the arm's true face, 1 = the REGRESSED
+//          twin (per-WORKER partials in left-to-right order, the exact
+//          association corruption the blocked order exists to refuse);
+//          the tools harness rewrites regressed() to stage it
+//   db+4   the accumulator width of the round (8 = f64, 4 = f32)
+//   db+8   n (the cell count)
+//   db+12  x's span base     db+16  the partials span's base
+//   db+20  the generation    db+24  the arena's base
+//   db+28  the block count   db+32 + id*4  each worker's recorded block start
+//   db+48 + id*4  each worker's verdict (0 ran)
+//
+// The workers read the words through atomic loads AFTER the publish, run
+// the arm's worker face over their blocks, and arrive; main parks in the
+// driver's waitChunk until the round closes, then folds in block order.
+//
+// The workers() constant must equal the --workers count the run passes:
+// main's arrival barrier sizes itself from it (the pool recipe's law).
+import "kernels/reduce";
+import "kernels/shared";
+import "kernels/vector";
+import "std/atomic";
+import "std/parallel";
+
+fn workers() -> i32 {
+  2
+}
+
+fn regressed() -> i32 {
+  0
+}
+
+fn nCells() -> i32 {
+  100000
+}
+
+const DB_MODE: i32 = 0;
+
+const DB_W: i32 = 4;
+
+const DB_N: i32 = 8;
+
+const DB_X: i32 = 12;
+
+const DB_P: i32 = 16;
+
+const DB_GEN: i32 = 20;
+
+const DB_ARENA: i32 = 24;
+
+const DB_BLOCKS: i32 = 28;
+
+const DB_START0: i32 = 32;
+
+const DB_VERDICT0: i32 = 48;
+
+const REGION_TAIL: i32 = 256;
+
+const ARENA_BYTES: i32 = 1900000;
+
+const SMALL_N: i32 = 100;
+
+const REDUCE_BLOCK: i32 = 8192;
+
+fn blocksOf(n: i32) -> i32 {
+  return (n + REDUCE_BLOCK - 1) / REDUCE_BLOCK;
+}
+
+// One LCG step's value in [-0.5, 0.5) — the fill every surface here
+// shares (the spans and the heap arrays carry the identical sequence per
+// width).
+fn fillArray32(mut xs: Array[f32], n: i32, seed: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn fillArray64(mut xs: Array[f64], n: i32, seed: i32) {
+  let one: f64 = 1.0;
+  let scale: f64 = one / 8388608.0;
+  let half: f64 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f64 * scale - half;
+    i += 1;
+  }
+}
+
+fn spanFillF32(base: i32, n: i32, seed: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    shared.storeF32(base + i * 4, u as f32 * scale - half);
+    i += 1;
+  }
+}
+
+fn spanFillF64(base: i32, n: i32, seed: i32) {
+  let one: f64 = 1.0;
+  let scale: f64 = one / 8388608.0;
+  let half: f64 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    shared.storeF64(base + i * 8, u as f64 * scale - half);
+    i += 1;
+  }
+}
+
+fn allocSpan(arena: shared.SharedArena, byteLen: i32, what: string) -> shared.NdSpan {
+  let mut out = shared.NdSpan { base: 0, byteLen: 0, generation: 0, arena: 0 };
+  match arena.alloc(byteLen) {
+    Ok(s) => {
+      out = s;
+    },
+    Err(e) => unreachable("the arena holds ${what}: ${vector.errMsg(e)}"),
+  }
+  return out;
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let db = parallel.dataBase();
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else {
+      let mode = atomic.loadI32(db + DB_MODE);
+      let w = atomic.loadI32(db + DB_W);
+      let n = atomic.loadI32(db + DB_N);
+      let arenaBase = atomic.loadI32(db + DB_ARENA);
+      let gen = atomic.loadI32(db + DB_GEN);
+      let stride = if w == 8 { 8 } else { 4 };
+      let blocks = atomic.loadI32(db + DB_BLOCKS);
+      let x = shared.NdSpan {
+        base: atomic.loadI32(db + DB_X),
+        byteLen: n * w,
+        generation: gen,
+        arena: arenaBase,
+      };
+      let partials = shared.NdSpan {
+        base: atomic.loadI32(db + DB_P),
+        byteLen: blocks * stride,
+        generation: gen,
+        arena: arenaBase,
+      };
+      if mode == 1 {
+        // THE REGRESSED TWIN: per-WORKER partials — each worker reduces
+        // its whole block range into ONE left-to-right accumulator and
+        // the fold combines per-worker sums. The association corruption
+        // the blocked order exists to refuse: the answer drifts from the
+        // serial walk's bits. The planted shape the equality gate exists
+        // to catch: main's bit-for-bit compare fails, the run exits
+        // nonzero.
+        let xBase = shared.spanBase(x);
+        let pBase = shared.spanBase(partials);
+        let b0 = parallel.sliceStart(blocks, workers(), workerId);
+        let bEnd = b0 + parallel.sliceLen(blocks, workers(), workerId);
+        atomic.storeI32(db + DB_START0 + workerId * 4, b0);
+        if w == 8 {
+          let mut acc: f64 = 0.0;
+          let mut b = b0;
+          while b < bEnd {
+            let bs = b * REDUCE_BLOCK;
+            let mut be = bs + REDUCE_BLOCK;
+            if be > n {
+              be = n;
+            }
+            let mut i = bs;
+            while i < be {
+              acc = acc + shared.loadF64(xBase + i * 8);
+              i += 1;
+            }
+            b += 1;
+          }
+          shared.storeF64(pBase + workerId * 8, acc);
+        } else {
+          let mut acc: f32 = 0.0;
+          let mut b = b0;
+          while b < bEnd {
+            let bs = b * REDUCE_BLOCK;
+            let mut be = bs + REDUCE_BLOCK;
+            if be > n {
+              be = n;
+            }
+            let mut i = bs;
+            while i < be {
+              acc = acc + shared.loadF32(xBase + i * 4);
+              i += 1;
+            }
+            b += 1;
+          }
+          shared.storeF32(pBase + workerId * 4, acc);
+        }
+      } else {
+        // The arm's true worker face: the block split, the lane schedule
+        // per block, the per-block partials — allocation-free, the
+        // verdict code riding a region cell.
+        let mut verdict = 0;
+        if w == 8 {
+          verdict = reduce.sumSharedWorker[f64](n, x, partials, workers(), workerId);
+        } else {
+          verdict = reduce.sumSharedWorker[f32](n, x, partials, workers(), workerId);
+        }
+        if verdict != 0 {
+          atomic.storeI32(db + DB_VERDICT0 + workerId * 4, verdict);
+        }
+        let b0 = parallel.sliceStart(blocks, workers(), workerId);
+        atomic.storeI32(db + DB_START0 + workerId * 4, b0);
+      }
+      parallel.arrive(workers());
+      seen = seq;
+    }
+  }
+  0
+}
+
+fn roundWords(db: i32, w: i32, n: i32, xSpan: shared.NdSpan, pSpan: shared.NdSpan, seq: i32) {
+  let stride = if w == 8 { 8 } else { 4 };
+  atomic.storeI32(db + DB_W, w);
+  atomic.storeI32(db + DB_N, n);
+  atomic.storeI32(db + DB_X, shared.spanBase(xSpan));
+  atomic.storeI32(db + DB_P, shared.spanBase(pSpan));
+  atomic.storeI32(db + DB_GEN, shared.spanGeneration(xSpan));
+  atomic.storeI32(db + DB_BLOCKS, blocksOf(n));
+  let mut id = 0;
+  while id < 4 {
+    atomic.storeI32(db + DB_START0 + id * 4, -1);
+    atomic.storeI32(db + DB_VERDICT0 + id * 4, 0);
+    id += 1;
+  }
+}
+
+fn main() -> i32 {
+  let w = workers();
+  let n = nCells();
+  let blocks = blocksOf(n);
+  let db = parallel.dataBase();
+  let arena = shared.arenaInit(db + REGION_TAIL, ARENA_BYTES);
+  let mut bad = 0;
+  atomic.storeI32(db + DB_MODE, regressed());
+  atomic.storeI32(db + DB_ARENA, db + REGION_TAIL);
+
+  // The spans and the heap arrays carry the same LCG words per width.
+  let x64 = allocSpan(arena, n * 8, "x64");
+  let p64 = allocSpan(arena, blocks * 8, "p64");
+  let x32 = allocSpan(arena, n * 4, "x32");
+  let p32 = allocSpan(arena, blocks * 4, "p32");
+  spanFillF64(shared.spanBase(x64), n, 123456789);
+  spanFillF32(shared.spanBase(x32), n, 123456789);
+  let mut hx64: Array[f64] = Array.new(n, 0.0);
+  let mut hx32: Array[f32] = Array.new(n, 0.0);
+  fillArray64(hx64, n, 123456789);
+  fillArray32(hx32, n, 123456789);
+
+  // The heap reference (the ONE algorithm's heap face).
+  let heap64 = reduce.sum[f64](hx64[0..n]);
+  let heap32 = reduce.sum[f32](hx32[0..n]);
+
+  // THE POOLED ROUND (f64): the driver publishes, the workers run their
+  // blocks, the driver folds the partials in block order.
+  roundWords(db, 8, n, x64, p64, 1);
+  let got64 = reduce.sumSharedPooled[f64](n, x64, p64, w, 1);
+  let mut pub64 = -2;
+  let mut total64: f64 = 0.0;
+  match got64 {
+    Ok(pair) => {
+      pub64 = pair.0;
+      total64 = pair.1;
+    },
+    Err(e) => {
+      print("FAIL f64 driver: ${vector.errMsg(e)}");
+      return 1;
+    },
+  }
+  if pub64 != 1 {
+    bad += 1;
+    print("FAIL the f64 round answered ${pub64}");
+  }
+  if total64.toBits() != heap64.unwrapOr(0.0).toBits() {
+    bad += 1;
+    print("FAIL f64 pooled ${total64} vs heap ${heap64.unwrapOr(0.0)}");
+  }
+  // The split's law: worker 0 owns block 0, the last recorded start plus
+  // its length covers the block range; every verdict clean.
+  let s0 = atomic.loadI32(db + DB_START0);
+  if s0 != 0 {
+    bad += 1;
+    print("FAIL the f64 split start ${s0}");
+  }
+  let sLast = atomic.loadI32(db + DB_START0 + (w - 1) * 4);
+  let lLast = parallel.sliceLen(blocks, w, w - 1);
+  if sLast + lLast != blocks {
+    bad += 1;
+    print("FAIL the f64 block cover ${sLast}+${lLast}");
+  }
+  let mut id = 0;
+  while id < w {
+    let v = atomic.loadI32(db + DB_VERDICT0 + id * 4);
+    if v != 0 {
+      bad += 1;
+      print("FAIL worker ${id} verdict ${v}");
+    }
+    id += 1;
+  }
+
+  // THE POOLED ROUND (f32).
+  roundWords(db, 4, n, x32, p32, 2);
+  let got32 = reduce.sumSharedPooled[f32](n, x32, p32, w, 2);
+  let mut pub32 = -2;
+  let mut total32: f32 = 0.0;
+  match got32 {
+    Ok(pair) => {
+      pub32 = pair.0;
+      total32 = pair.1;
+    },
+    Err(e) => {
+      print("FAIL f32 driver: ${vector.errMsg(e)}");
+      return 1;
+    },
+  }
+  if pub32 != 2 {
+    bad += 1;
+    print("FAIL the f32 round answered ${pub32}");
+  }
+  if total32.toBits() != heap32.unwrapOr(0.0).toBits() {
+    bad += 1;
+    print("FAIL f32 pooled ${total32} vs heap ${heap32.unwrapOr(0.0)}");
+  }
+  let s0f = atomic.loadI32(db + DB_START0);
+  if s0f != 0 {
+    bad += 1;
+    print("FAIL the f32 split start ${s0f}");
+  }
+  let sLastF = atomic.loadI32(db + DB_START0 + (w - 1) * 4);
+  if sLastF + parallel.sliceLen(blocks, w, w - 1) != blocks {
+    bad += 1;
+    print("FAIL the f32 block cover ${sLastF}");
+  }
+
+  // THE GATE PIN: below the threshold the driver answers -1 (serial,
+  // nothing published) and the serial walk's sum equals the heap sum.
+  let sn = SMALL_N;
+  let xs = allocSpan(arena, sn * 8, "xs");
+  let ps = allocSpan(arena, 8, "ps");
+  spanFillF64(shared.spanBase(xs), sn, 24681357);
+  let mut hs64: Array[f64] = Array.new(sn, 0.0);
+  fillArray64(hs64, sn, 24681357);
+  let heapSmall = reduce.sum[f64](hs64[0..sn]);
+  match reduce.sumSharedPooled[f64](sn, xs, ps, w, 99) {
+    Ok(pair) => {
+      if pair.0 != -1 {
+        bad += 1;
+        print("FAIL the gate published ${pair.0} below the threshold");
+      }
+      if pair.1.toBits() != heapSmall.unwrapOr(0.0).toBits() {
+        bad += 1;
+        print("FAIL the small walk ${pair.1} vs heap ${heapSmall.unwrapOr(0.0)}");
+      }
+    },
+    Err(e) => {
+      bad += 1;
+      print("FAIL the small call refused: ${vector.errMsg(e)}");
+    },
+  }
+
+  parallel.shutdown();
+  if bad == 0 {
+    print("reducepool=ok workers=${w} f64=f32=heap gate=serial-below");
+    0
+  } else {
+    print("reducepool=failed checks=${bad}");
+    1
+  }
+}
