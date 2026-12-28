@@ -140,38 +140,38 @@ name — 160 bytes, byte for byte the committed golden fixture the suite
 verifies:
 
 ```text
-00000000  52 48 4f 54 4e 53 52 00  magic "RHOTNSR\0"
+00000000  52 48 4F 54 4E 53 52 00  magic "RHOTNSR\0"
 00000008  01 00                    version major 1
-0000000a  00 00                    version minor 0
-0000000c  a7 6c 00 3d              CRC-32 of bytes 16..160
+0000000A  00 00                    version minor 0
+0000000C  A7 6C 00 3D              CRC-32 of bytes 16..160
 00000010  01 00 00 00              tensor count 1
-00000014  01                       record kind 1 (tensor)
-00000015  4f 00 00 00 00 00 00 00  record body length 79
-0000001d  00                       dtype tag 0 (f64)
-0000001e  02                       rank 2
-0000001f  00                       name length 0 (the empty name)
+00000014  01                       rECord kind 1 (tensor)
+00000015  4F 00 00 00 00 00 00 00  rECord body length 79
+0000001D  00                       dtype tag 0 (F64)
+0000001E  02                       rank 2
+0000001F  00                       name length 0 (the empty name)
 00000020  06 00 00 00              element count 6
 00000024  02 00 00 00 03 00 00 00  shape [2, 3], row-major dims
-0000002c  70 00 00 00 00 00 00 00  payload offset 112 (8-aligned)
-00000034  30 00 00 00 00 00 00 00  payload length 48 (6 cells of 8 bytes)
-0000003c  00                       scheme 0 (none)
-0000003d  00 00 00 00              axis 0 (meaningless at scheme 0)
-00000041  00 00 00 00              block size 0 (meaningless at scheme 0)
-00000045  ff                       scale dtype tag 255 (absent)
-00000046  ff                       zero-point dtype tag 255 (absent)
-00000047  00 00 00 00 00 00 00 00  scale payload offset 0
-0000004f  00 00 00 00 00 00 00 00  scale payload length 0
-00000057  00 00 00 00 00 00 00 00  zero-point payload offset 0
-0000005f  00 00 00 00 00 00 00 00  zero-point payload length 0
-00000067  00 00 00 00              scale count 0
-0000006b  00                       rounding law 0 (half to even)
-0000006c  00 00 00 00              padding to the 8-aligned payload offset
-00000070  00 00 00 00 00 00 f0 3f  cell [0, 0] = 1.0
-00000078  00 00 00 00 00 00 04 c0  cell [0, 1] = -2.5
-00000080  00 00 00 00 00 00 0a 40  cell [0, 2] = 3.25
-00000088  00 00 00 00 00 00 e0 bf  cell [1, 0] = -0.5
-00000090  00 00 00 00 00 00 59 40  cell [1, 1] = 100.0
-00000098  00 00 00 00 00 00 c0 3f  cell [1, 2] = 0.125
+0000002C  70 00 00 00 00 00 00 00  payloAD oFFset 112 (8-alignED)
+00000034  30 00 00 00 00 00 00 00  payloAD length 48 (6 CElls of 8 bytes)
+0000003C  00                       scheme 0 (none)
+0000003D  00 00 00 00              axis 0 (mEAningless at scheme 0)
+00000041  00 00 00 00              block size 0 (mEAningless at scheme 0)
+00000045  FF                       sCAle dtype tag 255 (ABsent)
+00000046  FF                       zero-point dtype tag 255 (ABsent)
+00000047  00 00 00 00 00 00 00 00  sCAle payloAD oFFset 0
+0000004F  00 00 00 00 00 00 00 00  sCAle payloAD length 0
+00000057  00 00 00 00 00 00 00 00  zero-point payloAD oFFset 0
+0000005F  00 00 00 00 00 00 00 00  zero-point payloAD length 0
+00000067  00 00 00 00              sCAle count 0
+0000006B  00                       rounding law 0 (half to even)
+0000006C  00 00 00 00              pADding to the 8-alignED payloAD oFFset
+00000070  00 00 00 00 00 00 F0 3F  CEll [0, 0] = 1.0
+00000078  00 00 00 00 00 00 04 C0  CEll [0, 1] = -2.5
+00000080  00 00 00 00 00 00 0A 40  CEll [0, 2] = 3.25
+00000088  00 00 00 00 00 00 E0 BF  CEll [1, 0] = -0.5
+00000090  00 00 00 00 00 00 59 40  CEll [1, 1] = 100.0
+00000098  00 00 00 00 00 00 C0 3F  CEll [1, 2] = 0.125
 ```
 
 ## Not promised
