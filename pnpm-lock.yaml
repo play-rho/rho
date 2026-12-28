@@ -270,6 +270,18 @@ importers:
         specifier: workspace:^
         version: link:../kernels
 
+  packages/rho-libs/tensors:
+    dependencies:
+      '@play-rho/std':
+        specifier: workspace:^
+        version: link:../../std
+      '@rho-libs/kernels':
+        specifier: workspace:^
+        version: link:../kernels
+      '@rho-libs/ndarray':
+        specifier: workspace:^
+        version: link:../ndarray
+
   packages/rho-libs/web:
     dependencies:
       '@play-rho/std':
