@@ -296,7 +296,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/markers":
       "数值栈的标记类型：两个 8 位浮点行（`F8e4m3`、`F8e5m2`）与两个打包的 4 位权重块（`PackedI4`、`PackedU4`）。",
     "lib.tagline.kernels/convert":
-      "存储类型转换：8 位浮点编解码器、f16/bf16/f8 与 f32 之间的缓冲转换，以及 4 位半字节的打包与解包。",
+      "存储类型转换：8 位浮点编解码器、仅存储浮点行（f16、bf16、f8e4m3、f8e5m2 — 一个存储 lane 组与 `F32x4` 互转）的 lane 通路、f16/bf16/f8 与 f32 之间的缓冲转换，以及 4 位半字节的打包与解包。",
     "lib.tagline.kernels/ops":
       "泛型一维内核：填充/复制、缩放/axpy、逐元素算术与标量形式、一元数学函数、激活函数、最小值/最大值与截断。",
     "lib.tagline.kernels/reduce":
