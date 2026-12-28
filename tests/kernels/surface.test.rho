@@ -1235,6 +1235,170 @@ fn quantChecks(mut s: test.Suite) {
     },
     Err(_) => s.isTrue("quantF8e4m3 refused", false),
   }
+  // The dequantize kernels read the exact decode back: values the format
+  // carries exactly round-trip with no error at all.
+  let fx: Array[f32] = [7.0, -7.0, 0.0, 3.5];
+  match quant.quantF8e4m3[f32](fx[0..4]) {
+    Ok(q) => {
+      let qsl = q[0..4];
+      match quant.dequantF8e4m3(qsl) {
+        Ok(d) => {
+          s.eq("quantF8e4m3 dequant 7", 7.0, d[0]);
+          s.eq("quantF8e4m3 dequant -7", -7.0, d[1]);
+          s.eq("quantF8e4m3 dequant 0", 0.0, d[2]);
+          s.eq("quantF8e4m3 dequant 3.5", 3.5, d[3]);
+        },
+        Err(_) => s.isTrue("dequantF8e4m3 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantF8e4m3 exact refused", false),
+  }
+  // The exact packed layout: low nibble first, the odd count's zero pad,
+  // the scale spelling, and the marker structs carrying the answers back
+  // through the unpack kernels. Hand-computed, scale exactly 1.0.
+  let px: Array[f32] = [7.0, -7.0, 0.0, 3.5];
+  let psc: Array[f32] = Array.new(1, 0.0);
+  let pxsl = px[0..4];
+  let pscsl = psc[0..1];
+  match quant.packI4Symmetric[f32](pxsl, pscsl, 4) {
+    Ok(p) => {
+      s.eq("packI4 scale is amax/7", 1.0, psc[0]);
+      s.eq("packI4 byte 0 low nibble first", 0x79 as i32, p[0] as i32);
+      s.eq("packI4 byte 1 high nibble holds the tail", 0xC0 as i32, p[1] as i32);
+      let psl = p[0..2];
+      match quant.dequantI4Symmetric(psl, pscsl, 4, 4) {
+        Ok(d) => {
+          s.eq("packI4 dequant reads code 7", 7.0, d[0]);
+          s.eq("packI4 dequant negates code -7", -7.0, d[1]);
+          s.eq("packI4 dequant of a zero code answers zero", 0.0, d[2]);
+          s.eq("packI4 rne(-3.5) ties to even -4, dequant 4", 4.0, d[3]);
+          s.eq("the zero code's dequant is negative zero", -2147483647 - 1, d[2].toBits());
+        },
+        Err(_) => s.isTrue("packI4 exact dequant refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packI4 exact refused", false),
+  }
+  // The odd count pads the last byte's high nibble with zero; a block
+  // whose range is zero answers scale zero and zero codes.
+  let ox: Array[f32] = [1.0, -1.0, 0.0];
+  let osc: Array[f32] = Array.new(2, -1.0);
+  let oxsl = ox[0..3];
+  let oscsl = osc[0..2];
+  match quant.packI4Symmetric[f32](oxsl, oscsl, 2) {
+    Ok(p) => {
+      s.eq("packI4 odd pad high nibble zero", 0x00 as i32, p[1] as i32);
+      s.isTrue("packI4 block scale is amax/7", osc[0] > 0.1428571 && osc[0] < 0.1428572);
+      s.eq("packI4 zero-range block answers scale zero", 0.0, osc[1]);
+      let psl = p[0..2];
+      match quant.dequantI4Symmetric(psl, oscsl, 3, 2) {
+        Ok(d) => {
+          s.eq("packI4 odd tail dequant 1", 1.0, d[0]);
+          s.eq("packI4 odd tail dequant -1", -1.0, d[1]);
+          s.eq("packI4 zero-range block dequant zero", 0.0, d[2]);
+        },
+        Err(_) => s.isTrue("packI4 odd dequant refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packI4 odd refused", false),
+  }
+  // The unsigned block's exact bytes and the marker struct round trip:
+  // the block carries its fields, the unpack kernels read them back.
+  let ux2: Array[f32] = [0.0, 3.0, 15.0, 2.0];
+  let usc2: Array[f32] = Array.new(1, 0.0);
+  let ux2sl = ux2[0..4];
+  let usc2sl = usc2[0..1];
+  match quant.packU4Symmetric[f32](ux2sl, usc2sl, 4) {
+    Ok(p) => {
+      s.eq("packU4 scale is amax/15", 1.0, usc2[0]);
+      s.eq("packU4 byte 0 low nibble first", 0x30 as i32, p[0] as i32);
+      s.eq("packU4 byte 1", 0x2F as i32, p[1] as i32);
+      let mut bytesU = Bytes.new(2, 0byte);
+      bytesU[0] = p[0];
+      bytesU[1] = p[1];
+      let blockU = markers.PackedU4 {
+        bytes: bytesU,
+        count: 4,
+        blockSize: 4,
+        scales: [usc2[0]],
+        zeroPoints: Array.new(),
+      };
+      let blU = blockU.bytes[0..2];
+      let sclU = blockU.scales[0..1];
+      match quant.dequantU4Symmetric(blU, sclU, blockU.count, blockU.blockSize) {
+        Ok(d) => {
+          s.eq("PackedU4 struct dequant 0", 0.0, d[0]);
+          s.eq("PackedU4 struct dequant 3", 3.0, d[1]);
+          s.eq("PackedU4 struct dequant 15", 15.0, d[2]);
+          s.eq("PackedU4 struct dequant 2", 2.0, d[3]);
+        },
+        Err(_) => s.isTrue("PackedU4 struct dequant refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packU4 exact refused", false),
+  }
+  // The asymmetric block's scale and zero point spellings, exact bytes,
+  // and the PackedI4 struct carrying all five fields back.
+  let ax2: Array[f32] = [-1.0, 0.0, 1.0, 2.0];
+  let asc2: Array[f32] = Array.new(1, 0.0);
+  let azp2: Array[f32] = Array.new(1, 0.0);
+  let ax2sl = ax2[0..4];
+  let asc2sl = asc2[0..1];
+  let azp2sl = azp2[0..1];
+  match quant.packI4Asym[f32](ax2sl, asc2sl, azp2sl, 4) {
+    Ok(p) => {
+      s.isTrue("packI4 asym scale is (max-min)/15", asc2[0] > 0.19999 && asc2[0] < 0.20001);
+      s.eq("packI4 asym zero point rounds -min/scale", 5.0, azp2[0]);
+      s.eq("packI4 asym byte 0", 0x50 as i32, p[0] as i32);
+      s.eq("packI4 asym byte 1", 0xFA as i32, p[1] as i32);
+      let mut bytesI = Bytes.new(2, 0byte);
+      bytesI[0] = p[0];
+      bytesI[1] = p[1];
+      let blockI = markers.PackedI4 {
+        bytes: bytesI,
+        count: 4,
+        blockSize: 4,
+        scales: [asc2[0]],
+        zeroPoints: [azp2[0]],
+      };
+      let blI = blockI.bytes[0..2];
+      let sclI = blockI.scales[0..1];
+      let zplI = blockI.zeroPoints[0..1];
+      match quant.dequantI4Asym(blI, sclI, zplI, blockI.count, blockI.blockSize) {
+        Ok(d) => {
+          s.eq("PackedI4 struct dequant -1", -1.0, d[0]);
+          s.eq("PackedI4 struct dequant 0", 0.0, d[1]);
+          s.eq("PackedI4 struct dequant 1", 1.0, d[2]);
+          s.eq("PackedI4 struct dequant 2", 2.0, d[3]);
+        },
+        Err(_) => s.isTrue("PackedI4 struct dequant refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packI4 asym exact refused", false),
+  }
+  // The e5m2 quantize follows the format's own law: overflow to an
+  // infinity of the sign, the max finite exact, and the dequant reads
+  // the infinities back through the exact decode.
+  let f5: Array[f32] = [57344.0, 65536.0, -65536.0, 1.0];
+  match quant.quantF8e5m2[f32](f5[0..4]) {
+    Ok(q) => {
+      s.eq("quantF8e5m2 max finite", 0x7B as i32, q[0] as i32);
+      s.eq("quantF8e5m2 overflow to +inf", 0x7C as i32, q[1] as i32);
+      s.eq("quantF8e5m2 overflow to -inf", 0xFC as i32, q[2] as i32);
+      s.eq("quantF8e5m2 one", 0x3C as i32, q[3] as i32);
+      let qsl = q[0..4];
+      match quant.dequantF8e5m2(qsl) {
+        Ok(d) => {
+          s.eq("dequantF8e5m2 reads the max finite", 57344.0, d[0]);
+          s.eq("dequantF8e5m2 reads +inf", f32.fromBits(2139095040), d[1]);
+          s.eq("dequantF8e5m2 reads -inf", f32.fromBits(-8388608), d[2]);
+          s.eq("dequantF8e5m2 reads one", 1.0, d[3]);
+        },
+        Err(_) => s.isTrue("dequantF8e5m2 refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantF8e5m2 refused", false),
+  }
   // block law errors.
   let narrow: Array[f32] = [1.0, 2.0, 3.0];
   match quant.packI4Symmetric[f32](narrow[0..3], scsl, 5) {
