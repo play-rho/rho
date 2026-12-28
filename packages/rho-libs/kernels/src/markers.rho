@@ -1,0 +1,92 @@
+/// markers — the numeric stack's marker types: the two 8-bit float rows
+/// (`F8e4m3`, `F8e5m2`) and the two packed 4-bit weight blocks (`PackedI4`,
+/// `PackedU4`).
+///
+/// THE 8-BIT FLOAT MARKERS. `F8e4m3` and `f8e5m2` are library dtypes with
+/// no scalar type: a marker type names the row, the storage is bytes (the
+/// cell's `Store` answers `byte`), and the decode/encode kernels of the
+/// conversions unit are the only arithmetic the row carries (the OCP FP8
+/// laws, per format — the design record's rounding section carries them).
+/// The marker joins the language nowhere: no literal, no cast, no host
+/// kind — an array of the row's cells is an `Array[byte]` the marker's
+/// `Store` projection names (`Array[F8e4m3.Store]`), which is why the
+/// marker struct carries no field at all: it exists to be a dense-array
+/// element type's name, read through the protocol's associated members and
+/// never constructed as a value.
+///
+/// THE 4-BIT BLOCKS. The 4-bit formats are not dense-array rows: this
+/// package owns them as packed weight blocks — the packed bytes, the
+/// element count, the block size and the per-block scales and zero points —
+/// with quantize, dequantize, unpack, pack and the int4 GEMM as their only
+/// operations (the kernels unit's own surface). The quantization laws (the
+/// per-block scale spelling, the rounding enumeration, the low-nibble-first
+/// packing order) are the design record's own; the blocks ride the tensor
+/// container as a byte payload with the quantization record naming the
+/// scheme, never as a dtype of their own.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/markers";
+///
+/// fn main() -> i32 {
+///   // The marker names the row; the cells are bytes the protocol reads.
+///   let widths: Array[F8e4m3.Store] = [0, 0, 0, 0];
+///   let packed = PackedI4 { bytes: [7, 112], count: 4, blockSize: 64,
+///                          scales: [0.5], zeroPoints: [] };
+///   println("${widths.len()} ${packed.count}");
+///   0
+/// }
+/// ```
+///
+/// Prints `4 4`.
+
+// ------------------------------------------------------- 8-bit floats ---
+
+/// The `f8e4m3` row's marker: exponent bias 7, no infinities (the pattern
+/// `S.1111.111` is the only NaN), the maximum finite 448 — the OCP FP8
+/// e4m3 law, carried by the conversions unit's decode/encode kernels. The
+/// marker is no scalar type — no literal, no arithmetic, no cast, no host
+/// kind: it carries its stored byte (`bits`) so the cell protocol's
+/// scalar pair has a value to answer, and its equality is the pattern's.
+pub struct F8e4m3 {
+  bits: byte,
+}
+
+/// The `f8e5m2` row's marker: exponent bias 15, IEEE-shaped (subnormals
+/// down to 2^-16, signed infinities, NaNs) — the OCP FP8 e5m2 law, carried
+/// by the conversions unit's decode/encode kernels. The same no-scalar
+/// law: the marker carries its stored byte and nothing else.
+pub struct F8e5m2 {
+  bits: byte,
+}
+
+// -------------------------------------------------------- 4-bit blocks ---
+
+/// A packed signed 4-bit weight block: the packed bytes (low nibble first —
+/// element `2i` is byte `i`'s low nibble, element `2i + 1` its high nibble,
+/// an odd count padding the last byte's high nibble with zero), the element
+/// count, the block size (a multiple of 2 up to the element count, the tail
+/// block holding the remainder) and the per-block scales. The symmetric
+/// signed law: the block scale is `amax / 7`, the code is the
+/// round-to-nearest-ties-to-even of `-x / scale` clamped to `-7..7`; the
+/// asymmetric law adds the zero points (one per block), and dequantization
+/// reads `(code - zeroPoint) * scale`.
+pub struct PackedI4 {
+  bytes: Bytes,
+  count: i32,
+  blockSize: i32,
+  scales: Array[f32],
+  zeroPoints: Array[f32],
+}
+
+/// A packed unsigned 4-bit weight block: the same fields, the unsigned
+/// law — the block scale is `amax / 15`, the code rounds `x / scale`
+/// clamped to `0..15`, no zero point (the field stays empty).
+pub struct PackedU4 {
+  bytes: Bytes,
+  count: i32,
+  blockSize: i32,
+  scales: Array[f32],
+  zeroPoints: Array[f32],
+}

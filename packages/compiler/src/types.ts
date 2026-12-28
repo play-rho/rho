@@ -2755,6 +2755,16 @@ export interface FnSignature {
    */
   traitName?: string;
   /**
+   * The impl's target type for an impl method (the `Self` the body's
+   * `Self` spellings answer): recorded at the registration so a
+   * receiverless default whose FIRST PARAMETER is not `Self`-typed (the
+   * protocol's `saturatingFromF64(x: f64)` shape) still reads the impl's
+   * own type, never the first parameter's. Undefined for inherent methods
+   * and plain functions (the inherent receiver law already answers the
+   * first parameter).
+   */
+  implSelfType?: RhoType;
+  /**
    * True for a `fn m(mut self)` method: the receiver parameter is a BORROWED
    * view of the caller's object, not an owned copy. The call site keeps the
    * receiver's reference (no retain at the call), the callee never drops the

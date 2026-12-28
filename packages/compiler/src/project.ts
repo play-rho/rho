@@ -2205,8 +2205,26 @@ function refuseNonPubUse(bound: string, item: string, ctx: RewriteContext, span:
 function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
   // The supertrait list is a type position: an own-module trait gains the
   // module prefix, a qualified one resolves through the import map — the
-  // same walk an impl header's trait name takes.
-  for (const sup of decl.supertraits ?? []) rewriteTypeExpr(sup, ctx);
+  // same walk an impl header's trait name takes. A bare supertrait is a
+  // TRAIT, so the prefix rides the module's trait set (the type walk only
+  // prefixes this module's types).
+  for (const sup of decl.supertraits ?? []) {
+    rewriteTypeExpr(sup, ctx);
+    if (sup.kind === "NamedType" && !sup.name.includes(".") && ctx.mod.traits.has(sup.name) && ctx.mod.prefix !== "") {
+      sup.name = ctx.mod.prefix + sup.name;
+    }
+  }
+  // An associated type's bound list reads the same way: a bare bound names
+  // this module's trait (or an import's), and gains the prefix here.
+  for (const member of decl.assocTypes ?? []) {
+    for (const bound of member.bounds ?? []) {
+      if (!bound.name.includes(".") && ctx.mod.traits.has(bound.name) && ctx.mod.prefix !== "") {
+        bound.name = ctx.mod.prefix + bound.name;
+      } else if (bound.name.includes(".")) {
+        bound.name = rewriteQualifiedHead(bound.name, ctx, bound.nameSpan);
+      }
+    }
+  }
   for (const method of decl.methods) {
     for (const param of method.params) rewriteTypeExpr(param.type, ctx);
     if (method.returnType !== undefined) rewriteTypeExpr(method.returnType, ctx);

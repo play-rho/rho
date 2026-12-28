@@ -521,6 +521,31 @@ return class extends Base {
     if (concrete !== undefined && concrete.kind !== "error") {
       return this.checkReceiverlessMemberThroughParam(expr, path, head, member, concrete);
     }
+    // `Self.member(...)` inside an impl method's body: the impl's own (and
+    // its supertraits') receiverless members through the Self type — the
+    // default-body shape (a default computes in its trait's other members)
+    // and a written body's same-call spelling. The provider walk reads the
+    // active trait's closure when an impl is being checked, else every
+    // trait the Self type implements.
+    if (head === "Self" && this.currentSelfType !== undefined) {
+      const providerTraits: string[] = [];
+      if (this.assocTraitContext !== undefined && this.traits.has(this.assocTraitContext)) {
+        providerTraits.push(this.assocTraitContext);
+        for (const sup of this.supertraitClosure(this.assocTraitContext)) {
+          if (this.traits.has(sup) && !providerTraits.includes(sup)) providerTraits.push(sup);
+        }
+      } else {
+        for (const [traitName, traitDecl] of this.traits) {
+          const req = traitDecl.methods.find((m) => m.name === member);
+          if (req !== undefined && req.params[0]?.isSelf !== true && this.hasTraitImpl(traitName, this.currentSelfType)) {
+            providerTraits.push(traitName);
+          }
+        }
+      }
+      if (providerTraits.length > 0) {
+        return this.checkReceiverlessMemberThroughParam(expr, path, "Self", member, this.currentSelfType, providerTraits);
+      }
+    }
     // A concrete type's head (`V.zero()`, `i32.zero()`): a receiverless
     // member is not callable on a concrete type in this release — the call
     // resolves through a bounded type parameter. The probe is conservative:
