@@ -198,6 +198,13 @@ export function loopTreeOf(oir: OirFunc): LoopTree {
           push(t.bodyChain);
         }
       } else if (t.k === "jump" && t.enter !== undefined) {
+        // A nested loop's HEADER block runs inside the enclosing loop's
+        // iteration: its header join's home is this frame (the RC homing
+        // law — a carrier the source declared in this iteration's scope
+        // dies with the iteration). The nested condition region's other
+        // blocks stay out: a condition-region join keeps its outer home
+        // (the carry law — the condition re-runs per iteration).
+        if (t.enter.kind === "while") push([t.enter.header]);
         push(t.enter.bodyChain);
       }
     }
