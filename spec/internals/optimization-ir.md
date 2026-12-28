@@ -181,7 +181,11 @@ dialect contract:
 - **Float and order.** Scalar floats answer the wasm scalar ops
   bit-for-bit: no reassociation across the written association order, no
   fold except by the constprop table (every operand and the result
-  finite; `-1.0 * 0.0` folds to `-0.0`; a NaN operand never folds
+  finite; each f32 operation computes on exact f32 operands — the
+  constants the fold reads ARE the emitted f32 values — and rounds once,
+  `Math.fround`, so a folded chain answers the unfolded run's bits and
+  never computes in f64 with one rounding at the end; `-1.0 * 0.0` folds
+  to `-0.0`; a NaN operand never folds
   through), no `fmin`/`fmax` operand swap (the NaN payload follows the
   written order). Integer arithmetic wraps; shift counts mask. These
   laws are already pinned in `constprop.test.ts` for the MIR pass; the
@@ -246,7 +250,9 @@ side until the gate clears:
    and lost those passes' whole payoff, up to 30x on the fir kernel.
    The OIR fold table is the conservative subset (integers wrap and
    fold, comparisons fold; floats fold under the MIR table's finiteness
-   law — finite operands and result, f32 through `Math.fround` — while
+   law — finite operands and result, f32 per operation (`Math.fround` on
+   the emitted values the fold's constants already are, never one
+   rounding over an f64 chain) — while
    the order-sensitive float ops never common; the NaN/-0 law) until a
    widening carries its own gate evidence. The gate forced two
    materialization laws the legalize owns, both pre-RC spelling

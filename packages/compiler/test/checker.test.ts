@@ -2124,7 +2124,8 @@ describe("checker: const-fold module — the constant initializer fold and the N
   // The fold (checker/const-fold.ts) evaluates a constant initializer once:
   // the arithmetic and bitwise operators, the leading '-', and the numeric
   // `as` cast over constants of scalar type, nested to any depth. What it
-  // folds composes with the constprop law (src/constprop.ts:78): floats
+  // folds composes with the constprop law (src/oir/mirconstprop.ts's float
+  // table, the one constprop since the flip): floats
   // fold only when every operand and the result are finite — an operation
   // that would answer NaN or +-Infinity keeps the instruction, and a
   // NaN/Infinity constant operand is never folded through.
@@ -2148,6 +2149,16 @@ describe("checker: const-fold module — the constant initializer fold and the N
     // OPERAND — and constprop's law refuses to fold any operation through
     // it: the add stays for the hardware. The finite twin (every operand
     // and the result finite) folds through to 1.25, no operation left.
+    //
+    // The evidence shape is the substrate pipeline's (re-recorded at the
+    // 2026-12-29 flip with the f32 per-operation cure): the pre-flip body
+    // kept the folded `const(1.25)` byte for `u`; the legalized substrate
+    // body does not — the comparison `u == 1.25` folds to its 0/1 (it can
+    // fold only when `u` IS the constant 1.25), and the fold's own orphan
+    // cleanup then prunes the comparison's unread const. So the twin's
+    // "no operation left" evidence is the absent `eq:f64` beside the one
+    // kept add, and the run below answers what the unfolded evaluation
+    // answers (3).
     const src = `
       const BAD: f64 = 0.0 / 0.0;
       const OK: f64 = 1.0 / 4.0;
@@ -2184,7 +2195,10 @@ describe("checker: const-fold module — the constant initializer fold and the N
       `the NaN operand keeps its add: ${ops.join(" ")}`,
     );
     assert.equal(ops.filter((o) => o === "add:f64").length, 1, "exactly one f64 add survives: the NaN operand's");
-    assert.ok(ops.includes("const(1.25)"), `the finite twin folded through to 1.25: ${ops.join(" ")}`);
+    assert.ok(
+      !ops.includes("eq:f64"),
+      `the finite twin folded through: its comparison answered its constant (only a known 1.25 folds it), no eq left: ${ops.join(" ")}`,
+    );
     await runLawMain(src, 3);
   });
 });
