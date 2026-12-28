@@ -11,7 +11,7 @@
  * step 2 productionized exactly that substance: it lives under
  * `src/oir/` now (form.ts, fold.ts, legalize.ts, constprop.ts), obeys
  * the browser-compatibility law, and reaches the pipeline only through
- * the `oir-constprop` descriptor behind the `optPipeline` configuration
+ * the `oir-constprop` descriptor, the pipeline's one constprop step
  * — the record's decision 4, gated. This module keeps the spike's names
  * over the production modules so its own suite, the ADR freshness pin
  * and the lab driver (lab/ssa-spike/run.mjs) keep addressing the one

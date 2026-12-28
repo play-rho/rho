@@ -144,9 +144,10 @@
  * ~6500 of them), so same input, same module, every run.
  */
 
-import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop, NarrowLaw } from "./ir.js";
-import { collectWrites, walkInstrs, writerOf } from "./irwalk.js";
-import { WasmVal } from "./types.js";
+import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop, NarrowLaw } from "../ir.js";
+import type { ConstPropResult } from "./constprop.js";
+import { collectWrites, walkInstrs, writerOf } from "../irwalk.js";
+import { WasmVal } from "../types.js";
 
 /** One foldable scalar constant, mirroring the emitted wasm value exactly. */
 interface ConstVal {
@@ -157,35 +158,6 @@ interface ConstVal {
 }
 
 /** The pass's rewrite counts, for the tests. */
-export interface ConstPropResult {
-  /** Operations replaced by a folded constant. */
-  folded: number;
-  /** Redundant computations rewritten to a copy of the first. */
-  cse: number;
-  /**
-   * Constant-table entries COPIED at control-flow splits and joins. The
-   * tables are shared copy-on-write across arms (the Layer below), so the
-   * arm splits — the `if`/`switch` walks whose per-arm clones the survey
-   * flagged — copy none, whatever the arm count; the counter exists so a
-   * regression back to per-arm cloning is a visible, pinnable number
-   * instead of a silent wall change (the arm-count sharing pin reads it).
-   * The one deliberate copy the law keeps, the blockScope multi-exit
-   * snapshot's own-delta copy (childFrozen), lands here too — never
-   * proportional to an arm count, never hidden.
-   */
-  clonedEntries: number;
-  /**
-   * The OIR engine's conversion split (oir/constprop.ts), present only
-   * when the step ran under `optPipeline: "oir"`: the functions whose
-   * conversion succeeded and the ones that bailed to this pass's own
-   * treatment, with the per-reason bail tally (reason code -> function
-   * count — the census law: a shrinking bail set must not hide inside
-   * one aggregate number). The differential gate's census reads it.
-   */
-  oirFuncs?: number;
-  bailedFuncs?: number;
-  bailReasons?: Record<string, number>;
-}
 
 /**
  * An operand's identity for GVN: a canonical constant key (`i32:7`, a
@@ -1268,14 +1240,6 @@ interface Frame {
   lastKey?: number | undefined;
 }
 
-export function propagateConstants(module: IrModule): ConstPropResult {
-  const result: ConstPropResult = { folded: 0, cse: 0, clonedEntries: 0 };
-  for (const fn of module.funcs) {
-    if (fn.extern !== undefined) continue; // no body to walk
-    propagateConstantsInFunc(fn, result);
-  }
-  return result;
-}
 
 /**
  * The per-function entry the module walk above and the OIR pass's bail

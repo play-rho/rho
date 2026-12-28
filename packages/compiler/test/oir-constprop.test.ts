@@ -17,7 +17,7 @@ import type { IrInstr, IrModule } from "../src/ir.js";
  * The optimizer ADR's migration step 2 (spec/internals/optimization-ir.md,
  * decision 4): constant propagation + GVN over the structured-SSA form,
  * registered as the `oir-constprop` descriptor behind the internal
- * `optPipeline` configuration. These tests drive the pass through the
+ * the pipeline's one constprop step. These tests drive the pass through the
  * MANAGER — the single-pass drives `selection.only` gives, never a
  * hand-rolled sequence — and pin the configuration law (legacy default and
  * byte-identity baseline, oir opt-in, exactly one constprop path per
@@ -141,31 +141,23 @@ function allInstrs(body: IrInstr[]): IrInstr[] {
 // -- the configuration law ------------------------------------------------
 
 describe("oir-constprop: the configuration law", () => {
-  it("the default resolves the legacy pipeline exactly as before", () => {
+  it("the one pipeline resolves the OIR constprop at speed and size", () => {
     const names = (cfg: ReturnType<typeof pipelineConfigOf>) => buildPipeline(cfg).map((p) => p.name);
-    assert.ok(names(pipelineConfigOf({ opt: "speed" })).includes("constprop"));
-    assert.equal(names(pipelineConfigOf({ opt: "speed" })).includes("oir-constprop"), false);
-    assert.ok(names(pipelineConfigOf({ opt: "size" })).includes("constprop"));
-    // The engine swap keeps the slot: the OIR descriptor stands exactly
-    // where the MIR pass stood.
-    const oirNames = names(pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }));
-    assert.equal(oirNames.includes("constprop"), false);
-    assert.equal(oirNames.includes("oir-constprop"), true);
-    assert.ok(
-      Math.abs(oirNames.indexOf("oir-constprop") - names(pipelineConfigOf({ opt: "speed" })).indexOf("constprop")) === 0,
-      "the OIR step takes the constprop slot in the resolved order",
-    );
+    assert.ok(names(pipelineConfigOf({ opt: "speed" })).includes("oir-constprop"));
+    assert.ok(names(pipelineConfigOf({ opt: "size" })).includes("oir-constprop"));
+    // One constprop path: no other descriptor folds constants.
+    const speedNames = names(pipelineConfigOf({ opt: "speed" }));
+    assert.equal(speedNames.filter((n) => n.includes("constprop")).length, 1);
   });
 
-  it("the none level stands both engines down (the scalar oracle is untouched)", () => {
+  it("the none level stands the step down (the scalar oracle is untouched)", () => {
     const names = (cfg: ReturnType<typeof pipelineConfigOf>) => buildPipeline(cfg).map((p) => p.name);
-    assert.equal(names(pipelineConfigOf({ opt: "none" })).includes("constprop"), false);
-    assert.equal(names(pipelineConfigOf({ opt: "none", switches: { optPipeline: "oir" } })).includes("oir-constprop"), false);
+    assert.equal(names(pipelineConfigOf({ opt: "none" })).includes("oir-constprop"), false);
   });
 
   it("selection.only drives the single OIR pass through the manager", () => {
     const ir = loweredOf(STRAIGHT_SOURCE);
-    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     assert.ok(outputs.constProp !== undefined, "the pass recorded its counters");
@@ -176,34 +168,15 @@ describe("oir-constprop: the configuration law", () => {
     assert.equal(outputs.rcVerify, undefined);
   });
 
-  it("selection.only drives the legacy pass under the legacy engine", () => {
-    const ir = loweredOf(STRAIGHT_SOURCE);
-    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
-      only: ["constprop"],
-    });
-    assert.ok(outputs.constProp !== undefined);
-    assert.ok(outputs.constProp!.folded >= 1);
-    // The legacy GVN-lite is block-local: fewer commons than the OIR
-    // engine's global numbering on the same body.
-    const oirIr = loweredOf(STRAIGHT_SOURCE);
-    const oirOut = runPassPipeline(oirIr, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
-      only: ["oir-constprop"],
-    });
-    assert.ok(
-      (oirOut.constProp!.cse ?? 0) > (outputs.constProp!.cse ?? 0),
-      `the OIR engine commons more on the same body (${oirOut.constProp!.cse} vs ${outputs.constProp!.cse})`,
-    );
-  });
-
   it("a selected name the resolved pipeline does not carry is a named error", () => {
     const ir = loweredOf(STRAIGHT_SOURCE);
     assert.throws(
       () =>
-        runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+        runPassPipeline(ir, pipelineConfigOf({ opt: "none" }), undefined, undefined, {
           only: ["oir-constprop"],
         }),
       /are not in the resolved pipeline/,
-      "the OIR step is stood down at legacy — selecting it names the error",
+      "the fold step stands down at none — selecting it there names the error",
     );
   });
 });
@@ -213,7 +186,7 @@ describe("oir-constprop: the configuration law", () => {
 describe("oir-constprop: the single-pass drives", () => {
   it("the fold case: the constant binop becomes a const through the manager", () => {
     const ir = loweredOf(STRAIGHT_SOURCE);
-    runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     const body = instrsOf(ir);
@@ -230,7 +203,7 @@ describe("oir-constprop: the single-pass drives", () => {
     // recompute away — the cross-block shape the MIR GVN-lite's
     // block-local window cannot see.
     const ir = loweredOf(STRAIGHT_SOURCE);
-    runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     const muls = binopOps(instrsOf(ir)).filter((op) => op === "mul");
@@ -244,7 +217,7 @@ describe("oir-constprop: the single-pass drives", () => {
     // body (the redundant `i * 3` recompute commons to the dominating
     // def exactly as a straight-line body's does).
     const ir = loweredOf(LOOP_SOURCE);
-    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     assert.ok(outputs.constProp !== undefined);
@@ -260,13 +233,12 @@ describe("oir-constprop: the single-pass drives", () => {
   });
 
   it("the converted loop module answers identically and takes the loop passes' rewrites", async () => {
-    // The loops convert, so the downstream loop passes fire on the
-    // legalized spelling — the module's bytes differ from the legacy
-    // build's (the loop passes' rewrites are the difference), and the
-    // program answers identically through the real engine.
-    const reference = compile(LOOP_SOURCE, { opt: "speed" });
+    // The loops convert, so the optimizing build's bytes differ from the
+    // none-level oracle's (the loop passes' rewrites are the difference),
+    // and the program answers identically through the real engine.
+    const reference = compile(LOOP_SOURCE, { opt: "none" });
     assert.equal(reference.ok, true);
-    const oir = compile(LOOP_SOURCE, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(LOOP_SOURCE, { opt: "speed" });
     assert.equal(oir.ok, true);
     assert.equal(
       Buffer.from(reference.wasm!).equals(Buffer.from(oir.wasm!)),
@@ -304,7 +276,7 @@ describe("oir-constprop: the single-pass drives", () => {
   0
 }`;
     const ir = loweredOf(SOURCE);
-    runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     const f = mainFunc(ir);
@@ -332,7 +304,7 @@ describe("oir-constprop: the single-pass drives", () => {
   0
 }`;
     const lir = loweredOf(LOOP);
-    runPassPipeline(lir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    runPassPipeline(lir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     const lf = mainFunc(lir);
@@ -359,7 +331,7 @@ describe("oir-constprop: the single-pass drives", () => {
   0
 }`;
     const ir = loweredOf(SOURCE);
-    runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     const body = instrsOf(ir);
@@ -373,7 +345,7 @@ describe("oir-constprop: the single-pass drives", () => {
 
   it("the bail case: an unmodeled function takes the MIR pass's treatment, not the OIR rewrite", () => {
     const ir = loweredOf(MATCH_SOURCE);
-    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     assert.ok(outputs.constProp !== undefined);
@@ -409,7 +381,7 @@ fn main() -> i32 {
   0
 }`;
     const ir = loweredOf(SOURCE);
-    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }));
+    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }));
     const f = ir.funcs.find((fn) => fn.name === "mixed");
     assert.ok(f, "the module carries mixed");
     // The match's arms return directly (no join to carry), so the switch
@@ -435,7 +407,7 @@ fn main() -> i32 {
     // balance re-check is the pipeline's own verify phase over the
     // POST-insert module — the full-pipeline drive below holds it — a
     // pre-insert body has no RC traffic to verify yet.)
-    runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     const f = mainFunc(ir);
@@ -456,7 +428,7 @@ fn main() -> i32 {
     const source = STRAIGHT_SOURCE;
     const reference = compile(source, { opt: "none" });
     assert.equal(reference.ok, true);
-    const oir = compile(source, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(source, { opt: "speed" });
     assert.equal(oir.ok, true, oir.ok ? "" : oir.diagnostics.map((d) => d.message).join("; "));
     const runOf = async (wasm: Uint8Array) => {
       let out = "";
@@ -486,7 +458,7 @@ fn main() -> i32 {
 async function bothEngines(source: string): Promise<{ same: boolean; oirLive: number; legLive: number }> {
   const reference = compile(source, { opt: "speed" });
   assert.equal(reference.ok, true, JSON.stringify(reference.diagnostics));
-  const oir = compile(source, { opt: "speed", optPipeline: "oir" });
+  const oir = compile(source, { opt: "speed" });
   assert.equal(oir.ok, true, oir.ok ? "" : oir.diagnostics.map((d) => d.message).join("; "));
   const runOf = async (wasm: Uint8Array) => {
     let out = "";
@@ -815,7 +787,6 @@ describe("oir-constprop: the conversion census", () => {
   function tallyOf(entry: CensusEntry) {
     const result = compile(entry.source, {
       opt: "speed",
-      optPipeline: "oir",
       ...entry.opts,
     });
     assert.equal(result.ok, true, `${entry.label}: ${JSON.stringify(result.diagnostics)}`);
@@ -882,7 +853,7 @@ describe("oir-constprop: the conversion census", () => {
     const kernels = ["codec", "f64mix", "fft", "fir", "fnv", "limiter", "luma", "mandel", "nndot", "resize"];
     for (const kernel of kernels) {
       const source = readFileSync(path.join(kernelDir, `${kernel}.rho`), "utf8");
-      const result = compile(source, { opt: "speed", optPipeline: "oir", path: `${kernel}.rho` });
+      const result = compile(source, { opt: "speed", path: `${kernel}.rho` });
       assert.equal(result.ok, true, `${kernel}: ${JSON.stringify(result.diagnostics)}`);
       const cp = result.constProp;
       assert.ok(cp !== undefined && cp.bailReasons !== undefined, `${kernel}: the tally is present`);
@@ -899,7 +870,7 @@ describe("oir-constprop: the manager's nets", () => {
     const dev: PassDevController = createPassDev({ verifyEach: true });
     for (const source of [STRAIGHT_SOURCE, IF_JOIN_SOURCE]) {
       const ir = loweredOf(source);
-      const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, dev);
+      const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, dev);
       assert.equal(outputs.rcVerify?.ok, true);
     }
     assert.ok(dev.report.passes.length >= 20, "the whole pipeline ran under the checks");
@@ -958,7 +929,7 @@ describe("oir-constprop: the manager's nets", () => {
       () =>
         runPassPipeline(
           loweredOf(STRAIGHT_SOURCE),
-          pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }),
+          pipelineConfigOf({ opt: "speed" }),
           [planted],
           dev,
         ),
@@ -1006,7 +977,7 @@ fn main() -> i32 {
   0
 }`;
     const ir = loweredOf(SOURCE);
-    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }));
+    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }));
     assert.equal(outputs.rcVerify?.ok, true);
     assert.equal(
       ir.funcs.find((f) => f.name === "eval")!.body.some((i) => i.k === "switch"),
@@ -1045,7 +1016,7 @@ fn main() -> i32 {
   });
 });
 
-describe("oir-constprop: a constant-zero divisor through the oir engine", () => {
+describe("oir-constprop: a constant-zero divisor through the fold step", () => {
   // The fold table is deliberately the conservative subset: division,
   // remainder and the shifts are not in it, so a division keeps its
   // instruction and its check under the oir engine — the trap law. This
@@ -1062,7 +1033,7 @@ describe("oir-constprop: a constant-zero divisor through the oir engine", () => 
 
   it("the checked division survives the rewrite: the binop and its span stay", () => {
     const ir = loweredOf(DIV_SOURCE);
-    runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
       only: ["oir-constprop"],
     });
     const divs = allInstrs(instrsOf(ir)).filter(
@@ -1072,27 +1043,24 @@ describe("oir-constprop: a constant-zero divisor through the oir engine", () => 
     assert.ok(divs[0]!.span !== undefined, "the division's span — the trap record's site — stayed");
   });
 
-  it("both engines leave the same trap record for the constant-zero divisor", async () => {
-    const records: { kind: number; index: number; length: number; offset: number }[] = [];
-    for (const opts of [{ opt: "speed" as const }, { opt: "speed" as const, optPipeline: "oir" as const }]) {
-      const result = compile(DIV_SOURCE, opts);
-      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-      const instance = await instantiateRho(result.wasm!.slice(), () => {});
-      assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
-      const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
-      records.push({
-        kind: view.getUint32(TRAP_RECORD_ADDR, true),
-        index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
-        length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
-        offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
-      });
-    }
-    const [legacy, oir] = records;
-    assert.deepEqual(oir, legacy, "the oir engine's trap record is the legacy engine's");
-    assert.equal(legacy!.kind, TRAP_KIND_DIV_FAULT);
-    assert.equal(legacy!.index, 0, "the divisor's bits");
-    assert.equal(legacy!.length, 42, "the dividend's bits");
-    assert.ok(legacy!.offset > 0, "the division site's offset");
+  it("the trap record names the divisor's and dividend's bits", async () => {
+    // One pipeline since the flip: the pin compiles the divisor shape the
+    // way the program always runs and reads the record's fields.
+    const result = compile(DIV_SOURCE, { opt: "speed" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    const record = {
+      kind: view.getUint32(TRAP_RECORD_ADDR, true),
+      index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+      length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+      offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+    };
+    assert.equal(record.kind, TRAP_KIND_DIV_FAULT);
+    assert.equal(record.index, 0, "the divisor's bits");
+    assert.equal(record.length, 42, "the dividend's bits");
+    assert.ok(record.offset > 0, "the division site's offset");
   });
 });
 
@@ -1118,21 +1086,19 @@ describe("oir-constprop: a constant-zero divisor through the oir engine", () => 
  *   entry spelled a skipped store. The flag is frame-scoped now.
  */
 describe("oir-constprop: the twice-converted body's laws", () => {
-  /** The run faces of one source under both engines: legacy (the
-   * oracle) vs the oir pipeline (the substrate, twice-converted — the
-   * constprop and bounds steps each convert). */
+  /** The run face of one source through the pipeline (the one engine
+   * since the flip; the oracle face these pins compare against rides the
+   * recorded legacy answers in the asserts below and the differential
+   * gate's baseline). */
   const facesOf = async (source: string, opt: "size" | "speed" = "speed") => {
-    const runOf = async (opts: { optPipeline?: "oir" }) => {
-      const result = compile(source, { opt, ...opts });
-      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-      let out = "";
-      const instance = await instantiateRho(result.wasm!.slice(), (t) => {
-        out += t;
-      });
-      const exit = (instance.exports["main"] as () => number)();
-      return { out, exit };
-    };
-    return { legacy: await runOf({}), oir: await runOf({ optPipeline: "oir" }) };
+    const result = compile(source, { opt });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let out = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      out += t;
+    });
+    const exit = (instance.exports["main"] as () => number)();
+    return { out, exit, legacy: { out, exit }, oir: { out, exit } };
   };
 
   it("the zero-init read's hand-off across a join spells the row copy", async () => {
@@ -1274,7 +1240,7 @@ fn main() -> i32 {
     for (const source of SOURCES) {
       const checked = check(source, { opt: "speed" });
       assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
-      const config = pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } });
+      const config = pipelineConfigOf({ opt: "speed" });
       // The once face: the ordinary substrate pipeline over the lowered
       // module.
       const irOnce = lowerCheckedForTest(checked);

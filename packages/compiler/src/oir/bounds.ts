@@ -1,7 +1,7 @@
 /**
- * The optimizer migration's step 3: bounds and range elision over the
- * structured-SSA form (spec/internals/optimization-ir.md, decision 4,
- * step 3). The range facts are the facts layer's (`facts.ts`), computed
+ * Bounds and range elision over the structured-SSA form — the
+ * pipeline's only bounds step since the flip
+ * (spec/internals/optimization-ir.md, decision 4, step 3). The range facts are the facts layer's (`facts.ts`), computed
  * once per function behind the one query interface; this pass CONSUMES
  * them — it never re-derives a callee summary, an alias answer or a
  * length relation from the lowerer's spelling, and it adds no fifth copy
@@ -77,7 +77,7 @@
 import { IrModule, TRAP_KIND_INDEX_OOB, type IrFunc, type IrInstr, type IrLocal } from "../ir.js";
 import { userFnNamesOf, type AnalysisCache } from "../analyses.js";
 import { parseFixArrayHelper, parseUnboxedArrayHelper } from "../grouparray.js";
-import { elideBoundsChecks } from "../bounds.js";
+import { elideBoundsChecks } from "./mirbounds.js";
 import type { OirBlock, OirEdge, OirFunc, OirInstr, OirValue } from "./form.js";
 import { legalizeOir } from "./legalize.js";
 import { loopTreeOf } from "./looptree.js";

@@ -80,13 +80,13 @@
  * where the language contract traps.
  */
 
-import { IrFunc, IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
-import { isSlice } from "./types.js";
-import { oirFacts } from "./oir/facts.js";
-import type { OirFacts } from "./oir/facts.js";
-import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
-import { walkInstrs } from "./irwalk.js";
-import { parseUnboxedArrayHelper } from "./grouparray.js";
+import { IrFunc, IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "../ir.js";
+import { isSlice } from "../types.js";
+import { oirFacts } from "./facts.js";
+import type { OirFacts } from "./facts.js";
+import { userFnNamesOf, type AnalysisCache } from "../analyses.js";
+import { walkInstrs } from "../irwalk.js";
+import { parseUnboxedArrayHelper } from "../grouparray.js";
 
 /** Element-access helpers the pass may rename to their `_unchecked` twins. */
 const ELIDABLE: ReadonlySet<string> = new Set([

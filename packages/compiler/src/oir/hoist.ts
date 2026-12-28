@@ -4,13 +4,11 @@
  * (spec/internals/optimization-ir.md, decision 4, step 4).
  *
  * The invariant that shapes this driver is the one the constprop step
- * spelled: THE OIR PASS IS THE HOIST STEP. When the pipeline runs with
- * `optPipeline: "oir"`, this pass replaces the MIR hoist's judgment for
- * every function whose conversion the substrate can model, and a function
- * the conversion bails on falls back to the MIR pass's own per-function
- * treatment — exactly one hoist path touches any one function. The legacy
- * pipeline (the default `optPipeline: "legacy"`) runs the MIR pass alone,
- * byte-identical to the pipeline this record found.
+ * spelled: THIS PASS IS THE PIPELINE'S HOIST STEP — the only one since
+ * the flip. Every function whose conversion the substrate can model rides
+ * it; a function the conversion bails on falls back to the MIR hoist's
+ * own per-function treatment (`mirhoist.ts`) — exactly one hoist path
+ * touches any one function.
  *
  * **Why the application stays on MIR.** The post-insert window cannot
  * take the constprop step's convert -> rewrite -> legalize -> splice
@@ -75,7 +73,7 @@ import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
 import { oirFacts } from "./facts.js";
 import type { OirFacts } from "./facts.js";
-import { hoistInvariantAccessInFunc } from "../hoist.js";
+import { hoistInvariantAccessInFunc } from "./mirhoist.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirHoistResult {

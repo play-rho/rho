@@ -9,7 +9,7 @@ import type { IrFunc, IrInstr } from "../src/ir.js";
  * The optimizer ADR's migration step 3 (spec/internals/optimization-ir.md,
  * decision 4): bounds and range elision over the structured-SSA form,
  * registered as the `oir-bounds` descriptor behind the internal
- * `optPipeline` configuration. These tests pin the pass's proofs through
+ * the pipeline's one bounds step. These tests pin the pass's proofs through
  * the real pipeline — the counting window's renames, the one-time loop
  * prelude (the per-element tax leaves) with the EXACT first-trapping-site law
  * (the trap record's own words under both engines), the slice check-group
@@ -312,7 +312,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   it("the counting loop's checks rename to the unchecked twins under the oir engine", async () => {
     const clean = compile(COUNTING, { opt: "size" });
     assert.equal(clean.ok, true, JSON.stringify(clean.diagnostics));
-    const oir = compile(COUNTING, { opt: "size", optPipeline: "oir" });
+    const oir = compile(COUNTING, { opt: "size" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const main = oir.ir!.funcs.find((f) => f.name === "main")!;
     assert.equal(countCalls(main, "rho_array_get_unchecked"), 1, "the get renamed");
@@ -326,7 +326,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   });
 
   it("the parameter-bounded loop gains the one-time prelude and renames (the per-element tax leaves)", async () => {
-    const oir = compile(PARAM_BOUND, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(PARAM_BOUND, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const module = oir.ir!;
     assert.ok(countAll(module, "__rho_trap") >= 1, "the prelude's guard trap is spelled");
@@ -344,7 +344,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   it("the prelude's trap preserves the exact first-trapping-site law: same stdout, same record words", async () => {
     const legacy = compile(PARAM_TRAP, { opt: "speed" });
     assert.equal(legacy.ok, true);
-    const oir = compile(PARAM_TRAP, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(PARAM_TRAP, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const a = await runModule(legacy.wasm!);
     const b = await runModule(oir.wasm!);
@@ -359,7 +359,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   it("the two-receiver prelude reproduces the checked spelling's first trap (the min-length decision)", async () => {
     const legacy = compile(KERNEL_TRAP, { opt: "speed" });
     assert.equal(legacy.ok, true);
-    const oir = compile(KERNEL_TRAP, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(KERNEL_TRAP, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const a = await runModule(legacy.wasm!);
     const b = await runModule(oir.wasm!);
@@ -370,7 +370,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   });
 
   it("a site the step redefined the carrier before keeps its check (the pre-step law's substrate spelling)", async () => {
-    const oir = compile(POST_STEP, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(POST_STEP, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const legacy = compile(POST_STEP, { opt: "speed" });
     assert.equal(legacy.ok, true);
@@ -383,7 +383,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   });
 
   it("a strided walk keeps its checks: the composed stride reaches past the length, so the window gate refuses", async () => {
-    const oir = compile(STRIDED, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(STRIDED, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     assert.equal(
       countAll(oir.ir!, "rho_array_get_unchecked"),
@@ -413,7 +413,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   it("the slice view's inline check group deletes and the walk answers identically", async () => {
     const legacy = compile(SLICE_WALK, { opt: "speed" });
     assert.equal(legacy.ok, true);
-    const oir = compile(SLICE_WALK, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(SLICE_WALK, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const a = await runModule(legacy.wasm!);
     const b = await runModule(oir.wasm!);
@@ -422,7 +422,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   });
 
   it("the fixed array's static length drops the _safe helper and answers identically", async () => {
-    const oir = compile(FIXED_WALK, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(FIXED_WALK, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const module = oir.ir!;
     const all = JSON.stringify(
@@ -469,7 +469,7 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
   print(sum);
   0
 }`;
-    const oir = compile(src, { opt: "speed", optPipeline: "oir" });
+    const oir = compile(src, { opt: "speed" });
     assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
     const main = oir.ir!.funcs.find((f) => f.name === "main")!;
     // The bound is a constant and the break refuses the prelude; the get's
@@ -485,14 +485,14 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
 
 describe("oir-bounds: the planted-wrong-fact mutation tests", () => {
   it("a range fact narrowed past truth refuses every rename: the seed cross-check is load-bearing", async () => {
-    const clean = compile(PARAM_BOUND, { opt: "speed", optPipeline: "oir" });
+    const clean = compile(PARAM_BOUND, { opt: "speed" });
     assert.equal(clean.ok, true);
     const cleanUnchecked = countAll(clean.ir!, "rho_array_get_unchecked") + countAll(clean.ir!, "rho_array_set_unchecked");
     assert.ok(cleanUnchecked >= 1, "the clean compile elides");
     await withCorruption(() => {
       __factsCorruption.rangeOf = NARROW_LIE;
     }, async () => {
-      const lied = compile(PARAM_BOUND, { opt: "speed", optPipeline: "oir" });
+      const lied = compile(PARAM_BOUND, { opt: "speed" });
       assert.equal(lied.ok, true);
       const liedUnchecked = countAll(lied.ir!, "rho_array_get_unchecked") + countAll(lied.ir!, "rho_array_set_unchecked");
       assert.equal(liedUnchecked, 0, "the planted low end past the seed vetoes every rename: the corruption is observable at the gate");
@@ -511,7 +511,7 @@ describe("oir-bounds: the planted-wrong-fact mutation tests", () => {
     // oracle traps, record for record.
     const oracle = compile(ALIAS_GROW, { opt: "speed" });
     assert.equal(oracle.ok, true, JSON.stringify(oracle.diagnostics));
-    const clean = compile(ALIAS_GROW, { opt: "speed", optPipeline: "oir" });
+    const clean = compile(ALIAS_GROW, { opt: "speed" });
     assert.equal(clean.ok, true, JSON.stringify(clean.diagnostics));
     const facts = oirFacts(clean.ir!);
     const shrink = clean.ir!.funcs.find((f) => f.name === "shrink")!;
@@ -526,7 +526,7 @@ describe("oir-bounds: the planted-wrong-fact mutation tests", () => {
     await withCorruption(() => {
       __factsCorruption.mayAlias = () => false;
     }, async () => {
-      const lied = compile(ALIAS_GROW, { opt: "speed", optPipeline: "oir" });
+      const lied = compile(ALIAS_GROW, { opt: "speed" });
       assert.equal(lied.ok, true);
       const liedRun = await runModule(lied.wasm!);
       // The lie flows through the stability walk: the window proves over
@@ -545,12 +545,12 @@ describe("oir-bounds: the planted-wrong-fact mutation tests", () => {
   });
 
   it("a summary forced never for a growing callee keeps the module honest through the other guards", async () => {
-    const clean = compile(ALIAS_GROW, { opt: "speed", optPipeline: "oir" });
+    const clean = compile(ALIAS_GROW, { opt: "speed" });
     assert.equal(clean.ok, true);
     await withCorruption(() => {
       __factsCorruption.paramWrites = () => "never";
     }, async () => {
-      const lied = compile(ALIAS_GROW, { opt: "speed", optPipeline: "oir" });
+      const lied = compile(ALIAS_GROW, { opt: "speed" });
       // Whatever the lie admits, the compile stays green and the balance
       // verifier's own gate held the module honest — the RC discipline is
       // re-checked downstream of every rename.

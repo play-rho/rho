@@ -355,9 +355,9 @@ export interface VectorizeReport {
   remarks: VectorizeRemark[];
 }
 
-import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop } from "./ir.js";
-import { collectWrites, writerOf, walkInstrs } from "./irwalk.js";
-import type { SimdLanes } from "./types.js";
+import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop } from "../ir.js";
+import { collectWrites, writerOf, walkInstrs } from "../irwalk.js";
+import type { SimdLanes } from "../types.js";
 
 // The lane vocabulary below (the op tables, the flavor/carrier classifiers,
 // the budgets) is the vectorizer's SHARED LAW, not shape matching: the
@@ -702,16 +702,6 @@ export function byteUniformConst(v: number): boolean {
   return b0 === ((v >>> 8) & 0xff) && b0 === ((v >>> 16) & 0xff) && b0 === ((v >>> 24) & 0xff);
 }
 
-export function vectorizeElementwiseLoops(
-  module: IrModule,
-  simdOn: boolean,
-  report?: VectorizeRemark[],
-): void {
-  if (!simdOn) return;
-  for (const fn of module.funcs) {
-    rewriteFunc(fn, fn.name, report);
-  }
-}
 
 /**
  * What the recognizer decided about one scalar slot the main loop consumes:

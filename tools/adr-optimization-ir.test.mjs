@@ -73,17 +73,24 @@ describe("the optimizer ADR's names are the tree's", () => {
   });
 
   it("the migration order names the passes their modules carry", () => {
-    // Each migration step's current MIR pass module must carry the
-    // function the pipeline calls, so the record's order stays the
-    // tree's order.
+    // Each migration step's substrate driver must carry the function the
+    // pipeline calls and its MIR treatment must carry the per-function
+    // bail spelling, so the record's order stays the tree's order after
+    // the flip folded the seven legacy files under oir/.
     const expectations = [
-      ["constprop.ts", "export function propagateConstants"],
-      ["bounds.ts", "export function elideBoundsChecks"],
-      ["hoist.ts", "export function hoistInvariantAccess"],
-      ["strength.ts", "export function reduceInductionAddresses"],
-      ["unroll.ts", "export function unrollCountingLoops"],
-      ["lcgunroll.ts", "export function unrollLcgRecurrences"],
-      ["vec.ts", "export function vectorizeElementwiseLoops"],
+      ["oir/constprop.ts", "export function oirConstprop"],
+      ["oir/bounds.ts", "export function oirBoundsElision"],
+      ["oir/hoist.ts", "export function oirHoistInvariantAccess"],
+      ["oir/strength.ts", "export function oirReduceInductionAddresses"],
+      ["oir/unroll.ts", "export function oirCountingUnrollLoops"],
+      ["oir/unroll.ts", "export function oirLcgUnrollLoops"],
+      ["oir/vec.ts", "export function vectorizeOnOir"],
+      ["oir/mirconstprop.ts", "export function propagateConstantsInFunc"],
+      ["oir/mirbounds.ts", "export function elideBoundsChecks"],
+      ["oir/mirhoist.ts", "export function hoistInvariantAccessInFunc"],
+      ["oir/mirstrength.ts", "export function reduceInductionAddressesInFunc"],
+      ["oir/mirunroll.ts", "export function unrollCountingLoopsInFunc"],
+      ["oir/mirlcgunroll.ts", "export function unrollLcgRecurrencesInFunc"],
       ["rc.ts", "export function insertRc"],
       ["rc.ts", "export function verifyRcBalance"],
     ];

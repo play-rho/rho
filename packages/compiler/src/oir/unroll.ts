@@ -4,12 +4,12 @@
  * structured-SSA form, their application on the MIR body (spec/internals/
  * optimization-ir.md, decision 4, step 6).
  *
- * The driver law is the hoist and strength steps': THE OIR PASS IS THE
- * UNROLL STEP. With `optPipeline: "oir"` this pass replaces the MIR
- * unroll's and the MIR LCG rewrite's recognition for every function the
- * substrate can model; a function the conversion bails on falls back to
- * each MIR pass's own per-function treatment — exactly one unroll path
- * touches any one function. The application stays on MIR (the hoist
+ * The driver law is the hoist and strength steps': THIS PASS IS THE
+ * PIPELINE'S UNROLL STEP (the counting-loop unroll and the LCG rewrite
+ * beside it) — the only one since the flip. Every function the substrate
+ * can model rides it; a function the conversion bails on falls back to
+ * each MIR pass's own per-function treatment (`mirunroll.ts`,
+ * `mirlcgunroll.ts`) — exactly one unroll path touches any one function. The application stays on MIR (the hoist
  * step's header carries the post-insert finding, and these rewrites'
  * outputs are whole-loop replacements the downstream MIR passes and the
  * emitter already read): the form is the pass's ANALYSIS substrate — the
@@ -53,12 +53,19 @@
  *   block; a pure constant is accepted from anywhere (the clone emits
  *   its own, and nothing remains in the body list to remove).
  *
- * Runs in the growth window before rc-insert; the emitted MIR is the
- * legacy rewrites' exact shapes (prelude + group loop + verbatim tail;
- * the straight-line full unroll; the four-advance LCG group), so
- * rc-insert and the balance verifier re-check it like any pre-insert
- * output. The bail is the normal path for a body the substrate does not
- * model; every bail names its reason.
+ * Runs in the growth window before rc-insert, as TWO passes at the two
+ * slots the MIR passes occupied: `oirLcgUnrollLoops` at the `lcgunroll`
+ * slot (the growth window's first rewrite, before the unswitch and the
+ * vectorizer) and `oirCountingUnrollLoops` at the `unroll` slot (after
+ * the vectorizer, whose candidates must meet the step-+1 spelling — an
+ * unroll-first order re-spells the step the vectorizer's counting law
+ * reads, and every vectorization declines; the order the differential
+ * gate's vectier legs pin). The emitted MIR is the legacy rewrites'
+ * exact shapes (prelude + group loop + verbatim tail; the straight-line
+ * full unroll; the four-advance LCG group), so rc-insert and the balance
+ * verifier re-check it like any pre-insert output. The bail is the
+ * normal path for a body the substrate does not model; every bail names
+ * its reason.
  */
 
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
@@ -67,8 +74,8 @@ import { lowerToOir, OirBail } from "./form.js";
 import type { OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
-import { cloneInstr, cloneInto, unrollCountingLoopsInFunc } from "../unroll.js";
-import { unrollLcgRecurrencesInFunc } from "../lcgunroll.js";
+import { cloneInstr, cloneInto, unrollCountingLoopsInFunc } from "./mirunroll.js";
+import { unrollLcgRecurrencesInFunc } from "./mirlcgunroll.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirUnrollResult {
@@ -134,29 +141,58 @@ const I32_ROW = (index: number, isTemp: boolean): IrLocal => ({
 });
 
 /**
- * Run both rewrites over the whole module: per function, convert to the
- * SSA form, judge on the form, apply to the MIR body — or, on a bail,
- * give the function the MIR passes' own treatments. Mutates the module in
- * place; the counters are the caller's diagnostics.
+ * Run the LCG recurrence rewrite over the whole module, at the growth
+ * window's first slot — the slot the MIR `lcgunroll` pass occupied, so
+ * the vectorizer and the counting unroll meet the rewritten spelling
+ * exactly as they did on the legacy pipeline. Per function, convert to
+ * the SSA form, judge the recurrence shape on the form, apply to the
+ * MIR body — or, on a bail, give the function the MIR pass's own
+ * treatment. Mutates the module in place; the counters are the caller's
+ * diagnostics.
  */
-export function oirUnrollLoops(module: IrModule): OirUnrollResult {
+export function oirLcgUnrollLoops(module: IrModule): OirUnrollResult {
+  return unrollWalk(module, "lcg");
+}
+
+/**
+ * Run the counting-loop 2x/full unroll over the whole module, at the
+ * slot the MIR `unroll` pass occupied — AFTER the vectorizer, whose
+ * candidates must meet the step-+1 spelling (an unroll-first order
+ * re-spells the step the counting law reads, and every vectorization
+ * declines). Per function, convert to the SSA form, judge the counting
+ * shape on the form, apply to the MIR body — or, on a bail, give the
+ * function the MIR pass's own treatment. Mutates the module in place;
+ * the counters are the caller's diagnostics.
+ */
+export function oirCountingUnrollLoops(module: IrModule): OirUnrollResult {
+  return unrollWalk(module, "counting");
+}
+
+/**
+ * The shared module walk behind both slots: per function, convert to the
+ * SSA form, judge on the form, apply to the MIR body — or, on a bail,
+ * give the function the MIR pass of this slot's own treatment. Mutates
+ * the module in place; the counters are the caller's diagnostics.
+ */
+function unrollWalk(module: IrModule, mode: "lcg" | "counting"): OirUnrollResult {
   const result: OirUnrollResult = { counting: 0, lcg: 0, oirFuncs: 0, bailedFuncs: 0, bailReasons: {} };
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
     if (!bearsFlatCountingLoop(fn)) continue; // no candidate shape: no target
     if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
       // The facts layer's own size law (the hoist step's gate carries the
-      // full argument): above the cap the function takes the MIR treatments.
+      // full argument): above the cap the function takes this slot's MIR
+      // treatment alone — the slot's own pass, never its sibling's.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
-      unrollLcgRecurrencesInFunc(fn);
-      unrollCountingLoopsInFunc(fn);
+      if (mode === "lcg") unrollLcgRecurrencesInFunc(fn);
+      else unrollCountingLoopsInFunc(fn);
       result.bailedFuncs++;
       continue;
     }
     let converted = false;
     try {
       const oir = lowerToOir(fn);
-      const plans = unrollOnForm(fn, oir);
+      const plans = unrollOnForm(fn, oir, mode);
       const applied = applyUnrollPlan(fn, oir, plans);
       result.counting += applied.counting;
       result.lcg += applied.lcg;
@@ -167,11 +203,10 @@ export function oirUnrollLoops(module: IrModule): OirUnrollResult {
       result.bailReasons[err.reason] = (result.bailReasons[err.reason] ?? 0) + 1;
     }
     if (!converted) {
-      // The legacy order inside one function: the LCG rewrite first, then
-      // the counting unroll (the pipeline's own order, preserved for a
-      // bailed function).
-      unrollLcgRecurrencesInFunc(fn);
-      unrollCountingLoopsInFunc(fn);
+      // The all-or-nothing law: this slot's MIR treatment alone — the
+      // sibling slot runs its own walk at its own place in the pipeline.
+      if (mode === "lcg") unrollLcgRecurrencesInFunc(fn);
+      else unrollCountingLoopsInFunc(fn);
       result.bailedFuncs++;
     }
   }
@@ -327,8 +362,11 @@ interface LoopPlan {
   privatized?: number[];
 }
 
-/** The whole-form judgment. */
-function unrollOnForm(fn: IrFunc, oir: OirFunc): LoopPlan[] {
+/** The whole-form judgment, narrowed to one slot's shape: the LCG slot
+ * judges the recurrence shape alone, the counting slot the flat counting
+ * shape alone — the sibling slot's pass owns its shape at its own place
+ * in the pipeline, exactly as the two MIR passes did. */
+function unrollOnForm(fn: IrFunc, oir: OirFunc, mode: "lcg" | "counting"): LoopPlan[] {
   const plans: LoopPlan[] = [];
   const tree = loopTreeOf(oir);
   if (tree.loops.length === 0) return plans;
@@ -380,7 +418,7 @@ function unrollOnForm(fn: IrFunc, oir: OirFunc): LoopPlan[] {
   };
 
   for (const loop of tree.loops) {
-    const plan = planLoop(fn, oir, loop, frameOf(loop), usesByValue, constOf, rowIsTemp);
+    const plan = planLoop(fn, oir, loop, frameOf(loop), usesByValue, constOf, rowIsTemp, mode);
     if (plan !== undefined) plans.push(plan);
   }
   return plans;
@@ -500,6 +538,7 @@ function planLoop(
   usesByValue: Map<number, Set<number>>,
   constOf: (v: OirValue, depth: number) => number | undefined,
   rowIsTemp: (row: number) => boolean,
+  mode: "lcg" | "counting",
 ): LoopPlan | undefined {
   const shape = flatCountingShape(loop, frameIds, usesByValue, constOf);
   if (shape === undefined) return undefined;
@@ -529,10 +568,16 @@ function planLoop(
     }
   }
 
-  // -- the LCG shape beside it (the pipeline's own order: the recurrence
-  //    rewrite had the first claim on a loop).
-  const lcg = planLcgShape(fn, oir, loop, bodyBlock, bodyInstrs, frameIds, usesByValue, constOf, rowIsTemp, k, kRow, boundRow, start, stepChain);
-  if (lcg !== undefined) return lcg;
+  // -- the slot's own shape. The LCG slot judges the recurrence shape
+  //    alone (the growth window's first rewrite, before the vectorizer);
+  //    the counting slot judges the flat counting shape alone — after the
+  //    vectorizer, whose candidates must meet the step-+1 spelling. A
+  //    loop this slot's sibling took reads here in its rewritten spelling
+  //    and is judged exactly as the MIR passes judged it, in the same
+  //    order the legacy pipeline ran them.
+  if (mode === "lcg") {
+    return planLcgShape(fn, oir, loop, bodyBlock, bodyInstrs, frameIds, usesByValue, constOf, rowIsTemp, k, kRow, boundRow, start, stepChain);
+  }
   if (!countingOk) return undefined;
   return { loop, kind: "counting", kRow, boundRow, start, trip, chainRaws: new Set(stepChain.map((d) => d.raw)) };
 }

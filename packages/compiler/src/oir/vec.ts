@@ -1,17 +1,17 @@
 /**
- * The element-wise loop vectorizer on the structured-SSA substrate — the
- * migration's last pass (spec/internals/optimization-ir.md, decision 4,
- * step 7). This module is the pass's
- * LEGALITY half moved onto the declared analyses; the op vocabulary and
- * the emission shapes it spells are the shared vectorizer law it reads
- * from `../vec.js` (the lane tables, the flavor/carrier classifiers, the
- * budgets, the window-call spellings), so both engines map body ops onto
- * exactly the same lane surface and refuse with exactly the same reason
- * texts.
+ * The element-wise loop vectorizer on the structured-SSA substrate —
+ * the pipeline's only vectorizer since the flip
+ * (spec/internals/optimization-ir.md, decision 4, step 7). This module is
+ * the pass's LEGALITY half moved onto the declared analyses; the op
+ * vocabulary and the emission shapes it spells are the shared vectorizer
+ * law it reads from `./mirvec.js` (the lane tables, the flavor/carrier
+ * classifiers, the budgets, the window-call spellings), so the proof and
+ * the emission map body ops onto exactly the same lane surface and refuse
+ * with exactly the same reason texts.
  *
  * THE SHAPE OF THE PASS. Per function: `lowerToOir` converts the body; a
- * function the conversion bails on takes the legacy vectorizer's own
- * module walk (`rewriteFunc`) — the ADR's all-or-nothing law, exactly one
+ * function the conversion bails on takes the MIR vectorizer's own
+ * per-function treatment (`mirvec.ts`) — the all-or-nothing law, exactly one
  * vectorizer per function, the same split the oir-constprop step spelled.
  * On the form, every `while` became a loop of the tree (no function
  * declines for a loop), and each loop is judged by the substrate queries:
@@ -126,7 +126,7 @@
  * Deterministic like every pass: same IR in, same IR out.
  */
 
-import { isOverflowCheckedBinop, type IrFunc, type IrInstr, type IrLocal, type IrModule } from "../ir.js";
+import { isOverflowCheckedBinop, type IrBinOp, type IrFunc, type IrInstr, type IrLocal, type IrModule } from "../ir.js";
 import { lowerToOir, OirBail, dominates } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
@@ -153,29 +153,38 @@ import {
   type Flavor,
   type LaneFam,
   type VectorizeRemark,
-} from "../vec.js";
+} from "./mirvec.js";
 
 /* ------------------------------------------------------------------ */
 /* The plan                                                            */
 /* ------------------------------------------------------------------ */
 
 /**
- * The address base one site's window rides: the exact counter, or the
+ * The address base one site's window rides: the exact counter, the
  * counter plus one value the offset law proved loop-invariant (a
- * non-negative i32 constant, or a loop-invariant non-heap i32 value).
- * The value is the SSA identity (the alias and invariance queries read
- * it); `slot` is the env-bridged MIR slot the emission loads.
+ * non-negative i32 constant, or a loop-invariant non-heap i32 value),
+ * or — THE COMPUTED BASE — the counter plus one chain the loop body
+ * spells inline (`i * n` under `a[i * n + t]`, the reduction walks'
+ * addressing) whose every leaf is loop-stable: the rewrite hoists the
+ * chain into a fresh prelude temp and the site's windows read the temp
+ * the way they read a hoisted base local. The value is the SSA identity
+ * (the alias and invariance queries read it); `key` is the chain's
+ * structural serialization (distinct chains dedup by it — one
+ * materialized temp per distinct chain); `slot` is the env-bridged MIR
+ * slot the emission loads.
  */
 type SiteBase =
   | { kind: "exact" }
   | { kind: "const"; value: number }
-  | { kind: "local"; value: OirValue; slot: number };
+  | { kind: "local"; value: OirValue; slot: number }
+  | { kind: "computed"; value: OirValue; key: string };
 
 /** Whether two site bases name the same window phase. */
 function sameBase(a: SiteBase, b: SiteBase): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "const" && b.kind === "const") return a.value === b.value;
   if (a.kind === "local" && b.kind === "local") return a.value === b.value;
+  if (a.kind === "computed" && b.kind === "computed") return a.key === b.key;
   return true; // both exact
 }
 
@@ -204,13 +213,44 @@ type VectorPlan =
 /** One widened receiver's range conjunct: the hoisted length read's MIR
  * slot (a view's len word rides a `groupGet` of member 2, spelled at
  * emission; `view` names that shape), the carrier's len helper for a
- * plain receiver, and the offset the conjunct widens by. */
+ * plain receiver, and the offset the conjunct widens by — a constant, a
+ * hoisted base local's slot, or a computed chain (the emission resolves
+ * the chain's key to the materialized prelude temp). */
 interface MinBoundEntry {
   slot: number;
   view: boolean;
   lenFunc: "rho_array_len" | "rho_bytes_len";
-  base?: { kind: "const"; value: number } | { kind: "local"; slot: number };
+  base?: { kind: "const"; value: number } | { kind: "local"; slot: number } | { kind: "computed"; key: string };
 }
+
+/** One materialized computed base chain: the body-spelled binop tree
+ * over the leaves' env-bridged slots and constants, keyed by the
+ * structural serialization the sites dedup on. The rewrite emits one
+ * fresh prelude temp per distinct key and every naming site's windows
+ * read it. */
+interface ComputedChain {
+  key: string;
+  root: ChainNode;
+}
+
+/** One node of a computed base chain: a pure i32 binop over two
+ * operands, each a constant, an env-bridged MIR slot (the prelude reads
+ * the leaf there), or a nested node (emitted depth-first into its own
+ * temp). `value` is the node's own SSA value — the marking pre-pass
+ * names its def as the site's plumbing (the rewrite re-emits the chain
+ * from the prelude temp; the body's own copies stay scalar in the
+ * tail). */
+interface ChainNode {
+  op: string;
+  lhs: ChainArg;
+  rhs: ChainArg;
+  value: OirValue;
+}
+
+type ChainArg =
+  | { kind: "const"; value: number }
+  | { kind: "slot"; slot: number }
+  | { kind: "node"; node: ChainNode };
 
 /** One candidate loop's full rewrite plan. */
 interface OirVecPlan {
@@ -247,6 +287,10 @@ interface OirVecPlan {
   }[];
   /** The runtime window-alignment conjuncts (the dependence law). */
   align: { w: SiteBase; r: SiteBase }[];
+  /** THE COMPUTED BASE's chains, keyed by the structural serialization
+   * the sites dedup on — the rewrite materializes one fresh prelude temp
+   * per distinct key. */
+  computed: Map<string, ComputedChain>;
   minBound: MinBoundEntry[];
   reduce: { accSlot: number; root: OirValue; op: string; wasm: "f32" | "f64" | "i32" | "i64" } | undefined;
 }
@@ -395,6 +439,10 @@ interface RecognizeCtx {
   stableThroughLoop(v: OirValue): boolean;
   /** The value's storage birth, when statically known. */
   storageRoot(v: OirValue): OirInstr | undefined;
+  /** THE COMPUTED BASE's admission: the write-once pure i32 chain the
+   * body spells under an access index, whose leaves are loop-stable —
+   * undefined unless the chain qualifies. */
+  computedBaseOf(v: OirValue): ComputedChain | undefined;
 }
 
 /**
@@ -529,7 +577,15 @@ function siteBaseOf(form: IndexForm, ctx: RecognizeCtx): { base: SiteBase; reaso
     return { base: { kind: "const", value: base } };
   }
   const base = form.localValue;
-  if (!ctx.stableThroughLoop(base)) return { reason: "offset base is not invariant" };
+  if (!ctx.stableThroughLoop(base)) {
+    // THE COMPUTED BASE: a chain the body spells inline admits when its
+    // every leaf is loop-stable — the rewrite hoists it; anything else
+    // written in the subtree stays refused (a base that changes per
+    // iteration has no hoisted value).
+    const chain = ctx.computedBaseOf(base);
+    if (chain === undefined) return { reason: "offset base is not invariant" };
+    return { base: { kind: "computed", value: base, key: chain.key } };
+  }
   const l = rowOf(ctx.fn, base);
   if (l === undefined || l.heap || l.wasm !== "i32") return { reason: "offset base is not invariant" };
   const slot = ctx.slotAtLoop(base);
@@ -619,7 +675,77 @@ function recognize(
     return dominates(oir, b, loop.header);
   };
 
-  const ctx: RecognizeCtx = { fn, oir, tree, loop, slotAtLoop, stableThroughLoop, storageRoot: storageRootOf };
+  const ctx: RecognizeCtx = { fn, oir, tree, loop, slotAtLoop, stableThroughLoop, storageRoot: storageRootOf, computedBaseOf };
+
+  // -- THE COMPUTED BASE's admission: an offset base the body spells
+  //    inline (`i * n` under `a[i * n + t]` — the reduction walks'
+  //    addressing) admits as a write-once pure i32 binop chain whose
+  //    leaves are all loop-stable (a parameter, an enclosing value, a
+  //    constant), no division or remainder (trap parity: a chain's trap
+  //    must stay per-iteration), no overflow-stamped op (the debug
+  //    check stays with the loop). Exactness: every leaf reads the same
+  //    value at the prelude as it would inside the loop — nothing in the
+  //    subtree writes it (the stability law) — so the recomputed base is
+  //    the scalar's own, bit for bit. Distinct chains dedup by
+  //    structure across sites; the plan carries one chain per distinct
+  //    key and the rewrite materializes it into one fresh prelude temp
+  //    that every naming site's windows read.
+  const computedChains = new Map<string, ComputedChain>();
+  const chainKeyOf = (n: ChainNode): string =>
+    `(${n.op} ${chainArgKeyOf(n.lhs)} ${chainArgKeyOf(n.rhs)})`;
+  function chainArgKeyOf(a: ChainArg): string {
+    if (a.kind === "const") return `c${a.value}`;
+    if (a.kind === "slot") return `s${a.slot}`;
+    return chainKeyOf(a.node);
+  }
+  function buildChainArg(a: OirValue | undefined, depth: number): ChainArg | undefined {
+    if (a === undefined) return undefined;
+    const c = numericOf(a);
+    if (c !== undefined) return { kind: "const", value: c };
+    if (stableThroughLoop(a)) {
+      const l = rowOf(fn, a);
+      if (l === undefined || l.heap || l.wasm !== "i32") return undefined;
+      const slot = slotAtLoop(a);
+      if (slot === undefined) return undefined;
+      return { kind: "slot", slot };
+    }
+    const nested = buildChain(a, depth + 1);
+    return nested === undefined ? undefined : { kind: "node", node: nested };
+  }
+  function buildChain(v: OirValue, depth: number): ChainNode | undefined {
+    if (depth > 4) return undefined;
+    const def = defOf(v);
+    if (def === undefined) return undefined;
+    const raw = def.raw;
+    if (raw.k !== "binop" || raw.wasm !== "i32") return undefined;
+    if (!tree.inBodyFrame(loop, def.block)) return undefined;
+    if (raw.op === "div" || raw.op === "rem") return undefined; // trap parity
+    if (isOverflowCheckedBinop(raw)) return undefined; // the stamped check stays with the loop
+    const lhs = buildChainArg(def.operands[0], depth);
+    if (lhs === undefined) return undefined;
+    const rhs = buildChainArg(def.operands[1], depth);
+    if (rhs === undefined) return undefined;
+    return { op: raw.op, lhs, rhs, value: v };
+  }
+  function computedBaseOf(v: OirValue): ComputedChain | undefined {
+    const root = buildChain(v, 0);
+    if (root === undefined) return undefined;
+    const key = chainKeyOf(root);
+    const hit = computedChains.get(key);
+    if (hit !== undefined) return hit;
+    const chain: ComputedChain = { key, root };
+    computedChains.set(key, chain);
+    return chain;
+  }
+  /** The chain's node defs join the site's plumbing set (the rewrite
+   * re-emits the chain from the prelude temp; the body's own copies are
+   * never planned as window ops). */
+  function markChainDefs(node: ChainNode): void {
+    const def = defOf(node.value);
+    if (def !== undefined) plumbing.add(def);
+    if (node.lhs.kind === "node") markChainDefs(node.lhs.node);
+    if (node.rhs.kind === "node") markChainDefs(node.rhs.node);
+  }
 
   // -- the counting law (from the loop tree, not a cond spelling). -----
   if (loop.latchEdges.length !== 1 || loop.latchEdges[0]!.flow !== "latch") return fail("not a counting loop");
@@ -960,6 +1086,17 @@ function recognize(
     if (s.operands.length < 2) continue;
     const idxDef = defOf(s.operands[1]!);
     if (idxDef !== undefined && idxDef.raw.k === "binop") plumbing.add(idxDef);
+    // THE COMPUTED BASE: an inline chain under the index (`i * n` under
+    // `a[i * n + t]`) is the site's plumbing too — the rewrite re-emits
+    // the chain from the materialized prelude temp, so the body's own
+    // copies stay scalar in the tail and the walk never plans them as
+    // window ops. The admission's own nodes mark (the same chain the
+    // base law proved), never a wider sweep.
+    const form = indexFormOf(s.operands[1]!, counter);
+    if (form !== undefined && form.coef === 1 && form.localValue !== undefined && !stableThroughLoop(form.localValue)) {
+      const chain = computedBaseOf(form.localValue);
+      if (chain !== undefined) markChainDefs(chain.root);
+    }
   }
 
   for (const s of bodyBlock.instrs) {
@@ -1212,12 +1349,16 @@ function recognize(
   }
 
   // -- the receivers: X plus every widened receiver. The range law gives
-  //    each one a hoisted length read and a conjunct; X is exempt
-  //    exactly when the bound is a proven length read of X's storage
-  //    (or X is the bound view) and X's sites are exact-counter.
+  //    each (receiver, base) pair a hoisted length read and a conjunct —
+  //    one base per receiver on the store shapes (the same-base law
+  //    enforced it), and PER DISTINCT BASE on the store-free reductions
+  //    (`a[i*n+t]` beside `a[j*n+t]`: two conjuncts on one receiver,
+  //    each carrying its window's range). X is exempt exactly when the
+  //    bound is a proven length read of X's storage (or X is the bound
+  //    view) and the pair's sites are exact-counter.
   const minBound: MinBoundEntry[] = [];
   {
-    /** receiver value -> { slot, view?, carrier } */
+    /** (receiver, base) pair -> the entry's inputs */
     const recvInfo = new Map<OirValue, { slot: number; view: boolean; carrier: "array" | "bytes" }>();
     const note = (recv: OirValue, slot: number, view: boolean, carrier: "array" | "bytes"): void => {
       if (!recvInfo.has(recv)) recvInfo.set(recv, { slot, view, carrier });
@@ -1229,25 +1370,52 @@ function recognize(
     for (const st of stores) {
       note(st.recvValue, st.recvSlot, st.viewSlot !== undefined, st.viewSlot !== undefined ? "array" : st.carrier);
     }
+    const seenPair = new Set<string>();
+    const pairs: { recv: OirValue; base: SiteBase }[] = [];
+    for (const p of vectors.values()) {
+      if (p.kind !== "load") continue;
+      if (p.viewSlot !== undefined) continue; // the slice views ride the bound
+      const key = `${p.recvValue.id}:${phaseKey(p.base)}`;
+      if (seenPair.has(key)) continue;
+      seenPair.add(key);
+      pairs.push({ recv: p.recvValue, base: p.base });
+    }
+    for (const st of stores) {
+      if (st.viewSlot !== undefined) continue; // the slice views ride the bound
+      const key = `${st.recvValue.id}:${phaseKey(st.base)}`;
+      if (seenPair.has(key)) continue;
+      seenPair.add(key);
+      pairs.push({ recv: st.recvValue, base: st.base });
+    }
     for (const [recv, info] of recvInfo) {
+      if (info.view) {
+        // The slice views ride the loop's own end (their len word is the
+        // bound's own proof); one entry per view receiver.
+        if (recv === x || (xRoot !== undefined && x !== undefined && storageRootEq(recv, x, ctx))) continue;
+        minBound.push({ slot: info.slot, view: true, lenFunc: "rho_array_len" });
+      }
+    }
+    for (const pair of pairs) {
+      const { recv, base } = pair;
+      const info = recvInfo.get(recv)!;
       // X's own proof — `end == len(X)` at loop entry — covers only its
       // exact-index windows; an offset site on the bound's own receiver
       // takes the widened conjunct like any other offset receiver. The
       // body's receiver names a heap copy of X's row; the storage-root
       // comparison names the same object.
-      const sameAsX = recv === x || (xRoot !== undefined && storageRootEq(recv, x!, ctx));
-      const base = info.view ? ({ kind: "exact" } as SiteBase) : baseOfRecv(recv, plainSites, stores, vectors);
+      const sameAsX = recv === x || (xRoot !== undefined && x !== undefined && storageRootEq(recv, x, ctx));
       if (sameAsX && base.kind === "exact") continue;
-      if (info.view) {
-        minBound.push({ slot: info.slot, view: true, lenFunc: "rho_array_len" });
-        continue;
-      }
       if (base.kind !== "exact") {
         minBound.push({
           slot: info.slot,
           view: false,
           lenFunc: info.carrier === "bytes" ? "rho_bytes_len" : "rho_array_len",
-          base: base.kind === "const" ? { kind: "const", value: base.value } : { kind: "local", slot: base.slot },
+          base:
+            base.kind === "const"
+              ? { kind: "const", value: base.value }
+              : base.kind === "local"
+                ? { kind: "local", slot: base.slot }
+                : { kind: "computed", key: base.key },
         });
         continue;
       }
@@ -1274,6 +1442,7 @@ function recognize(
     vectors,
     stores,
     align,
+    computed: computedChains,
     minBound,
     reduce,
   };
@@ -1292,24 +1461,12 @@ function storageRootEq(a: OirValue, b: OirValue, ctx: RecognizeCtx): boolean {
 function phaseKey(b: SiteBase): string {
   if (b.kind === "exact") return "exact";
   if (b.kind === "const") return `c${b.value}`;
+  if (b.kind === "computed") return `k${b.key}`;
   return `v${b.value.id}`;
 }
 
 /** One plain receiver's site base (its sites all share one base — the
  * same-base law already refused the mismatch). */
-function baseOfRecv(recv: OirValue, plainSites: MemSite[], stores: OirVecPlan["stores"], vectors: Map<OirValue, VectorPlan>): SiteBase {
-  for (const st of plainSites) {
-    if (st.recvValue === recv) return st.base;
-  }
-  for (const st of stores) {
-    if (st.recvValue === recv) return st.base;
-  }
-  for (const p of vectors.values()) {
-    if (p.kind === "load" && p.recvValue === recv) return p.base;
-  }
-  return { kind: "exact" };
-}
-
 /**
  * The facts layer's call-free region, read directly off the form (no
  * module-wide face needed for this one query): no call and no store
@@ -1441,6 +1598,45 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
 
   const prelude: IrInstr[] = [];
 
+  // -- THE COMPUTED BASE's materialization: one fresh prelude temp per
+  //    distinct chain (the template key dedups across sites), emitted
+  //    depth-first from the leaves' env-bridged slots and constants.
+  //    Every naming site's windows read the temp the way they read a
+  //    hoisted base local, and the alignment and range conjuncts read it
+  //    the same way — so this runs FIRST, before the blocks below
+  //    resolve their base sides.
+  const computedSlots = new Map<string, number>();
+  if (plan.computed.size > 0) {
+    const nodeSlots = new Map<ChainNode, number>();
+    const argTemp = (a: ChainArg): number => {
+      if (a.kind === "const") {
+        const t = newLocal("$vec.cb", "i32");
+        prelude.push({ k: "const", dst: t, wasm: "i32", value: a.value });
+        return t;
+      }
+      if (a.kind === "slot") {
+        const t = newLocal("$vec.cb", "i32");
+        prelude.push({ k: "loadLocal", dst: t, src: a.slot, wasm: "i32" });
+        return t;
+      }
+      const hit = nodeSlots.get(a.node);
+      if (hit !== undefined) return hit;
+      const l = argTemp(a.node.lhs);
+      const r = argTemp(a.node.rhs);
+      const t = newLocal("$vec.cb", "i32");
+      prelude.push({ k: "binop", dst: t, op: a.node.op as IrBinOp, wasm: "i32", lhs: l, rhs: r });
+      nodeSlots.set(a.node, t);
+      return t;
+    };
+    for (const chain of plan.computed.values()) {
+      computedSlots.set(chain.key, argTemp({ kind: "node", node: chain.root }));
+    }
+  }
+  /** The MIR slot a base side reads: a hoisted base local's own row, or
+   * the computed chain's materialized prelude temp. */
+  const baseSlotOf = (b: { kind: "local"; slot: number } | { kind: "computed"; key: string }): number =>
+    b.kind === "local" ? b.slot : computedSlots.get(b.key)!;
+
   // -- the window-alignment prelude: one conjunct per (write, op) pair,
   //    `(w - r) mod step == 0`, computed once here and ANDed into the
   //    main condition below. Aligned phases replay the scalar's element
@@ -1465,18 +1661,19 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
         return t;
       };
       let dT: number;
-      if (pair.w.kind === "local" && pair.r.kind === "local") {
-        const wT = loadOf(pair.w.slot);
-        const rT = loadOf(pair.r.slot);
-        dT = newLocal("$vec.al2", "i32");
-        prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: rT });
-      } else if (pair.w.kind === "local") {
-        const wT = loadOf(pair.w.slot);
-        const cT = constOf(pair.r.kind === "const" ? pair.r.value : 0);
-        dT = newLocal("$vec.al2", "i32");
-        prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: cT });
-      } else if (pair.r.kind === "local") {
-        const rT = loadOf(pair.r.slot);
+      if (pair.w.kind === "local" || pair.w.kind === "computed") {
+        const wT = loadOf(baseSlotOf(pair.w));
+        if (pair.r.kind === "local" || pair.r.kind === "computed") {
+          const rT = loadOf(baseSlotOf(pair.r));
+          dT = newLocal("$vec.al2", "i32");
+          prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: rT });
+        } else {
+          const cT = constOf(pair.r.kind === "const" ? pair.r.value : 0);
+          dT = newLocal("$vec.al2", "i32");
+          prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: wT, rhs: cT });
+        }
+      } else if (pair.r.kind === "local" || pair.r.kind === "computed") {
+        const rT = loadOf(baseSlotOf(pair.r));
         const cT = constOf(pair.w.kind === "const" ? pair.w.value : 0);
         dT = newLocal("$vec.al2", "i32");
         prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: rT, rhs: cT });
@@ -1516,15 +1713,15 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
     const entry: { n: number; d?: number; ok?: number } = { n: nT };
     if (recv.base !== undefined) {
       const bT = newLocal("$vec.b", "i32");
-      if (recv.base.kind === "local") {
-        prelude.push({ k: "loadLocal", dst: bT, src: recv.base.slot, wasm: "i32" });
+      if (recv.base.kind === "const") {
+        prelude.push({ k: "const", dst: bT, wasm: "i32", value: recv.base.value });
+      } else {
+        prelude.push({ k: "loadLocal", dst: bT, src: baseSlotOf(recv.base), wasm: "i32" });
         const zT = newLocal("$vec.z", "i32");
         const okT = newLocal("$vec.ok", "i32");
         prelude.push({ k: "const", dst: zT, wasm: "i32", value: 0 });
         prelude.push({ k: "binop", dst: okT, op: "ge", wasm: "i32", lhs: bT, rhs: zT });
         entry.ok = okT;
-      } else {
-        prelude.push({ k: "const", dst: bT, wasm: "i32", value: recv.base.value });
       }
       const dT = newLocal("$vec.d", "i32");
       prelude.push({ k: "binop", dst: dT, op: "sub", wasm: "i32", lhs: nT, rhs: bT });
@@ -1551,7 +1748,11 @@ function emitRewrite(fn: IrFunc, plan: OirVecPlan): IrInstr[] {
       return [rT, iT];
     }
     const bT = newLocal("$vec.b", "i32");
-    body.push(base.kind === "local" ? { k: "loadLocal", dst: bT, src: base.slot, wasm: "i32" } : { k: "const", dst: bT, wasm: "i32", value: base.value });
+    body.push(
+      base.kind === "local" || base.kind === "computed"
+        ? { k: "loadLocal", dst: bT, src: baseSlotOf(base), wasm: "i32" }
+        : { k: "const", dst: bT, wasm: "i32", value: base.value },
+    );
     const iT = newLocal("$vec.i", "i32");
     body.push({ k: "loadLocal", dst: iT, src: kSlot, wasm: "i32" });
     const aT = newLocal("$vec.a", "i32");
