@@ -422,6 +422,47 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
       "an Index impl's 'get' cannot answer 'Result[i32, i32]': no overload of an index form answers Result — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
       "E0255",
     );
+    // The `set` branch answers the same refusal: a write's overload cannot
+    // answer an Option either.
+    expectExactError(
+      `
+      struct S {
+        n: i32,
+      }
+      impl Index for S {
+        type Item = i32;
+        fn get(self, i: i32) -> i32 {
+          return self.n;
+        }
+        fn set(mut self, i: i32, v: i32) -> Option[i32] {
+          self.n = v;
+          return None;
+        }
+      }
+      fn main() -> i32 { 0 }`,
+      "an Index impl's 'set' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
+      "E0255",
+    );
+    // Nor a Result answer on `set`.
+    expectExactError(
+      `
+      struct S {
+        n: i32,
+      }
+      impl Index for S {
+        type Item = i32;
+        fn get(self, i: i32) -> i32 {
+          return self.n;
+        }
+        fn set(mut self, i: i32, v: i32) -> Result[i32, i32] {
+          self.n = v;
+          return Ok(v);
+        }
+      }
+      fn main() -> i32 { 0 }`,
+      "an Index impl's 'set' cannot answer 'Result[i32, i32]': no overload of an index form answers Result — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
+      "E0255",
+    );
   });
 
   it("a generic template's overload members materialize per instance and answer", async () => {

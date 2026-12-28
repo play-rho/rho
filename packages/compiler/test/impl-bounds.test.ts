@@ -206,6 +206,46 @@ describe("impl block bounds", () => {
     );
   });
 
+  it("refuses E0254 through a generic instantiation at the call inside the generic", () => {
+    const decls = `
+      trait Dtype { fn tag(self) -> i32; }
+      impl Dtype for i32 { fn tag(self) -> i32 { return 1; } }
+      trait Tag { fn mark(self) -> i32; }
+      struct OnlyTag { n: i32 }
+      impl Tag for OnlyTag { fn mark(self) -> i32 { return 7; } }
+      struct NdArray[T] { v: T }
+      impl[T: Dtype] NdArray[T] {
+        fn tag(self) -> i32 { return self.v.tag(); }
+      }
+`;
+    const genericBody = check(`${decls}
+      fn pick[T: Tag](a: NdArray[T]) -> i32 { return a.tag(); }
+      fn main() -> i32 { return 0; }`);
+    assert.equal(genericBody.ok, true, `the generic body compiles against the bound: ${JSON.stringify(genericBody.diagnostics)}`);
+    const source = `${decls}
+      fn pick[T: Tag](a: NdArray[T]) -> i32 { return a.tag(); }
+      fn main() -> i32 {
+        let a = NdArray[OnlyTag] { v: OnlyTag { n: 1 } };
+        return pick(a);
+      }`;
+    const res = check(source);
+    assert.equal(res.ok, false, "the instantiation's call inside the generic must refuse");
+    const hit = res.diagnostics.find((d) => d.code === "E0254");
+    assert.ok(
+      hit !== undefined,
+      `expected an E0254 diagnostic, got: ${JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`))}`,
+    );
+    assert.equal(
+      hit.message,
+      "the call's instance does not carry the bound the block needs: 'OnlyTag' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'tag' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'OnlyTag' beside the block, or call a method of a block whose bound holds",
+    );
+    assert.equal(source.slice(hit.start, hit.end), "tag", "the refusal lands on the member call inside the generic");
+    assert.ok(
+      hit.start > source.indexOf("fn pick") && hit.end < source.indexOf("fn main"),
+      "the refusal names the call inside the generic, not the call site in main",
+    );
+  });
+
   it("keeps the E0254 voice one diagnostic per call site", () => {
     const res = check(`
       trait Dtype {
