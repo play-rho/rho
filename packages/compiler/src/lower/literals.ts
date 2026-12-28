@@ -984,6 +984,26 @@ return class extends Base {
   }
 
   /**
+   * The dead zero a never-returning call leaves in the slot its result was
+   * meant to fill (`unreachable`, `Option.None.unwrap`) — the existing-slot
+   * shape variant of `emitZeroOf`, the same zero law: the four scalar widths
+   * take the plain `const`, a vector slot takes the byte splat of an i32
+   * zero, because the IR `const` carries the four scalars only and the
+   * emitter spells no vector `const` (a vector `const` in IR would emit no
+   * opcode and leave the slot's store standing on an empty stack — the
+   * module refusing to validate). Unit and absent destinations need nothing.
+   */
+  emitDeadZero(dst: IrLocal | undefined, label: string): void {
+    if (dst === undefined || dst.wasm === "none") return;
+    if (dst.wasm === "v128") {
+      const lane = this.emitZeroOf("i32", `${label}.lane`);
+      this.emit({ k: "simdSplat", dst: dst.index, src: lane.index, lanes: "i8x16" });
+      return;
+    }
+    this.emit({ k: "const", dst: dst.index, wasm: dst.wasm, value: 0 });
+  }
+
+  /**
    * A tuple literal `(a, b, ...)`: an anonymous struct allocation with the
    * elements packed at their layout offsets — exactly `lowerStructLit`, minus
    * the name. Tuple values are heap objects with the ordinary header, so the

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileProject, instantiateRho, readRhoAbi } from "../packages/compiler/dist/src/index.js";
+import { compileProject, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { diskResolver } from "./import-resolver.mjs";
 
 const TESTS_DIR = fileURLToPath(new URL("../tests/kernels/", import.meta.url));
@@ -34,6 +34,23 @@ function listTestFiles(dir) {
 }
 
 const resolveImport = diskResolver();
+
+/**
+ * The trap record's kind word and message bytes, read off a trapped
+ * instance's exported memory (the six-u32 record at TRAP_RECORD_ADDR:
+ * kind, index, length, offset, msgPtr, msgLen). Read after the trap, the
+ * same pair the host-side `trapState()` documents.
+ */
+function trapKind(instance) {
+  return new DataView(instance.exports.memory.buffer).getUint32(TRAP_RECORD_ADDR, true);
+}
+
+function trapMessage(instance) {
+  const view = new DataView(instance.exports.memory.buffer);
+  const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
+  const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
+  return new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, msgPtr, msgLen));
+}
 
 async function runSuite(file, build) {
   const source = readFileSync(join(TESTS_DIR, file), "utf8");
@@ -698,8 +715,7 @@ describe("kernels acceleration contract: the pair law", () => {
     // family, a `#[cfg(not(simd))]` arm spelling `unreachable(...)` — the
     // frozen arm the build without the feature answers with. The frozen
     // arm's return type here is the scalar the caller reads, the shape
-    // the trap law covers (a lane-typed frozen arm cannot instantiate
-    // today — a recorded lowering bug, owned elsewhere).
+    // the trap law covers; the lane-typed twin shapes ride the next pin.
     const driver = `#[cfg(simd)]
 fn tier(x: f64) -> f64 {
   let v = F64x2.splat(x);
@@ -744,6 +760,177 @@ fn main() -> i32 {
       WebAssembly.RuntimeError,
       "the frozen build must trap at the frozen arm, never answer",
     );
+  });
+
+  it("a lane-typed frozen arm traps under features: [] with the source's message; its simd twin answers", async () => {
+    // The lane-returning member shapes: the frozen arm's `unreachable(...)`
+    // fills a v128 slot (and its unit twin the store shape) — the filler's
+    // dead zero must lower to the wasm the module validates, never a
+    // CompileError at instantiation, and the trap record must carry the
+    // message the source spells. The used shape and the discarded shape
+    // both ride the pair law: the simd twin answers under the default
+    // build, the frozen arm traps under features: [].
+    const tierPair = `#[cfg(simd)]
+fn tier(x: f64) -> F64x2 {
+  return F64x2.splat(x);
+}
+
+#[cfg(not(simd))]
+fn tier(x: f64) -> F64x2 {
+  return unreachable("the lane families require the simd build tier");
+}
+
+#[cfg(simd)]
+fn answer(v: F64x2) -> i32 {
+  if v.lane(0) == 1.0 && v.lane(1) == 1.0 {
+    return 0;
+  }
+  return 1;
+}
+
+#[cfg(not(simd))]
+fn answer(v: F64x2) -> i32 {
+  return 1;
+}
+`;
+    const drivers = {
+      used: `${tierPair}
+fn main() -> i32 {
+  let v = tier(1.0);
+  return answer(v);
+}
+`,
+      discarded: `${tierPair}
+fn main() -> i32 {
+  let _ = tier(1.0);
+  return 0;
+}
+`,
+    };
+    const compileOpts = {
+      path: join(root, "tools", "kern-tier-lane.rho"),
+      resolve: resolveImport,
+      scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+    };
+    for (const [name, driver] of Object.entries(drivers)) {
+      const on = compileProject(driver, compileOpts);
+      assert.equal(on.result.ok, true, `the default build must compile (${name}): ${on.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`);
+      const onInstance = await instantiateRho(on.result.wasm.slice(), () => {});
+      assert.equal(Number(onInstance.exports.main()), 0, `the simd arm must answer the splat (${name})`);
+      const off = compileProject(driver, { ...compileOpts, build: { features: [] } });
+      assert.equal(
+        off.result.ok,
+        true,
+        `the frozen build must compile (${name}):\n${off.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+      );
+      const offInstance = await instantiateRho(off.result.wasm.slice(), () => {});
+      assert.throws(
+        () => offInstance.exports.main(),
+        WebAssembly.RuntimeError,
+        `the frozen lane arm must trap at the frozen arm (${name}), never answer`,
+      );
+      assert.equal(trapKind(offInstance), 5, `the trap record rides the assert family (${name})`);
+      assert.equal(
+        trapMessage(offInstance),
+        "the lane families require the simd build tier",
+        `the trap record must carry the message the source spells (${name})`,
+      );
+    }
+  });
+
+  it("the protocol's generic lane-returning frozen members trap with the tier message under features: []", async () => {
+    // The protocol's frozen members through a monomorphized + inlined
+    // generic: every lane-returning arm (`splat`/`loadVec` answering F64x2,
+    // the unit `storeVec`) hits the never-returning filler at a caller
+    // shaped by the inliner — the compile must succeed and the module must
+    // validate, and the run must trap with exactly the tier message the
+    // frozen arms spell, never a CompileError at instantiation.
+    const drivers = {
+      sumVecOfSplat: `import "kernels/protocol";
+fn probe[T: protocol.Numeric](x: T) -> T {
+  return T.sumVec(T.splat(x));
+}
+fn main() -> i32 {
+  let a = probe[f64](1.0);
+  return 0;
+}
+`,
+      sumVecOfLoadVec: `import "kernels/protocol";
+fn probe[T: protocol.Numeric](a: Array[T], i: i32) -> T {
+  return T.sumVec(T.loadVec(a, i));
+}
+fn main() -> i32 {
+  let xs: Array[f64] = Array.new(4, 0.0);
+  let a = probe[f64](xs, 0);
+  return 0;
+}
+`,
+      storeVec: `import "kernels/protocol";
+fn probe[T: protocol.Numeric](a: Array[T], x: T) {
+  T.storeVec(a, 0, T.splat(x));
+}
+fn main() -> i32 {
+  let xs: Array[f64] = Array.new(4, 0.0);
+  probe[f64](xs, 1.0);
+  return 0;
+}
+`,
+    };
+    for (const [name, driver] of Object.entries(drivers)) {
+      const compiled = compileProject(driver, {
+        path: join(root, "tools", "frozen-min.rho"),
+        resolve: resolveImport,
+        scopes: [{ dir: join(root, "tools"), dependencies: repoDependencyTable() }],
+        build: { features: [] },
+      });
+      assert.equal(
+        compiled.result.ok,
+        true,
+        `the features=[] compile must succeed (${name}):\n${compiled.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+      );
+      const instance = await instantiateRho(compiled.result.wasm.slice(), () => {});
+      assert.throws(
+        () => instance.exports.main(),
+        WebAssembly.RuntimeError,
+        `the frozen member must trap at run time (${name}), never refuse the module`,
+      );
+      assert.equal(trapKind(instance), 5, `the trap record rides the assert family (${name})`);
+      assert.equal(
+        trapMessage(instance),
+        "the lane families require the simd build tier",
+        `the trap record must carry the tier message the protocol spells (${name})`,
+      );
+    }
+  });
+
+  it("a never-returning filler into a lane-typed slot stays valid across the family (the Option None shape)", async () => {
+    // The same never-returning filler law beyond `unreachable`: an
+    // `Option[F64x2]` None `unwrap()` fills a v128 slot with its dead zero —
+    // the module must validate and the run must trap with the fixed None
+    // message, never a CompileError.
+    const driver = `fn main() -> i32 {
+  let o: Option[F64x2] = Option.None;
+  let v = o.unwrap();
+  return 0;
+}
+`;
+    const compiled = compileProject(driver, {
+      path: join(root, "tools", "kern-tier-option.rho"),
+      build: { features: [] },
+    });
+    assert.equal(
+      compiled.result.ok,
+      true,
+      `the compile must succeed:\n${compiled.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")}`,
+    );
+    const instance = await instantiateRho(compiled.result.wasm.slice(), () => {});
+    assert.throws(
+      () => instance.exports.main(),
+      WebAssembly.RuntimeError,
+      "the None unwrap must trap at run time, never refuse the module",
+    );
+    assert.equal(trapKind(instance), 8, "the trap record rides the Option None kind");
+    assert.equal(trapMessage(instance), "unwrap on None", "the trap record carries the fixed None message");
   });
 });
 

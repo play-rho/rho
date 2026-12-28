@@ -960,6 +960,7 @@ export interface Lowerer {
   lowerValueStructLit(expr: StructLitExpr, type: StructType, dst: IrLocal): void;
   pushGroupMembers(temp: IrLocal, type: RhoType, members: { src: number; wasm: WasmVal }[], label: string): void;
   emitZeroOf(wasm: WasmVal, label: string): IrLocal;
+  emitDeadZero(dst: IrLocal | undefined, label: string): void;
   lowerTupleExpr(expr: TupleExpr, dst: IrLocal | undefined): void;
   emitLiteralCall(dst: IrLocal | undefined, func: string, args: number[], argConv?: (IrArgConv | undefined)[]): void;
   compositeKeyHelpers(t: RhoType | undefined): KeyHelperSet | undefined;
