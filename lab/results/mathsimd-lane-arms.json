@@ -1,0 +1,643 @@
+{
+ "date": "2026-12-28",
+ "machine": "Darwin arm64 12 cores",
+ "node": "v26.15.0",
+ "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+ "sweep": "500000 elements per sweep: x in [0.05, 8) step 0.000802 (asin/acos in [-0.95, 0.95) step 0.000234), y in [-4, 4) step 0.000401 for the binaries (atan2, hypot, pow); 2 warm + 8 timed sweeps per spawn",
+ "method": "the sharedbuf probe's spawn-wall method: nothing is clocked inside the modules (plain wasmtime cannot bind rho's clock extern) — the timed unit is one full engine spawn of a prebuilt module (`rho run` for V8, `wasmtime run -W unknown-imports-trap` for wasmtime). Per arm its own variant module: generate the sweep, run the arm loop, fold and print one XOR checksum of the output bits. Two warm spawns then five timed spawns per variant per engine, min wall kept; the noop variant (the same generation, writes and loop machinery, no math call) is subtracted from each arm's wall before the per-element math. The within-record ratios cancel the spawn, the generation and the machinery the same way sharedbuf-probe.json's ratios cancel its spawn. The scalar and lane arms fold the same checksum and the record holds the pair equal (the bit-identity itself is pinned by tools/std-tests-mathsimd.test.mjs's sweeps).",
+ "calibration": {
+  "verdict": "healthy",
+  "observedMs": 5.486457999912091,
+  "referenceMs": 8,
+  "ratio": 0.6858072499890113
+ },
+ "load_1m": 16.1298828125,
+ "load_15m": 17.41943359375,
+ "quiet_note": "the ratios (laneVsScalar, laneVsJs) are the claims; re-take absolute walls on a quiet machine",
+ "reading": "The scalar arm is this tree's pure-rho software implementation, not the host libm: its bit plumbing walks pow2(k) as |k| repeated multiplies and ilogbAbs as a binary search calling pow2 at each step, so the scalar functions that touch those helpers (sqrt, ln, tan, atan2, pow — through ilogbAbs / pow2 / hiBits) carry hundreds of nanoseconds per call. The lane transcription's helpers read the IEEE words directly (a fixed nine-step ladder for the power of two, bit-identical by sweep) and its arithmetic runs two lanes per call. exp's scalar branch tree is cheaper than the always-evaluated masked lane algorithm (its lane arm is slower per element at two lanes); sin/cos are near parity with the lane ahead; sqrt's lane arm is the single f64x2.sqrt instruction and sits inside the spawn-wall noise floor (null per-element rows carry the noise bound instead). JS Math.* is the host libm for scale, not a correctness reference — the committed tables are.",
+ "noise_floor_note": "null laneNsPerElement / laneVsScalar rows are at the spawn-wall noise floor; noiseFloorUpperBoundNsPerElement is the 3 ms noise threshold divided by the arm's element count",
+ "spawnBaselineMs": {
+  "V8 (repo CLI)": 64.42591700000048,
+  "wasmtime": 7.655124999990221
+ },
+ "functions": {
+  "sqrt": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 1081.7847,
+    "laneNsPerElement": null,
+    "laneVsScalar": null,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 4406.453,
+    "laneWallMinMs": 74.619,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": true,
+    "noiseFloorUpperBoundNsPerElement": 0.75,
+    "laneVsJs": null
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 1933.5736,
+    "laneNsPerElement": null,
+    "laneVsScalar": null,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 7756.729,
+    "laneWallMinMs": 13.723,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": true,
+    "noiseFloorUpperBoundNsPerElement": 0.75
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 0.608
+   }
+  },
+  "exp": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 5.7131,
+    "laneNsPerElement": 55.1,
+    "laneVsScalar": 9.6445,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 102.166,
+    "laneWallMinMs": 299.714,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 4.996
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 5.1123,
+    "laneNsPerElement": 36.566,
+    "laneVsScalar": 7.1526,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 42.884,
+    "laneWallMinMs": 168.699,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 11.03
+   }
+  },
+  "ln": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 498.0189,
+    "laneNsPerElement": 32.3315,
+    "laneVsScalar": 0.0649,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 2071.39,
+    "laneWallMinMs": 208.64,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 3.08
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 858.9995,
+    "laneNsPerElement": 26.2338,
+    "laneVsScalar": 0.0305,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3458.433,
+    "laneWallMinMs": 127.37,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 10.498
+   }
+  },
+  "log2": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 496.2974,
+    "laneNsPerElement": 31.7696,
+    "laneVsScalar": 0.064,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 2064.504,
+    "laneWallMinMs": 206.392,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 2.663
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 857.2702,
+    "laneNsPerElement": 24.8974,
+    "laneVsScalar": 0.029,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3451.515,
+    "laneWallMinMs": 122.024,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 11.928
+   }
+  },
+  "log10": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 498.6656,
+    "laneNsPerElement": 96.5786,
+    "laneVsScalar": 0.1937,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 2073.976,
+    "laneWallMinMs": 465.628,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 7.151
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 858.6512,
+    "laneNsPerElement": 24.7713,
+    "laneVsScalar": 0.0288,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3457.04,
+    "laneWallMinMs": 121.52,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 13.506
+   }
+  },
+  "log1p": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 921.4451,
+    "laneNsPerElement": 56.9106,
+    "laneVsScalar": 0.0618,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3765.094,
+    "laneWallMinMs": 306.956,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 2.618
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 864.9779,
+    "laneNsPerElement": 28.273,
+    "laneVsScalar": 0.0327,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3482.346,
+    "laneWallMinMs": 135.527,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 21.741
+   }
+  },
+  "expm1": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 21.9992,
+    "laneNsPerElement": 101.4037,
+    "laneVsScalar": 4.6094,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 167.311,
+    "laneWallMinMs": 484.929,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 8.958
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 7.0247,
+    "laneNsPerElement": 39.8934,
+    "laneVsScalar": 5.679,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 50.534,
+    "laneWallMinMs": 182.008,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 11.32
+   }
+  },
+  "sin": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 49.776,
+    "laneNsPerElement": 39.5217,
+    "laneVsScalar": 0.794,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 278.418,
+    "laneWallMinMs": 237.401,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 2.921
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 27.9792,
+    "laneNsPerElement": 19.6533,
+    "laneVsScalar": 0.7024,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 134.352,
+    "laneWallMinMs": 101.048,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 13.529
+   }
+  },
+  "cos": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 47.3475,
+    "laneNsPerElement": 36.7067,
+    "laneVsScalar": 0.7753,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 268.704,
+    "laneWallMinMs": 226.141,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 2.92
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 27.9797,
+    "laneNsPerElement": 19.4136,
+    "laneVsScalar": 0.6938,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 134.353,
+    "laneWallMinMs": 100.089,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 12.569
+   }
+  },
+  "tan": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 560.7232,
+    "laneNsPerElement": 23.6816,
+    "laneVsScalar": 0.0422,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 2322.207,
+    "laneWallMinMs": 174.04,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 1.429
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 882.7996,
+    "laneNsPerElement": 22.8683,
+    "laneVsScalar": 0.0259,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3553.633,
+    "laneWallMinMs": 113.908,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 16.572
+   }
+  },
+  "asin": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 742.4805,
+    "laneNsPerElement": 4.4358,
+    "laneVsScalar": 0.006,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3049.236,
+    "laneWallMinMs": 97.057,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 0.477
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 3512.5189,
+    "laneNsPerElement": 4.1432,
+    "laneVsScalar": 0.0012,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 14072.51,
+    "laneWallMinMs": 39.007,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 9.297
+   }
+  },
+  "acos": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 628.0278,
+    "laneNsPerElement": 4.6538,
+    "laneVsScalar": 0.0074,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 2591.425,
+    "laneWallMinMs": 97.929,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 0.526
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 1155.128,
+    "laneNsPerElement": 1.5797,
+    "laneVsScalar": 0.0014,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 4642.947,
+    "laneWallMinMs": 28.753,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 8.847
+   }
+  },
+  "atan": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 5.6896,
+    "laneNsPerElement": 8.7569,
+    "laneVsScalar": 1.5391,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 102.072,
+    "laneWallMinMs": 114.342,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 0.907
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 3.5976,
+    "laneNsPerElement": 7.082,
+    "laneVsScalar": 1.9686,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 36.825,
+    "laneWallMinMs": 50.763,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 9.655
+   }
+  },
+  "atan2": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 989.2141,
+    "laneNsPerElement": 32.7932,
+    "laneVsScalar": 0.0332,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 4036.17,
+    "laneWallMinMs": 210.487,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 5.016
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 1663.4221,
+    "laneNsPerElement": 37.3685,
+    "laneVsScalar": 0.0225,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 6676.123,
+    "laneWallMinMs": 171.909,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 6.538
+   }
+  },
+  "sinh": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 13.5345,
+    "laneNsPerElement": 121.7193,
+    "laneVsScalar": 8.9933,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 133.452,
+    "laneWallMinMs": 566.191,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 8.238
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 13.4924,
+    "laneNsPerElement": 171.7943,
+    "laneVsScalar": 12.7327,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 76.404,
+    "laneWallMinMs": 709.612,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 14.776
+   }
+  },
+  "cosh": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 9.7721,
+    "laneNsPerElement": 116.2106,
+    "laneVsScalar": 11.8921,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 118.402,
+    "laneWallMinMs": 544.156,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 9.015
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 14.2255,
+    "laneNsPerElement": 193.3147,
+    "laneVsScalar": 13.5893,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 79.337,
+    "laneWallMinMs": 795.694,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 12.891
+   }
+  },
+  "tanh": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 13.8397,
+    "laneNsPerElement": 63.6924,
+    "laneVsScalar": 4.6022,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 134.673,
+    "laneWallMinMs": 334.084,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 4.203
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 19.2973,
+    "laneNsPerElement": 227.1663,
+    "laneVsScalar": 11.7719,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 99.624,
+    "laneWallMinMs": 931.1,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 15.153
+   }
+  },
+  "cbrt": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 545.4274,
+    "laneNsPerElement": 65.6799,
+    "laneVsScalar": 0.1204,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 2261.024,
+    "laneWallMinMs": 342.034,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 6.145
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 904.4107,
+    "laneNsPerElement": 62.2334,
+    "laneVsScalar": 0.0688,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3640.078,
+    "laneWallMinMs": 271.368,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 10.688
+   }
+  },
+  "hypot": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 1560.1537,
+    "laneNsPerElement": 22.147,
+    "laneVsScalar": 0.0142,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 6319.929,
+    "laneWallMinMs": 167.902,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 1.872
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 2743.7777,
+    "laneNsPerElement": 12.9969,
+    "laneVsScalar": 0.0047,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 10997.546,
+    "laneWallMinMs": 74.422,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 11.83
+   }
+  },
+  "pow": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 513.5388,
+    "laneNsPerElement": 272.6425,
+    "laneVsScalar": 0.5309,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 2133.469,
+    "laneWallMinMs": 1169.884,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": 15.904
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 879.4286,
+    "laneNsPerElement": 187.986,
+    "laneVsScalar": 0.2138,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 3540.149,
+    "laneWallMinMs": 774.379,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": 17.143
+   }
+  },
+  "erf": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 62.7571,
+    "laneNsPerElement": 139.6589,
+    "laneVsScalar": 2.2254,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 330.342,
+    "laneWallMinMs": 637.949,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": null
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 29.1989,
+    "laneNsPerElement": 62.6139,
+    "laneVsScalar": 2.1444,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 139.23,
+    "laneWallMinMs": 272.89,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": null,
+    "note": "no JS Math counterpart"
+   }
+  },
+  "sigmoid": {
+   "V8 (repo CLI)": {
+    "scalarNsPerElement": 27.6886,
+    "laneNsPerElement": 283.37,
+    "laneVsScalar": 10.2342,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 190.068,
+    "laneWallMinMs": 1212.794,
+    "noopWallMinMs": 79.314,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null,
+    "laneVsJs": null
+   },
+   "wasmtime": {
+    "scalarNsPerElement": 13.3721,
+    "laneNsPerElement": 82.8103,
+    "laneVsScalar": 6.1928,
+    "checksumsEqual": true,
+    "scalarWallMinMs": 75.923,
+    "laneWallMinMs": 353.676,
+    "noopWallMinMs": 22.435,
+    "atNoiseFloor": false,
+    "noiseFloorUpperBoundNsPerElement": null
+   },
+   "JS Math (V8 host)": {
+    "nsPerElement": null,
+    "note": "no JS Math counterpart"
+   }
+  }
+ }
+}
