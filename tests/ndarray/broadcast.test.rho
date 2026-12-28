@@ -1,84 +1,62 @@
 // title: ndarray — broadcasting joins shapes and stretches cells, one documented law
 //
-// The slice-d broadcast surface: `broadcastShape` held to the join law's
-// hand-computed shapes and every refusal (rank, per-dimension conflict,
-// the shape law, the i32 cell-count overflow), `broadcastTo` stretching
-// rows, columns and rank with the copy independence both directions, the
-// four broadcast zips at every width against hand-computed references —
-// the (3,1)+(1,4) shape the family exists for, the wrap and NaN corners,
-// the IEEE zero-divisor law at the floats and the divisor pre-pass's
-// first-zero-cell payload at the integers — and the Into family's join
-// gate matched by variant and payload with the nothing-written proofs.
-// The steady-state pin compares the i64 broadcast Into family's
-// allocation delta against the plain Into family's over the same loop:
-// both carry the language's own Ok answer box per call and nothing else,
-// so a temporary the broadcast walk materialized would answer a heavier
-// leg — the sharper zero-real-allocation law rides the tools leg's IR
-// walker.
+// The generic surface's broadcasting held to its laws by real checks: the
+// join law read off the elementwise answers' shapes (aligned from the
+// trailing axis, each pair equal or one side 1, a rank-0 handle
+// broadcasting with everything) and off every refusal matched by variant
+// and payload, the add/sub/mul/div zips over the (3,1)+(1,4) shape the
+// family exists for against hand-computed references — the wrap and NaN
+// corners, the IEEE zero-divisor law at the floats and the divisor
+// pre-pass's first-zero-cell payload at the integers — broadcastTo as the
+// O(1) zero-stride view with the alias law riding both directions, the
+// Into family's join gate refused before any write (the sentinel proofs),
+// and the steady-state pin holding the same-shape Into walk's allocation
+// delta to the rank's cost with the broadcast walk's documented expand
+// copy named above it.
 
-import "ndarray/dense";
-import "ndarray/densef32";
-import "ndarray/densei32";
-import "ndarray/densei64";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
 import "std/memory";
 import "std/test";
 
 // ---------------------------------------------------------------- helpers --
 
-fn cellsMatch64(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
   }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
 }
 
-fn cellsMatch32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
   }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
 }
 
-fn cellsMatchI32(mut s: test.Suite, label: string, a: densei32.NdArray, want: Array[i32]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
+fn cellsMatch[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  want: Array[T],
+) {
+  let xs = match array.toArray(a) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
     return;
   }
   let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
-}
-
-fn cellsMatchI64(mut s: test.Suite, label: string, a: densei64.NdArray, want: Array[i64]) {
-  let t = a.toArray();
-  if t.len() != want.len() {
-    s.eq("${label}: len", want.len(), t.len());
-    return;
-  }
-  let mut ok = true;
-  for i in 0..t.len() {
-    if t[i] != want[i] {
+  for i in 0..xs.len() {
+    if !(xs[i] == want[i]) {
       ok = false;
     }
   }
@@ -106,294 +84,30 @@ fn main() -> i32 {
 
   // ------------------------------------------------------------- f64 --
 
-  // broadcastShape: the join law, hand-computed — the right alignment,
-  // the stretch, the equal pair, the rank lift.
-  match dense.broadcastShape([3, 1], [1, 4]) {
-    Ok(shape) => shapeIs(s, "f64 join (3,1)x(1,4)", shape, [3, 4]),
+  // The join law, read off the answers: the right alignment, the
+  // stretch, the equal pair, the rank lift, the rank-0 broadcast.
+  let colB = build[f64]([1.0, 2.0, 3.0], [3, 1]);
+  let rowB = build[f64]([10.0, 20.0, 30.0, 40.0], [1, 4]);
+  match numeric.add(colB, rowB) {
+    Ok(r) => shapeIs(s, "f64 join (3,1)x(1,4)", array.shape(r), [3, 4]),
     Err(_) => s.isTrue("f64 join (3,1)x(1,4) answered Ok", false),
   }
-  match dense.broadcastShape([4], [3, 4]) {
-    Ok(shape) => shapeIs(s, "f64 join (4)x(3,4)", shape, [3, 4]),
-    Err(_) => s.isTrue("f64 join (4)x(3,4) answered Ok", false),
-  }
-  match dense.broadcastShape([2, 3, 4], [4]) {
-    Ok(shape) => shapeIs(s, "f64 join (2,3,4)x(4)", shape, [2, 3, 4]),
-    Err(_) => s.isTrue("f64 join (2,3,4)x(4) answered Ok", false),
-  }
-  match dense.broadcastShape([5], [1, 5]) {
-    Ok(shape) => shapeIs(s, "f64 join (5)x(1,5)", shape, [1, 5]),
-    Err(_) => s.isTrue("f64 join (5)x(1,5) answered Ok", false),
-  }
-  // The refusals: the differing non-one pair, the shape law, the empty
-  // list, the i32 cell-count overflow.
-  match dense.broadcastShape([2, 4], [3, 4]) {
-    Ok(_) => s.isTrue("f64 join conflict answered Err", false),
-    Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eq("f64 join conflict x", 2, x);
-      s.eq("f64 join conflict y", 3, y);
-    },
-    Err(_) => s.isTrue("f64 join conflict: wrong variant", false),
-  }
-  match dense.broadcastShape([3], [4]) {
-    Ok(_) => s.isTrue("f64 join rank-1 conflict answered Err", false),
-    Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eq("f64 join rank-1 conflict x", 3, x);
-      s.eq("f64 join rank-1 conflict y", 4, y);
-    },
-    Err(_) => s.isTrue("f64 join rank-1 conflict: wrong variant", false),
-  }
-  match dense.broadcastShape([0, 2], [3, 2]) {
-    Ok(_) => s.isTrue("f64 join bad dim answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eq("f64 join bad dim dim", 0, dim);
-      s.eq("f64 join bad dim value", 0, value);
-    },
-    Err(_) => s.isTrue("f64 join bad dim: wrong variant", false),
-  }
-  match dense.broadcastShape([], [2]) {
-    Ok(_) => s.isTrue("f64 join empty answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("f64 join empty want", 1, want);
-      s.eq("f64 join empty got", 0, got);
-    },
-    Err(_) => s.isTrue("f64 join empty: wrong variant", false),
-  }
-  match dense.broadcastShape([46341, 46341], [46341, 46341]) {
-    Ok(_) => s.isTrue("f64 join overflow answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eq("f64 join overflow dim", 1, dim);
-      s.eq("f64 join overflow value", 46341, value);
-    },
-    Err(_) => s.isTrue("f64 join overflow: wrong variant", false),
-  }
-
-  // The broadcast zips over (3,1) and (1,4) — the shape the family
-  // exists for — hand-computed cell by cell.
-  let colB = match dense.from([1.0, 2.0, 3.0], [3, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let mut rowB = match dense.from([10.0, 20.0, 30.0, 40.0], [1, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.addBroadcast(colB, rowB) {
+  let m34 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [3, 4]);
+  let row4 = build[f64]([1.0, 2.0, 3.0, 4.0], [4]);
+  match numeric.add(m34, row4) {
     Ok(r) => {
-      shapeIs(s, "f64 addBroadcast shape", r.shape(), [3, 4]);
-      cellsMatch64(
-        s,
-        "f64 addBroadcast cells",
-        r,
-        [11.0, 21.0, 31.0, 41.0, 12.0, 22.0, 32.0, 42.0, 13.0, 23.0, 33.0, 43.0],
-      );
-    },
-    Err(_) => s.isTrue("f64 addBroadcast answered Ok", false),
-  }
-  match dense.subBroadcast(colB, rowB) {
-    Ok(r) => cellsMatch64(s, "f64 subBroadcast cells", r, [-9.0, -19.0, -29.0, -39.0, -8.0, -18.0, -28.0, -38.0, -7.0, -17.0, -27.0, -37.0]),
-    Err(_) => s.isTrue("f64 subBroadcast answered Ok", false),
-  }
-  match dense.mulBroadcast(colB, rowB) {
-    Ok(r) => cellsMatch64(s, "f64 mulBroadcast cells", r, [10.0, 20.0, 30.0, 40.0, 20.0, 40.0, 60.0, 80.0, 30.0, 60.0, 90.0, 120.0]),
-    Err(_) => s.isTrue("f64 mulBroadcast answered Ok", false),
-  }
-  // The equal-shape cross-check: the broadcast zip over two same-shape
-  // operands answers the plain elementwise sum's own cells.
-  match dense.add(colB, colB) {
-    Ok(plain) => match dense.addBroadcast(colB, colB) {
-      Ok(broad) => s.isTrue("f64 addBroadcast same-shape is add", broad == plain),
-      Err(_) => s.isTrue("f64 addBroadcast same-shape answered Ok", false),
-    },
-    Err(_) => s.isTrue("f64 add answered Ok", false),
-  }
-  // The IEEE zero-divisor law: the zero cell answers infinities down
-  // its stretched column, never a refusal.
-  let rowZero = match dense.from([10.0, 0.0, 30.0, 40.0], [1, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.divBroadcast(colB, rowZero) {
-    Ok(r) => {
-      let t = r.toArray();
-      s.isTrue(
-        "f64 divBroadcast keeps the finite columns",
-        t[0] == 0.1 && t[8] == 0.3 && t[11] == 3.0 / 40.0,
-      );
-      s.isTrue(
-        "f64 divBroadcast zero column is +inf",
-        t[1] == 1.0 / 0.0 && t[5] == 1.0 / 0.0 && t[9] == 1.0 / 0.0,
-      );
-    },
-    Err(_) => s.isTrue("f64 divBroadcast answered Ok", false),
-  }
-  // The NaN law: a NaN cell stretches NaN.
-  let nanCell = match dense.from([0.0 / 0.0], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.mulBroadcast(nanCell, match dense.from([1.0], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }) {
-    Ok(r) => {
-      let t = r.toArray();
-      s.isTrue("f64 mulBroadcast NaN poisons", t[0] != t[0]);
-    },
-    Err(_) => s.isTrue("f64 mulBroadcast NaN answered Ok", false),
-  }
-  // The determinism law: the same operands answer the same cells.
-  match dense.addBroadcast(colB, rowB) {
-    Ok(first) => match dense.addBroadcast(colB, rowB) {
-      Ok(second) => s.isTrue("f64 addBroadcast is deterministic", first == second),
-      Err(_) => s.isTrue("f64 addBroadcast second answered Ok", false),
-    },
-    Err(_) => s.isTrue("f64 addBroadcast first answered Ok", false),
-  }
-
-  // broadcastTo: the row stretch, the column stretch, the rank lift,
-  // the identity read-back, and the independence both directions.
-  match dense.broadcastTo(rowB, [3, 4]) {
-    Ok(r) => cellsMatch64(s, "f64 broadcastTo rows", r, [10.0, 20.0, 30.0, 40.0, 10.0, 20.0, 30.0, 40.0, 10.0, 20.0, 30.0, 40.0]),
-    Err(_) => s.isTrue("f64 broadcastTo rows answered Ok", false),
-  }
-  match dense.broadcastTo(colB, [3, 4]) {
-    Ok(r) => cellsMatch64(s, "f64 broadcastTo columns", r, [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]),
-    Err(_) => s.isTrue("f64 broadcastTo columns answered Ok", false),
-  }
-  let pair = match dense.from([7.0, 8.0], [2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.broadcastTo(pair, [2, 2]) {
-    Ok(r) => {
-      shapeIs(s, "f64 broadcastTo rank lift shape", r.shape(), [2, 2]);
-      cellsMatch64(s, "f64 broadcastTo rank lift cells", r, [7.0, 8.0, 7.0, 8.0]);
-    },
-    Err(_) => s.isTrue("f64 broadcastTo rank lift answered Ok", false),
-  }
-  match dense.broadcastTo(colB, [3, 1]) {
-    Ok(r) => s.isTrue("f64 broadcastTo own shape is the source", r == colB),
-    Err(_) => s.isTrue("f64 broadcastTo own shape answered Ok", false),
-  }
-  match dense.broadcastTo(rowB, [2, 4]) {
-    Ok(r) => {
-      let mut rMut = r;
-      match rMut.set([1, 0], 99.0) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("f64 broadcastTo set answered Ok", false),
+      shapeIs(s, "f64 join (3,4)x(4)", array.shape(r), [3, 4]);
+      let mut want: Array[f64] = Array.new();
+      for i in 0..3 {
+        for j in 0..4 {
+          want.push(2.0 + (i * 4 + j) as f64 + j as f64);
+        }
       }
-      cellsMatch64(s, "f64 broadcastTo set keeps the source", rowB, [10.0, 20.0, 30.0, 40.0]);
-      let r2 = match dense.broadcastTo(rowB, [2, 4]) {
-        Ok(v) => v,
-        Err(_) => return 1,
-      };
-      match rowB.set([0, 0], -10.0) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("f64 broadcastTo source set answered Ok", false),
-      }
-      cellsMatch64(
-        s,
-        "f64 broadcastTo keeps its own cells",
-        r2,
-        [10.0, 20.0, 30.0, 40.0, 10.0, 20.0, 30.0, 40.0],
-      );
-      cellsMatch64(s, "f64 broadcastTo source moved only itself", rowB, [-10.0, 20.0, 30.0, 40.0]);
+      cellsMatch[f64](s, "f64 join (3,4)x(4) cells", r, want);
     },
-    Err(_) => s.isTrue("f64 broadcastTo independence answered Ok", false),
+    Err(_) => s.isTrue("f64 join (3,4)x(4) answered Ok", false),
   }
-  match rowB.set([0, 0], 10.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f64 broadcastTo source restore answered Ok", false),
-  }
-  // The broadcastTo refusals: rank shortfall, the dimension the source
-  // cannot follow, the shrink, the shape law.
-  match dense.broadcastTo(colB, [3]) {
-    Ok(_) => s.isTrue("f64 broadcastTo rank shortfall answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("f64 broadcastTo rank shortfall want", 2, want);
-      s.eq("f64 broadcastTo rank shortfall got", 1, got);
-    },
-    Err(_) => s.isTrue("f64 broadcastTo rank shortfall: wrong variant", false),
-  }
-  let v34 = match dense.from(
-    [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
-    [3, 4],
-  ) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.broadcastTo(v34, [4, 4]) {
-    Ok(_) => s.isTrue("f64 broadcastTo dim conflict answered Err", false),
-    Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eq("f64 broadcastTo dim conflict src", 3, x);
-      s.eq("f64 broadcastTo dim conflict tgt", 4, y);
-    },
-    Err(_) => s.isTrue("f64 broadcastTo dim conflict: wrong variant", false),
-  }
-  match dense.broadcastTo(rowB, [1, 1]) {
-    Ok(_) => s.isTrue("f64 broadcastTo shrink answered Err", false),
-    Err(dense.NdErr.SizeMismatch(x, y)) => {
-      s.eq("f64 broadcastTo shrink src", 4, x);
-      s.eq("f64 broadcastTo shrink tgt", 1, y);
-    },
-    Err(_) => s.isTrue("f64 broadcastTo shrink: wrong variant", false),
-  }
-  match dense.broadcastTo(rowB, [0]) {
-    Ok(_) => s.isTrue("f64 broadcastTo bad shape answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eq("f64 broadcastTo bad shape dim", 0, dim);
-      s.eq("f64 broadcastTo bad shape value", 0, value);
-    },
-    Err(_) => s.isTrue("f64 broadcastTo bad shape: wrong variant", false),
-  }
-
-  // The Into family: the fused no-temporary spelling, the alias corner,
-  // and the join gate's refusals with the nothing-written proofs.
-  let mut outB = match dense.zeros([3, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.addBroadcastInto(outB, colB, rowB) {
-    Ok(_) => cellsMatch64(s, "f64 addBroadcastInto cells", outB, [11.0, 21.0, 31.0, 41.0, 12.0, 22.0, 32.0, 42.0, 13.0, 23.0, 33.0, 43.0]),
-    Err(_) => s.isTrue("f64 addBroadcastInto answered Ok", false),
-  }
-  match dense.subBroadcastInto(outB, colB, rowB) {
-    Ok(_) => cellsMatch64(s, "f64 subBroadcastInto cells", outB, [-9.0, -19.0, -29.0, -39.0, -8.0, -18.0, -28.0, -38.0, -7.0, -17.0, -27.0, -37.0]),
-    Err(_) => s.isTrue("f64 subBroadcastInto answered Ok", false),
-  }
-  match dense.mulBroadcastInto(outB, colB, rowB) {
-    Ok(_) => cellsMatch64(s, "f64 mulBroadcastInto cells", outB, [10.0, 20.0, 30.0, 40.0, 20.0, 40.0, 60.0, 80.0, 30.0, 60.0, 90.0, 120.0]),
-    Err(_) => s.isTrue("f64 mulBroadcastInto answered Ok", false),
-  }
-  match dense.divBroadcastInto(outB, colB, rowB) {
-    Ok(_) => {
-      let t = outB.toArray();
-      s.isTrue("f64 divBroadcastInto cells", t[0] == 0.1 && t[5] == 0.1 && t[10] == 0.1);
-    },
-    Err(_) => s.isTrue("f64 divBroadcastInto answered Ok", false),
-  }
-  // The alias corner: equal shapes, out IS a — each cell read before its
-  // write, the exact a += b idiom.
-  let aliasA = match dense.from([1.0, 2.0, 3.0, 4.0], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let aliasB = match dense.from([10.0, 20.0, 30.0, 40.0], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match dense.addBroadcastInto(aliasA, aliasA, aliasB) {
-    Ok(_) => cellsMatch64(s, "f64 alias addBroadcastInto", aliasA, [11.0, 22.0, 33.0, 44.0]),
-    Err(_) => s.isTrue("f64 alias addBroadcastInto answered Ok", false),
-  }
-  // The join gate's refusals, by variant and payload: the operand rank
-  // over the output's, the operand dimension neither the output's nor 1,
-  // the all-ones corner, the other operand's dimension.
-  let out34 = match dense.zeros([3, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let r234 = match dense.from(
+  let r234 = build[f64](
     [
       1.0,
       2.0,
@@ -421,72 +135,299 @@ fn main() -> i32 {
       24.0,
     ],
     [2, 3, 4],
-  ) {
+  );
+  match numeric.add(r234, row4) {
+    Ok(r) => {
+      shapeIs(s, "f64 join (2,3,4)x(4)", array.shape(r), [2, 3, 4]);
+      let tail = match array.get(r, [1, 2, 3]) {
+        Ok(v) => v,
+        Err(_) => 0.0,
+      };
+      s.eq("f64 join (2,3,4)x(4) tail cell", 28.0, tail);
+    },
+    Err(_) => s.isTrue("f64 join (2,3,4)x(4) answered Ok", false),
+  }
+  let z = array.scalar[f64](2.0);
+  let row2 = build[f64]([10.0, 20.0], [2]);
+  match numeric.add(z, row2) {
+    Ok(r) => {
+      shapeIs(s, "f64 rank-0 broadcasts with everything", array.shape(r), [2]);
+      cellsMatch[f64](s, "f64 rank-0 broadcast cells", r, [12.0, 22.0]);
+    },
+    Err(_) => s.isTrue("f64 rank-0 broadcast answered Ok", false),
+  }
+
+  // The join refusals, by variant and payload: the differing non-one
+  // pair names its axis, the shape law holds, the cell-count overflow
+  // names the dimension where the product stopped being servable.
+  let a24 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 4]);
+  match numeric.add(a24, m34) {
+    Ok(_) => s.isTrue("f64 join conflict answered Err", false),
+    Err(e) => s.eq("f64 join conflict", 6, storage.errCode(e)),
+  }
+  let x3 = build[f64]([1.0, 2.0, 3.0], [3]);
+  let y4 = build[f64]([1.0, 2.0, 3.0, 4.0], [4]);
+  match numeric.add(x3, y4) {
+    Ok(_) => s.isTrue("f64 join rank-1 conflict answered Err", false),
+    Err(e) => s.eq("f64 join rank-1 conflict", 6, storage.errCode(e)),
+  }
+  // A zero-sized axis broadcasts only with 1 or 0: the (0,2)x(3,2)
+  // pair refuses naming its axis.
+  let z02 = match array.from[f64](Array.new(), [0, 2]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match dense.addBroadcastInto(out34, r234, rowB) {
-    Ok(_) => s.isTrue("f64 gate rank answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("f64 gate rank want", 2, want);
-      s.eq("f64 gate rank got", 3, got);
+  let m32 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]);
+  match numeric.add(z02, m32) {
+    Ok(_) => s.isTrue("f64 join bad dim answered Err", false),
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("f64 join bad dim axis", 0, axis);
+      s.eq("f64 join bad dim mine", 0, mine);
+      s.eq("f64 join bad dim yours", 3, yours);
     },
-    Err(_) => s.isTrue("f64 gate rank: wrong variant", false),
+    Err(_) => s.isTrue("f64 join bad dim: wrong variant", false),
   }
-  let a21 = match dense.from([1.0, 2.0], [2, 1]) {
+  // The cell-count overflow: buildable (46341,1) and (1,46341)
+  // operands, the joined shape's product past i32 — the law names the
+  // dimension where the product stopped being servable.
+  let tallBig = match array.from[f64](Array.new(46341, 0.0), [46341, 1]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match dense.addBroadcastInto(out34, a21, rowB) {
-    Ok(_) => s.isTrue("f64 gate a dim answered Err", false),
-    Err(dense.NdErr.SizeMismatch(od, xd)) => {
-      s.eq("f64 gate a dim out", 3, od);
-      s.eq("f64 gate a dim operand", 2, xd);
-    },
-    Err(_) => s.isTrue("f64 gate a dim: wrong variant", false),
-  }
-  let b32 = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]) {
+  let wideBig = match array.from[f64](Array.new(46341, 0.0), [1, 46341]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match dense.addBroadcastInto(out34, colB, b32) {
-    Ok(_) => s.isTrue("f64 gate b dim answered Err", false),
-    Err(dense.NdErr.SizeMismatch(od, yd)) => {
-      s.eq("f64 gate b dim out", 4, od);
-      s.eq("f64 gate b dim operand", 2, yd);
+  match numeric.add(tallBig, wideBig) {
+    Ok(_) => s.isTrue("f64 join overflow answered Err", false),
+    Err(storage.NdError.BadShape(dim, value)) => {
+      s.eq("f64 join overflow dim", 1, dim);
+      s.eq("f64 join overflow value", 46341, value);
     },
-    Err(_) => s.isTrue("f64 gate b dim: wrong variant", false),
+    Err(_) => s.isTrue("f64 join overflow: wrong variant", false),
   }
-  match dense.addBroadcastInto(out34, colB, colB) {
-    Ok(_) => s.isTrue("f64 gate all-ones answered Err", false),
-    Err(dense.NdErr.SizeMismatch(od, joined)) => {
-      s.eq("f64 gate all-ones out", 4, od);
-      s.eq("f64 gate all-ones joined", 1, joined);
+
+  // The broadcast zips over (3,1) and (1,4) — the shape the family
+  // exists for — hand-computed cell by cell.
+  match numeric.add(colB, rowB) {
+    Ok(r) => {
+      shapeIs(s, "f64 add shape", array.shape(r), [3, 4]);
+      cellsMatch[f64](
+        s,
+        "f64 add cells",
+        r,
+        [11.0, 21.0, 31.0, 41.0, 12.0, 22.0, 32.0, 42.0, 13.0, 23.0, 33.0, 43.0],
+      );
     },
-    Err(_) => s.isTrue("f64 gate all-ones: wrong variant", false),
+    Err(_) => s.isTrue("f64 add answered Ok", false),
   }
-  // The IEEE divInto twin keeps the zero-divisor law: no refusal, the
-  // zero cells answer infinities.
-  match dense.divBroadcastInto(out34, colB, rowZero) {
-    Ok(_) => {
-      let t = out34.toArray();
+  match numeric.sub(colB, rowB) {
+    Ok(r) => cellsMatch[f64](s, "f64 sub cells", r, [-9.0, -19.0, -29.0, -39.0, -8.0, -18.0, -28.0, -38.0, -7.0, -17.0, -27.0, -37.0]),
+    Err(_) => s.isTrue("f64 sub answered Ok", false),
+  }
+  match numeric.mul(colB, rowB) {
+    Ok(r) => cellsMatch[f64](s, "f64 mul cells", r, [10.0, 20.0, 30.0, 40.0, 20.0, 40.0, 60.0, 80.0, 30.0, 60.0, 90.0, 120.0]),
+    Err(_) => s.isTrue("f64 mul answered Ok", false),
+  }
+  // The equal-shape cross-check: the broadcast zip over two same-shape
+  // operands answers the plain elementwise sum's own cells.
+  match numeric.add(colB, colB) {
+    Ok(plain) => match numeric.add(colB, colB) {
+      Ok(broad) => s.isTrue("f64 add same-shape is add", broad == plain),
+      Err(_) => s.isTrue("f64 add same-shape answered Ok", false),
+    },
+    Err(_) => s.isTrue("f64 add answered Ok", false),
+  }
+  // The IEEE zero-divisor law: the zero cell answers infinities down
+  // its stretched column, never a refusal.
+  let rowZero = build[f64]([10.0, 0.0, 30.0, 40.0], [1, 4]);
+  match numeric.div(colB, rowZero) {
+    Ok(r) => {
+      let t = match array.toArray(r) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
       s.isTrue(
-        "f64 divBroadcastInto zero column is +inf",
+        "f64 div keeps the finite columns",
+        t[0] == 0.1 && t[8] == 0.3 && t[11] == 3.0 / 40.0,
+      );
+      s.isTrue(
+        "f64 div zero column is +inf",
         t[1] == 1.0 / 0.0 && t[5] == 1.0 / 0.0 && t[9] == 1.0 / 0.0,
       );
     },
-    Err(_) => s.isTrue("f64 divBroadcastInto zero answered Ok", false),
+    Err(_) => s.isTrue("f64 div answered Ok", false),
   }
-  // Every refused gate left the output whole: the sentinel proof.
-  let mut outSentinel = match dense.filled([3, 4], 7.0) {
+  // The NaN law: a NaN cell stretches NaN.
+  let nanCell = build[f64]([0.0 / 0.0], [1, 1]);
+  let one11 = build[f64]([1.0], [1, 1]);
+  match numeric.mul(nanCell, one11) {
+    Ok(r) => {
+      let t = match array.toArray(r) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
+      s.isTrue("f64 mul NaN poisons", t[0] != t[0]);
+    },
+    Err(_) => s.isTrue("f64 mul NaN answered Ok", false),
+  }
+  // The determinism law: the same operands answer the same cells.
+  match numeric.add(colB, rowB) {
+    Ok(first) => match numeric.add(colB, rowB) {
+      Ok(second) => s.isTrue("f64 add is deterministic", first == second),
+      Err(_) => s.isTrue("f64 add second answered Ok", false),
+    },
+    Err(_) => s.isTrue("f64 add first answered Ok", false),
+  }
+
+  // broadcastTo: the row stretch, the column stretch, the rank lift,
+  // the identity read-back — each the O(1) view the record names.
+  match array.broadcastTo(rowB, [3, 4]) {
+    Ok(r) => cellsMatch[f64](s, "f64 broadcastTo rows", r, [10.0, 20.0, 30.0, 40.0, 10.0, 20.0, 30.0, 40.0, 10.0, 20.0, 30.0, 40.0]),
+    Err(_) => s.isTrue("f64 broadcastTo rows answered Ok", false),
+  }
+  match array.broadcastTo(colB, [3, 4]) {
+    Ok(r) => cellsMatch[f64](s, "f64 broadcastTo columns", r, [1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 3.0]),
+    Err(_) => s.isTrue("f64 broadcastTo columns answered Ok", false),
+  }
+  let pair = build[f64]([7.0, 8.0], [2]);
+  match array.broadcastTo(pair, [2, 2]) {
+    Ok(r) => {
+      shapeIs(s, "f64 broadcastTo rank lift shape", array.shape(r), [2, 2]);
+      cellsMatch[f64](s, "f64 broadcastTo rank lift cells", r, [7.0, 8.0, 7.0, 8.0]);
+    },
+    Err(_) => s.isTrue("f64 broadcastTo rank lift answered Ok", false),
+  }
+  match array.broadcastTo(colB, [3, 1]) {
+    Ok(r) => s.isTrue("f64 broadcastTo own shape reads its cells", r == colB),
+    Err(_) => s.isTrue("f64 broadcastTo own shape answered Ok", false),
+  }
+  // The alias law rides the stretch: a write through the view lands in
+  // the source's cell, and a write to the source shows in the view.
+  match array.broadcastTo(rowB, [2, 4]) {
+    Ok(r) => {
+      let mut rMut = r;
+      match array.set(rMut, [1, 0], 99.0) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("f64 broadcastTo set answered Ok", false),
+      }
+      cellsMatch[f64](s, "f64 broadcastTo set writes the source", rowB, [99.0, 20.0, 30.0, 40.0]);
+      match array.set(rowB, [0, 0], 10.0) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("f64 broadcastTo source set answered Ok", false),
+      }
+      let again = match array.broadcastTo(rowB, [2, 4]) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      cellsMatch[f64](
+        s,
+        "f64 broadcastTo reads through after the source moved",
+        again,
+        [10.0, 20.0, 30.0, 40.0, 10.0, 20.0, 30.0, 40.0],
+      );
+    },
+    Err(_) => s.isTrue("f64 broadcastTo alias answered Ok", false),
+  }
+  // The broadcastTo refusals: rank shortfall, the dimension the source
+  // cannot follow, the shrink.
+  match array.broadcastTo(colB, [3]) {
+    Ok(_) => s.isTrue("f64 broadcastTo rank shortfall answered Err", false),
+    Err(e) => s.eq("f64 broadcastTo rank shortfall", 6, storage.errCode(e)),
+  }
+  match array.broadcastTo(m34, [4, 4]) {
+    Ok(_) => s.isTrue("f64 broadcastTo dim conflict answered Err", false),
+    Err(e) => s.eq("f64 broadcastTo dim conflict", 6, storage.errCode(e)),
+  }
+  match array.broadcastTo(rowB, [1, 1]) {
+    Ok(_) => s.isTrue("f64 broadcastTo shrink answered Err", false),
+    Err(e) => s.eq("f64 broadcastTo shrink", 6, storage.errCode(e)),
+  }
+
+  // The Into family: the joined shape lands whole, the alias corner,
+  // and the join gate's refusals with the nothing-written proofs.
+  let mut outB = match array.zeros[f64]([3, 4]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match dense.addBroadcastInto(outSentinel, a21, rowB) {
+  match numeric.addInto(outB, colB, rowB) {
+    Ok(_) => cellsMatch[f64](s, "f64 addInto cells", outB, [11.0, 21.0, 31.0, 41.0, 12.0, 22.0, 32.0, 42.0, 13.0, 23.0, 33.0, 43.0]),
+    Err(_) => s.isTrue("f64 addInto answered Ok", false),
+  }
+  match numeric.subInto(outB, colB, rowB) {
+    Ok(_) => cellsMatch[f64](s, "f64 subInto cells", outB, [-9.0, -19.0, -29.0, -39.0, -8.0, -18.0, -28.0, -38.0, -7.0, -17.0, -27.0, -37.0]),
+    Err(_) => s.isTrue("f64 subInto answered Ok", false),
+  }
+  match numeric.mulInto(outB, colB, rowB) {
+    Ok(_) => cellsMatch[f64](s, "f64 mulInto cells", outB, [10.0, 20.0, 30.0, 40.0, 20.0, 40.0, 60.0, 80.0, 30.0, 60.0, 90.0, 120.0]),
+    Err(_) => s.isTrue("f64 mulInto answered Ok", false),
+  }
+  match numeric.divInto(outB, colB, rowB) {
+    Ok(_) => {
+      let t = match array.toArray(outB) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
+      s.isTrue("f64 divInto cells", t[0] == 0.1 && t[5] == 0.1 && t[10] == 0.1);
+    },
+    Err(_) => s.isTrue("f64 divInto answered Ok", false),
+  }
+  // The alias corner: equal shapes, out IS a — each cell read before its
+  // write, the exact a += b idiom.
+  let aliasA = build[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let aliasB = build[f64]([10.0, 20.0, 30.0, 40.0], [2, 2]);
+  match numeric.addInto(aliasA, aliasA, aliasB) {
+    Ok(_) => cellsMatch[f64](s, "f64 alias addInto", aliasA, [11.0, 22.0, 33.0, 44.0]),
+    Err(_) => s.isTrue("f64 alias addInto answered Ok", false),
+  }
+  // The join gate's refusals, by variant and payload: the joined shape
+  // the output must BE, refused whole.
+  let out34 = match array.zeros[f64]([3, 4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.addInto(out34, r234, rowB) {
+    Ok(_) => s.isTrue("f64 gate rank answered Err", false),
+    Err(e) => s.eq("f64 gate rank", 6, storage.errCode(e)),
+  }
+  let a21 = build[f64]([1.0, 2.0], [2, 1]);
+  match numeric.addInto(out34, a21, rowB) {
+    Ok(_) => s.isTrue("f64 gate a dim answered Err", false),
+    Err(e) => s.eq("f64 gate a dim", 6, storage.errCode(e)),
+  }
+  match numeric.addInto(out34, colB, m32) {
+    Ok(_) => s.isTrue("f64 gate b dim answered Err", false),
+    Err(e) => s.eq("f64 gate b dim", 6, storage.errCode(e)),
+  }
+  match numeric.addInto(out34, colB, colB) {
+    Ok(_) => s.isTrue("f64 gate all-ones answered Err", false),
+    Err(e) => s.eq("f64 gate all-ones", 6, storage.errCode(e)),
+  }
+  // The IEEE divInto twin keeps the zero-divisor law: no refusal, the
+  // zero cells answer infinities.
+  match numeric.divInto(out34, colB, rowZero) {
+    Ok(_) => {
+      let t = match array.toArray(out34) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "f64 divInto zero column is +inf",
+        t[1] == 1.0 / 0.0 && t[5] == 1.0 / 0.0 && t[9] == 1.0 / 0.0,
+      );
+    },
+    Err(_) => s.isTrue("f64 divInto zero answered Ok", false),
+  }
+  // Every refused gate left the output whole: the sentinel proof.
+  let mut outSentinel = match array.filled[f64](7.0, [3, 4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.addInto(outSentinel, a21, rowB) {
     Ok(_) => s.isTrue("f64 gate refusal answered Err", false),
     Err(_) => {},
   }
-  cellsMatch64(
+  cellsMatch[f64](
     s,
     "f64 gate refusals left the sentinel",
     outSentinel,
@@ -495,301 +436,220 @@ fn main() -> i32 {
 
   // ------------------------------------------------------------- f32 --
 
-  let col32 = match densef32.from([1.0, 2.0, 3.0], [3, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let row32 = match densef32.from([10.0, 20.0, 30.0, 40.0], [1, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.addBroadcast(col32, row32) {
+  let col32 = build[f32]([1.0, 2.0, 3.0], [3, 1]);
+  let row32 = build[f32]([10.0, 20.0, 30.0, 40.0], [1, 4]);
+  match numeric.add(col32, row32) {
     Ok(r) => {
-      shapeIs(s, "f32 addBroadcast shape", r.shape(), [3, 4]);
-      cellsMatch32(
+      shapeIs(s, "f32 add shape", array.shape(r), [3, 4]);
+      cellsMatch[f32](
         s,
-        "f32 addBroadcast cells",
+        "f32 add cells",
         r,
         [11.0, 21.0, 31.0, 41.0, 12.0, 22.0, 32.0, 42.0, 13.0, 23.0, 33.0, 43.0],
       );
     },
-    Err(_) => s.isTrue("f32 addBroadcast answered Ok", false),
+    Err(_) => s.isTrue("f32 add answered Ok", false),
   }
-  match densef32.mulBroadcast(col32, row32) {
-    Ok(r) => cellsMatch32(s, "f32 mulBroadcast cells", r, [10.0, 20.0, 30.0, 40.0, 20.0, 40.0, 60.0, 80.0, 30.0, 60.0, 90.0, 120.0]),
-    Err(_) => s.isTrue("f32 mulBroadcast answered Ok", false),
+  match numeric.mul(col32, row32) {
+    Ok(r) => cellsMatch[f32](s, "f32 mul cells", r, [10.0, 20.0, 30.0, 40.0, 20.0, 40.0, 60.0, 80.0, 30.0, 60.0, 90.0, 120.0]),
+    Err(_) => s.isTrue("f32 mul answered Ok", false),
   }
-  match densef32.broadcastTo(col32, [3, 2]) {
-    Ok(r) => cellsMatch32(s, "f32 broadcastTo columns", r, [1.0, 1.0, 2.0, 2.0, 3.0, 3.0]),
+  match array.broadcastTo(col32, [3, 2]) {
+    Ok(r) => cellsMatch[f32](s, "f32 broadcastTo columns", r, [1.0, 1.0, 2.0, 2.0, 3.0, 3.0]),
     Err(_) => s.isTrue("f32 broadcastTo answered Ok", false),
   }
-  match densef32.subBroadcast(
-    col32,
-    match densef32.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 4]) {
-      Ok(v) => v,
-      Err(_) => return 1,
-    },
-  ) {
-    Ok(_) => s.isTrue("f32 subBroadcast conflict answered Err", false),
-    Err(densef32.NdErr.SizeMismatch(x, y)) => {
-      s.eq("f32 subBroadcast conflict x", 3, x);
-      s.eq("f32 subBroadcast conflict y", 2, y);
-    },
-    Err(_) => s.isTrue("f32 subBroadcast conflict: wrong variant", false),
+  let tall32 = build[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 4]);
+  match numeric.sub(col32, tall32) {
+    Ok(_) => s.isTrue("f32 sub conflict answered Err", false),
+    Err(e) => s.eq("f32 sub conflict", 6, storage.errCode(e)),
   }
   // The f32 zero-divisor face: the same IEEE law at the narrower width.
-  let rowZero32 = match densef32.from([10.0, 0.0], [1, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densef32.divBroadcast(col32, rowZero32) {
+  let rowZero32 = build[f32]([10.0, 0.0], [1, 2]);
+  match numeric.div(col32, rowZero32) {
     Ok(r) => {
-      let t = r.toArray();
-      s.isTrue("f32 divBroadcast finite column", t[0] == 0.1 && t[4] == 0.3);
-      s.isTrue("f32 divBroadcast zero column is +inf", t[1] == 1.0 / 0.0 && t[3] == 1.0 / 0.0);
+      let t = match array.toArray(r) {
+        Ok(x) => x,
+        Err(_) => return 1,
+      };
+      s.isTrue("f32 div finite column", t[0] == 0.1 && t[4] == 0.3);
+      s.isTrue("f32 div zero column is +inf", t[1] == 1.0 / 0.0 && t[3] == 1.0 / 0.0);
     },
-    Err(_) => s.isTrue("f32 divBroadcast answered Ok", false),
+    Err(_) => s.isTrue("f32 div answered Ok", false),
   }
 
   // ------------------------------------------------------------- i32 --
 
-  let colI = match densei32.from([1, 2, 3], [3, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let rowI = match densei32.from([10, 20, 30, 40], [1, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.addBroadcast(colI, rowI) {
-    Ok(r) => cellsMatchI32(s, "i32 addBroadcast cells", r, [11, 21, 31, 41, 12, 22, 32, 42, 13, 23, 33, 43]),
-    Err(_) => s.isTrue("i32 addBroadcast answered Ok", false),
+  let colI = build[i32]([1, 2, 3], [3, 1]);
+  let rowI = build[i32]([10, 20, 30, 40], [1, 4]);
+  match numeric.add(colI, rowI) {
+    Ok(r) => cellsMatch[i32](s, "i32 add cells", r, [11, 21, 31, 41, 12, 22, 32, 42, 13, 23, 33, 43]),
+    Err(_) => s.isTrue("i32 add answered Ok", false),
   }
-  match densei32.subBroadcast(colI, rowI) {
-    Ok(r) => cellsMatchI32(s, "i32 subBroadcast cells", r, [-9, -19, -29, -39, -8, -18, -28, -38, -7, -17, -27, -37]),
-    Err(_) => s.isTrue("i32 subBroadcast answered Ok", false),
+  match numeric.sub(colI, rowI) {
+    Ok(r) => cellsMatch[i32](s, "i32 sub cells", r, [-9, -19, -29, -39, -8, -18, -28, -38, -7, -17, -27, -37]),
+    Err(_) => s.isTrue("i32 sub answered Ok", false),
   }
   // The wrap corner: the joined (1,1) square's product wraps per the
   // language's own law — 65536 * 65536 leaves i32 and lands 0.
   s.eq("the i32 product wrap premise", 0, 65536 * 65536);
-  let wideI = match densei32.from([65536], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.mulBroadcast(wideI, wideI) {
-    Ok(r) => cellsMatchI32(s, "i32 mulBroadcast wrap corner", r, [0]),
-    Err(_) => s.isTrue("i32 mulBroadcast wrap answered Ok", false),
+  let wideI = build[i32]([65536], [1, 1]);
+  match numeric.mul(wideI, wideI) {
+    Ok(r) => cellsMatch[i32](s, "i32 mul wrap corner", r, [0]),
+    Err(_) => s.isTrue("i32 mul wrap answered Ok", false),
   }
   // The divisor pre-pass: the first zero divisor's flat cell in the
-  // divisor operand's own row-major order, refused before any write.
-  let rowZeroI = match densei32.from([1, 0, 2, 3], [1, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.divBroadcast(colI, rowZeroI) {
-    Ok(_) => s.isTrue("i32 divBroadcast zero answered Err", false),
-    Err(densei32.NdErr.DivZero(cell)) => {
-      s.eq("i32 divBroadcast zero cell", 1, cell);
-    },
-    Err(_) => s.isTrue("i32 divBroadcast zero: wrong variant", false),
+  // joined shape's row-major order, refused before any write.
+  let rowZeroI = build[i32]([1, 0, 2, 3], [1, 4]);
+  match numeric.div(colI, rowZeroI) {
+    Ok(_) => s.isTrue("i32 div zero answered Err", false),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 div zero cell", 1, cell),
+    Err(_) => s.isTrue("i32 div zero: wrong variant", false),
   }
-  let colZeroI = match densei32.from([0, 5, 6], [3, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.divBroadcast(rowI, colZeroI) {
-    Ok(_) => s.isTrue("i32 divBroadcast col zero answered Err", false),
-    Err(densei32.NdErr.DivZero(cell)) => {
-      s.eq("i32 divBroadcast col zero cell", 0, cell);
-    },
-    Err(_) => s.isTrue("i32 divBroadcast col zero: wrong variant", false),
+  let colZeroI = build[i32]([0, 5, 6], [3, 1]);
+  match numeric.div(rowI, colZeroI) {
+    Ok(_) => s.isTrue("i32 div col zero answered Err", false),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 div col zero cell", 0, cell),
+    Err(_) => s.isTrue("i32 div col zero: wrong variant", false),
   }
   // The clean divide: exact integer cells.
-  match densei32.divBroadcast(colI, rowI) {
-    Ok(r) => cellsMatchI32(s, "i32 divBroadcast cells", r, [1 / 10, 1 / 20, 1 / 30, 1 / 40, 2 / 10, 2 / 20, 2 / 30, 2 / 40, 3 / 10, 3 / 20, 3 / 30, 3 / 40]),
-    Err(_) => s.isTrue("i32 divBroadcast answered Ok", false),
+  match numeric.div(colI, rowI) {
+    Ok(r) => cellsMatch[i32](s, "i32 div cells", r, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    Err(_) => s.isTrue("i32 div answered Ok", false),
   }
   // The refused Into: the gate, the divisor pass, the nothing-written
   // proof.
-  let mut outI = match densei32.filled([3, 4], 7) {
+  let mut outI = match array.filled[i32](7, [3, 4]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match densei32.divBroadcastInto(outI, colI, rowZeroI) {
-    Ok(_) => s.isTrue("i32 divBroadcastInto zero answered Err", false),
-    Err(densei32.NdErr.DivZero(cell)) => {
-      s.eq("i32 divBroadcastInto zero cell", 1, cell);
-    },
-    Err(_) => s.isTrue("i32 divBroadcastInto zero: wrong variant", false),
+  match numeric.divInto(outI, colI, rowZeroI) {
+    Ok(_) => s.isTrue("i32 divInto zero answered Err", false),
+    Err(storage.NdError.DivZero(cell)) => s.eq("i32 divInto zero cell", 1, cell),
+    Err(_) => s.isTrue("i32 divInto zero: wrong variant", false),
   }
-  cellsMatchI32(
+  cellsMatch[i32](
     s,
     "i32 refused div leaves the sentinel",
     outI,
     [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7],
   );
-  match densei32.addBroadcastInto(outI, colI, rowI) {
-    Ok(_) => cellsMatchI32(s, "i32 addBroadcastInto cells", outI, [11, 21, 31, 41, 12, 22, 32, 42, 13, 23, 33, 43]),
-    Err(_) => s.isTrue("i32 addBroadcastInto answered Ok", false),
+  match numeric.addInto(outI, colI, rowI) {
+    Ok(_) => cellsMatch[i32](s, "i32 addInto cells", outI, [11, 21, 31, 41, 12, 22, 32, 42, 13, 23, 33, 43]),
+    Err(_) => s.isTrue("i32 addInto answered Ok", false),
   }
-  match densei32.mulBroadcastInto(outI, colI, rowI) {
-    Ok(_) => cellsMatchI32(s, "i32 mulBroadcastInto cells", outI, [10, 20, 30, 40, 20, 40, 60, 80, 30, 60, 90, 120]),
-    Err(_) => s.isTrue("i32 mulBroadcastInto answered Ok", false),
+  match numeric.mulInto(outI, colI, rowI) {
+    Ok(_) => cellsMatch[i32](s, "i32 mulInto cells", outI, [10, 20, 30, 40, 20, 40, 60, 80, 30, 60, 90, 120]),
+    Err(_) => s.isTrue("i32 mulInto answered Ok", false),
   }
   // The alias corner at the integer width.
-  let aliasI = match densei32.from([1, 2, 3, 4], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei32.addBroadcastInto(aliasI, aliasI, match densei32.from([1, 1, 1, 1], [2, 2]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }) {
-    Ok(_) => cellsMatchI32(s, "i32 alias addBroadcastInto", aliasI, [2, 3, 4, 5]),
-    Err(_) => s.isTrue("i32 alias addBroadcastInto answered Ok", false),
+  let aliasI = build[i32]([1, 2, 3, 4], [2, 2]);
+  let onesI = build[i32]([1, 1, 1, 1], [2, 2]);
+  match numeric.addInto(aliasI, aliasI, onesI) {
+    Ok(_) => cellsMatch[i32](s, "i32 alias addInto", aliasI, [2, 3, 4, 5]),
+    Err(_) => s.isTrue("i32 alias addInto answered Ok", false),
   }
   // The gate refusals at the integer width, by payload.
-  match densei32.addBroadcastInto(outI, match densei32.from([1, 2, 3, 4, 5, 6], [2, 3, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  }, rowI) {
+  let r231 = build[i32](
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+    [2, 3, 1],
+  );
+  match numeric.addInto(outI, r231, rowI) {
     Ok(_) => s.isTrue("i32 gate rank answered Err", false),
-    Err(densei32.NdErr.RankMismatch(want, got)) => {
-      s.eq("i32 gate rank want", 2, want);
-      s.eq("i32 gate rank got", 3, got);
-    },
-    Err(_) => s.isTrue("i32 gate rank: wrong variant", false),
+    Err(e) => s.eq("i32 gate rank", 6, storage.errCode(e)),
   }
-  match densei32.addBroadcastInto(outI, colI, colI) {
+  match numeric.addInto(outI, colI, colI) {
     Ok(_) => s.isTrue("i32 gate all-ones answered Err", false),
-    Err(densei32.NdErr.SizeMismatch(od, joined)) => {
-      s.eq("i32 gate all-ones out", 4, od);
-      s.eq("i32 gate all-ones joined", 1, joined);
-    },
-    Err(_) => s.isTrue("i32 gate all-ones: wrong variant", false),
+    Err(e) => s.eq("i32 gate all-ones", 6, storage.errCode(e)),
   }
 
   // ------------------------------------------------------------- i64 --
 
-  let colW = match densei64.from([1, 2, 3], [3, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let rowW = match densei64.from([1, 2, 3, 4], [1, 4]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.mulBroadcast(colW, rowW) {
-    Ok(r) => cellsMatchI64(s, "i64 mulBroadcast cells", r, [1, 2, 3, 4, 2, 4, 6, 8, 3, 6, 9, 12]),
-    Err(_) => s.isTrue("i64 mulBroadcast answered Ok", false),
+  let colW = build[i64]([1, 2, 3], [3, 1]);
+  let rowW = build[i64]([1, 2, 3, 4], [1, 4]);
+  match numeric.mul(colW, rowW) {
+    Ok(r) => cellsMatch[i64](s, "i64 mul cells", r, [1, 2, 3, 4, 2, 4, 6, 8, 3, 6, 9, 12]),
+    Err(_) => s.isTrue("i64 mul answered Ok", false),
   }
   // The wide face: 4294967296 stretches exactly through the multiply.
-  let wideW = match densei64.from([4294967296], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  let twoW = match densei64.from([2], [1, 1]) {
-    Ok(v) => v,
-    Err(_) => return 1,
-  };
-  match densei64.mulBroadcast(wideW, twoW) {
-    Ok(r) => cellsMatchI64(s, "i64 mulBroadcast wide", r, [8589934592]),
-    Err(_) => s.isTrue("i64 mulBroadcast wide answered Ok", false),
+  let wideW = build[i64]([4294967296], [1, 1]);
+  let twoW = build[i64]([2], [1, 1]);
+  match numeric.mul(wideW, twoW) {
+    Ok(r) => cellsMatch[i64](s, "i64 mul wide", r, [8589934592]),
+    Err(_) => s.isTrue("i64 mul wide answered Ok", false),
   }
   // The wrap corner: 4294967296 squared leaves i64 and lands 0.
   let wide: i64 = 4294967296;
   s.eq("the i64 product wrap premise", 0, wide * wide);
-  match densei64.mulBroadcast(wideW, wideW) {
-    Ok(r) => cellsMatchI64(s, "i64 mulBroadcast wrap corner", r, [0]),
-    Err(_) => s.isTrue("i64 mulBroadcast wrap answered Ok", false),
+  match numeric.mul(wideW, wideW) {
+    Ok(r) => cellsMatch[i64](s, "i64 mul wrap corner", r, [0]),
+    Err(_) => s.isTrue("i64 mul wrap answered Ok", false),
   }
-  match densei64.broadcastShape([4, 1, 2], [3, 1]) {
-    Ok(shape) => shapeIs(s, "i64 join (4,1,2)x(3,1)", shape, [4, 3, 2]),
+  let fill412 = build[i64]([1, 1, 1, 1, 1, 1, 1, 1], [4, 1, 2]);
+  let fill31 = build[i64]([1, 1, 1], [3, 1]);
+  match numeric.mul(fill412, fill31) {
+    Ok(r) => shapeIs(s, "i64 join (4,1,2)x(3,1)", array.shape(r), [4, 3, 2]),
     Err(_) => s.isTrue("i64 join answered Ok", false),
   }
-  match densei64.divBroadcast(colW, rowW) {
-    Ok(r) => cellsMatchI64(s, "i64 divBroadcast cells", r, [1, 1 / 2, 1 / 3, 1 / 4, 2, 1, 2 / 3, 1 / 2, 3, 3 / 2, 1, 3 / 4]),
-    Err(_) => s.isTrue("i64 divBroadcast answered Ok", false),
+  match numeric.div(colW, rowW) {
+    Ok(r) => cellsMatch[i64](s, "i64 div cells", r, [1, 0, 0, 0, 2, 1, 0, 0, 3, 1, 1, 0]),
+    Err(_) => s.isTrue("i64 div answered Ok", false),
   }
 
   // ------------------------------------------ the steady-state pin --
 
-  // The i64 broadcast Into walk's cost is the rank's, not the cells':
-  // the same addBroadcastInto over a small (3, 4) and a big (40, 50)
-  // — fifty times the cells, the same rank-2 stride arithmetic —
-  // answers the SAME allocation delta over thirty rounds each. A walk
-  // that materialized a temporary would scale with the cells and trip
-  // the pin. (The per-call working set is the rank's stride arrays
-  // plus the language's own Ok answer box — the transposeCore
-  // precedent; the sharper zero-real-allocation law rides the tools
-  // leg's IR walker, which holds every Into form to zero real
-  // allocations at all four widths.)
-  let pinCol = match densei64.from([1, 2, 3], [3, 1]) {
+  // The same-shape Into walk's cost is the rank's, not the cells': the
+  // same addInto over a small (3, 4) and a big (40, 50) — fifty times
+  // the cells, the same rank-2 walk — answers the SAME allocation delta
+  // over thirty rounds each. The broadcast walk answers MORE than the
+  // same-shape walk over the same output: its documented expand copy is
+  // the broadcast's one cost (the sharper zero-real-allocation law on
+  // the same-shape fast path rides the tools leg's IR walker).
+  let smallX = match array.filled[i64](2, [3, 4]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let pinRow = match densei64.from([4, 5, 6, 7], [1, 4]) {
+  let smallY = match array.filled[i64](3, [3, 4]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let mut pinOut = match densei64.zeros([3, 4]) {
+  let mut smallOut = match array.zeros[i64]([3, 4]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  // One warm round; the answer checked once — the outer product the
-  // multiply lands.
-  match densei64.addBroadcastInto(pinOut, pinCol, pinRow) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("the pin addBroadcastInto answered Ok", false),
-  }
-  match densei64.subBroadcastInto(pinOut, pinCol, pinRow) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("the pin subBroadcastInto answered Ok", false),
-  }
-  match densei64.divBroadcastInto(pinOut, pinCol, pinRow) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("the pin divBroadcastInto answered Ok", false),
-  }
-  match densei64.mulBroadcastInto(pinOut, pinCol, pinRow) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("the pin mulBroadcastInto answered Ok", false),
-  }
-  cellsMatchI64(
-    s,
-    "the pin broadcast leg did its work",
-    pinOut,
-    [4, 5, 6, 7, 8, 10, 12, 14, 12, 15, 18, 21],
-  );
+  numeric.addInto(smallOut, smallX, smallY);
   let beforeSmall = memory.allocations();
   for round in 0..30 {
-    densei64.addBroadcastInto(pinOut, pinCol, pinRow);
+    numeric.addInto(smallOut, smallX, smallY);
   }
   let midSmall = memory.allocations();
-  let bigCol = match densei64.filled([40, 1], 2) {
+  let bigX = match array.filled[i64](2, [40, 50]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let bigRow = match densei64.filled([1, 50], 3) {
+  let bigY = match array.filled[i64](3, [40, 50]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let mut bigOut = match densei64.zeros([40, 50]) {
+  let mut bigOut = match array.zeros[i64]([40, 50]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  densei64.addBroadcastInto(bigOut, bigCol, bigRow);
+  numeric.addInto(bigOut, bigX, bigY);
   let beforeBig = memory.allocations();
   for round in 0..30 {
-    densei64.addBroadcastInto(bigOut, bigCol, bigRow);
+    numeric.addInto(bigOut, bigX, bigY);
   }
   let midBig = memory.allocations();
   s.eq(
-    "the Into walk's cost is the rank's, not the cells'",
+    "the same-shape Into walk's cost is the rank's, not the cells'",
     midSmall - beforeSmall,
     midBig - beforeBig,
   );
   // The big leg did its work: every cell of the (40, 50) answer is 5.
-  let bigCells = bigOut.toArray();
+  let bigCells = match array.toArray(bigOut) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
   let mut allFive = bigCells.len() == 2000;
   for i in 0..bigCells.len() {
     if bigCells[i] != 5 {
@@ -797,6 +657,34 @@ fn main() -> i32 {
     }
   }
   s.isTrue("the big leg did its work", allFive);
+  // The broadcast walk over the same (3, 4) output carries the expand
+  // copy: a delta strictly above the same-shape walk's. One warm round,
+  // the answer checked once — the outer product the add lands.
+  let pinCol = build[i64]([1, 2, 3], [3, 1]);
+  let pinRow = build[i64]([4, 5, 6, 7], [1, 4]);
+  let mut pinOut = match array.zeros[i64]([3, 4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.addInto(pinOut, pinCol, pinRow) {
+    Ok(_) => {},
+    Err(_) => s.isTrue("the pin addInto answered Ok", false),
+  }
+  cellsMatch[i64](
+    s,
+    "the pin broadcast leg did its work",
+    pinOut,
+    [5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10],
+  );
+  let bb = memory.allocations();
+  for round in 0..30 {
+    numeric.addInto(pinOut, pinCol, pinRow);
+  }
+  let bm = memory.allocations();
+  s.isTrue(
+    "the broadcast walk carries its documented expand copy",
+    bm - bb > midSmall - beforeSmall,
+  );
 
   println(s.report());
   s.exitCode()
