@@ -7,6 +7,7 @@ import {
   FnSignature,
   RhoType,
   SimdLanes,
+  fieldAt,
   isFixArray,
   isHalfFloat,
   isInlineEnum,
@@ -1689,7 +1690,7 @@ return class extends Base {
       // A struct field holding a function value is callable through the
       // receiver: `record.handler(5)`.
       if (recvType.kind === "struct") {
-        const field = recvType.def.fields.find((f) => f.name === methodName);
+        const field = fieldAt(recvType.def, methodName);
         if (field !== undefined && field.type.kind === "fn") {
           return this.checkFnValueCall(expr, field.type);
         }

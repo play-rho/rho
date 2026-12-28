@@ -25,6 +25,7 @@ import {
   EnumType,
   RhoType,
   WasmVal,
+  fieldAt,
   isHeap,
   wasmOf,
 } from "../types.js";
@@ -281,7 +282,7 @@ return class extends Base {
         let done = 1;
         for (const plan of this.check.asyncFrames.values()) {
           if (plan.valueStruct.def.typeId === (argType as { def: { typeId: number } }).def.typeId) {
-            const field = plan.valueStruct.def.fields.find((f) => f.name === "__state");
+            const field = fieldAt(plan.valueStruct.def, "__state");
             stateOffset = field !== undefined ? field.offset : -1;
             done = plan.awaits.length + 1;
             break;

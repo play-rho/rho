@@ -22,6 +22,7 @@ import {
   PrimType,
   RhoType,
   StructType,
+  fieldAt,
   isFixArray,
   isSlice,
   typeName,
@@ -881,14 +882,16 @@ return class extends Base {
     const steps: string[] = [];
     let object = expr;
     while (object.kind === "FieldExpr") {
-      steps.unshift(object.field);
+      steps.push(object.field);
       object = object.object;
     }
+    steps.reverse();
     if (object.kind === "PathExpr") {
       // A parsed dot chain over a bare head is the same field walk: its
-      // segments after the head are the hops.
+      // segments after the head are the hops, placed ahead of the FieldExpr
+      // steps collected above (which are already in root-to-leaf order).
       const path = object as PathExpr;
-      for (let i = path.segments.length - 1; i >= 1; i--) steps.unshift(path.segments[i]!);
+      if (path.segments.length > 1) steps.unshift(...path.segments.slice(1));
       object = { kind: "IdentExpr", name: path.segments[0]!, span: path.span };
     }
     if (object.kind !== "IdentExpr" || steps.length === 0) return undefined;
@@ -899,11 +902,29 @@ return class extends Base {
       if (current.kind !== "struct" || current.def.value === true || current.def.fixArray !== undefined) {
         return undefined;
       }
-      const field = current.def.fields.find((f) => f.name === steps[i]);
+      const field = fieldAt(current.def, steps[i]!);
       if (field === undefined) return undefined;
       current = field.type;
     }
     return { root, rootName: object.name, steps, key: steps.join("."), finalType: current };
+  }
+
+  /**
+   * The root binding of a field-path expression, resolved without building
+   * the step list or key string `fieldPathInfo` produces. Both frozen-path
+   * checks consult the root's `sliceFrozenPaths` first: when the root carries
+   * no live view nothing can match, so the common field expression skips the
+   * path walk and key allocation entirely.
+   */
+  frozenRootOf(expr: Expr): LocalVar | undefined {
+    let object = expr;
+    while (object.kind === "FieldExpr") object = object.object;
+    if (object.kind === "PathExpr") {
+      const head = object.segments[0];
+      return head === undefined ? undefined : this.lookupLocal(head);
+    }
+    if (object.kind === "IdentExpr") return this.lookupLocal(object.name);
+    return undefined;
   }
 
   /**
@@ -924,6 +945,8 @@ return class extends Base {
       // Bare root: any live field-path view blocks the whole-object use.
       return root.sliceFrozenPaths.keys().next().value;
     }
+    const root = this.frozenRootOf(expr);
+    if (root === undefined || root.sliceFrozenPaths === undefined || root.sliceFrozenPaths.size === 0) return undefined;
     const info = this.fieldPathInfo(expr);
     if (info === undefined) return undefined;
     const frozen = info.root.sliceFrozenPaths;
@@ -944,12 +967,20 @@ return class extends Base {
    * (sibling slot).
    */
   frozenBlocksForTarget(object: Expr, field: string): string | undefined {
+    // The root bail: a root with no live view can match nothing, so the
+    // common write skips fieldPathInfo's walk and key string. A root that
+    // DOES carry views keeps the exact original root-resolution law (a
+    // failed path decomposition yields no root except for a bare binding).
+    const candidate = this.frozenRootOf(object);
+    if (candidate === undefined || candidate.sliceFrozenPaths === undefined || candidate.sliceFrozenPaths.size === 0) {
+      return undefined;
+    }
     const base = this.fieldPathInfo(object);
-    const fullKey = base === undefined ? field : `${base.key}.${field}`;
     const root = base !== undefined ? base.root : object.kind === "IdentExpr" ? this.lookupLocal(object.name) : undefined;
     if (root === undefined || root.sliceFrozenPaths === undefined || root.sliceFrozenPaths.size === 0) {
       return undefined;
     }
+    const fullKey = base === undefined ? field : `${base.key}.${field}`;
     for (const key of root.sliceFrozenPaths.keys()) {
       if (key === fullKey || key.startsWith(`${fullKey}.`)) return key;
     }

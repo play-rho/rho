@@ -90,6 +90,7 @@ import {
   isHeap,
   isInlineEnum,
   isValueStruct,
+  structFieldIndex,
   typeName,
   typesEqual,
   wasmOf,
@@ -1712,7 +1713,7 @@ class ComptimeEngine {
 
   private fieldPlace(value: CVal, field: string, span: Span): { read(): CVal; write(v: CVal): void } {
     if (value.k === "struct") {
-      const idx = value.type.def.fields.findIndex((f) => f.name === field);
+      const idx = structFieldIndex(value.type.def, field);
       if (idx === -1) {
         // The numeric tuple spelling (`t.0`).
         const num = Number(field);

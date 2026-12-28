@@ -7,6 +7,7 @@ import {
   FnSignature,
   RhoType,
   WasmVal,
+  fieldAt,
   groupTypeMembers,
   isHeap,
   isInlineEnum,
@@ -768,7 +769,7 @@ return class extends Base {
       if (step.kind === "FieldExpr") {
         const objType2 = this.typeOf((step as FieldExpr).object);
         if (objType2.kind !== "struct" || objType2.def.value === true) return undefined;
-        const field = objType2.def.fields.find((f) => f.name === (step as FieldExpr).field);
+        const field = fieldAt(objType2.def, (step as FieldExpr).field);
         if (field === undefined || field.size === 0 || !field.heap) return undefined;
         const temp = this.newTemp(field.type, "mutRecvStep");
         this.emit({

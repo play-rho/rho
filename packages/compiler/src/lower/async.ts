@@ -45,7 +45,7 @@ import {
   TryExpr,
   WhileStmt,
 } from "../ast.js";
-import { RhoType, WasmVal, isHeap, wasmOf } from "../types.js";
+import { RhoType, WasmVal, fieldAt, isHeap, wasmOf } from "../types.js";
 import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
 import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";
@@ -92,7 +92,7 @@ return class extends Base {
 
   /** A frame field's byte offset by name (the plan's def spells them). */
   asyncFieldOffset(plan: AsyncFramePlan, field: string): number {
-    const f = plan.valueStruct.def.fields.find((x) => x.name === field);
+    const f = fieldAt(plan.valueStruct.def, field);
     if (f === undefined) throw new Error(`internal: async frame field '${field}' missing`);
     return f.offset;
   }

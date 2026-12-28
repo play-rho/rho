@@ -19,7 +19,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { EnumDef, StructType, typeName } from "./types.js";
+import { EnumDef, StructType, fieldAtOffset, typeName } from "./types.js";
 import { Span } from "./span.js";
 import { walkInstrs } from "./irwalk.js";
 
@@ -314,6 +314,8 @@ type WalkJob =
       arm: number;
       /** Every branch starts from the switch's own cloned entry state. */
       entryState: Map<number, SlotState>;
+      /** The arm bodies in walk order (cases, then fallback), built once. */
+      arms: IrInstr[][];
       /** Finished arms, in arm order: result, post-drop state, drops. */
       done: { res: WalkResult; state: Map<number, SlotState>; drops: IrInstr[] }[];
     };
@@ -384,6 +386,8 @@ type VerifyJob =
       arm: number;
       /** Every branch starts from the switch's own cloned entry state. */
       entryState: Map<number, SlotState>;
+      /** The arm bodies in walk order (cases, then fallback), built once. */
+      arms: IrInstr[][];
       /** Finished arms, in arm order: termination and exit state. */
       done: { terminated: boolean; state: Map<number, SlotState> }[];
     };
@@ -1816,7 +1820,7 @@ class RcInserter {
           this.consumeSlot(instr.src, state);
           // Overwriting a heap field drops the old value first.
           const def = this.structDefOfSlot(instr.local);
-          const field = def?.fields.find((f) => f.offset === instr.offset);
+          const field = def === undefined ? undefined : fieldAtOffset(def, instr.offset);
           if (field !== undefined && field.heap) {
             if (field.weak) {
               out.push({ k: "dropField", local: instr.local, offset: instr.offset, weak: true });
@@ -1958,15 +1962,16 @@ class RcInserter {
           // cloned entry state — the `if`'s discipline generalized to N+1
           // branches, walked one at a time (the resume chains to the next).
           const entryState = cloneState(state);
+          const arms = [...instr.cases.map((c) => c.body), instr.fallback];
           this.pushFrame("block");
           stack.push({
-            instrs: instr.cases[0]!.body,
+            instrs: arms[0]!,
             i: 0,
             out: [],
             terminated: false,
             state: cloneState(entryState),
             parent: fr,
-            onDone: { kind: "switchArm", instr, arm: 0, entryState, done: [] },
+            onDone: { kind: "switchArm", instr, arm: 0, entryState, arms, done: [] },
           });
           continue drive;
         }
@@ -2150,8 +2155,12 @@ class RcInserter {
         // and rebuild the node with each body's drops appended.
         const armDrops = this.collectFrameEndDrops(child.state);
         this.popFrameRecording();
-        const done = [...job.done, { res, state: child.state, drops: armDrops }];
-        const arms = [...job.instr.cases.map((c) => c.body), job.instr.fallback];
+        // One mutable arm list per switch: only one arm walks at a time, so
+        // appending in place avoids copying the finished prefix per arm
+        // (O(C^2) on wide switches).
+        const done = job.done;
+        done.push({ res, state: child.state, drops: armDrops });
+        const arms = job.arms;
         if (job.arm + 1 < arms.length) {
           this.pushFrame("block");
           stack.push({
@@ -2161,7 +2170,7 @@ class RcInserter {
             terminated: false,
             state: cloneState(job.entryState),
             parent,
-            onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, entryState: job.entryState, done },
+            onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, entryState: job.entryState, arms, done },
           });
           return;
         }
@@ -2528,7 +2537,7 @@ export class RcVerifier {
           // an overwrite (scalar fields are freely assignable; this is what
           // lets a mutable-capture cell take repeated stores in place).
           const def = this.structDefOfSlot(instr.local);
-          const field = def?.fields.find((f) => f.offset === instr.offset);
+          const field = def === undefined ? undefined : fieldAtOffset(def, instr.offset);
           if (fs === "owned" && field?.heap) {
             this.error(`field overwritten without dropField in '${this.slotName(instr.local)}'`);
           }
@@ -2695,13 +2704,14 @@ export class RcVerifier {
           const entryState = new Map(this.state);
           const armState = new Map(entryState);
           this.rebind(armState);
+          const arms = [...instr.cases.map((c) => c.body), instr.fallback];
           stack.push({
-            instrs: instr.cases[0]!.body,
+            instrs: arms[0]!,
             i: 0,
             terminated: false,
             sawBrk: false,
             parent: fr,
-            onDone: { kind: "switchArm", instr, arm: 0, entryState, done: [] },
+            onDone: { kind: "switchArm", instr, arm: 0, entryState, arms, done: [] },
           });
           continue drive;
         }
@@ -2912,8 +2922,12 @@ export class RcVerifier {
         // the switch's entry state or restore the entry state and merge every
         // arm's exit pairwise (the `if`'s two-branch merge folded left).
         const exitState = new Map(this.state);
-        const done = [...job.done, { terminated: res.terminated, state: exitState }];
-        const arms = [...job.instr.cases.map((c) => c.body), job.instr.fallback];
+        // One mutable arm list per switch: only one arm walks at a time, so
+        // appending in place avoids copying the finished prefix per arm
+        // (O(C^2) on wide switches).
+        const done = job.done;
+        done.push({ terminated: res.terminated, state: exitState });
+        const arms = job.arms;
         if (job.arm + 1 < arms.length) {
           this.rebind(job.entryState);
           const armState = new Map(this.state);
@@ -2924,7 +2938,7 @@ export class RcVerifier {
             terminated: false,
             sawBrk: false,
             parent,
-            onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, entryState: job.entryState, done },
+            onDone: { kind: "switchArm", instr: job.instr, arm: job.arm + 1, entryState: job.entryState, arms, done },
           });
           return;
         }

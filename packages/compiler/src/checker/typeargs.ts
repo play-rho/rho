@@ -2,7 +2,7 @@
 
 import { CallExpr } from "../ast.js";
 import { Span, mergeSpans } from "../span.js";
-import { EnumDef, RhoType, typeName } from "../types.js";
+import { EnumDef, RhoType, enumVariantIndex, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { overloadSigSpelling } from "./overload-types.js";
@@ -186,7 +186,7 @@ return class extends Base {
       argsAway();
       return { kind: "error" };
     }
-    const index = type.def.variants.findIndex((v) => v.name === variantName);
+    const index = enumVariantIndex(type.def, variantName);
     if (index === -1) {
       this.error(this.noVariantMessage(type.def.name, variantName, type.def.variants), expr.callee.span);
       argsAway();

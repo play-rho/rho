@@ -75,6 +75,7 @@ import {
   RhoType,
   SetType,
   StructType,
+  fieldAt,
 } from "../types.js";
 import { unboxedArrayElem } from "./shared.js";
 
@@ -161,7 +162,7 @@ return class extends Base {
         keys.push(aliasKeyOf(t));
         if (t.kind !== "struct" || t.def.value === true) return undefined;
         if (t.def.fixArray !== undefined || t.def.slice !== undefined) return undefined;
-        const field = t.def.fields.find((f) => f.name === hopNodes[i]!.field);
+        const field = fieldAt(t.def, hopNodes[i]!.field);
         if (field === undefined || field.size === 0) return undefined;
         t = field.type;
       }
@@ -342,7 +343,7 @@ return class extends Base {
             const fieldTarget = stmt.target;
             const parentType = this.typeOf(fieldTarget.object);
             if (parentType.kind === "struct") {
-              const field = parentType.def.fields.find((f) => f.name === fieldTarget.field);
+              const field = fieldAt(parentType.def, fieldTarget.field);
               if (field !== undefined) moverKeys.add(aliasKeyOf(field.type));
             }
             visitExpr(fieldTarget.object);

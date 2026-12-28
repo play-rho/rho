@@ -20,6 +20,7 @@ import {
   StructType,
   ValueStructMember,
   WasmVal,
+  enumVariantIndex,
   groupTypeMembers,
   isFixArray,
   isHeap,
@@ -753,8 +754,8 @@ return class extends Base {
     // `Option[Item]`), so the narrowing is the record's own guarantee.
     if (optType.kind !== "enum") return;
     const opt = optType;
-    const noneIndex = opt.def.variants.findIndex((v) => v.name === "None");
-    const someIndex = opt.def.variants.findIndex((v) => v.name === "Some");
+    const noneIndex = enumVariantIndex(opt.def, "None");
+    const someIndex = enumVariantIndex(opt.def, "Some");
     if (noneIndex < 0 || someIndex < 0) return;
     const someSlot = opt.def.variants[someIndex]!.slots[0]!;
 
