@@ -1646,12 +1646,277 @@ fn maskBlock(mut s: test.Suite) {
   s.isTrue("selectInto mask mismatch wrote nothing", selOut[0].toBits() == fiveHalf.toBits());
 }
 
+// ------------------------------------------------- the float math family --
+
+fn opsBlock(mut s: test.Suite) {
+  // Cells with exact answers where the family has them: sqrt(4) = 2,
+  // ln(1) = 0, log2(8) = 3, log10(10) = 1, floor/ceil/round at the
+  // halves (the ties-to-even law rounding 2.5 down and 3.5 up).
+  let xs: Array[f64] = [0.25, 1.0, 4.0, 8.0, 10.0, 2.5, 3.5, -3.5];
+  let xsW = xs[0..8];
+  let n = 8;
+
+  // The unary forms beside their twins, bit for bit.
+  match ops.sqrt[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n + 1, 7.5);
+      let ow = out[0..n];
+      match ops.sqrtInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("sqrtInto cells", f64EqN(wl, ow, n));
+          s.approx("sqrtInto 4 answers 2", 2.0, out[2] as f64, 0, 0.0);
+          s.isTrue("sqrtInto extra cell keeps its value", out[n].toBits() == 7.5.toBits());
+        },
+        Err(_) => s.isTrue("sqrtInto refused", false),
+      }
+      // The in-place spell the module's aliasing law defines: out is
+      // a's own window.
+      let mut work: Array[f64] = Array.new(n, 0.0);
+      let mut i = 0;
+      while i < n {
+        work[i] = xs[i];
+        i += 1;
+      }
+      let workW = work[0..n];
+      match ops.sqrtInto[f64](workW, workW) {
+        Ok(_) => s.isTrue("sqrtInto in place", f64EqN(wl, workW, n)),
+        Err(_) => s.isTrue("sqrtInto in place refused", false),
+      }
+    },
+    Err(_) => s.isTrue("sqrt twin refused", false),
+  }
+  match ops.exp[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.expInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("expInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("expInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("exp twin refused", false),
+  }
+  match ops.ln[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.lnInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("lnInto cells", f64EqN(wl, ow, n));
+          s.approx("lnInto 1 answers 0", 0.0, out[1] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("lnInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("ln twin refused", false),
+  }
+  match ops.log2[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.log2Into[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("log2Into cells", f64EqN(wl, ow, n));
+          s.approx("log2Into 8 answers 3", 3.0, out[3] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("log2Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("log2 twin refused", false),
+  }
+  match ops.log10[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.log10Into[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("log10Into cells", f64EqN(wl, ow, n));
+          s.approx("log10Into 10 answers 1", 1.0, out[4] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("log10Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("log10 twin refused", false),
+  }
+  match ops.floor[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.floorInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("floorInto cells", f64EqN(wl, ow, n));
+          s.approx("floorInto 2.5", 2.0, out[5] as f64, 0, 0.0);
+          s.approx("floorInto -3.5", -4.0, out[7] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("floorInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("floor twin refused", false),
+  }
+  match ops.ceil[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.ceilInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("ceilInto cells", f64EqN(wl, ow, n));
+          s.approx("ceilInto 2.5", 3.0, out[5] as f64, 0, 0.0);
+          s.approx("ceilInto -3.5", -3.0, out[7] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("ceilInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("ceil twin refused", false),
+  }
+  match ops.round[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.roundInto[f64](ow, xsW) {
+        Ok(_) => {
+          s.isTrue("roundInto cells", f64EqN(wl, ow, n));
+          // The family's own pin spells round half away from zero.
+          s.approx("roundInto 2.5 away", 3.0, out[5] as f64, 0, 0.0);
+          s.approx("roundInto 3.5 away", 4.0, out[6] as f64, 0, 0.0);
+          s.approx("roundInto -3.5 away", -4.0, out[7] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("roundInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("round twin refused", false),
+  }
+  match ops.relu[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.reluInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("reluInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("reluInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("relu twin refused", false),
+  }
+  match ops.sigmoid[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.sigmoidInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("sigmoidInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("sigmoidInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("sigmoid twin refused", false),
+  }
+  match ops.tanh[f64](xsW) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.tanhInto[f64](ow, xsW) {
+        Ok(_) => s.isTrue("tanhInto cells", f64EqN(wl, ow, n)),
+        Err(_) => s.isTrue("tanhInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("tanh twin refused", false),
+  }
+
+  // The power forms beside their twins with the exact cells spelled.
+  let pa: Array[f64] = [2.0, 9.0, -2.0];
+  let pb: Array[f64] = [10.0, 0.5, 2.0];
+  let paW = pa[0..3];
+  let pbW = pb[0..3];
+  match ops.pow[f64](paW, pbW) {
+    Ok(want) => {
+      let wl = want[0..3];
+      let mut out: Array[f64] = Array.new(3, 0.0);
+      let ow = out[0..3];
+      match ops.powInto[f64](ow, paW, pbW) {
+        Ok(_) => {
+          s.isTrue("powInto cells", f64EqN(wl, ow, 3));
+          s.approx("powInto 2^10", 1024.0, out[0] as f64, 0, 0.0);
+          s.approx("powInto 9^0.5", 3.0, out[1] as f64, 0, 0.0);
+          s.approx("powInto (-2)^2", 4.0, out[2] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("powInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue("pow twin refused", false),
+  }
+  match ops.powScalar[f64](xsW, 2.0) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[f64] = Array.new(n, 0.0);
+      let ow = out[0..n];
+      match ops.powScalarInto[f64](ow, xsW, 2.0) {
+        Ok(_) => {
+          s.isTrue("powScalarInto cells", f64EqN(wl, ow, n));
+          s.approx("powScalarInto 4^2", 16.0, out[2] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("powScalarInto refused", false),
+      }
+      // The square in place: the law's out-is-a spelling.
+      let mut work: Array[f64] = Array.new(n, 0.0);
+      let mut i = 0;
+      while i < n {
+        work[i] = xs[i];
+        i += 1;
+      }
+      let workW = work[0..n];
+      match ops.powScalarInto[f64](workW, workW, 2.0) {
+        Ok(_) => s.isTrue("powScalarInto in place", f64EqN(wl, workW, n)),
+        Err(_) => s.isTrue("powScalarInto in place refused", false),
+      }
+    },
+    Err(_) => s.isTrue("powScalar twin refused", false),
+  }
+
+  // The refusals: a short out by payload with nothing written, and a
+  // length pair asked to agree.
+  let four: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  let fourW = four[0..4];
+  let mut shortOut: Array[f64] = Array.new(3, 7.5);
+  let shortW = shortOut[0..3];
+  match ops.sqrtInto[f64](shortW, fourW) {
+    Ok(_) => s.isTrue("sqrtInto short out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("sqrtInto short out need", 4, need);
+      s.eq("sqrtInto short out have", 3, have);
+    },
+    Err(_) => s.isTrue("sqrtInto short out wrong variant", false),
+  }
+  s.isTrue("sqrtInto short out wrote nothing", shortOut[0].toBits() == 7.5.toBits());
+  let three: Array[f64] = [1.0, 2.0, 3.0];
+  let threeW = three[0..3];
+  let mut powOut: Array[f64] = Array.new(3, 0.0);
+  let powOutW = powOut[0..3];
+  match ops.powInto[f64](powOutW, fourW, threeW) {
+    Ok(_) => s.isTrue("powInto mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq("powInto mismatch want", 4, want);
+      s.eq("powInto mismatch got", 3, got);
+    },
+    Err(_) => s.isTrue("powInto mismatch wrong variant", false),
+  }
+  s.isTrue("powInto mismatch wrote nothing", powOut[0].toBits() == 0.0.toBits());
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   quantBlock(s);
   convertBlock(s);
   smallintBlock(s);
   maskBlock(s);
+  opsBlock(s);
   println(s.report());
   s.exitCode()
 }
