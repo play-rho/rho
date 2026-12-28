@@ -535,6 +535,14 @@ export interface LoopCtx {
    * and nothing outside the loop.
    */
   bodyFrame?: DeferFrame | undefined;
+  /**
+   * async fn steps only: the back-edge action a `continue` runs before
+   * branching — the state-word reset (and, for an async `for`, the cursor
+   * step and the header's one-shot flag clear) the natural loop bottom emits.
+   * The loop ctx keeps `kind: "while"` so the ordinary desugared-for step
+   * never runs over the wrong representation.
+   */
+  asyncBackEdge?: (() => void) | undefined;
 }
 
 /**

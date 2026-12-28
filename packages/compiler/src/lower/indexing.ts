@@ -760,10 +760,18 @@ return class extends Base {
         this.emit(instrU);
         return;
       }
+      // A group element rides the get family's `_b` twin under borrowRecv:
+      // the owner word read out of the view is a kept reference (the view
+      // lends it, never owns a count), so the owned body's release would
+      // free the array under the live view — the first compound read then
+      // clobbered the element with the free-list link. Scalars keep the
+      // inline-expanded owned name under borrowRecv.
+      const groupElem = groupArrayLayout(elem) !== undefined;
+      const readName = `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`;
       const instr: IrInstr =
         dstLocal !== undefined
-          ? { k: "call", dst: dstLocal.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: trapSpan }
-          : { k: "call", func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), span: trapSpan };
+          ? { k: "call", dst: dstLocal.index, func: readName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: trapSpan }
+          : { k: "call", func: readName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, span: trapSpan };
       this.emit(instr);
     };
     const write = (value: IrLocal, checked: boolean): void => {
@@ -784,9 +792,14 @@ return class extends Base {
         return;
       }
       const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      // The write takes the same borrowed twin: the owner word is lent by
+      // the view, so the owned set body's release freed the array after the
+      // write and the next read answered the free-list link (the mutation
+      // returned 20 instead of 1020).
+      const groupElem = groupArrayLayout(elem) !== undefined;
       this.emit({
         k: "call",
-        func: `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
+        func: `rho_array_set${arrayElemSuffix(elem)}_unchecked${groupElem ? "_b" : ""}`,
         args: [owner.index, addr.index, value.index, heapFlag.index],
         argConv: [undefined, undefined, this.f32ArgConv(elem)],
         borrowRecv: true,

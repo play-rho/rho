@@ -1082,10 +1082,15 @@ return class extends Base {
     src: string,
   ): BlockExpr {
     const subject = jIdent(src);
-    // The Json tree itself and Bytes: identity (the tree rides through, the
-    // buffer rides as the string's own bytes).
-    if (typeName(type) === jsonName || type.kind === "bytes") {
+    // The Json tree itself: identity (the tree rides through unchanged).
+    if (typeName(type) === jsonName) {
       return jBlock([], this.resultOk(subject));
+    }
+    // Bytes decodes through the same `asStr` gate a nested Bytes member uses:
+    // the tree's Str payload owns the bytes, and anything else is the usual
+    // "expected a string" failure — never the tree itself wrapped as Ok.
+    if (type.kind === "bytes") {
+      return jBlock([], this.resultOk(this.decodeExpr(subject, type, jsonName, errName, [])));
     }
     if (type.kind === "array") {
       const elem = type.elem;

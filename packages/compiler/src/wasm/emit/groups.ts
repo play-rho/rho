@@ -278,8 +278,8 @@ function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropR
   return w.bytes;
 }
 
-/** Emit `rho_array_setg<sig>(a: i32, i: i32, <members>)` — one element write, member-wise. */
-function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean): Uint8Array {
+/** Emit `rho_array_setg<sig>(a: i32, i: i32, <members>)` — one element write, member-wise (the `_b` twin skips the release). */
+function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver = true): Uint8Array {
   const n = layout.members.length;
   // params: 0 = a, 1 = idx, 2..2+n = members; local: 2+n = base
   const BASE = n + 2;
@@ -293,7 +293,9 @@ function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean): Uint
     const m = layout.members[k]!;
     emitGroupMemStore(w, BASE, k + 2, m, groupLayoutAligned(layout, m));
   }
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
   w.byte(OP_END);
   return w.bytes;
 }
@@ -459,12 +461,18 @@ export function buildGroupArrayHelper(name: string): {
         body: () => emitGroupArrayGetBody(layout, !parsed.unchecked, !parsed.borrowed),
       };
     case "set":
+      // The `_b` twin skips the receiver release exactly like the get twin:
+      // a slice write passes the view's owner word (a kept reference), so
+      // the owned body's `rho_drop` would free the array under the live
+      // view (the first write's free-list link then clobbers the element).
       return {
         name,
         params: [GROUP_I32, GROUP_I32, ...memberParams, GROUP_I32],
         results: [],
-        calls: parsed.unchecked ? ["rho_drop"] : ["rho_drop", "__rho_trap"],
-        body: () => emitGroupArraySetBody(layout, !parsed.unchecked),
+        calls: parsed.unchecked
+          ? (parsed.borrowed ? [] : ["rho_drop"])
+          : (parsed.borrowed ? ["__rho_trap"] : ["rho_drop", "__rho_trap"]),
+        body: () => emitGroupArraySetBody(layout, !parsed.unchecked, !parsed.borrowed),
       };
   }
 }

@@ -778,10 +778,15 @@ return class extends Base {
             return;
           }
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+          // A group element rides the borrowed twin (`_unchecked_b`): the
+          // view's owner word is a lent reference, so the owned body's
+          // release would free the array under the live view.
+          const groupSlice = groupArrayLayout(elem) !== undefined;
+          const readName = `rho_array_get${arrayElemSuffix(elem)}_unchecked${groupSlice ? "_b" : ""}`;
           const call: IrInstr =
             dst !== undefined && dst.wasm !== "none"
-              ? { k: "call", dst: dst.index, func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: expr.span }
-              : { k: "call", func: `rho_array_get${arrayElemSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], ...(groupArrayLayout(elem) !== undefined ? {} : { borrowRecv: true as const }), resultConv: this.f32ResultConv(elem), span: expr.span };
+              ? { k: "call", dst: dst.index, func: readName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: expr.span }
+              : { k: "call", func: readName, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: expr.span };
           this.emit(call);
         }
         return;
@@ -802,9 +807,13 @@ return class extends Base {
             return;
           }
           const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+          // A group element rides the borrowed set twin: the view's owner
+          // word is a lent reference, and the owned body's release would
+          // free the array behind the view.
+          const groupSlice = groupArrayLayout(elem) !== undefined;
           this.emit({
             k: "call",
-            func: `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
+            func: `rho_array_set${arrayElemSuffix(elem)}_unchecked${groupSlice ? "_b" : ""}`,
             args: [owner.index, addr.index, value.index, heapFlag.index],
             argConv: [undefined, undefined, this.f32ArgConv(elem)],
             borrowRecv: true,

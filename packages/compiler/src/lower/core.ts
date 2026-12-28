@@ -906,6 +906,7 @@ export interface Lowerer {
   buildAsyncWatchExport(sig: FnSignature, ordinal: number): IrFunc;
   asyncPlan: import("../checker/async.js").AsyncFramePlan | undefined;
   awComplete(value: IrLocal | undefined): void;
+  walkAsyncReturn(stmt: import("../ast.js").ReturnStmt): void;
   lowerCast(expr: CastExpr, dst: IrLocal | undefined): void;
   emitConstI32(value: number, label: string): IrLocal;
   emitVtableSlotConst(slot: number, label: string): IrLocal;
