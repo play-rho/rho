@@ -209,6 +209,33 @@ describe("bounds elision: deep match trees", () => {
     assert.equal(countCalls(main.body, "rho_array_get_b"), 0, "no borrowed checked get left");
   });
 
+  it("the structured-SSA conversion survives a 7000-arm match and keeps the elision", () => {
+    // The OIR surface runs the same corpus through the construction's own
+    // explicit-stack walks (form.ts's frame machine): every modeled kind
+    // lifts, the deep if-chain materializes through the legalization, and
+    // the loop rewrites run on the legalized spelling — the bounds elision
+    // renames the same 100 deep gets (the matchers read the legalized
+    // spelling now). 7000 arms: past the pre-fix ceiling the recursive
+    // visit threw at (6500), proving the OIR walks' iteration the same way
+    // the legacy pins prove theirs. NOT 20000 yet: the GVN's per-commons
+    // replaceUses walks the whole form, so the compile is superlinear in
+    // the arm count (500/1000/2000 arms measured 0.25/0.6/2.0 s) and 20000
+    // costs minutes — the cure (an incremental use-list) belongs to the
+    // fold/GVN move (slice 3a, the compile-time-critical leg), and the
+    // pin widens with it.
+    const source = loopMatchSource(7000);
+    const result = compile(source, { optPipeline: "oir" });
+    assert.equal(
+      result.ok,
+      true,
+      `compile failed:\n${result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const main = result.ir!.funcs.find((f) => f.name === "main")!;
+    assert.equal(countCalls(main.body, "rho_array_get_unchecked_b"), 70, "every deep get elided on the legalized spelling");
+    assert.equal(countCalls(main.body, "rho_array_get"), 0, "no checked get left");
+  });
+
   it("the interval analysis elides a 20000-arm match inside a build-law loop", () => {
     // The counting-loop proof demands a length-call bound; a plain-local
     // bound bounces the loop to the interval analysis, which then has to

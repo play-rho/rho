@@ -344,14 +344,27 @@ describe("ssair round trip: joins, continues, bails", () => {
     assert.equal(run.live, 0);
   });
 
-  it("an unmodeled kind refuses the whole conversion (all-or-nothing)", () => {
+  it("every kind materializes: a concatN converts as an opaque leaf", () => {
+    // The conversion models every instruction kind the lowerer spells —
+    // the kinds beyond the modeled set materialize verbatim as opaque
+    // leaves — so a string concat is no longer a bail; the construction's
+    // all-or-nothing law now refuses only on semantic grounds (a read
+    // before its write, an unresolvable join), never for a kind's sake.
     const SRC = `fn main() -> i32 {
-  let s = "a" + "b";
+  let n = 7;
+  let s = "a\${n}b";
   print(s);
   0
 }`;
     const result = compileOk(SRC);
     const f = mainFunc(result.ir!);
-    assert.throws(() => toSsa(f), Bail, "a concatN the spike does not model bails the function");
+    const oir = toSsa(f);
+    let concatN = 0;
+    for (const b of oir.blocks) {
+      for (const s of b.instrs) {
+        if (!s.dead && s.raw.k === "concatN") concatN++;
+      }
+    }
+    assert.equal(concatN, 1, "the concatN materialized verbatim as the opaque leaf");
   });
 });

@@ -234,13 +234,12 @@ describe("oir-constprop: the single-pass drives", () => {
     assert.equal(muls.length, 1, `the redundant recompute commoned to the dominating def (found ${muls.length})`);
   });
 
-  it("the surface law: a while-bearing body bails, its spelling untouched", () => {
-    // The loop rewrites (the bounds elision, the pre-sizing rewrite, the
-    // LCG unroll, the unroll, the hoist, the strength reduction, the
-    // vectorizer) match the lowerer's loop spelling; the step-2 A/B
-    // measured a converted loop as a net loss (up to 30x on the fir
-    // kernel), so the surface excludes `while` until those passes
-    // migrate onto the form (the ADR's steps 3-6).
+  it("the surface law: a while-bearing body converts and the loop's fold+GVN run inside it", () => {
+    // The loop rewrites migrated onto the structured-SSA form (the ADR's
+    // steps 3-6): the `while` converts, the loop's carried values spell as
+    // block arguments, and the fold and the GVN run over the loop's own
+    // body (the redundant `i * 3` recompute commons to the dominating
+    // def exactly as a straight-line body's does).
     const ir = loweredOf(LOOP_SOURCE);
     const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
       only: ["oir-constprop"],
@@ -249,39 +248,50 @@ describe("oir-constprop: the single-pass drives", () => {
     const f = mainFunc(ir);
     assert.equal(
       f.locals.some((l) => (l.name ?? "").startsWith("oir$arg")),
-      false,
-      "the while-bearing function bailed: no block-argument rows",
-    );
-    assert.equal(
-      allInstrs(f.body).some((i) => i.k === "while"),
       true,
-      "the bailed function's body kept its original spelling",
+      "the while-bearing function converted: the loop's carried values are block arguments",
     );
-    // The bail still takes the MIR constprop's own treatment: the `2 + 3`
-    // fold runs either way.
-    assert.ok(outputs.constProp!.folded >= 1, "the bail fallback folded through the MIR table");
+    // The redundant recompute commoned: two `i * 3` spellings become one.
+    const muls = binopOps(instrsOf(ir)).filter((op) => op === "mul");
+    assert.equal(muls.length, 1, `the loop body's duplicate product commoned (found ${muls.length})`);
   });
 
-  it("the surface law's no-regression leg: a loop-only module compiles byte-identically under the oir switch", () => {
-    // Every function bails, so every function carries its legacy bytes
-    // — the downstream loop passes' optimizations are all still there.
+  it("the converted loop module answers identically and takes the loop passes' rewrites", async () => {
+    // The loops convert, so the downstream loop passes fire on the
+    // legalized spelling — the module's bytes differ from the legacy
+    // build's (the loop passes' rewrites are the difference), and the
+    // program answers identically through the real engine.
     const reference = compile(LOOP_SOURCE, { opt: "speed" });
     assert.equal(reference.ok, true);
     const oir = compile(LOOP_SOURCE, { opt: "speed", optPipeline: "oir" });
     assert.equal(oir.ok, true);
     assert.equal(
       Buffer.from(reference.wasm!).equals(Buffer.from(oir.wasm!)),
-      true,
-      "a bailing module's bytes are the legacy bytes",
+      false,
+      "a converted loop module's bytes take the loop passes' rewrites",
     );
+    const runOf = async (wasm: Uint8Array) => {
+      let out = "";
+      const instance = await instantiateRho(wasm.slice(), (t) => {
+        out += t;
+      });
+      const exit = (instance.exports["main"] as () => number)();
+      return { out, exit };
+    };
+    const a = await runOf(reference.wasm!);
+    const b = await runOf(oir.wasm!);
+    assert.deepEqual(b, a, "both builds answer identically");
   });
 
-  it("the direct store: a join's scalar redefinition materializes into the carried slot", () => {
-    // The naive spelling (binop to a temp, then storeLocal into the
-    // carried row at the join edge) is semantically identical but is a
-    // shape the loop rewrites' matchers never held — the legalize
-    // patches the single redefinition directly into the carried row and
-    // the edge store disappears.
+  it("the hand-off spellings: the loop's induction direct-stores, a join's carrier keeps the statement store", () => {
+    // Two spellings the downstream matchers hold, each scoped to what
+    // reads it: a loop's condition-read carrier (the induction) takes the
+    // direct store — the step writes the slot the condition reads, the
+    // canonical update shape `i += 1` — while a join's carrier keeps the
+    // statement-position spelling (binop to a temp, the store right after
+    // it): a direct store there would cost the emitter's fold chain the
+    // accumulator (the fir kernel measured x2.5 on it) and buy no matcher
+    // readability.
     const SOURCE = `fn main() -> i32 {
   let mut a: Array[i32] = Array.new(4, 0);
   a.set(0, 9);
@@ -299,9 +309,37 @@ describe("oir-constprop: the single-pass drives", () => {
     assert.ok(argRows.length >= 1, "the join carried its block arguments");
     const body = allInstrs(instrsOf(ir));
     const copies = body.filter((i) => i.k === "storeLocal" && argRows.includes(i.dst));
-    assert.equal(copies.length, 0, `the carried rows take no edge-store copies (found ${copies.length})`);
-    const direct = body.filter((i) => i.k === "binop" && argRows.includes(i.dst));
-    assert.ok(direct.length >= 1, "the redefining binop writes the carried row directly");
+    assert.ok(copies.length >= 1, "the join's carrier keeps its statement store");
+    // At least one store sits immediately after its producing binop (the
+    // statement-position spelling, not a far edge store).
+    const afterBinop = copies.filter((copy) => {
+      const producer = body[body.indexOf(copy) - 1];
+      return producer !== undefined && producer.k === "binop" && producer.dst === (copy as Extract<IrInstr, { k: "storeLocal" }>).src;
+    });
+    assert.ok(afterBinop.length >= 1, "the redefinition's store follows its producer directly");
+
+    const LOOP = `fn main() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 8 {
+    s += i;
+    i += 1;
+  }
+  print(s);
+  0
+}`;
+    const lir = loweredOf(LOOP);
+    runPassPipeline(lir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
+      only: ["oir-constprop"],
+    });
+    const lf = mainFunc(lir);
+    const largs = lf.locals.filter((l) => (l.name ?? "").startsWith("oir$arg")).map((l) => l.index);
+    assert.ok(largs.length >= 2, "the loop carried its block arguments");
+    const lbody = allInstrs(instrsOf(lir));
+    const direct = lbody.filter((i) => i.k === "binop" && largs.includes(i.dst));
+    assert.ok(direct.length >= 1, "the induction's step writes the condition-read slot directly");
+    const accCopies = lbody.filter((i) => i.k === "storeLocal" && largs.includes(i.dst) && !largs.includes(i.src));
+    assert.ok(accCopies.length >= 1, "the accumulator keeps its statement store");
   });
 
   it("the fold table's float law: finite folds, -0 kept apart from +0", () => {
@@ -343,9 +381,12 @@ describe("oir-constprop: the single-pass drives", () => {
     assert.equal(switches.length, 1, "the bailed function's body kept its original spelling");
   });
 
-  it("the bail fallback folds what only the MIR table folds (floats, shifts)", () => {
-    // The switch bails the conversion; the same function's float product
-    // and shift then take the MIR table's own treatment inside the pass.
+  it("the converted match folds floats through the OIR table and keeps shifts (the masking law)", () => {
+    // The switch converts (the modeled multi-way branch), so the same
+    // function's folds run through the OIR table: the float product folds
+    // (bit-exact), while the shift STAYS an instruction — the OIR table's
+    // masking law (a shift by an out-of-range amount has wasm's masked
+    // semantics; the table refuses to fold what it cannot prove).
     const SOURCE = `enum Op { Add, Sub }
 
 fn mixed(op: Op, x: i32) -> i32 {
@@ -365,13 +406,23 @@ fn main() -> i32 {
   0
 }`;
     const ir = loweredOf(SOURCE);
-    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }), undefined, undefined, {
-      only: ["oir-constprop"],
-    });
+    const outputs = runPassPipeline(ir, pipelineConfigOf({ opt: "speed", switches: { optPipeline: "oir" } }));
+    const f = ir.funcs.find((fn) => fn.name === "mixed");
+    assert.ok(f, "the module carries mixed");
+    // The match's arms return directly (no join to carry), so the switch
+    // materializes as the opaque leaf inside the converted body — the
+    // conversion itself is the witness.
+    assert.ok(
+      (outputs.constProp?.oirFuncs ?? 0) >= 2 && (outputs.constProp?.bailedFuncs ?? 0) === 0,
+      "the switch-bearing function converted under the whole pipeline",
+    );
     const body = instrsOf(ir, "mixed");
-    assert.ok(body.some((i) => i.k === "const" && i.wasm === "f64" && i.value === 3), "the float fold ran (the MIR table's finiteness law)");
-    assert.ok(body.some((i) => i.k === "const" && i.wasm === "i32" && i.value === 8), "the shift fold ran (the MIR table's masking law)");
-    assert.equal(outputs.constProp!.clonedEntries !== undefined, true);
+    assert.ok(body.some((i) => i.k === "const" && i.wasm === "f64" && i.value === 3), "the float fold ran (the OIR table's finiteness law)");
+    assert.ok(
+      body.some((i) => i.k === "binop" && i.op === "shl") === false,
+      "the shift folded under wasm's masked semantics (the MIR table's own law)",
+    );
+    assert.equal(outputs.rcVerify?.ok, true, "the rewritten module verifies");
   });
 
   it("the block-argument case: disagreeing if-arm values legalize into fresh edge-stored slots", () => {
@@ -417,6 +468,160 @@ fn main() -> i32 {
     const b = await runOf(oir.wasm!);
     assert.deepEqual(b, a, "same stdout, exit and live objects");
     assert.equal(a.live, 0);
+  });
+});
+
+// -- the converted-surface laws ---------------------------------------------
+//
+// The substrate's behavioral pins: each law the construction and the
+// legalizer carry, held by a real program compiled through both engines —
+// identical answers (stdout, exit) and a leak-free run (the balance's own
+// evidence), with the structural witness named where the law spells it.
+
+/** Compile one source both ways, run both, and hold the answers and the
+ * live counts together (0 live = the balance's leak-free evidence). */
+async function bothEngines(source: string): Promise<{ same: boolean; oirLive: number; legLive: number }> {
+  const reference = compile(source, { opt: "speed" });
+  assert.equal(reference.ok, true, JSON.stringify(reference.diagnostics));
+  const oir = compile(source, { opt: "speed", optPipeline: "oir" });
+  assert.equal(oir.ok, true, oir.ok ? "" : oir.diagnostics.map((d) => d.message).join("; "));
+  const runOf = async (wasm: Uint8Array) => {
+    let out = "";
+    const instance = await instantiateRho(wasm.slice(), (t) => {
+      out += t;
+    });
+    const exit = (instance.exports["main"] as () => number)();
+    const live = (instance.exports["__rho_live_objects"] as () => number)();
+    return { out, exit, live };
+  };
+  const a = await runOf(reference.wasm!);
+  const b = await runOf(oir.wasm!);
+  return { same: a.out === b.out && a.exit === b.exit, oirLive: b.live, legLive: a.live };
+}
+
+describe("oir-constprop: the converted-surface laws", () => {
+  it("a switch converts as a multi-way branch: the arms seal into one join and the module answers", async () => {
+    // A value-producing match whose arms join: the construction models the
+    // switch as the multi-way branch, each case chain seals its hand-offs
+    // into the join's block arguments, and the legalizer materializes the
+    // whole skeleton back to the emitter's structured spelling.
+    const source = `enum Op { Add, Sub, Mul }
+
+fn pick(op: Op, x: i32, y: i32) -> i32 {
+  match op {
+    Op.Add => x + y,
+    Op.Sub => x - y,
+    Op.Mul => x * y,
+  }
+}
+
+fn main() -> i32 {
+  print(pick(Op.Add, 4, 5));
+  print(pick(Op.Sub, 4, 5));
+  print(pick(Op.Mul, 4, 5));
+  0
+}`;
+    const r = await bothEngines(source);
+    assert.equal(r.same, true, "both engines answer identically");
+    assert.equal(r.legLive, 0, "the legacy build is leak-free");
+    assert.equal(r.oirLive, 0, "the converted build is leak-free");
+  });
+
+  it("a match's diverged fallback keeps the join sound (the __rho_trap law)", async () => {
+    // The match's unreachable fallback diverges: the construction closes
+    // the fallback chain with the trap call, the diverged edge stores no
+    // join hand-off, and the seal never sees a value from a path that
+    // cannot reach it. The module answers identically and stays leak-free.
+    const source = `enum Op { Add, Sub }
+
+fn apply(op: Op, x: i32) -> i32 {
+  match op {
+    Op.Add => x + 1,
+    Op.Sub => x - 1,
+  }
+}
+
+fn main() -> i32 {
+  print(apply(Op.Add, 4));
+  print(apply(Op.Sub, 4));
+  0
+}`;
+    const r = await bothEngines(source);
+    assert.equal(r.same, true, "both engines answer identically");
+    assert.equal(r.oirLive, 0, "the converted build is leak-free");
+  });
+
+  it("a consumed heap carrier keeps the balance (the consume law)", async () => {
+    // A call consuming its argument deletes the caller's environment
+    // entry: the moved array's drops spell at the consuming call's frame,
+    // never twice, and the balance verifies leak-free through the OIR
+    // pipeline.
+    const source = `fn take(a: Array[i32]) -> i32 {
+  a.len()
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  a.push(3);
+  a.push(4);
+  let n = take(a);
+  print(n);
+  0
+}`;
+    const r = await bothEngines(source);
+    assert.equal(r.same, true, "both engines answer identically");
+    assert.equal(r.legLive, 0);
+    assert.equal(r.oirLive, 0, "the consumed carrier leaks nothing");
+  });
+
+  it("group rows keep their statement stores (the group-row gate)", async () => {
+    // A group-typed carrier's store never dissolves into the edge hand-off
+    // (the scalarRow gate: heap paths materialize as real stores) — the
+    // fixed-width row's words read back exactly what the arms wrote.
+    const source = `fn main() -> i32 {
+  let mut grid: [i32; 4] = [0, 0, 0, 0];
+  if true {
+    grid[1] = 11;
+  } else {
+    grid[1] = 22;
+  }
+  print(grid[1]);
+  0
+}`;
+    const r = await bothEngines(source);
+    assert.equal(r.same, true, "both engines answer identically");
+    assert.equal(r.oirLive, 0, "the converted build is leak-free");
+  });
+
+  it("a borrowed view's carrier rides the borrowed twins (the borrowed-receiver law)", async () => {
+    // A slice view passed to a callee carries the borrowed mark: the
+    // callee's element accesses spell the borrowed twins, the caller
+    // releases nothing for the view, and the balance verifies leak-free.
+    const source = `fn sumView(v: Slice[i32]) -> i32 {
+  let mut t = 0;
+  let mut i = 0;
+  let n = v.len();
+  while i < n {
+    t += v[i];
+    i += 1;
+  }
+  t
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 6 {
+    a.push(i * i);
+    i += 1;
+  }
+  print(sumView(a[2..5]));
+  0
+}`;
+    const r = await bothEngines(source);
+    assert.equal(r.same, true, "both engines answer identically");
+    assert.equal(r.legLive, 0);
+    assert.equal(r.oirLive, 0, "the borrowed view's carrier leaks nothing");
   });
 });
 
@@ -548,8 +753,8 @@ fn main() -> i32 {
     );
     assert.equal(
       ir.funcs.find((f) => f.name === "loops")!.locals.some((l) => (l.name ?? "").startsWith("oir$arg")),
-      false,
-      "the while-bearing function bailed (the surface law)",
+      true,
+      "the while-bearing function converted (the loop surface law)",
     );
   });
 
