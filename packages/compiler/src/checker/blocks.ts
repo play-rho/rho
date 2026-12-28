@@ -223,10 +223,10 @@ return class extends Base {
     // expression's type to unit — the same never-observed law the match
     // arm join applies.
     if (thenDiv) {
-      return elseType;
+      return this.refuseSliceValueEscape(expr, elseType, expr.span, "if/else");
     }
     if (elseDiv) {
-      return thenType;
+      return this.refuseSliceValueEscape(expr, thenType, expr.span, "if/else");
     }
     // The branch join's empty-literal law (the match-arm join's sibling): a
     // bare `None` in a branch's value position took the default
@@ -259,7 +259,11 @@ return class extends Base {
       }
     }
     if (typesEqual(thenType, elseType)) {
-      return thenType;
+      // The join value crossing its arms: a slice-typed value rooted at an
+      // arm's own binding escapes the arm — the block ends when the
+      // expression ends, and the view would borrow a dropped region (E0221,
+      // the slice-value escape law).
+      return this.refuseSliceValueEscape(expr, thenType, expr.span, "if/else");
     }
     this.error(
       `incompatible 'if' branch types: '${typeName(thenType)}' and '${typeName(elseType)}'`,
@@ -419,10 +423,10 @@ return class extends Base {
     // The same never-observed law the plain if/else join applies: a branch
     // that provably diverges contributes no value type.
     if (thenDiv) {
-      return elseType;
+      return this.refuseSliceValueEscape(expr, elseType, expr.span, "if/else");
     }
     if (elseDiv) {
-      return thenType;
+      return this.refuseSliceValueEscape(expr, thenType, expr.span, "if/else");
     }
     // The branch join's empty-literal law (the match-arm join's sibling): a
     // bare `None` in a branch's value position took the default
@@ -455,7 +459,11 @@ return class extends Base {
       }
     }
     if (typesEqual(thenType, elseType)) {
-      return thenType;
+      // The join value crossing its arms: a slice-typed value rooted at an
+      // arm's own binding escapes the arm — the block ends when the
+      // expression ends, and the view would borrow a dropped region (E0221,
+      // the slice-value escape law).
+      return this.refuseSliceValueEscape(expr, thenType, expr.span, "if/else");
     }
     this.error(
       `incompatible 'if' branch types: '${typeName(thenType)}' and '${typeName(elseType)}'`,

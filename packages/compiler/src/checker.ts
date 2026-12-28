@@ -19,6 +19,7 @@ import { CheckResult } from "./checker/records.js";
 import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.js";
 import { WithEnv } from "./checker/env.js";
 import { WithItems } from "./checker/items.js";
+import { WithSliceViews } from "./checker/sliceviews.js";
 import { WithMono } from "./checker/mono.js";
 import { WithExternClass } from "./checker/extern-class.js";
 import { WithDynamic } from "./checker/dynamic.js";
@@ -105,6 +106,7 @@ export { blockDiverges } from "./checker/diverges.js";
 const CheckerFull =
   WithEnv(
   WithItems(
+  WithSliceViews(
   WithMono(
   WithExternClass(
   WithDynamic(
@@ -146,6 +148,7 @@ const CheckerFull =
   WithAsync(
   WithRealtime(
     Checker,
+  )
   )
   )
   )
