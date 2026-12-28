@@ -560,6 +560,46 @@ pub fn set[T: protocol.Cell](
 // are the shared unit's own documentation (write a span only while no
 // worker runs on it; read what a worker published only after the
 // publish-then-flag hand-off).
+/// The shared span's typed cell read at an ELEMENT offset, the row's own
+/// width stepping the byte address: one plain wasm load at the cell's
+/// byte address, the word arriving in the row's own type (the u64/u32
+/// words ride the bit route — same-class wraps, no conversion step beside
+/// the load). The span-level face of the handle's `sharedGet`/
+/// `sharedGetFlat` and of the numeric half's span kernels; the caller
+/// owns the staleness gate and the offset's bounds. The bound is the row
+/// set the doors serve: `Cell` names the tag and the width, `Real` keeps
+/// the row set to the six full-width numeric rows whose every
+/// instantiation holds the arms' casts inside the scalar cast table.
+#[cfg(threads)]
+pub fn spanCellLoad[T: protocol.Cell + protocol.Real](span: storage.NdSpan, elem: i32) -> T {
+  let addr = storage.spanBase(span) + elem * T.WIDTH;
+  match T.TAG {
+    0 => return shared.loadF64(addr) as T,
+    1 => return shared.loadF32(addr) as T,
+    6 => return shared.loadI64(addr) as T,
+    7 => return shared.loadI32(addr) as T,
+    10 => return shared.loadI64(addr) as u64 as T,
+    _ => return shared.loadI32(addr) as u32 as T,
+  }
+}
+
+/// The shared span's typed cell write at an ELEMENT offset: the store
+/// law's mirror of `spanCellLoad`, the value narrowed by the cast table's
+/// own pairs. The caller owns the staleness gate and the offset's bounds;
+/// the bound is `spanCellLoad`'s.
+#[cfg(threads)]
+pub fn spanCellStore[T: protocol.Cell + protocol.Real](span: storage.NdSpan, elem: i32, v: T) {
+  let addr = storage.spanBase(span) + elem * T.WIDTH;
+  match T.TAG {
+    0 => shared.storeF64(addr, v as f64),
+    1 => shared.storeF32(addr, v as f32),
+    6 => shared.storeI64(addr, v as i64),
+    7 => shared.storeI32(addr, v as i32),
+    10 => shared.storeI64(addr, v as u64 as i64),
+    _ => shared.storeI32(addr, v as u32 as i32),
+  }
+}
+
 #[cfg(threads)]
 impl[T: protocol.Real] NdArray[T] {
   /// The staleness gate every shared door runs first: the handle's
@@ -572,36 +612,16 @@ impl[T: protocol.Real] NdArray[T] {
     return Err(storage.NdError.SpanStale);
   }
 
-  /// The typed read of one cell at an ELEMENT offset of the span, the
-  /// row's own width stepping the byte address: one plain load per arm
-  /// after the inliner folds the wrapper, the word arriving in the row's
-  /// own type through the cast table's pairs (the u64/u32 words ride the
-  /// bit route — same-class wraps, no conversion step beside the load).
-  /// The caller owns the staleness gate and the offset's bounds.
+  /// The typed read of one cell at an ELEMENT offset of the span: the
+  /// span-level door below, the handle's staleness gate already run.
   fn sharedLoad(self, span: storage.NdSpan, elem: i32) -> T {
-    let addr = storage.spanBase(span) + elem * T.WIDTH;
-    match T.TAG {
-      0 => return shared.loadF64(addr) as T,
-      1 => return shared.loadF32(addr) as T,
-      6 => return shared.loadI64(addr) as T,
-      7 => return shared.loadI32(addr) as T,
-      10 => return shared.loadI64(addr) as u64 as T,
-      _ => return shared.loadI32(addr) as u32 as T,
-    }
+    return spanCellLoad[T](span, elem);
   }
 
   /// The typed write of one cell at an ELEMENT offset of the span: the
   /// store law's mirror of `sharedLoad`.
   fn sharedStore(self, span: storage.NdSpan, elem: i32, v: T) {
-    let addr = storage.spanBase(span) + elem * T.WIDTH;
-    match T.TAG {
-      0 => shared.storeF64(addr, v as f64),
-      1 => shared.storeF32(addr, v as f32),
-      6 => shared.storeI64(addr, v as i64),
-      7 => shared.storeI32(addr, v as i32),
-      10 => shared.storeI64(addr, v as u64 as i64),
-      _ => shared.storeI32(addr, v as u32 as i32),
-    }
+    spanCellStore[T](span, elem, v);
   }
 
   /// The typed read at an index list, over either storage case: the
