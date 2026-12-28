@@ -73,15 +73,13 @@
 /// reads and writes its own container and nothing else. The external
 /// cross-check is a one-way test of the plain rows' encodings against
 /// committed `.npy` files, not a reader. A compressed payload is not a
-/// 0.1.0 record kind. The complex rows (tags 14, 15) are named in the
-/// dtype table but their value structs have not landed; the codec impls
-/// cover the landed rows, and the complex rows join as the minor addition
-/// the version policy spells.
+/// 0.1.0 record kind.
 
 import "kernels/markers";
 import "kernels/protocol";
 import "ndarray/array";
 import "ndarray/storage";
+import "std/complex";
 import "std/fs";
 import "std/io";
 
@@ -682,6 +680,59 @@ impl TensorCell for byte {
 
   fn loadLE(src: Bytes, at: i32) -> byte {
     return src[at];
+  }
+}
+
+// ---------------------------------------------------- the complex rows ---
+
+/// The complex128 row: the interleaved value struct carried cell whole —
+/// the real word's IEEE-754 bit pattern little-endian over eight bytes,
+/// then the imaginary word's — one storage slot per cell, NaN payload
+/// included.
+impl TensorCell for complex.Complex128 {
+  fn zeroSlot() -> complex.Complex128 {
+    return complex.Complex128 { re: 0.0, im: 0.0 };
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: complex.Complex128, mut out: Bytes, at: i32) {
+    putU64(out, at, v.re.toBits());
+    putU64(out, at + 8, v.im.toBits());
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> complex.Complex128 {
+    return complex.Complex128 {
+      re: f64.fromBits(u64At(src, at)),
+      im: f64.fromBits(u64At(src, at + 8)),
+    };
+  }
+}
+
+/// The complex64 row: the interleaved value struct carried cell whole —
+/// the real word's IEEE-754 bit pattern little-endian over four bytes,
+/// then the imaginary word's — one storage slot per cell.
+impl TensorCell for complex.Complex64 {
+  fn zeroSlot() -> complex.Complex64 {
+    return complex.Complex64 { re: 0.0f32, im: 0.0f32 };
+  }
+
+  fn storeSlots(count: i32) -> i32 {
+    return count;
+  }
+
+  fn storeLE(v: complex.Complex64, mut out: Bytes, at: i32) {
+    putU32(out, at, v.re.toBits());
+    putU32(out, at + 4, v.im.toBits());
+  }
+
+  fn loadLE(src: Bytes, at: i32) -> complex.Complex64 {
+    return complex.Complex64 {
+      re: f32.fromBits(u32At(src, at)),
+      im: f32.fromBits(u32At(src, at + 4)),
+    };
   }
 }
 
@@ -1641,6 +1692,12 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
     if scaleTag != TAG_ABSENT || zpTag != TAG_ABSENT || sLen != 0 || zLen != 0 || sCount != 0 {
       return Err(TensorsErr.PayloadMismatch(FLD_SCALE as i64, sLen));
     }
+    // The dense payload law: the payload carries exactly the element
+    // count times the row's cell width — a length that disagrees is the
+    // typed refusal, answered here before any reader-sized allocation.
+    if plen != count as i64 * (tagWidthOf(tag) as i64) {
+      return Err(TensorsErr.PayloadMismatch(count as i64 * (tagWidthOf(tag) as i64), plen));
+    }
   } else {
     if scaleTag == TAG_ABSENT {
       return Err(TensorsErr.PayloadMismatch(FLD_SCALE as i64, -1));
@@ -1689,9 +1746,26 @@ fn validateTensorBody(data: Bytes, from: i32, end: i32) -> Result[unit, TensorsE
   return Ok(());
 }
 
-// Whether the tag names a landed row (the codec impls above).
+// Whether the tag names a landed row (the codec impls above): the fifteen
+// Dtype rows 0..15 plus the mask row 16.
 fn tagKnown(tag: i32) -> bool {
-  return tag >= 0 && tag <= 13 || tag == 16;
+  return tag >= 0 && tag <= 16;
+}
+
+// The byte width one cell of `tag` occupies, section 10's table — the
+// container's own copy of the shared encoding's widths, read by the
+// validation's dense payload law and the erased-handle doors' walk. A tag
+// outside the table answers 0.
+fn tagWidthOf(tag: i32) -> i32 {
+  match tag {
+    0 | 6 | 10 => return 8,
+    14 => return 16,
+    15 => return 8,
+    1 | 7 | 11 => return 4,
+    2 | 3 | 8 | 12 => return 2,
+    4 | 5 | 9 | 13 | 16 => return 1,
+    _ => return 0,
+  }
 }
 
 // ------------------------------------------------------ the record walk --

@@ -41,7 +41,8 @@ const resolveImport = diskResolver();
 
 // The validation pass and its callees: pure arithmetic over the file's
 // bytes — the reader answers every hostile case before allocating.
-const VALIDATION = /^tensors\.(validateCore|validateTensorBody|crc32From|u8At|u16At|u32At|u64At)$/;
+const VALIDATION =
+  /^tensors\.(validateCore|validateTensorBody|crc32From|tagWidthOf|u8At|u16At|u32At|u64At)$/;
 
 // The one-pass walks: the cell walk over every landed row and the packed
 // walk — no intermediate buffer on a non-contiguous view.
