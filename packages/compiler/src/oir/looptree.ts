@@ -107,34 +107,42 @@ export function loopTreeOf(oir: OirFunc): LoopTree {
   }
   // The nests: a loop's parent is the first enclosing loop's region on
   // its header's dominator chain. Regions index the member blocks so the
-  // membership test is a set lookup per chain step.
+  // membership test is a set lookup per chain step. The region walk is an
+  // explicit stack like every other substrate walk (the same recursion law
+  // the construction obeys): a lowered match nests one `if` per arm and
+  // the loop unswitching doubles the skeleton, so a recursive form
+  // overflowed the compiler stack on the unrolled copies (the unroll
+  // suite's RangeError).
   const regions = new Map<OirLoop, Set<number>>();
   for (const loop of loops) {
     const ids = new Set<number>();
-    const collect = (blocks: OirBlock[]): void => {
-      for (const b of blocks) {
-        if (ids.has(b.id)) continue;
-        ids.add(b.id);
-        const t = b.term;
-        if (t === null) continue;
-        if (t.k === "branch") {
-          if (t.shape === "if") {
-            collect(t.thenChain);
-            collect(t.elseChain);
-          } else if (t.shape === "switch") {
-            for (const c of t.caseChains) collect(c);
-            collect(t.fallbackChain);
-          } else {
-            collect(t.condChain);
-            collect(t.bodyChain);
-          }
-        } else if (t.k === "jump" && t.enter !== undefined) {
-          collect(t.enter.bodyChain);
-        }
-      }
+    const stack: OirBlock[] = [];
+    const push = (blocks: OirBlock[]): void => {
+      for (let i = blocks.length - 1; i >= 0; i--) stack.push(blocks[i]!);
     };
-    collect(loop.condChain);
-    collect(loop.bodyChain);
+    push(loop.condChain);
+    push(loop.bodyChain);
+    while (stack.length > 0) {
+      const b = stack.pop()!;
+      if (ids.has(b.id)) continue;
+      ids.add(b.id);
+      const t = b.term;
+      if (t === null) continue;
+      if (t.k === "branch") {
+        if (t.shape === "if") {
+          push(t.thenChain);
+          push(t.elseChain);
+        } else if (t.shape === "switch") {
+          for (const c of t.caseChains) push(c);
+          push(t.fallbackChain);
+        } else {
+          push(t.condChain);
+          push(t.bodyChain);
+        }
+      } else if (t.k === "jump" && t.enter !== undefined) {
+        push(t.enter.bodyChain);
+      }
+    }
     ids.add(loop.exit.id);
     regions.set(loop, ids);
   }
@@ -162,33 +170,37 @@ export function loopTreeOf(oir: OirFunc): LoopTree {
   // nested loops' skeletons included (a join inside a nested loop still
   // executes inside the outer loop's iteration). The nested loop's own
   // body head is a finer home for iteration-local values, so the
-  // innermost-loop rule in the caller walks the sets smallest first.
+  // innermost-loop rule in the caller walks the sets smallest first. The
+  // same explicit-stack walk the region set above runs.
   const bodyFrames = new Map<OirLoop, Set<number>>();
   for (const loop of loops) {
     const ids = new Set<number>();
-    const collect = (blocks: OirBlock[]): void => {
-      for (const b of blocks) {
-        if (ids.has(b.id)) continue;
-        ids.add(b.id);
-        const t = b.term;
-        if (t === null) continue;
-        if (t.k === "branch") {
-          if (t.shape === "if") {
-            collect(t.thenChain);
-            collect(t.elseChain);
-          } else if (t.shape === "switch") {
-            for (const c of t.caseChains) collect(c);
-            collect(t.fallbackChain);
-          } else {
-            collect(t.condChain);
-            collect(t.bodyChain);
-          }
-        } else if (t.k === "jump" && t.enter !== undefined) {
-          collect(t.enter.bodyChain);
-        }
-      }
+    const stack: OirBlock[] = [];
+    const push = (blocks: OirBlock[]): void => {
+      for (let i = blocks.length - 1; i >= 0; i--) stack.push(blocks[i]!);
     };
-    collect(loop.bodyChain);
+    push(loop.bodyChain);
+    while (stack.length > 0) {
+      const b = stack.pop()!;
+      if (ids.has(b.id)) continue;
+      ids.add(b.id);
+      const t = b.term;
+      if (t === null) continue;
+      if (t.k === "branch") {
+        if (t.shape === "if") {
+          push(t.thenChain);
+          push(t.elseChain);
+        } else if (t.shape === "switch") {
+          for (const c of t.caseChains) push(c);
+          push(t.fallbackChain);
+        } else {
+          push(t.condChain);
+          push(t.bodyChain);
+        }
+      } else if (t.k === "jump" && t.enter !== undefined) {
+        push(t.enter.bodyChain);
+      }
+    }
     ids.add(loop.exit.id);
     bodyFrames.set(loop, ids);
   }
