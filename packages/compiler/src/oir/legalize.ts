@@ -73,6 +73,11 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   for (const l of [...func.params, ...func.locals]) localOf.set(l.index, l);
   for (const v of oir.values) {
     if (v.kind !== "param") continue;
+    // A pass that invents block-argument-adjacent slots densifies the
+    // table first (oir/localtable.ts) — the row exists, the push would
+    // duplicate it. The guard is inert for construction-only forms (a
+    // fresh argument slot is never in the table there).
+    if (localOf.has(v.slot)) continue;
     const from = localOf.get(v.carriedSlot!);
     if (from === undefined) throw new OirBail("arg-no-local-row", `block argument slot ${v.carriedSlot} has no local table row`);
     // The fresh row copies the carried slot's type/heap facts, not its
