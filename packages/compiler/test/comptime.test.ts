@@ -388,6 +388,74 @@ fn main() -> i32 {
     assert.equal(value, 0, "the comptime table must equal the runtime-built one bit for bit");
   });
 
+  it("leaves adapted literals and f32 rounding equal to the runtime, bit for bit", async () => {
+    // The constant folder and the runtime lowering must agree on literal
+    // adaptation (an unsuffixed int in a float context is that float) and on
+    // f32 rounding (every f32 leaf and operation rounds once). The scalar
+    // `y / 2.0.floor()` shape is the non-vector analog of the powF64x2
+    // division-before-method-chain expression: both builds answer 1.5.
+    const cases: Array<{ name: string; fn: string; ty: string; ct: string; rt: string; bits: string }> = [
+      {
+        name: "division before a method chain, adapted int argument",
+        fn: "fn f(y: f64) -> f64 { y / 2.0.floor() }",
+        ty: "f64",
+        ct: "f(3)",
+        rt: "f(3.0)",
+        bits: "4609434218613702656", // 1.5
+      },
+      {
+        name: "division before a method chain, float argument",
+        fn: "fn f(y: f64) -> f64 { y / 2.0.floor() }",
+        ty: "f64",
+        ct: "f(3.0)",
+        rt: "f(3.0)",
+        bits: "4609434218613702656", // 1.5
+      },
+      {
+        name: "adaptive int literal in the callee body",
+        fn: "fn f(y: f64) -> f64 { y + 1 }",
+        ty: "f64",
+        ct: "f(3.0)",
+        rt: "f(3.0)",
+        bits: "4616189618054758400", // 4.0
+      },
+      {
+        name: "f32 sum rounds each operand and the result",
+        fn: "fn f(a: f32, b: f32) -> f32 { a + b }",
+        ty: "f32",
+        ct: "f(1.1f32, 2.2f32)",
+        rt: "f(1.1f32, 2.2f32)",
+        bits: "1079194420",
+      },
+      {
+        name: "f32 chain rounds every operation",
+        fn: "fn f(a: f32) -> f32 { (a + 1.0f32) + 1.0f32 }",
+        ty: "f32",
+        ct: "f(16777216.0f32)",
+        rt: "f(16777216.0f32)",
+        bits: "1266679808",
+      },
+    ];
+    for (const c of cases) {
+      let ctOut = "";
+      await runMain(
+        `${c.fn}\nconst C: ${c.ty} = comptime ${c.ct};\nfn main() -> i32 { println(C.toBits() as i64); 0 }\n`,
+        (chunk) => {
+          ctOut += chunk;
+        },
+      );
+      let rtOut = "";
+      await runMain(
+        `${c.fn}\nfn main() -> i32 { let C: ${c.ty} = ${c.rt}; println(C.toBits() as i64); 0 }\n`,
+        (chunk) => {
+          rtOut += chunk;
+        },
+      );
+      assert.equal(ctOut.trim(), c.bits, `${c.name}: comptime bits`);
+      assert.equal(ctOut.trim(), rtOut.trim(), `${c.name}: comptime equals runtime`);
+    }
+  });
+
   it("the formatter prints the comptime form canonically and never loses it", () => {
     const source = `fn build() -> Array[i32] {
   Array.new()
