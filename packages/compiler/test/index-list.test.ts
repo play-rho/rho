@@ -463,6 +463,32 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
       "an Index impl's 'set' cannot answer 'Result[i32, i32]': no overload of an index form answers Result — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
       "E0255",
     );
+    // The generic template's required pair resolves per instantiation: the
+    // written return is the impl's parameter (`-> T`), and the instantiation
+    // that binds it to the trap family refuses with the same voice. The
+    // required `get` answers `Option[i32]` at `Wrap[Option[i32]]`.
+    expectExactError(
+      `
+      struct Wrap[T] {
+        v: T,
+      }
+      impl Index for Wrap[T] {
+        type Item = T;
+        fn get(self, i: i32) -> T {
+          return self.v;
+        }
+        fn set(mut self, i: i32, v: T) {
+          self.v = v;
+        }
+      }
+      fn main() -> i32 {
+        let mut w: Wrap[Option[i32]] = Wrap { v: Some(7) };
+        let x = w[0];
+        return 0;
+      }`,
+      "an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
+      "E0255",
+    );
   });
 
   it("a generic template's overload members materialize per instance and answer", async () => {
