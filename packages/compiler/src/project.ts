@@ -772,6 +772,8 @@ interface LoaderState {
   modules: Map<string, ModuleRecord>;
   /** Modules in load order; index 0 is the root file's module. */
   moduleOrder: ModuleRecord[];
+  /** The completion rank handed to each module as its load finishes. */
+  completeCounter: number;
   /** Internal names already handed out, for the `$N` disambiguation. */
   usedNames: Set<string>;
   /** Per-file name sets for the rewriter, parallel to `order`. */
@@ -861,6 +863,15 @@ interface ModuleRecord {
    * E0207 naming both files, and its declaration drops.
    */
   firstDecl: Map<string, { file: ProjectModuleInfo; kind: string; nameSpan: Span }>;
+  /**
+   * The module's completion rank in the load's DFS: dependencies complete
+   * before their importers (the rank climbs once per finished module), so a
+   * phase that needs one module's tables before another's items — the impl
+   * collection's dependency-first law — reads this instead of the merged
+   * order, which is pre-order ENTRY and puts an importer ahead of its own
+   * imports.
+   */
+  completeOrder: number;
 }
 
 /**
@@ -914,6 +925,7 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     order: [],
     modules: new Map(),
     moduleOrder: [],
+    completeCounter: 0,
     usedNames: new Set(),
     fileScopes: new Map(),
     moduleOf: new Map(),
@@ -1045,6 +1057,7 @@ function loadModule(
     name,
     stem,
     entryPath,
+    completeOrder: 0,
     scope,
     files: [],
     firstDecl: new Map(),
@@ -1064,6 +1077,7 @@ function loadModule(
     });
   }
 
+  record.completeOrder = state.completeCounter++;
   state.stack.pop();
   return record;
 }
@@ -3285,8 +3299,12 @@ function mergeModules(state: LoaderState): { module: Module; rootModule: Module 
   }
 
   const rootAst = rootInfo.ast;
+  const moduleCompleteOrder = new Map<string, number>();
+  for (const record of state.moduleOrder) {
+    moduleCompleteOrder.set(record.name, record.completeOrder);
+  }
   return {
-    module: { kind: "Module", items: mergedItems, span: rootAst.span },
+    module: { kind: "Module", items: mergedItems, span: rootAst.span, moduleCompleteOrder },
     rootModule: rootAst,
   };
 }

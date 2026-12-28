@@ -1,0 +1,62 @@
+// Lab harness source (lab/threads-arms/run.mjs compiles and drives it):
+// the ELEMENTWISE family's plain-build serial twin — heap arrays, the
+// kernels library's own axpyInto over the same LCG words the threads
+// module's spans carry, one checksum line. This is the engine-parity
+// leg's module: the V8 rows time main(); the wasmtime rows subtract the
+// two-pass spawn wall (the kernelsgemm method) and hold the same line.
+import "kernels/ops";
+import "kernels/vector";
+
+fn n() -> i32 {
+  262144
+}
+
+fn reps() -> i32 {
+  40
+}
+
+fn main() -> i32 {
+  let n = n();
+  let reps = reps();
+  let k: f32 = 0.5;
+  let mut hx: Array[f32] = Array.new(n, 0.0);
+  let mut hy: Array[f32] = Array.new(n, 0.0);
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = 123456789;
+  let mut stateY: i32 = 765432109;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    hx[i] = u as f32 * scale - half;
+    stateY = stateY * 1664525 + 1013904223;
+    let uy = stateY >> 8 & 16777215;
+    hy[i] = uy as f32 * scale - half;
+    i += 1;
+  }
+  let rx = hx[0..n];
+  let ry = hy[0..n];
+  let mut r = 0;
+  while r < reps {
+    match ops.axpyInto[f32](ry[0..n], k, rx[0..n], ry[0..n]) {
+      Ok(_) => {},
+      Err(e) => unreachable("axpy refused: ${vector.errMsg(e)}"),
+    }
+    r += 1;
+  }
+  let mut acc: i64 = 0;
+  i = 0;
+  while i < n {
+    let bits = hy[i].toBits();
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    acc += b64;
+    i += 1;
+  }
+  print("checksum ${acc}");
+  return 0;
+}

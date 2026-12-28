@@ -50,6 +50,7 @@ import "kernels/shared";
 import "kernels/vector" as vecK;
 import "std/complex";
 import "std/math";
+import "std/parallel";
 import "std/random";
 import "std/trap";
 import "storage";
@@ -1435,6 +1436,155 @@ pub fn axpyShared[T: protocol.Cell + protocol.Real](
     i += 1;
   }
   return Ok(());
+}
+
+// ------------------------------------------------ the range-parallel arm ---
+// The threads build's pooled face over the same kernel: the fixed
+// contiguous split std/parallel's sliceStart/sliceLen compute, the pool
+// publishing one chunk for the whole range, every worker running the
+// elementwise walk over ITS slice of the spans with no copy anywhere.
+// Below the measured threshold the driver runs the serial walk — the same
+// formula over the same doors, so the answer never depends on how many
+// workers ran (an elementwise cell reads only its own index, and the
+// output range of a slice is disjoint from every other's).
+
+/// The elementwise arm's measured threshold in cells: at or above it the
+/// pooled driver publishes to the pool, below it the serial walk runs.
+/// The number is the record's (lab/results/threads-arms.json — the
+/// interleaved serial/pooled rounds per engine, the crossing named); a
+/// change lands as a record amendment with its measured record (the
+/// numeric-surface spec's threads-arms section, section 20's policy).
+#[cfg(threads)]
+pub fn axpySharedThreshold() -> i32 {
+  return AXPY_SHARED_CELLS;
+}
+
+// The wired threshold constant — see `axpySharedThreshold` for the law.
+const AXPY_SHARED_CELLS: i32 = 131072;
+
+/// The elementwise kernel's worker half: worker `workerId` of a
+/// `workers`-worker pool runs `y[i] = k * x[i] + y[i]` over ITS slice of
+/// `[0, n)` — the fixed contiguous split (`std/parallel.sliceStart` /
+/// `sliceLen`, one output range to exactly one worker), the cells read
+/// and written in place through the spans' typed cell doors, no copy
+/// anywhere. The pool's coordination is the caller's (`workerMain`'s
+/// waitGo/arrive loop, std/parallel's documented recipe): this face runs
+/// ONE published chunk.
+///
+/// WORKER-SAFE MEANS ALLOCATION-FREE. A worker body receives raw words
+/// and must not touch the heap — the allocator and every RC header are
+/// the owning thread's (the shared-memory section's law), so this face
+/// answers a VERDICT CODE, never an enum: `0` the slice ran, `1` a span
+/// was stale (nothing written), `2` the fit refused (nothing written).
+/// The spans must be LIVE and `n` cells of the row's width must fit both
+/// spans' requested byte lengths — one atomic liveness load per span,
+/// then plain loads and stores over two DISJOINT output slices (the
+/// ordering law needs no atomic on the data). A negative `n` or a slice
+/// past the split answers the empty walk. The formula is `axpyShared`'s
+/// word for word, so a pooled answer is the serial answer bit for bit
+/// whatever the worker count.
+#[cfg(threads)]
+pub fn axpySharedWorker[T: protocol.Cell + protocol.Real](
+  k: T,
+  n: i32,
+  x: storage.NdSpan,
+  y: storage.NdSpan,
+  workers: i32,
+  workerId: i32,
+) -> i32 {
+  if n <= 0 {
+    return 0;
+  }
+  if !shared.spanLiveWords(storage.spanArena(x), storage.spanGeneration(x)) {
+    return 1;
+  }
+  if !shared.spanLiveWords(storage.spanArena(y), storage.spanGeneration(y)) {
+    return 1;
+  }
+  let want = n as i64 * T.WIDTH as i64;
+  let xLen = storage.spanLen(x) as i64;
+  let yLen = storage.spanLen(y) as i64;
+  if want > xLen || want > yLen {
+    return 2;
+  }
+  let start = parallel.sliceStart(n, workers, workerId);
+  let end = start + parallel.sliceLen(n, workers, workerId);
+  let mut i = start;
+  while i < end {
+    let xv = array.spanCellLoad[T](x, i);
+    let yv = array.spanCellLoad[T](y, i);
+    array.spanCellStore[T](y, i, yv + k * xv);
+    i += 1;
+  }
+  return 0;
+}
+
+/// The elementwise kernel's pooled driver — the owning thread's call.
+/// At or above `axpySharedThreshold()` cells with two or more workers it
+/// publishes ONE chunk (`std/parallel.publishChunk(seq, n)`) and parks in
+/// `waitChunk` until every worker's arrival: each pool member runs
+/// `axpySharedWorker` over its own slice of the spans (the program's
+/// `workerMain` loop wires the face to its published words — the pool
+/// recipe's shape), no copy anywhere, and the driver answers the
+/// sequence it published (keep counting from there). Below the
+/// threshold, or with fewer than two workers, it runs the serial walk
+/// and answers -1 (nothing was published; the caller's sequence does not
+/// move). THE OVERLAP LAW STEERS THE SPLIT: ranges that intersect copy
+/// the read side first by the serial contract, and the pool never runs
+/// over an intersecting pair — a worker body cannot take the copy, so an
+/// intersecting call answers through `axpyShared`'s serial copy-first
+/// path with -1. The validations are `axpyShared`'s (staleness first,
+/// then the fit), answered before anything is published; the workers
+/// re-run them over their own words. A stale or short span answers the
+/// typed refusal with the pool unparked and nothing written.
+///
+/// The answer law is `axpyShared`'s: every cell's formula reads only its
+/// own index and the split hands out disjoint output slices, so the
+/// pooled answer equals the serial answer bit for bit at every worker
+/// count.
+#[cfg(threads)]
+pub fn axpySharedPooled[T: protocol.Cell + protocol.Real](
+  k: T,
+  n: i32,
+  x: storage.NdSpan,
+  y: storage.NdSpan,
+  workers: i32,
+  seq: i32,
+) -> Result[i32, storage.NdError] {
+  if n <= 0 {
+    return Ok(-1);
+  }
+  if !shared.spanLiveWords(storage.spanArena(x), storage.spanGeneration(x)) {
+    return Err(storage.NdError.SpanStale);
+  }
+  if !shared.spanLiveWords(storage.spanArena(y), storage.spanGeneration(y)) {
+    return Err(storage.NdError.SpanStale);
+  }
+  let want = n as i64 * T.WIDTH as i64;
+  let xLen = storage.spanLen(x) as i64;
+  let yLen = storage.spanLen(y) as i64;
+  if want > xLen || want > yLen {
+    let have = if xLen < yLen { xLen } else { yLen };
+    let wantI = if want > 2147483647i64 { 2147483647 } else { want as i32 };
+    let haveI = if have > 2147483647i64 { 2147483647 } else { have as i32 };
+    return Err(storage.NdError.SizeMismatch(wantI, haveI));
+  }
+  // THE SPLIT'S STEER: the pool runs only disjoint ranges at or above
+  // the threshold. Everything else answers through the serial arm — the
+  // intersecting pair through the copy-first contract, the small range
+  // through the plain walk — and the caller's sequence does not move.
+  let xBase = storage.spanBase(x);
+  let yBase = storage.spanBase(y);
+  let intersects = xBase < yBase + want as i32 && yBase < xBase + want as i32;
+  if intersects || n < AXPY_SHARED_CELLS || workers < 2 {
+    match axpyShared[T](k, n, x, y) {
+      Ok(_) => return Ok(-1),
+      Err(e) => return Err(e),
+    }
+  }
+  parallel.publishChunk(seq, n);
+  parallel.waitChunk();
+  return Ok(seq);
 }
 
 /// The scalar `x·k + c` fused form into `out`.

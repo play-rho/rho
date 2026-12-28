@@ -1,0 +1,312 @@
+// The elementwise arm's pooled proof (numeric.axpySharedPooled /
+// axpySharedWorker): one shared arena, TWO span pairs filled with the same
+// LCG words, the pool running y[i] = k*x[i] + y[i] over one pair while the
+// serial arm runs the same formula over the other — the answers must match
+// BIT for BIT, and both must match the heap kernel's answer
+// (kernels/ops.axpyInto over the same words), whatever the scheduler did
+// with the workers.
+//
+// The protocol (the region's own layout; the arena rides the tail):
+//
+//   db+0   the mode word — 0 = the arm's true face, 1 = the REGRESSED
+//          twin (the add where the multiply belongs) the planted-shape
+//          leg stages; the tools harness rewrites regressed() to stage it
+//   db+4   k's bits (f32)
+//   db+8   n (the element count)
+//   db+12  x's span base         db+16  y's span base
+//   db+20  the spans' generation  db+24  the arena's base
+//
+// The workers read the words through atomic loads AFTER the publish (the
+// seq-cst order), run the arm's worker face over their slice, and arrive;
+// main parks in the driver's waitChunk until the round closes. Below the
+// arm's threshold the driver must answer -1 (serial, nothing published) —
+// the gate pin at the foot of main holds that answer, and a broken gate
+// would publish a round whose workers run the already-compared pair again,
+// which the run's own shutdown and exit status catch as a failed leg.
+//
+// The workers() constant must equal the --workers count the run passes:
+// main's arrival barrier sizes itself from it (the pool recipe's law).
+import "kernels/ops" as opsK;
+import "kernels/shared";
+import "kernels/vector";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/atomic";
+import "std/parallel";
+
+fn workers() -> i32 {
+  2
+}
+
+fn regressed() -> i32 {
+  0
+}
+
+fn nCells() -> i32 {
+  140000
+}
+
+// The program's cells ride the data area std/parallel's coordination block
+// leaves; the arena starts REGION_TAIL bytes above it.
+const DB_MODE: i32 = 0;
+
+const DB_K: i32 = 4;
+
+const DB_N: i32 = 8;
+
+const DB_X: i32 = 12;
+
+const DB_Y: i32 = 16;
+
+const DB_GEN: i32 = 20;
+
+const DB_ARENA: i32 = 24;
+
+const DB_VERDICT0: i32 = 28;
+
+const REGION_TAIL: i32 = 256;
+
+const ARENA_BYTES: i32 = 2400000;
+
+const SMALL_N: i32 = 64;
+
+// One LCG step's f32 value in [-0.5, 0.5) — the fill every surface here
+// shares (spans and heap arrays answer the same words).
+fn fillArray(mut xs: Array[f32], n: i32, seed: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn spanFill(base: i32, n: i32, seed: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    shared.storeF32(base + i * 4, u as f32 * scale - half);
+    i += 1;
+  }
+}
+
+fn allocSpan(arena: shared.SharedArena, byteLen: i32, what: string) -> storage.NdSpan {
+  let mut out = storage.makeShared(0, 0, 0, 0);
+  match arena.alloc(byteLen) {
+    Ok(s) => {
+      out = array.spanOf(s);
+    },
+    Err(e) => unreachable("the arena holds ${what}: ${vector.errMsg(e)}"),
+  }
+  return out;
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let db = parallel.dataBase();
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else {
+      let mode = atomic.loadI32(db + DB_MODE);
+      let kb = atomic.loadI32(db + DB_K);
+      let n = atomic.loadI32(db + DB_N);
+      let x = storage.makeShared(
+        atomic.loadI32(db + DB_X),
+        n * 4,
+        atomic.loadI32(db + DB_GEN),
+        atomic.loadI32(db + DB_ARENA),
+      );
+      let y = storage.makeShared(
+        atomic.loadI32(db + DB_Y),
+        n * 4,
+        atomic.loadI32(db + DB_GEN),
+        atomic.loadI32(db + DB_ARENA),
+      );
+      let k = f32.fromBits(kb);
+      if mode == 1 {
+        // THE REGRESSED TWIN: the formula's own corruption over the
+        // worker's slice — the add where the multiply belongs. The
+        // planted shape the equality gate exists to catch: main's
+        // bit-for-bit compare fails and the run exits nonzero.
+        let xBase = storage.spanBase(x);
+        let yBase = storage.spanBase(y);
+        let start = parallel.sliceStart(n, workers(), workerId);
+        let end = start + parallel.sliceLen(n, workers(), workerId);
+        let mut i = start;
+        while i < end {
+          let xv = shared.loadF32(xBase + i * 4);
+          let yv = shared.loadF32(yBase + i * 4);
+          shared.storeF32(yBase + i * 4, yv + k + xv);
+          i += 1;
+        }
+      } else {
+        // The arm's true worker face: the fixed contiguous split, the
+        // typed cell doors over the worker's own slice, no copy anywhere.
+        // WORKER-SAFE MEANS ALLOCATION-FREE: the face answers a verdict
+        // code (0 ran, 1 stale, 2 fit refused) and the code rides a
+        // region cell — never a heap object, never a string.
+        let verdict = numeric.axpySharedWorker[f32](k, n, x, y, workers(), workerId);
+        if verdict != 0 {
+          atomic.storeI32(db + DB_VERDICT0 + workerId * 4, verdict);
+        }
+      }
+      parallel.arrive(workers());
+      seen = seq;
+    }
+  }
+  0
+}
+
+fn main() -> i32 {
+  let w = workers();
+  let n = nCells();
+  let db = parallel.dataBase();
+  let arena = shared.arenaInit(db + REGION_TAIL, ARENA_BYTES);
+  let mut bad = 0;
+  let k: f32 = 0.5;
+
+  // Four spans of one arena: the serial pair, then the pooled pair.
+  let xs = allocSpan(arena, n * 4, "xs");
+  let ys = allocSpan(arena, n * 4, "ys");
+  let xp = allocSpan(arena, n * 4, "xp");
+  let yp = allocSpan(arena, n * 4, "yp");
+
+  // The fills: the spans carry the same LCG words the heap arrays carry
+  // (main only — the workers are parked on the round flag the whole time).
+  spanFill(storage.spanBase(xs), n, 123456789);
+  spanFill(storage.spanBase(ys), n, 765432109);
+  spanFill(storage.spanBase(xp), n, 123456789);
+  spanFill(storage.spanBase(yp), n, 765432109);
+  let mut hx: Array[f32] = Array.new(n, 0.0);
+  let mut hy: Array[f32] = Array.new(n, 0.0);
+  fillArray(hx, n, 123456789);
+  fillArray(hy, n, 765432109);
+
+  // The words the workers read — out before the publish (the seq-cst
+  // order); the pooled pair's words, the pooled pair's generation.
+  atomic.storeI32(db + DB_MODE, regressed());
+  atomic.storeI32(db + DB_K, k.toBits());
+  atomic.storeI32(db + DB_N, n);
+  atomic.storeI32(db + DB_X, storage.spanBase(xp));
+  atomic.storeI32(db + DB_Y, storage.spanBase(yp));
+  atomic.storeI32(db + DB_GEN, storage.spanGeneration(xp));
+  atomic.storeI32(db + DB_ARENA, storage.spanArena(xp));
+  atomic.storeI32(db + DB_VERDICT0, 0);
+  atomic.storeI32(db + DB_VERDICT0 + 4, 0);
+
+  // The serial arm's answer over the serial pair.
+  match numeric.axpyShared[f32](k, n, xs, ys) {
+    Ok(_) => {},
+    Err(e) => {
+      print("FAIL serial walk: ${storage.errText(e)}");
+      return 1;
+    },
+  }
+  // The heap kernel's answer over the same words (the ONE algorithm's
+  // heap face — the tie that makes the span arms the kernels' own).
+  let mut hout: Array[f32] = Array.new(n, 0.0);
+  match opsK.axpyInto[f32](hout[0..n], k, hx[0..n], hy[0..n]) {
+    Ok(_) => {},
+    Err(e) => {
+      print("FAIL heap axpy: ${vector.errMsg(e)}");
+      return 1;
+    },
+  }
+
+  // THE POOLED ROUND: the driver publishes, the workers run their slices,
+  // the driver parks in waitChunk until the arrivals close the round.
+  let pubSeq = numeric.axpySharedPooled[f32](k, n, xp, yp, w, 1);
+  let mut published = -2;
+  match pubSeq {
+    Ok(s) => {
+      published = s;
+    },
+    Err(e) => {
+      print("FAIL pooled driver: ${storage.errText(e)}");
+      return 1;
+    },
+  }
+  if published < 1 {
+    bad += 1;
+    print("FAIL the pooled round answered ${published}");
+  }
+  parallel.shutdown();
+
+  // The three answers must be one answer, bit for bit, every cell.
+  let yBaseS = storage.spanBase(ys);
+  let yBaseP = storage.spanBase(yp);
+  let mut mismatches = 0;
+  let mut i = 0;
+  while i < n {
+    let serial = shared.loadI32(yBaseS + i * 4);
+    let pooled = shared.loadI32(yBaseP + i * 4);
+    let heap = hout[i].toBits();
+    if pooled != serial || pooled != heap {
+      if mismatches == 0 {
+        print("FAIL first mismatch at ${i}: pooled ${pooled} serial ${serial} heap ${heap}");
+      }
+      mismatches += 1;
+    }
+    i += 1;
+  }
+  if mismatches > 0 {
+    bad += 1;
+    print("FAIL mismatches=${mismatches}");
+  }
+  let v0 = atomic.loadI32(db + DB_VERDICT0);
+  let v1 = atomic.loadI32(db + DB_VERDICT0 + 4);
+  if v0 != 0 || v1 != 0 {
+    bad += 1;
+    print("FAIL worker verdicts ${v0},${v1}");
+  }
+
+  // THE GATE PIN: below the threshold the driver must answer -1 (serial,
+  // nothing published). Two small spans, one cell held for the check.
+  let xs2 = allocSpan(arena, SMALL_N * 4, "xs2");
+  let ys2 = allocSpan(arena, SMALL_N * 4, "ys2");
+  spanFill(storage.spanBase(xs2), SMALL_N, 41);
+  spanFill(storage.spanBase(ys2), SMALL_N, 97);
+  let x0 = shared.loadF32(storage.spanBase(xs2));
+  let y0 = shared.loadF32(storage.spanBase(ys2));
+  match numeric.axpySharedPooled[f32](k, SMALL_N, xs2, ys2, w, 99) {
+    Ok(s) => {
+      if s != -1 {
+        bad += 1;
+        print("FAIL the gate published ${s} below the threshold");
+      }
+    },
+    Err(e) => {
+      bad += 1;
+      print("FAIL the small call refused: ${storage.errText(e)}");
+    },
+  }
+  // The serial walk ran under the -1 answer: cell 0 holds k*x + y.
+  let got = shared.loadF32(storage.spanBase(ys2));
+  if got.toBits() != (y0 + k * x0).toBits() {
+    bad += 1;
+    print("FAIL the small walk cell 0: ${got}");
+  }
+
+  if bad == 0 {
+    print("axpypool=ok workers=${w} mismatches=0 heap=match gate=serial-below");
+    0
+  } else {
+    print("axpypool=failed checks=${bad}");
+    1
+  }
+}
