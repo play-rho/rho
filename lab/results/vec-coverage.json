@@ -2,7 +2,7 @@
   "kernel": "vec-coverage",
   "date": "2026-12-25",
   "machine": "Apple M4 Pro x 12",
-  "method": "lab/vec-coverage-ab.mjs \u2014 the vec-autovec A/B over todo 148 slice 1's coverage: the same kernel compiled twice by this compiler (the len-bound spelling the pass fires on against the computed-count spelling it refuses), 9 interleaved rounds per config with the side order alternating and the fixed-kernel calibration read per round (the machine runs many agent lanes concurrently \u2014 only within-record min-of-rounds ratios are claims, absolute walls are floors); the zero-rep base (fill + checksum + loop entry) rides as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; every kernel's SIMD-off build compiles clean with no window call",
+  "method": "lab/vec-coverage-ab.mjs \u2014 the vec-autovec A/B over the vectorizer's coverage: the same kernel compiled twice by this compiler (the len-bound spelling the pass fires on against the computed-count spelling it refuses), 9 interleaved rounds per config with the side order alternating and the fixed-kernel calibration read per round (the machine runs many concurrent jobs \u2014 only within-record min-of-rounds ratios are claims, absolute walls are floors); the zero-rep base (fill + checksum + loop entry) rides as a third interleaved side and the kernel-only ratio subtracts it; stdout bit-equality and live-objects==0 enforced per run; every kernel's SIMD-off build compiles clean with no window call",
   "calibration": {
     "before": {
       "verdict": "healthy",

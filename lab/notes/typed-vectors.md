@@ -36,8 +36,8 @@ nothing about the family of any VALUE: the method path dispatches on
 (methods.ts:1067-1071), and every argument unifies against the one
 `this.ctx.v128` (the select block's unifications at methods.ts:1104-1106;
 the bin/shift/replace blocks share the shape through :1183). So the mixing
-the checker cannot stop is exactly the mixing the item names. The probe
-(below) runs it:
+the checker cannot stop is exactly the mixing the typed-vector design
+names. The probe (below) runs it:
 `simd.i32x4Splat(1065353216)` fed to `simd.f32x4Add` compiles clean and
 answers `2.0` per lane — the integer bits reinterpreted as f32 1.0 and added
 as floats — and a genuine f32 vector fed to `i32x4DotI16x8S` answers
@@ -59,8 +59,8 @@ Ten family-name occurrences in eight statements for sixteen lanes of work.
 The real arms carry it far worse: the `#[cfg(simd)]` census over
 `packages/rho-libs` counts **193 raw call sites across 10 files** —
 `graphics/image/yuv/mod.rho` alone makes 53 `simd.*` calls, `audio.rho` 14;
-the item names the arms (`audio/dsp.convolve` — the padded block walk at
-dsp.rho:302-363 spells `f64x2Splat`/`f64x2Add`/`f64x2Mul` plus
+the typed-vector design names the arms (`audio/dsp.convolve` — the padded
+block walk at dsp.rho:302-363 spells `f64x2Splat`/`f64x2Add`/`f64x2Mul` plus
 `loadF64x2Unchecked`/`storeF64x2Unchecked` on every line —
 `audio.resample`, the image colour converts, the nn mixer/conv kernels).
 
@@ -104,23 +104,28 @@ one byte under either design:
   place and `wasm: "v128"` lane binops" (lab/notes/vec.md §2) — so the typed
   layer and the auto-vectorizer meet at the same instructions.
 
-## 3. What the checker knows about V128 today (the grep)
+## 3. What the checker knew about V128 before the typed layer (the grep)
 
-Lane types: **no**. One primitive, no lane tag on the type, family taken
-from method names (§1). What the checker does enforce today is the
-**placement law**: V128 is a pure value that never lives on the heap or
-behind a pointer, and every carrier that would box one refuses loudly
-(E0214) — struct fields (items.ts:2282-2288, the value-struct field law at
-:2249-2288 with the explicit note that the design "keeps V128 out of struct
-fields until field layout admits 16-byte fields", items.ts:2250), Array
-elements and array literals (items.ts:1331, probed: `Array[V128]` refuses),
-tuple elements (items.ts:1100), fixed arrays (items.ts:1193), closure
-captures (env.ts:651-653), the host boundary (extern params/returns and
-exports — signatures.ts:506-507, 552-553, 648-649), `as` casts
-(expressions.ts:941-945), JSON trees (json.ts:282). Operators refuse today
+*Pre-decision record: the typed layer has landed — the six lane-typed
+primitives, the per-family operators, the conversions and bitcast bridges,
+the family-typed windows and the widened 16-byte layout — so the raw
+surface's state below is the one the choice was made against.*
+
+Lane types before the typed layer: **no**. One primitive, no lane tag on
+the type, family taken from method names (§1). What the checker enforced
+then was the **placement law**: V128 is a pure value that never lives on
+the heap or behind a pointer, and every carrier that would box one refuses
+loudly (E0214) — struct fields (items.ts:2282-2288, the value-struct field
+law at :2249-2288 with the explicit note that the design "keeps V128 out
+of struct fields until field layout admits 16-byte fields", items.ts:2250),
+Array elements and array literals (items.ts:1331, probed: `Array[V128]`
+refuses), tuple elements (items.ts:1100), fixed arrays (items.ts:1193),
+closure captures (env.ts:651-653), the host boundary (extern params/returns
+and exports — signatures.ts:506-507, 552-553, 648-649), `as` casts
+(expressions.ts:941-945), JSON trees (json.ts:282). Operators refused then
 (probed: `a + b` on two V128s is E0200 "requires numeric operands").
-types.ts's layout helpers already answer the width question the refusals
-defer — both slot-size functions return 16 with "never reached: V128 is
+types.ts's layout helpers already answered the width question the refusals
+deferred — both slot-size functions return 16 with "never reached: V128 is
 refused inside heap objects" (types.ts:1086, 1110). Spec side: the V128
 chapter is types.md:79-115; the memory internals name the V128 field refusal
 in the pass-through law (internals/memory.md:307).
@@ -282,8 +287,8 @@ Supporting questions the choice implies, each decided:
   mask hole §4 notes.
 - **Shuffle/bitspell exposure.** Keep exactly today's exposure: `I8x16.
   shuffle(other, ...16 literals)` (methods.ts:1109-1124) and the swizzle
-  wrapper. No higher-level permute vocabulary in this item — nothing in the
-  accelerated arms asks for one yet.
+  wrapper. No higher-level permute vocabulary in this design — nothing in
+  the accelerated arms asks for one yet.
 - **Conversions.** The conversion set is today's, re-keyed and family-named
   — the direction rides the name because wasm's ops are directional:
   `F32x4.convertI32x4S(iv)`, `I32x4.truncSatF32x4S(fv)`, `F64x2.
@@ -315,8 +320,9 @@ Supporting questions the choice implies, each decided:
 ## 7. The migration path (each slice green and reversible)
 
 The typed-vector bullet itself breaks into four sub-slices (numbered here;
-the item's own slice list — vectorizer, remarks, typed vectors, raw
-demotion — stays as written, with typed vectors third and demotion fourth):
+the typed-vectors plan's own slice list — vectorizer, remarks, typed
+vectors, raw demotion — stays as written, with typed vectors third and
+demotion fourth):
 
 1. **The six types and the method re-key.** The checker gains the family
    primitives and per-type method tables (the mechanical re-key of

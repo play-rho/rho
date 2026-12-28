@@ -420,14 +420,15 @@ through `rho build --web`.
   block is the phase-wide report-limit note, not a family), the parser
   owns `E0100` (one family, one code).
 - The type checker and the project driver own `E02xx`, allocated
-  contiguously through `E0252` (E0207 the checker's fallback voice; among
+  contiguously through `E0255` (E0207 the checker's fallback voice; among
   the families the registry's table carries: E0238–E0241 the `#[export]`
   attribute and the export-closure families, E0211 the comptime
   evaluation law, E0212 the const generic arguments, E0244 the real-time
   allocation law, E0245–E0247 the throws extern's wrap families, E0248
   the fn-value positions, E0250 the worker export's module law, E0252
-  the async marks' laws), and the
-  next checker family takes `E0253`; emit owns `E0900` (the internal RC balance
+  the async marks' laws, E0253 the trap entry's surface, E0254 the impl
+  block bounds, E0255 the index overload surface), and the
+  next checker family takes `E0256`; emit owns `E0900` (the internal RC balance
   tripwire — runtime failures are wasm traps and carry no codes); the
   warnings block `W02xx` is one append-only table the checker's lint
   voice and the language server's lint voice share, allocated through
@@ -473,10 +474,10 @@ on the files in its scope, so a reviewer never has to argue taste.
   name diagnostics, ABI sections and internal structures, because
   precision is its job; it still does not tell development history —
   a rule's record is the rule, not the story of its arrival.
-- **Internal design notes** — `spec/internals/`, `lab/notes/`,
-  `todo.md`, design documents and review records — may stay dense for
-  implementers. They are where the project's working vocabulary (and
-  its history) lives, and nothing in this section asks them to change.
+- **Internal design notes** — `spec/internals/`, `lab/notes/`, design
+  documents and review records — may stay dense for implementers. They are
+  where the project's working vocabulary (and its history) lives, and
+  nothing in this section asks them to change.
 
 The ban list below applies to the **user documentation** register only,
 and targets the internal **senses**, never the ordinary English words.

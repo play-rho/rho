@@ -20,7 +20,7 @@ error.
 | SIMD | `simd` | today's default surface — the lane-typed families (`F32x4`, `I32x4`, `F64x2`, `I64x2`, `I16x8`, `I8x16`: the operators, methods and associated conversions, the compares, `select`, the convert/trunc-saturate/rounding families, the extended loads, the dot; documented by std/simd/typed, with the raw V128 mnemonics in std/simd/raw) — switchable (`features = []` turns it off; E0300 at the call sites). Floors: Chrome/Edge 91, Firefox 89, Safari/iOS 16.4, Node 16.4, Deno 1.9 — the same cutoffs `packages/cli/src/browserslist.ts` pins | the emitted code carries v128 | yes |
 | Threads | `threads` | opt-in with codegen: the memory becomes an imported shared memory, the shared region reserves below the heap, std/atomic's primitives expand to single atomic instructions (`#[cfg(threads)]` gates the unit; the off build is byte-identical). The shared numeric buffers ride the same rows: kernels/shared's arena, spans and plain-access family run wherever the shared memory runs, and a plain wasmtime's instantiate-time refusal (the grid below) leaves that host the atomics-only copying fallback — the committed cost of both paths is `lab/results/sharedbuf-arena.json` | the build declares it | yes |
 | Reserved | `relaxed-simd` | reserved — no codegen yet; every browser engine has it since Safari 27.3, Firefox 145 is its own floor, and Wasmer/wasm3 have none (the landscape section below) | the build declares it | yes |
-| Reserved | `tail-call` | reserved — no codegen yet; every engine in the grid below has it, Safari 18.2 being the floor (the landscape section below) | the build declares it | yes |
+| Tail calls | `tail-call` | codegen tier: a declared build lets the emitter answer a lowered tail call — the RC pass's adjacent `call` + `return` pair — with the proposal's `return_call`, covering the edges the tail-recursion pass leaves plain (the loop rewrite stays the default; indirect dispatches keep the plain bytes). Recording is per-byte like SIMD's: a declared build whose emitted code carries no `return_call` records nothing, and the off build is byte-identical to the pre-tier emitter. Every engine in the grid below has it, Safari 18.2 being the floor (the landscape section below) | the emitted code carries a `return_call` | yes |
 | Exception handling | `exception-handling` | codegen tier whose switch is the panic mode (`[build] panic = "unwind"`): a trap throws the module's trap tag, every cleanup-carrying function carries a `try_table` landing pad, and `defer`/`Drop` run on the trap and exit paths. Recording is per-byte like `tail-call`'s. The DEFAULT stays abort: the landscape floor is wasmtime 47, and installs below it refuse the probe — the floor measurement (`lab/results/exception-handling.json`) was taken on plain wasmtime 40 — so a published default serves the floor, not the newest pin (the pinned CI runtime v52.0.1 measures clean) | the emitted code carries a `try_table`/`throw` (an unwind build only) | yes |
 | Reserved | `memory64` | reserved — no codegen yet; the browsers are complete as of Safari 27.3, Wasmer has none (the landscape section below) | the build declares it | yes |
 | Reserved | `js-promise-integration` | reserved — no codegen yet; import-shaped, so validation cannot see it on today's engines; Node 26 is on, wasmtime never (it routes async through the component model) | the build declares it | no — the engine answers at instantiate |
@@ -142,11 +142,15 @@ Every cell here is the first shipped version unless it says otherwise.
 
 What this means per tier:
 
-- **`tail-call`** is engine-complete: nothing in the grid below refuses a
-  `return_call`. Its codegen, when it lands, lifts the one-return-shape law
-  the tail-recursion pass lives under today (a cross-shape tail call can stay
-  a call instead of a trampoline); the pass's loop rewrite stays the default
-  because it costs nothing at run time.
+- **`tail-call`** is engine-complete and a landed codegen tier: nothing in
+  the grid below refuses a `return_call`, and a build that declares the tier
+  lets the emitter answer a lowered direct tail call — the RC pass's
+  adjacent `call` + `return` pair — with the proposal's opcode instead of
+  call-then-return (the tier's section in `spec/internals/pipeline.md`). The
+  pass's loop rewrite stays the default because it costs nothing at run
+  time; indirect dispatches (fn values, trait objects) keep the plain bytes
+  because a live reference's release sits between the call and the return,
+  so the depth wall stands there.
 - **`relaxed-simd`** just closed its browser row: Safari 27.3 and Firefox 145
   are the floors, and the pre-27.3 iOS installed base is why the
   `#[cfg(not(relaxed-simd))]` bit-identical arm is permanent. Wasmer and
@@ -283,6 +287,6 @@ a nightly measurement, judged by the regression flags, not by CI red.
 - The manifest's `features` key: `packages/cli/src/manifest.ts`.
 - The section recording (ABI v5, the feature block): `packages/compiler/src/wasm/emit.ts`, read by `packages/compiler/src/abi.ts`.
 - The host probe and the named refusal: `packages/compiler/src/host.ts` (`RhoFeatureUnsupported`), and the generated glue's probe block in `packages/cli/src/glue.ts`.
-- Target selection from browserslist: `packages/cli/src/browserslist.ts` (the SIMD row pinned; reserved tiers are never auto-enabled by a browserslist — explicit configuration only).
+- Target selection from browserslist: `packages/cli/src/browserslist.ts` (the SIMD row pinned; the other tiers — the opt-in codegen ones and the reserved ones alike — are never auto-enabled by a browserslist, explicit configuration only).
 - The shared contract corpus and the drivers: `tools/browser-contract-corpus.mjs` (the boundary plans every browser leg asserts), `tools/firefox-driver.mjs` (the geckodriver transport), `tools/browser-contract-firefox.test.mjs` (the Firefox contract leg and the grid's Firefox row).
 - The CI legs of everything above: `.github/workflows/engine-matrix.yml`; the start-up bench the JSC row rides: `tools/engine-startup.mjs`.
