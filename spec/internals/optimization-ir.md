@@ -438,3 +438,121 @@ decision above: the optimizer moves whole, and the move is in flight.
   corpus shapes — scalar / legacy-vec / oir-vec, V8 and wasmtime, stdout
   bit-equality enforced, compile-time recorded
   (`lab/results/oirvec-vecslice.json`).
+
+## Status — the flip lane's port slice (2026-12-29)
+
+- **The vectorizer's lane-vectier capability is on the substrate.** The
+  induction-bound store-free reduction and THE COMPUTED BASE (an offset
+  base the body spells inline — `i * n` under `a[i * n + t]`, the
+  reduction walks' addressing — admitted as a write-once pure i32 chain
+  whose leaves are loop-stable, hoisted into one fresh prelude temp per
+  distinct chain) now fire identically under the `oir` engine and the
+  legacy oracle, with the range law per (receiver, base) pair — one
+  conjunct per distinct chain on one receiver (`a[i*n+t]` beside
+  `a[j*n+t]`). The chain's node defs join the site's plumbing set, so
+  the body walk never plans them as window ops. Pinned by the
+  substrate-side legs (`packages/compiler/test/oir-vec.test.ts`, the
+  induction-bound reduction suite: the width-2 `f64x2_mul` reduce over
+  two computed bases, the bit-identity sweep at 11 sizes, the staying
+  refusal).
+- **The unroll slots match the legacy order.** The moved unroll ran both
+  shapes at the LCG slot — BEFORE the vectorizer — so every counting
+  loop the unroll took reached the vectorizer re-spelled at step 2 and
+  the vector tier declined (`step is not +1`) across the board; the
+  step-2 A/B's cliff shape, silent because the differential gate
+  compares semantics, never performance. The split puts `oir-lcgunroll`
+  at the `lcgunroll` slot (the growth window's first rewrite, before
+  the unswitch and the vectorizer) and `oir-unroll` at the `unroll`
+  slot (after the vectorizer), each judging only its own shape, each
+  bailing to its own MIR treatment — the slots and the order the
+  legacy pipeline spelled, pinned by the unroll-slot leg.
+- **The flip itself is blocked, and the item stays open.** The full
+  differential sweep on the port slice reads RED — 108 divergences
+  (stdout-drift 100, ended-drift 8) over 1044 comparisons at every opt
+  level and SIMD axis under Node's WebAssembly and wasmtime
+  (`lab/results/oir-parity-2026-12-29-flip-port.json`, the same
+  fingerprint as the reverted lane-ssa184b's gate). The isolation
+  matrix, by stubbing one pass at a time on `examples/arc-dial.rho` and
+  `examples/compress.rho` at the `size` level: the full substrate
+  pipeline answers wrong (`dial ring covered 0 pixels`,
+  `round-trip=false`); `--opt none` answers right; stubbing
+  `oir-constprop` alone answers right; stubbing `oir-bounds` alone
+  answers right; stubbing either one ALONE leaves the other's
+  round-trip running and answers right; both round-trips running — even with every bounds proof route
+  disabled (the renames, the prelude, the counting window, the
+  dominating condition, the fixed arrays, the slice groups each
+  refused) — still answers wrong. So the defect is the COMPOSITION of
+  the two legalize round-trips (`oir/constprop.ts`'s and
+  `oir/bounds.ts`'s — a body legalized twice re-materializes
+  wrong), not any single proof: none of the moved passes' own tests
+  caught it (each drives one step), and the narrowed sweeps the
+  earlier lanes ran (942 comparisons) never met these programs. The
+  bounds proofs are exonerated as the trigger; the bulk rewrites, the
+  pre-size pass, the hoist, the strength reduction, the coalescer and
+  the borrow rewrites are exonerated too (stubbing each keeps the
+  wrong answer). The cure belongs to the construction's own law
+  (decision 2: `legalize` is `lower`'s inverse plus the rewrites — a
+  twice-legalized body must be semantically the once-legalized one),
+  and it gates the flip: the differential gate's green run is the
+  flip's own acceptance line, and the default stays `legacy` until a
+  cure lands and the sweep reads green over the whole corpus.
+
+## Status — the cure slice (2026-12-29)
+
+- **The round-trip composition is cured, and the round-trip law is
+  idempotent over the construction's own output.** The reducer landed at
+  a two-arm match used as an expression (`let a = match v { 1 => 10, _
+  => 20 }` printing `a=0` under the substrate against `a=10` under the
+  oracle) and the mechanism split in three, all construction defects
+  spelled in `oir/form.ts` + `oir/legalize.ts`:
+  - The zero-init hand-off. `legalize`'s `emitEdgeStores` skipped every
+    `undef` hand-off store — the law written for the declared-
+    uninitialized slot's value, where skipping is right because no path
+    wrote the row. But the zero-init reads also produce `undef` values,
+    and their meaning is "read the row itself": the twice-converted
+    bodies meet them where the first legalize's declared-uninit skips
+    left a row stored on one incoming path only, the second conversion's
+    non-uniform-join recovery reads it zero-init, and the read hands
+    across the next join. The value now carries a `zeroInit` mark (only
+    the zero-init synthesis sets it — the declared-uninit declares leave
+    it off) and `emitEdgeStores` spells the row copy for a marked
+    hand-off, edge stores and brk spills alike.
+  - The read-synthesis law keys on the CURRENT BLOCK's structural
+    reachability, never on a walk-wide flag. The builder kept one sticky
+    dead-walk flag set whenever a join took no edge — a total match's
+    residual arm being `unreachable` beside the matched arm's
+    `leaveBlock` out of the inliner's blockScope, a shape the first
+    legalize's own output carries — and the flag stayed on across the
+    scope's live continuation: every later LIVE hand-off whose value had
+    no env entry spelled a skipped store (the dial's stroke counts and
+    the PNG round-trip answered 0/false while the mask painted right).
+    Reachability is exact where the flag was blunt: the entry starts
+    reachable, an edge from a reachable block marks the successor, and
+    the dead tail after a fully diverged construct — the fall-off
+    `return` of a total match's uninit carrier, the whole chain of joins
+    fed only by unreachable joins — synthesizes because its block has no
+    reachable inflow, while the scope's cont after a live body's leave
+    reads defined values.
+  - The zero-init read covers the declared-uninitialized scalar row. A
+    live read of a scalar row whose env holds the declare's undef was
+    refused (`read-before-write`) wherever the walk was live — the
+    poisoned walks had tolerated it, so the corpus's total-match
+    functions (`errText` and its audio kin) converted only through the
+    bug. The wasm-local law extends: a scalar declare materializes
+    nothing and the row holds the zero until a store writes it, so the
+    read is the zero-init read — synthesized marked, exactly like a read
+    with no env entry. A heap or group row's read before any write has
+    no defined meaning and still refuses (the record's bail law,
+    decision 1).
+  The pins live in `packages/compiler/test/oir-constprop.test.ts`'s
+  twice-converted describe (the two reduced witnesses — each verified
+  red against the pre-cure build — plus the construction idempotence
+  pin: the substrate pass driven twice over one module answers as the
+  once-driven one, RC balance included, over a slice of loop-carried,
+  break-routing, switch-join, scope and heap-carrier shapes). Gate
+  evidence: the full differential sweep green at every opt level and
+  SIMD axis under Node's WebAssembly and wasmtime — 0 divergences, 0
+  census reds over 1044 comparisons
+  (`lab/results/oir-parity-2026-12-29-cure.json`). The sweep's green run
+  is the flip's acceptance line; the flip itself (the default, the
+  legacy deletions, `optPipeline`) stays the flip lane's next slice.

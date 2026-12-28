@@ -59,7 +59,24 @@
  * same leaks, same traps — through the REAL `emitWasm`, with fresh block
  * -argument slots appended to the local list. Byte identity is NOT the
  * law (the dissolved scalar plumbing alone changes the spelling); the
- * semantic parity plus the RC balance re-check is.
+ * semantic parity plus the RC balance re-check is. The law is IDEMPOTENT
+ * over the construction's own output: every substrate pass converts
+ * MIR -> structured SSA -> legalized MIR, so the SECOND conversion of an
+ * already-converted body — the composition every two-pass pipeline
+ * spells — must answer as the once-converted one. Three spellings the
+ * first legalize emits (and the lowerer spells beside them) demanded
+ * their own clauses: a zero-init read's hand-off spells the row copy
+ * (the value's meaning is "read the row itself"; only the declared-
+ * uninitialized slot's undef stores stay skipped), the read-synthesis
+ * law keys on the current block's structural reachability (a total
+ * match's zero-edge join deadens the dead tail it feeds — the chain of
+ * joins fed only by unreachable joins — never the live continuations
+ * the walk returns to), and a declared-uninitialized SCALAR row's live
+ * read is the zero-init read (a scalar declare materializes nothing; a
+ * heap or group read before any write still refuses). The twice
+ * -converted pins live in oir-constprop.test.ts's twice-converted
+ * describe; the differential gate over the whole corpus is the
+ * acceptance line.
  *
  * The construction, the dominance computation and every walk over the
  * form are ITERATIVE — an explicit frame stack, never one JS frame per
@@ -118,6 +135,13 @@ export interface OirValue {
   /** Block arguments only: the MIR slot whose value the argument carries. */
   carriedSlot?: number;
   instr?: OirInstr;
+  /** The zero-init reads only (a scalar slot read with no incoming
+   * definition — see `readSlot`): the value's meaning IS "read the row
+   * itself", so a hand-off spelling this value across an edge must spell
+   * the row copy, not skip the store the way the declared-uninitialized
+   * slot's undef does. The dead-walk syntheses and the declared-uninit
+   * declares leave the mark off — their stores stay skipped. */
+  zeroInit?: true;
 }
 
 /** One SSA instruction: a MIR instruction whose operand slots became
@@ -230,6 +254,21 @@ export interface OirBlock {
   edgesIn: OirEdge[];
   /** The slot map this block hands forward (a sealed join adopts it). */
   envOut: Map<number, OirValue> | null;
+  /** Structural reachability, maintained as the walk builds: the entry
+   * starts reachable and an edge from a reachable block marks the
+   * successor. The walk's read law keys on it — a read the CURRENT block
+   * cannot receive (no reachable inflow) synthesizes its value instead of
+   * refusing, because nothing there executes; the dead tail after a
+   * fully diverged construct (a total match's residual drop/return
+   * spelling — every arm returned and the join took no edge) and the
+   * chains of fall edges out of unreachable joins spell through it. A
+   * live continuation — the scope's cont after its body's `leaveBlock`,
+   * the code past a sealed join — has a reachable inflow and reads
+   * defined values, so a builder-wide sticky dead flag can never
+   * substitute: it stayed on across live continuations and spelled every
+   * later LIVE hand-off of the function as skipped (the twice-converted
+   * bodies met exactly that shape). */
+  reachable: boolean;
 }
 
 export interface OirFunc {
@@ -325,8 +364,8 @@ interface Frame {
   } | null;
   after: After;
   /** The chain walked into a `__rho_trap` call: the runtime never
-   * returns, so the rest of this frame's list is dead and the chain's
-   * end contributes NO edge (a switch fallback's trap arm must not
+   * returns, so the rest of this frame's list is dead and the chain's end
+   * contributes NO edge (a switch fallback's trap arm must not
    * become a join inflow whose env lacks the arms' defined slots). */
   dead?: boolean;
 }
@@ -391,11 +430,11 @@ class Builder {
     readonly slotTypes: Map<number, IrLocal>,
     readonly freshBase: number,
   ) {
-    this.cur = this.newBlock("entry");
+    this.cur = this.newBlock("entry", true);
     this.chain = [this.cur];
   }
 
-  newBlock(label: string): OirBlock {
+  newBlock(label: string, reachable = false): OirBlock {
     const b: OirBlock = {
       id: this.blocks.length,
       label,
@@ -404,6 +443,7 @@ class Builder {
       params: [],
       edgesIn: [],
       envOut: null,
+      reachable,
     };
     this.blocks.push(b);
     return b;
@@ -423,49 +463,73 @@ class Builder {
   }
 
   /**
-   * The walk is spelling DEAD code: every path into the current chain
-   * diverged (each arm of a construct returned, broke out or trapped), so
-   * nothing here executes and the lowerer's residual spelling may read
-   * slots the arms consumed — the tail drop of a scrutinee dup after a
-   * total match, the return of a result carrier no arm wrote. A read in
-   * this state synthesizes an undefined value (or tolerates the declared-
-   * uninitialized one) instead of refusing the function: the read never
-   * runs, and the legalizer re-spells the raw instruction verbatim either
-   * way, so the materialized body is the body the lowerer spelled. The
-   * flag is sticky — control never returns from dead code — and live
+   * Is the CURRENT BLOCK unreachable — every path into it diverged (each
+   * arm of a construct returned, broke out or trapped, or the construct's
+   * join took no edge at all), so nothing here executes and the residual
+   * spelling may read slots the arms consumed — the tail drop of a
+   * scrutinee dup after a total match, the return of a result carrier no
+   * arm wrote. A read at such a position synthesizes an undefined value
+   * (or tolerates the declared-uninitialized one) instead of refusing the
+   * function: the read never runs, and the legalizer re-spells the raw
+   * instruction verbatim either way, so the materialized body is the body
+   * the lowerer spelled. The state keys on the block's structural
+   * reachability (see OirBlock.reachable — the entry starts reachable, an
+   * edge from a reachable block marks the successor, and an unreachable
+   * block's own out-edges never mark), so a live continuation — the
+   * scope's cont after its body's `leaveBlock`, the code past a sealed
+   * join — reads defined values, and a builder-wide sticky dead flag can
+   * never substitute for it: a sticky flag stayed on across live
+   * continuations and spelled every later LIVE hand-off of the function
+   * as skipped (the twice-converted bodies met exactly that shape). Live
    * reads (before any construct fully diverged) still refuse exactly as
    * the record's bail law states.
    */
-  private deadWalk = false;
+  private get spellDead(): boolean {
+    return !this.cur.reachable;
+  }
 
   /** Read a slot through the environment — the def-use edge. */
   readSlot(slot: number): OirValue {
     const v = this.env.get(slot);
     if (v === undefined) {
-      if (this.deadWalk) return this.deadValue(slot);
+      if (this.spellDead) return this.deadValue(slot);
       // The wasm local's zero-init read. A scalar row's slot starts every
       // execution at the wasm zero — the lowerer's labeled break/continue
       // flag spells its `flag != 0` test before the flag's first store and
       // relies on exactly that — so a read with no incoming definition on
       // a plain scalar row is well-defined, not a refused shape. The value
       // node is an undefined one (never folded, never commoned, unique per
-      // read): the construction proves no write precedes the read on this
-      // path, but a loop's next iteration may carry a row the one-walk env
-      // does not model, and the materialized code reads the row itself, so
-      // the node's only job is to keep the fold and the GVN from assuming
-      // the zero. A heap or group row's read before any write has no
+      // read), marked `zeroInit`: the construction proves no write
+      // precedes the read on this path, but a loop's next iteration may
+      // carry a row the one-walk env does not model, and the materialized
+      // code reads the row itself — the mark keeps the legalizer spelling
+      // the row across hand-offs too, where an unmarked undef's stores
+      // stay skipped. A heap or group row's read before any write has no
       // defined meaning — that read still refuses the function (the
       // record's bail law, decision 1).
       const l = this.slotTypes.get(slot);
       if (l !== undefined && !l.heap && groupTypeMembers(l.type) === undefined) {
-        return this.deadValue(slot);
+        return this.deadValue(slot, true);
       }
       throw new OirBail("read-undefined", `slot ${slot} read with no incoming definition`);
     }
     if (v.kind === "undef") {
-      if (this.deadWalk) {
+      if (this.spellDead) {
         this.cellSlots.add(slot);
         return v;
+      }
+      // A SCALAR row's declared-uninitialized read is the zero-init read
+      // too: the wasm local starts every execution at zero and a scalar
+      // declare materializes nothing, so the row holds the zero until a
+      // store writes it — the same law a read with no env entry carries.
+      // (The twice-converted bodies reach this shape where the first
+      // legalize spells carriers the lowerer declared without an
+      // initializer.) A heap or group row's read before any write has no
+      // defined meaning — that read still refuses the function (the
+      // record's bail law, decision 1).
+      const l = this.slotTypes.get(slot);
+      if (l !== undefined && !l.heap && groupTypeMembers(l.type) === undefined) {
+        return this.deadValue(slot, true);
       }
       throw new OirBail("read-before-write", `slot ${slot} read before any write`);
     }
@@ -490,11 +554,16 @@ class Builder {
   /** A fresh undefined value for one slot, in the current (dead) block. A
    * fresh value per read: two dead reads never common, and neither ever
    * carries a def the fold could fold through. The slot joins the cell
-   * set — its dissolved writes materialize after the walk. */
-  private deadValue(slot: number): OirValue {
+   * set — its dissolved writes materialize after the walk. The zero-init
+   * reads (a live scalar read with no incoming definition, the
+   * declared-uninitialized one included) mark the value `zeroInit` — its
+   * hand-offs spell the row copy (see the mark's doc). */
+  private deadValue(slot: number, zeroInit?: true): OirValue {
     const l = this.slotType(slot);
     this.cellSlots.add(slot);
-    return this.newValue(this.cur, slot, l.wasm === "none" ? "i32" : l.wasm, l.heap, "undef");
+    const v = this.newValue(this.cur, slot, l.wasm === "none" ? "i32" : l.wasm, l.heap, "undef");
+    if (zeroInit) v.zeroInit = true;
+    return v;
   }
 
   /** The cell fixup: re-materialize every dissolved write to a slot some
@@ -544,7 +613,9 @@ class Builder {
 
   /** The walk's driver: the frame stack over the function body. Every
    * construct's flow closes in its own frame's continuation, so no walk
-   * ever recurses. */
+   * ever recurses. The read-synthesis mode keys on the current block's
+   * structural reachability (see `spellDead`), so a dead tail's state
+   * never leaks past the live continuation the walk resumes at. */
   run(instrs: IrInstr[]): void {
     this.stack = [{ instrs, i: 0, install: null, after: { k: "none" } }];
     while (this.stack.length > 0) {
@@ -648,8 +719,10 @@ class Builder {
           // past it still reads slots — the merged arm-end env keeps those
           // reads on defined values, and the reads it cannot keep (the
           // arms consumed the slot) ride the dead walk's synthesis: the
-          // lowerer's residual tail never executes.
-          this.deadWalk = true;
+          // lowerer's residual tail never executes. The join takes no
+          // reachable inflow, so the residual's reads synthesize by the
+          // block's own reachability — and the walk's continuations hand
+          // control to blocks whose inflows decide their own liveness.
           this.sealDiverged(after.join, after.armEnds);
           this.closed = false;
           this.env = new Map(after.join.envOut ?? after.envAt);
@@ -667,7 +740,6 @@ class Builder {
           // Every case's flow left the construct: the join is unreachable
           // (see the ifJoin note — the dead walk takes the residual
           // reads).
-          this.deadWalk = true;
           this.sealDiverged(after.join, after.armEnds);
           this.closed = false;
           this.env = new Map(after.join.envOut ?? after.headEnv);
@@ -692,8 +764,11 @@ class Builder {
         this.seal();
         // A continuation no edge reached (the body's every path left) is
         // the dead walk's third door: the lowerer's residual spelling
-        // after the scope reads slots the body consumed.
-        if (after.cont.edgesIn.length === 0) this.deadWalk = true;
+        // after the scope reads slots the body consumed — its block keeps
+        // no reachable inflow and the reads synthesize. A continuation
+        // WITH edges is live: the cont's inflow is the body's own leave,
+        // from a block the body's walk kept reachable, so the residual
+        // reads defined values and the dead tail never leaks past it.
         this.env = new Map(after.cont.envOut ?? this.env);
         return;
       }
@@ -713,6 +788,10 @@ class Builder {
         const f: OirEdge = { pred: branchBlock, succ: after.exit, env: new Map(headerEnv), args: [], flow: "fall" };
         after.bodyHead.edgesIn.push(t);
         after.exit.edgesIn.push(f);
+        if (branchBlock.reachable) {
+          after.bodyHead.reachable = true;
+          after.exit.reachable = true;
+        }
         // ONE array for the body chain: the term records it, the body
         // frame's walk appends to it, the enter's record carries it.
         const bodyChain: OirBlock[] = [after.bodyHead];
@@ -1207,6 +1286,7 @@ class Builder {
       const h = this.newBlock(`case${ci}`);
       const e: OirEdge = { pred: head, succ: h, env: new Map(headEnv), args: [], flow: "case" };
       h.edgesIn.push(e);
+      if (head.reachable) h.reachable = true;
       edges.push(e);
       caseHeads.push(h);
       caseChains.push([h]);
@@ -1214,6 +1294,7 @@ class Builder {
     const fbHead = this.newBlock("fallback");
     const fbEdge: OirEdge = { pred: head, succ: fbHead, env: new Map(headEnv), args: [], flow: "case" };
     fbHead.edgesIn.push(fbEdge);
+    if (head.reachable) fbHead.reachable = true;
     edges.push(fbEdge);
     const fallbackChain: OirBlock[] = [fbHead];
     head.term = { k: "branch", shape: "switch", cond, base: raw.base, edges, caseChains, fallbackChain };
@@ -1265,6 +1346,12 @@ class Builder {
     const thenChain: OirBlock[] = [thenHead];
     const elseChain: OirBlock[] = [elseHead];
     head.term = { k: "branch", shape: "if", cond, t, f, thenChain, elseChain };
+    // The arms' structural reachability: the branch's own edges — an arm
+    // walked from a reachable head is reachable even when it diverges.
+    if (head.reachable) {
+      thenHead.reachable = true;
+      elseHead.reachable = true;
+    }
     this.closed = true;
     const parentChain = this.chain;
     const armEnds: Map<number, OirValue>[] = [];
@@ -1377,6 +1464,7 @@ class Builder {
   registerEdge(pred: OirBlock, succ: OirBlock, flow: OirEdge["flow"]): OirEdge {
     const edge: OirEdge = { pred, succ, env: new Map(this.env), args: [], flow };
     succ.edgesIn.push(edge);
+    if (pred.reachable) succ.reachable = true;
     return edge;
   }
 
