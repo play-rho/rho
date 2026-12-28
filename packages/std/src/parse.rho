@@ -42,8 +42,8 @@
 ///     [-22, 22] is one exactly-rounded multiply/divide against math.pow10's
 ///     table of the exactly-representable powers 10^0..10^22 (Clinger's
 ///     bound).
-///   - Slow path: an exact small bignum (30-bit limbs) computes the value
-///     as an integer or a rational times a power of two, and rounds ONCE,
+///   - Slow path: std/bigint's exact 30-bit limbs compute the value as an
+///     integer or a rational times a power of two, and round ONCE,
 ///     directly at the final precision — no double rounding. Subnormals
 ///     (down to 5e-324) and overflow to ±inf are part of the exact path.
 ///     Inputs with more than 1080 significant digits are capped with a
@@ -249,195 +249,15 @@ pub fn parseI64(s: string, radix: i32 = 10) -> Result[i64, ParseErr] {
 
 // ------------------------------------------------- float conversion --
 
-// ---------------------------------------------------- bignum (30-bit) --
-
-// Little-endian limbs of 30 bits each; the value zero is the empty array.
-// Every product below stays under 2^62: limb * multiplier where both are
-// below 2^31.
-
-fn limbMask() -> i64 {
-  0x3FFFFFFF
-}
-
-fn bigTrim(mut a: Array[i64]) {
-  while a.len() > 0 && a[a.len() - 1] == 0 {
-    a.pop();
-  }
-}
-
-fn bigIsZero(a: Array[i64]) -> bool {
-  a.len() == 0
-}
-
-// Three-way compare: -1 when a < b, 0 when equal, 1 when a > b.
-fn bigCmp(mut a: Array[i64], b: Array[i64]) -> i32 {
-  if a.len() != b.len() {
-    if a.len() < b.len() {
-      return -1;
-    }
-    return 1;
-  }
-  let mut i = a.len();
-  while i > 0 {
-    i -= 1;
-    let x = a[i];
-    let y = b[i];
-    if x < y {
-      return -1;
-    }
-    if x > y {
-      return 1;
-    }
-  }
-  0
-}
-
-// a = a * mul + add, in place. mul < 2^31, add < 2^62.
-fn bigMulSmallAdd(mut a: Array[i64], mul: i64, add: i64) {
-  let mut carry = add;
-  for i in 0..a.len() {
-    let cur = a[i] * mul + carry;
-    a[i] = cur & limbMask();
-    carry = cur >> 30;
-  }
-  while carry > 0 {
-    a.push(carry & limbMask());
-    carry = carry >> 30;
-  }
-}
-
-// A fresh bignum holding `v` (v >= 0).
-fn bigFrom(v: i64) -> Array[i64] {
-  let mut a: Array[i64] = Array.new();
-  if v > 0 {
-    let mut rest = v;
-    while rest > 0 {
-      a.push(rest & limbMask());
-      rest = rest >> 30;
-    }
-  }
-  a
-}
-
-// A fresh bignum holding 2^k (k >= 0): `left` whole zero limbs, then the
-// top limb 2^(left mod 30) — the top limb is always present, even when the
-// shift count is an exact multiple of 30.
-fn bigPow2(k: i32) -> Array[i64] {
-  let mut a: Array[i64] = Array.new();
-  let mut left = k;
-  while left >= 30 {
-    a.push(0);
-    left -= 30;
-  }
-  a.push(1i64 << left);
-  a
-}
-
-// a << k as a NEW bignum (k >= 0).
-fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
-  let limbShift = k / 30;
-  let bitShift = k - limbShift * 30;
-  let mut out: Array[i64] = Array.new();
-  for _ in 0..limbShift {
-    out.push(0);
-  }
-  let mut carry: i64 = 0;
-  for limb in a {
-    let cur = limb << bitShift | carry;
-    out.push(cur & limbMask());
-    carry = cur >> 30;
-  }
-  if carry > 0 {
-    out.push(carry);
-  }
-  bigTrim(out);
-  out
-}
-
-// a >> k as a NEW bignum, plus whether any shifted-out bit was nonzero
-// (the caller's sticky bit). k >= 0; shifting zero stays zero.
-fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
-  if k == 0 {
-    let mut copy: Array[i64] = Array.new();
-    for v in a {
-      copy.push(v);
-    }
-    return (copy, false);
-  }
-  let limbShift = k / 30;
-  let bitShift = k - limbShift * 30;
-  let mut sticky = false;
-  // Bits below the cut: everything in limbs [0, limbShift) moved out whole,
-  // plus the low `bitShift` bits of limb `limbShift`. The scan clamps to a.
-  let cut = if limbShift < a.len() {
-    limbShift
-  } else {
-    a.len()
-  };
-  for v in a[0..cut] {
-    if v != 0 {
-      sticky = true;
-    }
-  }
-  if !sticky && bitShift > 0 && limbShift < a.len() {
-    if a[limbShift] & (1i64 << bitShift) - 1 != 0 {
-      sticky = true;
-    }
-  }
-  let mut out: Array[i64] = Array.new();
-  if limbShift >= a.len() {
-    return (out, sticky);
-  }
-  for j in limbShift..a.len() {
-    // Every output limb is a full 30-bit limb of the shifted value: high
-    // bits of limb j shifted down, low bits borrowed from limb j+1.
-    let mut cur = a[j] >> bitShift;
-    if j + 1 < a.len() && bitShift > 0 {
-      cur = cur | a[j + 1] << 30 - bitShift;
-    }
-    out.push(cur & limbMask());
-  }
-  bigTrim(out);
-  (out, sticky)
-}
-
-// a = a - b in place; requires a >= b (callers guarantee it).
-fn bigSubInPlace(mut a: Array[i64], b: Array[i64]) {
-  let mut borrow: i64 = 0;
-  for i in 0..a.len() {
-    let sub: i64 = if i < b.len() {
-      b[i]
-    } else {
-      0
-    };
-    let mut cur = a[i] - sub - borrow;
-    if cur < 0 {
-      cur = cur + (limbMask() + 1);
-      borrow = 1;
-    } else {
-      borrow = 0;
-    }
-    a[i] = cur & limbMask();
-  }
-  bigTrim(a);
-}
-
-// The bignum holding the decimal digits `ds` (most significant first),
-// values 0..9.
-fn bigFromDigits(ds: Array[i64]) -> Array[i64] {
-  let a: Array[i64] = Array.new();
-  for d in ds {
-    bigMulSmallAdd(a, 10, d);
-  }
-  a
-}
+// The exact slow path's bignum arithmetic is std/bigint's (imported
+// above); only the float-specific rounding helpers below stay here.
 
 // ------------------------------------------------------- parseF64 core --
 
 // What the grammar scan produces: negated-digit payload and exponent.
 struct Scanned {
   neg: bool,
-  digits: Array[i64],
+  digits: Array[byte],
   exp10: i64,
 }
 
@@ -516,12 +336,12 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
   // exponent (value = digits * 10^(exp10 - fracLen)). Two range walks: the
   // fraction's digits sit past the '.' at intStart + intLen, and one slice
   // of `cs` would move it out from under the second walk.
-  let mut digits: Array[i64] = Array.new();
+  let mut digits: Array[byte] = Array.new();
   for k in intStart..intStart + intLen {
-    digits.push(digitVal(cs[k], 10));
+    digits.push(digitVal(cs[k], 10) as byte);
   }
   for k2 in intStart + intLen + 1..intStart + intLen + 1 + fracLen {
-    digits.push(digitVal(cs[k2], 10));
+    digits.push(digitVal(cs[k2], 10) as byte);
   }
   Ok(Scanned { neg, digits, exp10: exp10 - fracLen })
 }
@@ -604,7 +424,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
       sticky = true;
     }
   }
-  let mut digs: Array[i64] = Array.new();
+  let mut digs: Array[byte] = Array.new();
   for d in run[0..keep] {
     digs.push(d);
   }
@@ -645,21 +465,12 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     }
   }
   // Slow path: exact bignum conversion.
-  let d = bigFromDigits(digs);
+  let d = bigint.fromDigits(digs).unwrapOr(bigint.fromI64(0));
   if e10 >= 0 {
     // value = D * 5^e10 * 2^e10, an exact integer in V. With e10 >= 0 the
     // value is at least 10^0 = 1 (decExp >= l - 1 >= 0 here), so this path
     // is always in the normal range: no subnormal or underflow case exists.
-    let mut v = d;
-    let mut left = e10;
-    while left >= 13 {
-      bigMulSmallAdd(v, 1220703125, 0);
-      left -= 13;
-    }
-    if left > 0 {
-      bigMulSmallAdd(v, pow5Small(left), 0);
-    }
-    v = bigShl(v, e10);
+    let v = bigint.shl(bigint.mul(d, pow5Bignum(e10)), e10);
     let bits = bigint.bitLen(v);
     let e2raw = bits - 1;
     // Normal: 53 significant bits, one rounding from the exact integer.
@@ -695,7 +506,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     // D * 2^t / P = value * 2^(t + k), so t1 = 52 - e2 - k.
     let t1 = 52 - e2 - k;
     let rounded = divmodRound(d, p5, t1, sticky);
-    let mut sig = toI64Small(rounded.0);
+    let mut sig = bigToI64(rounded.0);
     let mut e2f = e2;
     if sig >= 9007199254740992 {
       sig = 4503599627370496;
@@ -709,26 +520,8 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   // Subnormal: sig = round(value * 2^1074) = round(D * 2^(1074 - k) / P).
   let t2 = 1074 - k;
   let rounded2 = divmodRound(d, p5, t2, sticky);
-  let sig2 = toI64Small(rounded2.0);
+  let sig2 = bigToI64(rounded2.0);
   return Ok(applySign(neg, sig2 as f64 * math.pow2(-1074)));
-}
-
-// 5^n for 1 <= n <= 12, below the small-multiplier bound.
-fn pow5Small(n: i32) -> i64 {
-  match n {
-    1 => 5,
-    2 => 25,
-    3 => 125,
-    4 => 625,
-    5 => 3125,
-    6 => 15625,
-    7 => 78125,
-    8 => 390625,
-    9 => 1953125,
-    10 => 9765625,
-    11 => 48828125,
-    _ => 244140625,
-  }
 }
 
 fn applySign(neg: bool, v: f64) -> f64 {
@@ -739,18 +532,10 @@ fn applySign(neg: bool, v: f64) -> f64 {
   }
 }
 
-// pow5Bignum(k): 5^k as a bignum, k >= 1, built by chunked multiplication
-// with 5^13 = 1220703125 (below the 2^31 product bound).
+// 5^k as a fresh bignum (k >= 0): std/bigint's mulPow5 chain.
 fn pow5Bignum(k: i32) -> Array[i64] {
-  let a = bigFrom(1);
-  let mut left = k;
-  while left >= 13 {
-    bigMulSmallAdd(a, 1220703125, 0);
-    left -= 13;
-  }
-  if left > 0 {
-    bigMulSmallAdd(a, pow5Small(left), 0);
-  }
+  let a = bigint.fromI64(1);
+  bigint.mulPow5(a, k);
   a
 }
 
@@ -760,12 +545,12 @@ fn pow5Bignum(k: i32) -> Array[i64] {
 // digits) and breaks an exact tie upward; the shifted-out remainder is
 // compared in full, exactly, so it is not sticky at all.
 fn roundRight(v: Array[i64], s: i32, sticky: bool) -> i64 {
-  let shifted = bigShrSticky(v, s);
-  let q = shifted.0;
-  let rem = bigShrRemainder(v, s);
-  let half = bigPow2(s - 1);
-  let cmp = bigCmp(rem, half);
-  let mut out = toI64Small(q);
+  let sr = bigint.shrRem(v, s);
+  let q = sr.0;
+  let rem = sr.1;
+  let half = bigint.pow2(s - 1);
+  let cmp = bigint.compare(rem, half);
+  let mut out = bigToI64(q);
   if cmp > 0 {
     out += 1;
   } else {
@@ -783,40 +568,9 @@ fn roundRight(v: Array[i64], s: i32, sticky: bool) -> i64 {
   out
 }
 
-// v mod 2^s as a bignum (the shifted-out bits).
-fn bigShrRemainder(v: Array[i64], s: i32) -> Array[i64] {
-  if s <= 0 {
-    let zero: Array[i64] = Array.new();
-    return zero;
-  }
-  let limbShift = s / 30;
-  let bitShift = s - limbShift * 30;
-  let mut out: Array[i64] = Array.new();
-  // The kept limbs clamp to v (a short v copies whole).
-  let cap = if limbShift < v.len() {
-    limbShift
-  } else {
-    v.len()
-  };
-  for x in v[0..cap] {
-    out.push(x);
-  }
-  if bitShift > 0 && limbShift < v.len() {
-    out.push(v[limbShift] & (1i64 << bitShift) - 1);
-  }
-  bigTrim(out);
-  out
-}
-
-// Bignum with fewer than 63 bits to i64 (callers guarantee the size).
-fn toI64Small(a: Array[i64]) -> i64 {
-  let mut out: i64 = 0;
-  let mut i = a.len();
-  while i > 0 {
-    i -= 1;
-    out = out << 30 | a[i];
-  }
-  out
+// The bignum as an i64 (the callers only ask when it fits); a miss is 0.
+fn bigToI64(a: Array[i64]) -> i64 {
+  bigint.toI64(a).unwrapOr(0)
 }
 
 // One exact rounding of D * 2^t / P to a bignum quotient, nearest-even.
@@ -827,10 +581,10 @@ fn toI64Small(a: Array[i64]) -> i64 {
 fn divmodRound(d: Array[i64], p5: Array[i64], t: i32, sticky: bool) -> (Array[i64], bool) {
   let mut dd = d;
   if t < 0 {
-    dd = bigShrSticky(dd, -t).0;
+    dd = bigint.shrRem(dd, 0 - t).0;
   } else {
     if t > 0 {
-      dd = bigShl(dd, t);
+      dd = bigint.shl(dd, t);
     }
   }
   let qr = bigint.divmodBig(dd, p5);
@@ -840,32 +594,12 @@ fn divmodRound(d: Array[i64], p5: Array[i64], t: i32, sticky: bool) -> (Array[i6
   // cannot happen; when t < 0 the pre-shift's shifted-out bits only ever
   // sit strictly BELOW the half divisor in that boundary case, so the
   // sticky flag never changes the verdict here either.
-  let halfDown = shrHalf(p5);
-  let cmp = bigCmp(r, halfDown);
+  let halfDown = bigint.shrRem(p5, 1).0;
+  let cmp = bigint.compare(r, halfDown);
   let mut carried = false;
   if cmp > 0 {
-    bigAddOne(q);
+    bigint.addOne(q);
   }
   let out = (q, carried);
   out
-}
-
-// P >> 1 (floor), a fresh bignum.
-fn shrHalf(p: Array[i64]) -> Array[i64] {
-  bigShrSticky(p, 1).0
-}
-
-// q += 1 in place (small carry).
-fn bigAddOne(mut q: Array[i64]) {
-  let mut i = 0;
-  let mut carry: i64 = 1;
-  while i < q.len() && carry > 0 {
-    let cur = q[i] + carry;
-    q[i] = cur & limbMask();
-    carry = cur >> 30;
-    i += 1;
-  }
-  if carry > 0 {
-    q.push(carry);
-  }
 }

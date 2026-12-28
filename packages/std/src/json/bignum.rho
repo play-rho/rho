@@ -1,286 +1,27 @@
-// The little-endian bignum: the limb arithmetic the slow float path and
-// the decimal serializer share.
+// The float paths' residue beside std/bigint: the round-even ratio is
+// float-path machinery no general engine publishes, and the rest are thin
+// wrappers over the canonical limb engine (the std/fmt shape — the engine
+// keeps the general operations, and tree-shaking means an integer-only
+// program pulls none of this).
 
 import "bigint";
 
-// -------------------------------------------------------------- bignum --
-// Little-endian limbs of 30 bits in an Array[i64]; an empty array is zero.
-// 30-bit limbs keep every intermediate product inside i64.
-
-fn limbBits() -> i32 {
-  30
-}
-
-fn limbMask() -> i64 {
-  0x3FFFFFFFi64
-}
-
-fn bigOne() -> Array[i64] {
-  let mut a: Array[i64] = Array.new();
-  a.push(1);
+// 5^k as a fresh bignum (k >= 0): std/bigint's mulPow5 chain.
+fn bigPow5(k: i32) -> Array[i64] {
+  let a = bigint.fromI64(1);
+  bigint.mulPow5(a, k);
   a
 }
 
-fn bigTrim(mut a: Array[i64]) {
-  let mut n = a.len();
-  while n > 0 && a[n - 1] == 0 {
-    n -= 1;
-  }
-  while a.len() > n {
-    a.pop();
-  }
+// The bignum as an i64 (the callers only ask when it fits); a miss is 0.
+fn bigToI64(a: Array[i64]) -> i64 {
+  bigint.toI64(a).unwrapOr(0)
 }
 
-fn bigIsZero(a: Array[i64]) -> bool {
-  a.len() == 0
-}
-
+// Whether the bignum's lowest bit is set: the trimmed limbs make limb
+// zero's low bit the whole answer, no arithmetic needed.
 fn bigIsOdd(a: Array[i64]) -> bool {
   a.len() > 0 && a[0] % 2 == 1
-}
-
-// Multiply by a small scalar (<= 10^9) and add a small value.
-fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
-  let mut out: Array[i64] = Array.new();
-  let mut carry = add;
-  for limb in a {
-    let acc = limb * mul + carry;
-    out.push(acc & limbMask());
-    carry = acc >> limbBits();
-  }
-  while carry > 0 {
-    out.push(carry & limbMask());
-    carry = carry >> limbBits();
-  }
-  bigTrim(out);
-  out
-}
-
-fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
-  let mut n: Array[i64] = Array.new();
-  let mut i = 0;
-  while i < dd.len() {
-    // Up to 9 digits per step: 10^9 < 2^30.
-    let mut v: i64 = 0;
-    let mut cnt = 0;
-    while i < dd.len() && cnt < 9 {
-      v = v * 10 + dd[i];
-      i += 1;
-      cnt += 1;
-    }
-    n = bigMulSmallAdd(n, pow10i(cnt), v);
-  }
-  n
-}
-
-// Exact i64 powers of ten (callers keep cnt in 0..9) for the digit
-// packing — the integer domain math.pow10's exact float table (10^0..10^22
-// as f64) deliberately does not serve.
-fn pow10i(cnt: i32) -> i64 {
-  let mut x: i64 = 1;
-  for _ in 0..cnt {
-    x = x * 10;
-  }
-  x
-}
-
-fn bigFromI64(v: i64) -> Array[i64] {
-  let mut out: Array[i64] = Array.new();
-  let mut x = v;
-  while x > 0 {
-    out.push(x & limbMask());
-    x = x >> limbBits();
-  }
-  out
-}
-
-// Reverse of bigFromI64; safe when the value fits two limbs.
-fn bigToI64(a: Array[i64]) -> i64 {
-  if a.len() == 0 {
-    return 0;
-  }
-  if a.len() == 1 {
-    return a[0];
-  }
-  a[0] | a[1] << limbBits()
-}
-
-fn bigCompare(a: Array[i64], b: Array[i64]) -> i32 {
-  let mut i = a.len();
-  while i > b.len() {
-    if a[i - 1] != 0 {
-      return 1;
-    }
-    i -= 1;
-  }
-  let mut j = b.len();
-  while j > a.len() {
-    if b[j - 1] != 0 {
-      return -1;
-    }
-    j -= 1;
-  }
-  let mut k = a.len();
-  while k > 0 {
-    let x = a[k - 1];
-    let y = b[k - 1];
-    if x > y {
-      return 1;
-    }
-    if x < y {
-      return -1;
-    }
-    k -= 1;
-  }
-  0
-}
-
-// Schoolbook multiply.
-fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
-  if bigIsZero(a) || bigIsZero(b) {
-    return [];
-  }
-  let mut out: Array[i64] = Array.new();
-  let total = a.len() + b.len();
-  for _ in 0..total {
-    out.push(0);
-  }
-  for i, av in a {
-    if av != 0 {
-      let mut carry: i64 = 0;
-      for j, bv in b {
-        let acc = out[i + j] + av * bv + carry;
-        out[i + j] = acc & limbMask();
-        carry = acc >> limbBits();
-      }
-      let mut slot = i + b.len();
-      while carry > 0 {
-        let acc = out[slot] + carry;
-        out[slot] = acc & limbMask();
-        carry = acc >> limbBits();
-        slot += 1;
-      }
-    }
-  }
-  bigTrim(out);
-  out
-}
-
-// 5^k by binary exponentiation.
-fn bigPow5(k: i32) -> Array[i64] {
-  let mut result = bigOne();
-  let mut base = bigFromI64(5);
-  let mut e = k;
-  while e > 0 {
-    if e % 2 == 1 {
-      result = bigMul(result, base);
-    }
-    e = e / 2;
-    if e > 0 {
-      base = bigMul(base, base);
-    }
-  }
-  result
-}
-
-// Shift left by n >= 0 bits.
-fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
-  if bigIsZero(a) {
-    return [];
-  }
-  if n == 0 {
-    return a;
-  }
-  let limbs = n / limbBits();
-  let bits = n % limbBits();
-  let mut out: Array[i64] = Array.new();
-  let alen = a.len();
-  let bound = alen + limbs + 1;
-  for i in 0..bound {
-    let loIdx = i - limbs;
-    let mut lo: i64 = 0;
-    let mut hi: i64 = 0;
-    if loIdx >= 0 && loIdx < alen {
-      lo = a[loIdx];
-    }
-    if bits > 0 && loIdx >= 1 && loIdx - 1 < alen {
-      hi = a[loIdx - 1];
-    }
-    let combined = if bits > 0 {
-      lo << bits | hi >> limbBits() - bits
-    } else {
-      lo
-    };
-    out.push(combined & limbMask());
-  }
-  bigTrim(out);
-  out
-}
-
-fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
-  let mut out: Array[i64] = Array.new();
-  let mut carry: i64 = 0;
-  let n = if a.len() > b.len() {
-    a.len()
-  } else {
-    b.len()
-  };
-  for i in 0..n {
-    let av: i64 = if i < a.len() {
-      a[i]
-    } else {
-      0
-    };
-    let bv: i64 = if i < b.len() {
-      b[i]
-    } else {
-      0
-    };
-    let acc = av + bv + carry;
-    out.push(acc & limbMask());
-    carry = acc >> limbBits();
-  }
-  while carry > 0 {
-    out.push(carry & limbMask());
-    carry = carry >> limbBits();
-  }
-  bigTrim(out);
-  out
-}
-
-// a - b; requires a >= b.
-fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
-  let mut out: Array[i64] = Array.new();
-  let mut borrow: i64 = 0;
-  for i, av in a {
-    let bv: i64 = if i < b.len() {
-      b[i]
-    } else {
-      0
-    };
-    let acc = av - bv - borrow;
-    if acc < 0 {
-      out.push(acc + (1 << limbBits()));
-      borrow = 1;
-    } else {
-      out.push(acc);
-      borrow = 0;
-    }
-  }
-  bigTrim(out);
-  out
-}
-
-struct DivMod {
-  q: Array[i64],
-  r: Array[i64],
-}
-
-// floor(a / b) as a bignum quotient plus the remainder. Binary long
-// division over a's bits.
-fn bigDivmod(a: Array[i64], b: Array[i64]) -> DivMod {
-  let dm = bigint.divmodBig(a, b);
-  DivMod { q: dm.0, r: dm.1 }
 }
 
 // round_even(a / (b * 2^t)) as a bignum. Callers position t so the result
@@ -289,84 +30,23 @@ fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
   let mut num = a;
   let mut den = b;
   if t < 0 {
-    num = bigShiftLeft(a, -t);
+    num = bigint.shl(a, 0 - t);
   } else {
     if t > 0 {
-      den = bigShiftLeft(b, t);
+      den = bigint.shl(b, t);
     }
   }
-  let dm = bigDivmod(num, den);
+  let dm = bigint.divmodBig(num, den);
   // Fraction = dm.r / den; 2*r against den is the rounding bit.
-  let twice = bigAdd(dm.r, dm.r);
-  let c = bigCompare(twice, den);
+  let twice = bigint.add(dm.1, dm.1);
+  let c = bigint.compare(twice, den);
   if c > 0 {
-    return bigAdd(dm.q, bigOne());
+    bigint.addOne(dm.0);
+    return dm.0;
   }
-  if c == 0 && bigIsOdd(dm.q) {
-    // Exact tie: round to even.
-    return bigAdd(dm.q, bigOne());
+  if c == 0 && bigIsOdd(dm.0) {
+    bigint.addOne(dm.0);
+    return dm.0;
   }
-  dm.q
-}
-
-// Decimal digits of a non-negative bignum, most significant first.
-fn bigToDecimal(a: Array[i64]) -> Array[byte] {
-  let mut digits: Array[byte] = Array.new(); // least significant first
-  let mut cur = a;
-  while !bigIsZero(cur) {
-    let dm = bigDivmodSmall(cur, 1000000000);
-    let mut r = dm.r;
-    for _ in 0..9 {
-      digits.push((r % 10) as byte);
-      r = r / 10;
-    }
-    cur = dm.q;
-  }
-  if digits.len() == 0 {
-    digits.push(0);
-    return digits;
-  }
-  // Drop the highest limb's padding zeros, then reverse.
-  let mut n = digits.len();
-  while n > 1 && digits[n - 1] == 0 {
-    n -= 1;
-  }
-  let mut out: Array[byte] = Array.new();
-  let mut i = n;
-  while i > 0 {
-    out.push(digits[i - 1]);
-    i -= 1;
-  }
-  out
-}
-
-struct DivModSmall {
-  q: Array[i64],
-  r: i64,
-}
-
-// Divide by a small scalar (<= 10^9), limb by limb from the top.
-fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
-  let mut q: Array[i64] = Array.new();
-  let mut rem: i64 = 0;
-  let mut i = a.len();
-  while i > 0 {
-    // rem < 10^9, limb < 2^30: the accumulator fits i64.
-    let acc = rem << limbBits() | a[i - 1];
-    q.push(acc / d);
-    rem = acc % d;
-    i -= 1;
-  }
-  // q limbs were pushed most significant first; reverse in place.
-  let mut lo = 0;
-  let mut hi = q.len() - 1;
-  while lo < hi {
-    let tmp = q[lo];
-    q[lo] = q[hi];
-    q[hi] = tmp;
-    lo += 1;
-    hi -= 1;
-  }
-  bigTrim(q);
-  DivModSmall { q, r: rem }
+  dm.0
 }

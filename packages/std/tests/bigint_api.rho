@@ -37,6 +37,14 @@ fn showSR(sr: (Array[i64], Array[i64])) -> string {
   "${bigint.toDecimalString(sr.0)}:${bigint.toDecimalString(sr.1)}"
 }
 
+fn showDigits(ds: Array[byte]) -> string {
+  let mut out = "";
+  for d in ds {
+    out += "${d}";
+  }
+  out
+}
+
 fn main() -> i32 {
   // Decimal round-trips: zero, small, the 2^64 boundary, 2^128 - 1, a
   // long value, leading zeros.
@@ -69,6 +77,29 @@ fn main() -> i32 {
   println(optI64(bigint.toI64(bigOf("18446744073709551616"))));
   println(optI64(bigint.toI64(bigOf("0"))));
   println(optI64(bigint.toI64(bigOf("4294967296"))));
+
+  // fromDigits / toDigits: the digit-array forms round-trip across chunk
+  // boundaries (interior zero chunks pad to nine digits), leading zeros
+  // normalize, and out-of-range entries and the empty array answer None.
+  println("digits=${showDigits(bigint.toDigits(bigOf("1000000000000000000000000000000000001")))}");
+  println(
+    "digits2=${showDigits(bigint.toDigits(bigOf("123456789012345678901234567890123456789")))}",
+  );
+  println("digitszero=${showDigits(bigint.toDigits(bigOf("0")))}");
+  let mut leadDigits: Array[byte] = Array.new();
+  leadDigits.push(0);
+  leadDigits.push(0);
+  leadDigits.push(1);
+  leadDigits.push(2);
+  println(
+    "digitlead=${bigint.toDecimalString(bigint.fromDigits(leadDigits).unwrapOr(bigOf("0")))}",
+  );
+  let mut badDigits: Array[byte] = Array.new();
+  badDigits.push(1);
+  badDigits.push(10);
+  println(optBig(bigint.fromDigits(badDigits)));
+  let emptyDigits: Array[byte] = Array.new();
+  println(optBig(bigint.fromDigits(emptyDigits)));
 
   // compare across the 2^64 and 2^127 boundaries and at zero.
   println(bigint.compare(bigOf("5"), bigOf("5")));
