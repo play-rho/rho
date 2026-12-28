@@ -639,7 +639,7 @@ function collectLocalsInStmt(
       // name onward it is an immutable binding whose type the checker resolved.
       const iterable =
         stmt.iterable.kind === "range"
-          ? [stmt.iterable.start, stmt.iterable.end]
+          ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
           : [stmt.iterable.expr];
       if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
         iterable.push(stmt.second.iterable.expr);
@@ -780,7 +780,7 @@ export function deferredAssignmentSeen(fn: FnDecl, name: string, before: number)
       case "ForStmt": {
         const iterable =
           stmt.iterable.kind === "range"
-            ? [stmt.iterable.start, stmt.iterable.end]
+            ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
             : [stmt.iterable.expr];
         if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
           iterable.push(stmt.second.iterable.expr);

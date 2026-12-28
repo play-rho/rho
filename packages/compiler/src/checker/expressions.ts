@@ -276,6 +276,9 @@ return class extends Base {
       case "SliceExpr":
         return this.checkSliceExpr(expr);
 
+      case "RangeExpr":
+        return this.checkRangeExpr(expr);
+
       case "TryExpr":
         return this.checkTryExpr(expr);
 

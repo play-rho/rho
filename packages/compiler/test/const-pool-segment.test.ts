@@ -96,8 +96,8 @@ function compileOk(source: string): { wasm: Uint8Array; ir: IrModule | undefined
 describe("const pool: the segment's byte record", () => {
   const SOURCE = [
     "const T: Array[i32] = [7, 8, 9];",
-    "struct Range { lo: i32, hi: i32 }",
-    "const SPAN: Range = Range { lo: 1, hi: 2 };",
+    "struct Span { lo: i32, hi: i32 }",
+    "const SPAN: Span = Span { lo: 1, hi: 2 };",
     "fn main() -> i32 {",
     "  let s = T[0] + T[1] + T[2];",
     "  s + SPAN.lo + SPAN.hi",
@@ -123,7 +123,7 @@ describe("const pool: the segment's byte record", () => {
     // The array object: immortal header, tag 1 (Array[i32] elements are
     // non-heap), len = cap = 3, data pointing into the same segment, then
     // the three elements inline. The object ends 8-aligned.
-    const tupleDef = ir!.structs.find((s) => s.name === "Range")!;
+    const tupleDef = ir!.structs.find((s) => s.name === "Span")!;
     const expectedT: number[] = [];
     const addrT = base;
     const dataAt = addrT + 24;

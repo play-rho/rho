@@ -1033,6 +1033,15 @@ return class extends Base {
       return;
     }
 
+    // The range walk's direct pull (`r.next()`, the record's iterator shape
+    // over the compiler-provided `Range`): the walk-entry invariants check
+    // at the call's own spelling before the walk advances — each call
+    // checks, so a step the caller wrote between pulls is caught at the
+    // next pull (the trap rows the loop site shares).
+    if (this.check.rangeWalkFns.has(sig.name)) {
+      this.emitRangeWalkInvariantCheck(argLocal, expr.span);
+    }
+
     const args: number[] = [argLocal.index];
     // Trailing defaults lower like every other call path's: the checker's
     // clones evaluate at the call site, after the written arguments.

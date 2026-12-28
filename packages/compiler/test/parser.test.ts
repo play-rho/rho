@@ -149,8 +149,8 @@ describe("parser", () => {
     const exclRange = excl.iterable.kind === "range" ? excl.iterable : undefined;
     assert.ok(exclRange, "expected a range iterable");
     assert.equal(exclRange.inclusive, false);
-    assert.equal(exclRange.start.kind, "IntLitExpr");
-    assert.equal(exclRange.end.kind, "IntLitExpr");
+    assert.ok(exclRange.start !== undefined && exclRange.start.kind === "IntLitExpr");
+    assert.ok(exclRange.end !== undefined && exclRange.end.kind === "IntLitExpr");
     assert.equal(excl.body.stmts.length, 1);
 
     const incl = fors[1]!;
@@ -181,7 +181,7 @@ describe("parser", () => {
     const loop = fn.body.stmts.find((s): s is ForStmt => s.kind === "ForStmt")!;
     const range = loop.iterable.kind === "range" ? loop.iterable : undefined;
     assert.ok(range, "expected a range iterable");
-    assert.equal(range.end.kind, "CallExpr");
+    assert.ok(range.end !== undefined && range.end.kind === "CallExpr");
   });
 
   it("reports for statements missing 'in' or a body", () => {

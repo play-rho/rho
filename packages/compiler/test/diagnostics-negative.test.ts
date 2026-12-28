@@ -826,22 +826,23 @@ describe("never-fired call/method/surface diagnostics (round three)", () => {
     });
   });
 
-  // The open-slice refusal's two arms: DotDot and DotDotEq each get their
-  // own wording naming the one legal shape.
-  it("E0100: open slice bounds are refused — both the '..' and '..=' arms", () => {
-    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[..1]; let _ = s; 0 }", {
-      message:
-        "a slice takes exactly two bounds — write 'xs[start..end]'; open bounds ('xs[..end]', 'xs[start..]', 'xs[..]') are not part of the slice surface",
-      code: "E0100",
-      start: 58,
-      end: 60,
-    });
+  // The open slice forms (`xs[..1]`, `xs[0..]`, `xs[..]`) are legal sugar
+  // for the closed bounds; the '..=' spelling still refuses, in both arms
+  // (leading and trailing), naming the exclusive-end law.
+  it("E0100: '..=' has no slice reading — both the leading and trailing arms", () => {
     expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[..=1]; let _ = s; 0 }", {
       message:
-        "a slice takes exactly two bounds — write 'xs[start..end]' (exclusive end); open bounds are not part of the slice surface",
+        "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view",
       code: "E0100",
       start: 58,
       end: 61,
+    });
+    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[0..=1]; let _ = s; 0 }", {
+      message:
+        "'..=' has no slice reading — a slice's end is exclusive (the design record's slice law); write 'xs[start..end]' for the borrowing view, or ride an inclusive range value through the impl-Index overload surface with a binding",
+      code: "E0100",
+      start: 59,
+      end: 62,
     });
   });
 

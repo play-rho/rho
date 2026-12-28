@@ -136,8 +136,8 @@ function hintBlockLets(block: BlockExpr, doc: AnalysisDoc, out: InlayHint[]): vo
       hintBlockLets(stmt.body, doc, out);
     } else if (stmt.kind === "ForStmt") {
       if (stmt.iterable.kind === "range") {
-        hintExprAll(stmt.iterable.start, doc, out);
-        hintExprAll(stmt.iterable.end, doc, out);
+        if (stmt.iterable.start !== undefined) hintExprAll(stmt.iterable.start, doc, out);
+        if (stmt.iterable.end !== undefined) hintExprAll(stmt.iterable.end, doc, out);
       } else {
         hintExprAll(stmt.iterable.expr, doc, out);
       }
@@ -273,8 +273,8 @@ function hintCallsInStmt(stmt: Stmt, doc: AnalysisDoc, out: InlayHint[]): void {
       return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
-        hintCallsInExpr(stmt.iterable.start, doc, out);
-        hintCallsInExpr(stmt.iterable.end, doc, out);
+        if (stmt.iterable.start !== undefined) hintCallsInExpr(stmt.iterable.start, doc, out);
+        if (stmt.iterable.end !== undefined) hintCallsInExpr(stmt.iterable.end, doc, out);
       } else {
         hintCallsInExpr(stmt.iterable.expr, doc, out);
       }
@@ -313,7 +313,11 @@ function hintCallsInExpr(expr: Expr, doc: AnalysisDoc, out: InlayHint[]): void {
       return;
     case "SliceExpr":
       hintCallsInExpr(expr.object, doc, out);
-      hintCallsInExpr(expr.start, doc, out);
+      if (expr.start !== undefined) hintCallsInExpr(expr.start, doc, out);
+      if (expr.end !== undefined) hintCallsInExpr(expr.end, doc, out);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) hintCallsInExpr(expr.start, doc, out);
       if (expr.end !== undefined) hintCallsInExpr(expr.end, doc, out);
       return;
     case "TryExpr":

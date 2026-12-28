@@ -32,6 +32,7 @@ import {
   MatchExpr,
   ReturnStmt,
   SetLitExpr,
+  RangeExpr,
   SliceExpr,
   Stmt,
   StructLitExpr,
@@ -923,6 +924,8 @@ export interface Lowerer {
   scalarAppendTarget(value: Expr): { func: string; expr: Expr } | undefined;
   lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void;
   lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void;
+  lowerRangeExpr(expr: RangeExpr, dst: IrLocal | undefined): void;
+  emitRangeWalkInvariantCheck(recv: IrLocal, span: Span): void;
   lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void;
   emitFixArrayMemoryRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;
   emitFixArraySwitchRead(expr: IndexExpr, objType: FixArrayType, dst: IrLocal | undefined): void;

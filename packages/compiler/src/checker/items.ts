@@ -354,12 +354,12 @@ return class extends Base {
     return typeParams !== undefined && typeParams.length > 0;
   }
 
-  /** Whether `name` is taken by a registered type or a generic template. */
+  /** Whether `name` is taken: a registered type, a generic template, or the compiler-provided surface (a user `struct Range` refuses as the duplicate it is). */
   typeNameTaken(name: string): boolean {
     return (
       this.ctx.lookup(name) !== undefined ||
       this.genericStructs.has(name) ||
-      this.genericEnums.has(name)
+      this.genericEnums.has(name) || this.ctx.builtinTypeNameTaken(name)
     );
   }
 

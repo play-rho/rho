@@ -517,10 +517,14 @@ return class extends Base {
             return;
           }
           walkExpr(expr.object);
-          walkExpr(expr.start);
-          walkExpr(expr.end);
+          if (expr.start !== undefined) walkExpr(expr.start);
+          if (expr.end !== undefined) walkExpr(expr.end);
           return;
         }
+        case "RangeExpr":
+          if (expr.start !== undefined) walkExpr(expr.start);
+          if (expr.end !== undefined) walkExpr(expr.end);
+          return;
         case "TryExpr":
           push({ direct: true, span: expr.span, what: "a '?' propagation (builds the failure variant on the error path)" });
           walkExpr(expr.expr);
@@ -655,8 +659,8 @@ return class extends Base {
             return;
           }
           if (stmt.iterable.kind === "range") {
-            walkExpr(stmt.iterable.start);
-            walkExpr(stmt.iterable.end);
+            if (stmt.iterable.start !== undefined) walkExpr(stmt.iterable.start);
+            if (stmt.iterable.end !== undefined) walkExpr(stmt.iterable.end);
           } else {
             walkExpr(stmt.iterable.expr);
           }

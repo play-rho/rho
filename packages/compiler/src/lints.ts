@@ -760,8 +760,8 @@ function walkStmtBlocks(stmt: Stmt, visit: (block: BlockExpr) => void): void {
       return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
-        walkExprBlocks(stmt.iterable.start, visit);
-        walkExprBlocks(stmt.iterable.end, visit);
+        if (stmt.iterable.start !== undefined) walkExprBlocks(stmt.iterable.start, visit);
+        if (stmt.iterable.end !== undefined) walkExprBlocks(stmt.iterable.end, visit);
       } else {
         walkExprBlocks(stmt.iterable.expr, visit);
       }
@@ -804,8 +804,12 @@ function walkExprBlocks(expr: Expr, visit: (block: BlockExpr) => void): void {
       return;
     case "SliceExpr":
       walkExprBlocks(expr.object, visit);
-      walkExprBlocks(expr.start, visit);
-      walkExprBlocks(expr.end, visit);
+      if (expr.start !== undefined) walkExprBlocks(expr.start, visit);
+      if (expr.end !== undefined) walkExprBlocks(expr.end, visit);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) walkExprBlocks(expr.start, visit);
+      if (expr.end !== undefined) walkExprBlocks(expr.end, visit);
       return;
     case "TryExpr":
       walkExprBlocks(expr.expr, visit);
@@ -984,8 +988,8 @@ function walkFactsStmt(
     }
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
-        walkFactsExpr(stmt.iterable.start, counter, seq, facts, nested);
-        walkFactsExpr(stmt.iterable.end, counter, seq, facts, nested);
+        if (stmt.iterable.start !== undefined) walkFactsExpr(stmt.iterable.start, counter, seq, facts, nested);
+        if (stmt.iterable.end !== undefined) walkFactsExpr(stmt.iterable.end, counter, seq, facts, nested);
       } else {
         walkFactsExpr(stmt.iterable.expr, counter, seq, facts, nested);
       }
@@ -1077,8 +1081,12 @@ function walkFactsExpr(
     case "SliceExpr":
       if (rootsAt(expr, seq)) facts.sequenceMemberTouched = true;
       walkFactsExpr(expr.object, counter, seq, facts, nested);
-      walkFactsExpr(expr.start, counter, seq, facts, nested);
-      walkFactsExpr(expr.end, counter, seq, facts, nested);
+      if (expr.start !== undefined) walkFactsExpr(expr.start, counter, seq, facts, nested);
+      if (expr.end !== undefined) walkFactsExpr(expr.end, counter, seq, facts, nested);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) walkFactsExpr(expr.start, counter, seq, facts, nested);
+      if (expr.end !== undefined) walkFactsExpr(expr.end, counter, seq, facts, nested);
       return;
     case "TryExpr":
       walkFactsExpr(expr.expr, counter, seq, facts, nested);
@@ -1199,7 +1207,7 @@ function stmtUsesCounter(stmt: Stmt, counter: string): boolean {
     case "ForStmt": {
       const pieces =
         stmt.iterable.kind === "range"
-          ? [stmt.iterable.start, stmt.iterable.end]
+          ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
           : [stmt.iterable.expr];
       if (pieces.some((expr) => exprUsesCounter(expr, counter))) return true;
       const binds = new Set<string>([stmt.name]);
@@ -1243,8 +1251,13 @@ function exprUsesCounter(expr: Expr, counter: string): boolean {
     case "SliceExpr":
       return (
         exprUsesCounter(expr.object, counter) ||
-        exprUsesCounter(expr.start, counter) ||
-        exprUsesCounter(expr.end, counter)
+        (expr.start !== undefined && exprUsesCounter(expr.start, counter)) ||
+        (expr.end !== undefined && exprUsesCounter(expr.end, counter))
+      );
+    case "RangeExpr":
+      return (
+        (expr.start !== undefined && exprUsesCounter(expr.start, counter)) ||
+        (expr.end !== undefined && exprUsesCounter(expr.end, counter))
       );
     case "TryExpr":
       return exprUsesCounter(expr.expr, counter);

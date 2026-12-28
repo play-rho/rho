@@ -519,7 +519,9 @@ function childExprs(expr: Expr): Expr[] {
     case "IndexExpr":
       return [expr.object, ...expr.indices];
     case "SliceExpr":
-      return expr.end !== undefined ? [expr.object, expr.start, expr.end] : [expr.object, expr.start];
+      return [expr.object, ...[expr.start, expr.end].filter((e) => e !== undefined)];
+    case "RangeExpr":
+      return [...[expr.start, expr.end].filter((e) => e !== undefined)];
     case "TryExpr":
     case "CastExpr":
       return [expr.expr];
@@ -948,8 +950,8 @@ function collectFreeReads(doc: AnalysisDoc, fn: FnDecl, region: ExtractedRegion,
         if (stmt.destructure === undefined) considerDeclared(stmt.nameSpan, stmt.name, stmt.mutVars === true);
         else walkDestructure(stmt.destructure.elems);
         if (stmt.iterable.kind === "range") {
-          collectIdentSpansInExpr(stmt.iterable.start, doc.text, useSpans);
-          collectIdentSpansInExpr(stmt.iterable.end, doc.text, useSpans);
+          if (stmt.iterable.start !== undefined) collectIdentSpansInExpr(stmt.iterable.start, doc.text, useSpans);
+          if (stmt.iterable.end !== undefined) collectIdentSpansInExpr(stmt.iterable.end, doc.text, useSpans);
         } else {
           collectIdentSpansInExpr(stmt.iterable.expr, doc.text, useSpans);
         }
@@ -1248,7 +1250,8 @@ function stmtContainsReturn(stmt: Stmt): boolean {
     case "ForStmt":
       return (
         (stmt.iterable.kind === "range"
-          ? exprContainsReturn(stmt.iterable.start) || exprContainsReturn(stmt.iterable.end)
+          ? (stmt.iterable.start !== undefined && exprContainsReturn(stmt.iterable.start)) ||
+            (stmt.iterable.end !== undefined && exprContainsReturn(stmt.iterable.end))
           : exprContainsReturn(stmt.iterable.expr)) ||
         (stmt.second !== undefined &&
           stmt.second.iterable.kind === "expr" &&
@@ -1367,7 +1370,8 @@ function loopExitRefusal(stmts: Stmt[], tail: Expr | undefined): string | undefi
             ? walkExpr(stmt.cond, inner)
             : stmt.kind === "ForStmt"
               ? stmt.iterable.kind === "range"
-                ? walkExpr(stmt.iterable.start, inner) ?? walkExpr(stmt.iterable.end, inner)
+                ? (stmt.iterable.start !== undefined ? walkExpr(stmt.iterable.start, inner) : undefined) ??
+                  (stmt.iterable.end !== undefined ? walkExpr(stmt.iterable.end, inner) : undefined)
                 : walkExpr(stmt.iterable.expr, inner)
               : undefined;
         if (cond !== undefined) return cond;

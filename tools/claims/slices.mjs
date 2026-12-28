@@ -15,10 +15,11 @@
 
 export const slices = [
   // ---- the grammar: exactly two i32 bounds, spelled ----
-  // The open forms (`xs[..1]`, `xs[0..]`, `xs[..]`) are pointed syntax
-  // errors, never silent clamps to the ends.
-  ["slice/open-start-reject", 'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let s = xs[..1];\n  return 0;\n}\n', "DIAG", { message: "exactly two bounds" }],
-  ["slice/open-end-reject", 'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let s = xs[0..];\n  return 0;\n}\n', "DIAG", { message: "exactly two bounds" }],
+  // The open forms (`xs[..2]`, `xs[1..]`, `xs[..]`) are legal slice
+  // spellings: the missing bound reads 0 / the length, exactly as the
+  // closed spellings would write it. (`..=` refuses in a slice — see
+  // refusals.mjs; a range VALUE, not a slice, is where ranges live.)
+  ["slice/open-start-value", 'fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(4);\n  xs.push(5);\n  xs.push(6);\n  let mut got = 0;\n  {\n    let a = xs[..2];\n    got += a[1];\n  }\n  {\n    let b = xs[1..];\n    got += b[0];\n  }\n  {\n    let c = xs[..];\n    got += c[2];\n  }\n  return got;\n}\n', "", 16],
   // The bounds unify against i32: a float end and a string start refuse at
   // their own bound's name.
   ["slice/bounds-float-reject", 'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let s = xs[0..1.5];\n  return 0;\n}\n', "DIAG", { message: "Slice end bound" }],

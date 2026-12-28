@@ -244,8 +244,9 @@ return class extends Base {
 
     if (iterable.kind === "range") {
       // ---- for v in a..b / a..=b ----
-      const startTemp = this.evalToTemp(iterable.start, "forStart");
-      const endTemp = this.evalToTemp(iterable.end, "forEnd");
+      // (An open form never lowers: the check refused the unset endpoint.)
+      const startTemp = iterable.start !== undefined ? this.evalToTemp(iterable.start, "forStart") : undefined;
+      const endTemp = iterable.end !== undefined ? this.evalToTemp(iterable.end, "forEnd") : undefined;
       const cursor = this.newTemp(varType, "forCtr");
       if (startTemp !== undefined) {
         this.emit({ k: "loadLocal", dst: cursor.index, src: startTemp.index, wasm: wasmOf(varType) as WasmVal });
@@ -735,6 +736,15 @@ return class extends Base {
     const someIndex = opt.def.variants.findIndex((v) => v.name === "Some");
     if (noneIndex < 0 || someIndex < 0) return;
     const someSlot = opt.def.variants[someIndex]!.slots[0]!;
+
+    // The range value's walk (the compiler-provided `Range`): the
+    // walk-entry invariants check here, at the header's own spelling — the
+    // loop's iterator is the loop's private copy, so one check covers the
+    // whole walk (the record's trap rows: unset endpoints, step zero, step
+    // i32's minimum).
+    if (this.check.isRangeType(iterType)) {
+      this.emitRangeWalkInvariantCheck(itLocal, iterable.expr.span);
+    }
 
     // The first pull, BEFORE the loop (the condition reads a tag).
     const stepOpt = this.newTemp(optType, "forStepOpt");

@@ -154,8 +154,8 @@ function collectKindsInStmt(stmt: Stmt, kinds: OccurrenceKinds): void {
       kinds.plainBindings.add(stmt.nameSpan.start);
       if (stmt.second !== undefined) kinds.plainBindings.add(stmt.second.nameSpan.start);
       if (stmt.iterable.kind === "range") {
-        collectKindsInExpr(stmt.iterable.start, kinds);
-        collectKindsInExpr(stmt.iterable.end, kinds);
+        if (stmt.iterable.start !== undefined) collectKindsInExpr(stmt.iterable.start, kinds);
+        if (stmt.iterable.end !== undefined) collectKindsInExpr(stmt.iterable.end, kinds);
       } else {
         collectKindsInExpr(stmt.iterable.expr, kinds);
       }

@@ -1957,6 +1957,48 @@ export class TypeContext {
     return this.prim("i8x16");
   }
 
+  /**
+   * The compiler-provided `Range` value struct (the design record's range
+   * law): four `i32` words — start, end, step, flags — `sizeOf(Range) ==
+   * 16`, no allocation, riding every value placement a value struct rides.
+   * Materialized on first naming (the TrapInfo law — the used-type law the
+   * dynamic handle keeps: a program that never names `Range` carries no
+   * def, no tag, no section growth), and the NAME is taken from the start
+   * (`builtinTypeNameTaken` — a user `struct Range` refuses as the
+   * duplicate it is). The fields carry the walk's whole state: bit 0 of
+   * `flags` says the start is set, bit 1 the end, bit 2 the end inclusive
+   * (the `..=` spelling); the walk's own cursor state rides bits 3
+   * (started) and 4 (exhausted). The accessor is the identity the range
+   * surfaces read — the def pointer, so a surface never confuses it with a
+   * user struct of the same spelling.
+   */
+  getOrCreateRange(): StructType {
+    const existing = this.named.get("Range");
+    if (existing !== undefined && existing.kind === "struct") return existing;
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const t = this.defineStruct("Range", zeroSpan, [
+      { name: "start", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "end", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "step", type: this.prim("i32"), nameSpan: zeroSpan },
+      { name: "flags", type: this.prim("i32"), nameSpan: zeroSpan },
+    ]);
+    t.def.value = true;
+    t.def.exported = true;
+    return t;
+  }
+
+  /**
+   * The compiler-provided type names taken before any user declaration: a
+   * user `struct Range` refuses as the duplicate it is (the range law's
+   * compiler-provided surface). The def itself materializes on first
+   * naming (the used-type law), but the NAME is the builtin surface's from
+   * the start. TrapInfo and TrapKind are deliberately not here — their own
+   * laws let a program's declaration shadow the provided shape.
+   */
+  builtinTypeNameTaken(name: string): boolean {
+    return name === "Range";
+  }
+
   getOrCreateOption(inner: RhoType): EnumType {
     // Identity fast path in front of the spelling key below: the inner type
     // is usually an interned singleton (every prim is), so the dominant

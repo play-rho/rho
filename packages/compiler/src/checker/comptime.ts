@@ -469,6 +469,11 @@ class ComptimeEngine {
     this.loopStack.push(stmt.label);
     try {
       if (stmt.iterable.kind === "range") {
+        if (stmt.iterable.start === undefined || stmt.iterable.end === undefined) {
+          // The open form never reaches the evaluator (the check refused
+          // it); the comptime walk answers no iterations for recovery.
+          return;
+        }
         const lo = this.intOf(this.evalExpr(stmt.iterable.start, env), stmt.iterable.start.span);
         const hi = this.intOf(this.evalExpr(stmt.iterable.end, env), stmt.iterable.end.span);
         const end = stmt.iterable.inclusive ? hi + 1n : hi;
