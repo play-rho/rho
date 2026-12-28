@@ -1,0 +1,603 @@
+// title: linalg — the Cholesky and QR factorizations, the solves and the derived functions held to the record's laws
+//
+// The linalg unit's factorization pins beyond LU: `cholesky`/`choleskyInto`
+// (both triangles, the exact integer-matrix factors, the choSolve door,
+// the positive-definite refusals by the typed variant), `qr`/`qrInto`
+// (the compact form pinned cell for cell on the one-column case whose
+// reflection is hand-computable, the Q·R and QᵀQ reconstruction laws,
+// the tall and wide `qrSolve` doors, the `RankDeficient` refusal),
+// `solveLower`/`solveUpper` (the named-triangle read with the other
+// triangle planted, the exact integer answers), `lstSq` (the rank
+// reported, the exact recovery, the normal-equations fit, the basic
+// solution on the deficient system), `inv` and `det` (the exact
+// dyadic inverse, the signed product, the IEEE underflow and overflow
+// corners), and the positive-definite test. The arbitrary-precision
+// reference pins ride `lab/linalg-refgen.py`'s committed table
+// (`lab/results/linalg-reference.json`): the Hilbert 4 inverse's exact
+// integers, the Hilbert 5 determinant, the Wilkinson growth matrix's
+// determinant — exact rationals through the same partial-pivoting walk,
+// the answers pinned within the conditional numbers' forward-error
+// bounds. The f32 row mirrors the battery at its width.
+
+import "ndarray/dense";
+import "ndarray/densef32";
+import "ndarray/linalg";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn mat(data: Array[f64], m: i32, n: i32) -> dense.NdArray {
+  match dense.from(data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => dense.zeros([1, 1]).unwrapOr(dense.NdArray { data: [0.0], shape: [1, 1] }),
+  }
+}
+
+fn mat32(data: Array[f32], m: i32, n: i32) -> densef32.NdArray {
+  match densef32.from(data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => densef32.zeros([1, 1]).unwrapOr(densef32.NdArray { data: [0.0], shape: [1, 1] }),
+  }
+}
+
+// Every cell within `bound` of the flat reference.
+fn cellsNear(mut s: test.Suite, label: string, a: dense.NdArray, want: Array[f64], bound: f64) {
+  let mut ok = a.data.len() == want.len();
+  let mut worst = 0.0;
+  if ok {
+    let n = want.len();
+    let mut i = 0;
+    while i < n {
+      let d = (a.data[i] - want[i]).abs();
+      if d > worst {
+        worst = d;
+      }
+      i += 1;
+    }
+  } else {
+    worst = -1.0;
+  }
+  s.isTrue("${label} (worst ${worst} <= ${bound})", ok && worst <= bound);
+}
+
+fn cellsNear32(mut s: test.Suite, label: string, a: densef32.NdArray, want: Array[f32], bound: f32) {
+  let mut ok = a.data.len() == want.len();
+  let mut worst: f32 = 0.0;
+  if ok {
+    let n = want.len();
+    let mut i = 0;
+    while i < n {
+      let d = (a.data[i] - want[i]).abs();
+      if d > worst {
+        worst = d;
+      }
+      i += 1;
+    }
+  } else {
+    worst = -1.0;
+  }
+  s.isTrue("${label} (f32 worst ${worst} <= ${bound})", ok && worst <= bound);
+}
+
+// The Hilbert matrix, row-major.
+fn hilbertCells(n: i32) -> Array[f64] {
+  let mut cells: Array[f64] = Array.new(n * n, 0.0);
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      cells[i * n + j] = 1.0 / (i + j + 1) as f64;
+      j += 1;
+    }
+    i += 1;
+  }
+  cells
+}
+
+// ------------------------------------------------------------------- f64 --
+
+fn f64Suite(mut s: test.Suite) {
+  // --- Cholesky: the integer-matrix exact factor. A = [[4,2],[2,5]] =
+  // L·Lᵀ with L = [[2,0],[1,2]] — every pivot a dyadic square root, the
+  // factor pinned bit for bit.
+  let spd2 = mat([4.0, 2.0, 2.0, 5.0], 2, 2);
+  match linalg.cholesky(spd2, linalg.Uplo.Lower) {
+    Ok(f) => cellsNear(s, "cholesky lower exact", f.t, [2.0, 0.0, 1.0, 2.0], 0.0),
+    Err(e) => s.isTrue("cholesky lower refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.cholesky(spd2, linalg.Uplo.Upper) {
+    Ok(f) => cellsNear(s, "cholesky upper exact", f.t, [2.0, 1.0, 0.0, 2.0], 0.0),
+    Err(e) => s.isTrue("cholesky upper refused: ${linalg.errText(e)}", false),
+  }
+  // The upper factor is the lower factor's transpose: choSolve through
+  // both doors answers the same exact solution (A·x = [10,9] → x = [2,1]).
+  match linalg.cholesky(spd2, linalg.Uplo.Lower) {
+    Ok(fl) => match linalg.choSolve(fl, mat([10.0, 9.0], 2, 1)) {
+      Ok(x) => cellsNear(s, "choSolve lower exact", x, [2.0, 1.0], 0.0),
+      Err(e) => s.isTrue("choSolve lower refused: ${linalg.errText(e)}", false),
+    },
+    Err(_) => return,
+  }
+  match linalg.cholesky(spd2, linalg.Uplo.Upper) {
+    Ok(fu) => match linalg.choSolve(fu, mat([10.0, 9.0], 2, 1)) {
+      Ok(x) => cellsNear(s, "choSolve upper exact", x, [2.0, 1.0], 0.0),
+      Err(e) => s.isTrue("choSolve upper refused: ${linalg.errText(e)}", false),
+    },
+    Err(_) => return,
+  }
+  // The in-place form shares the buffer; the unused triangle zeroes.
+  let inplace = mat([4.0, 2.0, 2.0, 5.0], 2, 2);
+  let observer = inplace;
+  match linalg.choleskyInto(inplace, linalg.Uplo.Lower) {
+    Ok(f) => {
+      cellsNear(s, "choleskyInto factors the shared buffer", observer, f.t.data, 0.0);
+    },
+    Err(e) => s.isTrue("choleskyInto refused: ${linalg.errText(e)}", false),
+  }
+  // The positive-definite refusals, by variant: the indefinite matrix
+  // ([[1,2],[2,1]] flips sign under [[1,-1]]·) and the semidefinite one
+  // ([[1,0],[0,0]] has a zero pivot) both refuse NotPositiveDefinite,
+  // and the copying form leaves the operand whole.
+  let indef = mat([1.0, 2.0, 2.0, 1.0], 2, 2);
+  match linalg.cholesky(indef, linalg.Uplo.Lower) {
+    Ok(_) => s.isTrue("indefinite cholesky must refuse", false),
+    Err(e) => match e {
+      linalg.LinErr.NotPositiveDefinite => s.isTrue("indefinite names NotPositiveDefinite", true),
+      _ => s.isTrue("indefinite names NotPositiveDefinite, got ${linalg.errText(e)}", false),
+    },
+  }
+  cellsNear(s, "cholesky refusal leaves the operand whole", indef, [1.0, 2.0, 2.0, 1.0], 0.0);
+  match linalg.cholesky(mat([1.0, 0.0, 0.0, 0.0], 2, 2), linalg.Uplo.Lower) {
+    Ok(_) => s.isTrue("semidefinite cholesky must refuse", false),
+    Err(e) => match e {
+      linalg.LinErr.NotPositiveDefinite => s.isTrue("semidefinite names NotPositiveDefinite", true),
+      _ => s.isTrue("semidefinite names NotPositiveDefinite, got ${linalg.errText(e)}", false),
+    },
+  }
+  // The tolerance law on the PD path: the default formula's number is
+  // what the pivot compares against — the strict Some(0.0) accepts the
+  // borderline diagonal the default's jitter floor refuses... the
+  // pinned pair here: a tiny positive pivot clears Some(0.0) and
+  // refuses under the default when it sits below the formula.
+  let tiny = 1.0e-20;
+  match linalg.cholesky(mat([tiny, 0.0, 0.0, 1.0], 2, 2), linalg.Uplo.Lower, Some(0.0)) {
+    Ok(_) => s.isTrue("PD pivot 1e-20 clears the strict law", true),
+    Err(e) => s.isTrue("PD pivot 1e-20 clears, got ${linalg.errText(e)}", false),
+  }
+  match linalg.cholesky(mat([tiny, 0.0, 0.0, 1.0], 2, 2), linalg.Uplo.Lower) {
+    Ok(_) => s.isTrue("PD pivot 1e-20 must refuse under the default", false),
+    Err(e) => match e {
+      linalg.LinErr.NotPositiveDefinite => s.isTrue("PD pivot 1e-20 refuses under the default", true),
+      _ => s.isTrue("PD pivot 1e-20 refuses under the default, got ${linalg.errText(e)}", false),
+    },
+  }
+  // NotFinite on the cholesky path.
+  match linalg.cholesky(mat([1.0, 0.0, 0.0, 0.0 / 0.0], 2, 2), linalg.Uplo.Lower) {
+    Ok(_) => s.isTrue("NaN cholesky must refuse", false),
+    Err(e) => match e {
+      linalg.LinErr.NotFinite => s.isTrue("NaN cholesky refuses NotFinite", true),
+      _ => s.isTrue("NaN cholesky refuses NotFinite, got ${linalg.errText(e)}", false),
+    },
+  }
+  // The non-square and rank refusals.
+  match linalg.cholesky(mat([1.0, 2.0, 3.0], 3, 1), linalg.Uplo.Lower) {
+    Ok(_) => s.isTrue("non-square cholesky must refuse", false),
+    Err(e) => match e {
+      linalg.LinErr.ShapeMismatch(0, 3, 1) => s.isTrue("non-square cholesky names (0, 3, 1)", true),
+      _ => s.isTrue("non-square cholesky names (0, 3, 1), got ${linalg.errText(e)}", false),
+    },
+  }
+  s.isTrue("isPositiveDefinite true on the SPD", linalg.isPositiveDefinite(spd2));
+  s.isTrue("isPositiveDefinite false on the indefinite", !linalg.isPositiveDefinite(indef));
+  s.isTrue(
+    "isPositiveDefinite false on the rank-not-2",
+    !linalg.isPositiveDefinite(mat([1.0, 2.0, 3.0], 3, 1)),
+  );
+  s.isTrue(
+    "isPositiveDefinite false on NaN",
+    !linalg.isPositiveDefinite(mat([0.0 / 0.0, 0.0, 0.0, 1.0], 2, 2)),
+  );
+
+  // --- QR: the one-column compact form pinned exactly. A = [[3],[4]]:
+  // normx = 5, x0 = 3 → alpha = -5, u0 = 8, v = [1, 0.5],
+  // vnorm2 = 1.25, tau = 1.6.
+  match linalg.qr(mat([3.0, 4.0], 2, 1)) {
+    Ok(f) => {
+      cellsNear(s, "qr compact form exact", f.qr, [-5.0, 0.5], 0.0);
+      s.approx("qr tau exact", 1.6, f.tau[0], 0, 0.0);
+      s.eq("qr one-column rank", 1, f.rank);
+    },
+    Err(e) => s.isTrue("qr refused: ${linalg.errText(e)}", false),
+  }
+  // The 3x3 integer matrix: Q·R reproduces A, QᵀQ = I, R's sub-diagonal
+  // zeroes, and the solve lands on the exact answer.
+  let a3 = mat([4.0, 2.0, 2.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0], 3, 3);
+  match linalg.qr(a3) {
+    Ok(f) => {
+      s.eq("qr 3x3 full rank", 3, f.rank);
+      match linalg.qrQ(f) {
+        Ok(q) => match linalg.qrR(f) {
+          Ok(r) => {
+            let prod = match dense.matmul(q, r) {
+              Ok(v) => v,
+              Err(_) => return,
+            };
+            let mut ok = true;
+            let mut i = 0;
+            while i < 9 {
+              if (prod.data[i] - a3.data[i]).abs() > 1.0e-12 {
+                ok = false;
+              }
+              i += 1;
+            }
+            s.isTrue("Q·R reproduces A within 1e-12", ok);
+            let mut subZero = true;
+            let mut i = 0;
+            while i < 3 {
+              let mut j = 0;
+              while j < i {
+                if !(r.data[i * 3 + j] == 0.0) {
+                  subZero = false;
+                }
+                j += 1;
+              }
+              i += 1;
+            }
+            s.isTrue("qrR zeroes the sub-diagonal exactly", subZero);
+            let qt = dense.transpose(q);
+            let qtq = match dense.matmul(qt, q) {
+              Ok(v) => v,
+              Err(_) => return,
+            };
+            let mut worst = 0.0;
+            let mut i = 0;
+            while i < 9 {
+              let want = if i == 0 || i == 4 || i == 8 { 1.0 } else { 0.0 };
+              let d = (qtq.data[i] - want).abs();
+              if d > worst {
+                worst = d;
+              }
+              i += 1;
+            }
+            s.isTrue("QᵀQ = I within 1e-12", worst < 1.0e-12);
+          },
+          Err(e) => s.isTrue("qrR refused: ${linalg.errText(e)}", false),
+        },
+        Err(e) => s.isTrue("qrQ refused: ${linalg.errText(e)}", false),
+      }
+      match linalg.qrSolve(f, mat([8.0, 3.0, 5.0], 3, 1)) {
+        Ok(x) => cellsNear(s, "qrSolve exact", x, [2.25, -1.0, 0.5], 1.0e-12),
+        Err(e) => s.isTrue("qrSolve refused: ${linalg.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("qr 3x3 refused: ${linalg.errText(e)}", false),
+  }
+  // The rank-deficient qr refuses RankDeficient with the rank found.
+  let rank1 = mat([1.0, 2.0, 2.0, 4.0], 2, 2);
+  match linalg.qr(rank1) {
+    Ok(f) => {
+      s.eq("rank-1 qr rank", 1, f.rank);
+      match linalg.qrSolve(f, mat([1.0, 2.0], 2, 1)) {
+        Ok(_) => s.isTrue("rank-deficient qrSolve must refuse", false),
+        Err(e) => match e {
+          linalg.LinErr.RankDeficient(1) => s.isTrue("qrSolve names RankDeficient(1)", true),
+          _ => s.isTrue("qrSolve names RankDeficient(1), got ${linalg.errText(e)}", false),
+        },
+      }
+    },
+    Err(e) => s.isTrue("rank-1 qr refused: ${linalg.errText(e)}", false),
+  }
+  // The wide minimum-norm solve: A = [[1,0,0],[0,1,0]], b = [3,4] →
+  // x = [3,4,0] exactly.
+  match linalg.qr(mat([1.0, 0.0, 0.0, 0.0, 1.0, 0.0], 2, 3)) {
+    Ok(f) => match linalg.qrSolve(f, mat([3.0, 4.0], 2, 1)) {
+      Ok(x) => cellsNear(s, "wide min-norm exact", x, [3.0, 4.0, 0.0], 1.0e-12),
+      Err(e) => s.isTrue("wide qrSolve refused: ${linalg.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("wide qr refused: ${linalg.errText(e)}", false),
+  }
+  // qrInto shares the buffer.
+  let qin = mat([3.0, 4.0], 2, 1);
+  let qobs = qin;
+  match linalg.qrInto(qin) {
+    Ok(f) => cellsNear(s, "qrInto factors the shared buffer", qobs, f.qr.data, 0.0),
+    Err(e) => s.isTrue("qrInto refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.qr(mat([0.0 / 0.0, 1.0, 1.0, 1.0], 2, 2)) {
+    Ok(_) => s.isTrue("NaN qr must refuse", false),
+    Err(e) => match e {
+      linalg.LinErr.NotFinite => s.isTrue("NaN qr refuses NotFinite", true),
+      _ => s.isTrue("NaN qr refuses NotFinite, got ${linalg.errText(e)}", false),
+    },
+  }
+
+  // --- The triangular solves: exact integer answers; the unused
+  // triangle is never read (planted garbage left in place).
+  let lower = mat([2.0, 99.0, 99.0, 1.0, 4.0, 99.0, 1.0, 2.0, 6.0], 3, 3);
+  match linalg.solveLower(lower, mat([4.0, 11.0, 20.0], 3, 1)) {
+    Ok(x) => cellsNear(s, "solveLower exact with planted upper", x, [2.0, 2.25, 2.25], 0.0),
+    Err(e) => s.isTrue("solveLower refused: ${linalg.errText(e)}", false),
+  }
+  let upper = mat([2.0, 1.0, 2.0, 99.0, 4.0, 1.0, 99.0, 99.0, 6.0], 3, 3);
+  match linalg.solveUpper(upper, mat([10.0, 11.0, 19.5], 3, 1)) {
+    Ok(x) => cellsNear(s, "solveUpper exact with planted lower", x, [0.78125, 1.9375, 3.25], 0.0),
+    Err(e) => s.isTrue("solveUpper refused: ${linalg.errText(e)}", false),
+  }
+
+  // --- lstSq: the exact recovery, the rank reported, the fit law.
+  let ls6 = mat(
+    [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0],
+    6,
+    3,
+  );
+  match linalg.lstSq(ls6, mat([1.0, -2.0, 3.0, -1.0, 4.0, 1.0], 6, 1)) {
+    Ok(sol) => {
+      s.eq("lstSq rank", 3, sol.rank);
+      cellsNear(s, "lstSq recovers the exact solution", sol.x, [1.0, -2.0, 3.0], 1.0e-12);
+    },
+    Err(e) => s.isTrue("lstSq refused: ${linalg.errText(e)}", false),
+  }
+  // The fit: b outside the column space — the normal equations
+  // Aᵀ(Ax − b) ≈ 0 hold within the bound.
+  match linalg.lstSq(ls6, mat([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, 1)) {
+    Ok(sol) => {
+      let ax = match dense.matmul(ls6, sol.x) {
+        Ok(v) => v,
+        Err(_) => return,
+      };
+      let r = match dense.sub(ax, mat([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, 1)) {
+        Ok(v) => v,
+        Err(_) => return,
+      };
+      let grad = match dense.matmul(dense.transpose(ls6), r) {
+        Ok(v) => v,
+        Err(_) => return,
+      };
+      let mut worst = 0.0;
+      let mut i = 0;
+      while i < 3 {
+        let d = grad.data[i].abs();
+        if d > worst {
+          worst = d;
+        }
+        i += 1;
+      }
+      s.isTrue("lstSq normal equations near zero", worst < 1.0e-10);
+    },
+    Err(e) => s.isTrue("lstSq fit refused: ${linalg.errText(e)}", false),
+  }
+  // The rank-deficient system reports 2 and answers the basic solution:
+  // columns [1,2]ᵀ, [2,1]ᵀ are independent, the third their sum.
+  let r2 = mat([1.0, 2.0, 1.0, 2.0, 4.0, 0.0, 3.0, 6.0, 1.0, 4.0, 8.0, 0.0], 4, 3);
+  match linalg.lstSq(r2, mat([1.0, 2.0, 3.0, 4.0], 4, 1)) {
+    Ok(sol) => {
+      s.eq("rank-deficient lstSq reports 2", 2, sol.rank);
+      // The basic solution's third unknown stays zero: the window covers
+      // the leading rank columns alone, and b is exactly the first
+      // column, so the leading window answers it there.
+      s.approx("basic solution third unknown zero", 0.0, sol.x.data[2], 0, 0.0);
+    },
+    Err(e) => s.isTrue("rank-deficient lstSq refused: ${linalg.errText(e)}", false),
+  }
+
+  // --- inv and det: the exact dyadic inverse, the signed product, the
+  // IEEE corners.
+  let diag = mat([4.0, 0.0, 0.0, 0.5], 2, 2);
+  match linalg.inv(diag) {
+    Ok(ai) => cellsNear(s, "inv exact dyadic", ai, [0.25, 0.0, 0.0, 2.0], 0.0),
+    Err(e) => s.isTrue("inv refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.inv(a3) {
+    Ok(ai) => {
+      // The arbitrary-precision reference: lab/linalg-refgen.py's
+      // small3 inverse — [[0.625,-0.5,-0.25],[-0.5,1,0],[-0.25,0,0.5]]
+      // — all dyadic, pinned exactly.
+      cellsNear(
+        s,
+        "inv matches the exact reference",
+        ai,
+        [0.625, -0.5, -0.25, -0.5, 1.0, 0.0, -0.25, 0.0, 0.5],
+        0.0,
+      );
+    },
+    Err(e) => s.isTrue("inv 3x3 refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.inv(rank1) {
+    Ok(_) => s.isTrue("inv singular must refuse", false),
+    Err(e) => match e {
+      linalg.LinErr.Singular => s.isTrue("inv singular refuses Singular", true),
+      _ => s.isTrue("inv singular refuses Singular, got ${linalg.errText(e)}", false),
+    },
+  }
+  match linalg.det(a3) {
+    Ok(d) => {
+      // The reference table's small3 determinant: exactly 8.
+      s.approx("det matches the exact reference", 8.0, d, 0, 0.0);
+    },
+    Err(e) => s.isTrue("det refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.det(rank1) {
+    Ok(d) => s.approx("det singular is zero", 0.0, d, 0, 0.0),
+    Err(e) => s.isTrue("det singular refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.det(mat([1.0e-200, 0.0, 0.0, 1.0e-200], 2, 2)) {
+    Ok(d) => s.approx("det underflow corner is zero", 0.0, d, 0, 0.0),
+    Err(e) => s.isTrue("det underflow refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.det(mat([1.0e300, 0.0, 0.0, 1.0e300], 2, 2)) {
+    Ok(d) => s.isTrue("det overflow answers the infinity", d == 1.0 / 0.0),
+    Err(e) => s.isTrue("det overflow refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.det(mat([2.0], 1, 1)) {
+    Ok(d) => s.approx("det 1x1 is the cell", 2.0, d, 0, 0.0),
+    Err(e) => s.isTrue("det 1x1 refused: ${linalg.errText(e)}", false),
+  }
+
+  // --- The arbitrary-precision reference pins: lab/linalg-refgen.py's
+  // committed tables (lab/results/linalg-reference.json), exact
+  // rationals through the same walk. The Hilbert 4 inverse's exact
+  // integers, the Hilbert 5 determinant, the Wilkinson growth matrix's
+  // determinant — each pinned within the conditional numbers'
+  // forward-error bounds.
+  let h4 = mat(hilbertCells(4), 4, 4);
+  match linalg.inv(h4) {
+    Ok(ai) => {
+      // H4⁻¹ = [[16,-120,240,-140],[-120,1200,-2700,1680],[240,-2700,
+      // 6480,-4200],[-140,1680,-4200,2800]] exactly; cond(H4) ~ 1.6e4,
+      // so the pin holds the entries within 1e-6 of the integers.
+      cellsNear(
+        s,
+        "H4 inverse matches the exact integers",
+        ai,
+        [
+          16.0,
+          -120.0,
+          240.0,
+          -140.0,
+          -120.0,
+          1200.0,
+          -2700.0,
+          1680.0,
+          240.0,
+          -2700.0,
+          6480.0,
+          -4200.0,
+          -140.0,
+          1680.0,
+          -4200.0,
+          2800.0,
+        ],
+        1.0e-6,
+      );
+    },
+    Err(e) => s.isTrue("H4 inv refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.solve(h4, mat([1.0, 0.0, 0.0, 0.0], 4, 1)) {
+    Ok(x) => cellsNear(s, "H4 solve e1 matches the exact reference", x, [16.0, -120.0, 240.0, -140.0], 1.0e-6),
+    Err(e) => s.isTrue("H4 solve refused: ${linalg.errText(e)}", false),
+  }
+  let h5 = mat(hilbertCells(5), 5, 5);
+  match linalg.det(h5) {
+    Ok(d) => {
+      // The reference: 3.74929513251509e-12; the relative pin 1e-9
+      // (the product's own condition is the growth factor's, small).
+      s.isTrue(
+        "H5 det within 1e-9 relative of the reference",
+        (d - 3.74929513251509e-12).abs() <= 1.0e-9 * 3.74929513251509e-12,
+      );
+    },
+    Err(e) => s.isTrue("H5 det refused: ${linalg.errText(e)}", false),
+  }
+  let wilk = mat(
+    [1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, 1.0, 1.0],
+    4,
+    4,
+  );
+  match linalg.det(wilk) {
+    Ok(d) => s.approx("Wilkinson det matches the exact reference", 2.0, d, 0, 1.0e-12),
+    Err(e) => s.isTrue("Wilkinson det refused: ${linalg.errText(e)}", false),
+  }
+}
+
+// ------------------------------------------------------------------- f32 --
+
+fn f32Suite(mut s: test.Suite) {
+  let spd2 = mat32([4.0, 2.0, 2.0, 5.0], 2, 2);
+  match linalg.choleskyF32(spd2, linalg.Uplo.Lower) {
+    Ok(f) => cellsNear32(s, "f32 cholesky lower exact", f.t, [2.0, 0.0, 1.0, 2.0], 0.0),
+    Err(e) => s.isTrue("f32 cholesky refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.choleskyF32(spd2, linalg.Uplo.Upper) {
+    Ok(f) => cellsNear32(s, "f32 cholesky upper exact", f.t, [2.0, 1.0, 0.0, 2.0], 0.0),
+    Err(e) => s.isTrue("f32 cholesky upper refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.choleskyF32(spd2, linalg.Uplo.Lower) {
+    Ok(f) => match linalg.choSolveF32(f, mat32([10.0, 9.0], 2, 1)) {
+      Ok(x) => cellsNear32(s, "f32 choSolve exact", x, [2.0, 1.0], 0.0),
+      Err(e) => s.isTrue("f32 choSolve refused: ${linalg.errText(e)}", false),
+    },
+    Err(_) => return,
+  }
+  s.isTrue("f32 isPositiveDefinite true on the SPD", linalg.isPositiveDefiniteF32(spd2));
+  s.isTrue(
+    "f32 isPositiveDefinite false on the indefinite",
+    !linalg.isPositiveDefiniteF32(mat32([1.0, 2.0, 2.0, 1.0], 2, 2)),
+  );
+  match linalg.qrF32(mat32([3.0, 4.0], 2, 1)) {
+    Ok(f) => {
+      cellsNear32(s, "f32 qr compact form exact", f.qr, [-5.0, 0.5], 0.0);
+      s.approx("f32 qr tau within a hair of 1.6", 1.6, f.tau[0] as f64, 0, 1.0e-7);
+    },
+    Err(e) => s.isTrue("f32 qr refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.solveLowerF32(mat32([2.0, 99.0, 1.0, 4.0], 2, 2), mat32([4.0, 11.0], 2, 1)) {
+    Ok(x) => cellsNear32(s, "f32 solveLower exact", x, [2.0, 2.25], 0.0),
+    Err(e) => s.isTrue("f32 solveLower refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.solveUpperF32(mat32([2.0, 1.0, 99.0, 4.0], 2, 2), mat32([6.5, 11.0], 2, 1)) {
+    Ok(x) => cellsNear32(s, "f32 solveUpper exact", x, [1.875, 2.75], 0.0),
+    Err(e) => s.isTrue("f32 solveUpper refused: ${linalg.errText(e)}", false),
+  }
+  let ls6 = mat32(
+    [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0],
+    6,
+    3,
+  );
+  match linalg.lstSqF32(ls6, mat32([1.0, -2.0, 3.0, -1.0, 4.0, 1.0], 6, 1)) {
+    Ok(sol) => {
+      s.eq("f32 lstSq rank", 3, sol.rank);
+      cellsNear32(s, "f32 lstSq recovers the exact solution", sol.x, [1.0, -2.0, 3.0], 1.0e-4);
+    },
+    Err(e) => s.isTrue("f32 lstSq refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.detF32(mat32([4.0, 2.0, 2.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0], 3, 3)) {
+    Ok(d) => s.approx("f32 det matches the exact reference", 8.0, d as f64, 0, 1.0e-5),
+    Err(e) => s.isTrue("f32 det refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.invF32(mat32([4.0, 0.0, 0.0, 0.5], 2, 2)) {
+    Ok(ai) => cellsNear32(s, "f32 inv exact dyadic", ai, [0.25, 0.0, 0.0, 2.0], 0.0),
+    Err(e) => s.isTrue("f32 inv refused: ${linalg.errText(e)}", false),
+  }
+  match linalg.invF32(mat32([1.0, 2.0, 2.0, 4.0], 2, 2)) {
+    Ok(_) => s.isTrue("f32 inv singular must refuse", false),
+    Err(e) => match e {
+      linalg.LinErr.Singular => s.isTrue("f32 inv singular refuses Singular", true),
+      _ => s.isTrue("f32 inv singular refuses Singular, got ${linalg.errText(e)}", false),
+    },
+  }
+  // The 4x4 Hilbert system's solve through cholesky: the scaled residual
+  // holds at the f32 width, the answer near the known solution.
+  let mut hCells: Array[f32] = Array.new(16, 0.0);
+  let mut i = 0;
+  while i < 4 {
+    let mut j = 0;
+    while j < 4 {
+      hCells[i * 4 + j] = 1.0 / (i + j + 1) as f32;
+      j += 1;
+    }
+    i += 1;
+  }
+  let h4 = mat32(hCells, 4, 4);
+  let ones = mat32([1.0, 1.0, 1.0, 1.0], 4, 1);
+  let b = match densef32.matmul(h4, ones) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  match linalg.choleskyF32(h4, linalg.Uplo.Lower) {
+    Ok(f) => match linalg.choSolveF32(f, b) {
+      Ok(x) => cellsNear32(s, "f32 H4 choSolve near ones", x, [1.0, 1.0, 1.0, 1.0], 1.0e-3),
+      Err(e) => s.isTrue("f32 H4 choSolve refused: ${linalg.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("f32 H4 cholesky refused: ${linalg.errText(e)}", false),
+  }
+}
+
+// ------------------------------------------------------------------ main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  f64Suite(s);
+  f32Suite(s);
+  println(s.report());
+  return s.exitCode();
+}

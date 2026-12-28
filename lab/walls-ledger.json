@@ -3052,6 +3052,27 @@
       "harness": "lab/kernels170-perfrev2-ab.mjs (--baseline <pre-change checkout>)",
       "reason": "the perfrev2 lane's A/B for the two medium restructures the first perfrev survey left report-only: the broadcast general-strided fallback's odometer walk (the per-cell mixed-radix decomposition gone; the div/rem integer pre-scans ride the same odometer and still complete before any write; the fast paths untouched) lands at 1.30-2.06x on V8 and 1.26-1.82x on wasmtime across the four broadcast configs, the deeper the rank the bigger the win, and the mixed i8/i16 GEMM's four-column register block (mmTileT's shape, the flags folded into per-operand strides) lands at 1.72-1.79x on V8 and 1.48-1.74x on wasmtime; the checksum lines are byte-identical across every arm and the naive arms pin the old algorithms' own cost beside each lever",
       "note": "taken 2026-12-28 in a falling-load window (load_1m 3.2 at the start, 2.6 at the end; the machine still carries sibling lanes) with every config 5/5 healthy rounds and calibration 0.97-1.05; ratios reproduce across three runs of the harness within a hundredth; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
+    },
+    {
+      "record": "linalg-blocked.json",
+      "kind": "absolute",
+      "harness": "lab/linalg-blocked-ab.mjs",
+      "engines": "rho on V8 (in-process, one instance per arm, min-of-3 interleaved rounds with a calibration reading between rounds) and wasmtime (the same module at passes and at one pass, the spawn compile in both walls, the per-pass work the ratios read); two arms per size - the landed blocked LU (panel width 64 from size 96, the trailing update through kernels' gemm.matmulInto) and the same package source with the harness's tuning number LINALG_BLOCK re-spelled to 0 (the pure unblocked walk)",
+      "note": "the item-188 blocked-law gate: a blocked routine shown faster than its own unblocked form on large matrices, the threshold recorded - the interleave-carried ratios are the claims (blocked over unblocked per size, per engine), the threshold row names the smallest size where the win holds through every larger size, the in-driver scaled-residual bound runs before any timing, each arm's checksum line is byte-identical across V8 and wasmtime, and the unblocked arm is bit-identical to the in-script JS reference twin of the walk; every absolute wall is provisional under the load the run's start named (the committed run's 1-minute load average is in the record's load_note, the per-round calibration ratios beside the numbers)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/linalg-blocked-ab.mjs",
+          "--out",
+          "{out}/linalg-blocked.json"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8.1024.ratio (blocked over unblocked per pass)",
+          "thresholdN",
+          "wasmtime.1024.ratio"
+        ]
+      }
     }
   ]
 }

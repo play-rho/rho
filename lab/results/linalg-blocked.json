@@ -1,0 +1,564 @@
+{
+ "lane": "linalg-blocked",
+ "date": "2026-12-28",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "load_note": "1-minute load average 5.63 at the run's start; only within-record ratios are claims, every absolute wall is provisional under its load",
+ "method": "lab/linalg-blocked-ab.mjs — the linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemm.matmulInto, the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr), then passes of factorization + one solve, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win — the landed width law's per-family floors sit at or below the measured thresholds.",
+ "sizes": [
+  32,
+  64,
+  96,
+  128,
+  256,
+  512,
+  1024
+ ],
+ "passesPerSize": {
+  "32": 8,
+  "64": 6,
+  "96": 4,
+  "128": 3,
+  "256": 2,
+  "512": 1,
+  "1024": 1
+ },
+ "thresholds": {
+  "lu": 128,
+  "chol": 128,
+  "qr": 256
+ },
+ "jsTwinParity": true,
+ "jsTwinParityRows": [
+  {
+   "n": 32,
+   "match": true,
+   "rhoXor": "1",
+   "jsXor": "1"
+  },
+  {
+   "n": 64,
+   "match": true,
+   "rhoXor": "9007199254740984",
+   "jsXor": "9007199254740984"
+  },
+  {
+   "n": 96,
+   "match": true,
+   "rhoXor": "9007199254740986",
+   "jsXor": "9007199254740986"
+  },
+  {
+   "n": 128,
+   "match": true,
+   "rhoXor": "9007199254740990",
+   "jsXor": "9007199254740990"
+  },
+  {
+   "n": 256,
+   "match": true,
+   "rhoXor": "11",
+   "jsXor": "11"
+  },
+  {
+   "n": 512,
+   "match": true,
+   "rhoXor": "6",
+   "jsXor": "6"
+  },
+  {
+   "n": 1024,
+   "match": true,
+   "rhoXor": "18",
+   "jsXor": "18"
+  }
+ ],
+ "v8": {
+  "lu": {
+   "32": {
+    "unblocked": 0.027,
+    "blocked": 0.028,
+    "ratio": 1.0394
+   },
+   "64": {
+    "unblocked": 0.137,
+    "blocked": 0.138,
+    "ratio": 1.0069
+   },
+   "96": {
+    "unblocked": 0.443,
+    "blocked": 0.447,
+    "ratio": 1.0087
+   },
+   "128": {
+    "unblocked": 0.892,
+    "blocked": 0.688,
+    "ratio": 0.7722
+   },
+   "256": {
+    "unblocked": 10.078,
+    "blocked": 3.878,
+    "ratio": 0.3848
+   },
+   "512": {
+    "unblocked": 169.546,
+    "blocked": 29.626,
+    "ratio": 0.1747
+   },
+   "1024": {
+    "unblocked": 2008.061,
+    "blocked": 172.68,
+    "ratio": 0.086
+   },
+   "thresholdN": 128
+  },
+  "chol": {
+   "32": {
+    "unblocked": 0.027,
+    "blocked": 0.03,
+    "ratio": 1.1104
+   },
+   "64": {
+    "unblocked": 0.108,
+    "blocked": 0.114,
+    "ratio": 1.059
+   },
+   "96": {
+    "unblocked": 0.339,
+    "blocked": 0.347,
+    "ratio": 1.0215
+   },
+   "128": {
+    "unblocked": 0.764,
+    "blocked": 0.665,
+    "ratio": 0.8704
+   },
+   "256": {
+    "unblocked": 7.274,
+    "blocked": 4.747,
+    "ratio": 0.6526
+   },
+   "512": {
+    "unblocked": 39.11,
+    "blocked": 32.585,
+    "ratio": 0.8332
+   },
+   "1024": {
+    "unblocked": 309.916,
+    "blocked": 246.766,
+    "ratio": 0.7962
+   },
+   "thresholdN": 128
+  },
+  "qr": {
+   "32": {
+    "unblocked": 0.044,
+    "blocked": 0.047,
+    "ratio": 1.0672
+   },
+   "64": {
+    "unblocked": 0.307,
+    "blocked": 0.303,
+    "ratio": 0.9866
+   },
+   "96": {
+    "unblocked": 0.954,
+    "blocked": 0.996,
+    "ratio": 1.0449
+   },
+   "128": {
+    "unblocked": 3.266,
+    "blocked": 3.16,
+    "ratio": 0.9677
+   },
+   "256": {
+    "unblocked": 51.453,
+    "blocked": 35.096,
+    "ratio": 0.6821
+   },
+   "512": {
+    "unblocked": 629.258,
+    "blocked": 335.046,
+    "ratio": 0.5324
+   },
+   "1024": {
+    "unblocked": 6016.739,
+    "blocked": 2999.594,
+    "ratio": 0.4985
+   },
+   "thresholdN": 256
+  }
+ },
+ "calibration": [
+  {
+   "ratio": 0.991,
+   "counted": true
+  },
+  {
+   "ratio": 0.993,
+   "counted": true
+  },
+  {
+   "ratio": 0.984,
+   "counted": true
+  },
+  {
+   "ratio": 0.984,
+   "counted": true
+  },
+  {
+   "ratio": 0.99,
+   "counted": true
+  },
+  {
+   "ratio": 0.978,
+   "counted": true
+  },
+  {
+   "ratio": 0.988,
+   "counted": true
+  },
+  {
+   "ratio": 0.993,
+   "counted": true
+  },
+  {
+   "ratio": 0.996,
+   "counted": true
+  },
+  {
+   "ratio": 0.995,
+   "counted": true
+  },
+  {
+   "ratio": 0.99,
+   "counted": true
+  },
+  {
+   "ratio": 0.992,
+   "counted": true
+  },
+  {
+   "ratio": 0.992,
+   "counted": true
+  },
+  {
+   "ratio": 0.993,
+   "counted": true
+  },
+  {
+   "ratio": 0.981,
+   "counted": true
+  },
+  {
+   "ratio": 1.013,
+   "counted": true
+  },
+  {
+   "ratio": 1.015,
+   "counted": true
+  },
+  {
+   "ratio": 1.029,
+   "counted": true
+  },
+  {
+   "ratio": 1.026,
+   "counted": true
+  },
+  {
+   "ratio": 1.03,
+   "counted": true
+  },
+  {
+   "ratio": 1.035,
+   "counted": true
+  },
+  {
+   "ratio": 1.038,
+   "counted": true
+  },
+  {
+   "ratio": 1.026,
+   "counted": true
+  },
+  {
+   "ratio": 1.035,
+   "counted": true
+  },
+  {
+   "ratio": 1.031,
+   "counted": true
+  },
+  {
+   "ratio": 1.034,
+   "counted": true
+  },
+  {
+   "ratio": 1.039,
+   "counted": true
+  },
+  {
+   "ratio": 1.038,
+   "counted": true
+  },
+  {
+   "ratio": 1.019,
+   "counted": true
+  },
+  {
+   "ratio": 1.043,
+   "counted": true
+  },
+  {
+   "ratio": 1.045,
+   "counted": true
+  },
+  {
+   "ratio": 1.044,
+   "counted": true
+  },
+  {
+   "ratio": 1.037,
+   "counted": true
+  },
+  {
+   "ratio": 1.027,
+   "counted": true
+  },
+  {
+   "ratio": 1.016,
+   "counted": true
+  },
+  {
+   "ratio": 1.036,
+   "counted": true
+  },
+  {
+   "ratio": 1.041,
+   "counted": true
+  },
+  {
+   "ratio": 1.037,
+   "counted": true
+  },
+  {
+   "ratio": 1.037,
+   "counted": true
+  },
+  {
+   "ratio": 1.043,
+   "counted": true
+  },
+  {
+   "ratio": 1.048,
+   "counted": true
+  },
+  {
+   "ratio": 1.018,
+   "counted": true
+  },
+  {
+   "ratio": 1.071,
+   "counted": true
+  },
+  {
+   "ratio": 1.062,
+   "counted": true
+  },
+  {
+   "ratio": 0.994,
+   "counted": true
+  },
+  {
+   "ratio": 1.032,
+   "counted": true
+  },
+  {
+   "ratio": 1.038,
+   "counted": true
+  },
+  {
+   "ratio": 1.036,
+   "counted": true
+  },
+  {
+   "ratio": 1.016,
+   "counted": true
+  },
+  {
+   "ratio": 1.039,
+   "counted": true
+  },
+  {
+   "ratio": 1.043,
+   "counted": true
+  },
+  {
+   "ratio": 1.029,
+   "counted": true
+  },
+  {
+   "ratio": 1.047,
+   "counted": true
+  },
+  {
+   "ratio": 1.037,
+   "counted": true
+  },
+  {
+   "ratio": 1.032,
+   "counted": true
+  },
+  {
+   "ratio": 1.003,
+   "counted": true
+  },
+  {
+   "ratio": 1.032,
+   "counted": true
+  },
+  {
+   "ratio": 1.049,
+   "counted": true
+  },
+  {
+   "ratio": 1.052,
+   "counted": true
+  },
+  {
+   "ratio": 1.039,
+   "counted": true
+  },
+  {
+   "ratio": 1.057,
+   "counted": true
+  },
+  {
+   "ratio": 1.058,
+   "counted": true
+  },
+  {
+   "ratio": 1.032,
+   "counted": true
+  }
+ ],
+ "calibrationCounted": 63,
+ "wasmtime": {
+  "lu": {
+   "32": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "64": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "96": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "128": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "256": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "512": {
+    "unblocked": 348.713,
+    "blocked": null,
+    "ratio": null
+   },
+   "1024": {
+    "unblocked": 1380.915,
+    "blocked": null,
+    "ratio": null
+   }
+  },
+  "chol": {
+   "32": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "64": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "96": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "128": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "256": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "512": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "1024": {
+    "unblocked": 153.445,
+    "blocked": 70.78,
+    "ratio": 0.4613
+   }
+  },
+  "qr": {
+   "32": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "64": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "96": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "128": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "256": {
+    "unblocked": null,
+    "blocked": null,
+    "ratio": null
+   },
+   "512": {
+    "unblocked": 251.123,
+    "blocked": 58.733,
+    "ratio": 0.2339
+   },
+   "1024": {
+    "unblocked": 2867.722,
+    "blocked": 462.645,
+    "ratio": 0.1613
+   }
+  }
+ }
+}

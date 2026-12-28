@@ -11,7 +11,13 @@ forms, `map`/`zipMap`, comparisons answering masks, and the no-temporary
 (`dot`, `matmul`, the `norm`/`norm1`/`normInf` norms), the transposing
 copy, and the windows and broadcasting — `window`/`row`/`col` sub-array
 reads, `broadcastTo` and the broadcast zips with their no-temporary
-`*BroadcastInto` twins. Layered on `@rho-libs/kernels`: the f64/f32/i32
+`*BroadcastInto` twins. Beside the array faces, the `ndarray/linalg`
+module is the dense linear algebra: the LU, Cholesky and Householder QR
+factorizations answering reusable factor handles with their in-place
+`*Into` forms, the solvers and least squares riding them, and the
+derived functions — inverse, determinant, rank, the condition estimate,
+the matrix power and the pivoted rank-revealing QR — at both float
+widths. Layered on `@rho-libs/kernels`: the f64/f32/i32
 arithmetic rides its widened cores — the vector `*Into` family, the
 reduction folds, `dot` and the gemm — while i64 and the walks the
 kernels do not ship are ordinary loops the vectorizer handles. Pure
@@ -79,6 +85,7 @@ repository's
 | `ndarray/densei64` | `i64` | the same set, exact wide integers |
 | `ndarray/storage` | all `Cell` rows | the error vocabulary (`NdError`), the owning buffer (`NdBuffer`) and the two-case storage enum (`NdStorage`) |
 | `ndarray/array` | all `Cell` rows | the single `NdArray[T: Cell]` handle over the storage slot, its O(1) views, the borrowing accessors, the pin entry point, equality and clone |
+| `ndarray/linalg` | `f64` + `f32` | the dense factorizations and solvers over the `dense`/`densef32` faces: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr` |
 
 Each module carries the same surface: `from`/`zeros`/`filled` constructors,
 the `NdArray` struct with `shape`/`rank`/`len`/`dim`/`get`/`set`/
@@ -437,6 +444,120 @@ payload with the nothing-written proofs, the wrap and NaN corners, and
 the Into walk held to a rank-shaped cost — the tools leg's IR walker
 pins every `*BroadcastInto` form and every broadcast core to the same
 zero-real-allocation contract the rest of the family carries.
+
+## Dense linear algebra (`ndarray/linalg`)
+
+The `linalg` module is the factorization-and-solver layer beside the
+array faces, over the two float rows (`dense`'s f64 and `densef32`'s
+f32 — every f64 function has its `…F32` twin). The factorizations
+answer reusable objects: `lu` (partial pivoting, the permutation as a
+pivot array, `P·A = L·U`) answers `LuFac`, `cholesky` (lower or upper,
+one triangle read) answers `CholFac`, `qr` (Householder reflections,
+the compact form and the separated `qrQ`/`qrR`) answers `QrFac`, and
+`qrPivot` (the norm-revealing column order) answers `QrPivotFac` with
+its rank. A handle is solved many times: `luSolve`/`solve` ride the LU,
+`solveLower`/`solveUpper` the stored triangles, `choSolve` the
+Cholesky, `qrSolve` the least-squares normal system, `qrPivotSolve`
+the pivoted one, and `lstSq` answers `LsSol` — the basic solution with
+the rank reported. The derived functions are `inv`, `det`, `rank`,
+`cond` (the one-norm condition estimate: `est ≤ cond₁ ≤ n·est` on a
+healthy run, `Singular` on an exactly singular input),
+`matrixPower` (zero, negative — through the LU — and the binary
+square-and-multiply), and `isPositiveDefinite` (a Cholesky attempt,
+no factor built). Every `*Into` form factors the caller's buffer in
+place: `luInto`'s answer and the caller's handle share the one buffer
+under the dense array's law (assignment shares), and a factorization
+refusal leaves the buffer's cells exactly as the walk abandoned them.
+
+Every routine answers `Result` with the one error type `LinErr` —
+`ShapeMismatch(axis, got, want)`, `Singular`,
+`NotPositiveDefinite`, `RankDeficient(rank)`, `NotFinite` — and the
+IEEE law holds: a NaN or infinite input answers `NotFinite` (each
+routine scans its own inputs before any write), `det` underflows to
+zero and overflows to an infinity by the same honest rule, and no NaN
+or infinity ever reaches a caller as a silent finite wrong answer.
+
+The tolerances are stated numbers, pinned defaults. Every rank
+decision compares a pivot against the relative tolerance
+
+```
+tol = ||A||∞ · ε · max(m, n)        ε = 2^-53 (f64 row), 2^-24 (f32 row)
+```
+
+(`||A||∞` the induced infinity norm, the largest absolute row sum).
+Every routine that makes such a decision takes an optional tolerance
+argument (`tol: Option[f64]`, default `None`): `None` is the formula's
+number, `Some(t)` replaces it whole — `Some(0.0)` is the strict law
+where only an exact zero pivot refuses — and a negative value rides as
+zero. The defaults are surface: the suites pin them against the
+formula.
+
+Each routine's backward error is bounded in the form
+`c · ε · max(m, n) · ||A||∞` with the multiple named in the routine's
+contract: the partial-pivoting LU family names `c = 2·g` with `g` the
+pivoting growth factor the factorization's own pivot magnitudes bound
+(partial pivoting's growth on real systems is modest — the tests hold
+a growth-2 system), the Householder QR and Cholesky families name the
+growth-free `c = 12`, and `det` names the pivot product's `c = 2·g`.
+The reference tests hold every solver's relative residual
+`||Ax − b|| / (||A||·||x|| + ||b||)` within `100 · ε · max(m, n)`
+against systems with known solutions and against an
+arbitrary-precision reference (the exact Hilbert-inverse and
+determinant tables in `lab/results/linalg-reference.json`, generated
+by `lab/linalg-refgen.py`).
+
+Above their measured block thresholds the factorizations run blocked:
+the panel through the diagonal rides the unblocked walk, the trailing
+update rides the kernels package's GEMM. The thresholds are measured,
+not guessed — `lab/results/linalg-blocked.json` records the
+blocked-vs-unblocked A/B per routine and width, and the landed width
+law sits at or below the measured wins (LU and Cholesky blocked from
+n = 128, QR from n = 256, block width 64; below the floor a routine is
+the unblocked walk itself). Both forms are deterministic — one fixed
+bit pattern per input under every build and engine; where the GEMM's
+rounded block sum replaces the step-by-step chain the two forms differ
+in the last bits, a documented per-form rounding, not a pinned one.
+
+```rho
+import "ndarray/dense";
+import "ndarray/linalg";
+
+fn main() -> i32 {
+  let a = match dense.from([2.0, 1.0, 1.0, 3.0], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let b = match dense.from([5.0, 10.0], [2, 1]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match linalg.solve(a, b) {
+    Ok(x) => println("${x}"),
+    Err(e) => println("refused: ${linalg.errText(e)}"),
+  }
+  match linalg.det(a) {
+    Ok(d) => println("${d}"),
+    Err(e) => println("refused: ${linalg.errText(e)}"),
+  }
+  0
+}
+```
+
+Prints `[[1.0], [3.0]]` — the solve of the 2x2 (2·1 + 1·3 = 5,
+1·1 + 3·3 = 10, the exact answer, one column of right-hand sides in,
+one column of solution out); then `5.0` — the determinant
+2·3 − 1·1. `rho test tests/ndarray` compiles and runs the suites that
+pin the whole surface.
+
+The tests compile and run the whole surface (`tests/ndarray/
+linalg-*.test.rho`): the exact small systems bit for bit at both
+widths, the `P·A = L·U` and `Q·R` reconstructions, every typed refusal
+matched by variant and payload with the partial-state law, the forced
+pivot swap and the growth-2 system, the Hilbert systems against the
+exact reference tables, the tolerance boundary one epsilon either way,
+the in-place buffer sharing, and the phase-two derived battery — rank,
+the condition estimate within its Hager factor, the matrix powers, the
+pivoted QR's rank reveal and permutation.
 
 ## Compatibility
 
