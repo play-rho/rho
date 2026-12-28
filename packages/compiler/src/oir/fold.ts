@@ -597,17 +597,78 @@ function foldReinterpret(wasm: WasmVal, a: ConstVal): ConstVal | undefined {
 }
 
 
-function constOf(v: OirValue): ConstVal | undefined {
-  if (v.heap || v.kind !== "instr" || v.instr === undefined || v.instr.dead) return undefined;
+function constOf(v: OirValue, agreed: Map<OirValue, ConstVal> | undefined): ConstVal | undefined {
+  if (v.heap) return undefined;
+  if (v.kind === "param") {
+    // The join-merge law's positive half: a block argument every incoming
+    // edge hands the same constant to IS that constant — the agreement is
+    // the merge, and the reads fold against it exactly as the MIR pass's
+    // per-region tables folded an agreed join. A loop header's argument
+    // follows the same rule (both the enter and the latch hand the same
+    // value, so the carried value never changes across iterations).
+    return agreed?.get(v);
+  }
+  if (v.kind !== "instr" || v.instr === undefined || v.instr.dead) return undefined;
   const raw = v.instr.raw;
   if (raw.k !== "const") return undefined;
   if (raw.wasm === "v128") return undefined;
   return { wasm: raw.wasm, v: raw.value };
 }
 
+/**
+ * The agreeing-param constant table: for every block argument whose every
+ * incoming edge hands the same constant (bit-exact — the float key reads
+ * the bit pattern, so `-0.0` and `+0.0` stay apart), the argument's
+ * constant. An edge that hands a non-constant, a heap value, or a
+ * disagreeing pair leaves the argument out (the reads stay opaque).
+ */
+function agreeingParamConsts(oir: OirFunc): Map<OirValue, ConstVal> {
+  const out = new Map<OirValue, ConstVal>();
+  // A brk edge's spill stores write the carrier row with the brk path's own
+  // value AFTER the edges' hands were registered — the row's writers are not
+  // only the incoming edges' stores, and a read of the row materializes from
+  // the last store, spill included. A spill-carried argument never folds.
+  const spilled = new Set<OirValue>();
+  for (const b of oir.blocks) {
+    const t = b.term;
+    if (t === null) continue;
+    if (t.k === "branch") {
+      const edges = t.shape === "switch" ? t.edges : [t.t, t.f];
+      for (const e of edges) for (const rec of e.spill ?? []) spilled.add(rec.dst);
+    }
+    if (t.k === "jump") for (const rec of t.edge.spill ?? []) spilled.add(rec.dst);
+  }
+  for (const b of oir.blocks) {
+    if (b.params.length === 0 || b.edgesIn.length === 0) continue;
+    for (let i = 0; i < b.params.length; i++) {
+      const p = b.params[i]!;
+      if (p.heap || spilled.has(p)) continue;
+      let agreed: ConstVal | undefined;
+      let ok = true;
+      for (const e of b.edgesIn) {
+        const handed = e.args[i];
+        if (handed === undefined || handed.heap) { ok = false; break; }
+        let c: ConstVal | undefined;
+        if (handed.kind === "instr" && handed.instr !== undefined && !handed.instr.dead) {
+          const raw = handed.instr.raw;
+          if (raw.k === "const" && raw.wasm !== "v128") c = { wasm: raw.wasm, v: raw.value };
+        }
+        if (c === undefined) { ok = false; break; }
+        if (agreed === undefined) { agreed = c; continue; }
+        if (agreed.wasm !== c.wasm) { ok = false; break; }
+        if (c.wasm === "f32" || c.wasm === "f64") {
+          if (floatConstBits(c.wasm, c.v as number) !== floatConstBits(agreed.wasm, agreed.v as number)) { ok = false; break; }
+        } else if (agreed.v !== c.v) { ok = false; break; }
+      }
+      if (ok && agreed !== undefined) out.set(p, agreed);
+    }
+  }
+  return out;
+}
+
 /** Fold one instruction in place when every operand is a known constant;
  * answers whether the rewrite landed. */
-function foldOne(s: OirInstr): boolean {
+function foldOne(s: OirInstr, agreed: Map<OirValue, ConstVal>): boolean {
   if (s.dead || s.dst === null) return false;
   const raw = s.raw;
   let res: ConstVal | undefined;
@@ -618,8 +679,8 @@ function foldOne(s: OirInstr): boolean {
       // marker. GVN may still common two identical sites.
       if (isOverflowCheckedBinop(raw)) return false;
       if (s.operands.length !== 2) return false;
-      const a = constOf(s.operands[0]!);
-      const c = constOf(s.operands[1]!);
+      const a = constOf(s.operands[0]!, agreed);
+      const c = constOf(s.operands[1]!, agreed);
       if (a === undefined || c === undefined) return false;
       if (a.wasm !== raw.wasm || c.wasm !== raw.wasm) return false;
       res = foldBinop(raw.op, raw.wasm, raw.mask, a, c);
@@ -627,7 +688,7 @@ function foldOne(s: OirInstr): boolean {
     }
     case "unop": {
       if (s.operands.length !== 1) return false;
-      const a = constOf(s.operands[0]!);
+      const a = constOf(s.operands[0]!, agreed);
       if (a === undefined || a.wasm !== raw.wasm) return false;
       res = foldUnop(raw.op, raw.wasm, raw.mask, a);
       break;
@@ -635,21 +696,21 @@ function foldOne(s: OirInstr): boolean {
     case "convert": {
       if (raw.from.kind !== "prim" || raw.to.kind !== "prim" || raw.to.wasm === "none") return false;
       if (s.operands.length !== 1) return false;
-      const a = constOf(s.operands[0]!);
+      const a = constOf(s.operands[0]!, agreed);
       if (a === undefined) return false;
       res = foldConvert(raw.from.name, raw.to.name, a);
       break;
     }
     case "convertInt": {
       if (s.operands.length !== 1) return false;
-      const a = constOf(s.operands[0]!);
+      const a = constOf(s.operands[0]!, agreed);
       if (a === undefined) return false;
       res = foldConvertInt(raw.to, a);
       break;
     }
     case "reinterpret": {
       if (raw.wasm === "v128" || s.operands.length !== 1) return false;
-      const a = constOf(s.operands[0]!);
+      const a = constOf(s.operands[0]!, agreed);
       if (a === undefined || a.wasm !== raw.wasm) return false;
       res = foldReinterpret(raw.wasm, a);
       break;
@@ -730,15 +791,101 @@ export interface FoldGvnReport {
   commoned: number;
 }
 
+/**
+ * The bounded dead-binding cleanup, the moved constprop step's own (the
+ * shape strength.ts's post-pass DCE established and the MIR pass's
+ * cleanupOrphans carried): a fold or a common takes the last reader away
+ * from the rewritten instruction's operands, and write-once pure scalar
+ * producers with no reader left anywhere are marked dead, cascading
+ * through their own operands. Only the declared-pure scalar kinds are
+ * removable — no heap traffic, no control flow, no trap, no call — so
+ * everything removed is computation the balance verifier need not see
+ * (the legalizer skips dead instructions; the materialized body is the
+ * original minus the orphans).
+ *
+ * On the SSA form the cleanup is simpler than the MIR pass's: a slot copy
+ * has dissolved into a def-use edge, so `loadLocal`/`storeLocal` producers
+ * do not exist here — an unread value's producer becomes an unread value,
+ * and the cascade is a use-count walk over the value graph. Block-argument
+ * hand-offs, spill sources, branch conditions and return sources are uses
+ * (an edge-counted value never prunes); a value used only by a dead
+ * instruction loses that use when the instruction dies.
+ */
+function pruneOrphans(oir: OirFunc): void {
+  const removable = (s: OirInstr): boolean =>
+    !s.dead && s.dst !== null && !s.dst.heap && pureKey(s) !== undefined;
+  // Use counts over the LIVE instructions and the terminators (the same
+  // enumeration OirUseIndex builds: operands, dst2, conditions, edge args,
+  // spill sources, return values).
+  const counts = new Map<OirValue, number>();
+  const note = (v: OirValue | undefined): void => {
+    if (v === undefined) return;
+    counts.set(v, (counts.get(v) ?? 0) + 1);
+  };
+  for (const b of oir.blocks) {
+    for (const s of b.instrs) {
+      if (s.dead) continue;
+      for (const o of s.operands) note(o);
+      if (s.dst2 !== undefined) note(s.dst2);
+    }
+    const t = b.term;
+    if (t === null) continue;
+    if (t.k === "branch") {
+      note(t.cond);
+      const edges = t.shape === "switch" ? t.edges : [t.t, t.f];
+      for (const edge of edges) {
+        for (const a of edge.args) note(a);
+      }
+    }
+    if (t.k === "jump") {
+      for (const a of t.edge.args) note(a);
+      for (const rec of t.edge.spill ?? []) note(rec.src);
+    }
+    if (t.k === "return" && t.val !== null) note(t.val);
+  }
+  const defOf = (v: OirValue | undefined): OirInstr | undefined =>
+    v !== undefined && v.kind === "instr" && v.instr !== undefined && !v.instr.dead ? v.instr : undefined;
+  // The cascade: a candidate with zero uses dies, its operands' counts
+  // drop, and a producer whose count hit zero joins the worklist. A value
+  // read by a terminator or an edge never reaches zero.
+  const work: OirInstr[] = [];
+  for (const b of oir.blocks) {
+    for (const s of b.instrs) {
+      if (removable(s) && (counts.get(s.dst!) ?? 0) === 0) work.push(s);
+    }
+  }
+  while (work.length > 0) {
+    const s = work.pop()!;
+    if (s.dead || s.dst === null) continue;
+    if ((counts.get(s.dst) ?? 0) !== 0) continue; // pushed twice; the first pop killed it
+    s.dead = true;
+    for (const o of s.operands) {
+      const c = counts.get(o);
+      if (c === undefined) continue; // already at zero
+      if (c > 1) {
+        counts.set(o, c - 1);
+        continue;
+      }
+      counts.delete(o);
+      const prod = defOf(o);
+      if (prod !== undefined && removable(prod)) work.push(prod);
+    }
+  }
+}
+
 /** The fold-and-GVN rewrite: fold the declared table's constant
- * computations, then common pure non-heap computations whose identical
- * def dominates them (global value numbering over the def-use graph). */
+ * computations (block arguments whose every incoming edge hands the same
+ * constant fold as that constant — the join-merge law's positive half),
+ * then common pure non-heap computations whose identical def dominates
+ * them (global value numbering over the def-use graph), then prune the
+ * orphans the rewrites left behind. */
 export function foldAndGvn(oir: OirFunc): FoldGvnReport {
   const report: FoldGvnReport = { folded: 0, commoned: 0 };
+  const agreed = agreeingParamConsts(oir);
   // Constant folding, one pass over every instruction.
   for (const b of oir.blocks) {
     for (const s of b.instrs) {
-      if (foldOne(s)) report.folded++;
+      if (foldOne(s, agreed)) report.folded++;
     }
   }
   // Scoped GVN over the dominator tree, walked on an explicit frame
@@ -811,6 +958,21 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
   }
   const repSafe = (hit: OirValue): boolean =>
     hit.kind === "instr" && slotDefs.get(hit.slot) === 1;
+  // The step-spell law (the MIR pass's storeFed set, ported): a
+  // computation whose destination value is a block-argument hand-off is
+  // never commoned away. The downstream loop passes read the canonical
+  // update spelling — the carrier's own write at the handing site — and
+  // commoning the step would splice the write onto the earlier twin's
+  // position (or leave the hand-off to the naive edge store, a shape
+  // those gates refuse). The MIR pass's law was function-wide over
+  // storeLocal feeds; on the SSA form the storeLocal spelling a rewrite
+  // must preserve is exactly the edge hand-off.
+  const handOffs = new Set<OirValue>();
+  for (const b of oir.blocks) {
+    for (const e of b.edgesIn) {
+      for (const a of e.args) handOffs.add(a);
+    }
+  }
   const uses = new OirUseIndex(oir);
   // The visible-scope index: every recorded representative on the current
   // dominator-tree path, keyed by its value key, each entry naming its
@@ -851,7 +1013,7 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
         const key = pureKey(s);
         if (key === undefined) continue;
         const hit = lookup(key, fr.block, fr.exclude);
-        if (hit !== undefined) {
+        if (hit !== undefined && !handOffs.has(s.dst)) {
           uses.replace(s.dst, hit);
           s.dead = true;
           report.commoned++;
@@ -883,5 +1045,8 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
     const exclude = regionOfBody.get(child.id) === true ? new Set<number>(allRegionIds) : fr.exclude;
     frames.push({ block: child, childIdx: 0, keys: [], exclude });
   }
+  // The bounded cleanup: the rewrites' orphaned producers die before the
+  // legalizer materializes them.
+  pruneOrphans(oir);
   return report;
 }

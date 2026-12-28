@@ -362,7 +362,21 @@ decision above: the optimizer moves whole, and the move is in flight.
   lands behind the differential gate (`tools/oir-parity.mjs`, fast leg
   `tools/oir-parity.test.mjs` — the corpus at every opt level, SIMD on
   and off, compared under both engines; its A/B records live under
-  `lab/results/`) and deletes its legacy file in the same slice.
+  `lab/results/`) and deletes its legacy file in the same slice. The
+  step-2 engine's rewrites carry the moved constprop's own laws now —
+  the bounded orphan cleanup, the agreeing-join merge (a block argument
+  whose every incoming edge hands the same constant folds as that
+  constant; a spill-carried argument never does — the brk routing
+  writes the row after the hands), and the step-spell law's hand-off
+  protection — all gated by the differential sweep. The pipeline flip
+  itself (the constprop descriptor running the moved pass for every
+  engine, the legacy file deleted) is staged behind the bounds pass's
+  move: the moved spelling reads the loop carriers directly in the
+  access calls' index arguments, and the bounds elision's per-shape
+  producer chases do not yet follow (the elision loses on the loop
+  accesses the moved spelling feeds it) — closing that gap is the
+  bounds pass's move onto the facts interface, the migration's next
+  slice, after which the flip lands with the legacy file's deletion.
   `legacy` stays the default and the byte-identity baseline until the
   last slice's gate clears; `--opt none` remains the scalar oracle both
   engines are debugged against.

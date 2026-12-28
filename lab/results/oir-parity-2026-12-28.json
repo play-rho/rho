@@ -28,14 +28,14 @@
   "node": "v26.15.0",
   "cpus": 12,
   "loadavg_start": [
-   18.591796875,
-   19.83056640625,
-   27.26806640625
+   57.71240234375,
+   55.34765625,
+   47.798828125
   ],
   "loadavg_end": [
-   29.4501953125,
-   24.3291015625,
-   27.8115234375
+   61.078125,
+   56.43505859375,
+   50.20654296875
   ],
   "load_note": "the compile-twice legs are CPU-bound; on a saturated machine the walls are meaningless but the verdicts are not — parity is bytes, never time"
  },
@@ -83,7 +83,7 @@
    }
   },
   "kinds": {},
-  "seconds": "162.6"
+  "seconds": "403.1"
  },
  "verdicts": [
   {
