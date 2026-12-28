@@ -271,16 +271,49 @@ pub fn toBytes(a: AnyArray) -> Array[byte] {
 }
 
 /// The typed answer: the tag checked first (`TagMismatch(found,
-/// expected)`, nothing moves on a refusal), then the decode through the
-/// typed half's own `fromBytes` — the row's store built from the erased
-/// bytes, the shape carried over. This is 0.1's one decode copy on a
-/// match; the zero-copy alias the record names needs a shared-storage
-/// bridge the checker's store-typed parameters do not yet spell.
+/// expected)`, nothing moves on a refusal), then the row's handle over
+/// the erased bytes. A whole contiguous window decodes in one copy —
+/// the erased bytes feed the row's `fromBytes` codec directly. A window
+/// cut (an offset view) rides `toBytes`'s run first — the cut and the
+/// decode, the two copies the bytes doors document. A strided window
+/// (a transpose view) refuses `NotContiguous` — the typed rows' own
+/// view law; `flatten` or the bytes door cut a contiguous run first.
+/// The zero-copy alias the record names needs a shared-storage bridge
+/// the checker's store-typed parameters do not yet spell; the concrete
+/// handover door (`array.owningBytes`) is where a byte-store owner
+/// hands its own array over with nothing copied.
 pub fn asArray[T: protocol.Dtype](a: AnyArray) -> Result[array.NdArray[T], storage.NdError] {
   if a.tag != T.TAG {
     return Err(storage.NdError.TagMismatch(a.tag, T.TAG));
   }
-  return array.fromBytes[T](a.bytes, shape(a));
+  if !isContiguous(a) {
+    return Err(storage.NdError.NotContiguous);
+  }
+  if a.offset == 0 {
+    return array.fromBytes[T](a.bytes, shape(a));
+  }
+  return array.fromBytes[T](toBytes(a), shape(a));
+}
+
+/// The mask row's typed answer: the tag checked against 16
+/// (`TagMismatch` naming found and expected otherwise), the bytes
+/// decoded through the mask row's own normalize law (any nonzero byte
+/// is the true cell). The `as[T]` door refuses the mask row for every
+/// `Dtype` row (no row of the table carries tag 16); this is the
+/// mask's own door, and the numeric operations refuse over the answer
+/// by the missing compute-type bound, named. The view laws are
+/// `asArray`'s.
+pub fn asMask(a: AnyArray) -> Result[array.NdArray[bool], storage.NdError] {
+  if a.tag != 16 {
+    return Err(storage.NdError.TagMismatch(a.tag, 16));
+  }
+  if !isContiguous(a) {
+    return Err(storage.NdError.NotContiguous);
+  }
+  if a.offset == 0 {
+    return array.maskFromBytes(a.bytes, shape(a));
+  }
+  return array.maskFromBytes(toBytes(a), shape(a));
 }
 
 // ------------------------------------------------------------- views ---

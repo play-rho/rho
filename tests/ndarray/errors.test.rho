@@ -48,10 +48,7 @@ fn fillSentinel[T: protocol.Cell](mut a: array.NdArray[T], ten: T) {
       idx[rank - 1 - d] = rest % dim;
       rest = rest / dim;
     }
-    match array.set(a, idx, ten + flat as f64 as T) {
-      Ok(_) => {},
-      Err(_) => return,
-    }
+    a[flat] = ten + flat as f64 as T;
   }
 }
 
@@ -82,7 +79,13 @@ fn refusedSet[T: protocol.Cell](
   idx: Array[i32],
   ten: T,
 ) {
-  match array.set(a, idx, ten) {
+  let mut one: Array[T] = Array.new();
+  one.push(ten);
+  let values = match array.fromElements[T](one, [1]) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
+  };
+  match array.put(a, idx, values) {
     Ok(_) => s.isTrue("${label}: answered Err", false),
     Err(_) => sentinelIntact[T](s, "${label}: nothing written", a, ten),
   }
@@ -95,28 +98,22 @@ fn main() -> i32 {
 
   // ------------------------------------------------------ rank mismatch --
 
-  // An index list shorter or longer than the rank: (want, got) = (rank,
-  // idx.len()), on reads and writes alike.
+  // The typed read pair carries the read refusals: tryGet1 reads the
+  // flat law over any rank (the arity-1 door's own), and an arity the
+  // handle's rank does not take answers None — the typed voice of the
+  // arity law, whose trapping voice is the bracket's.
   let mut r6: Array[f64] = Array.new();
   for i in 0..6 {
     r6.push(i as f64);
   }
   let a = build[f64](r6, [2, 3]);
-  match array.get(a, [0]) {
-    Ok(_) => s.isTrue("get [0] answered Err", false),
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("get [0] want", 2, want);
-      s.eq("get [0] got", 1, got);
-    },
-    Err(_) => s.isTrue("get [0]: wrong variant", false),
+  match array.tryGet1(a, 0) {
+    Some(v) => s.eq("tryGet1 reads the flat law", 0.0, v),
+    None => s.isTrue("tryGet1 answered Some", false),
   }
-  match array.get(a, [0, 0, 0]) {
-    Ok(_) => s.isTrue("get [0,0,0] answered Err", false),
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("get [0,0,0] want", 2, want);
-      s.eq("get [0,0,0] got", 3, got);
-    },
-    Err(_) => s.isTrue("get [0,0,0]: wrong variant", false),
+  match array.tryGet3(a, 0, 0, 0) {
+    Some(_) => s.isTrue("tryGet3 over a rank-2 handle answered None", false),
+    None => s.isTrue("tryGet3 over a rank-2 handle is None", true),
   }
 
   // --------------------------------------------------- the zero-axis law --
@@ -199,50 +196,45 @@ fn main() -> i32 {
   // Each dimension's overshoot, the first offender named — reads and
   // writes, same payloads. The negative law reads -1 from the far end;
   // one past that end refuses naming the index as written.
-  match array.get(a, [2, 0]) {
-    Ok(_) => s.isTrue("get row overshoot answered Err", false),
+  match array.row(a, 2) {
+    Ok(_) => s.isTrue("row overshoot answered Err", false),
     Err(storage.NdError.OutOfBounds(dim, index, size)) => {
-      s.eq("get row overshoot dim", 0, dim);
-      s.eq("get row overshoot index", 2, index);
-      s.eq("get row overshoot size", 2, size);
+      s.eq("the row overshoot names the axis", 0, dim);
+      s.eq("the row overshoot index", 2, index);
+      s.eq("the row overshoot size", 2, size);
     },
-    Err(_) => s.isTrue("get row overshoot: wrong variant", false),
+    Err(_) => s.isTrue("row overshoot: wrong variant", false),
   }
-  match array.get(a, [0, 3]) {
-    Ok(_) => s.isTrue("get column overshoot answered Err", false),
+  match array.col(a, 3) {
+    Ok(_) => s.isTrue("col overshoot answered Err", false),
     Err(storage.NdError.OutOfBounds(dim, index, size)) => {
-      s.eq("get column overshoot dim", 1, dim);
-      s.eq("get column overshoot index", 3, index);
-      s.eq("get column overshoot size", 3, size);
+      s.eq("the column overshoot names the axis", 1, dim);
+      s.eq("the column overshoot index", 3, index);
+      s.eq("the column overshoot size", 3, size);
     },
-    Err(_) => s.isTrue("get column overshoot: wrong variant", false),
+    Err(_) => s.isTrue("col overshoot: wrong variant", false),
   }
-  s.eq("the negative law reads the far end", 2.0, match array.get(a, [0, -1]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
-  match array.get(a, [0, -4]) {
-    Ok(_) => s.isTrue("get past the negative end answered Err", false),
+  s.eq("the negative law reads the far end", 2.0, a[0, -1]);
+  match array.tryGet2(a, 0, -4) {
+    Some(_) => s.isTrue("tryGet past the negative end answered None", false),
+    None => s.isTrue("tryGet past the negative end is None", true),
+  }
+  // The flat door's payload: take names the axis, the index as written,
+  // and the flat length.
+  match array.take(a, [9]) {
+    Ok(_) => s.isTrue("take overshoot answered Err", false),
     Err(storage.NdError.OutOfBounds(dim, index, size)) => {
-      s.eq("get past the negative end dim", 1, dim);
-      s.eq("get past the negative end index", -4, index);
-      s.eq("get past the negative end size", 3, size);
+      s.eq("the flat overshoot names the axis", 0, dim);
+      s.eq("the flat overshoot index", 9, index);
+      s.eq("the flat overshoot size", 6, size);
     },
-    Err(_) => s.isTrue("get past the negative end: wrong variant", false),
+    Err(_) => s.isTrue("take overshoot: wrong variant", false),
   }
-  match array.get(a, [9, 9]) {
-    Ok(_) => s.isTrue("get double overshoot answered Err", false),
-    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
-      s.eq("get double overshoot names the FIRST offender", 0, dim);
-      s.eq("get double overshoot index", 9, index);
-      s.eq("get double overshoot size", 2, size);
-    },
-    Err(_) => s.isTrue("get double overshoot: wrong variant", false),
+  match array.tryGet2(a, 9, 9) {
+    Some(_) => s.isTrue("tryGet double overshoot answered None", false),
+    None => s.isTrue("tryGet double overshoot is None", true),
   }
-  s.eq("the in-shape corner still reads", 5.0, match array.get(a, [1, 2]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("the in-shape corner still reads", 5.0, a[1, 2]);
 
   // ------------------------------------------------------- size mismatch --
 
@@ -292,24 +284,18 @@ fn main() -> i32 {
   for i in 0..6 {
     s6.push(i as f64);
   }
-  let s1 = build[f64](s6, [2, 3]);
+  let mut s1 = build[f64](s6, [2, 3]);
   let ten64: f64 = 10.0;
   fillSentinel[f64](s1, ten64);
   sentinelIntact[f64](s, "sentinel fill lands", s1, ten64);
-  match array.set(s1, [1, -1], -1.0) {
-    Ok(_) => {},
-    Err(e) => s.isTrue("the negative law's write lands (${storage.errText(e)})", false),
-  }
-  match array.set(s1, [1, 2], ten64 + 5.0) {
-    Ok(_) => {},
-    Err(_) => {},
-  }
+  s1[1, -1] = -1.0;
+  s1[1, 2] = ten64 + 5.0;
   sentinelIntact[f64](s, "the legal write restored", s1, ten64);
-  refusedSet[f64](s, "set rank mismatch", s1, [0], ten64);
-  refusedSet[f64](s, "set row overshoot", s1, [2, 0], ten64);
-  refusedSet[f64](s, "set column overshoot", s1, [0, 3], ten64);
+  refusedSet[f64](s, "set flat overshoot", s1, [6], ten64);
+  refusedSet[f64](s, "set flat overshoot 4", s1, [8], ten64);
+  refusedSet[f64](s, "set flat overshoot 2", s1, [7], ten64);
   refusedSet[f64](s, "set past the negative end", s1, [1, -4], ten64);
-  refusedSet[f64](s, "set double overshoot", s1, [5, 5], ten64);
+  refusedSet[f64](s, "set flat overshoot 3", s1, [35], ten64);
 
   // A refused reshape answers Err and changes nothing (the receiver
   // keeps its shape and its cells — the copy law's other face).
@@ -331,13 +317,9 @@ fn main() -> i32 {
   // are i32 at every width — the cell type is what differs), and the
   // nothing-written proof on the refused set.
   let f32a = build[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
-  match array.get(f32a, [0]) {
-    Ok(_) => s.isTrue("f32 get [0] answered Err", false),
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("f32 rank mismatch want", 2, want);
-      s.eq("f32 rank mismatch got", 1, got);
-    },
-    Err(_) => s.isTrue("f32 get [0]: wrong variant", false),
+  match array.tryGet2(f32a, 0, 0) {
+    Some(_) => s.isTrue("f32 tryGet2 in range answered Some", true),
+    None => s.isTrue("f32 tryGet2 in range is Some", false),
   }
   match array.zeros[f32]([2, -4]) {
     Ok(_) => s.isTrue("f32 zeros negative dim answered Err", false),
@@ -347,7 +329,7 @@ fn main() -> i32 {
     },
     Err(_) => s.isTrue("f32 zeros negative dim: wrong variant", false),
   }
-  match array.get(f32a, [3, 0]) {
+  match array.row(f32a, 3) {
     Ok(_) => s.isTrue("f32 overshoot answered Err", false),
     Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f32 overshoot dim", 0, dim);
@@ -367,22 +349,18 @@ fn main() -> i32 {
   let f32s = build[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
   let ten32: f32 = 10.0;
   fillSentinel[f32](f32s, ten32);
-  refusedSet[f32](s, "f32 refused set", f32s, [2, 0], ten32);
+  refusedSet[f32](s, "f32 refused set", f32s, [8], ten32);
 
   let i32a = build[i32]([1, 2, 3, 4, 5, 6], [2, 3]);
-  match array.get(i32a, [0]) {
-    Ok(_) => s.isTrue("i32 get [0] answered Err", false),
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("i32 rank mismatch want", 2, want);
-      s.eq("i32 rank mismatch got", 1, got);
-    },
-    Err(_) => s.isTrue("i32 get [0]: wrong variant", false),
+  match array.tryGet1(i32a, 5) {
+    Some(v) => s.eq("i32 tryGet1 reads the flat law", 6, v),
+    None => s.isTrue("i32 tryGet1 answered Some", false),
   }
   match array.zeros[i32]([0, 3]) {
     Ok(m) => s.eq("i32 zeros over a zero axis builds", 0, array.len(m)),
     Err(_) => s.isTrue("i32 zeros over a zero axis answered Ok", false),
   }
-  match array.get(i32a, [0, 7]) {
+  match array.col(i32a, 7) {
     Ok(_) => s.isTrue("i32 overshoot answered Err", false),
     Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("i32 overshoot dim", 1, dim);
@@ -399,27 +377,17 @@ fn main() -> i32 {
     },
     Err(_) => s.isTrue("i32 reshape refusal: wrong variant", false),
   }
-  let i32s = build[i32]([1, 2, 3, 4, 5, 6], [2, 3]);
+  let mut i32s = build[i32]([1, 2, 3, 4, 5, 6], [2, 3]);
   let tenI: i32 = 10;
   fillSentinel[i32](i32s, tenI);
-  match array.set(i32s, [0, -2], -1) {
-    Ok(_) => {},
-    Err(e) => s.isTrue("the i32 negative law's write lands (${storage.errText(e)})", false),
-  }
-  match array.set(i32s, [0, 1], tenI + 1) {
-    Ok(_) => {},
-    Err(_) => {},
-  }
-  refusedSet[i32](s, "i32 refused set", i32s, [0, -4], tenI);
+  i32s[0, -2] = -1;
+  i32s[0, 1] = tenI + 1;
+  refusedSet[i32](s, "i32 refused set", i32s, [7], tenI);
 
   let i64a = build[i64]([1, 2, 3, 4, 5, 6], [2, 3]);
-  match array.get(i64a, [0]) {
-    Ok(_) => s.isTrue("i64 get [0] answered Err", false),
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("i64 rank mismatch want", 2, want);
-      s.eq("i64 rank mismatch got", 1, got);
-    },
-    Err(_) => s.isTrue("i64 get [0]: wrong variant", false),
+  match array.tryGet1(i64a, 0) {
+    Some(v) => s.eq("i64 tryGet1 reads the flat law", 1, v),
+    None => s.isTrue("i64 tryGet1 answered Some", false),
   }
   match array.zeros[i64]([2, -4]) {
     Ok(_) => s.isTrue("i64 zeros negative dim answered Err", false),
@@ -429,7 +397,7 @@ fn main() -> i32 {
     },
     Err(_) => s.isTrue("i64 zeros negative dim: wrong variant", false),
   }
-  match array.get(i64a, [1, 5]) {
+  match array.col(i64a, 5) {
     Ok(_) => s.isTrue("i64 overshoot answered Err", false),
     Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("i64 overshoot dim", 1, dim);
@@ -449,7 +417,7 @@ fn main() -> i32 {
   let i64s = build[i64]([1, 2, 3, 4, 5, 6], [2, 3]);
   let tenW: i64 = 10;
   fillSentinel[i64](i64s, tenW);
-  refusedSet[i64](s, "i64 refused set", i64s, [5, 0], tenW);
+  refusedSet[i64](s, "i64 refused set", i64s, [7], tenW);
 
   println(s.report());
   s.exitCode()

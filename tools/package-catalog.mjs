@@ -56,14 +56,12 @@ export const LIBRARIES = [
   { pkg: "ini", modules: ["ini"], depends: [] },
   { pkg: "xml", modules: ["xml"], depends: [] },
   { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"], depends: ["binary", "kernels"] },
-  { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: ["kernels"] },
+  { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: ["kernels", "ndarray"] },
   { pkg: "web", modules: ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: ["kernels"] },
-  { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed"], depends: [] },
-  { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "linalg"], depends: ["kernels"] },
   { pkg: "tensors", modules: ["tensors"], depends: ["kernels", "ndarray"] },
   { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed", "cmath"], depends: [] },
-  { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "fft"], depends: ["kernels"] },
+  { pkg: "ndarray", modules: ["storage", "array", "numeric", "anyarray", "linalgGeneric", "linrow", "fft"], depends: ["kernels"] },
 ];
 
 /**

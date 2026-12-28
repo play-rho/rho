@@ -134,10 +134,7 @@ fn main() -> i32 {
   };
   s.eq("scalar toArray", 1, scCells.len());
   s.eq("scalar cell value", 7.5, scCells[0]);
-  match array.get(sc, []) {
-    Ok(v) => s.eq("scalar get", 7.5, v),
-    Err(e) => s.isTrue("scalar get answered Ok (${storage.errText(e)})", false),
-  }
+  s.eq("scalar get", 7.5, sc[0]);
   // The rank-0 array equals only itself.
   let scAgain = array.scalar[f64](7.5);
   let scOther = array.scalar[f64](1.0);

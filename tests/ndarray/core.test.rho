@@ -116,10 +116,7 @@ fn main() -> i32 {
   let scalar = array.scalar[f64](7.5);
   s.eq("the rank-0 handle's rank", 0, array.rank(scalar));
   s.eq("the rank-0 handle's len", 1, array.len(scalar));
-  s.eq("the rank-0 handle reads through the empty index list", 7.5, match array.get(scalar, []) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("the rank-0 handle reads through the empty index list", 7.5, scalar[0]);
 
   // ------------------------------------------------- get/set round trip --
 
@@ -129,22 +126,15 @@ fn main() -> i32 {
   for i in 0..24 {
     r24.push(i as f64);
   }
-  let c234 = build[f64](r24, [2, 3, 4]);
+  let mut c234 = build[f64](r24, [2, 3, 4]);
   s.eq("rank [2,3,4]", 3, array.rank(c234));
   s.eq("len [2,3,4]", 24, array.len(c234));
   let mut roundOk = true;
   for i in 0..2 {
     for j in 0..3 {
       for k in 0..4 {
-        match array.get(c234, [i, j, k]) {
-          Ok(v) => {
-            if v != r24[i * 12 + j * 4 + k] {
-              roundOk = false;
-            }
-          },
-          Err(_) => {
-            roundOk = false;
-          },
+        if c234[i, j, k] != r24[i * 12 + j * 4 + k] {
+          roundOk = false;
         }
       }
     }
@@ -154,12 +144,7 @@ fn main() -> i32 {
   for i in 0..2 {
     for j in 0..3 {
       for k in 0..4 {
-        match array.set(c234, [i, j, k], 100.0 + (i * 12 + j * 4 + k) as f64) {
-          Ok(_) => {},
-          Err(_) => {
-            setOk = false;
-          },
-        }
+        c234[i, j, k] = 100.0 + (i * 12 + j * 4 + k) as f64;
       }
     }
   }
@@ -173,14 +158,8 @@ fn main() -> i32 {
   // set then get on one cell, and the write shows through every read
   // path (toArray, the view, the display).
   let mut a23mut = a23;
-  match array.set(a23mut, [1, 2], 9.5) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("set [1,2] answered Ok", false),
-  }
-  s.eq("set then get", 9.5, match array.get(a23mut, [1, 2]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  a23mut[1, 2] = 9.5;
+  s.eq("set then get", 9.5, a23mut[1, 2]);
   // The reference from here on is the mutated cells, read back flat.
   let want6 = match array.toArray(a23mut) {
     Ok(v) => v,
@@ -190,24 +169,15 @@ fn main() -> i32 {
   // Singleton shapes: rank 1 and rank 2 of one cell, and a shape with a
   // 1-length middle dimension (the stride-1 edge).
   let one = build[f64]([7.5], [1]);
-  s.eq("singleton [1] get", 7.5, match array.get(one, [0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("singleton [1] get", 7.5, one[0]);
   let one11 = build[f64]([0.0], [1, 1]);
-  s.eq("singleton [1,1] get", 0.0, match array.get(one11, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 1.0,
-  });
+  s.eq("singleton [1,1] get", 0.0, one11[0, 0]);
   let mut r15: Array[f64] = Array.new();
   for i in 0..15 {
     r15.push(i as f64);
   }
   let s513 = build[f64](r15, [5, 1, 3]);
-  s.eq("stride-1 middle dim get", 14.0, match array.get(s513, [4, 0, 2]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("stride-1 middle dim get", 14.0, s513[4, 0, 2]);
 
   // ------------------------------------------------ reshape and flatten --
 
@@ -216,7 +186,7 @@ fn main() -> i32 {
   // record names — one handle allocation, the cells shared (the alias
   // law carries the writes through); reshapeCopy is the independent
   // twin.
-  let b32 = match array.reshape(a23mut, [3, 2]) {
+  let mut b32 = match array.reshape(a23mut, [3, 2]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
@@ -225,37 +195,21 @@ fn main() -> i32 {
   let mut reshOk = true;
   for i in 0..3 {
     for j in 0..2 {
-      match array.get(b32, [i, j]) {
-        Ok(v) => {
-          if v != want6[i * 2 + j] {
-            reshOk = false;
-          }
-        },
-        Err(_) => {
-          reshOk = false;
-        },
+      if b32[i, j] != want6[i * 2 + j] {
+        reshOk = false;
       }
     }
   }
   s.isTrue("reshape [3,2] keeps the row-major cells", reshOk);
-  let b6 = match array.reshape(b32, [6]) {
+  let mut b6 = match array.reshape(b32, [6]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
   cellsMatch[f64](s, "reshape [6] keeps the cells", b6, want6);
   // The write through the reshaped view lands in the source's cells.
-  match array.set(b6, [0], -1.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("reshape view set answered Ok", false),
-  }
-  s.eq("the reshaped view's write shows in the source", -1.0, match array.get(a23mut, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
-  match array.set(a23mut, [0, 0], 0.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("restore answered Ok", false),
-  }
+  b6[0] = -1.0;
+  s.eq("the reshaped view's write shows in the source", -1.0, a23mut[0, 0]);
+  a23mut[0, 0] = 0.0;
   // The copy twin answers fresh cells in the same row-major order.
   match array.reshapeCopy(a23mut, [3, 2]) {
     Err(_) => s.isTrue("reshapeCopy answered Ok", false),
@@ -264,15 +218,8 @@ fn main() -> i32 {
       let mut rcOk = true;
       for i in 0..3 {
         for j in 0..2 {
-          match array.get(rc, [i, j]) {
-            Ok(v) => {
-              if v != want6[i * 2 + j] {
-                rcOk = false;
-              }
-            },
-            Err(_) => {
-              rcOk = false;
-            },
+          if rc[i, j] != want6[i * 2 + j] {
+            rcOk = false;
           }
         }
       }
@@ -292,15 +239,12 @@ fn main() -> i32 {
     Ok(back) => s.isTrue("reshape∘flatten round trip equal", back == c234),
     Err(_) => s.isTrue("flatten reshape answered Ok", false),
   }
-  let flat23 = match array.flatten(a23mut) {
+  let mut flat23 = match array.flatten(a23mut) {
     Ok(v) => v,
     Err(_) => return 1,
   };
   s.eq("flatten [2,3] len", 6, array.len(flat23));
-  s.eq("flatten last cell", 9.5, match array.get(flat23, [5]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("flatten last cell", 9.5, flat23[5]);
   // The receiver keeps its shape (the copy law).
   s.eq("flatten leaves the receiver's rank", 2, array.rank(a23mut));
 
@@ -314,34 +258,16 @@ fn main() -> i32 {
   };
   s.eq("toArray len", 6, t.len());
   t[0] = -5.0;
-  s.eq("toArray copy is independent", 0.0, match array.get(a23mut, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  s.eq("toArray copy is independent", 0.0, a23mut[0, 0]);
 
   // clone: a write to the clone leaves the original; a write to the
   // original leaves the clone.
-  let c = a23mut.clone();
-  match array.set(c, [1, 1], 42.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("clone set answered Ok", false),
-  }
-  s.eq("clone write leaves the original", 4.0, match array.get(a23mut, [1, 1]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
-  s.eq("clone write lands in the clone", 42.0, match array.get(c, [1, 1]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
-  match array.set(a23mut, [0, 1], 11.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("original set answered Ok", false),
-  }
-  s.eq("original write leaves the clone", 1.0, match array.get(c, [0, 1]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  });
+  let mut c = a23mut.clone();
+  c[1, 1] = 42.0;
+  s.eq("clone write leaves the original", 4.0, a23mut[1, 1]);
+  s.eq("clone write lands in the clone", 42.0, c[1, 1]);
+  a23mut[0, 1] = 11.0;
+  s.eq("original write leaves the clone", 1.0, c[0, 1]);
 
   // ------------------------------------------------------------ equality --
 
@@ -396,35 +322,20 @@ fn main() -> i32 {
   s.eq("f32 len", 4, array.len(a32f));
   let mut a32fMut = a32f;
   let v32: f32 = 8.5;
-  match array.set(a32fMut, [1, 0], v32) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f32 set answered Ok", false),
-  }
-  let got32: f32 = match array.get(a32fMut, [1, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  };
+  a32fMut[1, 0] = v32;
+  let got32: f32 = a32fMut[1, 0];
   s.eq("f32 set then get", 8.5, got32 as f64);
   match array.reshape(a32fMut, [4]) {
     Ok(b) => {
-      let reshaped32: f32 = match array.get(b, [2]) {
-        Ok(v) => v,
-        Err(_) => 0.0,
-      };
+      let reshaped32: f32 = b[2];
       s.eq("f32 reshape row-major reads the set cell", 8.5, reshaped32 as f64);
     },
     Err(_) => s.isTrue("f32 reshape answered Ok", false),
   }
-  let cf32 = a32fMut.clone();
+  let mut cf32 = a32fMut.clone();
   let neg32: f32 = -1.0;
-  match array.set(cf32, [0, 0], neg32) {
-    Ok(_) => {},
-    Err(_) => {},
-  }
-  let orig32: f32 = match array.get(a32fMut, [0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0.0,
-  };
+  cf32[0, 0] = neg32;
+  let orig32: f32 = a32fMut[0, 0];
   s.eq("f32 clone independence", 1.0, orig32 as f64);
   let g32f = build[f32]([1.0, 2.0, 8.5, 4.0], [2, 2]);
   s.isTrue("f32 equal values equal", a32fMut == g32f);
@@ -438,19 +349,10 @@ fn main() -> i32 {
 
   let ai32 = build[i32]([3, 1, 4, 1], [2, 2]);
   let mut ai32Mut = ai32;
-  match array.set(ai32Mut, [0, 1], 70) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("i32 set answered Ok", false),
-  }
-  s.eq("i32 set then get", 70, match array.get(ai32Mut, [0, 1]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  });
+  ai32Mut[0, 1] = 70;
+  s.eq("i32 set then get", 70, ai32Mut[0, 1]);
   match array.reshape(ai32Mut, [4]) {
-    Ok(b) => s.eq("i32 reshape row-major", 1, match array.get(b, [3]) {
-      Ok(v) => v,
-      Err(_) => 0,
-    }),
+    Ok(b) => s.eq("i32 reshape row-major", 1, b[3]),
     Err(_) => s.isTrue("i32 reshape answered Ok", false),
   }
   let bi32 = build[i32]([3, 70, 4, 1], [2, 2]);
@@ -463,35 +365,17 @@ fn main() -> i32 {
 
   let ai64 = build[i64]([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]);
   let mut ai64Mut = ai64;
-  match array.set(ai64Mut, [1, 0, 1], -9) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("i64 set answered Ok", false),
-  }
-  let setCell: i64 = match array.get(ai64Mut, [1, 0, 1]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  };
+  ai64Mut[1, 0, 1] = -9;
+  let setCell: i64 = ai64Mut[1, 0, 1];
   s.eq("i64 set then get", 0 - 9i64, setCell);
   // The wide cell the law names: 2147483648 is beyond i32.
   let wide: i64 = 2147483648;
-  match array.set(ai64Mut, [0, 0, 0], wide) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("i64 wide set answered Ok", false),
-  }
-  let wideCell: i64 = match array.get(ai64Mut, [0, 0, 0]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  };
+  ai64Mut[0, 0, 0] = wide;
+  let wideCell: i64 = ai64Mut[0, 0, 0];
   s.eq("i64 holds the wide cell", 2147483648i64, wideCell);
-  let ci64 = ai64Mut.clone();
-  match array.set(ci64, [0, 1, 0], 0) {
-    Ok(_) => {},
-    Err(_) => {},
-  }
-  let cloneCell: i64 = match array.get(ai64Mut, [0, 1, 0]) {
-    Ok(v) => v,
-    Err(_) => 0,
-  };
+  let mut ci64 = ai64Mut.clone();
+  ci64[0, 1, 0] = 0;
+  let cloneCell: i64 = ai64Mut[0, 1, 0];
   s.eq("i64 clone independence", 3i64, cloneCell);
   let bi64 = build[i64]([2147483648, 2, 3, 4, 5, -9, 7, 8], [2, 2, 2]);
   s.isTrue("i64 equal values equal", ai64Mut == bi64);

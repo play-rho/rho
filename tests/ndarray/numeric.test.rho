@@ -153,13 +153,13 @@ fn main() -> i32 {
 
   // The masks: the comparisons answer the byte mask, the logical names
   // count it.
-  let mask = match numeric.ltMask(a, b) {
+  let mask = match numeric.lt(a, b) {
     Ok(v) => v,
     Err(_) => return 1,
   };
   s.eq("mask cell", 1, if mask[0, 0] { 1 } else { 0 });
-  s.eq("anyOf", true, numeric.anyOf(mask));
-  s.eq("allOf", true, numeric.allOf(mask));
+  s.eq("any", true, numeric.any(mask));
+  s.eq("all", true, numeric.all(mask));
   s.eq("countTrue", 4, numeric.countTrue(mask));
   let picked = match numeric.select(mask, a, b) {
     Ok(v) => v,

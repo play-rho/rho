@@ -66,10 +66,7 @@ fn main() -> i32 {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let v = match array.get(back, [1, 0]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
+  let v = back[1, 0];
   s.eq("roundtrip", 3.0, v);
 
   // The checked as[T]: a wrong tag refuses with the found and the
@@ -122,10 +119,7 @@ fn main() -> i32 {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let vi = match array.get(backi, [1]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
+  let vi = backi[1];
   s.eq("i32 roundtrip", -2, vi);
 
   // The views: transpose, reshape, squeeze, expandDims — each its own
@@ -179,10 +173,7 @@ fn main() -> i32 {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  let v16 = match array.get(back16, [0]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
+  let v16 = back16[0];
   s.eq("i16 roundtrip", 100, v16);
 
   println(s.report());

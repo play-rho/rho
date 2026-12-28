@@ -65,7 +65,13 @@ fn cellsNear(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Arra
   s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound);
 }
 
-fn cellsNear32(mut s: test.Suite, label: string, a: array.NdArray[f32], want: Array[f32], bound: f64) {
+fn cellsNear32(
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[f32],
+  want: Array[f32],
+  bound: f64,
+) {
   let t = flat32(a);
   if t.len() != want.len() {
     s.eq("${label}: len", want.len(), t.len());
@@ -244,7 +250,11 @@ fn main() -> i32 {
   // Some(0.0) and refuses under the default when it sits below the
   // formula's floor.
   let tiny = 1.0e-20;
-  match linalgGeneric.cholesky(m64([tiny, 0.0, 0.0, 1.0], 2, 2), linalgGeneric.Uplo.Lower, Some(0.0)) {
+  match linalgGeneric.cholesky(
+    m64([tiny, 0.0, 0.0, 1.0], 2, 2),
+    linalgGeneric.Uplo.Lower,
+    Some(0.0),
+  ) {
     Ok(_) => s.isTrue("PD pivot 1e-20 clears the strict law", true),
     Err(e) => s.isTrue("PD pivot 1e-20 clears, got ${linalgGeneric.errText(e)}", false),
   }
@@ -503,7 +513,13 @@ fn main() -> i32 {
       // The arbitrary-precision reference: lab/linalg-refgen.py's
       // small3 inverse — [[0.625,-0.5,-0.25],[-0.5,1,0],[-0.25,0,0.5]]
       // — all dyadic, pinned exactly.
-      cellsNear(s, "inv matches the exact reference", ai, [0.625, -0.5, -0.25, -0.5, 1.0, 0.0, -0.25, 0.0, 0.5], 0.0);
+      cellsNear(
+        s,
+        "inv matches the exact reference",
+        ai,
+        [0.625, -0.5, -0.25, -0.5, 1.0, 0.0, -0.25, 0.0, 0.5],
+        0.0,
+      );
     },
     Err(e) => s.isTrue("inv 3x3 refused: ${linalgGeneric.errText(e)}", false),
   }
@@ -550,7 +566,30 @@ fn main() -> i32 {
       // H4⁻¹ = [[16,-120,240,-140],[-120,1200,-2700,1680],[240,-2700,
       // 6480,-4200],[-140,1680,-4200,2800]] exactly; cond(H4) ~ 1.6e4,
       // so the pin holds the entries within 1e-6 of the integers.
-      cellsNear(s, "H4 inverse matches the exact integers", ai, [16.0, -120.0, 240.0, -140.0, -120.0, 1200.0, -2700.0, 1680.0, 240.0, -2700.0, 6480.0, -4200.0, -140.0, 1680.0, -4200.0, 2800.0], 1.0e-6);
+      cellsNear(
+        s,
+        "H4 inverse matches the exact integers",
+        ai,
+        [
+          16.0,
+          -120.0,
+          240.0,
+          -140.0,
+          -120.0,
+          1200.0,
+          -2700.0,
+          1680.0,
+          240.0,
+          -2700.0,
+          6480.0,
+          -4200.0,
+          -140.0,
+          1680.0,
+          -4200.0,
+          2800.0,
+        ],
+        1.0e-6,
+      );
     },
     Err(e) => s.isTrue("H4 inv refused: ${linalgGeneric.errText(e)}", false),
   }
@@ -610,27 +649,60 @@ fn main() -> i32 {
     },
     Err(e) => s.isTrue("f32 qr refused: ${linalgGeneric.errText(e)}", false),
   }
-  match linalgGeneric.solveLower(m32([2.0f32, 99.0f32, 99.0f32, 1.0f32, 4.0f32, 99.0f32, 1.0f32, 2.0f32, 6.0f32], 3, 3), m32([4.0f32, 11.0f32, 20.0f32], 3, 1)) {
+  match linalgGeneric.solveLower(
+    m32([2.0f32, 99.0f32, 99.0f32, 1.0f32, 4.0f32, 99.0f32, 1.0f32, 2.0f32, 6.0f32], 3, 3),
+    m32([4.0f32, 11.0f32, 20.0f32], 3, 1),
+  ) {
     Ok(x) => cellsNear32(s, "f32 solveLower exact with planted upper", x, [2.0f32, 2.25f32, 2.25f32], 0.0),
     Err(e) => s.isTrue("f32 solveLower refused: ${linalgGeneric.errText(e)}", false),
   }
-  match linalgGeneric.solveUpper(m32([2.0f32, 1.0f32, 2.0f32, 99.0f32, 4.0f32, 1.0f32, 99.0f32, 99.0f32, 6.0f32], 3, 3), m32([10.0f32, 11.0f32, 19.5f32], 3, 1)) {
+  match linalgGeneric.solveUpper(
+    m32([2.0f32, 1.0f32, 2.0f32, 99.0f32, 4.0f32, 1.0f32, 99.0f32, 99.0f32, 6.0f32], 3, 3),
+    m32([10.0f32, 11.0f32, 19.5f32], 3, 1),
+  ) {
     Ok(x) => cellsNear32(s, "f32 solveUpper exact with planted lower", x, [0.78125f32, 1.9375f32, 3.25f32], 0.0),
     Err(e) => s.isTrue("f32 solveUpper refused: ${linalgGeneric.errText(e)}", false),
   }
   let ls6c = m32(
-    [1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32],
+    [
+      1.0f32,
+      0.0f32,
+      0.0f32,
+      0.0f32,
+      1.0f32,
+      0.0f32,
+      0.0f32,
+      0.0f32,
+      1.0f32,
+      1.0f32,
+      1.0f32,
+      0.0f32,
+      1.0f32,
+      0.0f32,
+      1.0f32,
+      0.0f32,
+      1.0f32,
+      1.0f32,
+    ],
     6,
     3,
   );
   match linalgGeneric.lstSq(ls6c, m32([1.0f32, -2.0f32, 3.0f32, -1.0f32, 4.0f32, 1.0f32], 6, 1)) {
     Ok(sol) => {
       s.eq("f32 lstSq rank", 3, sol.rank);
-      cellsNear32(s, "f32 lstSq recovers the exact solution", sol.x, [1.0f32, -2.0f32, 3.0f32], 1.0e-4);
+      cellsNear32(
+        s,
+        "f32 lstSq recovers the exact solution",
+        sol.x,
+        [1.0f32, -2.0f32, 3.0f32],
+        1.0e-4,
+      );
     },
     Err(e) => s.isTrue("f32 lstSq refused: ${linalgGeneric.errText(e)}", false),
   }
-  match linalgGeneric.det(m32([4.0f32, 2.0f32, 2.0f32, 2.0f32, 2.0f32, 1.0f32, 2.0f32, 1.0f32, 3.0f32], 3, 3)) {
+  match linalgGeneric.det(
+    m32([4.0f32, 2.0f32, 2.0f32, 2.0f32, 2.0f32, 1.0f32, 2.0f32, 1.0f32, 3.0f32], 3, 3),
+  ) {
     Ok(d) => cellsNear32(s, "f32 det matches the exact reference", m32([d], 1, 1), [8.0f32], 1.0e-5),
     Err(e) => s.isTrue("f32 det refused: ${linalgGeneric.errText(e)}", false),
   }

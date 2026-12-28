@@ -80,7 +80,7 @@ fn main() -> i32 {
 
   // ------------------------------------------------------------- f64 --
 
-  let a23 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let mut a23 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
 
   // The rank-2 windows, hand-computed.
   match array.window(a23, [1, 0], [1, 2]) {
@@ -133,10 +133,7 @@ fn main() -> i32 {
   match array.window(a23, [0, 0], [1, 2]) {
     Ok(w) => {
       let mut wMut = w;
-      match array.set(wMut, [0, 1], 99.0) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("f64 window set answered Ok", false),
-      }
+      wMut[0, 1] = 99.0;
       cellsMatch[f64](
         s,
         "f64 window set lands in the source",
@@ -144,28 +141,19 @@ fn main() -> i32 {
         [1.0, 99.0, 3.0, 4.0, 5.0, 6.0],
       );
       cellsMatch[f64](s, "f64 window reads its own cells", wMut, [1.0, 99.0]);
-      match array.set(a23, [0, 1], 2.0) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("f64 source restore answered Ok", false),
-      }
+      a23[0, 1] = 2.0;
       cellsMatch[f64](s, "f64 window sees the source move", wMut, [1.0, 2.0]);
     },
     Err(_) => s.isTrue("f64 window alias answered Ok", false),
   }
-  let srcMut = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let mut srcMut = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
   let wSnap = match array.window(srcMut, [1, 0], [1, 3]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match array.set(srcMut, [1, 1], 42.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f64 source set answered Ok", false),
-  }
+  srcMut[1, 1] = 42.0;
   cellsMatch[f64](s, "f64 the window reads the source's move", wSnap, [4.0, 42.0, 6.0]);
-  match array.set(srcMut, [1, 1], 5.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f64 source restore answered Ok", false),
-  }
+  srcMut[1, 1] = 5.0;
 
   // The window refusals: rank, bounds — each by variant and payload,
   // the source untouched.
@@ -250,34 +238,23 @@ fn main() -> i32 {
   }
   // The row/col alias, both directions.
   match array.row(a23, 1) {
-    Ok(r) => {
-      match array.set(r, [0], -4.0) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("f64 row set answered Ok", false),
-      }
+    Ok(r0v) => {
+      let mut r = r0v;
+      r[0] = -4.0;
       cellsMatch[f64](s, "f64 row set lands in the source", a23, [1.0, 2.0, 3.0, -4.0, 5.0, 6.0]);
-      match array.set(a23, [1, 0], 4.0) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("f64 row source restore answered Ok", false),
-      }
+      a23[1, 0] = 4.0;
       cellsMatch[f64](s, "f64 row reads the source's move", r, [4.0, 5.0, 6.0]);
     },
     Err(_) => s.isTrue("f64 row alias answered Ok", false),
   }
-  let colSrc = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let mut colSrc = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
   let colSnap = match array.col(colSrc, 1) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match array.set(colSrc, [0, 1], 42.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f64 col source set answered Ok", false),
-  }
+  colSrc[0, 1] = 42.0;
   cellsMatch[f64](s, "f64 col reads the source's move", colSnap, [42.0, 5.0]);
-  match array.set(colSrc, [0, 1], 2.0) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("f64 col restore answered Ok", false),
-  }
+  colSrc[0, 1] = 2.0;
   // The row/col refusals: a rank-1 array's row is its rank-0 view (the
   // rank-(rank−1) law), col has no column axis to drop and names it;
   // the overshoots name their axis, index and length.
@@ -285,10 +262,7 @@ fn main() -> i32 {
   match array.row(x3, 0) {
     Ok(r0) => {
       s.eq("the rank-1 row is the rank-0 view", 0, array.rank(r0));
-      s.eq("the rank-0 row reads its cell", 1.0, match array.get(r0, []) {
-        Ok(v) => v,
-        Err(_) => 0.0,
-      });
+      s.eq("the rank-0 row reads its cell", 1.0, r0[0]);
     },
     Err(_) => s.isTrue("f64 row rank-1 answered Ok", false),
   }
@@ -379,12 +353,10 @@ fn main() -> i32 {
   }
   // The alias, one direction pinned at this width.
   match array.window(a2332, [0, 0], [2, 3]) {
-    Ok(w) => {
+    Ok(w0v) => {
+      let mut w = w0v;
       let neg32: f32 = -6.0;
-      match array.set(w, [1, 2], neg32) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("f32 window set answered Ok", false),
-      }
+      w[1, 2] = neg32;
       cellsMatch[f32](
         s,
         "f32 window set lands in the source",
@@ -397,7 +369,7 @@ fn main() -> i32 {
 
   // ------------------------------------------------------------- i32 --
 
-  let a22i = build[i32]([1, 2, 3, 4], [2, 2]);
+  let mut a22i = build[i32]([1, 2, 3, 4], [2, 2]);
   match array.window(a22i, [0, 1], [2, 1]) {
     Ok(w) => {
       shapeIs(s, "i32 window shape", array.shape(w), [2, 1]);
@@ -442,23 +414,18 @@ fn main() -> i32 {
   }
   // The alias.
   match array.window(a22i, [0, 0], [2, 2]) {
-    Ok(w) => {
-      match array.set(w, [1, 1], -4) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("i32 window set answered Ok", false),
-      }
+    Ok(w0v) => {
+      let mut w = w0v;
+      w[1, 1] = -4;
       cellsMatch[i32](s, "i32 window set lands in the source", a22i, [1, 2, 3, -4]);
-      match array.set(a22i, [1, 1], 4) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("i32 source restore answered Ok", false),
-      }
+      a22i[1, 1] = 4;
     },
     Err(_) => s.isTrue("i32 window alias answered Ok", false),
   }
 
   // ------------------------------------------------------------- i64 --
 
-  let a22w = build[i64]([1, 2, 3, 4], [2, 2]);
+  let mut a22w = build[i64]([1, 2, 3, 4], [2, 2]);
   match array.window(a22w, [1, 0], [1, 2]) {
     Ok(w) => {
       shapeIs(s, "i64 window shape", array.shape(w), [1, 2]);
@@ -491,28 +458,20 @@ fn main() -> i32 {
   }
   // The alias, both directions at the wide width.
   match array.window(a22w, [0, 0], [1, 1]) {
-    Ok(w) => {
-      match array.set(w, [0, 0], 99) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("i64 window set answered Ok", false),
-      }
+    Ok(w0v) => {
+      let mut w = w0v;
+      w[0, 0] = 99;
       cellsMatch[i64](s, "i64 window set lands in the source", a22w, [99, 2, 3, 4]);
-      match array.set(a22w, [0, 0], 1) {
-        Ok(_) => {},
-        Err(_) => s.isTrue("i64 source restore answered Ok", false),
-      }
+      a22w[0, 0] = 1;
     },
     Err(_) => s.isTrue("i64 window alias answered Ok", false),
   }
-  let wSrc = build[i64]([1, 2, 3, 4], [2, 2]);
+  let mut wSrc = build[i64]([1, 2, 3, 4], [2, 2]);
   let wSnap = match array.row(wSrc, 0) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match array.set(wSrc, [0, 0], 42) {
-    Ok(_) => {},
-    Err(_) => s.isTrue("i64 row source set answered Ok", false),
-  }
+  wSrc[0, 0] = 42;
   cellsMatch[i64](s, "i64 row reads the source's move", wSnap, [42, 2]);
 
   println(s.report());

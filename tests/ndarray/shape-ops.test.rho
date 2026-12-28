@@ -178,14 +178,11 @@ fn main() -> i32 {
     _ => s.isTrue("concat empty: wrong variant", false),
   }
   // The copy law: the answer is fresh, the parts untouched.
-  let joined = match array.concat[f64]([a23, b13], 0) {
+  let mut joined = match array.concat[f64]([a23, b13], 0) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  match array.set(joined, [0, 0], 99.0) {
-    Ok(_) => {},
-    Err(_) => return 1,
-  }
+  joined[0, 0] = 99.0;
   s.eq("concat answer is fresh", 1.0, a23[0, 0]);
   s.eq("concat writes land in the answer", 99.0, joined[0, 0]);
 
@@ -242,24 +239,19 @@ fn main() -> i32 {
   // ----------------------------------------------------------- split --
   // Its own array: the alias checks below write through the views, so the
   // later sections keep reading their pristine s23.
-  let sv23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let mut sv23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
   let cuts: Array[i32] = [1];
   match array.split[f64](sv23, cuts, 0) {
-    Ok(parts) => {
+    Ok(partsBound) => {
+      let mut parts = partsBound;
       s.eq("split part count", 2, parts.len());
       cellsMatch64(s, "split part 0", parts[0], [1.0, 2.0, 3.0]);
       cellsMatch64(s, "split part 1", parts[1], [4.0, 5.0, 6.0]);
       // The views share the buffer: write through a part, read through
       // the root, and back.
-      match array.set(parts[1], [0, 2], 99.0) {
-        Ok(_) => {},
-        Err(_) => return 1,
-      }
+      parts[1][0, 2] = 99.0;
       s.eq("split writes through", 99.0, sv23[1, 2]);
-      match array.set(sv23, [1, 0], 44.0) {
-        Ok(_) => {},
-        Err(_) => return 1,
-      }
+      sv23[1, 0] = 44.0;
       s.eq("split reads through", 44.0, parts[1][0, 0]);
     },
     Err(e) => s.isTrue("split answered Ok (${storage.errText(e)})", false),
@@ -296,7 +288,7 @@ fn main() -> i32 {
   }
 
   // ------------------------------------------------------ arraySplit --
-  let s23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let mut s23 = build([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
   match array.arraySplit[f64](s23, 2, 0) {
     Ok(parts) => {
       s.eq("arraySplit equal count", 2, parts.len());
@@ -439,19 +431,13 @@ fn main() -> i32 {
     _ => s.isTrue("roll bad axis: wrong variant", false),
   }
   // The copy law: rolling leaves the source whole.
-  match array.set(s23, [0, 0], 500.0) {
-    Ok(_) => {},
-    Err(_) => return 1,
-  }
-  let rolled = match array.roll[f64](s23, 1, 0) {
+  s23[0, 0] = 500.0;
+  let mut rolled = match array.roll[f64](s23, 1, 0) {
     Ok(v) => v,
     Err(_) => return 1,
   };
   s.eq("roll source keeps its cell", 500.0, s23[0, 0]);
-  match array.set(rolled, [0, 0], 0.0) {
-    Ok(_) => {},
-    Err(_) => return 1,
-  }
+  rolled[0, 0] = 0.0;
   s.eq("roll answer is fresh", 500.0, s23[0, 0]);
 
   // ------------------------------------------------- the i64 row beside --
@@ -470,12 +456,10 @@ fn main() -> i32 {
     Err(e) => s.isTrue("i64 tile answered Ok (${storage.errText(e)})", false),
   }
   match array.split[i64](w22, [1], 0) {
-    Ok(parts) => {
+    Ok(partsBound) => {
+      let mut parts = partsBound;
       s.eq("i64 split count", 2, parts.len());
-      match array.set(parts[0], [0, 1], 42) {
-        Ok(_) => {},
-        Err(_) => return 1,
-      }
+      parts[0][0, 1] = 42;
       s.eq("i64 split shares the buffer", 42, w22[0, 1]);
     },
     Err(e) => s.isTrue("i64 split answered Ok (${storage.errText(e)})", false),

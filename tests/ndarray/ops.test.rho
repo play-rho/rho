@@ -177,38 +177,38 @@ fn main() -> i32 {
   // notMask over the equality mask (a comparison answers a mask only
   // through a function, and the family's five spell it).
   let c = build[f64]([3.0, 3.0, 4.0, 8.0, 9.0, 11.0], [2, 3]);
-  match numeric.eqMask(a, c) {
+  match numeric.eq(a, c) {
     Ok(m) => {
-      cellsMatch[bool](s, "eqMask cells", m, [false, true, false, false, true, false]);
-      maskBytesClean(s, "eqMask cells clean", m);
+      cellsMatch[bool](s, "eq cells", m, [false, true, false, false, true, false]);
+      maskBytesClean(s, "eq cells clean", m);
     },
-    Err(_) => s.isTrue("eqMask answered Ok", false),
+    Err(_) => s.isTrue("eq answered Ok", false),
   }
-  match numeric.eqMask(a, c) {
+  match numeric.eq(a, c) {
     Ok(eq) => match numeric.notMask(eq) {
       Ok(m) => cellsMatch[bool](s, "neMask cells", m, [true, false, true, true, false, true]),
       Err(_) => s.isTrue("notMask answered Ok", false),
     },
-    Err(_) => s.isTrue("eqMask for ne answered Ok", false),
+    Err(_) => s.isTrue("eq for ne answered Ok", false),
   }
-  match numeric.ltMask(a, c) {
-    Ok(m) => cellsMatch[bool](s, "ltMask cells", m, [true, false, false, true, false, true]),
-    Err(_) => s.isTrue("ltMask answered Ok", false),
+  match numeric.lt(a, c) {
+    Ok(m) => cellsMatch[bool](s, "lt cells", m, [true, false, false, true, false, true]),
+    Err(_) => s.isTrue("lt answered Ok", false),
   }
-  match numeric.leMask(a, c) {
-    Ok(m) => cellsMatch[bool](s, "leMask cells", m, [true, true, false, true, true, true]),
-    Err(_) => s.isTrue("leMask answered Ok", false),
+  match numeric.le(a, c) {
+    Ok(m) => cellsMatch[bool](s, "le cells", m, [true, true, false, true, true, true]),
+    Err(_) => s.isTrue("le answered Ok", false),
   }
-  match numeric.gtMask(a, c) {
-    Ok(m) => cellsMatch[bool](s, "gtMask cells", m, [false, false, true, false, false, false]),
-    Err(_) => s.isTrue("gtMask answered Ok", false),
+  match numeric.gt(a, c) {
+    Ok(m) => cellsMatch[bool](s, "gt cells", m, [false, false, true, false, false, false]),
+    Err(_) => s.isTrue("gt answered Ok", false),
   }
-  match numeric.geMask(a, c) {
-    Ok(m) => cellsMatch[bool](s, "geMask cells", m, [false, true, true, false, true, false]),
-    Err(_) => s.isTrue("geMask answered Ok", false),
+  match numeric.ge(a, c) {
+    Ok(m) => cellsMatch[bool](s, "ge cells", m, [false, true, true, false, true, false]),
+    Err(_) => s.isTrue("ge answered Ok", false),
   }
   // The mask answers carry the operands' shape.
-  match numeric.ltMask(a, c) {
+  match numeric.lt(a, c) {
     Ok(m) => {
       s.eq("mask rank", 2, array.rank(m));
       s.eq("mask len", 6, array.len(m));
@@ -221,32 +221,32 @@ fn main() -> i32 {
   // signed zeros mask equal everywhere.
   let nan0 = build[f64]([0.0 / 0.0, 0.0, -0.0], [3]);
   let nan1 = build[f64]([0.0 / 0.0, -0.0, 0.0], [3]);
-  match numeric.eqMask(nan0, nan1) {
-    Ok(m) => cellsMatch[bool](s, "eqMask NaN and signed zeros", m, [false, true, true]),
-    Err(_) => s.isTrue("eqMask NaN answered Ok", false),
+  match numeric.eq(nan0, nan1) {
+    Ok(m) => cellsMatch[bool](s, "eq NaN and signed zeros", m, [false, true, true]),
+    Err(_) => s.isTrue("eq NaN answered Ok", false),
   }
-  match numeric.eqMask(nan0, nan1) {
+  match numeric.eq(nan0, nan1) {
     Ok(eq) => match numeric.notMask(eq) {
       Ok(m) => cellsMatch[bool](s, "neMask NaN and signed zeros", m, [true, false, false]),
       Err(_) => s.isTrue("notMask NaN answered Ok", false),
     },
-    Err(_) => s.isTrue("eqMask for ne NaN answered Ok", false),
+    Err(_) => s.isTrue("eq for ne NaN answered Ok", false),
   }
-  match numeric.ltMask(nan0, nan1) {
-    Ok(m) => cellsMatch[bool](s, "ltMask NaN unordered", m, [false, false, false]),
-    Err(_) => s.isTrue("ltMask NaN answered Ok", false),
+  match numeric.lt(nan0, nan1) {
+    Ok(m) => cellsMatch[bool](s, "lt NaN unordered", m, [false, false, false]),
+    Err(_) => s.isTrue("lt NaN answered Ok", false),
   }
-  match numeric.leMask(nan0, nan1) {
-    Ok(m) => cellsMatch[bool](s, "leMask NaN and signed zeros", m, [false, true, true]),
-    Err(_) => s.isTrue("leMask NaN answered Ok", false),
+  match numeric.le(nan0, nan1) {
+    Ok(m) => cellsMatch[bool](s, "le NaN and signed zeros", m, [false, true, true]),
+    Err(_) => s.isTrue("le NaN answered Ok", false),
   }
-  match numeric.gtMask(nan0, nan1) {
-    Ok(m) => cellsMatch[bool](s, "gtMask NaN unordered", m, [false, false, false]),
-    Err(_) => s.isTrue("gtMask NaN answered Ok", false),
+  match numeric.gt(nan0, nan1) {
+    Ok(m) => cellsMatch[bool](s, "gt NaN unordered", m, [false, false, false]),
+    Err(_) => s.isTrue("gt NaN answered Ok", false),
   }
-  match numeric.geMask(nan0, nan1) {
-    Ok(m) => cellsMatch[bool](s, "geMask NaN and signed zeros", m, [false, true, true]),
-    Err(_) => s.isTrue("geMask NaN answered Ok", false),
+  match numeric.ge(nan0, nan1) {
+    Ok(m) => cellsMatch[bool](s, "ge NaN and signed zeros", m, [false, true, true]),
+    Err(_) => s.isTrue("ge NaN answered Ok", false),
   }
 
   // --------------------------------------------------------- odd shapes --
@@ -334,16 +334,16 @@ fn main() -> i32 {
     },
     Err(_) => s.isTrue("div mismatch: wrong variant", false),
   }
-  match numeric.eqMask(t23, t22) {
-    Ok(_) => s.isTrue("eqMask mismatch answered Err", false),
+  match numeric.eq(t23, t22) {
+    Ok(_) => s.isTrue("eq mismatch answered Err", false),
     Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
-      s.eq("eqMask mismatch axis", 1, axis);
-      s.eq("eqMask mismatch mine", 3, mine);
-      s.eq("eqMask mismatch yours", 2, yours);
+      s.eq("eq mismatch axis", 1, axis);
+      s.eq("eq mismatch mine", 3, mine);
+      s.eq("eq mismatch yours", 2, yours);
     },
-    Err(_) => s.isTrue("eqMask mismatch: wrong variant", false),
+    Err(_) => s.isTrue("eq mismatch: wrong variant", false),
   }
-  match numeric.eqMask(t23, t6) {
+  match numeric.eq(t23, t6) {
     Ok(_) => s.isTrue("the ne path's rank refusal answered Err", false),
     Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
       s.eq("the ne path's rank axis", 1, axis);
@@ -352,25 +352,25 @@ fn main() -> i32 {
     },
     Err(_) => s.isTrue("the ne path's rank: wrong variant", false),
   }
-  match numeric.ltMask(t23, t32) {
-    Ok(_) => s.isTrue("ltMask mismatch answered Err", false),
+  match numeric.lt(t23, t32) {
+    Ok(_) => s.isTrue("lt mismatch answered Err", false),
     Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
-      s.eq("ltMask mismatch axis", 0, axis);
-      s.eq("ltMask mismatch mine", 2, mine);
-      s.eq("ltMask mismatch yours", 3, yours);
+      s.eq("lt mismatch axis", 0, axis);
+      s.eq("lt mismatch mine", 2, mine);
+      s.eq("lt mismatch yours", 3, yours);
     },
-    Err(_) => s.isTrue("ltMask mismatch: wrong variant", false),
+    Err(_) => s.isTrue("lt mismatch: wrong variant", false),
   }
-  match numeric.leMask(t23, t22) {
-    Ok(_) => s.isTrue("leMask mismatch answered Err", false),
+  match numeric.le(t23, t22) {
+    Ok(_) => s.isTrue("le mismatch answered Err", false),
     Err(_) => {},
   }
-  match numeric.gtMask(t23, t32) {
-    Ok(_) => s.isTrue("gtMask mismatch answered Err", false),
+  match numeric.gt(t23, t32) {
+    Ok(_) => s.isTrue("gt mismatch answered Err", false),
     Err(_) => {},
   }
-  match numeric.geMask(t23, t22) {
-    Ok(_) => s.isTrue("geMask mismatch answered Err", false),
+  match numeric.ge(t23, t22) {
+    Ok(_) => s.isTrue("ge mismatch answered Err", false),
     Err(_) => {},
   }
 
@@ -424,22 +424,22 @@ fn main() -> i32 {
     Err(_) => s.isTrue("f32 map answered Ok", false),
   }
   let c32 = build[f32]([1.0, 3.0, 0.0, 7.0], [2, 2]);
-  match numeric.eqMask(a32, c32) {
-    Ok(m) => cellsMatch[bool](s, "f32 eqMask cells", m, [true, true, false, true]),
-    Err(_) => s.isTrue("f32 eqMask answered Ok", false),
+  match numeric.eq(a32, c32) {
+    Ok(m) => cellsMatch[bool](s, "f32 eq cells", m, [true, true, false, true]),
+    Err(_) => s.isTrue("f32 eq answered Ok", false),
   }
-  match numeric.gtMask(a32, c32) {
-    Ok(m) => cellsMatch[bool](s, "f32 gtMask cells", m, [false, false, true, false]),
-    Err(_) => s.isTrue("f32 gtMask answered Ok", false),
+  match numeric.gt(a32, c32) {
+    Ok(m) => cellsMatch[bool](s, "f32 gt cells", m, [false, false, true, false]),
+    Err(_) => s.isTrue("f32 gt answered Ok", false),
   }
   // The f32 NaN law: an f32 NaN pair masks unequal.
   let n32 = build[f32]([0.0 / 0.0, 1.0], [2]);
-  match numeric.eqMask(n32, n32) {
+  match numeric.eq(n32, n32) {
     Ok(eq) => match numeric.notMask(eq) {
       Ok(m) => cellsMatch[bool](s, "f32 neMask NaN pair", m, [true, false]),
       Err(_) => s.isTrue("f32 notMask answered Ok", false),
     },
-    Err(_) => s.isTrue("f32 eqMask for ne answered Ok", false),
+    Err(_) => s.isTrue("f32 eq for ne answered Ok", false),
   }
   // The f32 division corners ride the same IEEE law.
   let z32 = match array.zeros[f32]([2]) {
@@ -524,34 +524,34 @@ fn main() -> i32 {
   }
   // The masks ride the signed integer order, negatives included.
   let ci = build[i32]([7, 3, 10, 5], [2, 2]);
-  match numeric.ltMask(ai, ci) {
-    Ok(m) => cellsMatch[bool](s, "i32 ltMask cells", m, [false, true, true, true]),
-    Err(_) => s.isTrue("i32 ltMask answered Ok", false),
+  match numeric.lt(ai, ci) {
+    Ok(m) => cellsMatch[bool](s, "i32 lt cells", m, [false, true, true, true]),
+    Err(_) => s.isTrue("i32 lt answered Ok", false),
   }
   let di = build[i32]([7, -6, 10, 4], [2, 2]);
-  match numeric.gtMask(ai, di) {
-    Ok(m) => cellsMatch[bool](s, "i32 gtMask negatives", m, [false, true, false, false]),
-    Err(_) => s.isTrue("i32 gtMask answered Ok", false),
+  match numeric.gt(ai, di) {
+    Ok(m) => cellsMatch[bool](s, "i32 gt negatives", m, [false, true, false, false]),
+    Err(_) => s.isTrue("i32 gt answered Ok", false),
   }
-  match numeric.eqMask(ai, ci) {
-    Ok(m) => cellsMatch[bool](s, "i32 eqMask cells", m, [true, false, false, false]),
-    Err(_) => s.isTrue("i32 eqMask answered Ok", false),
+  match numeric.eq(ai, ci) {
+    Ok(m) => cellsMatch[bool](s, "i32 eq cells", m, [true, false, false, false]),
+    Err(_) => s.isTrue("i32 eq answered Ok", false),
   }
-  match numeric.eqMask(ai, ci) {
+  match numeric.eq(ai, ci) {
     Ok(eq) => match numeric.notMask(eq) {
       Ok(m) => cellsMatch[bool](s, "i32 neMask cells", m, [false, true, true, true]),
       Err(_) => s.isTrue("i32 notMask answered Ok", false),
     },
-    Err(_) => s.isTrue("i32 eqMask for ne answered Ok", false),
+    Err(_) => s.isTrue("i32 eq for ne answered Ok", false),
   }
   let ei = build[i32]([7, 3, -3, 4], [2, 2]);
-  match numeric.leMask(ai, ei) {
-    Ok(m) => cellsMatch[bool](s, "i32 leMask cells", m, [true, true, false, true]),
-    Err(_) => s.isTrue("i32 leMask answered Ok", false),
+  match numeric.le(ai, ei) {
+    Ok(m) => cellsMatch[bool](s, "i32 le cells", m, [true, true, false, true]),
+    Err(_) => s.isTrue("i32 le answered Ok", false),
   }
-  match numeric.geMask(ai, di) {
-    Ok(m) => cellsMatch[bool](s, "i32 geMask cells", m, [true, true, false, false]),
-    Err(_) => s.isTrue("i32 geMask answered Ok", false),
+  match numeric.ge(ai, di) {
+    Ok(m) => cellsMatch[bool](s, "i32 ge cells", m, [true, true, false, false]),
+    Err(_) => s.isTrue("i32 ge answered Ok", false),
   }
   let smallI = build[i32]([1, 2], [2]);
   match numeric.add(ai, smallI) {
@@ -618,18 +618,18 @@ fn main() -> i32 {
     Err(_) => s.isTrue("i64 map answered Ok", false),
   }
   let cw = build[i64]([4294967297, -2, 8, 0], [2, 2]);
-  match numeric.ltMask(aw, cw) {
-    Ok(m) => cellsMatch[bool](s, "i64 ltMask wide", m, [true, true, true, false]),
-    Err(_) => s.isTrue("i64 ltMask answered Ok", false),
+  match numeric.lt(aw, cw) {
+    Ok(m) => cellsMatch[bool](s, "i64 lt wide", m, [true, true, true, false]),
+    Err(_) => s.isTrue("i64 lt answered Ok", false),
   }
   let dw = build[i64]([4294967296, 5, 7, -1], [2, 2]);
-  match numeric.eqMask(aw, dw) {
-    Ok(m) => cellsMatch[bool](s, "i64 eqMask wide", m, [true, false, true, false]),
-    Err(_) => s.isTrue("i64 eqMask answered Ok", false),
+  match numeric.eq(aw, dw) {
+    Ok(m) => cellsMatch[bool](s, "i64 eq wide", m, [true, false, true, false]),
+    Err(_) => s.isTrue("i64 eq answered Ok", false),
   }
-  match numeric.geMask(aw, cw) {
-    Ok(m) => cellsMatch[bool](s, "i64 geMask wide", m, [false, false, false, true]),
-    Err(_) => s.isTrue("i64 geMask answered Ok", false),
+  match numeric.ge(aw, cw) {
+    Ok(m) => cellsMatch[bool](s, "i64 ge wide", m, [false, false, false, true]),
+    Err(_) => s.isTrue("i64 ge answered Ok", false),
   }
   let onesW = build[i64]([1, 1, 1, 1], [2, 2]);
   match numeric.mul(aw, onesW) {

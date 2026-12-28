@@ -75,20 +75,21 @@ fn main() -> i32 {
  * assertion is that the run prints exactly the answers the README's prose
  * states.
  */
-const LIB_SMOKE_PROGRAM = `import "ndarray/dense";
+const LIB_SMOKE_PROGRAM = `import "ndarray/array";
 
 fn main() -> i32 {
-  let mut a = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+  let mut a = match array.fromElements([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
     Ok(x) => x,
     Err(_) => return 1,
   };
   println("\${a}");
-  match a.set([1, 2], 9.0) {
-    Ok(_) => println("\${a.get([1, 2]).unwrapOr(0.0)} \${a.len()}"),
-    Err(_) => println("refused"),
-  }
-  let flat = a.flatten();
-  println("\${flat} \${flat.rank()}");
+  a[1, 2] = 9.0;
+  println("\${a[1, 2]} \${array.len(a)}");
+  let flat = match array.flatten(a) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  println("\${flat} \${array.rank(flat)}");
   0
 }
 `;
@@ -244,7 +245,7 @@ describe("publish gate", () => {
           }
           assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
           if (isSourcePkg) {
-            assert.match(file, /^package\/src\/[a-z0-9/]+\.rho$/, `unexpected source file: ${file}`);
+            assert.match(file, /^package\/src\/[A-Za-z0-9/]+\.rho$/, `unexpected source file: ${file}`);
             continue;
           }
           // The lsp artifact's recorded compiler identity (the startup
@@ -366,7 +367,7 @@ describe("publish gate", () => {
           // siblings (@play-rho/std, @rho-libs/kernels) at published ranges,
           // npm resolves them against the tarballs already in the prefix — no
           // registry fetch, no checkout — and the declared `ndarray` route
-          // resolves `import "ndarray/dense";` through the install's
+          // resolves `import "ndarray/array";` through the install's
           // node_modules, the way the std route resolves `std/json`.
           for (const dep of ["compiler", "runtime", "resolver", "std", "rho-libs/kernels", "rho-libs/ndarray"]) {
             const packed = spawnSync("pnpm", ["pack", "--pack-destination", work], {
@@ -476,7 +477,7 @@ describe("publish gate", () => {
           );
           writeFileSync(join(libDir, "lib.rho"), LIB_SMOKE_PROGRAM);
           assert.ok(
-            existsSync(join(prefix, "node_modules/@rho-libs/ndarray/src/dense.rho")),
+            existsSync(join(prefix, "node_modules/@rho-libs/ndarray/src/array.rho")),
             "the library landed where imports resolve",
           );
           const libRun = spawnSync(
