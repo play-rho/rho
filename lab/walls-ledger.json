@@ -3099,6 +3099,8 @@
         ]
       },
       "note": "the ndarray generic surface's whole-program leg (256x256 addInto + 128 matmul + sum + 20000 sort) at its first landing; taken under tools/memwatch.py run on a loaded working-day machine (loadavg in the record), a loaded-era floor, nothing promotable to a quiet band"
+    },
+    {
       "record": "fft.json",
       "kind": "dated-copy",
       "harness": "lab/fft-ab.mjs",
