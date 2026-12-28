@@ -14,6 +14,9 @@
 // header.
 
 import "kernels/convert";
+import "kernels/mask";
+import "kernels/ops";
+import "kernels/protocol";
 import "kernels/quant";
 import "kernels/smallint";
 import "kernels/vector";
@@ -74,6 +77,21 @@ fn f32Run(a: Slice[f32], from: i32, len: i32, v: f32) -> bool {
   let mut i = from;
   while i < from + len {
     if a[i].toBits() != v.toBits() {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+// The first n cells of the two windows equal, bit for bit (f64).
+fn f64EqN(want: Slice[f64], got: Slice[f64], n: i32) -> bool {
+  if want.len() < n || got.len() < n {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if want[i].toBits() != got[i].toBits() {
       return false;
     }
     i += 1;
@@ -1340,11 +1358,300 @@ fn smallintBlock(mut s: test.Suite) {
   }
 }
 
+// ------------------------------------------------------------------ masks --
+
+// One dtype row through the comparison Into family: every twin's mask
+// bytes exact into a pre-built out handle with sentinel cells past the
+// window, the truth table spelled at the fixed cells.
+fn maskRowBlock[T: protocol.Dtype](mut s: test.Suite, tag: string) {
+  let n = 4;
+  let width = n * ops.cellStride[T]();
+  let aCells: Array[f64] = [0.0, 1.0, 2.0, 1.0];
+  let bCells: Array[f64] = [1.0, 1.0, 2.0, 0.0];
+  let a: Array[T.Store] = Array.new(width, T.zeroStore());
+  let aw = a[0..width];
+  let b: Array[T.Store] = Array.new(width, T.zeroStore());
+  let bw = b[0..width];
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(aw, i, aCells[i] as T.Compute);
+    T.storeScalar(bw, i, bCells[i] as T.Compute);
+    i += 1;
+  }
+
+  // The pair forms beside their twins.
+  match mask.eq[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n + 2, 0xEE);
+      let ow = out[0..n];
+      match mask.eqInto[T](ow, aw, bw) {
+        Ok(_) => {
+          s.isTrue(tag + " eqInto cells", bytesEqN(wl, ow, n));
+          s.isTrue(tag + " eqInto sentinels", out[n] == 0xEE && out[n + 1] == 0xEE);
+          s.eq(tag + " eqInto truth at cell 1", 1byte, ow[1]);
+          s.eq(tag + " eqInto truth at cell 0", 0byte, ow[0]);
+        },
+        Err(_) => s.isTrue(tag + " eqInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " eq twin refused", false),
+  }
+  match mask.lt[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.ltInto[T](ow, aw, bw) {
+        Ok(_) => {
+          s.isTrue(tag + " ltInto cells", bytesEqN(wl, ow, n));
+          s.eq(tag + " ltInto truth at cell 0", 1byte, ow[0]);
+        },
+        Err(_) => s.isTrue(tag + " ltInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " lt twin refused", false),
+  }
+  match mask.le[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.leInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " leInto cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue(tag + " leInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " le twin refused", false),
+  }
+  match mask.gt[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.gtInto[T](ow, aw, bw) {
+        Ok(_) => {
+          s.isTrue(tag + " gtInto cells", bytesEqN(wl, ow, n));
+          s.eq(tag + " gtInto truth at cell 3", 1byte, ow[3]);
+        },
+        Err(_) => s.isTrue(tag + " gtInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " gt twin refused", false),
+  }
+  match mask.ge[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.geInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " geInto cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue(tag + " geInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " ge twin refused", false),
+  }
+
+  // The scalar forms beside their twins, one comparison spelled.
+  match mask.eqScalar[T](aw, 1.0 as T.Compute) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.eqScalarInto[T](ow, aw, 1.0 as T.Compute) {
+        Ok(_) => s.isTrue(tag + " eqScalarInto cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue(tag + " eqScalarInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " eqScalar twin refused", false),
+  }
+  match mask.ltScalar[T](aw, 1.0 as T.Compute) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.ltScalarInto[T](ow, aw, 1.0 as T.Compute) {
+        Ok(_) => s.isTrue(tag + " ltScalarInto cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue(tag + " ltScalarInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " ltScalar twin refused", false),
+  }
+  match mask.leScalar[T](aw, 1.0 as T.Compute) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.leScalarInto[T](ow, aw, 1.0 as T.Compute) {
+        Ok(_) => s.isTrue(tag + " leScalarInto cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue(tag + " leScalarInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " leScalar twin refused", false),
+  }
+  match mask.gtScalar[T](aw, 1.0 as T.Compute) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.gtScalarInto[T](ow, aw, 1.0 as T.Compute) {
+        Ok(_) => s.isTrue(tag + " gtScalarInto cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue(tag + " gtScalarInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " gtScalar twin refused", false),
+  }
+  match mask.geScalar[T](aw, 1.0 as T.Compute) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match mask.geScalarInto[T](ow, aw, 1.0 as T.Compute) {
+        Ok(_) => s.isTrue(tag + " geScalarInto cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue(tag + " geScalarInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " geScalar twin refused", false),
+  }
+}
+
+fn maskBlock(mut s: test.Suite) {
+  maskRowBlock[f64](s, "f64");
+  maskRowBlock[i32](s, "i32");
+  maskRowBlock[byte](s, "u8");
+
+  // The byte row's in-place spell: out is a's own window, each cell
+  // read before its write, answering the fresh twin's mask.
+  let aBytes: Array[byte] = [0, 1, 2, 1];
+  let aBytesW = aBytes[0..4];
+  let bBytes: Array[byte] = [1, 1, 2, 0];
+  let bBytesW = bBytes[0..4];
+  match mask.lt[byte](aBytesW, bBytesW) {
+    Ok(want) => {
+      let wl = want[0..4];
+      let mut work: Array[byte] = Array.new(4, 0xEE);
+      work[0] = 0;
+      work[1] = 1;
+      work[2] = 2;
+      work[3] = 1;
+      let workW = work[0..4];
+      match mask.ltInto[byte](workW, workW, bBytesW) {
+        Ok(_) => s.isTrue("ltInto out=left is the fresh mask", bytesEqN(wl, workW, 4)),
+        Err(_) => s.isTrue("ltInto out=left refused", false),
+      }
+    },
+    Err(_) => s.isTrue("lt[byte] twin refused", false),
+  }
+
+  // The selection: the twin's cells bit for bit into a pre-built out
+  // handle, and the mask bytes aliasing the output bytes read before
+  // that cell's write (out is the mask's own window at the byte row).
+  let tCells: Array[f64] = [7.0, 7.0, 7.0, 7.0];
+  let fCells: Array[f64] = [9.0, 9.0, 9.0, 9.0];
+  let truth: Array[byte] = [1, 0, 1, 0];
+  let truthW = truth[0..4];
+  let mut tArr: Array[f64] = Array.new(4, 7.0);
+  let mut i = 0;
+  while i < 4 {
+    tArr[i] = tCells[i];
+    i += 1;
+  }
+  let tW = tArr[0..4];
+  let fArr: Array[f64] = Array.new(4, 9.0);
+  let fW = fArr[0..4];
+  let fiveHalf = 5.5;
+  match mask.select[f64](truthW, tW, fW) {
+    Ok(want) => {
+      let wl = want[0..4];
+      let mut out: Array[f64] = Array.new(6, 5.5);
+      let ow = out[0..4];
+      match mask.selectInto[f64](ow, truthW, tW, fW) {
+        Ok(_) => {
+          s.isTrue("selectInto cells", f64EqN(wl, ow, 4));
+          s.approx("selectInto true branch", 7.0, out[0] as f64, 0, 0.0);
+          s.approx("selectInto false branch", 9.0, out[1] as f64, 0, 0.0);
+          s.isTrue(
+            "selectInto extras keep their values",
+            out[4].toBits() == fiveHalf.toBits() && out[5].toBits() == fiveHalf.toBits(),
+          );
+        },
+        Err(_) => s.isTrue("selectInto refused", false),
+      }
+      // The mask aliases the output: every mask byte is still read
+      // before that cell's write, so the in-place answer is fresh.
+      let mut aliased: Array[byte] = Array.new(4, 0xEE);
+      aliased[0] = 1;
+      aliased[1] = 0;
+      aliased[2] = 1;
+      aliased[3] = 0;
+      let aliasedW = aliased[0..4];
+      let fBytes: Array[byte] = [7, 7, 7, 7];
+      let gBytes: Array[byte] = [9, 9, 9, 9];
+      let fBytesW = fBytes[0..4];
+      let gBytesW = gBytes[0..4];
+      match mask.select[byte](truthW, fBytesW, gBytesW) {
+        Ok(wantB) => {
+          let wbl = wantB[0..4];
+          match mask.selectInto[byte](aliasedW, aliasedW, fBytesW, gBytesW) {
+            Ok(_) => s.isTrue("selectInto mask aliases the output", bytesEqN(wbl, aliasedW, 4)),
+            Err(_) => s.isTrue("selectInto mask alias refused", false),
+          }
+        },
+        Err(_) => s.isTrue("select[byte] twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("select twin refused", false),
+  }
+
+  // The refusals: a length pair asked to agree, the mask length
+  // mismatch, and a short out — nothing written on any of them.
+  let three: Array[f64] = [1.0, 2.0, 3.0];
+  let four: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  let threeW = three[0..3];
+  let fourW = four[0..4];
+  let mut smallOut: Array[byte] = Array.new(2, 0xEE);
+  let smallW = smallOut[0..2];
+  match mask.eqInto[f64](smallW, threeW, fourW) {
+    Ok(_) => s.isTrue("eqInto mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq("eqInto mismatch want", 3, want);
+      s.eq("eqInto mismatch got", 4, got);
+    },
+    Err(_) => s.isTrue("eqInto mismatch wrong variant", false),
+  }
+  s.isTrue("eqInto mismatch wrote nothing", smallOut[0] == 0xEE && smallOut[1] == 0xEE);
+  let mut shortSel: Array[f64] = Array.new(2, 5.5);
+  let shortSelW = shortSel[0..2];
+  match mask.selectInto[f64](shortSelW, truthW, tW, fW) {
+    Ok(_) => s.isTrue("selectInto short out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("selectInto short out need", 4, need);
+      s.eq("selectInto short out have", 2, have);
+    },
+    Err(_) => s.isTrue("selectInto short out wrong variant", false),
+  }
+  s.isTrue("selectInto short out wrote nothing", shortSel[0].toBits() == fiveHalf.toBits());
+  let wrongMask: Array[byte] = [1, 0];
+  let wrongMaskW = wrongMask[0..2];
+  let mut selOut: Array[f64] = Array.new(4, 5.5);
+  let selOutW = selOut[0..4];
+  match mask.selectInto[f64](selOutW, wrongMaskW, tW, fW) {
+    Ok(_) => s.isTrue("selectInto mask mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq("selectInto mask mismatch want", 4, want);
+      s.eq("selectInto mask mismatch got", 2, got);
+    },
+    Err(_) => s.isTrue("selectInto mask mismatch wrong variant", false),
+  }
+  s.isTrue("selectInto mask mismatch wrote nothing", selOut[0].toBits() == fiveHalf.toBits());
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   quantBlock(s);
   convertBlock(s);
   smallintBlock(s);
+  maskBlock(s);
   println(s.report());
   s.exitCode()
 }
