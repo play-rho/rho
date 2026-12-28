@@ -329,6 +329,47 @@ fn main() -> i32 {
     Err(_) => s.isTrue("argminAxis keepdims ok", false),
   }
 
+  // The NaN-skipping statistics: the NaN cells drop out of the walk (the
+  // clean cells' own mean/minimum/maximum answer), an all-NaN row
+  // answers NaN — nothing averaged, nothing extreme — and a clean row
+  // answers the plain statistics' own values.
+  let nanMid = match array.fromElements[f64]([1.0, 0.0 / 0.0, 3.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.nanMean(nanMid) {
+    Ok(v) => s.eq("nanMean skips the NaN cell", 2.0, v),
+    Err(_) => s.isTrue("nanMean ok", false),
+  }
+  match numeric.nanMin(nanMid) {
+    Ok(v) => s.eq("nanMin ignores the NaN cell", 1.0, v),
+    Err(_) => s.isTrue("nanMin ok", false),
+  }
+  match numeric.nanMax(nanMid) {
+    Ok(v) => s.eq("nanMax ignores the NaN cell", 3.0, v),
+    Err(_) => s.isTrue("nanMax ok", false),
+  }
+  let allNan = match array.fromElements[f64]([0.0 / 0.0, 0.0 / 0.0], [2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.nanMean(allNan) {
+    Ok(v) => s.eq("nanMean all-NaN answers NaN", true, v != v),
+    Err(_) => s.isTrue("nanMean all-NaN ok", false),
+  }
+  match numeric.nanMin(allNan) {
+    Ok(v) => s.eq("nanMin all-NaN answers NaN", true, v != v),
+    Err(_) => s.isTrue("nanMin all-NaN ok", false),
+  }
+  match numeric.nanMax(allNan) {
+    Ok(v) => s.eq("nanMax all-NaN answers NaN", true, v != v),
+    Err(_) => s.isTrue("nanMax all-NaN ok", false),
+  }
+  match numeric.nanMean(ramp) {
+    Ok(v) => s.eq("nanMean clean row", 2.0, v),
+    Err(_) => s.isTrue("nanMean clean ok", false),
+  }
+
   // matmul: the rank-2 core, the transposed view served by its strided
   // walk, the 1-D promotion.
   let mm = match numeric.matmul(a, b) {

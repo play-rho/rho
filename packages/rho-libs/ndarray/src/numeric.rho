@@ -4125,7 +4125,7 @@ pub fn nanMean[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stor
   let mut count = 0;
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cells[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
     if !isNanVal[T](v) {
       acc = acc + v;
       count += 1;
@@ -4155,7 +4155,7 @@ pub fn nanMin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut best = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cells[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
     if !isNanVal[T](v) {
       if !accSet || opsK.lessT[T](v, best) {
         best = v;
@@ -4187,7 +4187,7 @@ pub fn nanMax[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, stora
   let mut best = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    let v = T.loadScalar(cells[i * slotW..i * slotW + 1], 0);
+    let v = T.loadScalar(cellsw[i * slotW..i * slotW + 1], 0);
     if !isNanVal[T](v) {
       if !accSet || opsK.greaterT[T](v, best) {
         best = v;
