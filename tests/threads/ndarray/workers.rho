@@ -130,12 +130,7 @@ pub fn workerMain(workerId: i32) -> i32 {
       let n = atomic.loadI32(base + 52);
       let gen = atomic.loadI32(base + 56);
       let arenaBase = atomic.loadI32(base + 60);
-      let span = shared.NdSpan {
-        base: zbase,
-        byteLen: n * 4,
-        generation: gen,
-        arena: arenaBase,
-      };
+      let span = shared.NdSpan { base: zbase, byteLen: n * 4, generation: gen, arena: arenaBase };
       // Half one: the span is live (main published it this round), the
       // fill runs, then the handshake's first half.
       let live = shared.spanIsLive(span);

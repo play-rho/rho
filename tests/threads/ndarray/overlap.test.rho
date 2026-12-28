@@ -93,8 +93,14 @@ fn main() -> i32 {
   // The reference spans start past B's span's end: the disjoint runs and
   // the intersecting runs never share bytes.
   let bEnd = bBase + 128;
-  s.isTrue("the reference spans sit past arena B's span", storage.spanBase(spanX) >= bEnd && storage.spanBase(spanY) >= bEnd);
-  s.isTrue("the disjoint reference spans never intersect", storage.spanBase(spanY) >= storage.spanBase(spanX) + 128);
+  s.isTrue(
+    "the reference spans sit past arena B's span",
+    storage.spanBase(spanX) >= bEnd && storage.spanBase(spanY) >= bEnd,
+  );
+  s.isTrue(
+    "the disjoint reference spans never intersect",
+    storage.spanBase(spanY) >= storage.spanBase(spanX) + 128,
+  );
 
   let mut hA = match array.fromShared[f64](spanA, [16]) {
     Ok(v) => v,
@@ -189,7 +195,11 @@ fn main() -> i32 {
     },
   }
   let deltaDisjoint2 = memory.allocations() - beforeDisjoint2;
-  s.eq("the disjoint path's allocation is stable (the answer box alone)", deltaDisjoint, deltaDisjoint2);
+  s.eq(
+    "the disjoint path's allocation is stable (the answer box alone)",
+    deltaDisjoint,
+    deltaDisjoint2,
+  );
   i = 0;
   while i < 16 {
     let got = array.spanCellLoad[f64](spanY, i);
@@ -241,7 +251,11 @@ fn main() -> i32 {
       return s.exitCode();
     },
   }
-  s.eq("the intersecting path's allocation is stable", deltaInter, memory.allocations() - beforeInter2);
+  s.eq(
+    "the intersecting path's allocation is stable",
+    deltaInter,
+    memory.allocations() - beforeInter2,
+  );
   i = 0;
   while i < 16 {
     let got = array.spanCellLoad[f64](spanB, i);
@@ -266,7 +280,11 @@ fn main() -> i32 {
       return s.exitCode();
     },
   }
-  s.eq("the same-span path copies the read side too", deltaDisjoint + 1, memory.allocations() - beforeSame);
+  s.eq(
+    "the same-span path copies the read side too",
+    deltaDisjoint + 1,
+    memory.allocations() - beforeSame,
+  );
   i = 0;
   while i < 16 {
     let got = array.spanCellLoad[f64](spanY, i);
@@ -277,7 +295,12 @@ fn main() -> i32 {
   // -------------------------------------------------------- the doors --
   // The fit: seventeen cells do not fit a 128-byte span. The refusal
   // names the want and the have, and nothing moved.
-  expectErr(s, "a run past the spans' cells refuses SizeMismatch", numeric.axpyShared[f64](2.0, 17, spanX, spanY), 5);
+  expectErr(
+    s,
+    "a run past the spans' cells refuses SizeMismatch",
+    numeric.axpyShared[f64](2.0, 17, spanX, spanY),
+    5,
+  );
   i = 0;
   let mut unmoved = true;
   while i < 16 {
@@ -297,9 +320,24 @@ fn main() -> i32 {
   // intersecting run over A's stale span and B's live one answers the
   // same.
   arenaA.reset();
-  expectErr(s, "a stale input span answers SpanStale", numeric.axpyShared[f64](2.0, 16, spanX, spanY), 15);
-  expectErr(s, "a stale output span answers SpanStale", numeric.axpyShared[f64](2.0, 16, spanY, spanX), 15);
-  expectErr(s, "a stale operand refuses before the live one moves", numeric.axpyShared[f64](2.0, 16, spanA, spanB), 15);
+  expectErr(
+    s,
+    "a stale input span answers SpanStale",
+    numeric.axpyShared[f64](2.0, 16, spanX, spanY),
+    15,
+  );
+  expectErr(
+    s,
+    "a stale output span answers SpanStale",
+    numeric.axpyShared[f64](2.0, 16, spanY, spanX),
+    15,
+  );
+  expectErr(
+    s,
+    "a stale operand refuses before the live one moves",
+    numeric.axpyShared[f64](2.0, 16, spanA, spanB),
+    15,
+  );
   // B's span is still live: its bytes hold the second intersecting run's
   // answer, untouched by the refused runs — read through the bounded
   // door and through the span's own bytes.
@@ -312,7 +350,12 @@ fn main() -> i32 {
     i += 1;
   }
   s.isTrue("the refused runs left the live span's bytes alone", unmoved);
-  expectErr(s, "a stale handle over an intersecting span answers SpanStale", hA.sharedGetFlat(0), 15);
+  expectErr(
+    s,
+    "a stale handle over an intersecting span answers SpanStale",
+    hA.sharedGetFlat(0),
+    15,
+  );
   match hB.sharedGetFlat(4) {
     Ok(v) => s.eq("the live handle reads the kernel's answer", wantY[4], v),
     Err(e) => s.isTrue("the live handle's read answered Ok (${storage.errText(e)})", false),
