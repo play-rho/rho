@@ -704,6 +704,17 @@ return class extends Base {
       return { kind: "error" };
     }
     const traitName = declaring[0]!;
+    // The declaration-time check (no active bindings): the read's TYPE
+    // answers here, and the value folds at the instantiation's own body
+    // check, where the head carries its row - a decl-time fold would read
+    // the unbound valve and refuse the length law's positive answer the
+    // real row carries.
+    if (this.typeBindings === undefined || this.typeBindings.get(head) === undefined) {
+      const declared0 = this.traits.get(traitName)?.assocConsts?.find((m) => m.name === member);
+      const rt0 = declared0 !== undefined ? this.resolveTypeExpr(declared0.type) : undefined;
+      if (rt0 === undefined || rt0.kind !== "prim") return { kind: "error" };
+      return rt0;
+    }
     const value = this.assocConstValue(head, member, expr.span);
     if (value === undefined) return { kind: "error" };
     const declared = this.traits.get(traitName)?.assocConsts?.find((m) => m.name === member);
@@ -746,7 +757,7 @@ return class extends Base {
    * reach a use site (the fixed-array lengths), so a non-integer value
    * refuses at the site, naming the value's own type.
    */
-  assocConstValue(head: string, member: string, span: Span): number | undefined {
+  assocConstValue(head: string, member: string, span: Span, requireLength = false): number | undefined {
     let traitName: string | undefined;
     let concrete: RhoType | undefined;
     if (head === "Self") {
@@ -837,7 +848,7 @@ return class extends Base {
         return undefined;
       }
     }
-    return this.assocConstValueFor(traitName!, concrete!, member, span);
+    return this.assocConstValueFor(traitName!, concrete!, member, span, requireLength);
   }
 
   /**
@@ -866,11 +877,11 @@ return class extends Base {
    * head-based spellings share (the bound parameter `T.TAG`, the
    * projection-chain hop `T.Compute.LANES`). Undefined after reporting.
    */
-  assocConstValueFor(traitName: string, concrete: RhoType, member: string, span: Span): number | undefined {
+  assocConstValueFor(traitName: string, concrete: RhoType, member: string, span: Span, requireLength = false): number | undefined {
     const key = typeName(concrete);
     const concreteTable = this.assocConstBindings.get(traitName!)?.get(key)?.get(member);
     if (concreteTable !== undefined) {
-      const v = this.foldAssocConst(member, concreteTable, span);
+      const v = this.foldAssocConst(member, concreteTable, span, requireLength);
       if (v !== undefined) this.recordAssocUse(traitName!, member, span);
       return v;
     }
@@ -930,7 +941,7 @@ return class extends Base {
     const byType = table.get(key) ?? new Map();
     if (!byType.has(member)) byType.set(member, entry);
     table.set(key, byType);
-    const v = this.foldAssocConst(member, entry, span);
+    const v = this.foldAssocConst(member, entry, span, requireLength);
     if (v !== undefined) this.recordAssocUse(traitName!, member, span);
     return v;
   }
@@ -946,8 +957,9 @@ return class extends Base {
     member: string,
     entry: { type: RhoType; init: import("../ast.js").Expr; value?: ConstScalarValue },
     span: Span,
+    requireLength = false,
   ): number | undefined {
-    if (entry.value !== undefined) return this.assocIntValue(member, entry.value, span);
+    if (entry.value !== undefined) return this.assocIntValue(member, entry.value, span, requireLength);
     const outcome = foldConstInit(this, entry.init, entry.type);
     if (!outcome.ok) {
       if (!outcome.reported) {
@@ -969,23 +981,32 @@ return class extends Base {
       );
       return undefined;
     }
-    return this.assocIntValue(member, entry.value, span);
+    return this.assocIntValue(member, entry.value, span, requireLength);
   }
 
-  /** The integer reading of a folded associated const at a length site. */
-  assocIntValue(member: string, value: ConstScalarValue, span: Span): number | undefined {
+  /**
+   * The integer reading of a folded associated const: at a length site the
+   * value must be a positive integer a fixed array can lay out; an
+   * expression-position / const-argument read (`T.TAG`) accepts any integer
+   * the declared type carries, zero and negative included.
+   */
+  assocIntValue(member: string, value: ConstScalarValue, span: Span, requireLength = true): number | undefined {
     if (value.k !== "int") {
       this.error(
-        `a fixed-array length needs an integer: associated const '${member}' folds to a non-integer value, and the length reads an integer binding`,
+        requireLength
+          ? `a fixed-array length needs an integer: associated const '${member}' folds to a non-integer value, and the length reads an integer binding`
+          : `the associated const '${member}' folds to a non-integer value '${value.k}' — a use reads the declared integer scalar`,
         span,
         "E0234",
       );
       return undefined;
     }
     const n = typeof value.value === "bigint" ? Number(value.value) : value.value;
-    if (!Number.isSafeInteger(n) || n <= 0) {
+    if (!Number.isSafeInteger(n) || (requireLength && n <= 0)) {
       this.error(
-        `the associated const '${member}' answers ${value.value}, which is not a legal fixed-array length — a length is a positive integer the machine's memory can lay out`,
+        requireLength
+          ? `the associated const '${member}' answers ${value.value}, which is not a legal fixed-array length — a length is a positive integer the machine's memory can lay out`
+          : `the associated const '${member}' answers ${value.value}, which does not fit a machine integer`,
         span,
         "E0234",
       );

@@ -1364,6 +1364,7 @@ return class extends Base {
           typeExpr.lengthProj.head,
           typeExpr.lengthProj.member,
           typeExpr.lengthProj.memberSpan,
+          true,
         );
         if (n === undefined) return { kind: "error" };
         typeExpr.length = n;

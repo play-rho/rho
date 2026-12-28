@@ -2069,9 +2069,17 @@ return class extends Base {
 
     // Collect impl blocks. Generic-target impls (`impl Pair[T]`) are recorded
     // first, so concrete instantiations created while resolving the concrete
-    // impls below already see the generic impls' methods.
-    for (const item of module.items) {
-      if (item.kind !== "ImplDecl") continue;
+    // impls below already see the generic impls' methods. Both passes run
+    // the dependency units' blocks before the entry's own: an entry impl
+    // whose requirement spells a projection through another impl's binding
+    // (`Self.Compute.Vec` against the protocol's per-row `Vec`) reads that
+    // binding at its own collection, and the merged order never decides
+    // whose projections answer.
+    const implItems = module.items.filter((item) => item.kind === "ImplDecl") as ImplDecl[];
+    const owned = implItems.filter((item) => item.originModule === "" || item.originModule === undefined);
+    const imported = implItems.filter((item) => item.originModule !== "" && item.originModule !== undefined);
+    const implOrder = [...imported, ...owned];
+    for (const item of implOrder) {
       if (this.isFromJsonConversionImpl(item)) {
         this.collectFromJsonImpl(item);
         continue;
@@ -2080,8 +2088,7 @@ return class extends Base {
         this.collectGenericImplDecl(item);
       }
     }
-    for (const item of module.items) {
-      if (item.kind !== "ImplDecl") continue;
+    for (const item of implOrder) {
       if (this.isFromJsonConversionImpl(item) || this.isGenericImplTarget(item)) continue;
       this.collectImplDecl(item);
     }

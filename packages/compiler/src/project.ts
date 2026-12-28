@@ -2240,6 +2240,24 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
   }
 }
 
+/**
+ * The imported module whose trait table carries the bare name, for the
+ * impl header's own law: an impl of an IMPORTED trait spelled bare
+ * (`impl Cell for QRow` in a module that owns no Cell) keys its
+ * registration under the trait's merged name, and the merge prefixes it
+ * with the bound module's internal name — the same answer the qualified
+ * spelling rewrite produces. Undefined when no imported module owns the
+ * name (the fallback paths take over).
+ */
+function ownerImportForTrait(name: string, ctx: RewriteContext): string | undefined {
+  if (name.includes(".")) return undefined;
+  for (const [head, bound] of ctx.file.imports) {
+    const scope = ctx.pubSurfaces.get(bound);
+    if (scope !== undefined && scope.traits.has(name)) return bound;
+  }
+  return undefined;
+}
+
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   rewriteTypeExpr(decl.targetType, ctx);
   // The impl's own module, recorded for the impl-ownership law: the merged
@@ -2263,8 +2281,21 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
     }
   }
   if (decl.traitName !== undefined) {
-    if (!decl.traitName.includes(".") && ctx.mod.traits.has(decl.traitName)) {
-      decl.traitName = ctx.mod.prefix + decl.traitName;
+    if (!decl.traitName.includes(".")) {
+      if (ctx.mod.traits.has(decl.traitName)) {
+        decl.traitName = ctx.mod.prefix + decl.traitName;
+      } else {
+        // The bare name of an IMPORTED trait: the owning import's bound
+        // prefixes it, exactly as the qualified spelling would — an impl
+        // of another module's trait spelled bare registers under the same
+        // merged name the trait's own module spells.
+        const owner = ownerImportForTrait(decl.traitName, ctx);
+        if (owner !== undefined) {
+          decl.traitName = `${owner}.${decl.traitName}`;
+        } else {
+          decl.traitName = rewriteQualifiedHead(decl.traitName, ctx, decl.traitNameSpan ?? decl.targetType.span);
+        }
+      }
     } else {
       decl.traitName = rewriteQualifiedHead(decl.traitName, ctx, decl.traitNameSpan ?? decl.targetType.span);
     }

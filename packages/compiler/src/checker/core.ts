@@ -1667,7 +1667,7 @@ export interface Checker {
     concrete: RhoType,
     span: Span,
   ): RhoType | undefined;
-  assocConstValue(head: string, member: string, span: Span): number | undefined;
+  assocConstValue(head: string, member: string, span: Span, requireLength?: boolean): number | undefined;
   tryReadBoundConstPath(expr: PathExpr): RhoType | undefined;
   assocConstConstArg(head: string, member: string, span: Span): { type: PrimType; value: number | bigint } | undefined;
   validateAssocConstraints(
