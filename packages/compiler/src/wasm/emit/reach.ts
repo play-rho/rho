@@ -2,7 +2,7 @@
 
 import { InlineAccess } from "./plan.js";
 import { InterpPieceKind, IrFunc, IrInstr } from "../../ir.js";
-import { isWeak } from "../../types.js";
+import { isWeak, RhoType, StructDef } from "../../types.js";
 import { TypeTable } from "./typetable.js";
 import { ValType, valTypeByte } from "../encoder.js";
 
@@ -208,4 +208,51 @@ export function collectConcatNShapes(instrs: IrInstr[], into: Map<string, Interp
       }
     }
   }
+}
+
+/**
+ * Whether a kept function's type surface reaches `def`, directly or through
+ * a struct field, enum payload, array element or function signature. The
+ * compiler-provided Range def materializes the moment a range value is
+ * checked (even inside a dead function); the emitter keeps its exported
+ * ABI row only when some reachable function still names it.
+ */
+export function funcMentionsStructDef(fn: IrFunc, def: StructDef): boolean {
+  const seen = new Set<object>();
+  const mentions = (type: RhoType): boolean => {
+    switch (type.kind) {
+      case "struct": {
+        if (type.def === def) return true;
+        if (seen.has(type.def)) return false;
+        seen.add(type.def);
+        if (type.def.fixArray !== undefined && mentions(type.def.fixArray.elem)) return true;
+        if (type.def.slice !== undefined && mentions(type.def.slice.elem)) return true;
+        if (type.def.view !== undefined && mentions(type.def.view.elem)) return true;
+        if (type.def.future !== undefined && mentions(type.def.future.result)) return true;
+        return type.def.fields.some((f) => mentions(f.type));
+      }
+      case "enum": {
+        if (seen.has(type.def)) return false;
+        seen.add(type.def);
+        return type.def.variants.some((v) => v.payloads.some((p) => mentions(p)));
+      }
+      case "array":
+        return mentions(type.elem);
+      case "weak":
+        return mentions(type.inner);
+      case "map":
+        return mentions(type.key) || mentions(type.val);
+      case "set":
+        return mentions(type.elem);
+      case "fn":
+        return type.params.some((p) => mentions(p)) || mentions(type.ret);
+      default:
+        return false;
+    }
+  };
+  return (
+    fn.params.some((p) => mentions(p.type)) ||
+    fn.locals.some((l) => mentions(l.type)) ||
+    mentions(fn.retType)
+  );
 }

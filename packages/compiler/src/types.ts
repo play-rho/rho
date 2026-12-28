@@ -81,6 +81,14 @@ export interface StructDef {
    */
   exported?: boolean;
   /**
+   * True for a compiler-provided type (`Range`): the def materializes on
+   * first naming even when only dead code names it, and it is never a user
+   * `#[export]` annotation — a value struct cannot cross the host boundary
+   * (E0219). The emitter roots its ABI row and boundary helpers only while
+   * reachable code still mentions the type.
+   */
+  provided?: boolean;
+  /**
    * True when the exported struct's face is the HANDLE face
    * (`#[export(handle)]`, or the explicit mode's default for a struct with
    * `pub` inherent methods): the type's instances cross as live handles — a
@@ -2053,6 +2061,7 @@ export class TypeContext {
     ]);
     t.def.value = true;
     t.def.exported = true;
+    t.def.provided = true;
     return t;
   }
 

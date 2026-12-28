@@ -29,7 +29,7 @@ import { allocLogEmit, dropHookIndices, ensureRtMap, fidx, gcCollectEmit, gcEmit
 import { buildGcShapeTable, moduleHasWeakSlots } from "./gcshape.js";
 import { buildFixArrayHelper, buildGroupArrayHelper, buildUnboxedArrayHelper } from "./groups.js";
 import { OPTIONAL_EXTERN_HELPER, assembleExternImports, buildTablePayloads, exitHandoffIndex, moduleProbesExternBound, optionalExternHelperDef, registerOptionalExternHelper } from "./optionalextern.js";
-import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs } from "./reach.js";
+import { collectCalled, collectConcatNShapes, collectDirectHelpers, collectIndirectSigs, funcMentionsStructDef } from "./reach.js";
 import { planStringPoolSegments } from "./strpool.js";
 import { emitRhoStrConcatNBody } from "./strings.js";
 import { buildWasmSourceMap, embeddedSourceMapUrl } from "./sourcemap.js";
@@ -1117,7 +1117,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // composite, and a type carrying a rich member (a string or Bytes field)
   // exports the plain allocator too — the glue walks the shape's inner
   // allocations through the same pair every composite signature uses.
-  const exportedTypes = [...module.structs, ...module.enums].filter((s) => s.exported === true);
+  const exportedTypes = [...module.structs, ...module.enums].filter((s) => {
+    if (s.exported !== true) return false;
+    // The compiler-provided Range def materializes on any checked range
+    // value — a dead function's included — and is no user #[export]
+    // annotation: a value struct cannot cross the host boundary (E0219).
+    // Root its exported-type row and boundary helpers only while reachable
+    // code still names the type, so a dead `.rev()` user retains none.
+    if (s.kind === "struct" && s.provided === true) {
+      return keptFuncs.some((fn) => funcMentionsStructDef(fn, s));
+    }
+    return true;
+  });
   let hasAnnotatedTypeFree = false;
   if (exportedTypes.length > 0) {
     hasObjBoundary = true;

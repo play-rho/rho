@@ -1048,6 +1048,67 @@ describe("W0203 redundant-widening-cast", () => {
     const rerun = compile(fixed);
     assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
   });
+
+  it("the synthesized range walk's i64 casts are not written casts and raise no W0203", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let mut s = 0;",
+      "  for i in (0..4).rev() {",
+      "    s += i;",
+      "  }",
+      "  for i in (0..6).step(2) {",
+      "    s += i;",
+      "  }",
+      "  s",
+      "}",
+    ].join("\n");
+    const result = check(source, { lints: LINTS });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(
+      codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE),
+      [],
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a driver importing a module that uses .step() and .rev() carries no 1:1 W0203", () => {
+    const helper = [
+      "pub fn walkRev(n: i32) -> i32 {",
+      "  let mut s = 0;",
+      "  for i in (0..n).rev() {",
+      "    s += i;",
+      "  }",
+      "  s",
+      "}",
+      "",
+      "pub fn walkStep(n: i32) -> i32 {",
+      "  let mut s = 0;",
+      "  for i in (0..n).step(2) {",
+      "    s += i;",
+      "  }",
+      "  s",
+      "}",
+    ].join("\n");
+    const driver = [
+      'import "geom/util";',
+      "",
+      "fn main() -> i32 {",
+      "  util.walkRev(4) + util.walkStep(6)",
+      "}",
+    ].join("\n");
+    const result = check(driver, {
+      lints: LINTS,
+      path: "/work/main.rho",
+      scopes: [{ dir: "/work", dependencies: [{ name: "geom", root: "/deps/geom" }] }],
+      resolve: (candidate: string) => (candidate === "/deps/geom/util.rho" ? helper : null),
+    });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(
+      codeHits(result.diagnostics, REDUNDANT_CAST_LINT_CODE),
+      [],
+      JSON.stringify(result.diagnostics),
+    );
+  });
 });
 
 /** A minimal Option-carrying fn, for the W0211 shapes below. */
