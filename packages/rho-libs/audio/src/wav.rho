@@ -92,13 +92,15 @@ pub struct WavErr {
   pos: i32,
 }
 
-// Little-endian scalar reads; the caller bounds-checks first.
+// Little-endian scalar reads; the caller bounds-checks first (the parse
+// law pins `end == data.len()` before any decode, so the typed loads'
+// bounds law never fires).
 fn u16At(b: Bytes, i: i32) -> i32 {
-  b[i] as i32 | b[i + 1] << 8
+  b.loadU16(i) as i32
 }
 
 fn u32At(b: Bytes, i: i32) -> i32 {
-  b[i] as i32 | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24
+  b.loadU32(i) as i32
 }
 
 fn fourCc(b: Bytes, i: i32, s: string) -> bool {

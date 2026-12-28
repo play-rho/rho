@@ -87,7 +87,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
     if pos + 2 > data.len() {
       return Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
     }
-    let xlen = data[pos] as i32 | data[pos + 1] << 8;
+    let xlen = data.loadU16(pos) as i32;
     pos += 2 + xlen;
     if pos > data.len() {
       return Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
@@ -105,7 +105,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
     if pos + 2 > data.len() {
       return Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
     }
-    let want = data[pos] as i32 | data[pos + 1] << 8;
+    let want = data.loadU16(pos) as i32;
     // CRC-32 of everything before the field itself, folded to 16 bits.
     let mut hb = Bytes.new();
     for hi in 0..pos {
@@ -122,11 +122,11 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
   if end + 8 > data.len() {
     return Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
   }
-  let crc = data[end] as i32 | data[end + 1] << 8 | data[end + 2] << 16 | data[end + 3] << 24;
+  let crc = data.loadU32(end) as i32;
   if hash.crc32Bytes(out) != crc {
     return Err(InflateErr { msg: "bad crc-32 checksum", pos: end });
   }
-  let isize = data[end + 4] as i32 | data[end + 5] << 8 | data[end + 6] << 16 | data[end + 7] << 24;
+  let isize = data.loadU32(end + 4) as i32;
   if out.len() as i64 & 0xFFFFFFFFi64 != isize as i64 & 0xFFFFFFFFi64 {
     return Err(InflateErr { msg: "bad isize", pos: end + 4 });
   }

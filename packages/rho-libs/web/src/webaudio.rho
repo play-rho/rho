@@ -275,9 +275,7 @@ pub fn sampleAt(buf: Bytes, index: i32) -> f64 {
   if at < 0 || at + 4 > buf.len() {
     0.0
   } else {
-    let bits = buf.get(at) as i32 | buf.get(at + 1) << 8 | buf.get(at + 2) << 16 |
-      buf.get(at + 3) << 24;
-    f32.fromBits(bits)
+    f32.fromBits(buf.loadU32(at) as i32)
   }
 }
 

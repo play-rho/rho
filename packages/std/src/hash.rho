@@ -331,27 +331,16 @@ fn xxhMerge(acc: i64, lane: i64) -> i64 {
 }
 
 // The 8 bytes at `i` as a 64-bit little-endian lane (byte i is least
-// significant): reading from the LAST byte down to the first, each shift
-// slides the earlier bytes toward the more significant end.
+// significant): one typed load, the same bits the shift-and-or walk
+// spelled. Every caller guards `i + 8 <= len` first.
 fn xxhLane64(b: Bytes, i: i32) -> i64 {
-  let mut v: i64 = 0;
-  let mut k = 8;
-  while k > 0 {
-    k -= 1;
-    v = v << 8 | b[i + k] as i64;
-  }
-  v
+  b.loadI64(i)
 }
 
-// The 4 bytes at `i` as a 32-bit little-endian lane.
+// The 4 bytes at `i` as a 32-bit little-endian lane, zero-widened to i64.
+// Every caller guards `i + 4 <= len` first.
 fn xxhLane32(b: Bytes, i: i32) -> i64 {
-  let mut v: i64 = 0;
-  let mut k = 4;
-  while k > 0 {
-    k -= 1;
-    v = v << 8 | b[i + k] as i64;
-  }
-  v
+  b.loadU32(i) as i64
 }
 
 /// The canonical XXH64 of the raw bytes of `b` with `seed`, to the bit

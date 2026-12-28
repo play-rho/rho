@@ -145,8 +145,8 @@ fn doStored(r0: BitR, mut out: Bytes) -> Result[BitR, InflateErr] {
   if r.pos + 4 > r.b.len() {
     return Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
-  let ln = r.b[r.pos] as i32 | r.b[r.pos + 1] << 8;
-  let nl = r.b[r.pos + 2] as i32 | r.b[r.pos + 3] << 8;
+  let ln = r.b.loadU16(r.pos) as i32;
+  let nl = r.b.loadU16(r.pos + 2) as i32;
   r.pos += 4;
   if ln ^ 0xFFFF != nl {
     return Err(InflateErr { msg: "invalid stored block lengths", pos: r.pos });
