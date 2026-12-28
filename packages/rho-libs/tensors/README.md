@@ -196,8 +196,13 @@ Refused by absence — no function exists:
 - **Interoperability with any outside format** — safetensors, ONNX, GGUF,
   NumPy's `.npy`/`.npz`. The unit reads and writes its own container and
   nothing else. The external cross-check is a one-way test of the plain
-  rows' payload encodings against committed `.npy` files, not a reader;
-  the complex rows' encodings are pinned by their golden round trips.
+  rows' payload encodings (the floats including `f16`, the signed and
+  unsigned integers, `bool`, and the two complex rows) against committed
+  `.npy` files — written once by the pinned generator
+  `lab/tensors-npy-gen.py`, their hashes recorded in the directory's
+  `SHA256SUMS` and verified by the suite — not a reader. The rows NumPy
+  does not carry (`bf16`, the 8-bit floats, the quantization schemes) are
+  pinned by their golden round trips.
 - **A compressed payload** is not a 0.1.0 record kind; a later minor may
   add it as a new record kind this reader skips by length.
 - **The file doors of the erased-handle pair** — the `AnyArray` doors run
