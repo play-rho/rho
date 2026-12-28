@@ -285,9 +285,12 @@ Prefix `!` and unary `-` sit above all of them. The range seam (level 0) is the 
 operator looser than `||`: assignment is looser still, so `r = 0..3` assigns the range
 value. The seam's own laws are the Ranges section's.
 
-Prefix `!` and unary `-` sit above all of them. The postfix casts `expr as Type` and
-`expr as? Type` bind tighter than every operator, including unary minus: `-1e21 as i32`
-is `-(1e21 as i32)`, not `(-1e21) as i32`. `&&` and `||` short-circuit. Integer division and
+Prefix `!` and unary `-` sit above all of them. Postfix chains — calls, field access,
+method calls, indexing and slicing — bind tighter than every operator and prefix form,
+and so do the postfix casts `expr as Type` and `expr as? Type`, including over unary
+minus: `-1e21 as i32` is `-(1e21 as i32)`, not `(-1e21) as i32`; `y / a.m(x)` is
+`y / (a.m(x))`, and a method call on a computed receiver takes parentheses — `(y / a).m(x)`
+(the table never re-groups a postfix chain). `&&` and `||` short-circuit. Integer division and
 remainder truncate toward zero (`-7 / 2` is `-3`, `-7 % 2` is `-1`); a division or modulo
 by zero traps at run time.
 

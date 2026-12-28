@@ -91,7 +91,12 @@ constructor). The operations ride the values as methods and operators —
 `a.lane(0)` and its `a.withLane(1, x)` twin (the lane index a compile-time
 integer literal inside the family's lane count — the wasm instruction carries
 it as an immediate — so a runtime lane is a compile error, not a loop), the
-compare masks (`a.lt(b)` answering the family's lane mask), the associated
+compare masks (`a.lt(b)` answering the family's lane mask — the mask carries
+the family's own type, its lanes all-ones or all-zero, so it is a legal
+operand anywhere a family value is, including another operator's operand: with
+the postfix-precedence law of the statements reference,
+`y / F64x2.splat(2.0).ne(b)` reads `y / (F64x2.splat(2.0).ne(b))`, never
+`(y / F64x2.splat(2.0)).ne(b)`), the associated
 conversions, narrows and dot (`I32x4.truncSatF64x2SZero(fv)`,
 `I16x8.narrowI32x4U(lo, hi)`, `I32x4.dotI16x8S(a, b)`), and the collection
 windows below. Per-lane arithmetic follows the scalar IEEE/wrapping laws lane

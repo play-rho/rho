@@ -525,6 +525,57 @@ describe("typed SIMD: the lowering is the raw spelling's", () => {
   });
 });
 
+describe("typed SIMD: postfix precedence and the mask-typed division ambiguity", () => {
+  // A vector compare answers the family's own type (all-ones/zero lanes), so
+  // both groupings of `y / F64x2.splat(2.0).ne(...)` type-check. The
+  // documented postfix-precedence law picks `y / (mask)`: the unparenthesized
+  // spelling equals the explicit right-hand tree and never the parenthesized
+  // receiver tree. The test compiles and runs all three trees at every opt
+  // level and pins that the levels agree (no constant-folder divergence).
+  it("a division before a method chain groups the chain first, at every opt level", async () => {
+    const src = `
+      fn unparenthesized(y: F64x2) -> F64x2 {
+        y / F64x2.splat(2.0).ne((y / F64x2.splat(2.0)).floor())
+      }
+      fn explicitRhs(y: F64x2) -> F64x2 {
+        y / (F64x2.splat(2.0).ne((y / F64x2.splat(2.0)).floor()))
+      }
+      fn parenthesized(y: F64x2) -> F64x2 {
+        (y / F64x2.splat(2.0)).ne((y / F64x2.splat(2.0)).floor())
+      }
+      fn main() -> i32 {
+        let y = F64x2.splat(4.0);
+        println(unparenthesized(y).lane(0).toBits() as i64);
+        println(explicitRhs(y).lane(0).toBits() as i64);
+        println(parenthesized(y).lane(0).toBits() as i64);
+        0
+      }
+    `;
+    let expected: string | undefined;
+    for (const opt of ["none", "size", "speed"] as const) {
+      const result = compile(src, { opt });
+      assert.equal(result.ok, true, `${opt}: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`);
+      assert.equal(result.rcVerify?.ok, true, `${opt}: RC balance must hold`);
+      let stdout = "";
+      const instance = await instantiateRho(result.wasm!.slice(), (chunk) => {
+        stdout += chunk;
+      });
+      (instance.exports["main"] as () => unknown)();
+      const lines = stdout.trim().split("\n");
+      assert.equal(lines.length, 3, `${opt}: three bit lines`);
+      assert.equal(lines[0], lines[1], `${opt}: the bare spelling is the y / (mask) tree`);
+      assert.notEqual(lines[0], lines[2], `${opt}: the parenthesized receiver is the other tree`);
+      // y = 4: the mask 2.0.ne(floor(4 / 2)) is all-zero (2 == 2), so
+      // 4.0 / 0.0 is +inf; the parenthesized parity mask 2.0.ne(2.0) is zero.
+      assert.equal(lines[0], "9218868437227405312", `${opt}: y / (mask) is +inf`);
+      assert.equal(lines[2], "0", `${opt}: (y / splat).ne(floor) is the zero mask`);
+      if (expected === undefined) expected = stdout;
+      else assert.equal(stdout, expected, `${opt}: matches the other opt levels`);
+      assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, `${opt}: leaked objects`);
+    }
+  });
+});
+
 describe("typed SIMD: the operators", () => {
   it("a * b + c compiles to the same three 0xFD instructions the method spelling emits", () => {
     const methods = compileOk(`
