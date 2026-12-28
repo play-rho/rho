@@ -1,0 +1,2873 @@
+/// numeric — the ndarray package's numeric half: arithmetic, the unary
+/// math and activation families, the comparison masks, the axis-aware
+/// reductions and statistics, the linear algebra and the sort/search
+/// surface, one implementation for every row of the dtype table. The
+/// module is generic over the landed protocol's `Dtype` row; the mask row
+/// (`bool`) carries no compute type, so every name below refuses over it
+/// by the missing bound, named — the structural half in `array.rho`
+/// serves the mask whole.
+///
+/// THE CLASS LAW. Every contiguous bulk path routes through the kernels
+/// library's own cores (the elementwise and scalar families, the
+/// broadcast strides, the GEMM's leading-dimension and transposition
+/// parameters, the blocked fixed reduction order); a strided view the
+/// kernels cannot name materializes first, and the copy is the
+/// documented cost of the arm. The axis-aware reductions walk the
+/// handle's own strides in row-major order — one answer for a length and
+/// its values, whatever the build — and the whole-array float reductions
+/// keep the kernels' blocked fixed order with the sequential spellings
+/// beside them. `map`/`zipMap` stay the scalar-callback conveniences the
+/// storage model's callback law names, never the accelerated path.
+///
+/// THE OPERATOR LAW. The operators are the trait impls at the foot of
+/// this module: array–array `+ - * / %` and unary `-` are infallible
+/// after validation (they compute the broadcast plan before the first
+/// write) and raise the unsupported-shape trap when broadcasting cannot
+/// resolve; the typed path is the function family answering
+/// `Result[array.NdArray[T], NdError]`, and the scalar forms ride the row's
+/// compute type. Comparisons answer masks only through the functions
+/// (`eqMask`/`ltMask`/`leMask`/`gtMask`/`geMask`), never through the
+/// comparison operators — the handle keeps the language's `==` law.
+
+import "array";
+import "kernels/convert" as convertK;
+import "kernels/mask" as maskK;
+import "kernels/matmul" as mmK;
+import "kernels/ops" as opsK;
+import "kernels/protocol";
+import "kernels/reduce" as redK;
+import "kernels/vector" as vecK;
+import "std/math";
+import "std/random";
+import "std/trap";
+import "storage";
+
+// ----------------------------------------------------------- helpers -----
+
+/// The row's store slots per cell (the width-2 byte rows pack two byte
+/// slots per cell), the local spelling the read side scales by.
+fn sw[T: protocol.Dtype]() -> i32 {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  return array.slotWidth[T]();
+}
+
+/// The store slots a run of `n` cells occupies.
+fn slotsOf[T: protocol.Dtype](n: i32) -> i32 {
+  let slotN1 = match T.TAG { 8 | 12 => 2, _ => 1 };
+  return n * slotN1;
+}
+
+/// The handle's cells in row-major order as one storage window: the
+/// contiguous case borrows the buffer's own run (no copy); a strided view
+/// materializes, and the copy is the arm's documented cost. The window's
+/// life is the helper's own binding — one door per call, the slice scope
+/// law's shape.
+fn flatWindow[T: protocol.Dtype](a: array.NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
+  let cells = array.cellsOf(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Ok(Array.new());
+  }
+  let slotN2 = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let slotW = slotN2;
+  // The zero-copy arm: a contiguous handle over the whole buffer at
+  // offset 0 — the construction arms' own shape — borrows the run.
+  if array.isContiguous(a) && a.offset == 0 && cells.len() == n * slotW {
+    return Ok(cells);
+  }
+  let slots = n * slotW;
+  let mut out: Array[T.Store] = Array.new(slots, T.zeroStore());
+  let shape = array.shape(a);
+  let mut idx: Array[i32] = Array.new(shape.len(), 0);
+  let mut wI = 0;
+  let mut done = false;
+  while !done {
+    let flat = flatIndexUnder(a, idx, shape);
+    T.store(out, wI, T.load(cells, flat));
+    wI += 1;
+    let mut b2 = shape.len() - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < shape[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(out);
+}
+
+/// The cells in row-major order (a fresh array when the view is strided,
+/// the buffer's own run when contiguous) — the reduction and elementwise
+/// arms' read side. The returned binding owns the window for the call's
+/// scope.
+fn readCells[T: protocol.Dtype](a: array.NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
+  return flatWindow(a);
+}
+
+/// The kernel refusals mapped onto the package's own vocabulary: the
+/// variant and payload each law names. A `KerErr` that no ndarray arm can
+/// raise reaches the caller as the same failure class it names.
+fn mapKer[T: protocol.Dtype](e: vecK.KerErr) -> storage.NdError {
+  match e {
+    vecK.KerErr.LengthMismatch(want, got) => return storage.NdError.SizeMismatch(want, got),
+    vecK.KerErr.BufferTooSmall(need, have) => return storage.NdError.SizeMismatch(need, have),
+    vecK.KerErr.DivZero(at) => return storage.NdError.DivZero(at),
+    vecK.KerErr.NegativeDim(d) => return storage.NdError.BadShape(d, d),
+    vecK.KerErr.ShapeMismatch(axis, mine, yours) => return storage.NdError.ShapeMismatch(axis, mine, yours),
+    vecK.KerErr.EmptyAxis => return storage.NdError.EmptyAxis,
+    vecK.KerErr.BadBlock(b) => return storage.NdError.BadShape(b, b),
+    vecK.KerErr.ArenaFull => return storage.NdError.ArenaFull,
+    vecK.KerErr.SpanStale => return storage.NdError.SpanStale,
+  }
+}
+
+/// The fresh answer frame: a contiguous owning buffer of `shape` over the
+/// given cells, the allocating arms' one construction.
+fn answerOf[T: protocol.Dtype](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
+  match array.from[T.Store](cells, shape) {
+    Ok(v) => return v,
+    Err(e) => {
+      // Dead: the answers are built over validated shapes; the trap
+      // names the law if the invariant ever breaks.
+      trap.raise(TrapKind.InvariantFailed, storage.errCode(e), shape.len(), 0);
+      unreachable("the trap raised")
+    },
+  }
+}
+
+/// The broadcast join of two shapes (the record's law: aligned from the
+/// trailing axis, each pair equal or one side 1, missing leading axes
+/// acting as 1), a fresh array the caller owns.
+fn joinShapes(x: Array[i32], y: Array[i32]) -> Result[Array[i32], storage.NdError] {
+  let rank = if x.len() > y.len() { x.len() } else { y.len() };
+  let mut out: Array[i32] = Array.new(rank, 1);
+  let mut k = 0;
+  while k < rank {
+    let xo = k - (rank - x.len());
+    let yo = k - (rank - y.len());
+    let xd = if xo >= 0 { x[xo] } else { 1 };
+    let yd = if yo >= 0 { y[yo] } else { 1 };
+    let joined = if xd > yd { xd } else { yd };
+    if xd != joined && xd != 1 {
+      return Err(storage.NdError.ShapeMismatch(k, xd, yd));
+    }
+    if yd != joined && yd != 1 {
+      return Err(storage.NdError.ShapeMismatch(k, xd, yd));
+    }
+    out[k] = joined;
+    k += 1;
+  }
+  return Ok(out);
+}
+
+/// The flat position of `idx` under the handle's tables, the joined
+/// shape's axes beyond the handle's rank acting as broadcast zeros.
+fn flatIndexUnder[T: protocol.Dtype](a: array.NdArray[T], idx: Array[i32], joined: Array[i32]) -> i32 {
+  let lead = joined.len() - a.rank;
+  let mut off = a.offset;
+  let mut k = 0;
+  while k < a.rank {
+    let jk = k + lead;
+    let mut i = idx[jk];
+    if i < 0 {
+      i += a.shapeInline[k];
+    }
+    let si = if a.shapeInline[k] == 1 && joined[jk] != 1 { 0 } else { i };
+    off += si * a.stridesInline[k];
+    k += 1;
+  }
+  return off;
+}
+
+/// The row-major strides of a shape, a fresh array.
+fn rowMajorStrides(shape: Array[i32]) -> Array[i32] {
+  let mut s: Array[i32] = Array.new(shape.len(), 1);
+  let mut acc = 1;
+  let mut k = shape.len() - 1;
+  while k >= 0 {
+    s[k] = acc;
+    acc *= shape[k];
+    k -= 1;
+  }
+  return s;
+}
+
+// ------------------------------------------------------- construction ----
+
+/// A fresh array of `shape` whose every cell is the row's one: the
+/// compute one narrowed by the row's own store law.
+pub fn ones[T: protocol.Dtype](shape: Array[i32]) -> Result[array.NdArray[T], storage.NdError] {
+  if shape.len() > 8 {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let mut k = 0;
+  let mut total = 1;
+  while k < shape.len() {
+    if shape[k] < 0 {
+      return Err(storage.NdError.BadShape(k, shape[k]));
+    }
+    total *= shape[k];
+    k += 1;
+  }
+  let slotN3 = match T.TAG { 8 | 12 => 2, _ => 1 } * (total);
+  let mut cells: Array[T.Store] = Array.new(slotN3, T.zeroStore());
+  {
+    let mut w = cells[0..total];
+    let mut i = 0;
+    while i < total {
+      T.storeScalar(w, i, T.Compute.one());
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// The integers `0..n` as a rank-1 array of the row: the compute values
+/// narrowed by the row's store law.
+pub fn arange[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if n < 0 {
+    return Err(storage.NdError.BadShape(0, n));
+  }
+  let slotN4 = match T.TAG { 8 | 12 => 2, _ => 1 } * (n);
+  let mut cells: Array[T.Store] = Array.new(slotN4, T.zeroStore());
+  {
+    let mut w = cells[0..n * slotW];
+    let mut i = 0;
+    while i < n {
+      T.storeScalar(w, i, ((i as f64)));
+      i += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(n);
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// `num` evenly spaced samples over `start..stop` (the endpoint included
+/// exactly when `endpoint` holds): the float rows' constructor, computed
+/// in the row's compute type. `num` below 2 answers the typed error.
+pub fn linspace[T: protocol.Dtype](start: T.Compute, stop: T.Compute, num: i32, endpoint: bool) -> Result[array.NdArray[T], storage.NdError] {
+  if num < 2 {
+    return Err(storage.NdError.UnsupportedLength(num));
+  }
+  let slotN5 = match T.TAG { 8 | 12 => 2, _ => 1 } * (num);
+  let mut cells: Array[T.Store] = Array.new(slotN5, T.zeroStore());
+  {
+    let mut w = cells[0..num];
+    let span = stop - start;
+    let step = span / (((num - 1) as f64));
+    let mut i = 0;
+    while i < num {
+      let v = if endpoint {
+        start + step * ((i as f64))
+      } else {
+        start + span / ((num as f64)) *
+          ((i as f64))
+      };
+      T.storeScalar(w, i, v);
+      i += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(num);
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// The `n x n` identity: ones on the diagonal, the row's zero elsewhere.
+pub fn identity[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdError] {
+  if n < 0 {
+    return Err(storage.NdError.BadShape(0, n));
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(n);
+  shape.push(n);
+  let slotN6 = match T.TAG { 8 | 12 => 2, _ => 1 } * (n * n);
+  let mut cells: Array[T.Store] = Array.new(slotN6, T.zeroStore());
+  {
+    let mut w = cells[0..n * n];
+    let mut i = 0;
+    while i < n {
+      T.storeScalar(w, i * n + i, T.Compute.one());
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// The alias the identity's role reads: `eye(n)` answers `identity(n)` —
+/// the square form. The rectangular and offset forms are refused by
+/// absence (the README lists them).
+pub fn eye[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdError] {
+  return identity(n);
+}
+
+/// A square matrix with `diagonal`'s cells on its diagonal, the row's
+/// zero elsewhere; a rank-1 `diagonal` of length `n` answers the `n x n`
+/// form.
+pub fn diag[T: protocol.Dtype](diagonal: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  if diagRank(diagonal) != 1 {
+    return Err(storage.NdError.RankMismatch(1, diagRank(diagonal)));
+  }
+  let cells = array.cellsOf(diagonal)?;
+  let n = array.cellTotal(diagonal);
+  let mut shape: Array[i32] = Array.new();
+  shape.push(n);
+  shape.push(n);
+  let slotN7 = match T.TAG { 8 | 12 => 2, _ => 1 } * (n * n);
+  let mut out: Array[T.Store] = Array.new(slotN7, T.zeroStore());
+  let cellsw = cells[diagonal.offset..diagonal.offset + n];
+  {
+    let mut w = out[0..n * n];
+    let mut i = 0;
+    while i < n {
+      T.storeScalar(w, i * n + i, T.loadScalar(cellsw[i..i + 1], 0));
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](out, shape));
+}
+
+fn diagRank[T: protocol.Dtype](a: array.NdArray[T]) -> i32 {
+  return array.rank(a);
+}
+
+/// `shape` filled with uniform draws from `rng`'s `[0, 1)`: one
+/// `Rng.nextF64` per cell, in row-major order, so a seed reproduces the
+/// buffer.
+pub fn rand[T: protocol.Dtype](mut rng: random.Rng, shape: Array[i32]) -> Result[array.NdArray[T], storage.NdError] {
+  if shape.len() > 8 {
+    return Err(storage.NdError.BadShape(shape.len(), 8));
+  }
+  let mut total = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    if shape[k] < 0 {
+      return Err(storage.NdError.BadShape(k, shape[k]));
+    }
+    total *= shape[k];
+    k += 1;
+  }
+  let slotN8 = match T.TAG { 8 | 12 => 2, _ => 1 } * (total);
+  let mut cells: Array[T.Store] = Array.new(slotN8, T.zeroStore());
+  {
+    let mut w = cells[0..total];
+    let mut i = 0;
+    while i < total {
+      T.storeScalar(w, i, ((rng.nextF64())));
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// `shape` filled with standard normal draws (Marsaglia's polar method,
+/// `Rng.nextGauss`, the pair's first value, the second dropped): one
+/// draw per cell in row-major order, a seed reproduces the buffer.
+pub fn randn[T: protocol.Dtype](mut rng: random.Rng, shape: Array[i32]) -> Result[array.NdArray[T], storage.NdError] {
+  let mut total = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    if shape[k] < 0 {
+      return Err(storage.NdError.BadShape(k, shape[k]));
+    }
+    total *= shape[k];
+    k += 1;
+  }
+  let slotN9 = match T.TAG { 8 | 12 => 2, _ => 1 } * (total);
+  let mut cells: Array[T.Store] = Array.new(slotN9, T.zeroStore());
+  {
+    let mut w = cells[0..total];
+    let mut i = 0;
+    while i < total {
+      T.storeScalar(w, i, ((rng.nextGauss())));
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// `shape` filled with uniform integers over `lo..hi` (`Rng.nextIntIn`,
+/// one draw per cell in row-major order); an empty range answers the
+/// typed error.
+pub fn randInt[T: protocol.Dtype](mut rng: random.Rng, lo: i64, hi: i64, shape: Array[i32]) -> Result[array.NdArray[T], storage.NdError] {
+  if hi <= lo {
+    return Err(storage.NdError.BadShape(0, lo as i32));
+  }
+  let mut total = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    if shape[k] < 0 {
+      return Err(storage.NdError.BadShape(k, shape[k]));
+    }
+    total *= shape[k];
+    k += 1;
+  }
+  let slotN10 = match T.TAG { 8 | 12 => 2, _ => 1 } * (total);
+  let mut cells: Array[T.Store] = Array.new(slotN10, T.zeroStore());
+  {
+    let mut w = cells[0..total];
+    let mut i = 0;
+    while i < total {
+      let draw = rng.nextIntIn(lo, hi);
+      T.storeScalar(w, i, ((draw as f64)));
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](cells, shape));
+}
+
+// ------------------------------------------------------------- astype ----
+
+/// A fresh array of the target row `U` with the same shape, every cell
+/// converted through the two rows' compute types (the conversion's own
+/// law: exact where the widths align, the store law's rounding where they
+/// narrow). Always copies — the copy name's own law.
+pub fn astype[T: protocol.Dtype, U: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[U], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let uSlotW = match U.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = array.cellsOf(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  let outShape = array.shape(a);
+  let mut out: Array[U.Store] = Array.new(n * uSlotW, U.zeroStore());
+  {
+    let mut w = out[0..n * uSlotW];
+    let mut i = 0;
+    while i < n {
+      let v = T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0);
+      U.storeScalar(w, i, v as U.Compute);
+      i += 1;
+    }
+  }
+  let frame = match array.from[U.Store](out, outShape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  return Ok(frame);
+}
+
+// --------------------------------------------------------- elementwise ---
+// The family: array–array with broadcasting, the scalar forms riding the
+// row's compute type, the Into twins writing a preallocated output. The
+// contiguous same-shape arms route through the kernels' own cores; a
+// broadcast pair rides the kernels' strided broadcast (the scalar, row
+// and column fast paths are its own); a strided view materializes first,
+// the copy the arm's documented cost. The integer divisions pre-scan the
+// divisor for the zero cell and answer `DivZero` naming its flat
+// position, nothing written.
+
+fn elementwiseInto[T: protocol.Dtype](
+  mut out: array.NdArray[T],
+  a: array.NdArray[T],
+  b: array.NdArray[T],
+  which: i32,
+) -> Result[unit, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  if !shapesEqual[T](out, joined) {
+    return Err(storage.NdError.ShapeMismatch(0, array.len(out), cellTotalOf(joined)));
+  }
+  if hasZeroStrideOut(out) {
+    return Err(storage.NdError.ZeroStrideWrite(0));
+  }
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(());
+  }
+  // The kernel arm: both operands walking the joined shape row-major from
+  // slot 0 run the cores directly; otherwise each expands into the joined
+  // shape first — the broadcast's one copy, the walk's documented cost.
+  let aReady = cellsReadyFor[T](a, aCells, joined);
+  let bReady = cellsReadyFor[T](b, bCells, joined);
+  let awFull = if aReady { aCells } else { expandCells[T](a, aCells, joined)? };
+  let bwFull = if bReady { bCells } else { expandCells[T](b, bCells, joined)? };
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = awFull[0..n * slotW];
+  let bw = bwFull[0..n * slotW];
+  return runBin[T](ow, aw, bw, which);
+}
+
+fn cellTotalOf(shape: Array[i32]) -> i32 {
+  let mut n = 1;
+  let mut k = 0;
+  while k < shape.len() {
+    n *= shape[k];
+    k += 1;
+  }
+  return n;
+}
+
+fn hasZeroStrideOut[T: protocol.Dtype](a: array.NdArray[T]) -> bool {
+  return array.isBroadcast(a);
+}
+
+/// Whether the handle's window already walks the joined shape row-major
+/// from slot 0 — the elementwise kernel arms' direct-read gate: a
+/// contiguous whole-buffer handle at offset 0 whose own shape IS the
+/// joined shape.
+fn cellsReadyFor[T: protocol.Dtype](a: array.NdArray[T], cells: Array[T.Store], joined: Array[i32]) -> bool {
+  if !array.isContiguous(a) || a.offset != 0 {
+    return false;
+  }
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if cells.len() != cellTotalOf(joined) * slotW {
+    return false;
+  }
+  let mine = array.shape(a);
+  if mine.len() != joined.len() {
+    return false;
+  }
+  let mut k = 0;
+  while k < joined.len() {
+    if mine[k] != joined[k] {
+      return false;
+    }
+    k += 1;
+  }
+  return true;
+}
+
+/// The handle's cells read in the joined shape's row-major order into a
+/// fresh packed buffer — the broadcast expand's one copy. `src` is the
+/// handle's window (flatWindow's answer); the read uses the handle's own
+/// stride tables, the joined shape's axes beyond the handle's rank and
+/// the stretched axes acting as broadcast repeats.
+fn expandCells[T: protocol.Dtype](a: array.NdArray[T], src: Array[T.Store], joined: Array[i32]) -> Result[Array[T.Store], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let n = cellTotalOf(joined);
+  let mut outBuf: Array[T.Store] = Array.new(n * slotW, T.zeroStore());
+  let mut idx: Array[i32] = Array.new(joined.len(), 0);
+  let mut wI = 0;
+  let mut done = false;
+  while !done {
+    let flat = flatIndexUnder(a, idx, joined);
+    T.store(outBuf, wI, T.load(src, flat));
+    wI += 1;
+    let mut b2 = joined.len() - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < joined[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(outBuf);
+}
+
+/// The output gate against a shape LIST (the broadcast join's own list).
+fn shapesEqual[T: protocol.Dtype](a: array.NdArray[T], shape: Array[i32]) -> bool {
+  if a.rank != shape.len() {
+    return false;
+  }
+  let mut same = true;
+  let mut d = 0;
+  while d < a.rank {
+    if a.shapeInline[d] != shape[d] {
+      same = false;
+    }
+    d += 1;
+  }
+  return same;
+}
+
+/// Whether the handle's flat window is the row-major run the kernels'
+/// contiguous arms read: a contiguous handle over the whole buffer.
+fn isFlatArm[T: protocol.Dtype](a: array.NdArray[T], cells: Array[T.Store]) -> bool {
+  return array.isContiguous(a) && a.offset == 0 && cells.len() == array.cellTotal(a);
+}
+
+/// The output handle's cells as the raw storage array: the caller slices
+/// the slot-space run itself (`cells[out.offset * slotW ..]`) — a slice
+/// made through an index expression, not through a helper call, because a
+/// generic slice-returning call inside a generic body re-enters the
+/// checker's instance drain (a compiler 0.1 limitation this file works
+/// around by construction).
+fn outCells[T: protocol.Dtype](mut out: array.NdArray[T]) -> Array[T.Store] {
+  return match array.cellsOf(out) {
+    Ok(c) => c,
+    Err(e) => {
+      trap.raise(TrapKind.InvariantFailed, storage.errCode(e), out.rank, 0);
+      unreachable("the trap raised")
+    },
+  };
+}
+
+fn runBin[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  which: i32,
+) -> Result[unit, storage.NdError] {
+  let r: Result[unit, vecK.KerErr] = match which {
+    0 => opsK.addInto[T](out, a, b),
+    1 => opsK.subInto[T](out, a, b),
+    2 => opsK.mulInto[T](out, a, b),
+    3 => opsK.divInto[T](out, a, b),
+    _ => opsK.remInto[T](out, a, b),
+  };
+  match r {
+    Ok(_) => return Ok(()),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// `out = a + b` with broadcasting; the shapes must broadcast and `out`
+/// must BE the joined shape. Nothing copies behind the Into name — the
+/// writes land in the caller's buffer.
+pub fn addInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], b: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  return elementwiseInto[T](out, a, b, 0);
+}
+
+pub fn subInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], b: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  return elementwiseInto[T](out, a, b, 1);
+}
+
+pub fn mulInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], b: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  return elementwiseInto[T](out, a, b, 2);
+}
+
+/// The division's Into form: the integer rows pre-scan the divisor for
+/// the zero cell (`DivZero` naming the flat position, nothing written);
+/// the float rows divide by the IEEE law, an infinity or a NaN the
+/// honest answer.
+pub fn divInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], b: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  return elementwiseInto[T](out, a, b, 3);
+}
+
+pub fn remInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], b: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  return elementwiseInto[T](out, a, b, 4);
+}
+
+/// The allocating elementwise family: a fresh array of the operands'
+/// joined shape.
+fn addNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  match elementwiseInto[T](out, a, b, 0) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(e),
+  }
+}
+
+/// The allocating elementwise family's public name.
+pub fn add[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return addNew[T](a, b);
+}
+
+fn subNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  match elementwiseInto[T](out, a, b, 1) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(e),
+  }
+}
+
+/// The family's public `sub` name.
+pub fn sub[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return subNew[T](a, b);
+}
+
+fn mulNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  match elementwiseInto[T](out, a, b, 2) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(e),
+  }
+}
+
+/// The family's public `mul` name.
+pub fn mul[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return mulNew[T](a, b);
+}
+
+fn divNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  match elementwiseInto[T](out, a, b, 3) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(e),
+  }
+}
+
+/// The family's public `div` name.
+pub fn div[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return divNew[T](a, b);
+}
+
+fn remNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  match elementwiseInto[T](out, a, b, 4) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(e),
+  }
+}
+
+/// The family's public `rem` name.
+pub fn rem[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return remNew[T](a, b);
+}
+
+// ------------------------------------------------------ scalar forms -----
+// The array–scalar family: the scalar rides the row's compute type, the
+// kernels' scalar cores serve the contiguous arm, and the Into twins
+// write through the caller's buffer. The integer divisions pre-scan the
+// scalar divisor (`DivZero(-1)` for a zero scalar, the payload the
+// record names).
+
+fn scalarInto[T: protocol.Dtype](
+  mut out: array.NdArray[T],
+  a: array.NdArray[T],
+  s: T.Compute,
+  which: i32,
+) -> Result[unit, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if !shapesEqual[T](out, array.shape(a)) {
+    return Err(storage.NdError.ShapeMismatch(0, array.len(out), array.len(a)));
+  }
+  if hasZeroStrideOut(out) {
+    return Err(storage.NdError.ZeroStrideWrite(0));
+  }
+  if which == 3 || which == 4 {
+    if T.Compute.zero() == s {
+      return Err(storage.NdError.DivZero(-1));
+    }
+  }
+  let aCells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Ok(());
+  }
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = aCells[0..n * slotW];
+  let r: Result[unit, vecK.KerErr] = match which {
+    0 => opsK.addScalarInto[T](ow, aw, s),
+    1 => opsK.subScalarInto[T](ow, aw, s),
+    2 => opsK.mulScalarInto[T](ow, aw, s),
+    3 => opsK.divScalarInto[T](ow, aw, s),
+    _ => opsK.remScalarInto[T](ow, aw, s),
+  };
+  match r {
+    Ok(_) => return Ok(()),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+fn scalarNew[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute, which: i32) -> Result[array.NdArray[T], storage.NdError] {
+  let out = match array.zeros[T](array.shape(a)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  match scalarInto[T](out, a, s, which) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(e),
+  }
+}
+
+pub fn addScalar[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  return scalarNew[T](a, s, 0);
+}
+
+pub fn subScalar[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  return scalarNew[T](a, s, 1);
+}
+
+pub fn mulScalar[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  return scalarNew[T](a, s, 2);
+}
+
+pub fn divScalar[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  return scalarNew[T](a, s, 3);
+}
+
+pub fn remScalar[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  return scalarNew[T](a, s, 4);
+}
+
+pub fn addScalarInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], s: T.Compute) -> Result[unit, storage.NdError] {
+  return scalarInto[T](out, a, s, 0);
+}
+
+pub fn subScalarInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], s: T.Compute) -> Result[unit, storage.NdError] {
+  return scalarInto[T](out, a, s, 1);
+}
+
+pub fn mulScalarInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], s: T.Compute) -> Result[unit, storage.NdError] {
+  return scalarInto[T](out, a, s, 2);
+}
+
+pub fn divScalarInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], s: T.Compute) -> Result[unit, storage.NdError] {
+  return scalarInto[T](out, a, s, 3);
+}
+
+pub fn remScalarInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], s: T.Compute) -> Result[unit, storage.NdError] {
+  return scalarInto[T](out, a, s, 4);
+}
+
+// ------------------------------------------------------- fused forms -----
+
+/// `out = a·k + b` (the axpy shape): the kernels' fused core over the
+/// contiguous same-shape arm, the broadcast twins ride the strided walk.
+pub fn axpyInto[T: protocol.Dtype](mut out: array.NdArray[T], k: T.Compute, a: array.NdArray[T], b: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  if !shapesEqual[T](out, joined) {
+    return Err(storage.NdError.ShapeMismatch(0, array.len(out), cellTotalOf(joined)));
+  }
+  if hasZeroStrideOut(out) {
+    return Err(storage.NdError.ZeroStrideWrite(0));
+  }
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(());
+  }
+  let aReady = cellsReadyFor[T](a, aCells, joined);
+  let bReady = cellsReadyFor[T](b, bCells, joined);
+  let awFull = if aReady { aCells } else { expandCells[T](a, aCells, joined)? };
+  let bwFull = if bReady { bCells } else { expandCells[T](b, bCells, joined)? };
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = awFull[0..n * slotW];
+  let bw = bwFull[0..n * slotW];
+  match opsK.axpyInto[T](ow, k, aw, bw) {
+    Ok(_) => return Ok(()),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// `out = a·b + c` elementwise (the mul-add shape): two kernels passes —
+/// the product into `out`, then the add — no temporary array, the
+/// caller's buffer written whole.
+pub fn mulAddInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], b: array.NdArray[T], c: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  match elementwiseInto[T](out, a, b, 2) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  return elementwiseInto[T](out, out, c, 0);
+}
+
+/// The scalar `x·k + c` fused form into `out`.
+pub fn scaleAddInto[T: protocol.Dtype](mut out: array.NdArray[T], x: array.NdArray[T], k: T.Compute, c: array.NdArray[T]) -> Result[unit, storage.NdError] {
+  match scalarInto[T](out, x, k, 2) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  return elementwiseInto[T](out, out, c, 0);
+}
+
+// ------------------------------------------------------- unary family ----
+// The unary math and the float activations, the kernels library's own
+// families over the row's compute type. The contiguous arm routes
+// through the kernels' cores; a strided view materializes first.
+
+fn unaryNew[T: protocol.Dtype](a: array.NdArray[T], which: i32) -> Result[array.NdArray[T], storage.NdError] {
+  let out = match array.zeros[T](array.shape(a)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  match unaryInto[T](out, a, which) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(e),
+  }
+}
+
+fn unaryInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray[T], which: i32) -> Result[unit, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if !shapesEqual[T](out, array.shape(a)) {
+    return Err(storage.NdError.ShapeMismatch(0, array.len(out), array.len(a)));
+  }
+  if hasZeroStrideOut(out) {
+    return Err(storage.NdError.ZeroStrideWrite(0));
+  }
+  let aCells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Ok(());
+  }
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = aCells[0..n * slotW];
+  return runUnary[T](ow, aw, which);
+}
+
+fn runUnary[T: protocol.Dtype](mut out: Slice[T.Store], a: Slice[T.Store], which: i32) -> Result[unit, storage.NdError] {
+  let r: Result[unit, vecK.KerErr] = match which {
+    0 => opsK.negInto[T](out, a),
+    1 => opsK.absInto[T](out, a),
+    2 => opsK.sqrtInto[T](out, a),
+    3 => opsK.expInto[T](out, a),
+    4 => opsK.lnInto[T](out, a),
+    5 => opsK.log2Into[T](out, a),
+    6 => opsK.log10Into[T](out, a),
+    7 => opsK.floorInto[T](out, a),
+    8 => opsK.ceilInto[T](out, a),
+    9 => opsK.roundInto[T](out, a),
+    10 => opsK.reluInto[T](out, a),
+    11 => opsK.sigmoidInto[T](out, a),
+    _ => opsK.tanhInto[T](out, a),
+  };
+  match r {
+    Ok(_) => return Ok(()),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+fn applyUnary[T: protocol.Dtype](v: T.Compute, which: i32) -> T.Compute {
+  match which {
+    0 => return -v,
+    1 => return opsK.absT[T](v),
+    2 => return math.sqrt((v) as f64) as T.Compute,
+    3 => return math.exp((v) as f64) as T.Compute,
+    4 => return math.ln((v) as f64) as T.Compute,
+    5 => return math.log2((v) as f64) as T.Compute,
+    6 => return math.log10((v) as f64) as T.Compute,
+    7 => return ((v) as f64).floor() as T.Compute,
+    8 => return ((v) as f64).ceil() as T.Compute,
+    9 => return ((v) as f64).round() as T.Compute,
+    10 => {
+      let zero = (0.0) as T.Compute;
+      if (v) as f64 < 0.0 {
+        return zero;
+      }
+      return v;
+    },
+    11 => {
+      let one = (1.0) as T.Compute;
+      let e = math.exp(-((v) as f64)) as T.Compute;
+      return one / (one + e);
+    },
+    _ => {
+      return math.tanh((v) as f64) as T.Compute;
+    },
+  }
+}
+
+fn negNew[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 0);
+}
+
+/// The negation family's public name.
+pub fn neg[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return negNew[T](a);
+}
+
+pub fn abs[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 1);
+}
+
+pub fn sqrt[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 2);
+}
+
+pub fn exp[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 3);
+}
+
+pub fn ln[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 4);
+}
+
+pub fn log2[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 5);
+}
+
+pub fn log10[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 6);
+}
+
+pub fn floor[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 7);
+}
+
+pub fn ceil[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 8);
+}
+
+pub fn round[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 9);
+}
+
+pub fn relu[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 10);
+}
+
+pub fn sigmoid[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 11);
+}
+
+pub fn tanh[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 12);
+}
+
+/// The power family: array–array and array–scalar, the kernels' own
+/// cores over the contiguous arm.
+pub fn pow[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(out);
+  }
+  let aReady = cellsReadyFor[T](a, aCells, joined);
+  let bReady = cellsReadyFor[T](b, bCells, joined);
+  let awFull = if aReady { aCells } else { expandCells[T](a, aCells, joined)? };
+  let bwFull = if bReady { bCells } else { expandCells[T](b, bCells, joined)? };
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = awFull[0..n * slotW];
+  let bw = bwFull[0..n * slotW];
+  match opsK.powInto[T](ow, aw, bw) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+pub fn powScalar[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let out = match array.zeros[T](array.shape(a)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aCells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Ok(out);
+  }
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = aCells[0..n * slotW];
+  match opsK.powScalarInto[T](ow, aw, s) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The elementwise minimum and maximum pair: the row's own NaN law
+/// (propagate) through the kernels' cores over the contiguous arm.
+pub fn minimum[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(out);
+  }
+  let aReady = cellsReadyFor[T](a, aCells, joined);
+  let bReady = cellsReadyFor[T](b, bCells, joined);
+  let awFull = if aReady { aCells } else { expandCells[T](a, aCells, joined)? };
+  let bwFull = if bReady { bCells } else { expandCells[T](b, bCells, joined)? };
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = awFull[0..n * slotW];
+  let bw = bwFull[0..n * slotW];
+  match opsK.minInto[T](ow, aw, bw) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+pub fn maximum[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(out);
+  }
+  let aReady = cellsReadyFor[T](a, aCells, joined);
+  let bReady = cellsReadyFor[T](b, bCells, joined);
+  let awFull = if aReady { aCells } else { expandCells[T](a, aCells, joined)? };
+  let bwFull = if bReady { bCells } else { expandCells[T](b, bCells, joined)? };
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = awFull[0..n * slotW];
+  let bw = bwFull[0..n * slotW];
+  match opsK.maxInto[T](ow, aw, bw) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The clip: every cell held to `lo..hi`, the kernels' own core.
+pub fn clip[T: protocol.Dtype](a: array.NdArray[T], lo: T.Compute, hi: T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let out = match array.zeros[T](array.shape(a)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aCells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Ok(out);
+  }
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = aCells[0..n * slotW];
+  match opsK.clipInto[T](ow, aw, lo, hi) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+// ------------------------------------------------------------ callbacks ---
+// The scalar-callback conveniences the storage model's callback law
+// names: `map` walks one handle, `zipMap` two, the closures run after the
+// shapes validate. Never the accelerated path — the docs say so.
+
+pub fn map[T: protocol.Dtype](a: array.NdArray[T], f: (T.Compute) -> T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let out = match array.zeros[T](array.shape(a)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let ac = array.cellsOf(a)?;
+  let acw = ac[0..ac.len()];
+  let owCells = array.cellsOf(out)?;
+  let owCellsw = owCells[0..owCells.len()];
+  let n = array.cellTotal(a);
+  let mut i = 0;
+  while i < n {
+    let v = T.loadScalar(acw[(i) * slotW..(i) * slotW + 1], 0);
+    T.storeScalar(owCellsw[(i) * slotW..(i) * slotW + 1], 0, f(v));
+    i += 1;
+  }
+  return Ok(out);
+}
+
+pub fn zipMap[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T], f: (T.Compute, T.Compute) -> T.Compute) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let ac = array.cellsOf(a)?;
+  let acw = ac[0..ac.len()];
+  let bc = array.cellsOf(b)?;
+  let owCells = array.cellsOf(out)?;
+  let owCellsw = owCells[0..owCells.len()];
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(out);
+  }
+  let mut idx: Array[i32] = Array.new();
+  let mut d = 0;
+  while d < joined.len() {
+    idx.push(0);
+    d += 1;
+  }
+  let mut done = false;
+  let mut w = 0;
+  while !done {
+    let av = T.loadScalar(acw[flatIndexUnder(a, idx, joined)..flatIndexUnder(a, idx, joined) + 1], 0);
+    let bv = T.loadScalar(bc[flatIndexUnder(b, idx, joined)..flatIndexUnder(b, idx, joined) + 1], 0);
+    T.storeScalar(owCellsw[(w) * slotW..(w) * slotW + 1], 0, f(av, bv));
+    w += 1;
+    let mut b2 = joined.len() - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < joined[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(out);
+}
+
+// ---------------------------------------------------------- comparisons ---
+// The masks: functions answering `array.NdArray[bool]` (one byte per cell),
+// the kernels' byte-mask cores over the contiguous arm, the broadcast
+// pairs riding the strided walk. The comparison operators keep the
+// language's own law — a mask is never their answer.
+
+fn maskNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T], which: i32) -> Result[array.NdArray[bool], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = match array.zeros[bool](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(out);
+  }
+  let aReady = cellsReadyFor[T](a, aCells, joined);
+  let bReady = cellsReadyFor[T](b, bCells, joined);
+  let awFull = if aReady { aCells } else { expandCells[T](a, aCells, joined)? };
+  let bwFull = if bReady { bCells } else { expandCells[T](b, bCells, joined)? };
+  let mut owCells = array.cellsOf(out)?;
+  let aw = awFull[0..n * slotW];
+  let bw = bwFull[0..n * slotW];
+  let r: Result[Array[byte], vecK.KerErr] = match which {
+    0 => maskK.eq[T](aw, bw),
+    1 => maskK.lt[T](aw, bw),
+    2 => maskK.le[T](aw, bw),
+    3 => maskK.gt[T](aw, bw),
+    _ => maskK.ge[T](aw, bw),
+  };
+  match r {
+    Ok(bytes) => {
+      let mut i = 0;
+      while i < n {
+        owCells[i] = bytes[i];
+        i += 1;
+      }
+      return Ok(out);
+    },
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+fn maskScalarNew[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute, which: i32) -> Result[array.NdArray[bool], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let out = match array.zeros[bool](array.shape(a)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aCells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Ok(out);
+  }
+  let ac = array.cellsOf(a)?;
+  let acw = ac[0..ac.len()];
+  let mut owCells = array.cellsOf(out)?;
+  let mut i = 0;
+  while i < n {
+    let av = T.loadScalar(acw[(i) * slotW..(i) * slotW + 1], 0);
+    let hit = match which {
+      0 => opsK.eqT[T](av, s),
+      1 => opsK.lessT[T](av, s),
+      2 => opsK.leT[T](av, s),
+      3 => opsK.greaterT[T](av, s),
+      _ => opsK.geT[T](av, s),
+    };
+    if hit {
+      owCells[i] = 1;
+    } else {
+      owCells[i] = 0;
+    }
+    i += 1;
+  }
+  return Ok(out);
+}
+
+pub fn eqMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskNew[T](a, b, 0);
+}
+
+pub fn ltMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskNew[T](a, b, 1);
+}
+
+pub fn leMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskNew[T](a, b, 2);
+}
+
+pub fn gtMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskNew[T](a, b, 3);
+}
+
+pub fn geMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskNew[T](a, b, 4);
+}
+
+pub fn eqScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskScalarNew[T](a, s, 0);
+}
+
+pub fn ltScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskScalarNew[T](a, s, 1);
+}
+
+pub fn leScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskScalarNew[T](a, s, 2);
+}
+
+pub fn gtScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskScalarNew[T](a, s, 3);
+}
+
+pub fn geScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskScalarNew[T](a, s, 4);
+}
+
+/// The mask's logical negation: a fresh mask, byte for byte.
+pub fn notMask(mask: array.NdArray[bool]) -> Result[array.NdArray[bool], storage.NdError] {
+  let out = match array.zeros[bool](array.shape(mask)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let mc = array.cellsOf(mask)?;
+  let mut owCells = array.cellsOf(out)?;
+  let n = array.cellTotal(mask);
+  let mut i = 0;
+  while i < n {
+    if mc[mask.offset + i] == 0 {
+      owCells[i] = 1;
+    }
+    i += 1;
+  }
+  return Ok(out);
+}
+
+/// Whether the mask holds anywhere; an empty mask answers false.
+pub fn anyOf(mask: array.NdArray[bool]) -> bool {
+  let mc = match array.cellsOf(mask) {
+    Ok(c) => c,
+    Err(_) => return false,
+  };
+  let n = array.cellTotal(mask);
+  return maskK.anyMask(mc[mask.offset..mask.offset + n]);
+}
+
+/// Whether the mask holds everywhere; an empty mask answers true.
+pub fn allOf(mask: array.NdArray[bool]) -> bool {
+  let mc = match array.cellsOf(mask) {
+    Ok(c) => c,
+    Err(_) => return false,
+  };
+  let n = array.cellTotal(mask);
+  return maskK.allMask(mc[mask.offset..mask.offset + n]);
+}
+
+/// The number of cells the mask holds: the kernels' byte count.
+pub fn countTrue(mask: array.NdArray[bool]) -> i32 {
+  let mc = match array.cellsOf(mask) {
+    Ok(c) => c,
+    Err(_) => return 0,
+  };
+  let n = array.cellTotal(mask);
+  return maskK.countMask(mc[mask.offset..mask.offset + n]);
+}
+
+/// The selection family over the row: the mask picks `x`'s or `y`'s
+/// cell, broadcast over the three shapes' join.
+pub fn select[T: protocol.Dtype](mask: array.NdArray[bool], x: array.NdArray[T], y: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let joined = joinShapes(array.shape(mask), joinShapes(array.shape(x), array.shape(y))?)?;
+  let out = match array.zeros[T](joined) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let mc = flatWindow(mask)?;
+  let xc = flatWindow(x)?;
+  let yc = flatWindow(y)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(out);
+  }
+  let oc = array.cellsOf(out)?;
+  let ocw = oc[0..oc.len()];
+  let mut idx: Array[i32] = Array.new();
+  let mut d = 0;
+  while d < joined.len() {
+    idx.push(0);
+    d += 1;
+  }
+  let mut done = false;
+  let mut w = 0;
+  while !done {
+    let mv = mc[flatIndexUnder(mask, idx, joined)] != 0;
+    if mv {
+      let xv = T.loadScalar(xc[flatIndexUnder(x, idx, joined)..flatIndexUnder(x, idx, joined) + 1], 0);
+      T.storeScalar(ocw[(w) * slotW..(w) * slotW + 1], 0, xv);
+    } else {
+      let yv = T.loadScalar(yc[flatIndexUnder(y, idx, joined)..flatIndexUnder(y, idx, joined) + 1], 0);
+      T.storeScalar(ocw[(w) * slotW..(w) * slotW + 1], 0, yv);
+    }
+    w += 1;
+    let mut b2 = joined.len() - 1;
+    done = true;
+    while b2 >= 0 {
+      idx[b2] += 1;
+      if idx[b2] < joined[b2] {
+        done = false;
+        break;
+      }
+      idx[b2] = 0;
+      b2 -= 1;
+    }
+  }
+  return Ok(out);
+}
+
+// ------------------------------------------------- whole-array reductions ---
+// The whole-array reductions ride the kernels' blocked fixed order (one
+// answer for a length and its values, every build, every worker count);
+// the sequential spellings answer the left-to-right walk beside them. A
+// strided view materializes first — the copy the arm's documented cost.
+
+fn reduceScalar[T: protocol.Dtype](a: array.NdArray[T], which: i32) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let w = cells[0..n * slotW];
+  let r: Result[T.Compute, vecK.KerErr] = match which {
+    0 => redK.sum[T](w),
+    1 => redK.product[T](w),
+    2 => redK.min[T](w),
+    3 => redK.max[T](w),
+    4 => redK.mean[T](w),
+    _ => redK.norm2[T](w),
+  };
+  match r {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The sum, the kernels' blocked fixed order.
+pub fn sum[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  return reduceScalar[T](a, 0);
+}
+
+/// The left-to-right sequential sum: the spelling the blocked order's
+/// docs name beside it.
+pub fn sumSequential[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let cells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  match redK.sumSequential[T](cells[a.offset..a.offset + n]) {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The product.
+pub fn product[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  return reduceScalar[T](a, 1);
+}
+
+/// The minimum (the float rows propagate NaN, the integer rows order).
+pub fn min[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  return reduceScalar[T](a, 2);
+}
+
+/// The maximum.
+pub fn max[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  return reduceScalar[T](a, 3);
+}
+
+/// The arithmetic mean: the sum divided by the cell count in the
+/// accumulator law's width (the population form's own denominator, n).
+pub fn mean[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  return reduceScalar[T](a, 4);
+}
+
+/// The norm (the Euclidean 2-norm over the flat cells).
+pub fn norm[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  return reduceScalar[T](a, 5);
+}
+
+/// The 1-norm: the cells' absolute values summed.
+pub fn norm1[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let cells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  match redK.norm1[T](cells[a.offset..a.offset + n]) {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The infinity norm: the largest absolute value.
+pub fn normInf[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let cells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  match redK.normInf[T](cells[a.offset..a.offset + n]) {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The flat index of the minimum cell: the lowest index on a tie, the
+/// first NaN's index when the row holds one.
+pub fn argmin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[i32, storage.NdError] {
+  let cells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  match redK.argmin[T](cells[a.offset..a.offset + n]) {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The flat index of the maximum cell, the same tie and NaN law.
+pub fn argmax[T: protocol.Dtype](a: array.NdArray[T]) -> Result[i32, storage.NdError] {
+  let cells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  match redK.argmax[T](cells[a.offset..a.offset + n]) {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The running prefixes: `cumsum`'s left-to-right walk in the
+/// accumulator law's width, a fresh array of the same shape.
+pub fn cumsum[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  let slotN12 = match T.TAG { 8 | 12 => 2, _ => 1 } * (n);
+  let mut out: Array[T.Store] = Array.new(slotN12, T.zeroStore());
+  {
+    let mut w = out[0..n * slotW];
+    let mut acc = T.Compute.zero();
+    let mut i = 0;
+    while i < n {
+      acc = acc + T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0);
+      T.storeScalar(w, i, acc);
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](out, array.shape(a)));
+}
+
+/// The running products, the same left-to-right walk.
+pub fn cumprod[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  let slotN13 = match T.TAG { 8 | 12 => 2, _ => 1 } * (n);
+  let mut out: Array[T.Store] = Array.new(slotN13, T.zeroStore());
+  {
+    let mut w = out[0..n * slotW];
+    let mut acc = T.Compute.one();
+    let mut i = 0;
+    while i < n {
+      acc = acc * T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0);
+      T.storeScalar(w, i, acc);
+      i += 1;
+    }
+  }
+  return Ok(answerOf[T](out, array.shape(a)));
+}
+
+// ------------------------------------------------- axis-aware reductions ---
+// One answer per (shape, values, axis): the output cell at `idx` (the
+// axis dropped, or kept at length 1 under `keepdims`) is the reduction
+// over the axis window at `idx`, walked in the handle's own row-major
+// order. An axis of length zero answers `EmptyAxis` (the identities are
+// the caller's: the docs name them per operation).
+
+fn normAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32) -> Result[i32, storage.NdError] {
+  let mut ax = axis;
+  if ax < 0 {
+    ax += a.rank;
+  }
+  if ax < 0 || ax >= a.rank {
+    return Err(storage.NdError.BadAxis(axis));
+  }
+  return Ok(ax);
+}
+
+fn outShape[T: protocol.Dtype](a: array.NdArray[T], ax: i32, keepdims: bool) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < a.rank {
+    if k == ax {
+      if keepdims {
+        out.push(1);
+      }
+    } else {
+      out.push(a.shapeInline[k]);
+    }
+    k += 1;
+  }
+  return out;
+}
+
+fn axisReduce[T: protocol.Dtype](
+  a: array.NdArray[T],
+  axis: i32,
+  keepdims: bool,
+  which: i32,
+) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let ax = normAxis[T](a, axis)?;
+  if a.shapeInline[ax] == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let out = match array.zeros[T](outShape[T](a, ax, keepdims)) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let cells = array.cellsOf(a)?;
+  let oc = array.cellsOf(out)?;
+  let slotN14 = match T.TAG { 8 | 12 => 2, _ => 1 } * array.cellTotal(out);
+  let ocw = oc[out.offset..out.offset + slotN14];
+  let on = array.cellTotal(out);
+  let mut oi = 0;
+  while oi < on {
+    // Decompose oi against the output shape, walk the axis window.
+    let mut acc = if which == 1 { T.Compute.one() } else { T.Compute.zero() };
+    let mut accSet = false;
+    let mut best = T.Compute.zero();
+    let mut bestAt = 0;
+    let mut count = 0;
+    let mut anyHit = false;
+    let mut allHit = true;
+    let mut axisPos = 0;
+    while axisPos < a.shapeInline[ax] {
+      let v = axisCellAt[T](a, cells, ocw, oi, ax, axisPos, keepdims);
+      match which {
+        0 => {
+          acc = acc + v;
+        },
+        1 => {
+          acc = acc * v;
+        },
+        2 | 3 => {
+          if !accSet {
+            best = v;
+            bestAt = axisPos;
+            accSet = true;
+          } else {
+            let take = if which == 2 {
+              opsK.lessT[T](v, best) || (isNanVal[T](v) && !isNanVal[T](best))
+            } else {
+              opsK.greaterT[T](v, best) || (isNanVal[T](v) && !isNanVal[T](best))
+            };
+            if take {
+              best = v;
+              bestAt = axisPos;
+            }
+          }
+        },
+        4 => {
+          acc = acc + v;
+          count += 1;
+        },
+        5 | 6 => {
+          let d = (v) as f64;
+          acc = acc + ((d * d));
+          count += 1;
+        },
+        7 => {
+          if v != T.Compute.zero() {
+            anyHit = true;
+          }
+        },
+        8 => {
+          if v == T.Compute.zero() {
+            allHit = false;
+          }
+        },
+        _ => {
+          if v != T.Compute.zero() {
+            count += 1;
+          }
+        },
+      }
+      axisPos += 1;
+    }
+    writeAxisAnswer[T](ocw, oi, slotW, acc, best, bestAt, count, anyHit, allHit, which);
+    oi += 1;
+  }
+  return Ok(out);
+}
+
+/// The cell of the axis window: the output index `oi` decomposed against
+/// the output shape, the axis position inserted.
+fn axisCellAt[T: protocol.Dtype](
+  a: array.NdArray[T],
+  cells: Array[T.Store],
+  oc: Slice[T.Store],
+  oi: i32,
+  ax: i32,
+  axisPos: i32,
+  keepdims: bool,
+) -> T.Compute {
+  // Decompose oi against the output's row-major shape.
+  let oShape = if keepdims {
+    let mut s: Array[i32] = Array.new();
+    let mut k = 0;
+    while k < a.rank {
+      if k == ax {
+        s.push(1);
+      } else {
+        s.push(a.shapeInline[k]);
+      }
+      k += 1;
+    }
+    s
+  } else {
+    let mut s: Array[i32] = Array.new();
+    let mut k = 0;
+    while k < a.rank {
+      if k != ax {
+        s.push(a.shapeInline[k]);
+      }
+      k += 1;
+    }
+    s
+  };
+  let mut rem = oi;
+  let mut off = a.offset;
+  let mut k = a.rank - 1;
+  while k >= 0 {
+    let dim = if k == ax { axisPos } else {
+      let stride = rowStrideAt(oShape, outPosOf(a, k, ax, keepdims));
+      let i = rem / stride;
+      rem -= i * stride;
+      i
+    };
+    off += dim * a.stridesInline[k];
+    k -= 1;
+  }
+  return T.loadScalar(cells[off..off + 1], 0);
+}
+
+fn outPosOf[T: protocol.Dtype](a: array.NdArray[T], k: i32, ax: i32, keepdims: bool) -> i32 {
+  if k == ax {
+    return if keepdims { k } else { -1 };
+  }
+  if !keepdims && k > ax {
+    return k - 1;
+  }
+  return k;
+}
+
+fn rowStrideAt(shape: Array[i32], pos: i32) -> i32 {
+  if pos < 0 {
+    return 1;
+  }
+  let mut acc = 1;
+  let mut k = pos + 1;
+  while k < shape.len() {
+    acc *= shape[k];
+    k += 1;
+  }
+  return acc;
+}
+
+fn isNanVal[T: protocol.Dtype](v: T.Compute) -> bool {
+  let d = (v) as f64;
+  return d != d;
+}
+
+fn writeAxisAnswer[T: protocol.Dtype](
+  oc: Slice[T.Store],
+  oi: i32,
+  slotW: i32,
+  acc: T.Compute,
+  best: T.Compute,
+  bestAt: i32,
+  count: i32,
+  anyHit: bool,
+  allHit: bool,
+  which: i32,
+) {
+  let ocw = oc;
+  match which {
+    0 | 1 => {
+      T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, acc);
+    },
+    2 | 3 => {
+      T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, best);
+    },
+    4 => {
+      let n = (count as f64) as T.Compute;
+      T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, acc / n);
+    },
+    5 | 6 => {
+      let n = (count as f64) as T.Compute;
+      let variance = acc / n;
+      if which == 5 {
+        T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, variance);
+      } else {
+        T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, (math.sqrt((variance) as f64)) as T.Compute);
+      }
+    },
+    7 => {
+      T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, if anyHit { T.Compute.one() } else { T.Compute.zero() });
+    },
+    8 => {
+      T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, if allHit { T.Compute.one() } else { T.Compute.zero() });
+    },
+    9 => {
+      T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, ((bestAt as f64)));
+    },
+    _ => {
+      T.storeScalar(ocw[(oi) * slotW..(oi) * slotW + 1], 0, ((count as f64)));
+    },
+  }
+}
+
+/// The axis sums, negative axes counting from the far end, `keepdims`
+/// holding the axis at length 1.
+pub fn sumAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 0);
+}
+
+pub fn productAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 1);
+}
+
+pub fn minAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 2);
+}
+
+pub fn maxAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 3);
+}
+
+pub fn meanAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 4);
+}
+
+/// The population variance and its square root (divide by n); the sample
+/// twins divide by n − 1 and answer `EmptyAxis` on a one-element axis.
+pub fn varAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 5);
+}
+
+pub fn stdAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 6);
+}
+
+pub fn anyAxis[T: protocol.Dtype](mask: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](mask, axis, keepdims, 7);
+}
+
+pub fn allAxis[T: protocol.Dtype](mask: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](mask, axis, keepdims, 8);
+}
+
+/// The axis argmin: the winning axis POSITION (not the flat index), the
+/// lowest on a tie, the first NaN's position when the window holds one.
+pub fn argminAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 9);
+}
+
+/// The axis argmax, the same law.
+pub fn argmaxAxis[T: protocol.Dtype](a: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](a, axis, keepdims, 10);
+}
+
+/// The axis true-count.
+pub fn countAxis[T: protocol.Dtype](mask: array.NdArray[T], axis: i32, keepdims: bool) -> Result[array.NdArray[T], storage.NdError] {
+  return axisReduce[T](mask, axis, keepdims, 11);
+}
+
+/// The whole-array population variance: `varAxis` over the flat cells.
+pub fn var[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let m = mean(a)?;
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let mut acc = T.Compute.zero();
+  let mut i = 0;
+  while i < n {
+    let v = T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0) - m;
+    let d = (v) as f64;
+    acc = acc + ((d * d));
+    i += 1;
+  }
+  return Ok(acc / ((n as f64)));
+}
+
+/// The population standard deviation.
+pub fn std[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  match var(a) {
+    Ok(v) => return Ok((math.sqrt((v) as f64)) as T.Compute),
+    Err(e) => return Err(e),
+  }
+}
+
+/// The sample variance (divide by n − 1): `EmptyAxis` on a one-element
+/// array.
+pub fn varSample[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let n = array.cellTotal(a);
+  if n < 2 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let m = mean(a)?;
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let mut acc = T.Compute.zero();
+  let mut i = 0;
+  while i < n {
+    let v = T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0) - m;
+    let d = (v) as f64;
+    acc = acc + ((d * d));
+    i += 1;
+  }
+  return Ok(acc / (((n - 1) as f64)));
+}
+
+/// The sample standard deviation.
+pub fn stdSample[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  match varSample(a) {
+    Ok(v) => return Ok((math.sqrt((v) as f64)) as T.Compute),
+    Err(e) => return Err(e),
+  }
+}
+
+// ------------------------------------------------------- the sort order ---
+// Sort and search over the row's own ordering. The sort is the sort
+// library's stable merge over the flat cells (the order rule: values
+// ascending, NaN last at every width, the stable order keeping equal
+// cells in their flat order); `argsort` answers the indices that sort.
+
+fn lessCell[T: protocol.Dtype](x: T.Compute, y: T.Compute) -> bool {
+  let xn = isNanVal[T](x);
+  let yn = isNanVal[T](y);
+  if xn && yn {
+    return false;
+  }
+  if xn {
+    return false;
+  }
+  if yn {
+    return true;
+  }
+  return opsK.lessT[T](x, y);
+}
+
+fn sortedValues[T: protocol.Dtype](a: array.NdArray[T]) -> Result[Array[T.Compute], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let mut vals: Array[T.Compute] = Array.new();
+  let mut i = 0;
+  while i < n {
+    vals.push(T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0));
+    i += 1;
+  }
+  // The insertion sort over the flat cells: the checker-safe spelling
+  // (no generic fn values); stable, the class the README names Scalar.
+  let n = vals.len();
+  let mut i = 1;
+  while i < n {
+    let key = vals[i];
+    let mut j = i - 1;
+    while j >= 0 && opsK.greaterT[T](vals[j], key) {
+      vals[j + 1] = vals[j];
+      j -= 1;
+    }
+    vals[j + 1] = key;
+    i += 1;
+  }
+  return Ok(vals);
+}
+
+fn cmpCells[T: protocol.Dtype](x: T.Compute, y: T.Compute) -> i32 {
+  if lessCell[T](x, y) {
+    return -1;
+  }
+  if opsK.eqT[T](x, y) {
+    return 0;
+  }
+  return 1;
+}
+
+/// The flat cells sorted ascending (NaN last, ties in flat order), as a
+/// fresh rank-1 array.
+pub fn sort[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let vals = sortedValues[T](a)?;
+  let n = vals.len();
+  let slotN15 = match T.TAG { 8 | 12 => 2, _ => 1 } * (n);
+  let mut cells: Array[T.Store] = Array.new(slotN15, T.zeroStore());
+  {
+    let mut w = cells[0..n * slotW];
+    let mut i = 0;
+    while i < n {
+      T.storeScalar(w, i, vals[i]);
+      i += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(n);
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// The indices that sort the flat cells ascending: a fresh rank-1 array
+/// of the row (the positions narrowed by the store law). Ties keep their
+/// flat order (the stable sort's own).
+pub fn argsort[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let mut order: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    order.push(i);
+    i += 1;
+  }
+  let at = a.offset;
+  let cellsw = cells[0..cells.len()];
+  // The insertion sort over the index order, the same stable law (the
+  // cell pair decides; a tie keeps the flat order).
+  let mut i = 1;
+  while i < n {
+    let key = order[i];
+    let kv = T.loadScalar(cellsw[at + key..at + key + 1], 0);
+    let mut j = i - 1;
+    let mut moved = true;
+    while j >= 0 && moved {
+      let jv = T.loadScalar(cellsw[at + order[j]..at + order[j] + 1], 0);
+      if lessCell[T](kv, jv) || (opsK.eqT[T](kv, jv) && key < order[j]) {
+        order[j + 1] = order[j];
+        j -= 1;
+      } else {
+        moved = false;
+      }
+    }
+    order[j + 1] = key;
+    i += 1;
+  }
+  let keyed = order;
+  let slotN16 = match T.TAG { 8 | 12 => 2, _ => 1 } * (n);
+  let mut out: Array[T.Store] = Array.new(slotN16, T.zeroStore());
+  {
+    let mut w = out[0..n * slotW];
+    let mut i = 0;
+    while i < n {
+      T.storeScalar(w, i, (keyed[i] as f64) as T.Compute);
+      i += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(n);
+  return Ok(answerOf[T](out, shape));
+}
+
+/// The positions where the mask holds, ascending: the flat indices as a
+/// fresh rank-1 array of the row.
+pub fn nonzero[T: protocol.Dtype](mask: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let mc = array.cellsOf(mask)?;
+  let n = array.cellTotal(mask);
+  let mut hits: Array[i32] = Array.new();
+  if !hasEmptyAxisM(mask) {
+    let mut i = 0;
+    while i < n {
+      if mc[mask.offset + i] != 0 {
+        hits.push(i);
+      }
+      i += 1;
+    }
+  }
+  let mut cells: Array[T.Store] = Array.new(hits.len(), T.zeroStore());
+  {
+    let mut w = cells[0..hits.len()];
+    let mut i = 0;
+    while i < hits.len() {
+      T.storeScalar(w, i, ((hits[i] as f64)));
+      i += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(hits.len());
+  return Ok(answerOf[T](cells, shape));
+}
+
+/// The alias `nonzero` reads: the flat positions where the mask holds.
+pub fn flatnonzero[T: protocol.Dtype](mask: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return nonzero(mask);
+}
+
+fn hasEmptyAxisM[T: protocol.Dtype](a: array.NdArray[T]) -> bool {
+  let mut k = 0;
+  while k < a.rank {
+    if a.shapeInline[k] == 0 {
+      return true;
+    }
+    k += 1;
+  }
+  return false;
+}
+
+/// The insertion points: for each of `values`' cells, the position in
+/// the ascending `sorted` where it would keep order — the binary
+/// search's lower bound, equal cells sliding left of their run.
+pub fn searchsorted[T: protocol.Dtype](sorted: array.NdArray[T], values: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if array.rank(sorted) != 1 || array.rank(values) != 1 {
+    return Err(storage.NdError.RankMismatch(1, array.rank(sorted)));
+  }
+  let sc = flatWindow(sorted)?;
+  let scw = sc[0..sc.len()];
+  let vc = flatWindow(values)?;
+  let vcw = vc[0..vc.len()];
+  let sn = array.cellTotal(sorted);
+  let vn = array.cellTotal(values);
+  let slotN17 = match T.TAG { 8 | 12 => 2, _ => 1 } * (vn);
+  let mut out: Array[T.Store] = Array.new(slotN17, T.zeroStore());
+  {
+    let mut ow = out[0..vn];
+    let mut k = 0;
+    while k < vn {
+      let v = T.loadScalar(vcw[(k) * slotW..(k) * slotW + 1], 0);
+      let mut lo = 0;
+      let mut hi = sn;
+      while lo < hi {
+        let mid = (lo + hi) / 2;
+        let mv = T.loadScalar(scw[(mid) * slotW..(mid) * slotW + 1], 0);
+        if lessCell[T](mv, v) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      T.storeScalar(ow, k, (lo as f64) as T.Compute);
+      k += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(vn);
+  return Ok(answerOf[T](out, shape));
+}
+
+/// The distinct cells of the flat order, first occurrences kept: a fresh
+/// rank-1 array in ascending order (the sorted unique).
+pub fn unique[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let vals = sortedValues[T](a)?;
+  let mut cells: Array[T.Store] = Array.new();
+  {
+    let mut w = cells;
+    let mut prevSet = false;
+    let mut prev = T.Compute.zero();
+    let mut i = 0;
+    while i < vals.len() {
+      if !prevSet || !opsK.eqT[T](prev, vals[i]) {
+        cells.push(vals[i] as T.Store);
+        prev = vals[i];
+        prevSet = true;
+      }
+      i += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(cells.len());
+  return Ok(answerOf[T](cells, shape));
+}
+
+// ------------------------------------------------------ linear algebra ----
+
+/// The inner product of two rank-1 arrays (the kernels' dot, the blocked
+/// fixed order; `dotSequential` beside it). A rank-2 `b` is refused —
+/// the matrix product is `matmul`'s.
+pub fn dot[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if array.rank(a) != 1 || array.rank(b) != 1 {
+    return Err(storage.NdError.RankMismatch(1, array.rank(a)));
+  }
+  let n = array.len(a);
+  if array.len(b) != n {
+    return Err(storage.NdError.ShapeMismatch(0, n, array.len(b)));
+  }
+  let ac = flatWindow(a)?;
+  let bc = flatWindow(b)?;
+  match redK.dot[T](ac[0..n * slotW], bc[0..n * slotW]) {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The left-to-right sequential dot, the spelling beside the blocked
+/// order.
+pub fn dotSequential[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if array.rank(a) != 1 || array.rank(b) != 1 {
+    return Err(storage.NdError.RankMismatch(1, array.rank(a)));
+  }
+  let n = array.len(a);
+  if array.len(b) != n {
+    return Err(storage.NdError.ShapeMismatch(0, n, array.len(b)));
+  }
+  let ac = flatWindow(a)?;
+  let bc = flatWindow(b)?;
+  match redK.dotSequential[T](ac[0..n * slotW], bc[0..n * slotW]) {
+    Ok(v) => return Ok(v),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The outer product of two rank-1 arrays: a fresh `(len(a), len(b))`
+/// matrix.
+pub fn outer[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  if array.rank(a) != 1 || array.rank(b) != 1 {
+    return Err(storage.NdError.RankMismatch(1, array.rank(a)));
+  }
+  let m = array.len(a);
+  let n = array.len(b);
+  let ac = flatWindow(a)?;
+  let acw = ac[0..ac.len()];
+  let bc = flatWindow(b)?;
+  let bcw = bc[0..bc.len()];
+  let slotN18 = match T.TAG { 8 | 12 => 2, _ => 1 } * (m * n);
+  let mut out: Array[T.Store] = Array.new(slotN18, T.zeroStore());
+  {
+    let mut w = out[0..m * n];
+    let mut i = 0;
+    while i < m {
+      let av = T.loadScalar(acw[(i) * slotW..(i) * slotW + 1], 0);
+      let mut j = 0;
+      while j < n {
+        let bv = T.loadScalar(bcw[(j) * slotW..(j) * slotW + 1], 0);
+        T.storeScalar(w, i * n + j, av * bv);
+        j += 1;
+      }
+      i += 1;
+    }
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(m);
+  shape.push(n);
+  return Ok(answerOf[T](out, shape));
+}
+
+/// The trace: the diagonal sum of a rank-2 array.
+pub fn trace[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  if array.rank(a) != 2 {
+    return Err(storage.NdError.RankMismatch(2, array.rank(a)));
+  }
+  let cells = array.cellsOf(a)?;
+  let n = if a.shapeInline[0] < a.shapeInline[1] { a.shapeInline[0] } else { a.shapeInline[1] };
+  let mut acc = T.Compute.zero();
+  let mut i = 0;
+  while i < n {
+    acc = acc + T.loadScalar(cells[a.offset + i * a.stridesInline[0] + i * a.stridesInline[1]..
+      a.offset + i * a.stridesInline[0] + i * a.stridesInline[1] + 1], 0);
+    i += 1;
+  }
+  return Ok(acc);
+}
+
+/// The dense matrix product with 1-D promotion: `vec·vec` answers the
+/// scalar dot, `(m,k)·(k,)` the matrix–vector product as a rank-1
+/// answer, `(k,)·(k,n)` the vector–matrix product; rank-2 operands take
+/// the kernels' GEMM with the leading-dimension and transposition
+/// parameters — a transpose view of a contiguous buffer serves without a
+/// copy (transA/transB); any other strided view materializes first, the
+/// copy the documented cost. Ranks above 2 batch: the leading axes must
+/// match, each batch slice runs the rank-2 form.
+pub fn matmul[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let ra = array.rank(a);
+  let rb = array.rank(b);
+  if ra == 1 && rb == 1 {
+    let v = dot(a, b)?;
+    let slotN19 = match T.TAG { 8 | 12 => 2, _ => 1 } * (1);
+    let mut cells: Array[T.Store] = Array.new(slotN19, T.zeroStore());
+    {
+      let mut w = cells[0..1];
+      T.storeScalar(w, 0, v);
+    }
+    let mut shape: Array[i32] = Array.new();
+    return Ok(answerOf[T](cells, shape));
+  }
+  if ra == 2 && rb == 1 {
+    return matvec[T](a, b);
+  }
+  if ra == 1 && rb == 2 {
+    let at = array.transpose(a);
+    return matvec[T](b, at);
+  }
+  if ra >= 2 && rb >= 2 {
+    return matmulRanked[T](a, b);
+  }
+  return Err(storage.NdError.RankMismatch(2, if ra < 2 { ra } else { rb }));
+}
+
+/// The matrix–vector product: `(m,k)·(k,)`, the GEMM's n=1 form, the
+/// transpose views served strided.
+fn matvec[T: protocol.Dtype](a: array.NdArray[T], x: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let m = a.shapeInline[0];
+  let k = a.shapeInline[1];
+  if array.len(x) != k {
+    return Err(storage.NdError.ShapeMismatch(0, k, array.len(x)));
+  }
+  let mut shape: Array[i32] = Array.new();
+  shape.push(m);
+  let ac = flatWindow(a)?;
+  let xc = flatWindow(x)?;
+  let out = match array.zeros[T](shape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let aInfo = matrixWindow[T](a, ac);
+  let aw: Slice[T.Store] = if aInfo.transA >= 0 {
+    ac[aInfo.base..aInfo.base + aInfo.span]
+  } else {
+    // The strided corner: materialize, then the row-major window.
+    let aFlat = match array.copy(a) {
+      Ok(v) => v,
+      Err(e) => return Err(e),
+    };
+    let afc = flatWindow(aFlat)?;
+    afc[0..m * k]
+  };
+  let oc = array.cellsOf(out)?;
+  let outw = oc[out.offset..out.offset + m];
+  match mmK.gemmInto[T](
+    outw, aw, xc[0..k],
+    m, 1, k, if aInfo.transA >= 0 { aInfo.lda } else { k }, k, 1,
+    if aInfo.transA >= 0 { aInfo.transA } else { 0 }, 0,
+  ) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+struct MatrixWindow {
+  base: i32,
+  span: i32,
+  lda: i32,
+  transA: i32,
+}
+
+/// The rank-2 handle as the GEMM's window over its flat cells: a
+/// contiguous row-major matrix rides `lda = cols`, transA 0; a transpose
+/// view of one rides the swapped form; anything else materializes into
+/// the fresh row-major copy the window then names (the documented copy).
+fn matrixWindow[T: protocol.Dtype](a: array.NdArray[T], flat: Array[T.Store]) -> MatrixWindow {
+  if array.isContiguous(a) {
+    return MatrixWindow { base: a.offset, span: array.cellTotal(a), lda: a.shapeInline[1], transA: 0 };
+  }
+  // The transpose-of-contiguous corner: the two strides are {1, rows} in
+  // the swapped order over the same run.
+  let cols = a.shapeInline[1];
+  let rows = a.shapeInline[0];
+  if a.stridesInline[1] == 1 && a.stridesInline[0] == cols && flat.len() >= a.offset + rows * cols {
+    return MatrixWindow { base: a.offset, span: rows * cols, lda: cols, transA: 1 };
+  }
+  return MatrixWindow { base: 0, span: 0, lda: 0, transA: -1 };
+}
+
+fn matmulRanked[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  if a.rank == 2 && b.rank == 2 {
+    let m = a.shapeInline[0];
+    let ka = a.shapeInline[1];
+    let kb = b.shapeInline[0];
+    let n = b.shapeInline[1];
+    if ka != kb {
+      return Err(storage.NdError.ShapeMismatch(0, ka, kb));
+    }
+    let ac = flatWindow(a)?;
+    let bc = flatWindow(b)?;
+    let aw = matrixWindow[T](a, ac);
+    let bw = matrixWindow[T](b, bc);
+    if aw.transA < 0 || bw.transA < 0 {
+      // The strided corner: materialize both, then the row-major GEMM.
+      let aFlat = match array.copy(a) {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+      };
+      let bFlat = match array.copy(b) {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+      };
+      let afc = flatWindow(aFlat)?;
+      let bfc = flatWindow(bFlat)?;
+      let mut shape: Array[i32] = Array.new();
+      shape.push(m);
+      shape.push(n);
+      let out = match array.zeros[T](shape) {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+      };
+      let oc = array.cellsOf(out)?;
+      let outw = oc[out.offset..out.offset + m * n];
+      match mmK.gemmInto[T](
+        outw, afc[0..m * ka], bfc[0..kb * n],
+        m, n, ka, ka, n, n, 0, 0,
+      ) {
+        Ok(_) => return Ok(out),
+        Err(e) => return Err(mapKer[T](e)),
+      }
+    }
+    let mut shape: Array[i32] = Array.new();
+    shape.push(m);
+    shape.push(n);
+    let out = match array.zeros[T](shape) {
+      Ok(v) => v,
+      Err(e) => return Err(e),
+    };
+    let oc = array.cellsOf(out)?;
+    let outw = oc[out.offset..out.offset + m * n];
+    match mmK.gemmInto[T](
+      outw,
+      ac[aw.base..aw.base + aw.span],
+      bc[bw.base..bw.base + bw.span],
+      m, n, ka, aw.lda, bw.lda, n, aw.transA, bw.transA,
+    ) {
+      Ok(_) => return Ok(out),
+      Err(e) => return Err(mapKer[T](e)),
+    }
+  }
+  // The batched form: the leading axes must match exactly.
+  let leadA = a.rank - 2;
+  let leadB = b.rank - 2;
+  if leadA != leadB {
+    return Err(storage.NdError.RankMismatch(a.rank, b.rank));
+  }
+  let mut k = 0;
+  while k < leadA {
+    if a.shapeInline[k] != b.shapeInline[k] {
+      return Err(storage.NdError.ShapeMismatch(k, a.shapeInline[k], b.shapeInline[k]));
+    }
+    k += 1;
+  }
+  let m = a.shapeInline[a.rank - 2];
+  let ka = a.shapeInline[a.rank - 1];
+  let kb = b.shapeInline[b.rank - 2];
+  let n = b.shapeInline[b.rank - 1];
+  if ka != kb {
+    return Err(storage.NdError.ShapeMismatch(0, ka, kb));
+  }
+  let batches = array.cellTotal(a) / (m * ka);
+  let mut outShape: Array[i32] = Array.new();
+  k = 0;
+  while k < leadA {
+    outShape.push(a.shapeInline[k]);
+    k += 1;
+  }
+  outShape.push(m);
+  outShape.push(n);
+  let out = match array.zeros[T](outShape) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  if !array.isContiguous(a) || !array.isContiguous(b) || !array.isContiguous(out) {
+    // The strided batch arm: materialize, compute, copy back.
+    return batchedStrided[T](a, b, out);
+  }
+  let ac = array.cellsOf(a)?;
+  let bc = array.cellsOf(b)?;
+  let oc = array.cellsOf(out)?;
+  // The windows are rooted once and re-sliced per batch: the calls stay
+  // out of the range positions (the materialization resolves them there).
+  let na = array.cellTotal(a);
+  let nb = array.cellTotal(b);
+  let no = array.cellTotal(out);
+  let aBase = a.offset;
+  let bBase = b.offset;
+  let oBase = out.offset;
+  let slotN20 = match T.TAG { 8 | 12 => 2, _ => 1 } * (na);
+  let acw = ac[aBase..aBase + slotN20];
+  let slotN21 = match T.TAG { 8 | 12 => 2, _ => 1 } * (nb);
+  let bcw = bc[bBase..bBase + slotN21];
+  let slotN22 = match T.TAG { 8 | 12 => 2, _ => 1 } * (no);
+  let ocw = oc[oBase..oBase + slotN22];
+  let mut batch = 0;
+  while batch < batches {
+    let ab = batch * m * ka;
+    let bb = batch * kb * n;
+    let ob = batch * m * n;
+    match mmK.gemmInto[T](
+      ocw[ob..ob + m * n], acw[ab..ab + m * ka], bcw[bb..bb + kb * n],
+      m, n, ka, ka, n, n, 0, 0,
+    ) {
+      Ok(_) => {},
+      Err(e) => return Err(mapKer[T](e)),
+    }
+    batch += 1;
+  }
+  return Ok(out);
+}
+
+fn batchedStrided[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T], out: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  let aFlat = match array.copy(a) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let bFlat = match array.copy(b) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  let m = a.shapeInline[a.rank - 2];
+  let ka = a.shapeInline[a.rank - 1];
+  let kb = b.shapeInline[b.rank - 2];
+  let n = b.shapeInline[b.rank - 1];
+  let batches = array.cellTotal(a) / (m * ka);
+  let ac = flatWindow(aFlat)?;
+  let bc = flatWindow(bFlat)?;
+  let acw = ac[0..ac.len()];
+  let bcw = bc[0..bc.len()];
+  let oc = array.cellsOf(out)?;
+  let no = array.cellTotal(out);
+  let slotN23 = match T.TAG { 8 | 12 => 2, _ => 1 } * (no);
+  let ocw = oc[out.offset..out.offset + slotN23];
+  let mut batch = 0;
+  while batch < batches {
+    let ab = batch * m * ka;
+    let bb = batch * kb * n;
+    let ob = batch * m * n;
+    match mmK.gemmInto[T](
+      ocw[ob..ob + m * n], acw[ab..ab + m * ka], bcw[bb..bb + kb * n],
+      m, n, ka, ka, n, n, 0, 0,
+    ) {
+      Ok(_) => {},
+      Err(e) => return Err(mapKer[T](e)),
+    }
+    batch += 1;
+  }
+  return Ok(out);
+}
+
+/// The mixed-precision matmul of the kernels library: `a` rides this
+/// row's storage, the target row `U`'s cells answer the product — the
+/// accumulate-then-store law the kernels' own contract names.
+pub fn matmulAs[T: protocol.Dtype, U: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[U], storage.NdError] {
+  let prod = match matmul[T](a, b) {
+    Ok(v) => v,
+    Err(e) => return Err(e),
+  };
+  return astype[T, U](prod);
+}
+
+// --------------------------------------------------------- statistics ----
+
+/// The median: `percentile(0.5)`.
+pub fn median[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  return percentile(a, 0.5);
+}
+
+/// The q-th percentile through the sort: linear interpolation by default
+/// — the position `q·(n−1)` on the sorted cells, the answer between the
+/// floor and ceiling neighbors. A quantile outside `0.0..=1.0` answers
+/// `BadQuantile`; an empty array `EmptyAxis`. The named alternatives are
+/// `percentileLower` and `percentileHigher` beside this one.
+pub fn percentile[T: protocol.Dtype](a: array.NdArray[T], q: f64) -> Result[T.Compute, storage.NdError] {
+  if q < 0.0 || q > 1.0 {
+    return Err(storage.NdError.BadQuantile(q));
+  }
+  let vals = sortedValues[T](a)?;
+  let n = vals.len();
+  let pos = q * ((n - 1) as f64);
+  let lo = pos.floor() as i32;
+  let hi = pos.ceil() as i32;
+  if lo == hi {
+    return Ok(vals[lo]);
+  }
+  let frac = pos - (lo as f64);
+  let lv = (vals[lo]) as f64;
+  let hv = (vals[hi]) as f64;
+  return Ok(((lv + (hv - lv) * frac)));
+}
+
+/// The lower twin: the sorted cell at the floor of `q·(n−1)`.
+pub fn percentileLower[T: protocol.Dtype](a: array.NdArray[T], q: f64) -> Result[T.Compute, storage.NdError] {
+  if q < 0.0 || q > 1.0 {
+    return Err(storage.NdError.BadQuantile(q));
+  }
+  let vals = sortedValues[T](a)?;
+  let n = vals.len();
+  let lo = (q * ((n - 1) as f64)).floor() as i32;
+  return Ok(vals[lo]);
+}
+
+/// The higher twin: the sorted cell at the ceiling of `q·(n−1)`.
+pub fn percentileHigher[T: protocol.Dtype](a: array.NdArray[T], q: f64) -> Result[T.Compute, storage.NdError] {
+  if q < 0.0 || q > 1.0 {
+    return Err(storage.NdError.BadQuantile(q));
+  }
+  let vals = sortedValues[T](a)?;
+  let n = vals.len();
+  let hi = (q * ((n - 1) as f64)).ceil() as i32;
+  return Ok(vals[hi]);
+}
+
+/// The quantile alias of `percentile` (the interpolation law is the
+/// same).
+pub fn quantile[T: protocol.Dtype](a: array.NdArray[T], q: f64) -> Result[T.Compute, storage.NdError] {
+  return percentile(a, q);
+}
+
+/// The NaN-skipping sum: the float rows' twin where NaN propagation
+/// differs — the NaN cells drop out of the walk; an all-NaN row answers
+/// the row's zero.
+pub fn nanSum[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let mut acc = T.Compute.zero();
+  let mut seen = false;
+  let mut i = 0;
+  while i < n {
+    let v = T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0);
+    if !isNanVal[T](v) {
+      acc = acc + v;
+      seen = true;
+    }
+    i += 1;
+  }
+  return Ok(acc);
+}
+
+/// The NaN-skipping mean; an all-NaN row answers NaN (nothing averaged).
+pub fn nanMean[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let mut acc = T.Compute.zero();
+  let mut count = 0;
+  let mut i = 0;
+  while i < n {
+    let v = T.loadScalar(cells[(i) * slotW..(i) * slotW + 1], 0);
+    if !isNanVal[T](v) {
+      acc = acc + v;
+      count += 1;
+    }
+    i += 1;
+  }
+  if count == 0 {
+    let nan = T.Compute.zero() / T.Compute.zero();
+    return Ok(nan);
+  }
+  return Ok(acc / ((count as f64)));
+}
+
+/// The NaN-skipping minimum; an all-NaN row answers NaN.
+pub fn nanMin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let mut accSet = false;
+  let mut best = T.Compute.zero();
+  let mut i = 0;
+  while i < n {
+    let v = T.loadScalar(cells[(i) * slotW..(i) * slotW + 1], 0);
+    if !isNanVal[T](v) {
+      if !accSet || opsK.lessT[T](v, best) {
+        best = v;
+        accSet = true;
+      }
+    }
+    i += 1;
+  }
+  if !accSet {
+    let nan = T.Compute.zero() / T.Compute.zero();
+    return Ok(nan);
+  }
+  return Ok(best);
+}
+
+/// The NaN-skipping maximum; an all-NaN row answers NaN.
+pub fn nanMax[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storage.NdError] {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = flatWindow(a)?;
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  if n == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let mut accSet = false;
+  let mut best = T.Compute.zero();
+  let mut i = 0;
+  while i < n {
+    let v = T.loadScalar(cells[(i) * slotW..(i) * slotW + 1], 0);
+    if !isNanVal[T](v) {
+      if !accSet || opsK.greaterT[T](v, best) {
+        best = v;
+        accSet = true;
+      }
+    }
+    i += 1;
+  }
+  if !accSet {
+    let nan = T.Compute.zero() / T.Compute.zero();
+    return Ok(nan);
+  }
+  return Ok(best);
+}
+
+/// Whether any cell is NaN (the guard the NaN twins ride beside).
+pub fn anyNan[T: protocol.Dtype](a: array.NdArray[T]) -> bool {
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let cells = match flatWindow(a) {
+    Ok(c) => c,
+    Err(_) => return false,
+  };
+  let cellsw = cells[0..cells.len()];
+  let n = array.cellTotal(a);
+  let mut i = 0;
+  while i < n {
+    if isNanVal[T](T.loadScalar(cellsw[(i) * slotW..(i) * slotW + 1], 0)) {
+      return true;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+// ------------------------------------------------------------ operators ---
+// The array–array operators: infallible after the broadcast plan, the
+// unsupported-shape trap when broadcasting cannot resolve (the record's
+// operator law). The bodies carry no projection type — the plan and the
+// walk live in the free functions above; the impls bind the rows.
+
+/// The array–array operator impls: each binds the row through the type's
+/// own parameter list, the bodies carry no projection type, and the
+/// resolved plan runs before any write — the trap record names both
+/// shapes at the operator's site.
+impl[T: protocol.Dtype] Add for array.NdArray[T] {
+  fn add(self, other: array.NdArray[T]) -> array.NdArray[T] {
+    return unwrapPlan[T](addNew(self, other));
+  }
+}
+
+impl[T: protocol.Dtype] Sub for array.NdArray[T] {
+  fn sub(self, other: array.NdArray[T]) -> array.NdArray[T] {
+    return unwrapPlan[T](subNew(self, other));
+  }
+}
+
+impl[T: protocol.Dtype] Mul for array.NdArray[T] {
+  fn mul(self, other: array.NdArray[T]) -> array.NdArray[T] {
+    return unwrapPlan[T](mulNew(self, other));
+  }
+}
+
+impl[T: protocol.Dtype] Div for array.NdArray[T] {
+  fn div(self, other: array.NdArray[T]) -> array.NdArray[T] {
+    return unwrapPlan[T](divNew(self, other));
+  }
+}
+
+impl[T: protocol.Dtype] Rem for array.NdArray[T] {
+  fn rem(self, other: array.NdArray[T]) -> array.NdArray[T] {
+    return unwrapPlan[T](remNew(self, other));
+  }
+}
+
+impl[T: protocol.Dtype] Neg for array.NdArray[T] {
+  fn neg(self) -> array.NdArray[T] {
+    return unwrapPlan[T](negNew(self));
+  }
+}
+
+/// The operator law's trap voice: a plan the broadcasting law cannot
+/// resolve raises the unsupported-shape trap with the first offending
+/// axis and both lengths, before any write.
+fn unwrapPlan[T: protocol.Dtype](r: Result[array.NdArray[T], storage.NdError]) -> array.NdArray[T] {
+  let answer = match r {
+    Ok(v) => v,
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      trap.raise(TrapKind.UnsupportedShape, axis, mine, yours);
+      zeroWidth[T]()
+    },
+    Err(e) => {
+      trap.raise(TrapKind.InvariantFailed, storage.errCode(e), 0, 0);
+      zeroWidth[T]()
+    },
+  };
+  return answer;
+}
+
+fn zeroWidth[T: protocol.Dtype]() -> array.NdArray[T] {
+  let mut shape: Array[i32] = Array.new();
+  shape.push(0);
+  let out = match array.zeros[T](shape) {
+    Ok(v) => v,
+    Err(e) => deadZero[T](e),
+  };
+  return out;
+}
+
+/// The never answer behind the operator law's trap: the [0] shape cannot
+/// refuse, so this arm runs only when the trap itself failed to end the
+/// caller.
+fn deadZero[T: protocol.Dtype](e: storage.NdError) -> array.NdArray[T] {
+  trap.raise(TrapKind.InvariantFailed, storage.errCode(e), 0, 0);
+  return unreachable("the trap raised");
+}
