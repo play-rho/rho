@@ -147,6 +147,7 @@ const STD_UNITS = [
   "bytesio",
   "case",
   "checked",
+  "complex",
   "clock",
   "env",
   "error",
@@ -221,6 +222,8 @@ const LIB_PKG = new Map([
   ["nn", ["nn"]],
   ["kernels", ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed"]],
   ["ndarray", ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "linalg"]],
+  ["kernels", ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed", "cmath"]],
+  ["ndarray", ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "fft"]],
 ]);
 // The deferred list: the host APIs and codec shapes the first release
 // did not take, recorded on the library pages with the reason — a deferred

@@ -1,4 +1,4 @@
-// title: std docs: numeric — bigint, bits, checked, decimal, linalg, math, nn, random, simd
+// title: std docs: numeric — bigint, bits, checked, complex, decimal, linalg, math, nn, random, simd
 //
 // The std doc-comment examples' real checks for the numeric units. Each
 // `ex*` function rebuilds one doc example's exact stdout in code, the suite
@@ -13,6 +13,7 @@ import "nn/nn";
 import "std/bigint";
 import "std/bits";
 import "std/checked";
+import "std/complex";
 import "std/fmt";
 import "std/math";
 import "std/random";
@@ -186,6 +187,26 @@ fn exCheckedSaturating() -> string {
   out += "${checked.saturatingAdd(2147483647, 1)}\n";
   let min = -2147483647 - 1;
   out += "${checked.saturatingAdd(min, min)}\n";
+  out
+}
+
+// The unit doc run's fence: the modulus, the argument, the squared
+// modulus through the conjugate product — character-exact.
+fn exComplexHeader() -> string {
+  let mut out = "";
+  let z = complex.Complex128 { re: 3.0, im: 4.0 };
+  out += "${z.magnitude()}\n";
+  out += "${z.argument()}\n";
+  let w = z * z.conjugate();
+  out += "${w.re} ${w.im}\n";
+  out
+}
+
+// The conjugate method's fence.
+fn exComplexConjugate() -> string {
+  let mut out = "";
+  let z = complex.Complex128 { re: 3.0, im: 4.0 };
+  out += "${z.conjugate().re} ${z.conjugate().im}\n";
   out
 }
 
@@ -1241,6 +1262,8 @@ fn main() -> i32 {
   check(s, "checked.add", "2147483647\nnone\n", exCheckedAdd());
   check(s, "checked.div", "7\nnone\nnone\n", exCheckedDiv());
   check(s, "checked.saturatingAdd", "2147483647\n-2147483648\n", exCheckedSaturating());
+  check(s, "complex.header", "5.0\n0.9272952180016122\n25.0 0.0\n", exComplexHeader());
+  check(s, "complex.conjugate", "3.0 -4.0\n", exComplexConjugate());
   check(s, "math.sqrt", "1.4142135623730951\n", exMathSqrt());
   check(s, "math.exp", "2.7182818284590455\n", exMathExp());
   check(s, "math.pow", "1024.0\n0.00390625\n", exMathPow());

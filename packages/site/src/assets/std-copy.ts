@@ -143,6 +143,8 @@ export const STD_COPY: Copy = {
       "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
     "std.unit.mathsimd":
       "the lane arm of std/math: the unit the numeric surface's design record names for the float functions' SIMD transcription (the scalar names stay std/math's own; the lane arm lives here, one function per scalar function per float lane family).",
+    "std.unit.complex":
+      "the complex value structs: `Complex128` (two f64 words) and `Complex64` (two f32 words), the numeric stack's complex rows' scalar surface (the design record's dtype table, rows 14 and 15).",
     "std.unit.memory":
       "the heap's statistics: what the allocator has counted since the module started, answered through the same specification exports the hosts read.",
     "std.unit.net":
@@ -303,6 +305,8 @@ export const STD_COPY: Copy = {
       "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
     "std.unit.mathsimd":
       "std/math 的通道分支：浮点函数的 SIMD 转写单元——每个标量函数在每个浮点通道家族各有一个对应，逐位对齐标量答案。",
+    "std.unit.complex":
+      "数值表面设计记录钦定的复数值结构体：<code>Complex128</code> 与 <code>Complex64</code>——两个浮点字段的 value struct，四乘积乘法、Smith 除法、共轭、hypot 模与 atan2 辐角、相等判断与极坐标一对；依定律无序。",
     "std.unit.memory":
       "堆的统计：分配与回收次数、存活字节与对象数、高水位与分配器自带的按大小类直方图，经宿主可读的同一批规范导出作答——不依赖任何宿主组，标量读取本身零分配。",
     "std.unit.net":

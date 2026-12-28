@@ -62,6 +62,8 @@ export const LIBRARIES = [
   { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed"], depends: [] },
   { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "linalg"], depends: ["kernels"] },
   { pkg: "tensors", modules: ["tensors"], depends: ["kernels", "ndarray"] },
+  { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed", "cmath"], depends: [] },
+  { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "fft"], depends: ["kernels"] },
 ];
 
 /**

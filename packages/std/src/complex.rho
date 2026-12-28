@@ -1,0 +1,363 @@
+/// complex — the complex value structs: `Complex128` (two f64 words) and
+/// `Complex64` (two f32 words), the numeric stack's complex rows' scalar
+/// surface (the design record's dtype table, rows 14 and 15).
+///
+/// THE REPRESENTATION. Each type is a `value struct` of two floats — `re`
+/// the real component, `im` the imaginary — stored interleaved wherever an
+/// array stores it (`Array[Complex128]` is the complex128 row's storage:
+/// 16 bytes per cell, and 8 bytes for `Complex64`), copying is field-wise,
+/// and no complex value ever sits on the heap. There is NO ordering: the
+/// complex field is unordered by law, so the types implement `Eq` and
+/// nothing ordered (`<` refuses as it does for every unordered type); the
+/// ordering role's comparisons a caller might want live on the magnitudes,
+/// computed in the component width.
+///
+/// THE ARITHMETIC FORMULAS (stated, because a formula a caller cannot
+/// name is a formula nobody can depend on):
+/// - addition, subtraction and negation are componentwise;
+/// - multiplication is the FOUR-PRODUCT form — `(ar*br - ai*bi, ar*bi +
+///   ai*br)` — four real multiplications and one addition per component,
+///   never the three-product Karatsuba spelling, whose different rounding
+///   would drift from the lane arms the numeric stack's kernels run (the
+///   kernels' complex multiply computes exactly these four products, so
+///   scalar and lane answers agree bit for bit);
+/// - division is Smith's algorithm: when `|br| >= |bi|` the answer is
+///   `((ar + ai*t)/d, (ai - ar*t)/d)` with `t = bi/br` and `d = br + t*bi`,
+///   else the symmetric branch with `t = br/bi` and `d = bi + t*br` — the
+///   scaling keeps the denominator inside the component range wherever
+///   the true quotient is, where the naive `(ar*br + ai*bi)/d` form
+///   overflows on inputs half the magnitude away from the edge;
+/// - the modulus is `math.hypot(re, im)` and the argument
+///   `math.atan2(im, re)` — std/math's contracts for both carry over
+///   whole (the overflow-safe modulus, `atan2(0, 0) == 0`), and the
+///   `std/mathsimd` lane twins transcribe the same algorithms per lane,
+///   so the kernels' magnitude and phase arms answer the scalar methods'
+///   bits.
+///
+/// THE EQUALITY AND THE NAN LAW. `==` compares the components with IEEE
+/// `==`: the two zeros are equal, and a NaN component never equals
+/// anything — the value it rides refuses even itself. The arithmetic
+/// propagates NaN and infinities by the IEEE law of the component
+/// operations; nothing here invents a special case.
+///
+/// THE ROWS. The design record's complex rows (tags 14 and 15) land over
+/// these structs in `@rho-libs/kernels`' protocol (the traits' own
+/// module): `Complex128` maps one element per `F64x2` window and
+/// `Complex64` two elements per `F32x4`, the lane methods written through
+/// the lane shuffles. This unit is the scalar surface and the storage
+/// law; the kernels unit beside the protocol carries the array kernels.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/complex";
+///
+/// fn main() -> i32 {
+///   let z = complex.Complex128 { re: 3.0, im: 4.0 };
+///   println(z.magnitude());
+///   println(z.argument());
+///   let w = z * z.conjugate();
+///   println("${w.re} ${w.im}");
+///   0
+/// }
+/// ```
+///
+/// Prints `5.0`, then the principal argument of 3+4i, then `25.0 0.0` —
+/// the squared modulus, real.
+
+import "math";
+
+// =========================================================== Complex128 --
+
+/// The binary64 complex: `re + im*i`, a value struct of two `f64` words —
+/// the numeric stack's `complex128` row's storage and compute type. Build
+/// with a literal (`complex.Complex128 { re: 1.0, im: 2.0 }`), compute
+/// through the operators, the methods and the constructors below. No
+/// ordering exists for this type by law.
+pub value struct Complex128 {
+  re: f64,
+  im: f64,
+}
+
+/// The conjugate: `(re, -im)`. The negation is the IEEE sign flip, so a
+/// NaN component keeps its payload under a flipped sign and a zero
+/// component flips its zero's sign — `(0.0).conjugate().im` is `-0.0`.
+impl Complex128 {
+  /// The conjugate `(re, -im)`: the IEEE sign flip on the imaginary
+  /// component, the real component carried whole. Allocates nothing.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/complex";
+  ///
+  /// fn main() -> i32 {
+  ///   let z = complex.Complex128 { re: 3.0, im: 4.0 };
+  ///   println("${z.conjugate().re} ${z.conjugate().im}");
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `3.0 -4.0`.
+  pub fn conjugate(self) -> Complex128 {
+    Complex128 { re: self.re, im: -self.im }
+  }
+
+  /// The modulus `sqrt(re^2 + im^2)` through `math.hypot`: the scaled
+  /// form, so a modulus far outside the naive squares' range survives —
+  /// `1e300` answers `1e300` and not an infinity, `(0, 0)` answers
+  /// `+0.0`, and a NaN or infinite component answers by `hypot`'s own
+  /// contract (std/math's).
+  pub fn magnitude(self) -> f64 {
+    math.hypot(self.re, self.im)
+  }
+
+  /// The principal argument `atan2(im, re)` in radians, in
+  /// `(-pi, pi]`: `math.atan2`'s contract carries whole — both zero
+  /// components answer `0`, and a NaN component answers NaN.
+  pub fn argument(self) -> f64 {
+    math.atan2(self.im, self.re)
+  }
+
+  /// The polar form `(magnitude, argument)`: the pair the constructors
+  /// take, answered in one call. Allocates nothing.
+  pub fn toPolar(self) -> (f64, f64) {
+    (self.magnitude(), self.argument())
+  }
+}
+
+/// Componentwise `+`.
+impl Add for Complex128 {
+  fn add(self, other: Complex128) -> Complex128 {
+    Complex128 { re: self.re + other.re, im: self.im + other.im }
+  }
+}
+
+/// Componentwise `-`.
+impl Sub for Complex128 {
+  fn sub(self, other: Complex128) -> Complex128 {
+    Complex128 { re: self.re - other.re, im: self.im - other.im }
+  }
+}
+
+/// The complex product, the FOUR-PRODUCT form:
+/// `(ar*br - ai*bi, ar*bi + ai*br)` — the four real multiplications the
+/// lane arms run, in this pairing, never the three-product spelling.
+impl Mul for Complex128 {
+  fn mul(self, other: Complex128) -> Complex128 {
+    Complex128 {
+      re: self.re * other.re - self.im * other.im,
+      im: self.re * other.im + self.im * other.re,
+    }
+  }
+}
+
+/// The complex quotient, Smith's algorithm: the branch on `|br| >= |bi|`
+/// scales the divisor into range so the denominator `d` cannot overflow
+/// or underflow while the true quotient is representable. Dividing by
+/// zero follows the IEEE law of the components (infinities, NaN for
+/// `0/0`-shaped inputs) — the operation never traps.
+impl Div for Complex128 {
+  fn div(self, other: Complex128) -> Complex128 {
+    let a = self.re;
+    let b = self.im;
+    let c = other.re;
+    let d = other.im;
+    if c.abs() >= d.abs() {
+      let t = d / c;
+      let den = c + t * d;
+      Complex128 { re: (a + b * t) / den, im: (b - a * t) / den }
+    } else {
+      let t = c / d;
+      let den = d + t * c;
+      Complex128 { re: (a * t + b) / den, im: (b * t - a) / den }
+    }
+  }
+}
+
+/// The real scale `z * s` — both components by the same f64. The scalar
+/// operand rides `Rhs` (the operator law's binding): `z * 2.0` resolves
+/// this impl. The primitive left operand carries no operator impl (the
+/// operator law keeps the left-operand rule), so `2.0 * z` is a compile
+/// refusal — write `z * 2.0`.
+impl Mul[f64] for Complex128 {
+  fn mul(self, s: f64) -> Complex128 {
+    Complex128 { re: self.re * s, im: self.im * s }
+  }
+}
+
+/// The real divide `z / s` — both components by the same f64, IEEE law
+/// per component (a zero divisor answers the infinities/NaN the
+/// component division answers; never a trap).
+impl Div[f64] for Complex128 {
+  fn div(self, s: f64) -> Complex128 {
+    Complex128 { re: self.re / s, im: self.im / s }
+  }
+}
+
+/// Negation: `-z` flips both signs (a negated zero stays a negated zero
+/// — IEEE).
+impl Neg for Complex128 {
+  fn neg(self) -> Complex128 {
+    Complex128 { re: -self.re, im: -self.im }
+  }
+}
+
+/// Value equality, componentwise IEEE: the two zeros compare equal, a
+/// NaN component never equals anything — the value it rides refuses even
+/// itself. `!=` comes with the trait.
+impl Eq for Complex128 {
+  fn eq(self, other: Complex128) -> bool {
+    self.re == other.re && self.im == other.im
+  }
+}
+
+/// The complex128 row's zero-plus-real constructor: `(x, 0)` with `+0.0`
+/// in the imaginary slot. The protocol's `fromReal` face (the kernels'
+/// `Numeric` impl) reads the same answer.
+pub fn fromReal128(x: f64) -> Complex128 {
+  Complex128 { re: x, im: 0.0 }
+}
+
+/// The polar constructor: `rho * (cos theta, sin theta)` — the modulus
+/// `rho` and the argument `theta` in radians. `rho` may be any f64
+/// (negative answers the rotated point; a NaN rides the trigonometry's
+/// own NaN law). This is `toPolar`'s inverse up to rounding: for a
+/// non-NaN round trip `fromPolar128(z.magnitude(), z.argument())` lands
+/// within a few ulps of `z`, exact on the axis points.
+pub fn fromPolar128(rho: f64, theta: f64) -> Complex128 {
+  Complex128 { re: rho * math.cos(theta), im: rho * math.sin(theta) }
+}
+
+// ============================================================ Complex64 --
+
+/// The binary32 complex: `re + im*i`, a value struct of two `f32` words —
+/// the numeric stack's `complex64` row's storage and compute type (two
+/// elements per `F32x4` window, interleaved). The same laws as
+/// `Complex128`, computed in `f32`; no ordering exists for this type.
+pub value struct Complex64 {
+  re: f32,
+  im: f32,
+}
+
+/// The conjugate `(re, -im)`: the IEEE sign flip on the imaginary
+/// component, the real component carried whole. Allocates nothing.
+impl Complex64 {
+  /// The conjugate `(re, -im)` — `Complex128`'s law in `f32`.
+  pub fn conjugate(self) -> Complex64 {
+    Complex64 { re: self.re, im: -self.im }
+  }
+
+  /// The modulus through `math.hypot` on the promoted components, demoted
+  /// to `f32`: `(hypot(re as f64, im as f64)) as f32` — the exact
+  /// promotion keeps a subnormal-scale modulus inside hypot's scaled
+  /// walk, and the demotion rounds once, to nearest ties-to-even. The
+  /// kernels' magnitude lane arm transcribes this same route per lane.
+  pub fn magnitude(self) -> f32 {
+    math.hypot(self.re, self.im) as f32
+  }
+
+  /// The principal argument `atan2(im, re)` through the promoted
+  /// components, demoted to `f32` — `math.atan2`'s contract on f64
+  /// inputs, one final rounding. `(-pi, pi]` as with `Complex128`.
+  pub fn argument(self) -> f32 {
+    math.atan2(self.im, self.re) as f32
+  }
+
+  /// The polar form `(magnitude, argument)` in `f32`.
+  pub fn toPolar(self) -> (f32, f32) {
+    (self.magnitude(), self.argument())
+  }
+}
+
+/// Componentwise `+`.
+impl Add for Complex64 {
+  fn add(self, other: Complex64) -> Complex64 {
+    Complex64 { re: self.re + other.re, im: self.im + other.im }
+  }
+}
+
+/// Componentwise `-`.
+impl Sub for Complex64 {
+  fn sub(self, other: Complex64) -> Complex64 {
+    Complex64 { re: self.re - other.re, im: self.im - other.im }
+  }
+}
+
+/// The complex product, the FOUR-PRODUCT form in `f32`:
+/// `(ar*br - ai*bi, ar*bi + ai*br)` — the lane arms run these four
+/// narrow multiplications per element, in this pairing.
+impl Mul for Complex64 {
+  fn mul(self, other: Complex64) -> Complex64 {
+    Complex64 {
+      re: self.re * other.re - self.im * other.im,
+      im: self.re * other.im + self.im * other.re,
+    }
+  }
+}
+
+/// The complex quotient, Smith's algorithm in `f32` — the scaling branch
+/// on `|br| >= |bi|` exactly as `Complex128`'s spells it, every
+/// intermediate in `f32`.
+impl Div for Complex64 {
+  fn div(self, other: Complex64) -> Complex64 {
+    let a = self.re;
+    let b = self.im;
+    let c = other.re;
+    let d = other.im;
+    if c.abs() >= d.abs() {
+      let t = d / c;
+      let den = c + t * d;
+      Complex64 { re: (a + b * t) / den, im: (b - a * t) / den }
+    } else {
+      let t = c / d;
+      let den = d + t * c;
+      Complex64 { re: (a * t + b) / den, im: (b * t - a) / den }
+    }
+  }
+}
+
+/// The real scale `z * s` — both components by the same f32.
+impl Mul[f32] for Complex64 {
+  fn mul(self, s: f32) -> Complex64 {
+    Complex64 { re: self.re * s, im: self.im * s }
+  }
+}
+
+/// The real divide `z / s` — both components by the same f32, IEEE law
+/// per component, never a trap.
+impl Div[f32] for Complex64 {
+  fn div(self, s: f32) -> Complex64 {
+    Complex64 { re: self.re / s, im: self.im / s }
+  }
+}
+
+/// Negation: `-z` flips both signs (IEEE).
+impl Neg for Complex64 {
+  fn neg(self) -> Complex64 {
+    Complex64 { re: -self.re, im: -self.im }
+  }
+}
+
+/// Value equality, componentwise IEEE: the two zeros equal, a NaN
+/// component never equals anything. `!=` comes with the trait.
+impl Eq for Complex64 {
+  fn eq(self, other: Complex64) -> bool {
+    self.re == other.re && self.im == other.im
+  }
+}
+
+/// The complex64 row's zero-plus-real constructor: `(x, 0)` with `+0.0`
+/// in the imaginary slot.
+pub fn fromReal64(x: f32) -> Complex64 {
+  Complex64 { re: x, im: 0.0 }
+}
+
+/// The polar constructor in `f32`: `rho * (cos theta, sin theta)` with
+/// the trigonometry on the promoted arguments and one final rounding per
+/// component — `fromPolar128`'s law narrowed to the row's width.
+pub fn fromPolar64(rho: f32, theta: f32) -> Complex64 {
+  let r = rho as f64;
+  let t = theta as f64;
+  Complex64 { re: (r * math.cos(t)) as f32, im: (r * math.sin(t)) as f32 }
+}

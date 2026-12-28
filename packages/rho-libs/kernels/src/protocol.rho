@@ -61,12 +61,18 @@
 /// `u64`) store their own element and compute in it; the stored-only rows
 /// (`f16`, `bf16` packed cells, the `F8e4m3`/`F8e5m2` markers over bytes,
 /// the narrow integers `i8`, `byte`, `i16`, `u16` over bytes) compute in
-/// `f32` or `i32` through the row's widening. The mask row (`bool`) is a
+/// `f32` or `i32` through the row's widening. The complex rows
+/// (`complex128`, `complex64`) are the interleaved value structs of
+/// std/complex: the store type is the struct, the window mapping is one
+/// element per `F64x2` and two per `F32x4` (the lanes carry `(re, im)`
+/// and `(re0, im0, re1, im1)`), the window forms read and write through
+/// the lane shuffles, `sumVec` closes per the reduction order's complex
+/// law (`l0 + l2` real, `l1 + l3` imaginary on the narrow row; the wide
+/// row's window IS the element), and the rows implement `Numeric` and
+/// nothing ordered. The mask row (`bool`) is a
 /// `Cell` row and not a `Dtype` row — a mask has no compute type; its
 /// cells are bytes, the scalar load answers the byte's non-zero-ness and
-/// the scalar store writes 1 for true and 0 for false. The complex rows
-/// land with their own unit (the interleaved value-struct storage and its
-/// lane mapping are that row's law).
+/// the scalar store writes 1 for true and 0 for false.
 ///
 /// THE WINDOW FORMS. `loadWindow`/`storeWindow` read and write `LANES`
 /// cells through the row's widening: the plain rows ride the typed lane
@@ -157,7 +163,7 @@ pub trait Cell: Eq {
 
 /// The arithmetic protocol: a supertrait union of `Add`, `Sub`, `Mul`,
 /// `Div` and `Neg`, one impl per compute type (`f64`, `f32`, `i32`, `i64`,
-/// `u32`, `u64`; the complex rows in their own unit). A generic body
+/// `u32`, `u64`; the complex rows beside their std/complex structs). A generic body
 /// bounded by `Numeric` writes `+ - * /` and unary `-` directly on `Self`
 /// through the supertraits and calls the members only for what no operator
 /// spells. `Acc` is the accumulator per the dtype table, `Real` the
@@ -317,6 +323,7 @@ pub trait Dtype: Cell {
 
 import "convert";
 import "markers";
+import "std/complex";
 
 // ------------------------------------------------------------- f64 row ---
 
@@ -1793,6 +1800,289 @@ impl Dtype for byte {
 
   fn storeScalar(mut w: Slice[byte], i: i32, v: i32) {
     w.storeU8(i, v as byte);
+  }
+}
+
+// ------------------------------------------------------- complex128 row ---
+
+/// `complex128` as a cell: the interleaved value struct of two `f64`
+/// words, tag 14 — the store type is the struct itself (16 bytes per
+/// cell), so the scalar pair moves the value whole.
+impl Cell for complex.Complex128 {
+  type Store = complex.Complex128;
+
+  const WIDTH: i32 = 16;
+
+  const TAG: i32 = 14;
+
+  fn load(buf: Array[complex.Complex128], i: i32) -> complex.Complex128 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[complex.Complex128], i: i32, v: complex.Complex128) {
+    buf[i] = v;
+  }
+
+  fn zeroStore() -> complex.Complex128 {
+    return complex.Complex128 { re: 0.0, im: 0.0 };
+  }
+}
+
+/// `complex128` as a compute type: the unordered numeric row — `Numeric`
+/// and nothing ordered (`Real` is not implemented; the component type is
+/// `f64`). The window mapping is ONE ELEMENT PER `F64x2` (the window
+/// width in elements is 1): the lanes carry `(re, im)`, so `splat`
+/// broadcasts the value into both lanes, `loadVec` reads one struct
+/// whole, `storeVec` writes it whole, and `sumVec` is the identity
+/// gathering — the window IS the element, so the reduction order's
+/// closing needs no lane fold here.
+impl Numeric for complex.Complex128 {
+  type Acc = complex.Complex128;
+
+  type Real = f64;
+
+  type Vec = F64x2;
+
+  const LANES: i32 = 1;
+
+  fn widen(x: complex.Complex128) -> complex.Complex128 {
+    return x;
+  }
+
+  fn truncate(x: complex.Complex128) -> complex.Complex128 {
+    return x;
+  }
+
+  fn fromReal(x: f64) -> complex.Complex128 {
+    return complex.Complex128 { re: x, im: 0.0 };
+  }
+
+  fn zero() -> complex.Complex128 {
+    return complex.Complex128 { re: 0.0, im: 0.0 };
+  }
+
+  fn one() -> complex.Complex128 {
+    return complex.Complex128 { re: 1.0, im: 0.0 };
+  }
+
+  #[cfg(simd)]
+  fn splat(x: complex.Complex128) -> F64x2 {
+    return F64x2.splat(x.re).withLane(1, x.im);
+  }
+
+  #[cfg(not(simd))]
+  fn splat(x: complex.Complex128) -> F64x2 {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn loadVec(a: Array[complex.Complex128], i: i32) -> F64x2 {
+    return F64x2.splat(a[i].re).withLane(1, a[i].im);
+  }
+
+  #[cfg(not(simd))]
+  fn loadVec(a: Array[complex.Complex128], i: i32) -> F64x2 {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeVec(mut a: Array[complex.Complex128], i: i32, v: F64x2) {
+    a[i] = complex.Complex128 { re: v.lane(0), im: v.lane(1) };
+  }
+
+  #[cfg(not(simd))]
+  fn storeVec(mut a: Array[complex.Complex128], i: i32, v: F64x2) {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn sumVec(v: F64x2) -> complex.Complex128 {
+    return complex.Complex128 { re: v.lane(0), im: v.lane(1) };
+  }
+
+  #[cfg(not(simd))]
+  fn sumVec(v: F64x2) -> complex.Complex128 {
+    return unreachable("the lane families require the simd build tier");
+  }
+}
+
+/// `complex128` as a dtype: the storage-and-compute row — the window
+/// forms read and write the one interleaved cell through the lane
+/// shuffles.
+impl Dtype for complex.Complex128 {
+  type Compute = complex.Complex128;
+
+  #[cfg(simd)]
+  fn loadWindow(w: Slice[complex.Complex128], i: i32) -> F64x2 {
+    return F64x2.splat(w[i].re).withLane(1, w[i].im);
+  }
+
+  #[cfg(not(simd))]
+  fn loadWindow(w: Slice[complex.Complex128], i: i32) -> F64x2 {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeWindow(mut w: Slice[complex.Complex128], i: i32, v: F64x2) {
+    w[i] = complex.Complex128 { re: v.lane(0), im: v.lane(1) };
+  }
+
+  #[cfg(not(simd))]
+  fn storeWindow(mut w: Slice[complex.Complex128], i: i32, v: F64x2) {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  fn loadScalar(w: Slice[complex.Complex128], i: i32) -> complex.Complex128 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[complex.Complex128], i: i32, v: complex.Complex128) {
+    w[i] = v;
+  }
+}
+
+// -------------------------------------------------------- complex64 row ---
+
+/// `complex64` as a cell: the interleaved value struct of two `f32`
+/// words, tag 15 — the store type is the struct itself (8 bytes per
+/// cell).
+impl Cell for complex.Complex64 {
+  type Store = complex.Complex64;
+
+  const WIDTH: i32 = 8;
+
+  const TAG: i32 = 15;
+
+  fn load(buf: Array[complex.Complex64], i: i32) -> complex.Complex64 {
+    return buf[i];
+  }
+
+  fn store(mut buf: Array[complex.Complex64], i: i32, v: complex.Complex64) {
+    buf[i] = v;
+  }
+
+  fn zeroStore() -> complex.Complex64 {
+    return complex.Complex64 { re: 0.0, im: 0.0 };
+  }
+}
+
+/// `complex64` as a compute type: the unordered numeric row — `Numeric`
+/// and nothing ordered (`Real` is not implemented; the component type is
+/// `f32`). The window mapping is TWO ELEMENTS PER `F32x4` (the window
+/// width in elements is 2), interleaved: the lanes carry
+/// `(re0, im0, re1, im1)`. `sumVec` closes per the reduction order's
+/// complex law — the real component is `l0 + l2` and the imaginary
+/// `l1 + l3`.
+impl Numeric for complex.Complex64 {
+  type Acc = complex.Complex64;
+
+  type Real = f32;
+
+  type Vec = F32x4;
+
+  const LANES: i32 = 2;
+
+  fn widen(x: complex.Complex64) -> complex.Complex64 {
+    return x;
+  }
+
+  fn truncate(x: complex.Complex64) -> complex.Complex64 {
+    return x;
+  }
+
+  fn fromReal(x: f32) -> complex.Complex64 {
+    return complex.Complex64 { re: x, im: 0.0 };
+  }
+
+  fn zero() -> complex.Complex64 {
+    return complex.Complex64 { re: 0.0, im: 0.0 };
+  }
+
+  fn one() -> complex.Complex64 {
+    return complex.Complex64 { re: 1.0, im: 0.0 };
+  }
+
+  #[cfg(simd)]
+  fn splat(x: complex.Complex64) -> F32x4 {
+    return F32x4.splat(x.re).withLane(1, x.im).withLane(2, x.re).withLane(3, x.im);
+  }
+
+  #[cfg(not(simd))]
+  fn splat(x: complex.Complex64) -> F32x4 {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn loadVec(a: Array[complex.Complex64], i: i32) -> F32x4 {
+    let v = F32x4.splat(a[i].re);
+    let v1 = v.withLane(1, a[i].im);
+    let v2 = v1.withLane(2, a[i + 1].re);
+    return v2.withLane(3, a[i + 1].im);
+  }
+
+  #[cfg(not(simd))]
+  fn loadVec(a: Array[complex.Complex64], i: i32) -> F32x4 {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeVec(mut a: Array[complex.Complex64], i: i32, v: F32x4) {
+    a[i] = complex.Complex64 { re: v.lane(0), im: v.lane(1) };
+    a[i + 1] = complex.Complex64 { re: v.lane(2), im: v.lane(3) };
+  }
+
+  #[cfg(not(simd))]
+  fn storeVec(mut a: Array[complex.Complex64], i: i32, v: F32x4) {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn sumVec(v: F32x4) -> complex.Complex64 {
+    return complex.Complex64 { re: v.lane(0) + v.lane(2), im: v.lane(1) + v.lane(3) };
+  }
+
+  #[cfg(not(simd))]
+  fn sumVec(v: F32x4) -> complex.Complex64 {
+    return unreachable("the lane families require the simd build tier");
+  }
+}
+
+/// `complex64` as a dtype: the storage-and-compute row — the window
+/// forms read and write the two interleaved cells through the lane
+/// shuffles.
+impl Dtype for complex.Complex64 {
+  type Compute = complex.Complex64;
+
+  #[cfg(simd)]
+  fn loadWindow(w: Slice[complex.Complex64], i: i32) -> F32x4 {
+    let v = F32x4.splat(w[i].re);
+    let v1 = v.withLane(1, w[i].im);
+    let v2 = v1.withLane(2, w[i + 1].re);
+    return v2.withLane(3, w[i + 1].im);
+  }
+
+  #[cfg(not(simd))]
+  fn loadWindow(w: Slice[complex.Complex64], i: i32) -> F32x4 {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeWindow(mut w: Slice[complex.Complex64], i: i32, v: F32x4) {
+    w[i] = complex.Complex64 { re: v.lane(0), im: v.lane(1) };
+    w[i + 1] = complex.Complex64 { re: v.lane(2), im: v.lane(3) };
+  }
+
+  #[cfg(not(simd))]
+  fn storeWindow(mut w: Slice[complex.Complex64], i: i32, v: F32x4) {
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  fn loadScalar(w: Slice[complex.Complex64], i: i32) -> complex.Complex64 {
+    return w[i];
+  }
+
+  fn storeScalar(mut w: Slice[complex.Complex64], i: i32, v: complex.Complex64) {
+    w[i] = v;
   }
 }
 

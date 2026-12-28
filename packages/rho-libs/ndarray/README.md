@@ -169,6 +169,8 @@ repository's
 | `ndarray/densei32` | `i32` | the same, exact integers |
 | `ndarray/densei64` | `i64` | the same, exact wide integers |
 | `ndarray/linalg` | `f64` + `f32` | the dense factorizations and solvers over the `f64`/`f32` rows: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr` |
+| `ndarray/array` | all `Cell` rows | the single `NdArray[T: Cell]` handle over the storage slot, its O(1) views, the borrowing accessors, the pin entry point, equality and clone |
+| `ndarray/fft` | `complex128` / `complex64` / `f64` / `f32` | the mixed-radix FFT: forward and inverse, complex and real, radix 2, 3 and 5, plans and twiddle tables built once per length, the per-worker plan cache, unsupported lengths answered by `NdError.UnsupportedLength` |
 
 Each module carries the same surface: `from`/`zeros`/`filled` constructors,
 the `NdArray` struct with `shape`/`rank`/`len`/`dim`/`get`/`set`/

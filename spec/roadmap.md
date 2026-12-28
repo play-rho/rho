@@ -78,12 +78,12 @@ and case mapping with exact float parsing, formatting with the `Show`
 trait, mathematics with stated ulp bounds, bit streams and byte I/O, hashing and
 checksums, deterministic and host randomness, time and a host clock, arrays,
 sorting, search, `iter` free functions, `omap`, checked and
-saturating arithmetic, `bigint`, regular expressions, property-based testing,
+saturating arithmetic, `bigint`, the complex value structs, regular expressions, property-based testing,
 test assertions and benchmarking, the atomics and data-parallel tiers, secure
 randomness, logging, memory statistics, the library trap entry and the
 system-service units
 (`env`, `fs`, `stream`, `net`, `process`, `clock` under the WASI tier gate) —
-43 units shipped in `@play-rho/std`, each independent,
+44 units shipped in `@play-rho/std`, each independent,
 versioned, and contributing nothing to a program that does not import it.
 The units a program installs on demand live in the `@rho-libs` packages: the
 ordered containers (`deque`, `pqueue`, `bitset`, `lru`), the byte-level kit

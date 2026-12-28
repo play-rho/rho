@@ -1,0 +1,141 @@
+// std/complex test driver: the complex value structs' laws held in code —
+// the four-product multiply (the identity products, the exact corners),
+// Smith's division (its branch both ways, the real-axis exactness), the
+// conjugate's signed-zero law, Eq's NaN refusal and zero equality, the
+// modulus/argument specials, and the polar round trip — over both rows
+// (Complex128 and Complex64). The suite's exit status is the verdict.
+import "std/complex";
+import "std/math";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------------- the four-product --
+  // (1+2i)(3+4i) = -5+10i; (0+1i)^2 = -1; the exact integer corners run
+  // the four products exactly, so equality is bit equality here.
+  let a = complex.Complex128 { re: 1.0, im: 2.0 };
+  let b = complex.Complex128 { re: 3.0, im: 4.0 };
+  let p = a * b;
+  s.eq("the four-product form: (1+2i)(3+4i) re", -5.0, p.re);
+  s.eq("the four-product form: (1+2i)(3+4i) im", 10.0, p.im);
+  let i = complex.Complex128 { re: 0.0, im: 1.0 };
+  s.eq("the four-product form: i*i is -1", complex.Complex128 { re: -1.0, im: 0.0 }, i * i);
+  let big = complex.Complex128 { re: 1.0e10, im: 2.0e10 };
+  let small = complex.Complex128 { re: 3.0e-10, im: 4.0e-10 };
+  let scaled = big * small;
+  s.eq("the four-product form: the scaled imaginary pairing", 10.0, scaled.im);
+  s.eq("the four-product form: the scaled real pairing", -5.0, scaled.re);
+
+  // --------------------------------------------------- Smith's branch --
+  // (1+2i)/(3+4i) = 0.44 + 0.08i exactly in the integers' wake; the
+  // branch on |c| >= |d| takes the t = d/c arm here. The symmetric arm:
+  // (3+4i)/(1+2i) = 2.2 - 0.4i. Dividing by a real stays on the real
+  // axis bit-exactly; dividing by zero answers the IEEE law, never a
+  // trap.
+  let q = a / b;
+  s.eq("Smith's branch: (1+2i)/(3+4i) re", 0.44, q.re);
+  s.eq("Smith's branch: (1+2i)/(3+4i) im", 0.08, q.im);
+  let q2 = b / a;
+  s.eq("Smith's other branch: (3+4i)/(1+2i) re", 2.2, q2.re);
+  s.eq("Smith's other branch: (3+4i)/(1+2i) im", -0.4, q2.im);
+  let real = a / complex.Complex128 { re: 2.0, im: 0.0 };
+  s.eq(
+    "Smith's branch: the real divisor keeps the axis",
+    complex.Complex128 { re: 0.5, im: 1.0 },
+    real,
+  );
+  let overZ = a / complex.Complex128 { re: 0.0, im: 0.0 };
+  s.isTrue(
+    "Smith's branch: the zero divisor answers NaN, never a trap",
+    overZ.re != overZ.re && overZ.im != overZ.im,
+  );
+
+  // ------------------------------------------------- add, sub, neg, Eq --
+  let sum = a + b;
+  s.eq("componentwise add", complex.Complex128 { re: 4.0, im: 6.0 }, sum);
+  s.eq("componentwise sub", complex.Complex128 { re: -2.0, im: -2.0 }, a - b);
+  s.eq("negation flips both signs", complex.Complex128 { re: -1.0, im: -2.0 }, -a);
+  let mut zerosEq = complex.Complex128 { re: 0.0, im: 0.0 } ==
+    complex.Complex128 { re: -0.0, im: -0.0 };
+  s.isTrue("Eq: the two zeros compare equal", zerosEq);
+  zerosEq = a == a;
+  s.isTrue("Eq: a value equals itself", zerosEq);
+  let nanZ = complex.Complex128 { re: 0.0 / 0.0, im: 1.0 };
+  s.isTrue("Eq: a NaN component refuses itself", !(nanZ == nanZ));
+  s.isTrue("Eq: != reads the same law", nanZ != nanZ);
+
+  // ---------------------------------------------- conjugate and zeros --
+  let conj = b.conjugate();
+  s.eq("conjugate", complex.Complex128 { re: 3.0, im: -4.0 }, conj);
+  let signedZero = complex.Complex128 { re: 1.0, im: 0.0 }.conjugate();
+  s.isTrue("conjugate flips the zero's sign", signedZero.im == 0.0 && 1.0 / signedZero.im < 0.0);
+  s.eq("conjugate carries the real whole", 1.0, signedZero.re);
+  s.eq("conjugate rides the quotient identity", b.conjugate(), b * b.conjugate() / b);
+
+  // ------------------------------------------- magnitude and argument --
+  s.eq("the modulus", 5.0, b.magnitude());
+  s.eq("the argument", math.atan2(4.0, 3.0), b.argument());
+  s.eq("the modulus of the axes", 1.0, i.magnitude());
+  s.eq("the argument of +1", 0.0, complex.Complex128 { re: 1.0, im: 0.0 }.argument());
+  s.eq("the argument of -1", math.pi(), complex.Complex128 { re: -1.0, im: 0.0 }.argument());
+  s.eq("the argument of i", math.pi() / 2.0, i.argument());
+  let polar = b.toPolar();
+  s.eq("toPolar carries the modulus", b.magnitude(), polar.0);
+  s.eq("toPolar carries the argument", b.argument(), polar.1);
+
+  // ------------------------------------------------------ polar forms --
+  let axis = complex.fromPolar128(5.0, 0.0);
+  s.eq("fromPolar on the real axis", complex.Complex128 { re: 5.0, im: 0.0 }, axis);
+  let quarter = complex.fromPolar128(1.0, math.pi() / 2.0);
+  s.approx("fromPolar at a quarter turn", 1.0, quarter.im, 2, 0.0);
+  s.isTrue(
+    "fromPolar's real arm rounds to the axis",
+    quarter.re == 0.0 || quarter.re * quarter.re < 1.0e-16,
+  );
+  let ring = complex.fromPolar128(2.0, math.pi());
+  s.approx("fromPolar at a half turn", -2.0, ring.re, 2, 0.0);
+  let roundTrip = complex.fromPolar128(b.magnitude(), b.argument());
+  s.approx("the polar round trip keeps the real part", b.re, roundTrip.re, 4, 0.0);
+  s.approx("the polar round trip keeps the imaginary part", b.im, roundTrip.im, 4, 0.0);
+  s.eq(
+    "fromReal128 plants +0.0",
+    complex.Complex128 { re: 7.5, im: 0.0 },
+    complex.fromReal128(7.5),
+  );
+  let scale = b * 2.0;
+  s.eq("the real scale", complex.Complex128 { re: 6.0, im: 8.0 }, scale);
+  let narrow = b / 2.0;
+  s.eq("the real divide", complex.Complex128 { re: 1.5, im: 2.0 }, narrow);
+
+  // ------------------------------------------------------- Complex64 --
+  let f = complex.Complex64 { re: 1.0, im: 2.0 };
+  let g = complex.Complex64 { re: 3.0, im: 4.0 };
+  s.eq("Complex64: the four-product form", complex.Complex64 { re: -5.0, im: 10.0 }, f * g);
+  s.eq("Complex64: componentwise add", complex.Complex64 { re: 4.0, im: 6.0 }, f + g);
+  s.eq("Complex64: conjugate", complex.Complex64 { re: 3.0, im: -4.0 }, g.conjugate());
+  s.eq("Complex64: the modulus", 5.0, g.magnitude());
+  s.eq("Complex64: the argument", math.atan2(4.0, 3.0) as f32, g.argument());
+  s.eq("Complex64: Smith's branch", complex.Complex64 { re: 0.44, im: 0.08 }, f / g);
+  s.eq("Complex64: the real scale", complex.Complex64 { re: 6.0, im: 8.0 }, g * 2.0f32);
+  s.eq(
+    "Complex64: fromReal plants +0.0",
+    complex.Complex64 { re: 1.5, im: 0.0 },
+    complex.fromReal64(1.5),
+  );
+  s.eq(
+    "Complex64: fromPolar on the real axis",
+    complex.Complex64 { re: 5.0, im: 0.0 },
+    complex.fromPolar64(5.0, 0.0),
+  );
+  let f32Polar = g.toPolar();
+  s.approx("Complex64: toPolar's modulus", 5.0, f32Polar.0, 2, 0.0);
+  s.isTrue(
+    "Complex64: Eq refuses NaN",
+    !(complex.Complex64 { re: 0.0 / 0.0, im: 1.0 } == complex.Complex64 { re: 0.0 / 0.0, im: 1.0 }),
+  );
+
+  // ------------------------------------------------------- the report --
+  println(s.report());
+  s.exitCode()
+}
