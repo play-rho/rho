@@ -770,3 +770,57 @@ describe("LSP hover: the trait system", () => {
     );
   });
 });
+
+describe("LSP hover: the operator's resolved impl", () => {
+  const h = createHarness();
+  const uri = "file:///workspace/operator-hover.rho";
+  const SOURCE = `struct Row[T] {
+  cells: Array[T],
+}
+
+impl[T] Mul[f64] for Row[T] {
+  fn mul(self, other: f64) -> Row[T] {
+    return Row[T] { cells: self.cells };
+  }
+}
+
+impl[T] Mul for Row[T] {
+  fn mul(self, other: Row[T]) -> Row[T] {
+    return Row[T] { cells: self.cells };
+  }
+}
+
+fn main() {
+  let a = Row[f64] { cells: [1.0, 2.0] };
+  let b = a * 2.0;
+  let c = a * b;
+  let mut d = a;
+  d *= 3.0;
+  println("\${c.cells.len()} \${d.cells.len()}");
+}
+`;
+  h.open(uri, SOURCE);
+
+  it("the scalar operator token names the scalar-Rhs impl, header and method", () => {
+    const text = hoverText(h.hover(uri, positionOf(SOURCE, "* 2.0")), "scalar operator");
+    assert.match(text, /\(impl Mul\[f64\] for Row\[T\]\)/, text);
+    // The resolved signature: the receiver spells the concrete instance.
+    assert.match(text, /fn mul\(self: Row\[f64\], other: f64\) -> Row\[f64\]/, text);
+  });
+
+  it("the array operator token names the Self-binding impl", () => {
+    const text = hoverText(h.hover(uri, positionOf(SOURCE, "* b")), "array operator");
+    assert.match(text, /\(impl Mul for Row\[T\]\)/, text);
+    assert.match(text, /fn mul\(self: Row\[f64\], other: Row\[f64\]\) -> Row\[f64\]/, text);
+  });
+
+  it("a compound assignment's operator names the impl it resolved", () => {
+    const text = hoverText(h.hover(uri, positionOf(SOURCE, "*= 3.0")), "compound operator");
+    assert.match(text, /\(impl Mul\[f64\] for Row\[T\]\)/, text);
+  });
+
+  it("a bounded impl header's hover spells the trait's Rhs argument", () => {
+    const text = hoverText(h.hover(uri, positionOf(SOURCE, "Mul[f64] for Row[T]")), "impl header");
+    assert.equal(text, "impl[T] Mul[f64] for Row[T]");
+  });
+});

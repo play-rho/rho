@@ -10,12 +10,18 @@
 // associated-member context, the bounds activation).
 
 import { EnumDecl, FnDecl, ImplDecl, StructDecl, TraitMethodSig } from "../ast.js";
-import { EnumType, FnSignature, RhoType, StructType, displayTypeName } from "../types.js";
+import { EnumType, FnSignature, RhoType, StructType, displayTypeName, typesEqual } from "../types.js";
 import type { Checker } from "./core.js";
+import { overloadMangledName } from "./overload-types.js";
+import { isBinaryOperatorTrait } from "./trait-decls.js";
 
 /** The template one lookup answers: the impl, the trait and method
- * spellings, the generic base's declaration, and the type bindings each
- * caller fills with its own const-parameter split. */
+ * spellings, the generic base's declaration, the type bindings each
+ * caller fills with its own const-parameter split, and — on the binary
+ * operator traits — the binding the impl's header makes, with whether this
+ * template owns the dot-call methods-table row (the `Self`-binding impl is
+ * the canonical row; an explicit-Rhs template takes the row only when no
+ * un-named entry registered before it). */
 interface TraitMethodTemplate {
   base: string;
   impl: ImplDecl;
@@ -23,19 +29,31 @@ interface TraitMethodTemplate {
   method: FnDecl;
   genericDecl: StructDecl | EnumDecl;
   bindings: Map<string, RhoType>;
+  /** The resolved `Rhs` binding (the instance itself for the un-named spelling). */
+  rhs: RhoType;
+  /** True when the header spelled the binding (the mangled key suffixes it). */
+  rhsExplicit: boolean;
+  /** Whether this template's materialization records the methods-table row. */
+  recordsMethodRow: boolean;
 }
 
 /**
  * The lookup half of `instantiateGenericTraitMethod`: find the trait impl
  * template that declares `methodName` on `instance`'s generic base (when
- * `wantTrait` names one, only that trait's impl answers), guard it over a
- * collected generic base, and open the type bindings the caller fills.
+ * `wantTrait` names one, only that trait's impl answers; when `wantRhs`
+ * names a type — the binary operator traits' pair resolution — the template
+ * whose `Rhs` binding instantiates to it answers, an exact explicit binding
+ * beating the un-named `Self` one), guard it over a collected generic base,
+ * and open the type bindings the caller fills. Without `wantRhs` the
+ * `Self`-binding template answers when one exists, else the first entry
+ * declaring the method — the dot-call surface's deterministic reading.
  */
 export function traitMethodTemplateOf(
   chk: Checker,
   instance: StructType | EnumType,
   methodName: string,
   wantTrait?: string,
+  wantRhs?: RhoType,
 ): TraitMethodTemplate | undefined {
   const base = instance.def.genericBase;
   if (base === undefined) return undefined;
@@ -44,21 +62,63 @@ export function traitMethodTemplateOf(
   let impl: ImplDecl | undefined;
   let traitName: string | undefined;
   let method: FnDecl | undefined;
-  for (const [trait, candidate] of byTrait) {
+  let rhsExplicit = false;
+  let recordsMethodRow = false;
+  for (const [trait, entries] of byTrait) {
     if (wantTrait !== undefined && trait !== wantTrait) continue;
-    // The candidate gate: a bounded template's members resolve only where
-    // the instance's type argument carries the template's own bounds — a
-    // bound-dropped block is no candidate at all (the E0254 voice names the
-    // missing bound at the call). Bounds never specialize.
-    if (candidate.typeParamBounds !== undefined && candidate.typeParamBounds.length > 0) {
-      const params = chk.genericStructs.get(base)?.typeParams ?? chk.genericEnums.get(base)?.typeParams ?? [];
-      if (!chk.boundsCarriedByArgs(candidate.typeParamBounds, instance.def.typeArgs ?? [], params)) continue;
+    const params = chk.genericStructs.get(base)?.typeParams ?? chk.genericEnums.get(base)?.typeParams ?? [];
+    // Per entry: the bounds gate first (a bound-dropped block is no
+    // candidate at all — the E0254 voice names the missing bound at the
+    // call), then the binding match when the caller carries a `wantRhs`.
+    const candidates: { entry: ImplDecl; rhs: RhoType; explicit: boolean }[] = [];
+    for (const entry of entries) {
+      if (entry.typeParamBounds !== undefined && entry.typeParamBounds.length > 0) {
+        if (!chk.boundsCarriedByArgs(entry.typeParamBounds, instance.def.typeArgs ?? [], params)) continue;
+      }
+      const explicit = (entry.traitTypeArgs?.length ?? 0) > 0;
+      let rhs: RhoType = instance;
+      if (explicit) {
+        const prevBindings = chk.typeBindings;
+        const bindings = new Map<string, RhoType>();
+        (instance.def.typeArgs ?? []).forEach((arg, i) => bindings.set(params[i] ?? `#${i}`, arg));
+        chk.typeBindings = bindings;
+        try {
+          const resolved = chk.resolveTypeExpr(entry.traitTypeArgs![0]!);
+          if (resolved.kind === "error") continue;
+          rhs = resolved;
+        } finally {
+          chk.typeBindings = prevBindings;
+        }
+      }
+      candidates.push({ entry, rhs, explicit });
     }
-    const found = candidate.methods.find((m) => m.name === methodName);
+    // The binding match: when the pair resolution carries a right-hand type,
+    // an exact explicit binding beats the un-named `Self` one; several
+    // matches of the same class are the ambiguity the caller (the operator
+    // site) refuses before it ever materializes — pick the first here so
+    // every probe answers deterministically. Without `wantRhs` the un-named
+    // template answers when one exists, else the first candidate.
+    let chosen: { entry: ImplDecl; rhs: RhoType; explicit: boolean } | undefined;
+    if (wantRhs !== undefined) {
+      const explicitMatch = candidates.filter((c) => c.explicit && typesEqual(c.rhs, wantRhs));
+      const selfMatch = candidates.filter((c) => !c.explicit && typesEqual(c.rhs, wantRhs));
+      chosen = explicitMatch[0] ?? selfMatch[0];
+    } else {
+      chosen = candidates.find((c) => !c.explicit) ?? candidates[0];
+    }
+    if (chosen === undefined) continue;
+    const found = chosen.entry.methods.find((m) => m.name === methodName);
     if (found !== undefined) {
-      impl = candidate;
+      impl = chosen.entry;
       traitName = trait;
       method = found;
+      rhsExplicit = chosen.explicit;
+      // The dot-call row: the trait's un-named (Self-binding) template is
+      // the canonical writer; an explicit-Rhs template writes only when no
+      // un-named entry registered before it and it is the first entry.
+      const allEntries = entries;
+      const defaultExists = allEntries.some((e) => (e.traitTypeArgs?.length ?? 0) === 0);
+      recordsMethodRow = !chosen.explicit || (!defaultExists && allEntries[0] === chosen.entry);
       break;
     }
   }
@@ -77,10 +137,38 @@ export function traitMethodTemplateOf(
   if (genericDecl === undefined || genericDecl.typeParams === undefined) return undefined;
   if (instance.def.typeArgs === undefined) return undefined;
   const bindings = new Map<string, RhoType>();
-  return { base, impl, traitName, method, genericDecl, bindings };
+  const explicitRhs = (impl.traitTypeArgs?.length ?? 0) > 0;
+  const rhs = explicitRhs ? rhsForTemplate(chk, genericDecl.typeParams, instance, impl) : instance;
+  return { base, impl, traitName, method, genericDecl, bindings, rhs, rhsExplicit: explicitRhs, recordsMethodRow };
 }
 
-/** The materialization slot one lookup answers: `taken` carries the
+/**
+ * The written `Rhs` binding of a binary operator trait template, resolved
+ * against the instance's type arguments (the caller's `typeBindings` are
+ * active at the read sites; this answers for the mangled key, which the
+ * slot computes outside that window).
+ */
+function rhsForTemplate(
+  chk: Checker,
+  params: string[],
+  instance: StructType | EnumType,
+  impl: ImplDecl,
+): RhoType {
+  const arg = impl.traitTypeArgs?.[0];
+  if (arg === undefined) return instance;
+  const prevBindings = chk.typeBindings;
+  const bindings = new Map<string, RhoType>();
+  (instance.def.typeArgs ?? []).forEach((a, i) => bindings.set(params[i] ?? `#${i}`, a));
+  chk.typeBindings = bindings;
+  try {
+    const resolved = chk.resolveTypeExpr(arg);
+    return resolved.kind === "error" ? instance : resolved;
+  } finally {
+    chk.typeBindings = prevBindings;
+  }
+}
+
+/** The slot one lookup answers: `taken` carries the
  * already-materialized signature (the caller returns it as-is), otherwise
  * the requirement signature and the methods table to record into. */
 type TraitMethodSlot =
@@ -91,7 +179,11 @@ type TraitMethodSlot =
  * The slot half of `instantiateGenericTraitMethod`: the mangled-key reuse
  * check (a taken key either returns the existing signature or reports the
  * overload), the trait and requirement guards, and the per-type methods
- * table opened for the new instance.
+ * table opened for the new instance. A binary operator trait template whose
+ * header spelled its `Rhs` binding materializes under the binding-suffixed
+ * key (`A[f64]__mul$f64`), so two templates of one trait for one base never
+ * collide; whether the methods-table row is written is the template
+ * lookup's answer (`recordsMethodRow`).
  */
 export function traitMethodSlotOf(
   chk: Checker,
@@ -99,12 +191,18 @@ export function traitMethodSlotOf(
   traitName: string,
   methodName: string,
   method: FnDecl,
+  rhs?: RhoType,
+  rhsExplicit?: boolean,
 ): TraitMethodSlot | undefined {
   // The methods table keys on the display spelling (its readers answer
   // through typeName, which spells module-qualified names with dots); the
   // mangled method name stays on the raw internal name.
   const key = displayTypeName(instance.def.name);
-  const mangled = `${instance.def.name}__${methodName}`;
+  const primaryMangled = `${instance.def.name}__${methodName}`;
+  const mangled =
+    isBinaryOperatorTrait(traitName) && rhsExplicit === true && rhs !== undefined
+      ? overloadMangledName(primaryMangled, [{ type: rhs }])
+      : primaryMangled;
   if (chk.functions.has(mangled)) {
     const existing = chk.functions.get(mangled)!;
     // The iterator trait's adoption carve (the record's section 12, the

@@ -913,18 +913,19 @@ return class extends Base {
     if (type.kind === "struct" || type.kind === "enum") {
       const base = type.def.genericBase;
       if (base !== undefined) {
-        const template = this.genericTraitImpls.get(base)?.get(trait);
-        if (template === undefined) return false;
+        const templates = this.genericTraitImpls.get(base)?.get(trait);
+        if (templates === undefined || templates.length === 0) return false;
         // The candidate gate: a bounded template satisfies the trait only
         // where the instance's type argument carries the template's bounds —
         // bounds never specialize, and an impl block's members resolve only
-        // where the bound holds (the coherence law keeps one template per
-        // (trait, base), so the gate is the whole answer here).
-        if (template.typeParamBounds !== undefined && template.typeParamBounds.length > 0) {
-          const params = this.genericStructs.get(base)?.typeParams ?? this.genericEnums.get(base)?.typeParams ?? [];
-          if (!this.boundsCarriedByArgs(template.typeParamBounds, type.def.typeArgs ?? [], params)) return false;
-        }
-        return true;
+        // where the bound holds (any one covering template makes the bound
+        // hold; the binary operator traits' Rhs-keyed templates share the
+        // gate).
+        const params = this.genericStructs.get(base)?.typeParams ?? this.genericEnums.get(base)?.typeParams ?? [];
+        return templates.some((template) => {
+          if (template.typeParamBounds === undefined || template.typeParamBounds.length === 0) return true;
+          return this.boundsCarriedByArgs(template.typeParamBounds, type.def.typeArgs ?? [], params);
+        });
       }
     }
     return false;
@@ -1774,12 +1775,16 @@ return class extends Base {
         ...(traitDecl.assocConsts ?? []).map((m) => `const ${m.name}`),
       ];
       const genericMethods = traitDecl.methods.filter((m) => (m.typeParams?.length ?? 0) > 0);
-      const why = genericMethods.length > 0
-        ? `its method${genericMethods.length > 1 ? "s" : ""} ${genericMethods.map((m) => `'${m.name}'`).join(", ")} declare${genericMethods.length > 1 ? "" : "s"} type parameters of ${genericMethods.length > 1 ? "their" : "its"} own (${genericMethods.map((m) => `[${(m.typeParams ?? []).join(", ")}]`).join(", ")}), and a flat vtable cannot spell a generic signature — one slot would have to serve every call's binding, and dispatch pins nothing at run time`
-        : assocNames.length > 0
-          ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
-          : OPERATOR_TRAIT_NAMES.has(typeExpr.name)
-            ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form`
+      // The operator traits answer in their own voice first (the receiver
+      // and the answer are `Self`, and the binary traits' `Rhs` binding is
+      // per-impl besides): the static-only statement is the one the bounds
+      // law points at.
+      const why = OPERATOR_TRAIT_NAMES.has(typeExpr.name)
+        ? `the operator traits declare their methods over 'Self', which only the implementing type resolves — they keep their static-only form; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`
+        : genericMethods.length > 0
+          ? `its method${genericMethods.length > 1 ? "s" : ""} ${genericMethods.map((m) => `'${m.name}'`).join(", ")} declare${genericMethods.length > 1 ? "" : "s"} type parameters of ${genericMethods.length > 1 ? "their" : "its"} own (${genericMethods.map((m) => `[${(m.typeParams ?? []).join(", ")}]`).join(", ")}), and a flat vtable cannot spell a generic signature — one slot would have to serve every call's binding, and dispatch pins nothing at run time`
+          : assocNames.length > 0
+            ? `its associated members (${assocNames.join(", ")}) are names only the implementing type's impl resolves, and a flat vtable needs every signature concrete`
             : `a method takes a 'Self' parameter (or returns a shape carrying it, like 'Array[Self]'), and a parameter's concrete type is only the implementing type's to give`;
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,

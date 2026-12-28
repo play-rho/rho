@@ -96,6 +96,8 @@ import {
   ConstScalarValue,
   GenericImplEntry,
   MethodTemplate,
+  OperatorImplCandidate,
+  OperatorRhsEntry,
   VariadicCallInfo, ExternClassInfo } from "./records.js";
 import {
   AssignmentFlow,
@@ -784,11 +786,27 @@ export class Checker {
    */
   traitImpls = new Map<string, Map<string, Span>>();
   /**
-   * Generic trait impl templates: base type name -> trait name -> impl block
-   * (`impl Shape for Box[T]`). The impl is materialized per instantiation like
-   * a generic inherent impl method.
+   * Generic trait impl templates: base type name -> trait name -> the impl
+   * blocks (`impl Shape for Box[T]`). The array holds one entry per Rhs
+   * binding for the ten binary operator traits (coherence keys an impl by
+   * trait, type head and right-hand type, so `impl[T] Mul[f64] for A[T]` and
+   * `impl[T] Mul for A[T]` are two entries of one trait) and exactly one
+   * entry for every other trait. The impl is materialized per instantiation
+   * like a generic inherent impl method.
    */
-  genericTraitImpls = new Map<string, Map<string, ImplDecl>>();
+  genericTraitImpls = new Map<string, Map<string, ImplDecl[]>>();
+  /**
+   * The binary operator traits' right-hand bindings, the operator
+   * resolution's registry: trait name -> implementing type name -> one entry
+   * per impl, in registration order. A concrete impl's entry carries the
+   * resolved `Rhs` type and the mangled key its method registered under (the
+   * explicit bindings suffix the key, so two impls of one trait for one type
+   * never collide); a generic template's entry carries the written binding
+   * and the impl block, and the operator site resolves the binding per
+   * instance. `a op b` reads the table to answer the pair (left, right): an
+   * exact `Rhs` match beats the un-named `Self` binding.
+   */
+  operatorRhsEntries = new Map<string, Map<string, OperatorRhsEntry[]>>();
   /**
    * Extension blocks over a GENERIC type's parameter form, keyed by the
    * target's base name (`ext[T] List[T]` under `List`). The ext's parameters
@@ -1722,6 +1740,7 @@ export interface Checker {
     methodName: string,
     span: Span,
     wantTrait?: string,
+    wantRhs?: RhoType,
   ): FnSignature | undefined;
   /** The further `get`/`set` overload members of an Index trait impl
    * template, materialized per instance under their overload-mangled keys
@@ -2048,6 +2067,19 @@ export interface Checker {
   ): RhoType;
   checkCompoundAssign(stmt: AssignStmt, op: AssignOp, placeType: RhoType, valueType: RhoType, span: Span): void;
   resolveOperatorImpl(recv: RhoType, binaryOp: BinaryOp, span: Span): FnSignature | undefined;
+  /** The binary operator trait's impls for the receiver, one candidate per
+   * `Rhs` binding resolved at the receiver's type (never materializing). */
+  operatorImplCandidates(recv: RhoType, traitName: string): OperatorImplCandidate[];
+  /** The no-impl-for-pair refusal, naming the candidate bindings. */
+  operatorPairRefusal(
+    op: BinaryOp,
+    traitName: string,
+    tName: string,
+    rightType: RhoType,
+    candidates: OperatorImplCandidate[],
+  ): string;
+  /** The expected type a compound assignment's value checks against. */
+  compoundValueExpected(placeType: RhoType, op: AssignOp): RhoType | undefined;
   checkOperatorBinary(
     expr: BinaryExpr,
     leftType: RhoType,

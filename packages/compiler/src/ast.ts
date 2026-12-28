@@ -509,9 +509,12 @@ export interface ImplDecl {
   traitName?: string;
   traitNameSpan?: Span;
   /**
-   * Type arguments written on the trait name (`From[ParseErr]`'s `[ParseErr]`).
-   * Only the `From` conversion impl carries one; other traits take no
-   * type arguments on the impl header, so the checker refuses the spelling.
+   * Type arguments written on the trait name (`From[ParseErr]`'s `[ParseErr]`,
+   * `impl Mul[f64] for V`'s `[f64]`). The `From`/`TryFrom` conversions name
+   * their source type, and the ten binary operator traits name the
+   * right-hand operand type their associated `Rhs` binds to (omitting the
+   * list binds `Rhs` to `Self`); every other trait takes no type arguments
+   * on the impl header, so the checker refuses the spelling.
    */
   traitTypeArgs?: TypeExpr[];
   targetType: TypeExpr;

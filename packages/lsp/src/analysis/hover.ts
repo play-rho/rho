@@ -457,13 +457,113 @@ function implHeaderHoverAt(doc: AnalysisDoc, offset: number, range: LspRange): H
       return `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
     });
     const target = formatTypeExpr(item.targetType);
-    const traitPart = item.traitName !== undefined ? `${item.traitName} for ` : "";
+    // The trait's written type arguments ride the header (`impl[T: Dtype]
+    // Mul[f64] for NdArray[T]` — the Rhs binding is part of the identity).
+    const traitArgs =
+      item.traitTypeArgs !== undefined && item.traitTypeArgs.length > 0
+        ? `[${item.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
+        : "";
+    const traitPart = item.traitName !== undefined ? `${item.traitName}${traitArgs} for ` : "";
     return {
       contents: rhoMarkdown(`impl[${params.join(", ")}] ${traitPart}${target}`),
       range,
     };
   }
   return null;
+}
+
+/**
+ * The operator tokens whose hover names the resolved operator-trait impl
+ * (the operator token of a binary or unary expression, or a compound
+ * assignment's `op=`). The content spells the impl the checker resolved —
+ * header first (`impl Mul[f64] for NdArray[f64]`, the pair law's answer
+ * when a type carries several `Rhs` bindings), then the method line.
+ */
+const OPERATOR_HOVER_TOKEN_KINDS: ReadonlySet<string> = new Set([
+  "Plus", "Minus", "Star", "Slash", "Percent",
+  "EqEq", "BangEq", "Lt", "LtEq", "Gt", "GtEq",
+  "Amp", "Pipe", "Caret", "Shl", "Shr",
+  "PlusEq", "MinusEq", "StarEq", "SlashEq", "PercentEq",
+  "AmpEq", "PipeEq", "CaretEq", "ShlEq", "ShrEq",
+]);
+
+/**
+ * The impl header spelling (`Mul[f64] for NdArray[f64]`) of the impl block
+ * that contains `decl`'s span, or undefined when the fn sits outside one.
+ */
+function implHeaderOfFn(module: Compiler.Module, decl: FnDecl): string | undefined {
+  for (const item of module.items) {
+    if (item.kind !== "ImplDecl") continue;
+    if (item.span.start > decl.span.start || item.span.end < decl.span.end) continue;
+    const target = formatTypeExpr(item.targetType);
+    const traitArgs =
+      item.traitTypeArgs !== undefined && item.traitTypeArgs.length > 0
+        ? `[${item.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
+        : "";
+    const blockParams =
+      item.typeParams !== undefined && item.typeParams.length > 0
+        ? `[${item.typeParams.join(", ")}]`
+        : "";
+    return item.traitName !== undefined
+      ? `${item.traitName}${traitArgs} for ${target}`
+      : `${target}${blockParams}`;
+  }
+  return undefined;
+}
+
+/**
+ * The operator hover: the resolved impl method behind a binary operator, a
+ * unary minus, or a compound assignment, when the checker recorded one for
+ * this site. Null everywhere else (primitives keep their machine ops — no
+ * hover pretends an impl answered).
+ */
+function operatorImplHoverAt(doc: AnalysisDoc, token: Token, range: LspRange): Hover | null {
+  if (doc.analysis === undefined) return null;
+  if (!OPERATOR_HOVER_TOKEN_KINDS.has(token.kind)) return null;
+  const compound = innermostAstNode(doc.module, token.span.start, new Set(["AssignStmt"])) as
+    | (Compiler.AssignStmt & { span: Compiler.Span })
+    | undefined;
+  if (
+    compound !== undefined &&
+    compound.op !== "=" &&
+    compound.value !== undefined &&
+    spanContainsInclusive({ start: compound.target.span.end, end: compound.value.span.start }, token.span.start)
+  ) {
+    const mangled = doc.analysis.compoundAssignCalls.get(compound as unknown as Compiler.AssignStmt);
+    if (mangled !== undefined) return implMethodHover(doc, mangled, range);
+  }
+  const binary = innermostAstNode(doc.module, token.span.start, new Set(["BinaryExpr"])) as
+    | (Compiler.BinaryExpr & { left: { span: Compiler.Span }; right: { span: Compiler.Span } })
+    | undefined;
+  if (
+    binary !== undefined &&
+    spanContainsInclusive({ start: binary.left.span.end, end: binary.right.span.start }, token.span.start)
+  ) {
+    const mangled = doc.analysis.operatorCalls.get(binary as unknown as Compiler.Expr);
+    if (mangled !== undefined) return implMethodHover(doc, mangled, range);
+  }
+  const unary = innermostAstNode(doc.module, token.span.start, new Set(["UnaryExpr"])) as
+    | (Compiler.UnaryExpr & { operand: { span: Compiler.Span } })
+    | undefined;
+  if (unary !== undefined && token.span.end <= unary.operand.span.start) {
+    const mangled = doc.analysis.operatorCalls.get(unary as unknown as Compiler.Expr);
+    if (mangled !== undefined) return implMethodHover(doc, mangled, range);
+  }
+  return null;
+}
+
+/** The impl method's hover lines: the header it belongs to, then the method. */
+function implMethodHover(doc: AnalysisDoc, mangled: string, range: LspRange): Hover | null {
+  const decl = doc.analysis?.fnDecls.get(mangled);
+  if (decl === undefined) return null;
+  const header = implHeaderOfFn(doc.module, decl);
+  const lines = fnHoverLines(decl.name, decl, doc.analysis);
+  return {
+    contents: rhoMarkdown(
+      header !== undefined ? `(impl ${header})\n${lines}` : lines,
+    ),
+    range,
+  };
 }
 
 /**
@@ -514,6 +614,11 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   // name-based hovers (the type's or trait's own).
   const implHeader = implHeaderHoverAt(doc, offset, range);
   if (implHeader !== null) return implHeader;
+
+  // The operator's resolved impl (`a * b`, `-x`, `x *= y` on the operator
+  // token): the checker's resolution names the impl, header and method.
+  const operatorHover = operatorImplHoverAt(doc, token, range);
+  if (operatorHover !== null) return operatorHover;
 
   // A variant-as-fn-value path (`E2.A` where the expected type is the fn
   // type `(P) -> E2`): hover spells the constructor's fn type — the value the

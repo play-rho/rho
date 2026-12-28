@@ -16,6 +16,7 @@ import { Span } from "../span.js";
 import { EnumType, RhoType, StructType, typeName, typesEqual } from "../types.js";
 import { ConstScalarValue } from "./records.js";
 import type { CheckerCtor } from "./core.js";
+import { isBinaryOperatorTrait } from "./trait-decls.js";
 import { foldConstInit } from "./const-fold.js";
 
 /** The integral primitive names an associated const may declare. */
@@ -109,6 +110,24 @@ return class extends Base {
     const seen = new Set<string>();
     for (const binding of bindings) {
       if (binding.kind === "AssocTypeBinding") this.lintName(binding.name, binding.nameSpan, "type");
+      // The binary operator traits' `Rhs` binds in the impl HEADER's type
+      // argument (`impl Mul[f64] for V`) — the one spelling the operator
+      // resolution and the coherence key read. A body binding is the
+      // misspelling: refuse it naming the header spelling, and count it as
+      // bound so the refusal is the one report.
+      if (
+        binding.kind === "AssocTypeBinding" &&
+        binding.name === "Rhs" &&
+        isBinaryOperatorTrait(traitName)
+      ) {
+        seen.add(binding.name);
+        this.error(
+          `'type Rhs = ...;' is not the spelling that binds a binary operator trait's right-hand type — the binding rides the impl header's type argument: write 'impl ${traitName}[<type>] for <the type>' (omitting the argument binds 'Rhs' to 'Self')`,
+          binding.nameSpan,
+          "E0234",
+        );
+        continue;
+      }
       const member = this.assocMemberOf(traitDecl, binding.name);
       if (member === undefined) {
         this.error(
@@ -189,7 +208,24 @@ return class extends Base {
     // the unbound-associated-member refusal (E0234) — an impl that omits a
     // binding leaves the trait's requirements unspellable at every use site
     // that reads the projection, so the omission refuses at the impl, naming
-    // the missing member and the binding spelling.
+    // the missing member and the binding spelling. The binary operator
+    // traits' `Rhs` is the one auto-satisfied member: an impl that does not
+    // spell the header's type argument binds `Rhs` to `Self` — the law
+    // every existing operator impl rides — and a concrete impl stores that
+    // binding now so the projections read the tables.
+    if (isBinaryOperatorTrait(traitName) && !seen.has("Rhs")) {
+      seen.add("Rhs");
+      if (templateParams === undefined) {
+        const selfType = this.currentSelfType;
+        if (selfType !== undefined) {
+          const table = this.assocTypeBindings.get(traitName) ?? new Map();
+          this.assocTypeBindings.set(traitName, table);
+          const byType = table.get(typeName(selfType)) ?? new Map();
+          if (!byType.has("Rhs")) byType.set("Rhs", selfType);
+          table.set(typeName(selfType), byType);
+        }
+      }
+    }
     for (const member of traitDecl.assocTypes ?? []) {
       if (!seen.has(member.name)) {
         this.error(
@@ -423,12 +459,51 @@ return class extends Base {
       return undefined;
     }
     const base = concrete.def.genericBase;
-    const template =
+    const templates =
       base !== undefined ? this.genericTraitImpls.get(base)?.get(traitName) : undefined;
-    if (template === undefined) {
+    if (templates === undefined || templates.length === 0) {
       this.noImplForProjection(traitName, member, concrete, span);
       return undefined;
     }
+    // The binary operator traits' `Rhs`: the header's written type argument
+    // is the binding; an impl that does not name it binds `Rhs` to `Self` —
+    // the instance itself. The answer caches under the instance's key like
+    // every materialized binding.
+    if (member === "Rhs" && isBinaryOperatorTrait(traitName)) {
+      const withBinding = templates.find((t) => (t.traitTypeArgs?.length ?? 0) > 0);
+      if (withBinding === undefined) {
+        const table = this.assocTypeBindings.get(traitName) ?? new Map();
+        this.assocTypeBindings.set(traitName, table);
+        const byType = table.get(key) ?? new Map();
+        if (!byType.has(member)) byType.set(member, concrete);
+        table.set(key, byType);
+        return concrete;
+      }
+      const genericDecl =
+        this.genericStructs.get(base!) ?? this.genericEnums.get(base!) ?? undefined;
+      if (genericDecl?.typeParams === undefined || concrete.def.typeArgs === undefined) {
+        this.noImplForProjection(traitName, member, concrete, span);
+        return undefined;
+      }
+      const prevBindings = this.typeBindings;
+      const bindings = new Map<string, RhoType>();
+      genericDecl.typeParams.forEach((param, i) => bindings.set(param, concrete.def.typeArgs![i]!));
+      this.typeBindings = bindings;
+      try {
+        const bound = this.resolveTypeExpr(withBinding.traitTypeArgs![0]!);
+        if (bound.kind === "error") return undefined;
+        const table = this.assocTypeBindings.get(traitName) ?? new Map();
+        this.assocTypeBindings.set(traitName, table);
+        const byType = table.get(key) ?? new Map();
+        if (!byType.has(member)) byType.set(member, bound);
+        table.set(key, byType);
+        return bound;
+      } finally {
+        this.typeBindings = prevBindings;
+      }
+    }
+    const template =
+      templates.find((t) => (t.assocTypes ?? []).some((b) => b.name === member)) ?? templates[0]!;
     const binding = (template.assocTypes ?? []).find((b) => b.name === member);
     if (binding === undefined) {
       // The impl exists but omits the binding: E0234 already refused the
@@ -589,8 +664,10 @@ return class extends Base {
       return undefined;
     }
     const base = concrete.def.genericBase;
-    const template =
+    const templates =
       base !== undefined ? this.genericTraitImpls.get(base)?.get(traitName!) : undefined;
+    const template =
+      templates?.find((t) => (t.assocConsts ?? []).some((b) => b.name === member)) ?? templates?.[0];
     const binding = template?.assocConsts?.find((b) => b.name === member);
     const genericDecl =
       base !== undefined
@@ -724,6 +801,20 @@ return class extends Base {
         const traitDecl = this.traits.get(trait.name);
         if (traitDecl === undefined) continue; // reported at declaration
         for (const constraint of trait.assoc) {
+          // The binary operator traits' `Rhs` is the one member a bound's
+          // constraint cannot pin: a type may carry several impls binding
+          // different right-hand types, so the constraint names one binding
+          // of many — the operator resolves by the operand pair instead,
+          // and the right-hand-specific algorithm is the generic impl
+          // block's to spell.
+          if (constraint.name === "Rhs" && isBinaryOperatorTrait(trait.name)) {
+            this.error(
+              `'Rhs' is not a constraint on a '${trait.name}' bound — a type may carry several impls of the trait binding different right-hand types ('impl ${trait.name}[f64] for T' beside the un-named one), so the constraint names one binding of many; the operator resolves by the operand pair, and a right-hand-specific algorithm bounds nothing — write the impl block over the type`,
+              constraint.nameSpan,
+              "E0234",
+            );
+            continue;
+          }
           if (this.assocMemberOf(traitDecl, constraint.name) !== "type") {
             this.error(
               `'${constraint.name}' is not an associated type of trait '${trait.name}' — a bound's constraint pins a member the trait declares with 'type ${constraint.name};'`,

@@ -1449,7 +1449,10 @@ return class extends Base {
         this.flow.record(stmt.target.span.start, this.assignedFlow.has(local.id));
       }
       const shift = stmt.op === "<<=" || stmt.op === ">>=";
-      const valueType = this.checkExpr(stmt.value, shift ? undefined : local.type);
+      // The value checks against the place's impl's `Rhs` binding (the
+      // scalar-Rhs impl answers a scalar expected type), unchecked when
+      // several bindings resolve and the pair picks by the value's type.
+      const valueType = this.checkExpr(stmt.value, shift ? undefined : this.compoundValueExpected(local.type, stmt.op));
       this.checkCompoundAssign(stmt, stmt.op, local.type, valueType, stmt.value.span);
       return this.ctx.unit;
     }
@@ -1573,7 +1576,7 @@ return class extends Base {
           return this.ctx.unit;
         }
         const shift = stmt.op === "<<=" || stmt.op === ">>=";
-        const valueType = this.checkExpr(stmt.value, shift ? undefined : elemType);
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : this.compoundValueExpected(elemType, stmt.op));
         this.checkCompoundAssign(stmt, stmt.op, elemType, valueType, stmt.value.span);
         return this.ctx.unit;
       }
@@ -1604,7 +1607,7 @@ return class extends Base {
         // element reads as `byte`, the same element law Array[byte]'s
         // compound form follows; the write-back keeps the low eight bits).
         const shift = stmt.op === "<<=" || stmt.op === ">>=";
-        const valueType = this.checkExpr(stmt.value, shift ? undefined : elem);
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : this.compoundValueExpected(elem, stmt.op));
         this.checkCompoundAssign(stmt, stmt.op, elem, valueType, stmt.value.span);
         return this.ctx.unit;
       }
@@ -1649,7 +1652,7 @@ return class extends Base {
       }
       // Compound assignment: same operand rule as the binary operator.
       const shift = stmt.op === "<<=" || stmt.op === ">>=";
-      const valueType = this.checkExpr(stmt.value, shift ? undefined : objectType.elem);
+      const valueType = this.checkExpr(stmt.value, shift ? undefined : this.compoundValueExpected(objectType.elem, stmt.op));
       this.checkCompoundAssign(stmt, stmt.op, objectType.elem, valueType, stmt.value.span);
       return this.ctx.unit;
     }
@@ -1744,7 +1747,7 @@ return class extends Base {
     }
     // Compound assignment: same operand rule as the binary operator.
     const shift = stmt.op === "<<=" || stmt.op === ">>=";
-    const valueType = this.checkExpr(stmt.value, shift ? undefined : field.type);
+    const valueType = this.checkExpr(stmt.value, shift ? undefined : this.compoundValueExpected(field.type, stmt.op));
     this.checkCompoundAssign(stmt, stmt.op, field.type, valueType, stmt.value.span);
     return this.ctx.unit;
   }

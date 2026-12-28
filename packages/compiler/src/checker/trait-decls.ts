@@ -60,6 +60,37 @@ export const OPERATOR_TRAIT_SPECS: { trait: string; method: string; ret: "Self" 
 export const OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set(OPERATOR_TRAIT_SPECS.map((s) => s.trait));
 
 /**
+ * The ten binary operator traits — the ones whose right operand rides the
+ * trait's associated type `Rhs`. Every one carries `type Rhs;` in its
+ * synthesized declaration and spells its requirement's second parameter as
+ * that associated name (`fn mul(self, other: Rhs) -> Self`), so an impl
+ * binding `Rhs` away from `Self` (`impl[T: Dtype] Mul[f64] for NdArray[T]`,
+ * the type argument written on the trait name in the impl header) conforms
+ * with a scalar-taking method, and an impl that does not name the binding
+ * binds `Rhs` to `Self` — exactly the shape every existing operator impl
+ * writes. `Neg` is unary and `Eq`/`Cmp` keep their same-type law (both
+ * operands one type, `bool` and `i32` answers), so none of the three
+ * carries `Rhs`.
+ */
+export const BINARY_OPERATOR_TRAIT_NAMES: ReadonlySet<string> = new Set([
+  "Add",
+  "Sub",
+  "Mul",
+  "Div",
+  "Rem",
+  "BitAnd",
+  "BitOr",
+  "BitXor",
+  "Shl",
+  "Shr",
+]);
+
+/** Whether `trait` is one of the ten binary operator traits carrying `Rhs`. */
+export function isBinaryOperatorTrait(trait: string): boolean {
+  return BINARY_OPERATOR_TRAIT_NAMES.has(trait);
+}
+
+/**
  * Whether the compiler itself provides `trait` for the primitive `name` —
  * the bound-satisfaction law's builtin half. The answer is mechanical: the
  * trait holds exactly where the operator it carries is defined by the
@@ -146,7 +177,23 @@ export function makeOperatorTraitDecl(spec: { trait: string; method: string; ret
     isSelf: true,
     span: zero,
   });
-  const params = spec.method === "neg" ? [selfParam("self")] : [selfParam("self"), selfParam("other")];
+  // The binary traits' right operand names the trait's associated type
+  // `Rhs` — the bare associated spelling resolves per impl against the
+  // binding the impl makes (the header's type argument, or the un-named
+  // impl's `Self`), the same law the Index trait's bare `Item` follows.
+  const rhsParam = (name: string): Param => ({
+    name,
+    nameSpan: zero,
+    type: { kind: "NamedType", name: "Rhs", typeArgs: [], span: zero },
+    isSelf: true,
+    span: zero,
+  });
+  const params =
+    spec.method === "neg"
+      ? [selfParam("self")]
+      : isBinaryOperatorTrait(spec.trait)
+        ? [selfParam("self"), rhsParam("other")]
+        : [selfParam("self"), selfParam("other")];
   const returnType: TypeExpr =
     spec.ret === "Self"
       ? { kind: "NamedType", name: "Self", typeArgs: [], span: zero }
@@ -158,7 +205,7 @@ export function makeOperatorTraitDecl(spec: { trait: string; method: string; ret
     returnType,
     span: zero,
   };
-  return {
+  const decl: TraitDecl = {
     kind: "TraitDecl",
     isPub: true,
     name: spec.trait,
@@ -166,6 +213,10 @@ export function makeOperatorTraitDecl(spec: { trait: string; method: string; ret
     methods: [method],
     span: zero,
   };
+  if (isBinaryOperatorTrait(spec.trait)) {
+    decl.assocTypes = [{ kind: "AssocTypeDecl", name: "Rhs", nameSpan: zero, span: zero }];
+  }
+  return decl;
 }
 
 /**
