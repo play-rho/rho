@@ -93,6 +93,60 @@
 ///   `barrierWait` answers the fresh sense; pass it back in on the next
 ///   round.
 ///
+/// THE SHARED SPANS (the region's bulk data). The atomics above are the
+/// region's COORDINATION surface. The region's BULK data — numeric
+/// buffers resident where workers and the host reach them — has its own
+/// surface, `@rho-libs/kernels`' `shared` unit, and its own access law:
+/// the shared arena lays over a range of the region the caller chose and
+/// hands out 16-aligned spans under a frame-reset lifetime (the owning
+/// thread's `reset()` reclaims every span at once; there is no per-span
+/// free), a full data area answers `KerErr.ArenaFull`, and a hand-out
+/// counter that never reuses a value makes every span's generation a
+/// total identification of a hand-out — a span whose count is stale (the
+/// arena handed the bytes out again) answers the typed refusal
+/// (`KerErr.SpanStale` at the checked doors) and the invariant trap at
+/// the trapping bracket doors, never a dangling access. The spans' bytes
+/// move through typed scalar loads and stores over raw addresses (one
+/// PLAIN wasm load or store each, the float widths moving the bits with
+/// no conversion step beside the memory access) and the 16-byte lane
+/// windows — plain is sound because every cross-worker ordering a
+/// protocol relies on is carried by the sequentially consistent flag
+/// pair this unit spells: publish-then-flag, the data stores, THEN the
+/// flag store, THEN the notify. Plain accesses to INTERSECTING ranges
+/// from two threads with no flag between them are a data race, and
+/// nothing licenses one; two spans whose ranges intersect follow the
+/// intersecting-address-ranges overlap law (a kernel whose input and
+/// output ranges intersect copies the read side first — `ndarray`'s
+/// `numeric.axpyShared` states the contract — and a range-parallel split
+/// gives one output range to exactly one worker). The ndarray handles
+/// over a shared span carry the same laws: the Real rows' cells read and
+/// write IN PLACE through the bounded doors (`array.sharedGet`/
+/// `array.sharedSet`, staleness-checked), the copy-out doors, the
+/// borrowing accessors and `pin` answer the typed refusal over a live
+/// span.
+///
+/// THE HOST'S DOOR AND ITS RULES. `shared.spanView(span)` is the
+/// published host door: the entry module spells the one-line wrapper the
+/// wasm export is, names `[abi] canonical = "flat"` in the manifest so
+/// the span crosses as its four scalar words (base, byteLen, generation,
+/// arena), and a live span answers its base address while a stale span
+/// answers 0 — the one refusal the raw word boundary can spell. The host
+/// cuts its typed array over the shared memory at the answered address
+/// with the span's byte length and the row's own typed-array class, and
+/// THE ACCESS RULES ARE STATED, NOT IMPLIED: the host writes a span only
+/// while no worker runs on it, and reads what a worker published only
+/// after the publish-then-flag hand-off (the flag's notify included);
+/// ANY OTHER HOST ACCESS WHILE WORKERS RUN IS A DATA RACE, and the hosts
+/// documentation (docs/hosts.md's shared-memory section) names it as
+/// one. A host drops its view when it returns a span to the arena; a
+/// view kept over a reused span is memory, not a lease — it reads the
+/// new occupant's bytes. The engines are the threads-yes rows of
+/// docs/engine-matrix.md's grid; a plain wasmtime refuses the shared
+/// memory at instantiate, so a host on the refused side has no shared
+/// span at all — the atomics-only copying fallback (std/parallel's pool)
+/// is the path whose cost lab/results/sharedbuf-arena.json's copying
+/// legs measure against the arena path.
+///
 /// THE GATE AND THE ENGINES. Every item carries #[cfg(threads)]: a build
 /// whose `[build].features` list omits `threads` compiles this unit to
 /// nothing — importing it stays clean, and a use of one of its names is

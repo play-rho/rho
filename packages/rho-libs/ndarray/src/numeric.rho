@@ -19,6 +19,15 @@
 /// beside them. `map`/`zipMap` stay the scalar-callback conveniences the
 /// storage model's callback law names, never the accelerated path.
 ///
+/// THE THREADS ARM. One span-taking elementwise kernel rides beside the
+/// family under `#[cfg(threads)]` — `axpyShared`, the shared arena's
+/// spans' own door (y[i] = k*x[i] + y[i] over the spans' typed cell
+/// doors, the overlap law's copy-first contract stated in its header).
+/// The rest of the module keeps the cells-as-arrays plumbing, so a
+/// handle over `NdStorage.Shared` answers the typed refusals here (the
+/// staleness law first) — the span kernels are the threads arms' bulk
+/// surface, and the handles' in-place cell doors live in `array.rho`.
+///
 /// THE OPERATOR LAW. The operators are the trait impls at the foot of
 /// this module: array–array `+ - * / %` and unary `-` are infallible
 /// after validation (they compute the broadcast plan before the first
