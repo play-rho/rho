@@ -1,0 +1,683 @@
+// title: tensors — the AnyArray doors: a dtype known only at run time round-trips
+//
+// The item's law: an array round-trips through `AnyArray` (item 171) when
+// its dtype is known only at run time, and through `as[T]` when it is.
+// The erased-handle doors carry the Dtype rows: every row the handle
+// carries round-trips bit for bit through `writeAnyTensor`/`readAnyTensor`
+// (one copy of the cells each way, the re-write byte-identical), the two
+// complex rows ride the container's own width table and agree with the
+// typed codec byte for byte, a wrong tag names the tag, a quantized record
+// is refused naming the scheme, a non-contiguous view is written in
+// row-major order in one pass, and the typed half's `as[T]` closes the
+// round trip when the dtype is known.
+
+import "kernels/convert";
+import "kernels/protocol";
+import "ndarray/anyarray";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/complex";
+import "std/test";
+import "tensors/tensors";
+
+// ---------------------------------------------------------- the helpers --
+
+fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
+  let mut h = array.NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  let mut k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+// The erased handle over raw cells, built directly: the container's own
+// width table spells every Dtype row, including the two complex rows the
+// erased handle's own item-171 table has not adopted yet (its byte doors
+// answer them as the ndarray lane's step; the bytes themselves already
+// agree — the same little-endian cell form the typed codec spells).
+fn anyOf(cells: Array[byte], shape: Array[i32], tag: i32) -> anyarray.AnyArray {
+  let mut h = anyarray.AnyArray {
+    bytes: cells,
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    tag: tag,
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  let mut k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+// The erased handle over raw cells with explicit strides — the view case:
+// a strided window keeps its own stride table, the walk writes what it
+// reads in row-major order.
+fn anyOfStrided(
+  cells: Array[byte],
+  shape: Array[i32],
+  strides: Array[i32],
+  tag: i32,
+) -> anyarray.AnyArray {
+  let mut h = anyOf(cells, shape, tag);
+  let mut k = 0;
+  while k < shape.len() && k < strides.len() {
+    h.stridesInline[k] = strides[k];
+    k += 1;
+  }
+  return h;
+}
+
+// The empty rank-0 handle, the unwrap fallback of a read that has already
+// answered its own failure check.
+fn anyEmpty() -> anyarray.AnyArray {
+  return anyarray.AnyArray {
+    bytes: Array.new(),
+    offset: 0,
+    rank: 0,
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    tag: 0,
+  };
+}
+
+fn sameBytes(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] as i32 != b[i] as i32 {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+fn bytesEq(a: Array[byte], b: Array[byte]) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] as i32 != b[i] as i32 {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+fn shapeEq(a: Array[i32], b: Array[i32]) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+fn cellsOfRange(d: Bytes, at: i32, n: i32) -> Array[byte] {
+  let mut out: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(d[at + i]);
+    i += 1;
+  }
+  return out;
+}
+
+fn u32At(b: Bytes, at: i32) -> i32 {
+  return b[at] as i32 | b[at + 1] as i32 << 8 | b[at + 2] as i32 << 16 | b[at + 3] as i32 << 24;
+}
+
+fn u64At(b: Bytes, at: i32) -> i64 {
+  let lo = u32At(b, at) as i64 & 0xFFFFFFFF;
+  let hi = u32At(b, at + 4) as i64 & 0xFFFFFFFF;
+  return lo | hi << 32;
+}
+
+// The single unnamed record's payload range: the body opens at 29 with
+// tag, rank, name length 0, count, and the shape.
+fn payloadAt(b: Bytes) -> i32 {
+  return u64At(b, 44) as i32;
+}
+
+fn payloadLen(b: Bytes) -> i32 {
+  return u64At(b, 52) as i32;
+}
+
+fn copyOf(src: Bytes) -> Bytes {
+  let mut out = Bytes.new(src.len(), 0byte);
+  let mut i = 0;
+  while i < src.len() {
+    out[i] = src[i] as i32;
+    i += 1;
+  }
+  return out;
+}
+
+fn patch(mut data: Bytes, at: i32, v: i32) -> Bytes {
+  data[at] = v;
+  return data;
+}
+
+fn putU64At(mut data: Bytes, at: i32, v: i64) -> Bytes {
+  let lo = (v & 0xFFFFFFFF) as i32;
+  let hi = (v >> 32 & 0xFFFFFFFF) as i32;
+  data[at] = lo & 0xFF;
+  data[at + 1] = lo >> 8 & 0xFF;
+  data[at + 2] = lo >> 16 & 0xFF;
+  data[at + 3] = lo >> 24 & 0xFF;
+  data[at + 4] = hi & 0xFF;
+  data[at + 5] = hi >> 8 & 0xFF;
+  data[at + 6] = hi >> 16 & 0xFF;
+  data[at + 7] = hi >> 24 & 0xFF;
+  return data;
+}
+
+// The honest checksum: the mutation reaches the record parser.
+fn reseal(mut data: Bytes) -> Bytes {
+  let crc = tensors.crc32From(data, 16);
+  data[12] = crc & 0xFF;
+  data[13] = crc >> 8 & 0xFF;
+  data[14] = crc >> 16 & 0xFF;
+  data[15] = crc >> 24 & 0xFF;
+  return data;
+}
+
+fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
+  match h.storage {
+    storage.NdStorage.Owning(buf) => {
+      let got = storage.bufferCells(buf);
+      if got.len() != want.len() {
+        return false;
+      }
+      let mut i = 0;
+      while i < want.len() {
+        if got[i] != want[i] {
+          return false;
+        }
+        i += 1;
+      }
+      return true;
+    },
+    storage.NdStorage.Shared(_) => return false,
+  }
+}
+
+// One any round trip over a prebuilt handle: write, read back — the tag,
+// the shape and the window's bytes equal the handle's own — and the
+// re-write is byte-identical to the first write.
+fn anyRoundTrips(
+  mut s: test.Suite,
+  label: string,
+  a: anyarray.AnyArray,
+  cells: Array[byte],
+  shape: Array[i32],
+  tag: i32,
+) -> bool {
+  let wrote = tensors.writeAnyTensor(a);
+  let data: Bytes = match wrote {
+    Ok(d) => d,
+    Err(e) => {
+      s.isTrue("${label}: write refused (${tensors.errMsg(e)})", false);
+      return false;
+    },
+  };
+  let read = tensors.readAnyTensor(data);
+  let back: anyarray.AnyArray = match read {
+    Ok(h) => h,
+    Err(e) => {
+      s.isTrue("${label}: read refused (${tensors.errMsg(e)})", false);
+      return false;
+    },
+  };
+  // The reader always answers offset 0, so the handle's own bytes are the
+  // window: the row's little-endian cells, one copy out of the file. The
+  // comparison reads the buffer directly — the erased handle's own window
+  // door (`toBytes`) sizes rows by its item-171 width table, which has not
+  // adopted the complex rows yet.
+  let ok = anyarray.dtype(back) == tag && shapeEq(anyarray.shape(back), shape) &&
+    bytesEq(back.bytes, cells);
+  s.isTrue("${label}: cells round-trip bit for bit", ok);
+  let again = tensors.writeAnyTensor(back);
+  let d2: Bytes = match again {
+    Ok(d) => d,
+    Err(e) => {
+      s.isTrue("${label}: re-write refused (${tensors.errMsg(e)})", false);
+      return false;
+    },
+  };
+  s.isTrue("${label}: re-write byte-identical", sameBytes(data, d2));
+  return ok;
+}
+
+// One any round trip from the row's raw cells through the handle's own
+// constructor door — the construction path a run-time tag actually rides.
+fn anyRowRoundTrips(
+  mut s: test.Suite,
+  label: string,
+  cells: Array[byte],
+  shape: Array[i32],
+  tag: i32,
+) -> bool {
+  let built = anyarray.fromCellBytes(cells, shape, tag);
+  let a: anyarray.AnyArray = match built {
+    Ok(h) => h,
+    Err(_) => {
+      s.isTrue("${label}: handle refused", false);
+      return false;
+    },
+  };
+  return anyRoundTrips(s, label, a, cells, shape, tag);
+}
+
+// One any round trip from a typed handle through `fromArray` — the
+// write-once copy the typed half's `toBytes` spells.
+fn anyFromRoundTrips[T: protocol.Dtype](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+) -> bool {
+  let built = anyarray.fromArray[T](a);
+  let h: anyarray.AnyArray = match built {
+    Ok(hh) => hh,
+    Err(_) => {
+      s.isTrue("${label}: fromArray refused", false);
+      return false;
+    },
+  };
+  let cells = anyarray.toBytes(h);
+  let shp = anyarray.shape(h);
+  let tag = anyarray.dtype(h);
+  return anyRoundTrips(s, label, h, cells, shp, tag);
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let shape: Array[i32] = [2, 3];
+
+  // -- every row the erased handle carries, bit for bit -------------------
+  // The cells ride each row's own little-endian byte law, taken from the
+  // typed half's own `toBytes` — the two halves must agree for the round
+  // trip to be the container's at all.
+  let ok64 = anyFromRoundTrips[f64](
+    s,
+    "any f64",
+    handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], shape),
+  );
+  s.isTrue("any f64 round trip ran", ok64);
+  let ok32 = anyFromRoundTrips[f32](
+    s,
+    "any f32",
+    handleOf[f32]([1.5f32, -2.0f32, 3.25f32, -0.5f32, 100.0f32, 0.125f32], shape),
+  );
+  s.isTrue("any f32 round trip ran", ok32);
+  let mut h16: Array[f16] = Array.new();
+  for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
+    h16.push(f16.fromF32(v));
+  }
+  let ok16 = anyFromRoundTrips[f16](s, "any f16", handleOf[f16](h16, shape));
+  s.isTrue("any f16 round trip ran", ok16);
+  let mut b16: Array[bf16] = Array.new();
+  for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
+    b16.push(bf16.fromF32(v));
+  }
+  let okb16 = anyFromRoundTrips[bf16](s, "any bf16", handleOf[bf16](b16, shape));
+  s.isTrue("any bf16 round trip ran", okb16);
+  let oki16 = anyRowRoundTrips(
+    s,
+    "any i16",
+    [208byte, 138byte, 1byte, 0byte, 2byte, 0byte, 3byte, 0byte, 4byte, 0byte, 48byte, 117byte],
+    shape,
+    8,
+  );
+  s.isTrue("any i16 round trip ran", oki16);
+  let oki32 = anyFromRoundTrips[i32](
+    s,
+    "any i32",
+    handleOf[i32]([-2000000000, 1, 2, 3, 4, 2000000000], shape),
+  );
+  s.isTrue("any i32 round trip ran", oki32);
+  let oki64 = anyFromRoundTrips[i64](
+    s,
+    "any i64",
+    handleOf[i64]([-5000000000, 1, 2, 3, 4, 5000000000], shape),
+  );
+  s.isTrue("any i64 round trip ran", oki64);
+  let oku16 = anyRowRoundTrips(
+    s,
+    "any u16",
+    [0byte, 0byte, 1byte, 0byte, 255byte, 255byte, 3byte, 0byte, 4byte, 0byte, 42byte, 0byte],
+    shape,
+    12,
+  );
+  s.isTrue("any u16 round trip ran", oku16);
+  let oku32 = anyFromRoundTrips[u32](
+    s,
+    "any u32",
+    handleOf[u32]([0u32, 1u32, 4294967295u32, 3u32, 4u32, 42u32], shape),
+  );
+  s.isTrue("any u32 round trip ran", oku32);
+  let oku64 = anyFromRoundTrips[u64](
+    s,
+    "any u64",
+    handleOf[u64]([0u64, 1u64, 2u64, 18446744073709551615u64, 4u64, 12345678901234u64], shape),
+  );
+  s.isTrue("any u64 round trip ran", oku64);
+  let okbyte = anyRowRoundTrips(
+    s,
+    "any byte",
+    [0byte, 1byte, 255byte, 3byte, 4byte, 42byte],
+    shape,
+    13,
+  );
+  s.isTrue("any byte round trip ran", okbyte);
+  let oki8 = anyRowRoundTrips(
+    s,
+    "any i8",
+    [128byte, 255byte, 0byte, 1byte, 127byte, 42byte],
+    shape,
+    9,
+  );
+  s.isTrue("any i8 round trip ran", oki8);
+  let mut e4: Array[byte] = Array.new();
+  for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
+    e4.push(convert.encodeF8e4m3(v));
+  }
+  let oke4 = anyRowRoundTrips(s, "any f8e4m3", e4, shape, 4);
+  s.isTrue("any f8e4m3 round trip ran", oke4);
+  let mut e5: Array[byte] = Array.new();
+  for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
+    e5.push(convert.encodeF8e5m2(v));
+  }
+  let oke5 = anyRowRoundTrips(s, "any f8e5m2", e5, shape, 5);
+  s.isTrue("any f8e5m2 round trip ran", oke5);
+
+  // -- the complex rows: the any byte path agrees with the typed codec ----
+  let z128: Array[complex.Complex128] = [
+    complex.Complex128 { re: 1.0, im: -1.0 },
+    complex.Complex128 { re: -2.5, im: 0.5 },
+    complex.Complex128 { re: 3.25, im: -0.125 },
+    complex.Complex128 { re: -0.5, im: 2.0 },
+    complex.Complex128 { re: 100.0, im: -100.0 },
+    complex.Complex128 { re: 0.125, im: 0.25 },
+  ];
+  let z128Typed = tensors.writeTensorNamed[complex.Complex128](handleOf[complex.Complex128](z128, shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  let z128Cells = cellsOfRange(z128Typed, payloadAt(z128Typed), payloadLen(z128Typed));
+  let okz128 = anyRoundTrips(
+    s,
+    "any complex128",
+    anyOf(z128Cells, shape, 14),
+    z128Cells,
+    shape,
+    14,
+  );
+  s.isTrue("any complex128 round trip ran", okz128);
+  let z128Any = tensors.writeAnyTensor(anyOf(z128Cells, shape, 14)).unwrapOr(Bytes.new());
+  s.isTrue("any complex128 file equals the typed file", sameBytes(z128Typed, z128Any));
+  let z64: Array[complex.Complex64] = [
+    complex.Complex64 { re: 1.5f32, im: -1.5f32 },
+    complex.Complex64 { re: -2.0f32, im: 0.5f32 },
+    complex.Complex64 { re: 3.25f32, im: -0.125f32 },
+    complex.Complex64 { re: -0.5f32, im: 2.0f32 },
+    complex.Complex64 { re: 100.0f32, im: -100.0f32 },
+    complex.Complex64 { re: 0.125f32, im: 0.25f32 },
+  ];
+  let z64Typed = tensors.writeTensorNamed[complex.Complex64](handleOf[complex.Complex64](z64, shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  let z64Cells = cellsOfRange(z64Typed, payloadAt(z64Typed), payloadLen(z64Typed));
+  let okz64 = anyRoundTrips(s, "any complex64", anyOf(z64Cells, shape, 15), z64Cells, shape, 15);
+  s.isTrue("any complex64 round trip ran", okz64);
+  let z64Any = tensors.writeAnyTensor(anyOf(z64Cells, shape, 15)).unwrapOr(Bytes.new());
+  s.isTrue("any complex64 file equals the typed file", sameBytes(z64Typed, z64Any));
+
+  // -- the typed half closes the round trip through as[T] -----------------
+  let grid = handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], shape);
+  let builtF64 = anyarray.fromArray[f64](grid);
+  let anyF64: anyarray.AnyArray = match builtF64 {
+    Ok(h) => h,
+    Err(_) => {
+      s.isTrue("any f64 fromArray refused", false);
+      return 1;
+    },
+  };
+  let f64Data = tensors.writeAnyTensor(anyF64).unwrapOr(Bytes.new());
+  let readF64 = tensors.readAnyTensor(f64Data);
+  let backF64: anyarray.AnyArray = match readF64 {
+    Ok(h) => h,
+    Err(e) => {
+      s.isTrue("any f64 read refused (${tensors.errMsg(e)})", false);
+      return 1;
+    },
+  };
+  s.isTrue("any f64 keeps the tag", anyarray.dtype(backF64) == 0);
+  let typedBack = anyarray.asArray[f64](backF64);
+  match typedBack {
+    Ok(h) => s.isTrue("any f64 as[f64] cells", arrayEq(h, [1.0, -2.5, 3.25, -0.5, 100.0, 0.125])),
+    Err(_) => s.isTrue("any f64 as[f64] refused", false),
+  }
+  // The wrong-tag refusal names the found and the expected tag.
+  let wrongBack = anyarray.asArray[f32](backF64);
+  match wrongBack {
+    Ok(_) => s.isTrue("as[f32] over an f64 handle must refuse", false),
+    Err(e) => match e {
+      storage.NdError.TagMismatch(found, want) => {
+        s.isTrue("as[f32] names found 0 expected 1", found == 0 && want == 1)
+      },
+      _ => s.isTrue("as[f32] wrong variant", false),
+    },
+  }
+  let byteGrid = handleOf[byte]([1byte, 2byte, 3byte, 4byte, 5byte, 6byte], shape);
+  let builtByte = anyarray.fromArray[byte](byteGrid);
+  let anyByte: anyarray.AnyArray = match builtByte {
+    Ok(h) => h,
+    Err(_) => {
+      s.isTrue("any byte fromArray refused", false);
+      return 1;
+    },
+  };
+  let byteData = tensors.writeAnyTensor(anyByte).unwrapOr(Bytes.new());
+  let readByte = tensors.readAnyTensor(byteData);
+  let backByte: anyarray.AnyArray = match readByte {
+    Ok(h) => h,
+    Err(e) => {
+      s.isTrue("any byte read refused (${tensors.errMsg(e)})", false);
+      return 1;
+    },
+  };
+  let typedByte = anyarray.asArray[byte](backByte);
+  match typedByte {
+    Ok(h) => match h.storage {
+      storage.NdStorage.Owning(buf) => {
+        let got = storage.bufferCells(buf);
+        s.isTrue("any byte as[byte] cells", got.len() == 6 && got[0] == 1byte && got[5] == 6byte);
+      },
+      storage.NdStorage.Shared(_) => s.isTrue("any byte as[byte] shared?", false),
+    },
+    Err(_) => s.isTrue("any byte as[byte] refused", false),
+  }
+
+  // -- a non-contiguous view is written in row-major order, one pass ------
+  // The strided erased handle carries the typed transpose's own shape and
+  // stride tables over the grid's linear buffer (`fromArray` flattens a
+  // view's linear run, so a view is spelled directly here); the any walk
+  // must write what it reads — the same cells, in the same row-major
+  // order, as the typed door's walk.
+  let wantT: Array[f64] = [1.0, -0.5, -2.5, 100.0, 3.25, 0.125];
+  let tv = array.transpose(grid);
+  let gridCells = anyarray.toBytes(anyarray.fromArray[f64](grid).unwrapOr(anyEmpty()));
+  let anyT = anyOfStrided(gridCells, [3, 2], [1, 3], 0);
+  s.isTrue("the strided handle is a view", !anyarray.isContiguous(anyT));
+  let anyTData = tensors.writeAnyTensor(anyT).unwrapOr(Bytes.new());
+  let typedTData = tensors.writeTensor[f64](tv).unwrapOr(Bytes.new());
+  s.isTrue("any transposed file equals the typed file", sameBytes(anyTData, typedTData));
+  let readT = tensors.readAnyTensor(anyTData);
+  let backT: anyarray.AnyArray = match readT {
+    Ok(h) => h,
+    Err(e) => {
+      s.isTrue("any transposed read refused (${tensors.errMsg(e)})", false);
+      return 1;
+    },
+  };
+  s.isTrue(
+    "any transposed shape",
+    shapeEq(anyarray.shape(backT), [3, 2]) && anyarray.isContiguous(backT),
+  );
+  let typedT = anyarray.asArray[f64](backT);
+  match typedT {
+    Ok(h) => s.isTrue("any transposed cells row-major", arrayEq(h, wantT)),
+    Err(_) => s.isTrue("any transposed as[f64] refused", false),
+  }
+
+  // -- zero-sized and rank-0 ----------------------------------------------
+  let builtZero = anyarray.fromCellBytes(Array.new(), [2, 0, 3], 0);
+  let zeroH: anyarray.AnyArray = match builtZero {
+    Ok(h) => h,
+    Err(_) => {
+      s.isTrue("any zero-sized handle refused", false);
+      return 1;
+    },
+  };
+  let okZero = anyRoundTrips(s, "any zero-sized", zeroH, Array.new(), [2, 0, 3], 0);
+  s.isTrue("any zero-sized round trip ran", okZero);
+  let scalarCells: Array[byte] = [0byte, 0byte, 0byte, 0byte, 0byte, 0byte, 24byte, 64byte];
+  let builtScalar = anyarray.fromCellBytes(scalarCells, Array.new(), 0);
+  let scalarH: anyarray.AnyArray = match builtScalar {
+    Ok(h) => h,
+    Err(_) => {
+      s.isTrue("any rank-0 handle refused", false);
+      return 1;
+    },
+  };
+  let okScalar = anyRoundTrips(s, "any rank-0", scalarH, scalarCells, Array.new(), 0);
+  s.isTrue("any rank-0 round trip ran", okScalar);
+  s.isTrue("any rank-0 keeps its rank", anyarray.rank(scalarH) == 0);
+
+  // -- the wrong-tag refusals name the tag --------------------------------
+  match tensors.readAnyTensor(reseal(patch(copyOf(f64Data), 29, 20))) {
+    Ok(_) => s.isTrue("any door must refuse tag 20", false),
+    Err(e) => match e {
+      tensors.TensorsErr.UnknownTag(t) => s.isTrue("any door names tag 20", t == 20),
+      _ => s.isTrue("any door wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+  // The mask row rides the typed doors; the Dtype-row any door names it.
+  let maskFile = tensors.writeTensor[bool](handleOf[bool]([1byte, 0byte, 1byte, 1byte, 0byte, 1byte], shape)).unwrapOr(
+    Bytes.new(),
+  );
+  match tensors.readAnyTensor(maskFile) {
+    Ok(_) => s.isTrue("any door must refuse the mask row", false),
+    Err(e) => match e {
+      tensors.TensorsErr.UnknownTag(t) => s.isTrue("any door names tag 16", t == 16),
+      _ => s.isTrue("any door mask wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+
+  // -- a quantized record is refused naming the scheme ---------------------
+  let codes: Array[byte] = [13byte, 249byte, 0byte, 100byte, 128byte, 127byte];
+  let mut qb = tensors.setBuilder();
+  let _ = tensors.addTensorQ[i8](
+    qb,
+    "q",
+    handleOf[i8](codes, shape),
+    tensors.quantPerTensor(0.05f32),
+  );
+  match tensors.readAnyTensor(tensors.writeSet(qb)) {
+    Ok(_) => s.isTrue("any door must refuse a quantized record", false),
+    Err(e) => match e {
+      tensors.TensorsErr.SchemeMismatch(sc) => {
+        s.isTrue("any door names the scheme", sc == tensors.SCHEME_PER_TENSOR)
+      },
+      _ => s.isTrue("any door quant wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+
+  // -- set entries: the erased decode and the typed wrong-tag refusal ------
+  let mut sb = tensors.setBuilder();
+  let _ = tensors.addTensor[f64](sb, "alpha", grid);
+  let _ = tensors.addTensor[byte](sb, "beta", byteGrid);
+  let setData = tensors.writeSet(sb);
+  let readSet2 = tensors.readSet(setData);
+  let set: tensors.TensorSet = match readSet2 {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("set read refused", false);
+      return 1;
+    },
+  };
+  let entryA = tensors.entryAnyTensor(tensors.entryAt(set, 0));
+  let anyA: anyarray.AnyArray = match entryA {
+    Ok(h) => h,
+    Err(e) => {
+      s.isTrue("entry any refused (${tensors.errMsg(e)})", false);
+      return 1;
+    },
+  };
+  s.isTrue("entry any keeps the tag", anyarray.dtype(anyA) == 0);
+  let entryTyped = anyarray.asArray[f64](anyA);
+  match entryTyped {
+    Ok(h) => s.isTrue("entry any as[f64] cells", arrayEq(h, [1.0, -2.5, 3.25, -0.5, 100.0, 0.125])),
+    Err(_) => s.isTrue("entry any as[f64] refused", false),
+  }
+  let entryB = tensors.entryAnyTensor(tensors.entryAt(set, 1));
+  match entryB {
+    Ok(h) => s.isTrue("entry any byte tag", anyarray.dtype(h) == 13),
+    Err(e) => s.isTrue("entry any byte refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.entryTensor[f64](tensors.entryAt(set, 1)) {
+    Ok(_) => s.isTrue("entryTensor[f64] over byte must refuse", false),
+    Err(e) => match e {
+      tensors.TensorsErr.TagMismatch(found, want) => {
+        s.isTrue("entryTensor names found 13 expected 0", found == 13 && want == 0)
+      },
+      _ => s.isTrue("entryTensor wrong variant", false),
+    },
+  }
+
+  // -- the singleton law ----------------------------------------------------
+  match tensors.readAnyTensor(setData) {
+    Ok(_) => s.isTrue("any door must refuse a two-tensor file", false),
+    Err(e) => match e {
+      tensors.TensorsErr.NotSingleton(n) => s.isTrue("any door names the count", n == 2),
+      _ => s.isTrue("any door singleton wrong variant", false),
+    },
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

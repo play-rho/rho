@@ -7,9 +7,9 @@
 // The plain rows are additionally pinned against the committed NumPy `.npy`
 // version 1.0 little-endian files (the outside cross-check): the
 // container's payload for the same logical tensor equals the `.npy` data
-// segment byte for byte. The rows NumPy does not carry (bf16, the 8-bit
-// floats, the quantization schemes) are pinned by their golden round
-// trips.
+// segment byte for byte. The rows outside that cross-check set (bf16, the
+// 8-bit floats, the two complex rows, the quantization schemes) are pinned
+// by their golden round trips.
 
 import "kernels/convert";
 import "kernels/markers";
@@ -17,6 +17,7 @@ import "kernels/protocol";
 import "kernels/quant";
 import "ndarray/array";
 import "ndarray/storage";
+import "std/complex";
 import "std/fs";
 import "std/hash";
 import "std/io";
@@ -260,6 +261,30 @@ fn main() -> i32 {
     Bytes.new(),
   );
   pinGolden(s, "byte.bin", "139b9f43dd2e047e", byteData);
+  let z128g: Array[complex.Complex128] = [
+    complex.Complex128 { re: 1.0, im: -1.0 },
+    complex.Complex128 { re: -2.5, im: 0.5 },
+    complex.Complex128 { re: 3.25, im: -0.125 },
+    complex.Complex128 { re: -0.5, im: 2.0 },
+    complex.Complex128 { re: 100.0, im: -100.0 },
+    complex.Complex128 { re: 0.125, im: 0.25 },
+  ];
+  let z128Data = tensors.writeTensorNamed[complex.Complex128](handleOf[complex.Complex128](z128g, shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "complex128.bin", "b4351e43369f0282", z128Data);
+  let z64g: Array[complex.Complex64] = [
+    complex.Complex64 { re: 1.5f32, im: -1.5f32 },
+    complex.Complex64 { re: -2.0f32, im: 0.5f32 },
+    complex.Complex64 { re: 3.25f32, im: -0.125f32 },
+    complex.Complex64 { re: -0.5f32, im: 2.0f32 },
+    complex.Complex64 { re: 100.0f32, im: -100.0f32 },
+    complex.Complex64 { re: 0.125f32, im: 0.25f32 },
+  ];
+  let z64Data = tensors.writeTensorNamed[complex.Complex64](handleOf[complex.Complex64](z64g, shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "complex64.bin", "e0a72ebeffc893d4", z64Data);
   let boolData = tensors.writeTensorNamed[bool](handleOf[bool]([1byte, 0byte, 1byte, 1byte, 0byte, 1byte], shape), "").unwrapOr(
     Bytes.new(),
   );
@@ -417,6 +442,43 @@ fn main() -> i32 {
       Err(e) => s.isTrue("golden i64 read refused (${tensors.errMsg(e)})", false),
     },
     Err(e) => s.isTrue("golden i64 unread (${io.errMsg(e)})", false),
+  }
+  match readFixture("golden/complex128.bin") {
+    Ok(d) => match tensors.readTensor[complex.Complex128](d) {
+      Ok(h) => match h.storage {
+        storage.NdStorage.Owning(buf) => {
+          let got = storage.bufferCells(buf);
+          s.isTrue(
+            "golden complex128 cells",
+            got.len() == 6 && got[0].re == 1.0 && got[0].im == -1.0 && got[2].re == 3.25 &&
+              got[2].im == -0.125 &&
+              got[5].re == 0.125 &&
+              got[5].im == 0.25,
+          );
+        },
+        storage.NdStorage.Shared(_) => s.isTrue("golden complex128 shared?", false),
+      },
+      Err(e) => s.isTrue("golden complex128 read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("golden complex128 unread (${io.errMsg(e)})", false),
+  }
+  match readFixture("golden/complex64.bin") {
+    Ok(d) => match tensors.readTensor[complex.Complex64](d) {
+      Ok(h) => match h.storage {
+        storage.NdStorage.Owning(buf) => {
+          let got = storage.bufferCells(buf);
+          s.isTrue(
+            "golden complex64 cells",
+            got.len() == 6 && got[0].re == 1.5f32 && got[0].im == -1.5f32 &&
+              got[5].re == 0.125f32 &&
+              got[5].im == 0.25f32,
+          );
+        },
+        storage.NdStorage.Shared(_) => s.isTrue("golden complex64 shared?", false),
+      },
+      Err(e) => s.isTrue("golden complex64 read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("golden complex64 unread (${io.errMsg(e)})", false),
   }
   match readFixture("golden/set.bin") {
     Ok(d) => match tensors.readSet(d) {
