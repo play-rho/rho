@@ -455,6 +455,440 @@ fn main() -> i32 {
   let widened = fromRealT[complex.Complex128](4.5);
   s.eq("Numeric.fromReal plants +0.0", complex.Complex128 { re: 4.5, im: 0.0 }, widened);
 
+  // ---------------------------------------- the allocating twins' laws --
+  // Every allocating twin answers the same cells its Into core writes —
+  // the fresh array is the only difference — over the empty, singleton
+  // and odd-tail shapes, and the exact hand-computed values pin the
+  // formulas they serve (the four-product multiply, the accumulate after
+  // the product, the hypot magnitude, the atan2 phase in (-pi, pi], the
+  // exact sign-flip conjugate, the componentwise real scale, the
+  // componentwise negation).
+  for n in [0, 1, 3, 5] {
+    let a = seedInput128(n);
+    let b = seedInput128(n);
+    let av = a[0..n];
+    let bv = b[0..n];
+    let mut conj: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut scale: Array[complex.Complex128] = Array.new(
+      n,
+      complex.Complex128 { re: 0.0, im: 0.0 },
+    );
+    let mut mul: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut acc: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut neg: Array[complex.Complex128] = Array.new(n, complex.Complex128 { re: 0.0, im: 0.0 });
+    let mut mag: Array[f64] = Array.new(n, 0.0);
+    let mut ph: Array[f64] = Array.new(n, 0.0);
+    let conjv = conj[0..n];
+    let scalev = scale[0..n];
+    let mulv = mul[0..n];
+    let accv = acc[0..n];
+    let negv = neg[0..n];
+    let magv = mag[0..n];
+    let phv = ph[0..n];
+    let mut ran = true;
+    match cmath.conjugateIntoC128(conjv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.realScaleIntoC128(scalev, av, 2.5) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.mulIntoC128(mulv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.macIntoC128(accv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.negIntoC128(negv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.magnitudeIntoC128(magv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.phaseIntoC128(phv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    let mut ok = ran;
+    match cmath.conjugateC128(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == conj[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.realScaleC128(av, 2.5) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == scale[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.mulC128(av, bv) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == mul[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.macC128(av, bv) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == acc[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.negC128(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == neg[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.magnitudeC128(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == mag[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.phaseC128(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == ph[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    s.isTrue("complex128 allocating twins equal the Into cells (n = ${n})", ok);
+  }
+  // The narrow row's twins in kind.
+  for n in [0, 1, 3, 5] {
+    let a = seedInput64(n);
+    let b = seedInput64(n);
+    let av = a[0..n];
+    let bv = b[0..n];
+    let mut conj: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut scale: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut mul: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut acc: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut neg: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
+    let mut mag: Array[f32] = Array.new(n, 0.0);
+    let mut ph: Array[f32] = Array.new(n, 0.0);
+    let conjv = conj[0..n];
+    let scalev = scale[0..n];
+    let mulv = mul[0..n];
+    let accv = acc[0..n];
+    let negv = neg[0..n];
+    let magv = mag[0..n];
+    let phv = ph[0..n];
+    let mut ran = true;
+    match cmath.conjugateIntoC64(conjv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.realScaleIntoC64(scalev, av, 2.5f32) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.mulIntoC64(mulv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.macIntoC64(accv, av, bv) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.negIntoC64(negv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.magnitudeIntoC64(magv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    match cmath.phaseIntoC64(phv, av) {
+      Ok(_) => {},
+      Err(_) => {
+        ran = false;
+      },
+    }
+    let mut ok = ran;
+    match cmath.conjugateC64(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == conj[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.realScaleC64(av, 2.5f32) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == scale[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.mulC64(av, bv) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == mul[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.macC64(av, bv) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == acc[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.negC64(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == neg[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.magnitudeC64(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == mag[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    match cmath.phaseC64(av) {
+      Ok(got) => {
+        let mut j = 0;
+        while j < n {
+          ok = ok && got[j] == ph[j];
+          j += 1;
+        }
+      },
+      Err(_) => {
+        ok = false;
+      },
+    }
+    s.isTrue("complex64 allocating twins equal the Into cells (n = ${n})", ok);
+  }
+  // The formulas at the exact literals: (1+2i)*(3+4i) = -5+10i, the
+  // accumulate form adding the product onto the seed, (3+4i)'s magnitude
+  // 5, the phase quadrant law, the real scale and the negation riding
+  // both components, the narrow row answering the same integers.
+  let hA: Array[complex.Complex128] = [complex.Complex128 { re: 1.0, im: 2.0 }];
+  let hB: Array[complex.Complex128] = [complex.Complex128 { re: 3.0, im: 4.0 }];
+  let hAv = hA[0..1];
+  let hBv = hB[0..1];
+  match cmath.mulC128(hAv, hBv) {
+    Ok(got) => {
+      s.eq("mulC128 (1+2i)*(3+4i)", complex.Complex128 { re: 0 - 5.0, im: 10.0 }, got[0]);
+    },
+    Err(_) => s.isTrue("mulC128 refused", false),
+  }
+  let accSeed: Array[complex.Complex128] = [complex.Complex128 { re: 100.0, im: 0 - 1.0 }];
+  let accSeedV = accSeed[0..1];
+  match cmath.macIntoC128(accSeedV, hAv, hBv) {
+    Ok(_) => {
+      s.eq(
+        "macInto adds the product onto the seed",
+        complex.Complex128 { re: 95.0, im: 9.0 },
+        accSeed[0],
+      );
+    },
+    Err(_) => s.isTrue("macInto refused", false),
+  }
+  let hMag: Array[complex.Complex128] = [complex.Complex128 { re: 3.0, im: 4.0 }];
+  let hMagV = hMag[0..1];
+  match cmath.magnitudeC128(hMagV) {
+    Ok(got) => {
+      s.eq("magnitudeC128 (3,4)", 5.0, got[0]);
+    },
+    Err(_) => s.isTrue("magnitudeC128 refused", false),
+  }
+  let hPh: Array[complex.Complex128] = [complex.Complex128 { re: 0 - 1.0, im: 0.0 }];
+  let hPhV = hPh[0..1];
+  match cmath.phaseC128(hPhV) {
+    Ok(got) => {
+      s.eq("phaseC128 (-1,0) answers pi", 3.141592653589793, got[0]);
+    },
+    Err(_) => s.isTrue("phaseC128 refused", false),
+  }
+  let hS: Array[complex.Complex128] = [complex.Complex128 { re: 1.5, im: 0 - 2.5 }];
+  let hSv = hS[0..1];
+  match cmath.realScaleC128(hSv, 2.0) {
+    Ok(got) => {
+      s.eq(
+        "realScaleC128 doubles both components",
+        complex.Complex128 { re: 3.0, im: 0 - 5.0 },
+        got[0],
+      );
+    },
+    Err(_) => s.isTrue("realScaleC128 refused", false),
+  }
+  match cmath.conjugateC128(hSv) {
+    Ok(got) => {
+      s.eq("conjugateC128 flips the imaginary", complex.Complex128 { re: 1.5, im: 2.5 }, got[0]);
+    },
+    Err(_) => s.isTrue("conjugateC128 refused", false),
+  }
+  match cmath.negC128(hSv) {
+    Ok(got) => {
+      s.eq("negC128 flips both", complex.Complex128 { re: 0 - 1.5, im: 2.5 }, got[0]);
+    },
+    Err(_) => s.isTrue("negC128 refused", false),
+  }
+  let hA32: Array[complex.Complex64] = [complex.Complex64 { re: 1.0, im: 2.0 }];
+  let hB32: Array[complex.Complex64] = [complex.Complex64 { re: 3.0, im: 4.0 }];
+  let hA32v = hA32[0..1];
+  let hB32v = hB32[0..1];
+  match cmath.mulC64(hA32v, hB32v) {
+    Ok(got) => {
+      s.eq("mulC64 (1+2i)*(3+4i)", complex.Complex64 { re: 0 - 5.0, im: 10.0 }, got[0]);
+    },
+    Err(_) => s.isTrue("mulC64 refused", false),
+  }
+  let hMag32: Array[complex.Complex64] = [complex.Complex64 { re: 3.0, im: 4.0 }];
+  let hMag32v = hMag32[0..1];
+  match cmath.magnitudeC64(hMag32v) {
+    Ok(got) => {
+      s.eq("magnitudeC64 (3,4)", 5.0, got[0]);
+    },
+    Err(_) => s.isTrue("magnitudeC64 refused", false),
+  }
+  let hPh32: Array[complex.Complex64] = [complex.Complex64 { re: 0.0, im: 1.0 }];
+  let hPh32v = hPh32[0..1];
+  match cmath.phaseC64(hPh32v) {
+    Ok(got) => {
+      s.eq("phaseC64 (0,1) answers pi/2 at the narrow width", 1.5707963267948966f32, got[0]);
+    },
+    Err(_) => s.isTrue("phaseC64 refused", false),
+  }
+  match cmath.macC64(hA32v, hB32v) {
+    Ok(got) => {
+      s.eq(
+        "macC64 zero accumulator answers the product",
+        complex.Complex64 { re: 0 - 5.0, im: 10.0 },
+        got[0],
+      );
+    },
+    Err(_) => s.isTrue("macC64 refused", false),
+  }
+  let mmB: Array[complex.Complex128] = [hB[0], hA[0]];
+  let mmBv = mmB[0..2];
+  match cmath.mulC128(hAv, mmBv) {
+    Ok(_) => {
+      s.isTrue("mulC128 length mismatch answered Err", false);
+    },
+    Err(vector.KerErr.ShapeMismatch(0, mine, yours)) => {
+      s.eq("mulC128 length mismatch names the left's length", 2, mine);
+      s.eq("mulC128 length mismatch carries the right's", 1, yours);
+    },
+    Err(_) => s.isTrue("mulC128 length mismatch: wrong variant", false),
+  }
+  match cmath.macC128(hAv, mmBv) {
+    Ok(_) => {
+      s.isTrue("macC128 length mismatch answered Err", false);
+    },
+    Err(vector.KerErr.ShapeMismatch(0, mine, yours)) => {
+      s.eq("macC128 length mismatch carries the right's length", 2, mine);
+    },
+    Err(_) => s.isTrue("macC128 length mismatch: wrong variant", false),
+  }
+
   let code = s.exitCode();
   if code != 0 {
     println(s.report());
