@@ -1,0 +1,226 @@
+// title: the range-parallel arms at one worker — the whole range is one
+//        slice, every worker face answers the serial face bit for bit
+//
+// The workers proofs pin the pooled rounds at two and four workers
+// (axpy-workers.rho, gemm-workers.rho, reduce-workers.rho); this pin is
+// the one-worker case of the same law. The gated drivers demand two
+// workers (below that they run the serial walk and answer -1 — the gate
+// pins hold that), so the one-worker case rides the WORKER FACES
+// directly: the fixed contiguous split at (workers=1, workerId=0) is
+// [0, n) whole, and each face's answer must equal the serial face's
+// answer bit for bit — the elementwise worker face against the serial
+// span walk, the reduction's one worker's partials folded against the
+// heap reduce.sum, the matmul row face over all rows against the heap
+// core. The faces run on the main instance; no pool drives them.
+
+import "kernels/gemm";
+import "kernels/ops";
+import "kernels/reduce";
+import "kernels/shared";
+import "kernels/vector";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/atomic";
+
+fn n() -> i32 {
+  4096
+}
+
+const REGION_TAIL: i32 = 256;
+
+const ARENA_BYTES: i32 = 1500000;
+
+fn allocSharedSpan(arena: shared.SharedArena, byteLen: i32, what: string) -> shared.NdSpan {
+  let mut out = shared.NdSpan { base: 0, byteLen: 0, generation: 0, arena: 0 };
+  match arena.alloc(byteLen) {
+    Ok(s) => {
+      out = s;
+    },
+    Err(e) => unreachable("the arena holds ${what}: ${vector.errMsg(e)}"),
+  }
+  return out;
+}
+
+fn allocNdSpan(arena: shared.SharedArena, byteLen: i32, what: string) -> storage.NdSpan {
+  let mut out = storage.makeShared(0, 0, 0, 0);
+  match arena.alloc(byteLen) {
+    Ok(s) => {
+      out = array.spanOf(s);
+    },
+    Err(e) => unreachable("the arena holds ${what}: ${vector.errMsg(e)}"),
+  }
+  return out;
+}
+
+fn fillArrayF32(mut xs: Array[f32], n: i32, seed: i32) {
+  let one: f32 = 1.0;
+  let scale: f32 = one / 8388608.0;
+  let half: f32 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f32 * scale - half;
+    i += 1;
+  }
+}
+
+fn fillArrayF64(mut xs: Array[f64], n: i32, seed: i32) {
+  let one: f64 = 1.0;
+  let scale: f64 = one / 8388608.0;
+  let half: f64 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs[i] = u as f64 * scale - half;
+    i += 1;
+  }
+}
+
+fn spanCopyF32(base: i32, xs: Array[f32], n: i32) {
+  let mut i = 0;
+  while i < n {
+    shared.storeF32(base + i * 4, xs[i]);
+    i += 1;
+  }
+}
+
+fn spanCopyF64(base: i32, xs: Array[f64], n: i32) {
+  let mut i = 0;
+  while i < n {
+    shared.storeF64(base + i * 8, xs[i]);
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = n();
+  let mut bad = 0;
+  let arena = shared.arenaInit(atomic.regionBase() + REGION_TAIL, ARENA_BYTES);
+
+  // THE ELEMENTWISE ARM, f32: the worker face at (1, 0) over [0, n)
+  // against the serial span face over the same words.
+  let kx: f32 = 0.5;
+  let xs = allocNdSpan(arena, n * 4, "xs");
+  let ys = allocNdSpan(arena, n * 4, "ys");
+  let yt = allocNdSpan(arena, n * 4, "yt");
+  let mut hxf: Array[f32] = Array.new(n, 0.0);
+  let mut hyf: Array[f32] = Array.new(n, 0.0);
+  fillArrayF32(hxf, n, 123456789);
+  fillArrayF32(hyf, n, 765432109);
+  spanCopyF32(storage.spanBase(xs), hxf, n);
+  spanCopyF32(storage.spanBase(ys), hyf, n);
+  spanCopyF32(storage.spanBase(yt), hyf, n);
+  match numeric.axpyShared[f32](kx, n, xs, ys) {
+    Ok(_) => {},
+    Err(e) => {
+      print("FAIL serial axpy: ${storage.errText(e)}");
+      return 1;
+    },
+  }
+  let verdictAxpy = numeric.axpySharedWorker[f32](kx, n, xs, yt, 1, 0);
+  if verdictAxpy != 0 {
+    bad += 1;
+    print("FAIL the one-worker axpy face refused: ${verdictAxpy}");
+  }
+  let serialBaseAxpy = storage.spanBase(ys);
+  let oneBaseAxpy = storage.spanBase(yt);
+  let mut mismatchesAxpy = 0;
+  let mut i = 0;
+  while i < n {
+    if shared.loadF32(serialBaseAxpy + i * 4).toBits() !=
+      shared.loadF32(oneBaseAxpy + i * 4).toBits() {
+      mismatchesAxpy += 1;
+    }
+    i += 1;
+  }
+  if mismatchesAxpy > 0 {
+    bad += 1;
+    print("FAIL axpy mismatches=${mismatchesAxpy}");
+  }
+
+  // THE REDUCTION ARM, f64: one worker computes every block's partial
+  // (the split at (1, 0) is the whole block range), the fold combines
+  // them in block order — the serial walk's own fold tree — and the
+  // answer is the heap reduce.sum's bit for bit.
+  let mut hxd: Array[f64] = Array.new(n, 0.0);
+  fillArrayF64(hxd, n, 24681357);
+  let x64 = allocSharedSpan(arena, n * 8, "x64");
+  let p64 = allocSharedSpan(arena, 512, "p64");
+  spanCopyF64(shared.spanBase(x64), hxd, n);
+  let wantSum = match reduce.sum[f64](hxd[0..n]) {
+    Ok(v) => v,
+    Err(e) => {
+      print("FAIL heap sum: ${vector.errMsg(e)}");
+      return 1;
+    },
+  };
+  let verdictSum = reduce.sumSharedWorker[f64](n, x64, p64, 1, 0);
+  if verdictSum != 0 {
+    bad += 1;
+    print("FAIL the one-worker sum face refused: ${verdictSum}");
+  }
+  let gotSum = match reduce.sumSharedFold[f64](n, p64) {
+    Ok(v) => v,
+    Err(e) => {
+      print("FAIL the sum fold: ${vector.errMsg(e)}");
+      return 1;
+    },
+  };
+  if gotSum.toBits() != wantSum.toBits() {
+    bad += 1;
+    print("FAIL sum mismatch: ${gotSum} vs ${wantSum}");
+  }
+
+  // THE MATMUL ARM, f64: the row face over all rows at once — what the
+  // one worker owns — against the heap core's product, word for word.
+  let m = 48;
+  let kk = 32;
+  let nn = 48;
+  let mut ha: Array[f64] = Array.new(m * kk, 0.0);
+  let mut hb: Array[f64] = Array.new(kk * nn, 0.0);
+  fillArrayF64(ha, m * kk, 192837465);
+  fillArrayF64(hb, kk * nn, 564738291);
+  let aSpan = allocSharedSpan(arena, m * kk * 8, "a");
+  let bSpan = allocSharedSpan(arena, kk * nn * 8, "b");
+  let outSpan = allocSharedSpan(arena, m * nn * 8, "out");
+  spanCopyF64(shared.spanBase(aSpan), ha, m * kk);
+  spanCopyF64(shared.spanBase(bSpan), hb, kk * nn);
+  let mut heapOut: Array[f64] = Array.new(m * nn, 0.0);
+  match gemm.matmulInto(heapOut, ha, hb, m, kk, nn) {
+    Ok(_) => {},
+    Err(e) => {
+      print("FAIL heap gemm: ${vector.errMsg(e)}");
+      return 1;
+    },
+  }
+  let verdictGemm = gemm.matmulSharedRowsF64(outSpan, aSpan, bSpan, m, kk, nn, 0, m);
+  if verdictGemm != 0 {
+    bad += 1;
+    print("FAIL the one-worker gemm face refused: ${verdictGemm}");
+  }
+  let outBase = shared.spanBase(outSpan);
+  let mut mismatchesGemm = 0;
+  i = 0;
+  while i < m * nn {
+    if shared.loadF64(outBase + i * 8).toBits() != heapOut[i].toBits() {
+      mismatchesGemm += 1;
+    }
+    i += 1;
+  }
+  if mismatchesGemm > 0 {
+    bad += 1;
+    print("FAIL gemm mismatches=${mismatchesGemm}");
+  }
+
+  if bad > 0 {
+    print("workers1=failed checks=${bad}");
+    return 1;
+  }
+  print("workers1=ok axpy=match sum=match gemm=match");
+  return 0;
+}

@@ -737,7 +737,7 @@ pub fn matmulSharedThreshold() -> i32 {
 }
 
 // The wired threshold constant — see `matmulSharedThreshold` for the law.
-const MATMUL_SHARED_CELLS: i32 = 16384;
+const MATMUL_SHARED_CELLS: i32 = 2304;
 
 // The span matmul's worker half for one width: rows `[r0, r0 + rows)` of
 // `out = a·b` over the spans' raw words. Worker-safe: allocation-free
@@ -749,6 +749,7 @@ const MATMUL_SHARED_CELLS: i32 = 16384;
 // starts at zero, each k term is one multiply and one add in k-ascending
 // order, the store overwrites — and `k == 0` answers the zero matrix the
 // same walk writes.
+#[cfg(threads)]
 fn rowsSharedF64(
   outSpan: shared.NdSpan,
   aSpan: shared.NdSpan,
@@ -797,6 +798,7 @@ fn rowsSharedF64(
 
 // The f32 spelling of `rowsSharedF64` (see that function's comment; the
 // accumulator is `f32`, the loads and stores the four-byte family).
+#[cfg(threads)]
 fn rowsSharedF32(
   outSpan: shared.NdSpan,
   aSpan: shared.NdSpan,
@@ -897,6 +899,7 @@ pub fn matmulSharedRowsF32(
 // anything is published (a parallel split over an intersecting pair is
 // the data race the ordering law refuses; the heap core's aliasing law
 // is a caller obligation, the span driver's is a check).
+#[cfg(threads)]
 fn matmulSharedChecks(
   outSpan: shared.NdSpan,
   aSpan: shared.NdSpan,

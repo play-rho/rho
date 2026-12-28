@@ -44,7 +44,7 @@ fn regressed() -> i32 {
 }
 
 fn nCells() -> i32 {
-  40000
+  140000
 }
 
 // The program's cells ride the data area std/parallel's coordination block
@@ -67,7 +67,7 @@ const DB_VERDICT0: i32 = 28;
 
 const REGION_TAIL: i32 = 256;
 
-const ARENA_BYTES: i32 = 1900000;
+const ARENA_BYTES: i32 = 2400000;
 
 const SMALL_N: i32 = 64;
 

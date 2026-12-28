@@ -1365,7 +1365,7 @@ pub fn axpySharedThreshold() -> i32 {
 }
 
 // The wired threshold constant — see `axpySharedThreshold` for the law.
-const AXPY_SHARED_CELLS: i32 = 16384;
+const AXPY_SHARED_CELLS: i32 = 131072;
 
 /// The elementwise kernel's worker half: worker `workerId` of a
 /// `workers`-worker pool runs `y[i] = k * x[i] + y[i]` over ITS slice of

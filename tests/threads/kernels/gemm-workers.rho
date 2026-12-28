@@ -4,7 +4,7 @@
 // split by the fixed contiguous split while the heap core computes the
 // same product over the same words — the answers must match BIT for BIT,
 // whatever the scheduler did with the workers. The f64 and the f32 rows
-// both run; the small shape (4,096 output cells) answers -1 below the
+// both run; the small shape (1,936 output cells) answers -1 below the
 // arm's threshold and runs the serial walk — the gate pin.
 //
 // The protocol (the region's own layout; the arena rides the tail):
@@ -81,11 +81,11 @@ const REGION_TAIL: i32 = 256;
 
 const ARENA_BYTES: i32 = 1900000;
 
-const SMALL_M: i32 = 64;
+const SMALL_M: i32 = 44;
 
 const SMALL_K: i32 = 32;
 
-const SMALL_N: i32 = 64;
+const SMALL_N: i32 = 44;
 
 // One LCG step's f64 value in [-0.5, 0.5) — the fill every surface here
 // shares (the spans copy the heap arrays' words through the float

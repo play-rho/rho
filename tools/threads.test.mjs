@@ -1044,6 +1044,24 @@ describe("threads tier: the range-parallel arms (tests/threads/kernels)", { skip
       }
     });
   }
+
+  it("the arms hold at one worker: the faces' whole-range answers are the serial answers (one-worker.rho)", (t) => {
+    // The gated drivers demand two workers (below that they run the
+    // serial walk — the gate pins hold that), so the one-worker case of
+    // the equality law rides the WORKER FACES directly: the fixed
+    // contiguous split at (workers=1, workerId=0) is [0, n) whole, and
+    // one-worker.rho holds each face's answer against the serial face
+    // bit for bit — the elementwise walk, the reduction's fold, the
+    // matmul row face over all rows.
+    const proof_ = runProof(["run", join(armsDir, "one-worker.rho")]);
+    if (proof_.dead) {
+      t.skip(deadRunSkipReason("one-worker", proof_.attempts));
+      return;
+    }
+    const run = proof_.run;
+    assert.equal(run.status, 0, `the one-worker run failed: ${run.stderr}`);
+    assert.ok(run.stdout.includes("workers1=ok"), `one-worker stdout: ${run.stdout}`);
+  });
 });
 
 describe("threads tier: the soak", { skip: proofsLoadSkip }, () => {

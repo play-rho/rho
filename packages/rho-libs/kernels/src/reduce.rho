@@ -925,7 +925,7 @@ pub fn sumSharedThreshold() -> i32 {
 }
 
 // The wired threshold constant — see `sumSharedThreshold` for the law.
-const SUM_SHARED_CELLS: i32 = 16384;
+const SUM_SHARED_CELLS: i32 = 98304;
 
 // The pool's per-block partial stride: the f32 row accumulates in f32
 // (four bytes), every other bound row accumulates in an eight-byte
