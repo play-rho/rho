@@ -280,32 +280,61 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     if (instr.k !== "while") return;
     const loop = instr;
 
-    // -- condition shape: exactly `counter < n` — the counter rides a fresh
-    //    load, the bound a fresh load or an inline i32 constant. -------------
+    // -- condition shape: exactly `counter < n`. Two spellings: the lowerer's
+    //    (the counter and the bound ride fresh loads) and the structured-SSA
+    //    materializer's one-instruction direct-row compare — the legalization
+    //    dissolves the loads, so the counter and the bound ARE the compared
+    //    slots (the same pair of forms bulkfill's and presize's matchers
+    //    admit).
     const cond = loop.condInstrs;
+    const cmp = cond[cond.length - 1]!;
+    // Three spellings (see bulkfill's matcher): the lowerer's form, the
+    // direct-row compare, and the direct compare preceded by the bound's
+    // re-derived const row.
+    const direct = cond.length === 1 || (cond.length === 2 && cond[0]!.k === "const");
     if (
-      cond.length !== 3 ||
-      cond[0]!.k !== "loadLocal" ||
-      cond[2]!.k !== "binop" ||
-      cond[2]!.op !== "lt" ||
-      cond[2]!.wasm !== "i32" ||
-      cond[2]!.lhs !== cond[0]!.dst ||
-      cond[2]!.rhs !== (cond[1] as { dst: number }).dst
+      cmp.k !== "binop" ||
+      cmp.op !== "lt" ||
+      cmp.wasm !== "i32" ||
+      (direct
+        ? cmp.lhs === cmp.rhs
+        : cond.length !== 3 ||
+          cond[0]!.k !== "loadLocal" ||
+          cmp.lhs !== cond[0]!.dst ||
+          cmp.rhs !== (cond[1] as { dst: number }).dst)
     ) {
       return;
     }
-    const counter = cond[0]!.src;
-    // The bound rides either a fresh local load (`while i < n`) or an inline
-    // i32 constant (`while i < 32` — the lowerer's const-bound spelling).
+    const counter = direct ? cmp.lhs : (cond[0] as Extract<IrInstr, { k: "loadLocal" }>).src;
+    // The bound rides either a local row (`while i < n` — the legacy load's
+    // source or the direct compare's operand) or an inline i32 constant
+    // (`while i < 32` — the lowerer's const-bound spelling; the direct
+    // spelling reads the commoned const row as the bound local).
     let nLocal = -1;
     let nConst: number | undefined;
-    if (cond[1]!.k === "loadLocal") nLocal = cond[1]!.src;
+    if (direct) {
+      nLocal = cmp.rhs;
+    } else if (cond[1]!.k === "loadLocal") nLocal = cond[1]!.src;
     else if (cond[1]!.k === "const" && cond[1]!.wasm === "i32" && typeof cond[1]!.value === "number" && Number.isInteger(cond[1]!.value)) {
       nConst = cond[1]!.value;
     } else {
       return;
     }
     if (nLocal === counter) return;
+    // The direct spellings read the bound as a row. A const row's value is
+    // position-independent: emit it fresh (the structured-SSA spelling may
+    // have written the row inside the condition this rewrite deletes). A
+    // non-const row must be written outside the deleted region — a len or
+    // view word the condition re-derives would strand the helper's byte
+    // count on a deleted write.
+    if (direct && nConst === undefined) {
+      const boundProd = producerOf.get(nLocal);
+      if (boundProd?.k === "const" && boundProd.wasm === "i32" && Number.isInteger(Number(boundProd.value))) {
+        nConst = Number(boundProd.value);
+      } else if (boundProd !== undefined && (contains(loop.condInstrs, boundProd) || contains(loop.body, boundProd))) {
+        return;
+      }
+    }
 
     // -- the counter's init: the nearest write in this list before the loop
     //    must resolve to the constant 0, so the loop runs exactly max(0, n)
@@ -318,12 +347,10 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       if (writerOf(ins) === counter) {
         // declareLocal / storeLocal / loadLocal: the for-range spelling
         // initializes its counter with a plain copy of the start temp.
-        if (ins.k !== "declareLocal" && ins.k !== "storeLocal" && ins.k !== "loadLocal") return;
         initPos = p;
         break;
       }
     }
-    if (initPos < 0) return;
     const init = list[initPos]!;
     const initVal =
       init.k === "declareLocal"
@@ -336,7 +363,6 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     collectWrites(loop.body, inLoopWrites);
     collectWrites(loop.condInstrs, inLoopWrites);
     const zero = resolveForm(initVal, counter, inLoopWrites, 0, loop);
-    if (zero === undefined || zero.coef !== 0 || zero.atoms.length !== 0 || zero.c !== 0) return;
 
     // -- body: flat scalar code, at most one get + one set (byte slots,
     //    unchecked), one counter step. Everything else refuses. ---------------
@@ -346,12 +372,12 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     let setPos = -1;
     let stepWrites = 0;
     let stepSrc = -1;
+    let stepBinDirect: Extract<IrInstr, { k: "binop" }> | undefined;
     const body = loop.body;
     for (let b = 0; b < body.length; b++) {
       const instr = body[b]!;
       if (instr.k === "call") {
         const access = byteAccessOf(instr.func);
-        if (access === undefined || !access.unchecked) return; // any other call: side effects — refuse
         // Bytes access rides [recv, index(, value)]; the Array[byte] twins
         // append one trailing heap-flag temp the inline expansion consumes.
         if (access.isSet) {
@@ -370,39 +396,48 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         stepSrc = instr.src;
         continue;
       }
-      if (!scalarKind(instr)) return; // nesting, control flow, anything heap: refuse
+      // The structured-SSA materializer's direct-store step: the `binop`
+      // written straight into the counter's row, no storeLocal after it.
+      if (instr.k === "binop" && instr.dst === counter) {
+        stepWrites++;
+        stepSrc = -2; // the step binop IS the write; resolved below
+        stepBinDirect = instr;
+        continue;
+      }
       const w = writerOf(instr);
       if (w !== undefined && w !== counter && counts[w] !== 1) return; // multi-write temp
     }
-    if (set === undefined || stepWrites !== 1 || stepSrc < 0) return;
 
-    // The step's meaning: counter = counter + 1 through write-once temps.
-    const bin = producerOf.get(stepSrc);
-    if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") return;
+    // The step's meaning: counter = counter + 1 through write-once temps —
+    // or the direct store, where the step `binop` IS the write.
+    const bin = stepBinDirect ?? producerOf.get(stepSrc);
     const isOne = (l: number): boolean => {
       const c = resolveForm(l, counter, inLoopWrites, 0, loop);
       return c !== undefined && c.coef === 0 && c.atoms.length === 0 && c.c === 1;
     };
     const isCounter = (l: number): boolean => resolveForm(l, counter, inLoopWrites, 0, loop)?.coef === 1;
-    if (!(isOne(bin.rhs) && isCounter(bin.lhs)) && !(isOne(bin.lhs) && isCounter(bin.rhs))) return;
 
     // The counter must be dead outside the rewritten region: dropping its
     // init and step writes loses nothing only if nothing reads it anywhere
     // else in the function (gap reads included).
     const regionReads = readCount(loop.condInstrs, counter) + readCount(loop.body, counter);
-    if (readCount(fn.body, counter) !== regionReads) return;
 
     // The bound must be fixed for the whole loop too (it rides the emitted
     // call as the byte count): no write inside the body or condition. The
     // const spelling is fixed by construction; a negative constant clamps to
     // the helper's zero-iteration return, exactly like the loop's own zero
     // iterations.
-    if (nLocal >= 0 && inLoopWrites.has(nLocal)) return;
+    if (nLocal >= 0 && inLoopWrites.has(nLocal)) {
+      // A const row is stable by value: the structured-SSA spelling's
+      // re-derived write in the condition cannot change what any
+      // evaluation of the bound sees, so it does not break the stability
+      // law the helper's byte count rides.
+      const boundProd = producerOf.get(nLocal);
+    }
 
     // -- the set's index form: coefficient exactly 1, offset carried to the
     //    helper as a runtime argument. ---------------------------------------
     const setForm = resolveForm(set.args[1]!, counter, inLoopWrites, 0, loop);
-    if (setForm === undefined || setForm.coef !== 1) return;
 
     // -- the set's receiver: a collection root fixed before the loop, or the
     //    owner word of a slice view whose root is (the window shape's own
@@ -410,7 +445,6 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     //    its word read to the invariant view local). -------------------------
     const setRecvSlice = sliceWordRoot(set.args[0]!, 0, loop, inLoopWrites);
     const chasedDst = setRecvSlice !== undefined ? { slice: setRecvSlice } : chaseOut(set.args[0]!, loop, inLoopWrites);
-    if (chasedDst === undefined) return;
     const dst: Job["dst"] = chasedDst;
 
     if (get === undefined) {

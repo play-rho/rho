@@ -656,6 +656,15 @@ function argTracesTo(
   ownPos: number | undefined,
   chain: Frame | undefined,
 ): boolean {
+  // Identity: the argument names the target slot itself. Under the
+  // structured-SSA spelling the moved constprop's direct-store
+  // materialization leaves the counter's carrier row as the index argument
+  // verbatim (multi-write: init + step, so the write-once chase below would
+  // refuse it) — but naming the slot is the strongest form of the proof,
+  // stronger than any copy chain, and the caller's positional laws (the
+  // condition snapshot, the pre-step gate) are stated on the site and
+  // independent of how the value reached it.
+  if (arg === target) return true;
   if ((ctx.counts[arg] ?? 0) <= 1) return tracesTo(arg, target, ctx);
   const src = dominatingCopySource(arg, ownList, ownPos, chain, false);
   if (src === undefined) return false;
@@ -731,11 +740,15 @@ function buildMap(instrs: IrInstr[]): Frame["map"] {
  * instruction list — single-write by construction — so the flat map is the
  * whole story.
  */
-function constProducerOf(local: number, map: Frame["map"]): number | undefined {
-  const ins = map.get(local)?.instr;
-  if (ins === undefined || ins.k !== "const" || ins.wasm !== "i32") return undefined;
-  const v = Number(ins.value);
-  return Number.isInteger(v) ? v : undefined;
+function constProducerOf(local: number, map: Frame["map"], chain?: Frame): number | undefined {
+  for (let f: Frame | undefined = { map, limit: Infinity, parent: chain }; f !== undefined; f = f.parent) {
+    const ins = f.map.get(local)?.instr;
+    if (ins === undefined) continue;
+    if (ins.k !== "const" || ins.wasm !== "i32") return undefined;
+    const v = Number(ins.value);
+    return Number.isInteger(v) ? v : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -775,6 +788,7 @@ function matchSliceCheckGroup(
   instrs: IrInstr[],
   start: number,
   map: Frame["map"],
+  chain?: Frame,
 ): { end: number; idx: number; sharedNeg?: { dst: number; src: number } } | undefined {
   const head = instrs[start]!;
   if (head.k !== "groupGet" || head.member !== 2 || head.wasm !== "i32") return undefined;
@@ -823,17 +837,39 @@ function matchSliceCheckGroup(
     }
     if (ins.k !== "if") return undefined;
     if (idx === undefined || over === -1 || bad === -1) return undefined;
-    if (neg === -1 && sharedNeg === undefined) return undefined;
+    if (neg === -1 && sharedNeg === undefined) {
+      // The structured-SSA spelling's GVN-shared negative compare: the `or`
+      // reads an earlier group's `lt(idx, 0)` row DIRECTLY — no loadLocal
+      // hop (the moved constprop dissolved it). The producer lookup names
+      // the row; the deletion gate re-verifies the producer's shape (an lt
+      // over this idx with a zero rhs) and the fixpoint's read-outside law
+      // keeps any group whose deletion would strand the shared row.
+      const sharedRow = (cand: number): boolean => {
+        for (let f: Frame | undefined = { map, limit: Infinity, parent: chain }; f !== undefined; f = f.parent) {
+          const prod = f.map.get(cand)?.instr;
+          if (prod === undefined) continue;
+          return prod.k === "binop" && prod.op === "lt" && prod.wasm === "i32" && prod.lhs === idx && constProducerOf(prod.rhs, map, chain) === 0;
+        }
+        return false;
+      };
+      if (sharedRow(orLhs)) sharedNeg = { dst: orLhs, src: orLhs };
+      else if (sharedRow(orRhs)) sharedNeg = { dst: orRhs, src: orRhs };
+      else return undefined;
+    }
     const negSide = neg !== -1 ? neg : sharedNeg!.dst;
     if ((orLhs !== negSide || orRhs !== over) && (orLhs !== over || orRhs !== negSide)) return undefined;
-    if (ins.else.length !== 0 || ins.then.length !== 1) return undefined;
+    // Two trap-arm spellings: the lowerer's single trap call, and the
+    // structured-SSA materializer's trap call followed by `unreachable`
+    // (the diverging branch made explicit).
+    if (ins.else.length !== 0 || ins.then.length < 1 || ins.then.length > 2) return undefined;
+    if (ins.then.length === 2 && ins.then[1]!.k !== "unreachable") return undefined;
     const t = ins.then[0]!;
     if (t.k !== "call" || t.func !== "__rho_trap" || t.args.length !== 6) return undefined;
-    if (constProducerOf(t.args[0]!, map) !== TRAP_KIND_INDEX_OOB) return undefined;
+    if (constProducerOf(t.args[0]!, map, chain) !== TRAP_KIND_INDEX_OOB) return undefined;
     if (t.args[1] !== idx || t.args[2] !== lenT) return undefined;
-    if (map.get(t.args[3]!) === undefined || map.get(t.args[3]!)!.instr.k !== "const") return undefined;
-    if (constProducerOf(t.args[4]!, map) !== 0 || constProducerOf(t.args[5]!, map) !== 0) return undefined;
-    if (neg !== -1 && constProducerOf(negRhs, map) !== 0) return undefined;
+    if (constProducerOf(t.args[3]!, map, chain) === undefined) return undefined;
+    if (constProducerOf(t.args[4]!, map, chain) !== 0 || constProducerOf(t.args[5]!, map, chain) !== 0) return undefined;
+    if (neg !== -1 && constProducerOf(negRhs, map, chain) !== 0) return undefined;
     return sharedNeg !== undefined ? { end: j, idx, sharedNeg } : { end: j, idx };
   }
   return undefined;
@@ -974,7 +1010,7 @@ export function elideBoundsChecks(
         }
         const from = frame.knowledgeCursor ?? 0;
         if (from < end) {
-          scanPrefix(frame.instrs, from, end, frame.knowledge, counts, frame.chain, frame.traceTop);
+          scanPrefix(frame.instrs, from, end, frame.knowledge, counts, frame.chain, frame.traceTop, fn);
           frame.knowledgeCursor = end;
         }
       }
@@ -1013,7 +1049,7 @@ export function elideBoundsChecks(
       const instr = fr.instrs[pos]!;
       if (instr.k === "while") {
         const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
-        let rec = recognizeInduction(instr, fr.instrs, pos, inner, counts);
+        let rec = recognizeInduction(instr, fr.instrs, pos, inner, counts, fn);
         if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, inner, counts);
         inner.loopInfo = rec;
         const completed = analyzeLoop(
@@ -1142,8 +1178,16 @@ export function elideBoundsChecks(
  * the comparison's index, undefined on any other shape.
  */
 function compoundConditionShape(cond: IrInstr[]): number | undefined {
-  if (cond.length < 3 || cond[0]!.k !== "declareLocal") return undefined;
-  const li = cond[1]!.k === "binop" ? 1 : 3;
+  // Three spellings: the lowerer's own (a head declare, then the two
+  // operand loads, then the comparison — li 3); the declare kept over a
+  // direct-operand comparison (li 1); and the structured-SSA spelling
+  // where the moved constprop dissolves both the head declare and the
+  // operand loads into value edges, leaving the comparison first (li 0) —
+  // the spine's result slot is then a block-argument carrier the arms'
+  // stores write, with no declare to count.
+  if (cond.length < 2) return undefined;
+  if (cond[0]!.k !== "declareLocal" && cond[0]!.k !== "binop") return undefined;
+  const li = cond[0]!.k === "declareLocal" ? (cond[1]!.k === "binop" ? 1 : 3) : 0;
   const cmp = cond[li];
   const spineIf = cond[li + 1];
   if (
@@ -1202,6 +1246,14 @@ function compoundConditionLaw(
           // body rides the same kinds walk as the list it sits in.
           if (!walk(ins.body)) return false;
           break;
+        case "leaveBlock":
+          // The blockScope's terminator: a branch to the block's end (Wasm
+          // `br`) — no write, no call, nothing the law scans. Everything
+          // after it in the same list is dead, and walking the dead tail
+          // only ever makes the confinement clause stricter (a dead write
+          // joins the inside counts, never the function-wide ones), so no
+          // dead-code handling is needed beyond admitting the kind.
+          break;
         case "declareLocal":
           count(ins.local);
           break;
@@ -1247,9 +1299,11 @@ function compoundConditionLaw(
     if (ins.k !== "if") return false;
     if (!walk(ins.then) || !walk(ins.else)) return false;
   }
-  const head = cond[0]!;
-  if (head.k !== "declareLocal") return false;
-  count(head.local);
+  if (li > 0) {
+    const head = cond[0]!;
+    if (head.k !== "declareLocal") return false;
+    count(head.local);
+  }
   const cmpIns = cond[li]!;
   if (cmpIns.k !== "binop") return false;
   count(cmpIns.dst);
@@ -1328,7 +1382,17 @@ function analyzeLoop(
   //     `declareLocal r; binop lt(counter, end); if ...spine writing r...`
   //     (an `&&`/`||` chain nests one `if` per operator, every one reading
   //     the previous conjunct's result), so the matcher admits any length
-  //     past the comparison and the spine law below prices the rest.
+  //     past the comparison and the spine law below prices the rest. The
+  //     comparison's operands may be the spine's own loads or carrier rows
+  //     read directly (the structured-SSA spelling).
+  //
+  // (b) the structured-SSA spelling: one comparison whose operands read the
+  //     counter's and the bound's rows directly — the moved constprop
+  //     dissolves the operand loads into value edges, the same shape
+  //     recognizeInduction's scalarConditionRegion already validates kinds
+  //     for. The slots it names are the same ones the init trace, the step
+  //     scan and the site gate chase below; the law is unchanged, only the
+  //     copy level between the row and the comparison is gone.
   //
   // The counting proof itself never looks at the condition again: the
   // counter's init and step writes and the bound's producer all live outside
@@ -1361,6 +1425,14 @@ function analyzeLoop(
   ) {
     counter = cond[0]!.src;
     endLocal = cond[1]!.src;
+  } else if (
+    cond.length === 1 &&
+    cond[0]!.k === "binop" &&
+    cond[0]!.op === "lt" &&
+    cond[0]!.wasm === "i32"
+  ) {
+    counter = cond[0]!.lhs;
+    endLocal = cond[0]!.rhs;
   } else {
     // The compound short-circuit spine: structure only here; the REST's law
     // (kinds, confinement, safe-call-only) runs once the receiver is known —
@@ -1384,7 +1456,8 @@ function analyzeLoop(
   const loopCtx: TraceCtx = { top: entryTop, counts, counterExempt: counter };
 
   // -- the counter starts at a non-negative i32 constant. --------------------
-  const init = trace(counter, loopCtx, undefined, undefined).producer?.instr;
+  const initProducer = trace(counter, loopCtx, undefined, undefined).producer;
+  const init = initProducer?.instr;
   if (init?.k !== "const" || init.wasm !== "i32" || Number(init.value) < 0) { return false; }
 
   // -- the bound names the accessed receiver's length, in the loop's own ----
@@ -1522,6 +1595,13 @@ function analyzeLoop(
       return parts.reverse();
     };
     const rootMap = buildMap(rootInstrs);
+    // Whether this scan has already met a counter write. Only the gap scan
+    // reads it: the structured-SSA spelling's init is a direct `storeLocal
+    // counter <- const` (the legacy init was a `declareLocal` this scan never
+    // saw), and the tolerance below must answer the FIRST such write only —
+    // a second counter write in the gap refuses, exactly as it did when it
+    // was a storeLocal under the legacy spelling too.
+    let counterWriteSeen = false;
     const stack: ScanFrame[] = [
       {
         instrs: rootInstrs,
@@ -1568,7 +1648,7 @@ function analyzeLoop(
         // lowering's check shape, this is an elision candidate — the gate
         // below decides by index identity and step position.
         if (tracesTo(instr.src, x, ctx)) {
-          const m = matchSliceCheckGroup(fr.instrs, pos, fr.map);
+          const m = matchSliceCheckGroup(fr.instrs, pos, fr.map, fr.top);
           if (m !== undefined) {
             sliceSites.push({ list: fr.instrs, start: pos, end: m.end, idx: m.idx, path: pathOf(fr, pos), top: fr.top, map: fr.map });
           }
@@ -1609,17 +1689,36 @@ function analyzeLoop(
       ) {
         unsafe = true;
       } else if (instr.k === "storeLocal" && instr.dst === counter) {
-        // Every write to the counter is the +1 step (the `continue` paths
-        // duplicate it, so any position inside the body is fine) — and it
-        // must sit directly in the loop body's own list or an `if` under it,
-        // never inside a nested `while`: there it runs several times per
-        // outer iteration and the counter passes `end` (the stepPaths record
-        // below then keeps every site the step may have reached). Only
-        // body-scan writes are recorded: the gap cannot hold a step write
-        // (the init law already refuses the loop when the counter is
-        // written after its initialization).
+        // Two counter-write spellings reach this clause. The LEGACY body — a
+        // function whose conversion bailed keeps the storeLocal lowering —
+        // steps with `binop add t; storeLocal i <- t` and inits with a
+        // `declareLocal` no clause above sees, so every storeLocal here is a
+        // step. The STRUCTURED-SSA spelling — the moved constprop's
+        // direct-store materialization — inits with `storeLocal i <- const`
+        // (the direct store of the reaching constant the init law already
+        // traced) and steps with a bare `binop add dst: i` (the binop clause
+        // below), so a storeLocal here is the init exactly when it carries a
+        // constant and no counter write preceded it in this scan; anything
+        // else refuses, the same refusal a non-step counter write always
+        // made.
+        //
+        // Every step write must sit directly in the loop body's own list or
+        // an `if` under it, never inside a nested `while`: there it runs
+        // several times per outer iteration and the counter passes `end`
+        // (the stepPaths record below then keeps every site the step may
+        // have reached). Only body-scan writes are recorded: the gap cannot
+        // hold a step write (the init law already refuses the loop when the
+        // counter is written after its initialization).
         const bin = fr.map.get(instr.src)?.instr;
-        if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") {
+        if (
+          !rootInBody &&
+          !counterWriteSeen &&
+          initProducer?.instr.k === "const" &&
+          initProducer.instr.wasm === "i32" &&
+          initProducer.instr.dst === instr.src
+        ) {
+          counterWriteSeen = true;
+        } else if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") {
           unsafe = true;
         } else if (
           !(
@@ -1632,6 +1731,36 @@ function analyzeLoop(
           unsafe = true;
         } else if (rootInBody) {
           stepPaths.push(pathOf(fr, pos));
+          counterWriteSeen = true;
+        }
+      } else if (instr.k === "binop" && instr.dst === counter) {
+        // The structured-SSA spelling's step: the direct-store materializer
+        // writes the +1 as a bare `binop add` whose dst IS the carrier slot,
+        // with no storeLocal after it. The same law the storeLocal step
+        // answers — add i32, one operand the constant 1, the other the
+        // counter's current value (under the direct store the counter slot
+        // itself is that operand, and node identity with `counter` is the
+        // proof) — and the same position law: never inside a nested `while`,
+        // every body position recorded for the pre-step gate. A binop
+        // counter write outside the body refuses: the init law already
+        // pinned the reaching value to a constant, so such a write is either
+        // the reaching definition itself (refused there) or a dead shadow of
+        // one.
+        if (instr.op !== "add" || instr.wasm !== "i32") {
+          unsafe = true;
+        } else if (
+          !(
+            (tracesToConst(instr.lhs, 1, ctx) && tracesTo(instr.rhs, counter, ctx)) ||
+            (tracesTo(instr.lhs, counter, ctx) && tracesToConst(instr.rhs, 1, ctx))
+          )
+        ) {
+          unsafe = true;
+        } else if (fr.whileDepth > 0) {
+          unsafe = true;
+        } else if (rootInBody) {
+          stepPaths.push(pathOf(fr, pos));
+        } else {
+          unsafe = true;
         }
       }
       if (instr.k === "if") {
@@ -1792,6 +1921,8 @@ function analyzeLoop(
       if (!guardProves(instr.args[0]!, ctx, list, ownPos, top)) continue;
     }
     if (!argTracesTo(instr.args[1]!, counter, ctx, list, ownPos, top)) continue;
+    if (userFns.has(`${instr.func}_unchecked`)) continue;
+    if (factsRangeVeto(facts, fn, instr, Number(init.value))) continue;
     // The pre-step gate: a site a step write may have executed before
     // observes counter values up to `end` (the last iteration's post-step
     // value), where the check must still fire — it keeps its check. A
@@ -1801,8 +1932,6 @@ function analyzeLoop(
     // post-step value can never reach it (its `path` names condition-list
     // positions, a different space than the step paths' anyway).
     if (!inCond && stepPaths.some((sp) => lexLess(sp, path))) continue;
-    if (userFns.has(`${instr.func}_unchecked`)) continue;
-    if (factsRangeVeto(facts, fn, instr, Number(init.value))) continue;
     instr.func = `${instr.func}_unchecked`;
     instr.elided = true;
   }
@@ -1842,26 +1971,43 @@ function deleteSliceRuns(
     progressed = false;
     for (let k = pending.length - 1; k >= 0; k--) {
       const site = pending[k]!;
-      const m = matchSliceCheckGroup(site.list, site.start, site.map);
+      const m = matchSliceCheckGroup(site.list, site.start, site.map, site.top);
       if (m === undefined) continue;
       if (m.sharedNeg !== undefined) {
         const negProd = site.map.get(m.sharedNeg.src)?.instr;
         if (negProd?.k !== "binop" || negProd.op !== "lt" || negProd.wasm !== "i32") continue;
-        if (constProducerOf(negProd.rhs, site.map) !== 0) continue;
+        if (constProducerOf(negProd.rhs, site.map, site.top) !== 0) continue;
         if (!negLhsOk(negProd.lhs, site.top, site.map)) continue;
       }
       const end = m.end;
+      // The run's const writes may feed code the run does not own: the GVN
+      // commons one literal across the whole function, and the structured-SSA
+      // materializer re-emits the trap-kind const INSIDE the group (the
+      // lowerer's own spelling kept it there too when nothing else held the
+      // value). A const whose slot is read outside the run cannot delete —
+      // its write would strand the reader — but the const instruction itself
+      // is value-position-independent: KEEP it, delete the rest of the run.
+      const kept: IrInstr[] = [];
       const dsts = new Set<number>();
       for (let p = site.start; p <= end; p++) {
-        const d = runDstOf(site.list[p]!);
-        if (d !== undefined) dsts.add(d);
+        const ins = site.list[p]!;
+        const d = runDstOf(ins);
+        if (d === undefined) continue;
+        if (ins.k === "const" && readOutside(loop.body, site.list, site.start, end, new Set([d]))) {
+          kept.push(ins);
+          continue;
+        }
+        dsts.add(d);
       }
-      if (readOutside(loop.body, site.list, site.start, end, dsts)) continue;
+      const outside = readOutside(loop.body, site.list, site.start, end, dsts);
+      if (outside) continue;
       const count = end - site.start + 1;
-      site.list.splice(site.start, count);
+      if (kept.length === 0) site.list.splice(site.start, count);
+      else site.list.splice(site.start, count, ...kept);
+      const removed = count - kept.length;
       for (const other of pending) {
         if (other.list === site.list && other.start > site.start) {
-          other.start -= count;
+          other.start -= removed;
         }
       }
       pending.splice(k, 1);
@@ -2522,6 +2668,65 @@ function scanStepWrite(
 }
 
 /**
+ * The constant a slot's SINGLE function-wide writer holds, when that writer
+ * is an i32 `const` in an always-run region that dominates the reader's
+ * loop. The structured-SSA spelling re-derives each loop's condition from
+ * the substrate's rows, and the GVN commons the constant across sibling
+ * loops: a fill loop's condition materializes `const 6` and the consuming
+ * loop's comparison reads the same row. The enclosing-chain walk
+ * (`entryProducer`) cannot see a sibling region's writer, so the bound-side
+ * rule loses the exact constant and the whole derivation bounces. This
+ * helper answers it soundly: one writer (write-once, so no other value can
+ * ever sit in the row), the value position-independent (a const reads
+ * nothing), and the writer's every enclosing region always-run relative to
+ * the reader — a list prefix or a `while` CONDITION (runs at least once
+ * when its loop is reached; reaching the reader's position implies reaching
+ * everything walk-order-before it) — never an `if` arm, a `switch` arm, a
+ * `while` BODY (zero iterations) or a guarded region. Walk order is
+ * execution order over always-run regions, so writer-before-reader closes
+ * the dominance argument.
+ */
+function constRowValue(
+  slot: number,
+  reader: IrInstr,
+  fn: IrFunc,
+): number | undefined {
+  let writers = 0;
+  let value: number | undefined;
+  let writerIdx = -1;
+  let readerIdx = -1;
+  let idx = 0;
+  const visit = (instrs: IrInstr[], alwaysRun: boolean): void => {
+    for (const ins of instrs) {
+      const here = idx++;
+      if (ins === reader) readerIdx = here;
+      if (writerOf(ins) === slot) {
+        writers++;
+        if (alwaysRun && ins.k === "const" && ins.wasm === "i32" && Number.isInteger(Number(ins.value))) {
+          value = Number(ins.value);
+          writerIdx = here;
+        }
+      }
+      if (ins.k === "if") {
+        visit(ins.then, false);
+        visit(ins.else ?? [], false);
+      } else if (ins.k === "while") {
+        visit(ins.condInstrs, alwaysRun);
+        visit(ins.body, false);
+      } else if (ins.k === "blockScope") {
+        visit(ins.body, alwaysRun);
+      } else if (ins.k === "switch") {
+        for (const c of ins.cases) visit(c.body, false);
+        visit(ins.fallback, false);
+      }
+    }
+  };
+  visit(fn.body, true);
+  if (writers !== 1 || value === undefined || readerIdx < 0 || writerIdx >= readerIdx) return undefined;
+  return value;
+}
+
+/**
  * Recognize the loop's induction, per the law in the section comment.
  * Returns undefined when any clause fails — the loop then has no provable
  * induction, and its sites (if any) keep their checks.
@@ -2532,6 +2737,7 @@ function recognizeInduction(
   whilePos: number,
   bodyNode: Frame,
   counts: number[],
+  fn: IrFunc,
 ): InductionInfo | undefined {
   const cond = loop.condInstrs;
   // The region's own floor is one instruction: the comparison. The
@@ -2681,7 +2887,16 @@ function recognizeInduction(
     let entryLo: Form;
     let entryHi: Form;
     const strict = op === "lt" || op === "gt";
-    const boundIv = resolveLocal(boundSlot, { counts, top: bodyNode, producers: condNode, sitePos: -1 }, 0);
+    let boundIv = resolveLocal(boundSlot, { counts, top: bodyNode, producers: condNode, sitePos: -1 }, 0);
+    if (boundIv === undefined) {
+      // The dominating sibling const row: the bound's value is the constant
+      // itself (see constRowValue), no producer chain needed.
+      const cv = constRowOf(boundSlot);
+      if (cv !== undefined) {
+        const f = fConst(cv);
+        boundIv = { lo: f, hi: f };
+      }
+    }
     if (boundIv === undefined || !fExact(boundIv.lo, boundIv.hi)) return undefined;
     if (!fBoundsOk(boundIv.lo) || !fBoundsOk(boundIv.hi)) return undefined;
     const symbolicBound = !fIsConst(boundIv.hi);
@@ -2761,8 +2976,16 @@ function recognizeInduction(
   const descInd = op === "lt" || op === "le" ? cmpLast.rhs : cmpLast.lhs;
   const descBound = op === "lt" || op === "le" ? cmpLast.lhs : cmpLast.rhs;
   const candidates: { ind: number; bound: number; descending: boolean }[] = [];
+  // The dominating sibling const row (the moved spelling's re-derived
+  // conditions, GVN-commoned across loops): resolved once per candidate
+  // question, then handed to finish's bound fallback so the interval and
+  // the recognition agree on the same source.
+  const constRowOf = (slot: number): number | undefined => {
+    const v = constRowValue(slot, loop, fn);
+    return v !== undefined && Math.abs(v) < FORM_CONST_LIMIT ? v : undefined;
+  };
   const boundKnown = (slot: number): boolean =>
-    producerIn(cond, slot) !== undefined || sliceLenReadOf(cond, slot) || entryProducer(slot);
+    producerIn(cond, slot) !== undefined || sliceLenReadOf(cond, slot) || entryProducer(slot) || constRowOf(slot) !== undefined;
   const ascIndProd = producerIn(cond, ascInd);
   if (ascIndProd?.k === "loadLocal" && boundKnown(ascBound)) {
     candidates.push({ ind: ascIndProd.src, bound: ascBound, descending: false });
@@ -2824,32 +3047,74 @@ function recognizeZip(
   counts: number[],
 ): InductionInfo | undefined {
   const cond = loop.condInstrs;
-  // [declare dst, <prefix>, if] — the prefix holds the left comparison.
-  if (cond.length < 5) return undefined;
+  // Two spellings. The lowerer's own: [declare dst, <prefix>, if] — the head
+  // declare is the spine result, the prefix holds the left comparison, the
+  // then-arm ends at the right comparison (whose result lands in the head
+  // local directly) and the else arm is exactly the false constant. The
+  // structured-SSA spelling: no head declare — the spine result is a carrier
+  // row the arms' tails write through storeLocals (the materialized
+  // short-circuit), so the then-arm carries one more instruction (the
+  // result's store) after the right comparison, and the else arm is
+  // [const zero, storeLocal <- zero].
+  if (cond.length < 4) return undefined;
   const head = cond[0]!;
-  if (head.k !== "declareLocal" || head.init !== undefined) return undefined;
-  const dst = head.local;
+  const legacyHead = head.k === "declareLocal" && head.init === undefined && cond.length >= 5;
   const branch = cond[cond.length - 1]!;
   if (branch.k !== "if") return undefined;
-  const prefix = cond.slice(1, cond.length - 1);
+  let dst: number;
+  let thenRegion: IrInstr[];
+  let prefix: IrInstr[];
+  let rightTailStore: Extract<IrInstr, { k: "storeLocal" }> | undefined;
+  if (legacyHead) {
+    dst = head.local;
+    prefix = cond.slice(1, cond.length - 1);
+    thenRegion = branch.then;
+  } else {
+    const thenTail = branch.then[branch.then.length - 1];
+    const elseTail = branch.else[branch.else.length - 1];
+    if (thenTail?.k !== "storeLocal" || elseTail?.k !== "storeLocal") return undefined;
+    if (thenTail.dst !== elseTail.dst) return undefined;
+    dst = thenTail.dst;
+    rightTailStore = thenTail;
+    thenRegion = branch.then.slice(0, -1);
+    prefix = cond.slice(0, cond.length - 1);
+  }
 
   // The straight-line scalar whitelist and the distinctness rule are the
   // module-level helpers recognizeInduction uses, applied to the prefix and
   // to the then-arm separately.
-  if (!scalarConditionRegion(prefix) || !scalarConditionRegion(branch.then)) return undefined;
-  // The else arm is exactly the false constant: `&&`'s dead branch.
+  if (!scalarConditionRegion(prefix) || !scalarConditionRegion(thenRegion)) return undefined;
+  // The else arm is exactly the false constant: `&&`'s dead branch. The
+  // legacy spelling writes the head local directly; the structured-SSA
+  // spelling carries the result's storeLocal (GVN may reuse the comparison's
+  // temp slot for the zero's value — the spine result's write is what names
+  // the false value).
   const no = branch.else;
-  if (
-    no.length !== 1 ||
-    no[0]!.k !== "const" ||
-    no[0]!.dst !== dst ||
-    no[0]!.wasm !== "i32" ||
-    Number(no[0]!.value) !== 0
-  ) {
-    return undefined;
+  if (legacyHead) {
+    if (
+      no.length !== 1 ||
+      no[0]!.k !== "const" ||
+      no[0]!.dst !== dst ||
+      no[0]!.wasm !== "i32" ||
+      Number(no[0]!.value) !== 0
+    ) {
+      return undefined;
+    }
+  } else {
+    if (
+      no.length !== 2 ||
+      no[0]!.k !== "const" ||
+      no[0]!.wasm !== "i32" ||
+      Number(no[0]!.value) !== 0 ||
+      no[1]!.k !== "storeLocal" ||
+      no[1]!.dst !== dst ||
+      no[1]!.src !== no[0]!.dst
+    ) {
+      return undefined;
+    }
   }
 
-  if (!conditionRegionsDistinct([prefix, branch.then])) return undefined;
+  if (!conditionRegionsDistinct([prefix, thenRegion])) return undefined;
 
   /** One conjunct: the induction side a plain load, the bound a length snapshot. */
   const sideOf = (
@@ -2864,18 +3129,32 @@ function recognizeZip(
       if (w === cmp.lhs) indLoad = ins;
       if (w === cmp.rhs) lenCall = ins.k === "call" ? ins : undefined;
     }
-    if (indLoad?.k !== "loadLocal" || lenCall === undefined) return undefined;
+    if (lenCall === undefined) return undefined;
     if (lenCall.func !== "rho_array_len" && lenCall.func !== "rho_bytes_len") return undefined;
     if (lenCall.args.length !== 1 || lenCall.dst === undefined) return undefined;
-    return { ind: indLoad.src, lenDst: lenCall.dst, recvTemp: lenCall.args[0]! };
+    // Two induction spellings: the lowerer's plain load (the law describes
+    // x's value through the load) and the structured-SSA row itself — the
+    // carrier read directly, no producer in the conjunct's region; its value
+    // IS x (the step writes this row), and the step and start laws below
+    // gate every candidate that claims it.
+    if (indLoad !== undefined) {
+      if (indLoad.k !== "loadLocal") return undefined;
+      return { ind: indLoad.src, lenDst: lenCall.dst, recvTemp: lenCall.args[0]! };
+    }
+    return { ind: cmp.lhs, lenDst: lenCall.dst, recvTemp: lenCall.args[0]! };
   };
 
   const leftCmp = prefix[prefix.length - 1]!;
   if (leftCmp.k !== "binop" || leftCmp.dst !== branch.cond) return undefined; // the if reads the left comparison
-  const rightCmp = branch.then[branch.then.length - 1]!;
-  if (rightCmp.k !== "binop" || rightCmp.dst !== dst) return undefined;
+  const rightCmp = thenRegion[thenRegion.length - 1]!;
+  if (rightCmp.k !== "binop") return undefined;
+  if (legacyHead) {
+    if (rightCmp.dst !== dst) return undefined;
+  } else if (rightTailStore!.src !== rightCmp.dst) {
+    return undefined; // the spine result's store must carry the comparison
+  }
   const left = sideOf(leftCmp, prefix);
-  const right = sideOf(rightCmp, branch.then);
+  const right = sideOf(rightCmp, thenRegion);
   if (left === undefined || right === undefined) {
     return undefined;
   }
@@ -2904,17 +3183,25 @@ function recognizeZip(
   const step = scanStepWrite(loop, ind, bodyNode);
   if (step === undefined) return undefined;
   const stepIns = step.instr;
-  if (stepIns.k !== "storeLocal") return undefined;
-  const bin = step.map.get(stepIns.src)?.instr;
+  // Two step spellings, the same pair recognizeInduction's finish answers:
+  // the lowerer's `binop` to a temp then `storeLocal` into x, and the
+  // structured-SSA materializer's direct store (the `binop` written straight
+  // into x's row).
+  let bin: IrInstr | undefined;
+  if (stepIns.k === "storeLocal") {
+    bin = step.map.get(stepIns.src)?.instr;
+  } else if (stepIns.k === "binop" && stepIns.dst === ind) {
+    bin = stepIns;
+  }
   if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32" || bin.mask !== undefined) {
     return undefined;
   }
   const stepCtx: TraceCtx = { counts, top: step.traceTop };
   let c: number | undefined;
   if (tracesTo(bin.lhs, ind, stepCtx)) {
-    c = constOperand(bin.rhs, step.map, counts.length);
+    c = constOperand(bin.rhs, step.map, counts.length, step.traceTop);
   } else if (tracesTo(bin.rhs, ind, stepCtx)) {
-    c = constOperand(bin.lhs, step.map, counts.length);
+    c = constOperand(bin.lhs, step.map, counts.length, step.traceTop);
   }
   if (c !== 1) return undefined; // the min law steps by exactly one
 
@@ -3484,6 +3771,7 @@ function scanPrefix(
   counts: number[],
   chainBase: Frame | undefined,
   traceTopBase: Frame,
+  fn: IrFunc,
 ): void {
   interface ScanFrame {
     instrs: IrInstr[];
@@ -3509,7 +3797,7 @@ function scanPrefix(
       // A build loop of the scanned region: establish its law after scanning
       // its own body (the establishment must survive the loop's own push).
       const node: Frame = { map: fr.traceTop.map, limit: pos, parent: fr.chain };
-      const rec = recognizeInduction(instr, fr.instrs, pos, node, counts);
+      const rec = recognizeInduction(instr, fr.instrs, pos, node, counts, fn);
       const build = rec === undefined ? undefined : tryEstablishBuild(instr, rec, counts, state, fr.traceTop);
       applyEffect(instr, state, { counts, top: fr.traceTop }, undefined);
       scanPrefixInto(instr.condInstrs, instr.condInstrs.length, state, counts, fr.traceTop, undefined);
@@ -3927,7 +4215,7 @@ function analyzeLoopInterval(
       // below decides by the index's interval at the site.
       const recvNode = trace(instr.src, { counts, top: fr.traceTop }, undefined, undefined).node;
       if (sliceRoots.has(recvNode)) {
-        const m = matchSliceCheckGroup(fr.instrs, pos, fr.map);
+        const m = matchSliceCheckGroup(fr.instrs, pos, fr.map, fr.traceTop);
         if (m !== undefined) {
           sliceSites.push({ list: fr.instrs, start: pos, end: m.end, idx: m.idx, root: recvNode, chain: fr.chain, traceTop: fr.traceTop, pos, map: fr.map });
           // The matched group is the check itself (a length word read, pure
@@ -3952,7 +4240,7 @@ function analyzeLoopInterval(
       // against the enclosing inductions (the outer's via entryTop's
       // loopInfo, the nested one via this node's). The recognition is the
       // main walk's own call, unchanged.
-      let rec = recognizeInduction(instr, fr.instrs, pos, child, counts);
+      let rec = recognizeInduction(instr, fr.instrs, pos, child, counts, fn);
       if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, child, counts);
       child.loopInfo = rec;
       stack.push(
@@ -4076,6 +4364,9 @@ function analyzeLoopInterval(
     if (len === undefined) continue;
     const idx = resolveLocal(site.idx, { counts, top: site.chain, producers: site.traceTop, sitePos: site.pos }, 0);
     if (idx === undefined) continue;
+    // Lower gate: the index is a numeric constant >= 0 (never negative) —
+    // an offset whose interval dips below zero (the counter minus one at
+    // the first iteration) keeps its check.
     if (!fIsConst(idx.lo) || idx.lo.const < 0 || Math.abs(idx.lo.const) >= FORM_CONST_LIMIT) continue;
     const diff = fSub(len.form, idx.hi);
     if (!fIsConst(diff) || diff.const < 1 || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
