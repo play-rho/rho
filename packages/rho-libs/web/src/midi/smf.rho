@@ -400,8 +400,9 @@ pub fn metaEndOfTrack() -> Kind {
 /// }
 /// ```
 ///
-/// Prints `00ff510307a120` — delta 0, the meta framing, the three
-/// tempo bytes (07 a1 20 is 500000).
+/// Prints `ff510307a120` — the meta framing and the three tempo bytes
+/// (07 a1 20 is 500000); the body carries the status, the delta rides
+/// the push (write spells the two together).
 pub fn metaTempo(usPerQuarter: i64) -> Kind {
   let mut data = Bytes.new(3);
   data.push((usPerQuarter >> 16 & 0xFF) as i32);

@@ -432,6 +432,10 @@ gatedDescribe("std/bytesio", () => {
       "u64le16=ok 81985529216486895@24",
       "u64short=err exhausted@17",
       "i64le=ok -9223372036854775808@8 i64be=ok 9223372036854775807@16",
+      // loadLE: the raw assembler reads what is there — the LE window
+      // back exactly, the partial width, the empty width, and the
+      // big-endian window answered byte-swapped (-129).
+      "rawLE=true true true true",
       "rb0=ok@2",
       "rb1=ok 1@1",
       "rb3=ok 52 18 171@6",

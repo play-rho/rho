@@ -180,6 +180,13 @@ fn main() -> i32 {
     "i64le=${showL(bytesio.readI64LE(eight, 0))} i64be=${showL(bytesio.readI64BE(eight, 8))}",
   );
 
+  // loadLE: the raw little-endian assembler the readers wrap — the full
+  // width back exactly, the partial width (the LE window's low pair,
+  // 0xCDEF), the empty width, and the byte-swap law (the big-endian
+  // window read through the little-endian assembler answers its own
+  // byte-swap, -129 — it reads what is there).
+  println("rawLE=${bytesio.loadLE(eight, 16, 8) == 0x0123456789ABCDEFi64} ${bytesio.loadLE(eight, 16, 2) == 0xCDEFi64} ${bytesio.loadLE(eight, 16, 0) == 0i64} ${bytesio.loadLE(eight, 8, 8) == 0 - 129i64}");
+
   // readBytes: zero, one, several, negative, exhausted.
   println("rb0=${showB(bytesio.readBytes(b, 2, 0))}");
   println("rb1=${showB(bytesio.readBytes(b, 0, 1))}");

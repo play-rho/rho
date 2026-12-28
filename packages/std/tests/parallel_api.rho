@@ -86,6 +86,22 @@ fn main() -> i32 {
   q.init(2);
   q.push(7);
   println("qhandle=${q.len() == 1 && q.capacity() == 2 && q.address() == data + 200} popped=${q.pop() == 7} empty=${q.len() == 0}");
+  // The cancellation flag: a fresh region reads 0, the request stores 1,
+  // and there is no un-cancel — the run stays cancelled, the recipe's
+  // own law (the parties that honor it read the flag at their own chunk
+  // boundaries).
+  println("cancel0=${parallel.cancelRequested() == 0}");
+  parallel.cancelRun();
+  println("cancel1=${parallel.cancelRequested()}");
+  // The free queuePop: the claim law on the caller's own thread — each
+  // published slot pops without parking (the slot's sequence is already
+  // past the head), FIFO across two cells, and the drain reads back
+  // empty. The empty-queue pop itself parks on the tail cell, so it has
+  // no single-threaded answer; the two-worker proof carries that path.
+  parallel.queueInit(data + 240, 4);
+  parallel.queuePush(data + 240, 11);
+  parallel.queuePush(data + 240, 22);
+  println("popFree=${parallel.queuePop(data + 240) == 11 && parallel.queuePop(data + 240) == 22} drained=${parallel.queueLen(data + 240) == 0}");
   // The handshake's fast paths, all on the caller's own thread.
   parallel.publishChunk(7, 64);
   let seq = parallel.waitGo(0);

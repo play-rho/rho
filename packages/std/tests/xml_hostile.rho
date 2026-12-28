@@ -9,7 +9,32 @@
 import "std/text";
 import "xml/xml";
 
-fn drainCount(src: string) -> (i32, i32, bool) {
+// Whether `m` is already carried by `distinct` — the dedup scan the
+// vocabulary census folds with.
+fn has(distinct: Array[string], m: string) -> bool {
+  let mut i = 0;
+  while i < distinct.len() {
+    if distinct[i] == m {
+      return true;
+    }
+    i += 1;
+  }
+  false
+}
+
+// Drain `src` and fold every recovery message it answers into `distinct`
+// (new messages append, known ones dedup) — the census's collector.
+fn foldMsgs(src: string, mut distinct: Array[string]) {
+  let mut t = xml.overStr(src);
+  while let Some(_) = t.next() {}
+  for r in t.recoveries() {
+    if !has(distinct, r.msg) {
+      distinct.push(r.msg);
+    }
+  }
+}
+
+fn drainCount(src: string, mut distinct: Array[string]) -> (i32, i32, bool) {
   let mut t = xml.overStr(src);
   let mut toks = 0;
   while let Some(_) = t.next() {
@@ -21,6 +46,9 @@ fn drainCount(src: string) -> (i32, i32, bool) {
     recs += 1;
     if r.pos < 0 || r.pos > src.len() {
       positioned = false;
+    }
+    if !has(distinct, r.msg) {
+      distinct.push(r.msg);
     }
   }
   (toks, recs, positioned)
@@ -40,10 +68,11 @@ fn main() -> i32 {
   let mut recPrefices = 0;
   let mut recs = 0;
   let mut allPositioned = true;
+  let mut distinct: Array[string] = Array.new();
   let mut t = 1;
   while t <= doc.len() {
     let prefix = doc.substring(0, t);
-    let (toks, r, ok) = drainCount(prefix);
+    let (toks, r, ok) = drainCount(prefix, distinct);
     recs += r;
     if r > 0 {
       recPrefices += 1;
@@ -79,7 +108,7 @@ fn main() -> i32 {
         }
         k += 1;
       }
-      let (_, r, ok) = drainCount(bad);
+      let (_, r, ok) = drainCount(bad, distinct);
       corrRecs += r;
       if !ok {
         corrPositioned = false;
@@ -175,5 +204,32 @@ fn main() -> i32 {
     toks15 += 1;
   }
   println("lts=${toks15} recs=${t15.recoveries().len()}");
+  // The vocabulary census: every recovery message the sweeps and the
+  // crafted inputs answered, deduped — exactly the module header's
+  // documented set (a message outside the law would push the count past
+  // eleven, a rewording would blank its boolean), each documented name
+  // confirmed present. The whitespace-after close is the one message the
+  // sweeps cannot reach (nothing in this document corrupts into `</ x>`),
+  // so its crafted spelling rides the same fold.
+  let mut crafted: Array[string] = Array.new();
+  crafted.push("<div class=\"x");
+  crafted.push("</div cl");
+  crafted.push("<a x=\"1\" x=\"2\">");
+  crafted.push("</ div>");
+  crafted.push("</div id=\"x\">");
+  crafted.push("abc<!-- never ends");
+  crafted.push("a<![CDATA[raw < text");
+  crafted.push("<!DOCTYPE d [ <!ENTITY e \"f\"> ");
+  crafted.push("<?php echo 1;");
+  crafted.push("a&lt b&#12 c&#xZZ");
+  crafted.push("x&;y");
+  crafted.push("AT&T && a & b");
+  for c in crafted {
+    foldMsgs(c, distinct);
+  }
+  println("vocab=${distinct.len()}");
+  println(
+    "known=${has(distinct, "truncated tag")}${has(distinct, "unterminated attribute value")}${has(distinct, "duplicate attribute")}${has(distinct, "whitespace after '</'")}${has(distinct, "close tag carries attributes")}${has(distinct, "truncated comment")}${has(distinct, "truncated CDATA section")}${has(distinct, "truncated declaration")}${has(distinct, "truncated processing instruction")}${has(distinct, "unterminated reference")}${has(distinct, "empty reference")}",
+  );
   0
 }
