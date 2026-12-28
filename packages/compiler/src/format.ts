@@ -1606,7 +1606,8 @@ function formatTraitDecl(ctx: FormatContext, t: TraitDecl): string {
   const members: Printable[] = [
     ...(t.assocTypes ?? []).map((at) => ({
       span: at.span,
-      print: () => `type ${at.name};`,
+      print: () =>
+        `type ${at.name}${at.bounds !== undefined && at.bounds.length > 0 ? `: ${at.bounds.map((b) => b.name).join(" + ")}` : ""};`,
     })),
     ...(t.assocConsts ?? []).map((ac) => ({
       span: ac.span,

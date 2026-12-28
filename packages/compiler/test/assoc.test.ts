@@ -188,7 +188,7 @@ describe("projectionWithoutBoundRefuses", () => {
       "trait A { fn m(self) -> i32; }\nstruct S { n: i32 }\nimpl A for S { fn m(self) -> i32 { self.n } }\nfn f[T: A](x: T) -> i32 { let a: [i32; T.CAP] = [1; 1]; 0 }\nfn main() -> i32 { f(S { n: 1 }) }",
       {
         message:
-          "no bound of 'T' declares an associated const 'CAP' — a fixed-array length reads a bound trait's const, and none of ('A') declares it",
+          "no bound of 'T' declares an associated const 'CAP' — a fixed-array length reads a bound trait's const (a supertrait's included), and none of ('A') declares it",
         code: "E0230",
         start: 138,
         end: 141,

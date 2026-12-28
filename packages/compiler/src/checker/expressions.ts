@@ -796,6 +796,16 @@ return class extends Base {
       }
       return { kind: "error" };
     }
+    // The projection chain's expression-position const read
+    // (`T.Compute.LANES`): a three-segment path whose head is a bound type
+    // parameter, whose middle names one of its bounds' associated types,
+    // and whose tail a const of the bounds that type carries — the same
+    // fold the two-segment read answers, one hop deeper. The shape owns the
+    // refusal when the const does not resolve.
+    if (expr.segments.length === 3) {
+      const constRead = this.tryReadBoundConstPath(expr);
+      if (constRead !== undefined) return constRead;
+    }
     // A constructor prefix under further dots (`Option.None.unwrap()`) is a
     // ctor value with an ordinary method walk over it — split and read as
     // the field chain it is.

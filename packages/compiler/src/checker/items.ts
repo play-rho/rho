@@ -600,14 +600,26 @@ return class extends Base {
       const member = te.name.slice(dot + 1);
       if (params.includes(head)) {
         const bound = bounds?.find((b) => b.param === head);
-        const declaring = (bound?.traits ?? []).filter(
-          (t) => this.assocMemberOf(this.traits.get(t.name) ?? { kind: "TraitDecl", isPub: true, name: "<error>", nameSpan: { start: 0, end: 0 }, methods: [], span: { start: 0, end: 0 } }, member) === "type",
+        // The bound's traits and their supertraits: every trait the bound
+        // reaches offers its members to the projections the declaration's
+        // types spell (`T.Store` under `[T: Dtype]` reads Cell's member).
+        const closure: string[] = [];
+        for (const t of bound?.traits ?? []) {
+          if (!this.traits.has(t.name)) continue;
+          if (!closure.includes(t.name)) closure.push(t.name);
+          for (const sup of this.supertraitClosure(t.name)) {
+            if (this.traits.has(sup) && !closure.includes(sup)) closure.push(sup);
+          }
+        }
+        const emptyTrait: TraitDecl = { kind: "TraitDecl", isPub: true, name: "<error>", nameSpan: { start: 0, end: 0 }, methods: [], span: { start: 0, end: 0 } };
+        const declaring = closure.filter(
+          (t) => this.assocMemberOf(this.traits.get(t) ?? emptyTrait, member) === "type",
         );
         if (declaring.length === 0) {
           this.error(
             bound === undefined
               ? `the projection '${te.name}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to '${head}' on the declaration`
-              : `no bound of '${head}' declares an associated type '${member}' — the bound traits (${bound.traits.map((t) => `'${t.name}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`,
+              : `no bound of '${head}' declares an associated type '${member}' — the bound traits (${closure.map((t) => `'${t}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`,
             te.span,
             "E0207",
           );

@@ -1795,6 +1795,31 @@ class Parser {
         const nameTok = this.expect("Ident", "associated type name");
         const name = nameTok?.text ?? RECOVERY_NAME;
         const nameSpan = nameTok?.span ?? kw.span;
+        // The bound list after the name (`type Compute: Numeric;`): every
+        // impl's binding must implement each bound trait, and the
+        // projection's own members (`Self.Compute.Vec`) resolve through the
+        // bounds the declaration carries. The shape is the type parameter's
+        // bound list — trait names, `+`-separated — and a binding's `=`
+        // keeps the impl-side spelling refusal below.
+        let bounds: { name: string; nameSpan: Span }[] | undefined;
+        if (this.eat("Colon")) {
+          bounds = [];
+          while (!this.at("Semi") && !this.at("RBrace") && !this.atEof()) {
+            const traitTok = this.expect("Ident", "trait name in the bound");
+            if (!traitTok) break;
+            let tName = traitTok.text;
+            let tSpan = traitTok.span;
+            while (this.at("Dot") && this.peek(1).kind === "Ident") {
+              this.advance();
+              const seg = this.expect("Ident", "trait name after '.' in bound");
+              if (!seg) break;
+              tName = `${tName}.${seg.text}`;
+              tSpan = mergeSpans(tSpan, seg.span);
+            }
+            bounds.push({ name: tName, nameSpan: tSpan });
+            if (!this.eat("Plus")) break;
+          }
+        }
         if (this.at("Eq")) {
           this.error(
             "an associated type in a trait body takes no default — every impl of the trait binds it: write 'type " + name + ";' here and 'type " + name + " = <the type>;' in the impl",
@@ -1811,6 +1836,7 @@ class Parser {
           kind: "AssocTypeDecl",
           name,
           nameSpan,
+          ...(bounds !== undefined ? { bounds } : {}),
           span: mergeSpans(kw.span, semi?.span ?? this.prev().span),
         });
         if (this.pos === before) this.advance();

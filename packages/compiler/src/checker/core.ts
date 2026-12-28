@@ -2096,7 +2096,9 @@ export interface Checker {
   checkCallExpr(expr: CallExpr, expected: RhoType | undefined): RhoType;
   checkCallExprResolved(expr: CallExpr, expected: RhoType | undefined): RhoType;
   tryCheckReceiverlessMemberCall(expr: CallExpr, path: PathExpr, _expected: RhoType | undefined): RhoType | undefined;
+  tryCheckProjectionMemberCall(expr: CallExpr, path: PathExpr, expected: RhoType | undefined): RhoType | undefined;
   boundMemberProvider(head: string, member: string): { traitName: string; req: TraitMethodSig } | undefined;
+  memberProviderInTraits(ordered: string[], member: string): { traitName: string; req: TraitMethodSig } | undefined;
   receiverlessMemberProviderInTraits(concrete: RhoType, member: string): { traitName: string; req: TraitMethodSig } | undefined;
   resolveRegisteredReceiverlessCall(
     expr: CallExpr,

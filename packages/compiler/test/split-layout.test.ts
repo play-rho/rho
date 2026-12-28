@@ -225,8 +225,12 @@ describe("the split packages' layout law", () => {
           // checker/items.ts with the dyn why-voice's receiverless clause
           // and the member-shape law's comment (2852 lines measured on this
           // union).
-          lines <= 2856,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2856; the monolith is reforming`,
+          // +16 more (2856 → 2872): the numeric protocol's landing grew
+          // checker/items.ts with the projection validation walk reading
+          // the bound's supertrait closure (T.Store under [T: Dtype]
+          // names Cell's member; 2864 lines measured on this union).
+          lines <= 2872,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2872; the monolith is reforming`,
         );
       }
     }
