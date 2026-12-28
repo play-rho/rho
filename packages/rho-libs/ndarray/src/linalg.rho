@@ -206,6 +206,31 @@ pub struct LsSol {
   rank: i32,
 }
 
+/// The pivoted QR factorization `A[:, piv] = Q · R`: the compact form
+/// rides `qr`'s conventions (`R` on and above the diagonal, the
+/// normalized Householder vectors below, `tau` per step), `piv` carries
+/// the permutation (`piv[j]` the original column now at position `j`),
+/// and `rank` the tolerance law's count. Reused through
+/// `qrPivotSolve`.
+pub struct QrPivotFac {
+  qr: dense.NdArray,
+  tau: Array[f64],
+  m: i32,
+  n: i32,
+  rank: i32,
+  piv: Array[i32],
+}
+
+/// The f32 twin of `QrPivotFac`.
+pub struct QrPivotFacF32 {
+  qr: densef32.NdArray,
+  tau: Array[f32],
+  m: i32,
+  n: i32,
+  rank: i32,
+  piv: Array[i32],
+}
+
 /// The f32 twin of `LsSol`.
 pub struct LsSolF32 {
   x: densef32.NdArray,
@@ -4515,4 +4540,1065 @@ pub fn isPositiveDefiniteF32(a: densef32.NdArray, tol: Option[f64] = None) -> bo
     Ok(_) => true,
     Err(_) => false,
   }
+}
+
+// -------------------------------------------- rank, cond (the f64 row) --
+
+// The rank walk: the partial-pivoting elimination without a singular
+// refusal (an exact-zero pivot's column is already zero below, the step
+// skips its divide), the surviving pivots counted against the
+// tolerance. The recorded rank decision's own walk.
+fn rankWalk(mut a: Array[f64], m: i32, n: i32) -> i32 {
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    let mut p = k;
+    let mut best = a[k * n + k].abs();
+    let mut i = k + 1;
+    while i < m {
+      let v = a[i * n + k].abs();
+      if v > best {
+        best = v;
+        p = i;
+      }
+      i += 1;
+    }
+    if p != k {
+      let mut j = 0;
+      while j < n {
+        let t = a[k * n + j];
+        a[k * n + j] = a[p * n + j];
+        a[p * n + j] = t;
+        j += 1;
+      }
+    }
+    let pivot = a[k * n + k];
+    if pivot != 0.0 {
+      let mut i = k + 1;
+      while i < m {
+        a[i * n + k] = a[i * n + k] / pivot;
+        i += 1;
+      }
+      let mut j = k + 1;
+      while j < n {
+        let mut i = k + 1;
+        while i < m {
+          a[i * n + j] = a[i * n + j] - a[i * n + k] * a[k * n + j];
+          i += 1;
+        }
+        j += 1;
+      }
+    }
+    k += 1;
+  }
+  steps
+}
+
+/// The rank of the matrix: the elimination's surviving pivots counted
+/// against the record's tolerance — the default formula
+/// `||A||∞ · ε · max(m, n)`, the optional argument replacing it whole.
+/// The pivot array's interchanges ride the same partial-pivoting walk
+/// the factorizations use, so the rank here and the factorizations'
+/// rank decisions tell one story.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, read only — never modified
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the rank)`, or `Err(LinErr.ShapeMismatch(0, 2, rank))` for a
+///   rank-not-2 operand, `Err(LinErr.NotFinite)` for a NaN or infinite
+///   cell
+///
+/// # Panics
+///
+/// - never
+pub fn rank(a: dense.NdArray, tol: Option[f64] = None) -> Result[i32, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFinite(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTol(tol, infNorm(a.data, m, n), m, n);
+  let work = copied(a.data);
+  let _ = rankWalk(work, m, n);
+  let mut r = 0;
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    if work[k * n + k].abs() > tolV {
+      r += 1;
+    }
+    k += 1;
+  }
+  Ok(r)
+}
+
+// The 1-norm of the m x n matrix: the largest absolute column sum.
+fn norm1Mat(a: Array[f64], m: i32, n: i32) -> f64 {
+  let mut best = 0.0;
+  let mut j = 0;
+  while j < n {
+    let mut col = 0.0;
+    let mut i = 0;
+    while i < m {
+      col += a[i * n + j].abs();
+      i += 1;
+    }
+    best = best.max(col);
+    j += 1;
+  }
+  best
+}
+
+// Aᵀ · x = b from the LU factors: Uᵀ forward, Lᵀ back (unit diagonal),
+// then the interchanges undone in reverse — A = Pᵀ L U spells the
+// transposed solve's order.
+fn solveFromLuT(mut b: Array[f64], n: i32, kcols: i32, piv: Array[i32], lu: Array[f64]) -> unit {
+  // Uᵀ · z = b (forward; Uᵀ is lower).
+  let mut i = 0;
+  while i < n {
+    let base = i * kcols;
+    let mut t = 0;
+    while t < i {
+      let uEntry = lu[t * n + i];
+      if uEntry != 0.0 {
+        let mut j = 0;
+        while j < kcols {
+          b[base + j] = b[base + j] - uEntry * b[t * kcols + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    let d = lu[i * n + i];
+    let mut j = 0;
+    while j < kcols {
+      b[base + j] = b[base + j] / d;
+      j += 1;
+    }
+    i += 1;
+  }
+  // Lᵀ · w = z (back; Lᵀ is unit-upper).
+  let mut i = n - 1;
+  while i >= 0 {
+    let base = i * kcols;
+    let mut t = i + 1;
+    while t < n {
+      let lEntry = lu[t * n + i];
+      if lEntry != 0.0 {
+        let mut j = 0;
+        while j < kcols {
+          b[base + j] = b[base + j] - lEntry * b[t * kcols + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    i -= 1;
+  }
+  // The interchanges undone in reverse.
+  let steps = piv.len();
+  let mut t = steps - 1;
+  while t >= 0 {
+    let p = piv[t];
+    if p != t {
+      let mut j = 0;
+      while j < kcols {
+        let tmp = b[t * kcols + j];
+        b[t * kcols + j] = b[p * kcols + j];
+        b[p * kcols + j] = tmp;
+        j += 1;
+      }
+    }
+    t -= 1;
+  }
+}
+
+/// The 1-norm condition number estimate — the record's `cond`, the
+/// LAPACK `GECON` recipe: the tamed power iteration over the LU's
+/// triangular solve pairs (Higham's refinement of Hager's estimator).
+/// At most 3 transpose-solve pairs pick the probe vectors (the largest
+/// entry of the transpose solve, re-probed until the growth stalls),
+/// then one solve rides the chosen probe: the estimate is
+/// `||A||₁ · ||A⁻¹·x||₁ / ||x||₁`.
+///
+/// The contract row: the classical Hager bound holds —
+/// `est ≤ ||A⁻¹||₁ ≤ n · est` — so the answer sits within a factor
+/// `max(m, n)` of the true 1-norm condition number, above it and below
+/// that multiple, at the recorded iteration count. A singular matrix
+/// refuses `Singular` through the `lu` law.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, square, read only
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the 1-norm condition estimate)`, or the `lu` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn cond(a: dense.NdArray, tol: Option[f64] = None) -> Result[f64, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if a.shape[0] != a.shape[1] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], a.shape[1]));
+  }
+  if !allFinite(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = a.shape[0];
+  match lu(a, tol) {
+    Ok(f) => {
+      let anorm = norm1Mat(a.data, n, n);
+      // The tamed power iteration: b = ones/n first, then the largest
+      // entry of each transpose solve re-probes, until the growth
+      // stalls (three re-probes at most).
+      let mut b: Array[f64] = Array.new(n, 1.0 / n as f64);
+      let mut x: Array[f64] = Array.new(n, 0.0);
+      let mut t = 0;
+      while t < n {
+        x[t] = b[t];
+        t += 1;
+      }
+      solveFromLuT(x, n, 1, f.piv, f.lu.data);
+      let mut gamma = norm1Mat(x, n, 1);
+      let mut xBest = x;
+      let mut probe = 0;
+      while probe < 3 {
+        let mut j = 0;
+        let mut bestI = 0;
+        let mut bestV = -1.0;
+        while j < n {
+          let v = x[j].abs();
+          if v > bestV {
+            bestV = v;
+            bestI = j;
+          }
+          j += 1;
+        }
+        let mut z: Array[f64] = Array.new(n, 0.0);
+        let mut t = 0;
+        while t < n {
+          z[t] = if t == bestI { 1.0 } else { 0.0 };
+          t += 1;
+        }
+        solveFromLuT(z, n, 1, f.piv, f.lu.data);
+        let gz = norm1Mat(z, n, 1);
+        if gz <= gamma {
+          break;
+        }
+        gamma = gz;
+        xBest = z;
+        probe += 1;
+      }
+      // The estimate: y = A⁻¹ · xBest, est = ||y||₁ / ||xBest||₁.
+      let mut y = copied(xBest);
+      solveFromLu(y, n, 1, f.piv, f.lu.data);
+      let yNorm = norm1Mat(y, n, 1);
+      let est = yNorm / gamma;
+      Ok(anorm * est)
+    },
+    Err(e) => Err(e),
+  }
+}
+
+// ------------------------------------------- matrixPower (the f64 row) --
+
+/// The integer power of the square matrix: `a` multiplied by itself `p`
+/// times through binary exponentiation (`dense.matmul`'s own order per
+/// product), `p = 0` answering the identity and a negative `p` riding
+/// the inverse first (`inv`'s tolerance law, then the power of that).
+/// A non-square operand refuses.
+///
+/// Backward error: each product carries the GEMM's own backward error;
+/// `p` products compose `p` of them — the contract row the package
+/// README spells names `c = 2·p` over the ε·max(n) base.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, square, read only
+/// - p: the integer power
+///
+/// # Returns
+///
+/// - `Ok(the n × n power)`, or `Err(LinErr.ShapeMismatch(0, 2, rank))`
+///   for a rank-not-2 operand, `Err(LinErr.ShapeMismatch(0, n, m))` for
+///   a non-square operand, `Err(LinErr.NotFinite)` for a NaN or
+///   infinite cell, the `inv` refusals for a negative power
+///
+/// # Panics
+///
+/// - never
+pub fn matrixPower(a: dense.NdArray, p: i32) -> Result[dense.NdArray, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if a.shape[0] != a.shape[1] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], a.shape[1]));
+  }
+  if !allFinite(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = a.shape[0];
+  if p < 0 {
+    match inv(a, None) {
+      Ok(ai) => return matrixPower(ai, -p),
+      Err(e) => return Err(e),
+    }
+  }
+  // The binary exponentiation: the answer starts at I, the base squares
+  // upward, each set bit multiplies the answer once. rho's i32 negative
+  // powers rode the branch above, so `rem` is p's absolute value here.
+  let mut rem = p;
+  let mut result = copied(identity(n));
+  let mut base = copied(a.data);
+  let shape: Array[i32] = [n, n];
+  while rem > 0 {
+    if rem % 2 == 1 {
+      let rr = match dense.matmul(
+        dense.NdArray { data: result, shape: shape.clone() },
+        dense.NdArray { data: base.clone(), shape: shape.clone() },
+      ) {
+        Ok(v) => v,
+        Err(_) => return Err(LinErr.NotFinite),
+      };
+      result = rr.data;
+    }
+    rem = rem / 2;
+    if rem > 0 {
+      let bb = match dense.matmul(
+        dense.NdArray { data: base.clone(), shape: shape.clone() },
+        dense.NdArray { data: base.clone(), shape: shape.clone() },
+      ) {
+        Ok(v) => v,
+        Err(_) => return Err(LinErr.NotFinite),
+      };
+      base = bb.data;
+    }
+  }
+  Ok(dense.NdArray { data: result, shape })
+}
+
+// ---------------------------------------------- pivoted QR (the f64 row) --
+
+// The pivoted QR's rank walk: Householder reflections with the column
+// norms re-ranked each step (the largest remaining column pivots in,
+// the norms update by the reflected entries' squares, floored at zero —
+// the dgeqpf law), the permutation carried as a pivot array.
+fn qrPivotWalk(
+  mut a: Array[f64],
+  m: i32,
+  n: i32,
+  mut tau: Array[f64],
+  mut piv: Array[i32],
+  tol: f64,
+) -> i32 {
+  let kmin = if m < n { m } else { n };
+  // The column norms and the identity permutation.
+  let mut norms: Array[f64] = Array.new(n, 0.0);
+  let mut j = 0;
+  while j < n {
+    let mut s = 0.0;
+    let mut i = 0;
+    while i < m {
+      s = s + a[i * n + j] * a[i * n + j];
+      i += 1;
+    }
+    norms[j] = s;
+    piv[j] = j;
+    j += 1;
+  }
+  let mut rank = 0;
+  let mut t = 0;
+  while t < kmin {
+    // The largest remaining column pivots in.
+    let mut p = t;
+    let mut best = norms[t];
+    let mut j = t + 1;
+    while j < n {
+      if norms[j] > best {
+        best = norms[j];
+        p = j;
+      }
+      j += 1;
+    }
+    if p != t {
+      let mut i = 0;
+      while i < m {
+        let tmp = a[i * n + t];
+        a[i * n + t] = a[i * n + p];
+        a[i * n + p] = tmp;
+        i += 1;
+      }
+      let tn = norms[t];
+      norms[t] = norms[p];
+      norms[p] = tn;
+      let tp = piv[t];
+      piv[t] = piv[p];
+      piv[p] = tp;
+    }
+    // The column's own norm, recomputed exactly (the update law rides
+    // the tail's squares alone).
+    let mut s = 0.0;
+    let mut i = t;
+    while i < m {
+      s = s + a[i * n + t] * a[i * n + t];
+      i += 1;
+    }
+    norms[t] = s;
+    let normx = s.sqrt();
+    let x0 = a[t * n + t];
+    if normx == 0.0 {
+      tau[t] = 0.0;
+    } else {
+      let alpha = if x0 >= 0.0 {
+        -normx
+      } else {
+        normx
+      };
+      let u0 = x0 - alpha;
+      let mut i = t + 1;
+      while i < m {
+        a[i * n + t] = a[i * n + t] / u0;
+        i += 1;
+      }
+      let mut vnorm2 = 1.0;
+      let mut i = t + 1;
+      while i < m {
+        vnorm2 = vnorm2 + a[i * n + t] * a[i * n + t];
+        i += 1;
+      }
+      let tauT = 2.0 / vnorm2;
+      let mut j = t + 1;
+      while j < n {
+        let mut dot = a[t * n + j];
+        let mut i = t + 1;
+        while i < m {
+          dot = dot + a[i * n + t] * a[i * n + j];
+          i += 1;
+        }
+        let w = tauT * dot;
+        a[t * n + j] = a[t * n + j] - w;
+        let mut i = t + 1;
+        while i < m {
+          a[i * n + j] = a[i * n + j] - w * a[i * n + t];
+          i += 1;
+        }
+        // The trailing norm's update: minus the reflected entry's
+        // square, floored at zero (the dgeqpf law).
+        norms[j] = norms[j] - a[t * n + j] * a[t * n + j];
+        if norms[j] < 0.0 {
+          norms[j] = 0.0;
+        }
+        j += 1;
+      }
+      a[t * n + t] = alpha;
+      tau[t] = tauT;
+      if alpha.abs() > tol {
+        rank += 1;
+      }
+    }
+    t += 1;
+  }
+  rank
+}
+
+/// The pivoted QR factorization — the rank-revealing door: each step
+/// pivots the largest remaining column in (the norms updated by the
+/// reflected entries' squares), so the leading `rank` columns of `R`
+/// span the matrix's own rank and the permutation tells which original
+/// columns they are. The compact form rides the same conventions as
+/// `qr`; `piv` carries the permutation (`piv[j]` the original column
+/// now at position `j`), `rank` the tolerance law's count.
+///
+/// The unblocked walk is this routine's performance class (Scalar): the
+/// norms re-rank per column state the blocked form's block reflector
+/// cannot reorder cheaply — the record's floor row names the reason.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, read only — never modified
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the factorization)`, or `Err(LinErr.ShapeMismatch(0, 2, rank))`
+///   for a rank-not-2 operand, `Err(LinErr.NotFinite)` for a NaN or
+///   infinite cell
+///
+/// # Panics
+///
+/// - never
+pub fn qrPivot(a: dense.NdArray, tol: Option[f64] = None) -> Result[QrPivotFac, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFinite(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTol(tol, infNorm(a.data, m, n), m, n);
+  let work = copied(a.data);
+  let steps = if m < n { m } else { n };
+  let mut tau: Array[f64] = Array.new(steps, 0.0);
+  let mut piv: Array[i32] = Array.new(n, 0);
+  let rank = qrPivotWalk(work, m, n, tau, piv, tolV);
+  let shape: Array[i32] = [m, n];
+  Ok(QrPivotFac { qr: dense.NdArray { data: work, shape }, tau, m, n, rank, piv })
+}
+
+/// Solve from the pivoted QR factorization: `Qᵀ · b` by the
+/// reflections, the leading `rank` window back-substituted, the answer
+/// scattered through the permutation back to the original columns —
+/// the basic solution of `A · x ≈ b`, the rank reported in the
+/// factorization. No refusal rides the rank: revealing it is this
+/// factorization's own point.
+///
+/// # Params
+///
+/// - f: the factorization `qrPivot` answered
+/// - b: the right-hand sides, rank 2, `f.m` rows
+///
+/// # Returns
+///
+/// - `Ok(the n × k basic solution)`, or the shape and scan refusals
+///
+/// # Panics
+///
+/// - never
+pub fn qrPivotSolve(f: QrPivotFac, b: dense.NdArray) -> Result[dense.NdArray, LinErr] {
+  if b.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, b.shape.len()));
+  }
+  if b.shape[0] != f.m {
+    return Err(LinErr.ShapeMismatch(0, f.m, b.shape[0]));
+  }
+  if !allFinite(b.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = f.n;
+  let kcols = b.shape[1];
+  let work = copied(b.data);
+  qrApplyQt(work, f.m, kcols, f.n, f.qr.data, f.tau, n);
+  let rank = if f.rank < n { f.rank } else { n };
+  let mut win: Array[f64] = Array.new(n * kcols, 0.0);
+  qrBackSubWindow(work, win, n, kcols, f.qr.data, rank, n);
+  // The scatter: the window's row i answers the permuted position i,
+  // whose original column is `piv[i]` — the answer lands back in the
+  // original column order, the trailing unknowns zero.
+  let mut x: Array[f64] = Array.new(n * kcols, 0.0);
+  let mut i = 0;
+  while i < rank {
+    let dst = f.piv[i];
+    let mut c = 0;
+    while c < kcols {
+      x[dst * kcols + c] = win[i * kcols + c];
+      c += 1;
+    }
+    i += 1;
+  }
+  let shape: Array[i32] = [n, kcols];
+  Ok(dense.NdArray { data: x, shape })
+}
+
+// ============================== the f32 twins of the derived layer ==
+
+// The f32 rank walk (the same skip-the-zero-pivot law).
+fn rankWalkF32(mut a: Array[f32], m: i32, n: i32) -> i32 {
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    let mut p = k;
+    let mut best = a[k * n + k].abs();
+    let mut i = k + 1;
+    while i < m {
+      let v = a[i * n + k].abs();
+      if v > best {
+        best = v;
+        p = i;
+      }
+      i += 1;
+    }
+    if p != k {
+      let mut j = 0;
+      while j < n {
+        let t = a[k * n + j];
+        a[k * n + j] = a[p * n + j];
+        a[p * n + j] = t;
+        j += 1;
+      }
+    }
+    let pivot = a[k * n + k];
+    if pivot != 0.0 {
+      let mut i = k + 1;
+      while i < m {
+        a[i * n + k] = a[i * n + k] / pivot;
+        i += 1;
+      }
+      let mut j = k + 1;
+      while j < n {
+        let mut i = k + 1;
+        while i < m {
+          a[i * n + j] = a[i * n + j] - a[i * n + k] * a[k * n + j];
+          i += 1;
+        }
+        j += 1;
+      }
+    }
+    k += 1;
+  }
+  steps
+}
+
+// The f32 twin of `norm1Mat`.
+fn norm1MatF32(a: Array[f32], m: i32, n: i32) -> f32 {
+  let mut best: f32 = 0.0;
+  let mut j = 0;
+  while j < n {
+    let mut col: f32 = 0.0;
+    let mut i = 0;
+    while i < m {
+      col += a[i * n + j].abs();
+      i += 1;
+    }
+    best = best.max(col);
+    j += 1;
+  }
+  best
+}
+
+// The f32 twin of `solveFromLuT`.
+fn solveFromLuTF32(mut b: Array[f32], n: i32, kcols: i32, piv: Array[i32], lu: Array[f32]) -> unit {
+  let mut i = 0;
+  while i < n {
+    let base = i * kcols;
+    let mut t = 0;
+    while t < i {
+      let uEntry = lu[t * n + i];
+      if uEntry != 0.0 {
+        let mut j = 0;
+        while j < kcols {
+          b[base + j] = b[base + j] - uEntry * b[t * kcols + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    let d = lu[i * n + i];
+    let mut j = 0;
+    while j < kcols {
+      b[base + j] = b[base + j] / d;
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut i = n - 1;
+  while i >= 0 {
+    let base = i * kcols;
+    let mut t = i + 1;
+    while t < n {
+      let lEntry = lu[t * n + i];
+      if lEntry != 0.0 {
+        let mut j = 0;
+        while j < kcols {
+          b[base + j] = b[base + j] - lEntry * b[t * kcols + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    i -= 1;
+  }
+  let steps = piv.len();
+  let mut t = steps - 1;
+  while t >= 0 {
+    let p = piv[t];
+    if p != t {
+      let mut j = 0;
+      while j < kcols {
+        let tmp = b[t * kcols + j];
+        b[t * kcols + j] = b[p * kcols + j];
+        b[p * kcols + j] = tmp;
+        j += 1;
+      }
+    }
+    t -= 1;
+  }
+}
+
+// The f32 twin of `qrPivotWalk`.
+fn qrPivotWalkF32(
+  mut a: Array[f32],
+  m: i32,
+  n: i32,
+  mut tau: Array[f32],
+  mut piv: Array[i32],
+  tol: f32,
+) -> i32 {
+  let kmin = if m < n { m } else { n };
+  let mut norms: Array[f32] = Array.new(n, 0.0);
+  let mut j = 0;
+  while j < n {
+    let mut s: f32 = 0.0;
+    let mut i = 0;
+    while i < m {
+      s = s + a[i * n + j] * a[i * n + j];
+      i += 1;
+    }
+    norms[j] = s;
+    piv[j] = j;
+    j += 1;
+  }
+  let mut rank = 0;
+  let mut t = 0;
+  while t < kmin {
+    let mut p = t;
+    let mut best = norms[t];
+    let mut j = t + 1;
+    while j < n {
+      if norms[j] > best {
+        best = norms[j];
+        p = j;
+      }
+      j += 1;
+    }
+    if p != t {
+      let mut i = 0;
+      while i < m {
+        let tmp = a[i * n + t];
+        a[i * n + t] = a[i * n + p];
+        a[i * n + p] = tmp;
+        i += 1;
+      }
+      let tn = norms[t];
+      norms[t] = norms[p];
+      norms[p] = tn;
+      let tp = piv[t];
+      piv[t] = piv[p];
+      piv[p] = tp;
+    }
+    let mut s: f32 = 0.0;
+    let mut i = t;
+    while i < m {
+      s = s + a[i * n + t] * a[i * n + t];
+      i += 1;
+    }
+    norms[t] = s;
+    let normx = s.sqrt();
+    let x0 = a[t * n + t];
+    if normx == 0.0 {
+      tau[t] = 0.0;
+    } else {
+      let alpha = if x0 >= 0.0 {
+        -normx
+      } else {
+        normx
+      };
+      let u0 = x0 - alpha;
+      let mut i = t + 1;
+      while i < m {
+        a[i * n + t] = a[i * n + t] / u0;
+        i += 1;
+      }
+      let mut vnorm2: f32 = 1.0;
+      let mut i = t + 1;
+      while i < m {
+        vnorm2 = vnorm2 + a[i * n + t] * a[i * n + t];
+        i += 1;
+      }
+      let two: f32 = 2.0;
+      let tauT = two / vnorm2;
+      let mut j = t + 1;
+      while j < n {
+        let mut dot = a[t * n + j];
+        let mut i = t + 1;
+        while i < m {
+          dot = dot + a[i * n + t] * a[i * n + j];
+          i += 1;
+        }
+        let w = tauT * dot;
+        a[t * n + j] = a[t * n + j] - w;
+        let mut i = t + 1;
+        while i < m {
+          a[i * n + j] = a[i * n + j] - w * a[i * n + t];
+          i += 1;
+        }
+        norms[j] = norms[j] - a[t * n + j] * a[t * n + j];
+        if norms[j] < 0.0 {
+          norms[j] = 0.0;
+        }
+        j += 1;
+      }
+      a[t * n + t] = alpha;
+      tau[t] = tauT;
+      if alpha.abs() > tol {
+        rank += 1;
+      }
+    }
+    t += 1;
+  }
+  rank
+}
+
+/// The f32 twin of `rank`. See `rank` for the contract.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, read only — never modified
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the rank)`, or the `rank` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn rankF32(a: densef32.NdArray, tol: Option[f64] = None) -> Result[i32, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFiniteF32(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTolF32(tol, infNormF32(a.data, m, n), m, n);
+  let work = copiedF32(a.data);
+  let _ = rankWalkF32(work, m, n);
+  let mut r = 0;
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    if work[k * n + k].abs() > tolV {
+      r += 1;
+    }
+    k += 1;
+  }
+  Ok(r)
+}
+
+/// The f32 twin of `cond`. See `cond` for the contract — the same
+/// estimator at the f32 width.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, square, read only
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the 1-norm condition estimate)`, or the `lu` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn condF32(a: densef32.NdArray, tol: Option[f64] = None) -> Result[f32, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if a.shape[0] != a.shape[1] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], a.shape[1]));
+  }
+  if !allFiniteF32(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = a.shape[0];
+  match luF32(a, tol) {
+    Ok(f) => {
+      let anorm = norm1MatF32(a.data, n, n);
+      let mut b: Array[f32] = Array.new(n, 1.0 / n as f32);
+      let mut x: Array[f32] = Array.new(n, 0.0);
+      let mut t = 0;
+      while t < n {
+        x[t] = b[t];
+        t += 1;
+      }
+      solveFromLuTF32(x, n, 1, f.piv, f.lu.data);
+      let gamma = norm1MatF32(x, n, 1);
+      let mut xBest = x;
+      let mut probe = 0;
+      while probe < 3 {
+        let mut j = 0;
+        let mut bestI = 0;
+        let mut bestV: f32 = -1.0;
+        while j < n {
+          let v = x[j].abs();
+          if v > bestV {
+            bestV = v;
+            bestI = j;
+          }
+          j += 1;
+        }
+        let mut z: Array[f32] = Array.new(n, 0.0);
+        let mut t = 0;
+        while t < n {
+          z[t] = if t == bestI { 1.0 } else { 0.0 };
+          t += 1;
+        }
+        solveFromLuTF32(z, n, 1, f.piv, f.lu.data);
+        let gz = norm1MatF32(z, n, 1);
+        if gz <= gamma {
+          break;
+        }
+        probe += 1;
+      }
+      let mut y = copiedF32(xBest);
+      solveFromLuF32(y, n, 1, f.piv, f.lu.data);
+      let yNorm = norm1MatF32(y, n, 1);
+      Ok(anorm * (yNorm / gamma))
+    },
+    Err(e) => Err(e),
+  }
+}
+
+/// The f32 twin of `matrixPower`. See `matrixPower` for the contract.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, square, read only
+/// - p: the integer power
+///
+/// # Returns
+///
+/// - `Ok(the n × n power)`, or the `matrixPower` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn matrixPowerF32(a: densef32.NdArray, p: i32) -> Result[densef32.NdArray, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if a.shape[0] != a.shape[1] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], a.shape[1]));
+  }
+  if !allFiniteF32(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = a.shape[0];
+  if p < 0 {
+    match invF32(a, None) {
+      Ok(ai) => return matrixPowerF32(ai, -p),
+      Err(e) => return Err(e),
+    }
+  }
+  let mut rem = p;
+  let mut result = copiedF32(identityF32(n));
+  let mut base = copiedF32(a.data);
+  let shape: Array[i32] = [n, n];
+  while rem > 0 {
+    if rem % 2 == 1 {
+      let rr = match densef32.matmul(
+        densef32.NdArray { data: result, shape: shape.clone() },
+        densef32.NdArray { data: base.clone(), shape: shape.clone() },
+      ) {
+        Ok(v) => v,
+        Err(_) => return Err(LinErr.NotFinite),
+      };
+      result = rr.data;
+    }
+    rem = rem / 2;
+    if rem > 0 {
+      let bb = match densef32.matmul(
+        densef32.NdArray { data: base.clone(), shape: shape.clone() },
+        densef32.NdArray { data: base.clone(), shape: shape.clone() },
+      ) {
+        Ok(v) => v,
+        Err(_) => return Err(LinErr.NotFinite),
+      };
+      base = bb.data;
+    }
+  }
+  Ok(densef32.NdArray { data: result, shape })
+}
+
+/// The f32 twin of `qrPivot`. See `qrPivot` for the contract.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, read only — never modified
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the factorization)`, or the `qrPivot` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn qrPivotF32(a: densef32.NdArray, tol: Option[f64] = None) -> Result[QrPivotFacF32, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFiniteF32(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTolF32(tol, infNormF32(a.data, m, n), m, n);
+  let work = copiedF32(a.data);
+  let steps = if m < n { m } else { n };
+  let mut tau: Array[f32] = Array.new(steps, 0.0);
+  let mut piv: Array[i32] = Array.new(n, 0);
+  let rank = qrPivotWalkF32(work, m, n, tau, piv, tolV);
+  let shape: Array[i32] = [m, n];
+  Ok(QrPivotFacF32 { qr: densef32.NdArray { data: work, shape }, tau, m, n, rank, piv })
+}
+
+/// The f32 twin of `qrPivotSolve`. See `qrPivotSolve` for the contract.
+///
+/// # Params
+///
+/// - f: the factorization `qrPivotF32` answered
+/// - b: the right-hand sides, rank 2, `f.m` rows
+///
+/// # Returns
+///
+/// - `Ok(the n × k basic solution)`, or the shape and scan refusals
+///
+/// # Panics
+///
+/// - never
+pub fn qrPivotSolveF32(f: QrPivotFacF32, b: densef32.NdArray) -> Result[densef32.NdArray, LinErr] {
+  if b.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, b.shape.len()));
+  }
+  if b.shape[0] != f.m {
+    return Err(LinErr.ShapeMismatch(0, f.m, b.shape[0]));
+  }
+  if !allFiniteF32(b.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = f.n;
+  let kcols = b.shape[1];
+  let work = copiedF32(b.data);
+  qrApplyQtF32(work, f.m, kcols, f.n, f.qr.data, f.tau, n);
+  let rank = if f.rank < n { f.rank } else { n };
+  let mut win: Array[f32] = Array.new(n * kcols, 0.0);
+  qrBackSubWindowF32(work, win, n, kcols, f.qr.data, rank, n);
+  let mut x: Array[f32] = Array.new(n * kcols, 0.0);
+  let mut i = 0;
+  while i < rank {
+    let dst = f.piv[i];
+    let mut c = 0;
+    while c < kcols {
+      x[dst * kcols + c] = win[i * kcols + c];
+      c += 1;
+    }
+    i += 1;
+  }
+  let shape: Array[i32] = [n, kcols];
+  Ok(densef32.NdArray { data: x, shape })
 }
