@@ -13,6 +13,7 @@ import {
   FIXARRAY_METHODS,
   hasConstructorSugar,
   I32_METHODS,
+  RANGE_METHODS,
   I64_METHODS,
   MAP_METHODS,
   OPTION_METHODS,
@@ -87,7 +88,9 @@ type ReceiverInfo =
   | { kind: "set"; typeArgs?: RhoType[] }
   | { kind: "map"; typeArgs?: RhoType[] }
   | { kind: "option"; typeArgs?: RhoType[] }
-  | { kind: "result"; typeArgs?: RhoType[] };
+  | { kind: "result"; typeArgs?: RhoType[] }
+  /** The compiler-provided Range value struct: the four inline fields plus the walk methods. */
+  | { kind: "range" };
 
 export function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
   switch (type.kind) {
@@ -103,6 +106,9 @@ export function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
       if (type.def.slice !== undefined) return { kind: "slice", elem: type.def.slice.elem };
       if (type.def.fixArray !== undefined) return { kind: "fixarray", elem: type.def.fixArray.elem };
       if (type.def.future !== undefined) return { kind: "struct", name: type.def.name, future: type.def.future };
+      // The compiler-provided Range rides its own surface — the walk methods
+      // are the compiler's (no impl block in the document answers them).
+      if (type.def.name === "Range" && type.def.value === true) return { kind: "range" };
       return { kind: "struct", name: type.def.name };
     case "enum":
       if (type.def.genericBase === "Option") return { kind: "option", typeArgs: type.def.typeArgs ?? [] };
@@ -172,6 +178,7 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   if (text.startsWith("Option[")) return { kind: "option" };
   if (text.startsWith("Result[")) return { kind: "result" };
   if (text === "Bytes") return { kind: "bytes" };
+  if (text === "Range") return { kind: "range" };
   if (text === "string") return { kind: "string" };
   if (text === "f64") return { kind: "f64" };
   if (text === "f32") return { kind: "f32" };
@@ -306,6 +313,9 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       methods = RESULT_METHODS;
       typeParamNames = ["T", "E"];
       typeArgs = receiver.typeArgs;
+      break;
+    case "range":
+      methods = RANGE_METHODS;
       break;
     case "f64":
       methods = F64_METHODS;
@@ -969,6 +979,27 @@ function dotCompletionsForReceiver(
   dotOffset: number,
   receiverIdentText: string | undefined,
 ): CompletionItem[] | undefined {
+  if (receiver.kind === "range") {
+    // The compiler-provided Range: the four inline fields and the walk
+    // methods, no impl block in the document answering any of it.
+    const fields: CompletionItem[] = [
+      { label: "start", kind: CompletionItemKind.Field, detail: ".start: i32" },
+      { label: "end", kind: CompletionItemKind.Field, detail: ".end: i32" },
+      { label: "step", kind: CompletionItemKind.Field, detail: ".step: i32" },
+      { label: "flags", kind: CompletionItemKind.Field, detail: ".flags: i32" },
+    ];
+    return defaultImplCompletions(
+      doc,
+      receiver,
+      withCallableModuleFns(
+        doc,
+        receiver,
+        [...fields, ...builtinMethodCompletions(receiver)],
+        dotOffset,
+        receiverIdentText,
+      ),
+    );
+  }
   if (receiver.kind === "struct") {
     // A future's frame fields are the state machine's own (the checker
     // refuses field access), and the type carries no impls: the member

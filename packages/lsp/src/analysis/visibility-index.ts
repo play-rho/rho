@@ -264,7 +264,7 @@ function scopeIndexForFn(
         // Inside the iterable the loop variable does not exist yet.
         const iterable =
           stmt.iterable.kind === "range"
-            ? [stmt.iterable.start, stmt.iterable.end]
+            ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
             : [stmt.iterable.expr];
         if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
           iterable.push(stmt.second.iterable.expr);

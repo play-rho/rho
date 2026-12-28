@@ -4832,9 +4832,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   const src = [
     'import "lib";',
     "",
-    "struct Range { lo: Array[i32], hi: Array[i32] }",
+    "struct Bands { lo: Array[i32], hi: Array[i32] }",
     "enum Mark { Dot, Span(i32) }",
-    "const SPANS: Range = Range { lo: [1, 3, 5], hi: [2, 4, 6] };",
+    "const SPANS: Bands = Bands { lo: [1, 3, 5], hi: [2, 4, 6] };",
     "const PAIR: (i32, i32) = (7, 8);",
     "const MARK: Mark = Mark.Span(8);",
     "",

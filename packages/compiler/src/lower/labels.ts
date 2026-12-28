@@ -114,8 +114,12 @@ return class extends Base {
           break;
         case "SliceExpr":
           visitExpr(expr.object);
-          visitExpr(expr.start);
-          visitExpr(expr.end);
+          if (expr.start !== undefined) visitExpr(expr.start);
+          if (expr.end !== undefined) visitExpr(expr.end);
+          break;
+        case "RangeExpr":
+          if (expr.start !== undefined) visitExpr(expr.start);
+          if (expr.end !== undefined) visitExpr(expr.end);
           break;
         case "TryExpr":
           visitExpr(expr.expr);

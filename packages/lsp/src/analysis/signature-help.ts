@@ -20,6 +20,7 @@ import {
   SET_METHODS,
   SLICE_METHODS,
   STRING_METHODS,
+  RANGE_METHODS,
   WEAK_METHODS,
   type BuiltinMethodSpec,
 } from "@play-rho/compiler/builtins-doc";
@@ -301,6 +302,9 @@ export function builtinMethodsOfTypeName(name: string): readonly BuiltinMethodSp
     case "Weak":
     case "weak":
       return WEAK_METHODS;
+    case "Range":
+    case "range":
+      return RANGE_METHODS;
     case "f64":
       return F64_METHODS;
     case "f32":

@@ -19,6 +19,8 @@ import {
   IdentExpr,
   IfExpr,
   IndexExpr,
+  ForIterable,
+  RangeExpr,
   InterpStringExpr,
   LetStmt,
   LoopExpr,
@@ -305,8 +307,14 @@ return class extends Base {
       case "SliceExpr": {
         const node = expr as SliceExpr;
         this.walkClosureParamUses(node.object, bare, shadowed);
-        this.walkClosureParamUses(node.start, bare, shadowed);
-        this.walkClosureParamUses(node.end, bare, shadowed);
+        if (node.start !== undefined) this.walkClosureParamUses(node.start, bare, shadowed);
+        if (node.end !== undefined) this.walkClosureParamUses(node.end, bare, shadowed);
+        return;
+      }
+      case "RangeExpr": {
+        const node = expr as RangeExpr;
+        if (node.start !== undefined) this.walkClosureParamUses(node.start, bare, shadowed);
+        if (node.end !== undefined) this.walkClosureParamUses(node.end, bare, shadowed);
         return;
       }
       case "TryExpr":
@@ -484,13 +492,13 @@ return class extends Base {
   }
 
   walkForIterable(
-    iterable: { kind: "range"; start: Expr; end: Expr } | { kind: "expr"; expr: Expr },
+    iterable: ForIterable,
     bare: Map<string, ParamInference>,
     shadowed: ReadonlySet<string>,
   ): void {
     if (iterable.kind === "range") {
-      this.walkClosureParamUses(iterable.start, bare, shadowed);
-      this.walkClosureParamUses(iterable.end, bare, shadowed);
+      if (iterable.start !== undefined) this.walkClosureParamUses(iterable.start, bare, shadowed);
+      if (iterable.end !== undefined) this.walkClosureParamUses(iterable.end, bare, shadowed);
     } else {
       this.walkClosureParamUses(iterable.expr, bare, shadowed);
     }
@@ -575,8 +583,15 @@ return class extends Base {
         const node = expr as SliceExpr;
         return (
           this.mentionsClosureParam(node.object, bare, shadowed) ||
-          this.mentionsClosureParam(node.start, bare, shadowed) ||
-          this.mentionsClosureParam(node.end, bare, shadowed)
+          (node.start !== undefined && this.mentionsClosureParam(node.start, bare, shadowed)) ||
+          (node.end !== undefined && this.mentionsClosureParam(node.end, bare, shadowed))
+        );
+      }
+      case "RangeExpr": {
+        const node = expr as RangeExpr;
+        return (
+          (node.start !== undefined && this.mentionsClosureParam(node.start, bare, shadowed)) ||
+          (node.end !== undefined && this.mentionsClosureParam(node.end, bare, shadowed))
         );
       }
       case "TryExpr":
@@ -754,14 +769,14 @@ return class extends Base {
   }
 
   forIterableMentions(
-    iterable: { kind: "range"; start: Expr; end: Expr } | { kind: "expr"; expr: Expr },
+    iterable: ForIterable,
     bare: Map<string, ParamInference>,
     shadowed: ReadonlySet<string>,
   ): boolean {
     if (iterable.kind === "range") {
       return (
-        this.mentionsClosureParam(iterable.start, bare, shadowed) ||
-        this.mentionsClosureParam(iterable.end, bare, shadowed)
+        (iterable.start !== undefined && this.mentionsClosureParam(iterable.start, bare, shadowed)) ||
+        (iterable.end !== undefined && this.mentionsClosureParam(iterable.end, bare, shadowed))
       );
     }
     return this.mentionsClosureParam(iterable.expr, bare, shadowed);

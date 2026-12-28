@@ -224,7 +224,8 @@ export interface BuiltinCallInfo {
     | "set_has"
     | "set_len"
     | "set_remove"
-    | "str_len"
+    | "range_len"
+  | "str_len"
     | "str_chars"
     | "str_char_at"
     | "str_chars_count"
@@ -921,6 +922,10 @@ export interface CheckResult {
   assocUses: readonly AssocUse[];
   /** The mut call sites whose receiver passed the place law (see the set). */
   mutMethodCalls: Set<CallExpr>;
+  /** The range walk's own functions: every pull site emits the walk-entry invariant check first (the record's trap rows). */
+  rangeWalkFns: Set<string>;
+  /** Whether the type is THE compiler-provided `Range` (the def identity, the range law's own). */
+  isRangeType: (type: RhoType) => boolean;
   /** Resolved builtin call info. */
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
   /** The packed-struct view creations resolved to their `View[S]` types, keyed by the call node (the lowering's bounds check and data-pointer word read the elem's packed layout through it). */

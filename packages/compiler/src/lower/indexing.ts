@@ -4,6 +4,7 @@ import {
   AssignStmt,
   IndexExpr,
   IndexTarget,
+  RangeExpr,
   SliceExpr,
 } from "../ast.js";
 import type { Span } from "../span.js";
@@ -12,6 +13,7 @@ import {
   IrInstr,
   IrLocal,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_INVARIANT,
 } from "../ir.js";
 import {
   FixArrayType,
@@ -42,6 +44,54 @@ export function WithIndexing<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
 
   /**
+   * The walk-entry invariant check (the record's range law, the trap rows):
+   * the range value's walk raises the library invariant trap — kind 14, the
+   * std/trap entry's closed set — when the endpoints' flags say either is
+   * unset, or the step is zero, or the step is i32's minimum (its negation
+   * would overflow the reversed walk). Every site that pulls the walk emits
+   * this once before the first pull, the record carrying the range's flags
+   * word and step word and the site naming the user's spelling (the `for`
+   * header's iterable, the direct `next` call). A bad range never walks.
+   */
+  emitRangeWalkInvariantCheck(recv: IrLocal, span: Span): void {
+    const flagsT = this.newTemp(I32_TYPE, "rangeWalkFlags");
+    this.emit({ k: "groupGet", dst: flagsT.index, src: recv.index, member: 3, wasm: "i32" });
+    const stepT = this.newTemp(I32_TYPE, "rangeWalkStep");
+    this.emit({ k: "groupGet", dst: stepT.index, src: recv.index, member: 2, wasm: "i32" });
+    const maskT = this.newTemp(I32_TYPE, "rangeWalkMask");
+    this.emit({ k: "binop", dst: maskT.index, op: "and", wasm: "i32", lhs: flagsT.index, rhs: this.emitConstI32(3, "rangeWalkBits").index });
+    const unsetT = this.newTemp(I32_TYPE, "rangeWalkUnset");
+    this.emit({ k: "binop", dst: unsetT.index, op: "ne", wasm: "i32", lhs: maskT.index, rhs: this.emitConstI32(3, "rangeWalkSet").index });
+    const zeroT = this.newTemp(I32_TYPE, "rangeWalkZero");
+    this.emit({ k: "binop", dst: zeroT.index, op: "eq", wasm: "i32", lhs: stepT.index, rhs: this.emitConstI32(0, "rangeWalkZeroC").index });
+    const minT = this.newTemp(I32_TYPE, "rangeWalkMin");
+    this.emit({ k: "binop", dst: minT.index, op: "eq", wasm: "i32", lhs: stepT.index, rhs: this.emitConstI32(-2147483648, "rangeWalkMinC").index });
+    const badLow = this.newTemp(I32_TYPE, "rangeWalkBad1");
+    this.emit({ k: "binop", dst: badLow.index, op: "or", wasm: "i32", lhs: unsetT.index, rhs: zeroT.index });
+    const badT = this.newTemp(I32_TYPE, "rangeWalkBad");
+    this.emit({ k: "binop", dst: badT.index, op: "or", wasm: "i32", lhs: badLow.index, rhs: minT.index });
+    this.emit({
+      k: "if",
+      cond: badT.index,
+      then: [
+        {
+          k: "call",
+          func: "__rho_trap",
+          args: [
+            this.emitConstI32(TRAP_KIND_INVARIANT, "rangeWalk.kind").index,
+            flagsT.index,
+            stepT.index,
+            this.emitConstI32(0, "rangeWalk.noC").index,
+            this.emitConstI32(span.start, "rangeWalk.site").index,
+            this.emitConstI32(0, "rangeWalk.noMsg").index,
+          ],
+        },
+      ],
+      else: [],
+    });
+  }
+
+  /**
    * `xs[start..end]`: the borrowing view, assembled as three scalar words.
    * The bounds evaluate first, in written order (they may read the source
    * binding), then the source words: over an `Array`/`Bytes` binding the
@@ -63,17 +113,35 @@ return class extends Base {
     if (srcType.kind !== "array" && srcType.kind !== "bytes" && !isSlice(srcType)) {
       // Checker refused; evaluate for effect.
       this.evalExpr(expr.object, undefined);
-      this.evalExpr(expr.start, undefined);
-      this.evalExpr(expr.end, undefined);
+      if (expr.start !== undefined) this.evalExpr(expr.start, undefined);
+      if (expr.end !== undefined) this.evalExpr(expr.end, undefined);
       return;
     }
-    const startT = this.evalToTemp(expr.start, "sliceStart");
-    const endT = this.evalToTemp(expr.end, "sliceEnd");
-    if (startT === undefined || endT === undefined) return;
+    // The open bounds resolve before the walk (the record's open-end law):
+    // an unset start is the constant 0, an unset end the source's length —
+    // the length temp the lowering reads below anyway, so an open slice
+    // allocates nothing and lowers nothing the two-bound spelling would
+    // not.
+    let startT: IrLocal | undefined;
+    if (expr.start !== undefined) {
+      startT = this.evalToTemp(expr.start, "sliceStart");
+    } else {
+      startT = this.emitConstI32(0, "sliceOpenStart");
+    }
+    let endT: IrLocal | undefined;
+    if (expr.end !== undefined) {
+      endT = this.evalToTemp(expr.end, "sliceEnd");
+    }
+    if (startT === undefined) return;
 
     let ownerT: IrLocal | undefined;
     let srcLenT: IrLocal | undefined;
     let baseT: IrLocal | undefined; // a re-slice adds the source view's start
+    if (endT === undefined) {
+      // The open end: the source's length, read once below — the same word
+      // the bounds check consumes.
+      endT = this.newTemp(I32_TYPE, "sliceOpenEnd");
+    }
     if (isSlice(srcType)) {
       const src = this.evalToTemp(expr.object, "sliceSrc");
       if (src === undefined) return;
@@ -119,6 +187,13 @@ return class extends Base {
       // the object for effect and stop.
       this.evalExpr(expr.object, undefined);
       return;
+    }
+
+    // The open end resolves to the source's length here (one plain load of
+    // the word the bounds check consumes — nothing new for the two-bound
+    // spelling, nothing allocated).
+    if (expr.end === undefined && srcLenT !== undefined) {
+      this.emit({ k: "loadLocal", dst: endT!.index, src: srcLenT.index, wasm: "i32" });
     }
 
     // The bounds law, all signed compares so every boundary is exact:
@@ -173,6 +248,36 @@ return class extends Base {
         { src: ownerT!.index, wasm: "i32" },
         { src: startWord, wasm: "i32" },
         { src: lenT.index, wasm: "i32" },
+      ],
+    });
+  }
+
+  /**
+   * The range VALUE: `a..b` / `a..=b` as an ordinary expression — the
+   * compiler-provided `Range` struct's four words assembled inline (the
+   * record's range law): start, end, step 1, and the flags word carrying
+   * the set bits (bit 0 start, bit 1 end, bit 2 inclusive — a closed
+   * literal spelling carries 3, or 7 inclusive). No allocation: the group
+   * is scalar locals the value-struct placements ride. The endpoints
+   * evaluate first, in written order; the checker refused the open forms
+   * (an open endpoint never lowers), so both are present here.
+   */
+  lowerRangeExpr(expr: RangeExpr, dst: IrLocal | undefined): void {
+    const rangeType = this.typeOf(expr);
+    // The open forms never lower (the check refused them); both are present.
+    if (expr.start === undefined || expr.end === undefined) return;
+    const startT = this.evalToTemp(expr.start, "rangeStart");
+    const endT = this.evalToTemp(expr.end, "rangeEnd");
+    if (startT === undefined || endT === undefined) return;
+    const target = dst !== undefined && dst.wasm !== "none" ? dst : this.newTemp(rangeType, "rangeVal");
+    this.emit({
+      k: "groupInit",
+      dst: target.index,
+      fields: [
+        { src: startT.index, wasm: "i32" },
+        { src: endT.index, wasm: "i32" },
+        { src: this.emitConstI32(1, "rangeStep1").index, wasm: "i32" },
+        { src: this.emitConstI32(expr.inclusive ? 7 : 3, "rangeFlags").index, wasm: "i32" },
       ],
     });
   }

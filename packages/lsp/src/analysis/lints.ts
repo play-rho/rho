@@ -190,8 +190,8 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
         out.push({ name: stmt.second.name, nameSpan: stmt.second.nameSpan, kind: "local" });
       }
       if (stmt.iterable.kind === "range") {
-        lintBindingsInExpr(stmt.iterable.start, out);
-        lintBindingsInExpr(stmt.iterable.end, out);
+        if (stmt.iterable.start !== undefined) lintBindingsInExpr(stmt.iterable.start, out);
+        if (stmt.iterable.end !== undefined) lintBindingsInExpr(stmt.iterable.end, out);
       } else {
         lintBindingsInExpr(stmt.iterable.expr, out);
       }
@@ -495,8 +495,8 @@ function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
       return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
-        lintExpr(stmt.iterable.start, doc, out);
-        lintExpr(stmt.iterable.end, doc, out);
+        if (stmt.iterable.start !== undefined) lintExpr(stmt.iterable.start, doc, out);
+        if (stmt.iterable.end !== undefined) lintExpr(stmt.iterable.end, doc, out);
       } else {
         lintExpr(stmt.iterable.expr, doc, out);
       }

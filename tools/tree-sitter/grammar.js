@@ -22,6 +22,7 @@
  */
 
 const PREC = {
+  RANGE: 0,
   OR: 1,
   AND: 2,
   EQUALITY: 3,
@@ -74,10 +75,6 @@ module.exports = grammar({
     // arguments vs. an index on the same name. GLR keeps both alive and the
     // following token (`{` vs. anything else) decides.
     [$._simple_expression, $.struct_literal],
-    // `x: while ...` names a loop label; `x: 1` is a map entry or struct
-    // field. The compiler looks two tokens ahead; here GLR keeps both alive
-    // and the token after the colon decides.
-    [$.for_statement, $.while_statement, $.loop_statement, $._simple_expression],
     // `(A, B)` vs. `(A, B) -> R` — a tuple type and a function type share
     // their whole prefix; the arrow decides.
     [$.function_type_expression, $.tuple_type_expression],
@@ -108,6 +105,12 @@ module.exports = grammar({
     // `pat => return` — the identifier after `return` is its value, or the
     // next arm's pattern; the comma or `=>` decides.
     [$.return_arm_body],
+    // `fn(x) => a..b` — a closure body that IS a range: after the body's
+    // expression the `..` either extends that expression into a range
+    // (the closure body's own reading) or ends the closure and starts a
+    // range outside it. GLR holds both; the `..` continues inside the
+    // body because the closure rule expects nothing after its expression.
+    [$.range_expression, $.closure_expression],
     // `vector.Point { ... }` — a dotted chain before a brace is a
     // module-qualified struct literal's name or a field-expression tower
     // (a match scrutinee, an ordinary value). GLR keeps both alive and the
@@ -793,16 +796,22 @@ module.exports = grammar({
     // element bindings (the compiler refuses a range side; the grammar only
     // has to delimit the token run).
     for_statement: ($) =>
-      seq(
-        optional(seq(field("label", $.identifier), ":")),
-        "for",
-        // `for mut r in rows` — the one-mutability law's writable loop header.
-        optional("mut"),
-        field("binding", choice($.identifier, $.tuple_pattern, $.for_binding_pair)),
-        "in",
-        field("iterable", choice($._expression, $.range_expression)),
-        optional(seq(",", field("second_iterable", choice($._expression, $.range_expression)))),
-        field("body", $.block),
+      // One notch above the range seam (PREC.RANGE): after an open-ended
+      // iterable (`for x in 0..`) the `{` starts the body — it never parses
+      // as the range's end expression.
+      prec(
+        1,
+        seq(
+          optional(seq(field("label", $.identifier), ":")),
+          "for",
+          // `for mut r in rows` — the one-mutability law's writable loop header.
+          optional("mut"),
+          field("binding", choice($.identifier, $.tuple_pattern, $.for_binding_pair)),
+          "in",
+          field("iterable", $._expression),
+          optional(seq(",", field("second_iterable", $._expression))),
+          field("body", $.block),
+        ),
       ),
 
     // `for i, v in xs` — the index rides before the element — and the
@@ -815,10 +824,13 @@ module.exports = grammar({
       ),
 
     range_expression: ($) =>
-      seq(
-        field("start", $._expression),
-        choice("..", "..="),
-        field("end", $._expression),
+      prec.right(
+        PREC.RANGE,
+        seq(
+          optional(field("start", $._expression)),
+          choice("..", "..="),
+          optional(field("end", $._expression)),
+        ),
       ),
 
     while_statement: ($) =>
@@ -875,7 +887,13 @@ module.exports = grammar({
     // ---- Expressions ---------------------------------------------------------
 
     _expression: ($) =>
-      choice($._block_like_expression, $._simple_expression, $.unary_expression, $.binary_expression),
+      choice(
+        $._block_like_expression,
+        $._simple_expression,
+        $.unary_expression,
+        $.binary_expression,
+        $.range_expression,
+      ),
 
     _block_like_expression: ($) =>
       choice($.if_expression, $.match_expression, $.loop_expression, $.block),
@@ -1075,9 +1093,9 @@ module.exports = grammar({
         seq(
           field("object", $._simple_expression),
           "[",
-          field("start", $._expression),
-          choice("..", "..="),
-          field("end", $._expression),
+          optional(field("start", $._expression)),
+          "..",
+          optional(field("end", $._expression)),
           "]",
         ),
       ),

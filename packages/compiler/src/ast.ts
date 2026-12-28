@@ -1082,11 +1082,19 @@ export interface WhileStmt {
 }
 
 /**
- * What a `for` statement iterates: an integer range written only in the for
- * header (`a..b` exclusive, `a..=b` inclusive), or an Array[T] expression.
+ * What a `for` statement iterates. The `range` kind is the literal range
+ * spelling written in the header (`a..b` exclusive, `a..=b` inclusive) — the
+ * head spelling that keeps the specialized counter lowering (the record's
+ * builtin-sequence law); an open form there (`for x in a..`) carries
+ * `undefined` and refuses at the check naming the unset-endpoint law. The
+ * `expr` kind is every other iterable: an `Array[T]`/`Set`/`Map`/string/
+ * `Bytes` expression, or a range VALUE (the compiler-provided `Range`
+ * struct — a bound range, a stepped or reversed one), whose iteration rides
+ * the iterator shape (the loop owns the value, `next` pulls
+ * one `Option[Item]` per turn).
  */
 export type ForIterable =
-  | { kind: "range"; start: Expr; end: Expr; inclusive: boolean }
+  | { kind: "range"; start?: Expr; end?: Expr; inclusive: boolean; span: Span }
   | { kind: "expr"; expr: Expr };
 
 export interface ForStmt {
@@ -1226,6 +1234,7 @@ export type Expr =
   | FieldExpr
   | IndexExpr
   | SliceExpr
+  | RangeExpr
   | TryExpr
   | AwaitExpr
   | CastExpr
@@ -1481,19 +1490,56 @@ export interface IndexExpr {
  * A slice view: `xs[start..end]`. Sugar over the receiver's borrowing window
  * — for an `Array[T]` binding it is a `Slice[T]` (a `Bytes` binding yields
  * `Slice[byte]`), at no allocation: the view is three scalar words (owner,
- * start, len) copied out of the source. Both bounds are required and
- * evaluated once; the range is checked at runtime (`0 <= start <= end <=`
- * the source's length) and out-of-range TRAPS with the element access's
- * kind-1 record — never clamps. The checker refuses every source but a
- * named binding of `Array[T]`, `Bytes` or `Slice[T]` (the view needs an
- * owner whose scope contains the slice's — slicing a binding of
- * `Array`/`Bytes` moves it, the move law).
+ * start, len) copied out of the source. A bound is evaluated once when
+ * written; the range is checked at runtime (`0 <= start <= end <=` the
+ * source's length) and out-of-range TRAPS with the element access's kind-1
+ * record — never clamps. The checker refuses every source but a named
+ * binding of `Array[T]`, `Bytes` or `Slice[T]` (the view needs an owner
+ * whose scope contains the slice's — slicing a binding of `Array`/`Bytes`
+ * moves it, the move law).
+ *
+ * An OPEN bound (`xs[..end]`, `xs[start..]`, `xs[..]`) is `undefined`: the
+ * design record's open-end law resolves it to `0` (start) or the source's
+ * length (end) before the borrowing walk — the desugaring rides the
+ * existing slice lowering (the start constant and the already-read length),
+ * so an open slice allocates nothing and lowers nothing new. `..=` has no
+ * slice reading anywhere (a slice's end is exclusive — the design record's
+ * slice law); the parser refuses it naming that law.
  */
 export interface SliceExpr {
   kind: "SliceExpr";
   object: Expr;
-  start: Expr;
-  end: Expr;
+  /** The lower bound, `undefined` when the open spelling left it unset. */
+  start?: Expr;
+  /** The upper bound, `undefined` when the open spelling left it unset. */
+  end?: Expr;
+  span: Span;
+}
+
+/**
+ * A range value: `a..b` (end exclusive) or `a..=b` (end inclusive) as an
+ * ordinary expression — the design record's range law. The value type is the
+ * compiler-provided `Range` struct (four `i32` words: start, end, step,
+ * flags), so the endpoints check as `i32` and the value rides every
+ * placement a value struct rides. `..` and `..=` bind looser than every
+ * operator in the statements reference's table and tighter than assignment:
+ * each endpoint parses at the loosest operator level, so `0..n - 1` is
+ * `0..(n - 1)` and `a == b..c == d` is `(a == b)..(c == d)` (a type error at
+ * the check, never a different grouping).
+ *
+ * An open form (`..b`, `a..`, `..`, `..=b`) leaves the side `undefined`:
+ * inside a bracket the slice reading consumes it before any value forms
+ * (the open-end sugar), and everywhere else the literal spelling is refused
+ * at compile time naming the law — outside a sized context a range with an
+ * unset endpoint has no iteration and no length.
+ */
+export interface RangeExpr {
+  kind: "RangeExpr";
+  /** The lower bound, `undefined` when the open spelling left it unset. */
+  start?: Expr;
+  /** The upper bound, `undefined` when the open spelling left it unset. */
+  end?: Expr;
+  inclusive: boolean;
   span: Span;
 }
 

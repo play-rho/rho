@@ -11,6 +11,7 @@
 // file keeps the module path every compiler import site uses.
 
 import { Module } from "./ast.js";
+import type { RhoType } from "./types.js";
 import type { WasiSetting } from "./capabilities.js";
 import { Checker } from "./checker/core.js";
 import { CheckResult } from "./checker/records.js";
@@ -43,6 +44,7 @@ import { WithIndexing } from "./checker/indexing.js";
 import { WithMethods } from "./checker/methods.js";
 import { WithHandleMethods } from "./checker/methods-handles.js";
 import { WithEnumMethods } from "./checker/methods-enum.js";
+import { WithRange } from "./checker/range.js";
 import { WithReceiverPlaceLaws } from "./checker/methods-receivers.js";
 import { WithUnitMethodSugar } from "./checker/methods-sugar.js";
 import { WithBuiltinCalls } from "./checker/builtin-calls.js";
@@ -128,6 +130,7 @@ const CheckerFull =
   WithMethods(
   WithHandleMethods(
   WithEnumMethods(
+  WithRange(
   WithReceiverPlaceLaws(
   WithUnitMethodSugar(
   WithBuiltinCalls(
@@ -142,6 +145,7 @@ const CheckerFull =
   WithAsync(
   WithRealtime(
     Checker,
+  )
   )
   )
   )
@@ -381,6 +385,8 @@ export function checkModule(
     handlePropWrites: checker.handlePropWrites,
     assocUses: checker.assocUses,
     mutMethodCalls: checker.mutMethodCalls,
+    rangeWalkFns: checker.rangeWalkFns,
+    isRangeType: (type: RhoType) => checker.isRangeType(type),
     builtinCalls: checker.builtinCalls,
     viewCreations: checker.viewCreations,
     trapRaises: checker.trapRaises,

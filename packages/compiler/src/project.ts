@@ -2454,8 +2454,8 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       return;
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
-        rewriteExpr(stmt.iterable.start, ctx, shadowed);
-        rewriteExpr(stmt.iterable.end, ctx, shadowed);
+        if (stmt.iterable.start !== undefined) rewriteExpr(stmt.iterable.start, ctx, shadowed);
+        if (stmt.iterable.end !== undefined) rewriteExpr(stmt.iterable.end, ctx, shadowed);
       } else {
         rewriteExpr(stmt.iterable.expr, ctx, shadowed);
       }

@@ -268,8 +268,8 @@ function findUntypedLetCovering(module: Module, offset: number): LetStmt | undef
         break;
       case "ForStmt":
         if (stmt.iterable.kind === "range") {
-          visitExpr(stmt.iterable.start);
-          visitExpr(stmt.iterable.end);
+          if (stmt.iterable.start !== undefined) visitExpr(stmt.iterable.start);
+          if (stmt.iterable.end !== undefined) visitExpr(stmt.iterable.end);
         } else {
           visitExpr(stmt.iterable.expr);
         }

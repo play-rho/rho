@@ -356,7 +356,11 @@ export function collectCallsInExpr(expr: Expr, out: CallExpr[]): void {
       return;
     case "SliceExpr":
       collectCallsInExpr(expr.object, out);
-      collectCallsInExpr(expr.start, out);
+      if (expr.start !== undefined) collectCallsInExpr(expr.start, out);
+      if (expr.end !== undefined) collectCallsInExpr(expr.end, out);
+      return;
+    case "RangeExpr":
+      if (expr.start !== undefined) collectCallsInExpr(expr.start, out);
       if (expr.end !== undefined) collectCallsInExpr(expr.end, out);
       return;
     case "TryExpr":
@@ -443,8 +447,8 @@ export function collectCallsInStmt(stmt: Stmt, out: CallExpr[]): void {
       return;
     case "ForStmt":
       if (stmt.iterable.kind === "range") {
-        collectCallsInExpr(stmt.iterable.start, out);
-        collectCallsInExpr(stmt.iterable.end, out);
+        if (stmt.iterable.start !== undefined) collectCallsInExpr(stmt.iterable.start, out);
+        if (stmt.iterable.end !== undefined) collectCallsInExpr(stmt.iterable.end, out);
       } else {
         collectCallsInExpr(stmt.iterable.expr, out);
       }

@@ -441,6 +441,10 @@ return class extends Base {
         this.lowerSliceExpr(expr, dst);
         return;
 
+      case "RangeExpr":
+        this.lowerRangeExpr(expr, dst);
+        return;
+
       case "TryExpr":
         this.lowerTry(expr, dst);
         return;

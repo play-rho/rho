@@ -84,6 +84,10 @@
         "named": true
       },
       {
+        "type": "range_expression",
+        "named": true
+      },
+      {
         "type": "raw_string_literal",
         "named": true
       },
@@ -2203,10 +2207,6 @@
           {
             "type": "_expression",
             "named": true
-          },
-          {
-            "type": "range_expression",
-            "named": true
           }
         ]
       },
@@ -2226,10 +2226,6 @@
         "types": [
           {
             "type": "_expression",
-            "named": true
-          },
-          {
-            "type": "range_expression",
             "named": true
           }
         ]
@@ -3058,7 +3054,7 @@
     "fields": {
       "end": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_expression",
@@ -3068,7 +3064,7 @@
       },
       "start": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_expression",
@@ -3137,7 +3133,7 @@
     "fields": {
       "end": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_expression",
@@ -3249,7 +3245,7 @@
       },
       "start": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "_expression",

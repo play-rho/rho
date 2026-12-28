@@ -907,7 +907,7 @@ function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
     case "ForStmt": {
       const iterable =
         stmt.iterable.kind === "range"
-          ? [stmt.iterable.start, stmt.iterable.end]
+          ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
           : [stmt.iterable.expr];
       if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
         collectIdentSpansInExpr(stmt.second.iterable.expr, text, out);
@@ -969,7 +969,7 @@ function collectInterpIdentSpans(module: Module, text: string): Span[] {
       case "ForStmt": {
         const iterable =
           stmt.iterable.kind === "range"
-            ? [stmt.iterable.start, stmt.iterable.end]
+            ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
             : [stmt.iterable.expr];
         if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
           iterable.push(stmt.second.iterable.expr);
@@ -1201,7 +1201,7 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
       case "ForStmt": {
         const iterable =
           stmt.iterable.kind === "range"
-            ? [stmt.iterable.start, stmt.iterable.end]
+            ? [stmt.iterable.start, stmt.iterable.end].filter((e) => e !== undefined)
             : [stmt.iterable.expr];
         if (stmt.second !== undefined && stmt.second.iterable.kind === "expr") {
           iterable.push(stmt.second.iterable.expr);

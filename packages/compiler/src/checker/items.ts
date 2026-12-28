@@ -358,12 +358,12 @@ return class extends Base {
     return typeParams !== undefined && typeParams.length > 0;
   }
 
-  /** Whether `name` is taken by a registered type or a generic template. */
+  /** Whether `name` is taken: a registered type, a generic template, or the compiler-provided surface (a user `struct Range` refuses as the duplicate it is). */
   typeNameTaken(name: string): boolean {
     return (
       this.ctx.lookup(name) !== undefined ||
       this.genericStructs.has(name) ||
-      this.genericEnums.has(name)
+      this.genericEnums.has(name) || this.ctx.builtinTypeNameTaken(name)
     );
   }
 
@@ -1687,6 +1687,15 @@ return class extends Base {
     // function lowers as the record fill itself (the std trap entry's law).
     if (typeExpr.name === "TrapKind") {
       return this.ctx.getOrCreateTrapKind();
+    }
+    // The compiler-provided `Range` (bare — the four-word value struct takes
+    // no type arguments, so a parameterized spelling fell through to the
+    // not-generic voice above): it materializes on first naming, the
+    // TrapInfo law. No shadow law to keep straight — the name is taken
+    // before any user declaration (a user `struct Range` refuses as the
+    // duplicate it is), so reaching here is always the builtin's spelling.
+    if (typeExpr.name === "Range") {
+      return this.ctx.getOrCreateRange();
     }
     const message = this.notATypeNameRow(typeExpr.name);
     this.error(

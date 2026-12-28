@@ -1545,6 +1545,24 @@ return class extends Base {
       return this.checkDynMethodCall(expr, callee, recvType);
     }
 
+    // The compiler-provided `Range` value's own surface: `r.step(n)`,
+    // `r.rev()`, `r.len()` — the record's range law, resolved HERE (the
+    // collection methods' path) so the builtin vocabulary cannot be
+    // shadowed; `next` is NOT on this surface's answer (it falls through to
+    // the registered walk below — the iterator shape's pull, the trait
+    // impl's member), and any other name falls to the user impl surface,
+    // then the plain no-method error.
+    if (recvType.kind === "struct" && this.isRangeType(recvType)) {
+      // The compiler-provided surface materializes on first naming (the
+      // TrapInfo law): the walk's `next` registers here so the direct
+      // `r.next()` pull resolves through the ordinary mut-method path (the
+      // place law, the group-ABI writeback), and the Iterator registry joins
+      // wherever the record's trait is declared.
+      this.ensureRangeMethods(expr.span);
+      const handled = this.checkRangeMethodCall(expr, methodName, recvType);
+      if (handled !== undefined) return handled;
+    }
+
     // The builtin enums' own method surface: `o.isSome()`, `r.unwrapOr(fb)`,
     // `o.map(f)`, ... — the same vocabulary the two-arm match spelled, at the
     // call sites where a match was the only word. The receiver's def is the

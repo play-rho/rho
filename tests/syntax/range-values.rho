@@ -1,0 +1,175 @@
+// title: range values — the compiler-provided Range, step, rev, len and the impl-Index bracket
+
+import "std/test";
+
+// A range value rides every value placement a `value struct` rides: the
+// parameter takes a copy, the caller's binding keeps its own words.
+fn lastOf(r: Range) -> i32 {
+  let mut last = 0;
+  for v in r {
+    last = v;
+  }
+  return last;
+}
+
+fn lenOf(r: Range) -> i32 {
+  return r.len();
+}
+
+// One impl joins the bracket surface for a Range component: the trait's
+// primary pair rides as always, and the Range overload answers what it
+// declares — here the walk's first index.
+struct Torch {
+  cells: Array[i32],
+}
+
+impl Index for Torch {
+  type Item = i32;
+
+  fn get(self, i: i32) -> i32 {
+    return self.cells[i];
+  }
+
+  fn set(mut self, i: i32, v: i32) {
+    self.cells[i] = v;
+  }
+
+  fn get(self, r: Range) -> i32 {
+    return self.cells[r.start];
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The layout: four i32 words, inline, no allocation.
+  s.eq("sizeOf(Range) answers the four-word total", 16, sizeOf(Range));
+
+  // ---- step, rev and the walks they name ----
+  let mut visits: i64 = 0;
+  for v in (0..6).step(2) {
+    visits = visits * 10 + v as i64;
+  }
+  s.eq("a stepped exclusive walk visits start + k·s", 24, visits);
+
+  let mut inclVisits: i64 = 0;
+  for v in (0..=6).step(2) {
+    inclVisits = inclVisits * 10 + v as i64;
+  }
+  s.eq("(0..=6).step(2) visits 0, 2, 4, 6 — the end when s divides the span", 246, inclVisits);
+
+  let mut uneven: i64 = 0;
+  for v in (0..=5).step(2) {
+    uneven = uneven * 10 + v as i64;
+  }
+  s.eq("(0..=5).step(2) visits 0, 2, 4 — the end only when s divides the span", 24, uneven);
+
+  let mut desc: i64 = 0;
+  for v in (0..6).rev() {
+    desc = desc * 10 + v as i64;
+  }
+  s.eq("rev() on a step-1 range is the descending walk", 543210, desc);
+
+  let mut steppedDesc: i64 = 0;
+  for v in (0..6).step(2).rev() {
+    steppedDesc = steppedDesc * 10 + v as i64;
+  }
+  s.eq("rev() reverses whatever step the range carries", 420, steppedDesc);
+
+  let mut twice: i64 = 0;
+  for v in (0..6).step(2).rev().rev() {
+    twice = twice * 10 + v as i64;
+  }
+  s.eq("rev() twice answers the original walk", 24, twice);
+
+  // ---- the negative step: the positive twin's indices, descending ----
+  let mut neg: i64 = 0;
+  for v in (0..6).step(-2) {
+    neg = neg * 10 + v as i64;
+  }
+  s.eq("(0..6).step(-2) visits 4, 2, 0 — the twin's indices descending", 420, neg);
+
+  let mut negIncl: i64 = 0;
+  for v in (0..=6).step(-2) {
+    negIncl = negIncl * 10 + v as i64;
+  }
+  s.eq("(0..=6).step(-2) visits 6, 4, 2, 0", 6420, negIncl);
+
+  // ---- len(): the visit count, the twin's count for a reversed step ----
+  s.eq("an exclusive len answers ceil(span/step)", 6, (0..6).len());
+  s.eq("an inclusive len answers floor(span/step) + 1", 7, (0..=6).len());
+  s.eq("a stepped exclusive len answers ceil(span/|step|)", 3, (0..6).step(2).len());
+  s.eq("an uneven inclusive len floors", 3, (0..=5).step(2).len());
+  s.eq("a step wider than the span still visits the start", 1, (0..5).step(7).len());
+  s.eq("an empty span answers 0", 0, (3..3).len());
+  s.eq("a reversed len answers the twin's count", 3, (0..6).step(2).rev().len());
+  s.eq("a negatively stepped len answers the twin's count", 3, (0..6).step(-2).len());
+  s.eq("len() answers through a function taking the value", 6, lenOf(0..6));
+  s.eq("an uneven exclusive len rounds up", 2, (0..5).step(3).len());
+
+  // ---- the top of the type: the walk stops at the last value it visits ----
+  let mut top = 0;
+  let mut topVisits = 0;
+  for i in 2147483640..=2147483647 {
+    top = i;
+    topVisits += 1;
+  }
+  s.eq("the walk reaches the last value of i32 and stops", 2147483647, top);
+  s.eq("the top walk visits exactly eight values", 8, topVisits);
+  s.eq("the near-full exclusive span's len fits i32", 2147483647, (0..2147483647).len());
+  s.eq("the near-full inclusive span's len fits i32", 2147483647, (0..=2147483646).len());
+
+  // ---- precedence: each endpoint parses at the loosest level ----
+  let n = 5;
+  let mut prec = 0;
+  for i in 0..n - 1 {
+    prec += 1;
+  }
+  s.eq("0..n - 1 reads 0..(n - 1)", 4, prec);
+
+  // ---- for over a binding, and the value placements ----
+  let r = 0..4;
+  let mut bound = 0;
+  for v in r {
+    bound += v;
+  }
+  s.eq("for walks a range binding", 6, bound);
+  s.eq("a range value passes into a function by value", 3, lastOf(0..4));
+
+  let mut copy = 0..4;
+  copy.start = 2;
+  s.eq("the copy answers its own start", 2, copy.start);
+  s.eq("the original keeps its words after the copy", 0, r.start);
+
+  // ---- the open slice forms: the missing bound reads 0 / the length ----
+  let mut xs: Array[i32] = Array.new();
+  xs.push(4);
+  xs.push(5);
+  xs.push(6);
+  let mut head = 0;
+  {
+    let a = xs[..2];
+    head = a[0] * 10 + a[1];
+  }
+  s.eq("xs[..2] reads 0..2", 45, head);
+  let mut tail = 0;
+  {
+    let b = xs[1..];
+    tail = b[0] * 100 + b[1] * 10 + b.len();
+  }
+  s.eq("xs[1..] reads 1..len", 562, tail);
+  let mut whole = 0;
+  {
+    let c = xs[..];
+    whole = c[2] * 10 + c.len();
+  }
+  s.eq("xs[..] reads 0..len", 63, whole);
+
+  // ---- the impl-Index bracket: a Range component resolves through the overload ----
+  let mut g = Torch { cells: xs };
+  let pick = 1..2;
+  s.eq("g[r] answers through the impl's get", 5, g[pick]);
+
+  println(s.report());
+  return s.exitCode();
+}

@@ -45,6 +45,7 @@ import {
   Param,
   PathExpr,
   Pattern,
+  RangeExpr,
   RangePat,
   ReturnStmt,
   SetLitExpr,
@@ -587,6 +588,15 @@ export class Checker {
    */
   readonly userIndexCalls = new Map<IndexExpr, CallExpr>();
   /**
+   * The range walk's own functions (`Range__next`, the synthesized iterator
+   * pull the record's range law provides): every lowering site that pulls
+   * one emits the walk-entry invariant check first (both endpoints set, the
+   * step not 0 and not i32's minimum — the invariant trap at the user's
+   * spelling), keyed here so the check rides the fn identity, not a call
+   * site.
+   */
+  readonly rangeWalkFns = new Set<string>();
+  /**
    * The `t[i] = v` / `t[i] op= v` writes that resolved to an `Index` impl's
    * `set` method: the synthesized method call whose argument list is
    * `[index, value]` for the plain form and `[index, read op value]` for the
@@ -1044,7 +1054,7 @@ export class Checker {
   /** Names a type parameter may not take: primitives and built-in generics. */
   static readonly RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
     "i32", "i64", "f32", "f64", "bool", "byte", "u32", "u64", "u16", "i8", "i16", "char", "string", "unit",
-    "Bytes", "Array", "Map", "Set", "Weak", "Option", "Result", "Self",
+    "Bytes", "Array", "Map", "Set", "Weak", "Option", "Result", "Self", "Range",
   ]);
 
   /** The limit after which recursive generic instantiation is reported as runaway. */
@@ -2233,6 +2243,18 @@ export interface Checker {
     payloadType: RhoType,
     errType: RhoType | undefined,
   ): RhoType | undefined;
+  /** Whether the type is THE compiler-provided `Range` (the def identity). */
+  isRangeType(type: RhoType): boolean;
+  /** Whether the name is the compiler-provided surface's (the duplicate law's Range row). */
+  builtinTypeNameTaken(name: string): boolean;
+  /** The range value's check: the i32 endpoints, the open form's refusal (the record's range law). */
+  checkRangeExpr(expr: RangeExpr): RhoType;
+  /** The `Range` receiver's builtin method surface (len/step/rev, the Option precedent). */
+  checkRangeMethodCall(expr: CallExpr, methodName: string, recvType: StructType): RhoType | undefined;
+  /** The compiler-provided iterator record for a `Range` iterable, when no user impl answered. */
+  compilerRangeIterator(span: Span): { nextMangled: string; itemType: RhoType; optionType: RhoType } | undefined;
+  /** The synthesized Range method surface (step/rev/next), materialized on first naming. */
+  ensureRangeMethods(span: Span): void;
   refuseMutableFillValue(t: RhoType, span: Span): boolean;
   checkArrayElemLaws(elem: RhoType, span: Span): RhoType;
   checkArrayNewFilled(

@@ -307,6 +307,7 @@ return class extends Base {
         return fa.elem;
       }
       const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "a fixed array")) return { kind: "error" };
       this.unify(it, this.ctx.i32, index.span, "Fixed-array index", index);
       this.indexSites.set(expr, {
         kind: "fix_get",
@@ -318,12 +319,14 @@ return class extends Base {
     }
     if (objectType.kind === "array") {
       const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "an Array")) return { kind: "error" };
       this.unify(it, this.ctx.i32, index.span, "Array index", index);
       this.indexSites.set(expr, { kind: "array_get", isMethod: true, typeArgs: [objectType.elem] });
       return objectType.elem;
     }
     if (objectType.kind === "bytes") {
       const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "a Bytes buffer")) return { kind: "error" };
       this.unify(it, this.ctx.i32, index.span, "Bytes index", index);
       this.indexSites.set(expr, { kind: "bytes_get", isMethod: true });
       // The index read answers `byte` like `get` and `for b in bytes` (the
@@ -337,6 +340,7 @@ return class extends Base {
       // buffer does; a slice over Array[T] yields T (heap elements read as
       // fresh owning references through the owner, exactly like `a[i]`).
       const it = this.checkExpr(index, this.ctx.i32);
+      if (this.refuseRangeIndexComponent(it, index, "a slice view")) return { kind: "error" };
       this.unify(it, this.ctx.i32, index.span, "Slice index", index);
       this.indexSites.set(expr, { kind: "slice_get", isMethod: true, typeArgs: [objectType.def.slice.elem] });
       return objectType.def.slice.elem;
@@ -449,6 +453,29 @@ return class extends Base {
       index.span,
       "E0226",
     );
+  }
+
+  /**
+   * The bracket component that is a range VALUE, over a builtin index
+   * carrier (the record's range law, the slice-position row): the borrowing
+   * view takes the two-bound spelling alone — its bounds are the spelling's
+   * own expressions, step 1 and exclusive by grammar — and a range value's
+   * step and inclusivity are runtime words no builtin slice serves. The
+   * component refuses naming the cures: the two-bound spelling (open ends
+   * included) for the view, a `for` walk over the range for the stepped or
+   * reversed visit, and the impl-Index overload surface for a bracket that
+   * answers a range value. False when the component checked to anything
+   * else (the ordinary index law continues) or to an error (the component's
+   * own report already stands).
+   */
+  refuseRangeIndexComponent(it: RhoType, index: Expr, carrier: string): boolean {
+    if (it.kind === "error" || !this.isRangeType(it)) return false;
+    this.error(
+      `a range value does not take a builtin index reading on ${carrier} — the borrowing view is the two-bound spelling ('xs[start..end]', the open ends 'xs[..end]', 'xs[start..]', 'xs[..]' included), a stepped or reversed walk spells 'for v in <the range>' over the indices, and a bracket that answers a range value is the impl-Index overload surface ('fn get(self, r: Range) -> Item')`,
+      index.span,
+      "E0221",
+    );
+    return true;
   }
 
   /**
@@ -652,14 +679,21 @@ return class extends Base {
   checkSliceExpr(expr: SliceExpr): RhoType {
     // The bounds check FIRST, in written order: they may read the source
     // binding (`xs[xs.len() - 2..xs.len()]`), and the move below silences it
-    // only for uses after the view is built.
-    const startType = this.checkExpr(expr.start, this.ctx.i32);
-    if (startType.kind !== "error") {
-      this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound", expr.start);
+    // only for uses after the view is built. An open bound (the record's
+    // open-end sugar) is absent here by design — the borrowing lowering
+    // resolves it to `0` (start) or the source's length (end) before the
+    // walk, at no allocation.
+    if (expr.start !== undefined) {
+      const startType = this.checkExpr(expr.start, this.ctx.i32);
+      if (startType.kind !== "error") {
+        this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound", expr.start);
+      }
     }
-    const endType = this.checkExpr(expr.end, this.ctx.i32);
-    if (endType.kind !== "error") {
-      this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound", expr.end);
+    if (expr.end !== undefined) {
+      const endType = this.checkExpr(expr.end, this.ctx.i32);
+      if (endType.kind !== "error") {
+        this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound", expr.end);
+      }
     }
 
     // The source: an ordinary read (deferred-assignment and moved-use errors

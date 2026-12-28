@@ -845,12 +845,32 @@ describe("slices: bounds trap, never clamp", () => {
 });
 
 describe("slices: the grammar spells xs[start..end]", () => {
-  it("the open forms are pointed syntax errors, not silent clamps", () => {
+  it("the open forms read the missing bound as 0 / the length", async () => {
+    // The open spellings are legal slices: the missing bound resolves to 0
+    // at the start and the length at the end — exactly what the closed
+    // spellings would write. Zero new lowering, zero allocation.
+    const runOpen = await run(
+      "fn main() -> i32 {\n" +
+      "  let mut xs: Array[i32] = Array.new();\n" +
+      "  xs.push(4);\n" +
+      "  xs.push(5);\n" +
+      "  xs.push(6);\n" +
+      "  let mut got = 0;\n" +
+      "  {\n    let a = xs[..2];\n    got += a[0] + a.len();\n  }\n" +
+      "  {\n    let b = xs[1..];\n    got += b[0] * 100 + b.len() * 10;\n  }\n" +
+      "  {\n    let c = xs[..];\n    got += c[2] * 10000 + c.len() * 1000;\n  }\n" +
+      "  return got;\n" +
+      "}\n",
+    );
+    // a = [4,5]: 4 + 2; b = [5,6]: 500 + 20; c = [4,5,6]: 60000 + 3000
+    assert.equal(runOpen.ret, 4 + 2 + 500 + 20 + 60000 + 3000);
+    assert.equal(runOpen.liveObjects, 0);
+  });
+
+  it("'..=' has no slice reading anywhere", () => {
     const pre = "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n";
-    expectError(pre + "  let s = xs[..1];\n  return 0;\n}", "E0100", "exactly two bounds");
-    expectError(pre + "  let s = xs[0..];\n  return 0;\n}", "E0100", "exactly two bounds");
-    expectError(pre + "  let s = xs[..];\n  return 0;\n}", "E0100", "exactly two bounds");
-    expectError(pre + "  let s = xs[0..=1];\n  return 0;\n}", "E0100", "exactly two bounds");
+    expectError(pre + "  let s = xs[0..=1];\n  return 0;\n}", "E0100", "'..=' has no slice reading");
+    expectError(pre + "  let s = xs[..=1];\n  return 0;\n}", "E0100", "'..=' has no slice reading");
   });
 
   it("the bounds must be i32 integers", () => {

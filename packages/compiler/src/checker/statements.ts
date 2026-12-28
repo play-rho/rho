@@ -2136,6 +2136,22 @@ return class extends Base {
         return item;
       }
     }
+    // The compiler-provided `Range` value (the record's range law): the walk
+    // is the compiler's own — `for x in r` over a bound, stepped or reversed
+    // range answers i32 and rides the iterator shape. The zip form is not
+    // extended to it (its side refuses with the zip voice, the iterator
+    // branch's own).
+    if (this.isRangeType(iterType)) {
+      if (zipSide !== 0) {
+        this.error(
+          "the zip form rides the index loop: a range value's 'for' pulls one value at a time with no index — iterate it alone ('for v in r')",
+          expr.span,
+          "E0207",
+        );
+        return { kind: "error" };
+      }
+      return this.ctx.i32;
+    }
     this.error(
       `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated — a value whose type implements the iterator trait ('Iterator': an associated 'type Item' plus 'fn next(mut self) -> Option[Item]') iterates through 'for' as well`,
       expr.span,
@@ -2147,7 +2163,19 @@ return class extends Base {
     const zipping = stmt.second !== undefined;
     let varType: RhoType;
     if (stmt.iterable.kind === "range") {
-      if (zipping) {
+      if (stmt.iterable.start === undefined || stmt.iterable.end === undefined) {
+        // The open form in the header (`for x in a..`): the literal spelling
+        // outside a sized context — the record's unset-endpoint law, the
+        // iterate refusal's family. The bounds that are present still check.
+        if (stmt.iterable.start !== undefined) this.checkExpr(stmt.iterable.start, undefined);
+        if (stmt.iterable.end !== undefined) this.checkExpr(stmt.iterable.end, undefined);
+        this.error(
+          "a range with an unset endpoint has no iteration outside a sized bracket — write both bounds ('for x in a..b' or 'for x in a..=b')",
+          stmt.iterable.span,
+          "E0207",
+        );
+        varType = { kind: "error" };
+      } else if (zipping) {
         this.error(
           "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
           stmt.iterable.start.span,
@@ -2194,10 +2222,13 @@ return class extends Base {
       if (stmt.second.iterable.kind === "range") {
         this.error(
           "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
-          stmt.second.iterable.start.span,
+          stmt.second.iterable.span,
           "E0207",
         );
         secondType = { kind: "error" };
+        // The bounds still check (recovery evaluates for effect).
+        if (stmt.second.iterable.start !== undefined) this.checkExpr(stmt.second.iterable.start, undefined);
+        if (stmt.second.iterable.end !== undefined) this.checkExpr(stmt.second.iterable.end, undefined);
       } else {
         secondType = this.collectionElemType(stmt.second.iterable.expr, 2);
       }
@@ -2216,7 +2247,14 @@ return class extends Base {
     if (stmt.second === undefined && stmt.iterable.kind === "expr" && varType.kind !== "error") {
       const iterableType = this.typeOf.get(stmt.iterable.expr);
       if (iterableType !== undefined) {
-        const rec = this.iteratorImplFor(iterableType, stmt.iterable.expr.span);
+        let rec = this.iteratorImplFor(iterableType, stmt.iterable.expr.span);
+        if (rec === undefined && this.isRangeType(iterableType)) {
+          // The compiler-provided `Range` value's walk (the record's range
+          // law): the loop rides the iterator shape with the synthesized
+          // pull — the loop variable's type answered i32 above, and the
+          // walk-entry invariants check at the lowering's pull sites.
+          rec = this.compilerRangeIterator(stmt.iterable.expr.span);
+        }
         if (rec !== undefined) this.forIterators.set(stmt, rec);
       }
     }

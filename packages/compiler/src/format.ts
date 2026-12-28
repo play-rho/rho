@@ -60,6 +60,15 @@ import { parse } from "./parser.js";
 import { Diagnostic, Span } from "./span.js";
 import { displayTypeName as displayName } from "./types.js";
 
+/**
+ * The range operator's formatter precedence: `..` and `..=` bind looser than
+ * every binary row (the record's precedence law), so the constant 0 keeps a
+ * range operand of any operator parenthesized on print (`(0..5) * 2`) while
+ * the range's own endpoints — parsed at the loosest level — print bare
+ * (`0..n - 1` re-parses as `0..(n - 1)`, the same program).
+ */
+const RANGE_PREC = 0;
+
 /** Mirrors BINARY_PRECEDENCE in the parser; higher binds tighter. */
 const PRECEDENCE: Record<BinaryOp, number> = {
   "||": 1,
@@ -677,7 +686,7 @@ function fieldDotNeedsSpace(object: Expr, field: string): boolean {
  * `-(26.i32x4Splat())` — a different program.
  */
 function postfixOperandNeedsParens(expr: Expr): boolean {
-  if (expr.kind === "BinaryExpr" || expr.kind === "UnaryExpr") return true;
+  if (expr.kind === "BinaryExpr" || expr.kind === "UnaryExpr" || expr.kind === "RangeExpr") return true;
   return (
     (expr.kind === "IntLitExpr" || expr.kind === "FloatLitExpr") &&
     expr.raw.startsWith("-")
@@ -823,7 +832,7 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
           : "";
       const header =
         iterable.kind === "range"
-          ? `for ${mutText}${nameText} in ${formatExpr(ctx, iterable.start, 0)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, 0)}`
+          ? `for ${mutText}${nameText} in ${iterable.start !== undefined ? formatExpr(ctx, iterable.start, 0) : ""}${iterable.inclusive ? "..=" : ".."}${iterable.end !== undefined ? formatExpr(ctx, iterable.end, 0) : ""}`
           : `for ${mutText}${indexText}${nameText} in ${formatExpr(ctx, iterable.expr, 0)}${secondText}`;
       const body = formatBlockFlat(ctx, stmt.body);
       if (body === undefined) return undefined;
@@ -1053,6 +1062,19 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       const str = `${left} ${expr.op} ${right}`;
       return prec < parentPrec ? `(${str})` : str;
     }
+    case "RangeExpr": {
+      // The range prints with no spaces around the seam (the spelling every
+      // `for` header prints), each endpoint at its own loosest level — a
+      // binary endpoint re-parses as the range's endpoint (the precedence
+      // law), so no parentheses on either side. An open form prints the
+      // missing side bare (`xs[..end]`, `for x in a..`); an unset endpoint
+      // is a parse-recovery shape whose printing keeps the spelling.
+      const prec = RANGE_PREC;
+      const startText = expr.start !== undefined ? formatExpr(ctx, expr.start, level, prec + 1) : "";
+      const endText = expr.end !== undefined ? formatExpr(ctx, expr.end, level, prec + 1) : "";
+      const str = `${startText}${expr.inclusive ? "..=" : ".."}${endText}`;
+      return prec < parentPrec ? `(${str})` : str;
+    }
     case "CallExpr": {
       const callee =
         postfixOperandNeedsParens(expr.callee) || castOperandNeedsParens(expr.callee, true)
@@ -1102,7 +1124,7 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
         postfixOperandNeedsParens(expr.object) || castOperandNeedsParens(expr.object, false)
           ? `(${formatExpr(ctx, expr.object, level)})`
           : formatExpr(ctx, expr.object, level);
-      return `${obj}[${formatExpr(ctx, expr.start, level)}..${formatExpr(ctx, expr.end, level)}]`;
+      return `${obj}[${expr.start !== undefined ? formatExpr(ctx, expr.start, level) : ""}..${expr.end !== undefined ? formatExpr(ctx, expr.end, level) : ""}]`;
     }
     case "TryExpr": {
       const inner = postfixOperandNeedsParens(expr.expr)
@@ -1491,7 +1513,7 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       // iterable expression gets the width treatment.
       const header =
         iterable.kind === "range"
-          ? `for ${mutText}${nameText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
+          ? `for ${mutText}${nameText} in ${iterable.start !== undefined ? formatExpr(ctx, iterable.start, level) : ""}${iterable.inclusive ? "..=" : ".."}${iterable.end !== undefined ? formatExpr(ctx, iterable.end, level) : ""}`
           : `for ${mutText}${indexText}${nameText} in ${fmtW(ctx, iterable.expr, level, base + 8 + mutText.length + indexText.length + nameText.length, 0, 2)}${second !== undefined && second.iterable.kind === "expr" ? `, ${fmtW(ctx, second.iterable.expr, level, base + 8 + mutText.length + indexText.length + nameText.length, 0, 2)}` : ""}`;
       return `${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${formatBlock(ctx, stmt.body, level)}`;
     }

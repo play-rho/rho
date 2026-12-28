@@ -53,7 +53,9 @@ function childExprs(e: Expr): Expr[] {
     case "IndexExpr":
       return [e.object, ...e.indices];
     case "SliceExpr":
-      return [e.object, e.start, e.end];
+      return [e.object, ...[e.start, e.end].filter((x) => x !== undefined)];
+    case "RangeExpr":
+      return [...[e.start, e.end].filter((x) => x !== undefined)];
     case "TryExpr":
     case "CastExpr":
       return [e.expr];
@@ -232,7 +234,8 @@ return class extends Base {
           const iterBanned =
             stmt.iterable.kind === "expr"
               ? walkExpr(stmt.iterable.expr, inClosure)
-              : walkExpr(stmt.iterable.start, inClosure) || walkExpr(stmt.iterable.end, inClosure);
+              : (stmt.iterable.start !== undefined && walkExpr(stmt.iterable.start, inClosure)) ||
+                (stmt.iterable.end !== undefined && walkExpr(stmt.iterable.end, inClosure));
           return iterBanned || walkBlock(stmt.body, inClosure);
         }
         case "ReturnStmt":
@@ -283,8 +286,13 @@ return class extends Base {
           if (isRest(e.object)) return true;
           return (
             walkExpr(e.object, inClosure) ||
-            walkExpr(e.start, inClosure) ||
-            walkExpr(e.end, inClosure)
+            (e.start !== undefined && walkExpr(e.start, inClosure)) ||
+            (e.end !== undefined && walkExpr(e.end, inClosure))
+          );
+        case "RangeExpr":
+          return (
+            (e.start !== undefined && walkExpr(e.start, inClosure)) ||
+            (e.end !== undefined && walkExpr(e.end, inClosure))
           );
         case "ClosureExpr":
           // Any rest mention inside a closure captures the binding — the
