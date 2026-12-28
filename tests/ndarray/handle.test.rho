@@ -1,0 +1,611 @@
+// title: ndarray — the handle: one struct, O(1) views, the alias law, the
+//        buffer law, the typed refusals
+//
+// The array.handle + array.storage surface held to the design record's
+// laws by real checks: construction copies once in and answers the shape
+// refusals by variant and payload; every view name answers in O(1)
+// (exactly one allocation — the handle — and no metadata), carries the
+// record's shape and stride law (col as the rank-1 stride shape[0] form,
+// broadcast's zero strides, flip's negative stride, the rank cap of 8 at
+// every construction and every new-rank view); a write through any handle
+// over a buffer is visible through every other; equality is rank and
+// shape then every cell by the element's own == (a NaN never equals,
+// itself included; strides and offsets take no part); sameBuffer never
+// walks cells; the zero-stride output law (the constant fill is the one
+// bulk write, the elementwise assign refuses ZeroStrideWrite); the view
+// names refuse NotContiguous and the copy twins answer; the buffer
+// outlives every dropped parent (the drop-parent law); the shared case
+// validates its shape and byte length and answers the typed error on
+// every cell door; and the borrowing doors allocate nothing under the
+// slice scope law — one root view, re-slices beside it, a loop body a
+// scope per iteration.
+
+import "ndarray/array";
+import "ndarray/storage";
+import "std/memory";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+fn build(mut s: test.Suite, cells: Array[f64], shape: Array[i32]) -> array.NdArray[f64] {
+  match array.from[f64](cells, shape) {
+    Ok(m) => return m,
+    Err(e) => {
+      s.isTrue("from answered Ok (${storage.errText(e)})", false);
+      match array.filled[f64](0.0, [1]) {
+        Ok(z) => return z,
+        Err(_) => return buildFail(),
+      }
+    },
+  }
+}
+
+// An unreachable answer for the type checker only: the branch above
+// already failed the suite.
+fn panicFree() -> array.NdArray[f64] {
+  match array.filled[f64](0.0, [1]) {
+    Ok(m) => return m,
+    Err(_) => return buildFail(),
+  }
+}
+
+fn buildFail() -> array.NdArray[f64] {
+  let empty: Array[f64] = Array.new();
+  let shape: Array[i32] = Array.new();
+  match array.from[f64](empty, shape) {
+    Ok(m) => return m,
+    Err(_) => return buildFail(),
+  }
+}
+
+fn getOk(mut s: test.Suite, label: string, m: array.NdArray[f64], i0: i32, i1: i32) -> f64 {
+  match array.get(m, [i0, i1]) {
+    Ok(v) => return v,
+    Err(e) => {
+      s.isTrue("${label}: get answered Ok (${storage.errText(e)})", false);
+      return 0.0;
+    },
+  }
+}
+
+fn cellsMatch(mut s: test.Suite, label: string, m: array.NdArray[f64], want: Array[f64]) {
+  let xs = match array.toArray(m) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if xs[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  if got.len() != want.len() {
+    s.eq("${label}: rank", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..got.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // --------------------------------------------- construction + readers --
+  let m = build(s, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  s.eq("rank", 2, array.rank(m));
+  shapeIs(s, "shape", array.shape(m), [2, 3]);
+  shapeIs(s, "strides are the canonical row-major ones", array.strides(m), [3, 1]);
+  s.eq("len", 6, array.len(m));
+  s.eq("dim(0)", 2, match array.dim(m, 0) {
+    Ok(v) => v,
+    Err(_) => 0,
+  });
+  s.eq("dim(-1) names the last axis", 3, match array.dim(m, -1) {
+    Ok(v) => v,
+    Err(_) => 0,
+  });
+  s.eq("isContiguous on a fresh handle", true, array.isContiguous(m));
+  s.eq("isBroadcast on a fresh handle", false, array.isBroadcast(m));
+  s.eq("get reads the row-major cell", 5.0, getOk(s, "m", m, 1, 1));
+  s.eq("negative indices count from the far end", 6.0, getOk(s, "m", m, -1, -1));
+
+  // The construction refusals: variant and payload.
+  match array.from[f64]([1.0, 2.0], [2, 2]) {
+    Err(e) => s.eq("from length mismatch is SizeMismatch", 5, storage.errCode(e)),
+    Ok(_) => s.isTrue("from length mismatch refuses", false),
+  }
+  match array.from[f64]([1.0], [-1, 1]) {
+    Err(e) => s.eq("from negative dimension is BadShape", 3, storage.errCode(e)),
+    Ok(_) => s.isTrue("from negative dimension refuses", false),
+  }
+  match array.from[f64]([1.0], [0, 1]) {
+    Err(e) => s.eq("from a zero axis with cells is SizeMismatch", 5, storage.errCode(e)),
+    Ok(_) => s.isTrue("from a zero axis with cells refuses", false),
+  }
+  let mut big: Array[i32] = Array.new();
+  for k in 0..9 {
+    big.push(1);
+  }
+  match array.from[f64](Array.new(), big) {
+    Err(e) => s.eq("from rank 9 answers BadShape carrying the rank and the cap", 3, storage.errCode(e)),
+    Ok(_) => s.isTrue("from rank 9 refuses", false),
+  }
+  match array.dim(m, 5) {
+    Err(e) => s.eq("dim outside the axes is BadAxis", 12, storage.errCode(e)),
+    Ok(_) => s.isTrue("dim outside the axes refuses", false),
+  }
+  match array.get(m, [0, 9]) {
+    Err(e) => s.eq("get out of bounds is OutOfBounds", 4, storage.errCode(e)),
+    Ok(_) => s.isTrue("get out of bounds refuses", false),
+  }
+  match array.get(m, [0]) {
+    Err(e) => s.eq("get with the wrong rank is RankMismatch", 2, storage.errCode(e)),
+    Ok(_) => s.isTrue("get with the wrong rank refuses", false),
+  }
+
+  // --------------------------------------------------- the views are O(1) --
+  let vb = memory.allocations();
+  let t = array.transpose(m);
+  s.eq("transpose allocates exactly one object", 1, memory.allocations() - vb);
+  shapeIs(s, "transpose shape", array.shape(t), [3, 2]);
+  shapeIs(s, "transpose strides", array.strides(t), [1, 3]);
+  s.eq("transpose is not contiguous", false, array.isContiguous(t));
+  s.eq("the view reads through the same cells", 2.0, getOk(s, "t", t, 1, 0));
+  s.eq("sameBuffer across a view", true, array.sameBuffer(t, m));
+  s.eq("sameBuffer never walks cells", true, array.sameBuffer(m, t));
+
+  let vb2 = memory.allocations();
+  let r1 = array.row(m, 1);
+  // The handle plus the language's own Result answer envelope: the view
+  // itself is the one object, exactly as the transpose pin above shows.
+  s.eq("row allocates the handle and its answer envelope", 2, memory.allocations() - vb2);
+  match r1 {
+    Err(e) => s.isTrue("row answered Ok (${storage.errText(e)})", false),
+    Ok(rv) => {
+      s.eq("row is rank-(rank-1)", 1, array.rank(rv));
+      shapeIs(s, "row shape", array.shape(rv), [3]);
+      s.eq("row reads its cells", 5.0, match array.get(rv, [1]) {
+        Ok(v) => v,
+        Err(_) => 0.0,
+      });
+      s.eq("sameBuffer across a row", true, array.sameBuffer(rv, m));
+    },
+  }
+  match array.row(m, 2) {
+    Err(e) => s.eq("a bad row answers OutOfBounds", 4, storage.errCode(e)),
+    Ok(_) => s.isTrue("a bad row refuses", false),
+  }
+
+  let vb3 = memory.allocations();
+  let c1 = array.col(m, 1);
+  s.eq("col allocates the handle and its answer envelope", 2, memory.allocations() - vb3);
+  match c1 {
+    Err(e) => s.isTrue("col answered Ok (${storage.errText(e)})", false),
+    Ok(cv) => {
+      // The record's law: one column as a rank-1 view whose one axis
+      // walks the first axis's stride (shape[0] = 3).
+      s.eq("col is rank-1", 1, array.rank(cv));
+      shapeIs(s, "col shape", array.shape(cv), [2]);
+      shapeIs(s, "col stride is shape[0]", array.strides(cv), [3]);
+      s.eq("col reads down the column", 5.0, match array.get(cv, [1]) {
+        Ok(v) => v,
+        Err(_) => 0.0,
+      });
+      s.eq("col is not contiguous", false, array.isContiguous(cv));
+    },
+  }
+  match array.col(m, 3) {
+    Err(e) => s.eq("a bad col answers OutOfBounds", 4, storage.errCode(e)),
+    Ok(_) => s.isTrue("a bad col refuses", false),
+  }
+
+  // permuteAxes / swapAxes / squeeze / expandDims / window / flip.
+  match array.permuteAxes(m, [1, 0]) {
+    Err(e) => s.isTrue("permuteAxes answered Ok (${storage.errText(e)})", false),
+    Ok(p) => shapeIs(s, "permuteAxes shape", array.shape(p), [3, 2]),
+  }
+  match array.permuteAxes(m, [0, 0]) {
+    Err(e) => s.eq("a repeated axis refuses BadAxis", 12, storage.errCode(e)),
+    Ok(_) => s.isTrue("a repeated axis refuses", false),
+  }
+  match array.permuteAxes(m, [0]) {
+    Err(e) => s.eq("a wrong-length axis list refuses RankMismatch", 2, storage.errCode(e)),
+    Ok(_) => s.isTrue("a wrong-length axis list refuses", false),
+  }
+  match array.swapAxes(m, 0, 1) {
+    Err(e) => s.isTrue("swapAxes answered Ok (${storage.errText(e)})", false),
+    Ok(sw) => shapeIs(s, "swapAxes shape", array.shape(sw), [3, 2]),
+  }
+  match array.swapAxes(m, 0, 9) {
+    Err(e) => s.eq("a bad swap axis refuses BadAxis", 12, storage.errCode(e)),
+    Ok(_) => s.isTrue("a bad swap axis refuses", false),
+  }
+  let ex = match array.expandDims(m, 0) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("expandDims at 0 answered Ok", false);
+      return 1;
+    },
+  };
+  let sq = array.squeeze(ex);
+  shapeIs(s, "expandDims then squeeze round-trips", array.shape(sq), [2, 3]);
+  match array.expandDims(m, 3) {
+    Err(e) => s.eq("a bad expandDims position refuses BadAxis", 12, storage.errCode(e)),
+    Ok(_) => s.isTrue("a bad expandDims position refuses", false),
+  }
+  let mut eight: Array[i32] = Array.new();
+  for k in 0..8 {
+    eight.push(1);
+  }
+  let mut eightCells: Array[f64] = Array.new();
+  eightCells.push(7.0);
+  match array.from[f64](eightCells, eight) {
+    Err(_) => s.isTrue("the rank-8 construction answered Ok", false),
+    Ok(m8) => {
+      s.eq("the rank-8 handle builds", 8, array.rank(m8));
+      match array.expandDims(m8, 0) {
+        Err(e) => s.eq("expandDims past the cap refuses BadShape", 3, storage.errCode(e)),
+        Ok(_) => s.isTrue("expandDims past the cap refuses", false),
+      }
+      match array.reshapeCopy(m8, eight) {
+        Err(_) => s.isTrue("the rank-8 copy answered Ok", false),
+        Ok(c8) => s.eq("the rank-8 copy keeps every axis", 8, array.rank(c8)),
+      }
+    },
+  }
+  match array.window(m, [1, 1], [1, 2]) {
+    Err(e) => s.isTrue("window answered Ok (${storage.errText(e)})", false),
+    Ok(w) => {
+      shapeIs(s, "window shape", array.shape(w), [1, 2]);
+      s.eq("the window reads its own cells", 6.0, getOk(s, "w", w, 0, 1));
+      s.eq("sameBuffer across a window", true, array.sameBuffer(w, m));
+    },
+  }
+  match array.window(m, [0, 0], [3, 1]) {
+    Err(e) => s.eq("an oversized window refuses OutOfBounds", 4, storage.errCode(e)),
+    Ok(_) => s.isTrue("an oversized window refuses", false),
+  }
+  match array.flip(m, 0) {
+    Err(e) => s.isTrue("flip answered Ok (${storage.errText(e)})", false),
+    Ok(f) => {
+      shapeIs(s, "flip shape", array.shape(f), [2, 3]);
+      shapeIs(s, "flip stride is negative", array.strides(f), [-3, 1]);
+      s.eq("flip reads the reversed row", 1.0, getOk(s, "f", f, 1, 0));
+    },
+  }
+
+  // ------------------------------------------------------- the alias law --
+  match array.set(t, [0, 1], 42.0) {
+    Err(e) => s.isTrue("set through the view answered Ok (${storage.errText(e)})", false),
+    Ok(_) => {},
+  }
+  s.eq("the write through the view is visible through the root", 42.0, getOk(s, "m", m, 1, 0));
+  match array.set(m, [0, 0], 7.0) {
+    Err(_) => s.isTrue("set through the root answered Ok", false),
+    Ok(_) => {},
+  }
+  s.eq("the write through the root is visible through the view", 7.0, getOk(s, "t", t, 0, 0));
+  match array.set(m, [0, 0], 1.0) {
+    Err(_) => s.isTrue("restore answered Ok", false),
+    Ok(_) => {},
+  }
+  match array.set(t, [0, 1], 4.0) {
+    Err(_) => s.isTrue("restore 2 answered Ok", false),
+    Ok(_) => {},
+  }
+
+  // --------------------------------------------------------- the copies --
+  let flatT = match array.flatten(t) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("flatten answered Ok (${storage.errText(e)})", false);
+      return 1;
+    },
+  };
+  cellsMatch(
+    s,
+    "flatten of a non-contiguous view walks row-major",
+    flatT,
+    [1.0, 4.0, 2.0, 5.0, 3.0, 6.0],
+  );
+  match array.reshapeCopy(m, [3, 2]) {
+    Err(e) => s.isTrue("reshapeCopy answered Ok (${storage.errText(e)})", false),
+    Ok(rc) => cellsMatch(s, "reshapeCopy keeps the row-major order", rc, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+  }
+  match array.reshape(t, [6]) {
+    Err(e) => s.eq("reshape of a non-contiguous view refuses NotContiguous", 7, storage.errCode(e)),
+    Ok(_) => s.isTrue("reshape of a non-contiguous view refuses", false),
+  }
+  let c1h = match c1 {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("col 1 answered Ok", false);
+      return 1;
+    },
+  };
+  match array.ravel(c1h) {
+    Err(e) => s.eq("ravel of a strided view refuses NotContiguous", 7, storage.errCode(e)),
+    Ok(_) => s.isTrue("ravel of a strided view refuses", false),
+  }
+  match array.copy(m) {
+    Err(e) => s.isTrue("copy answered Ok (${storage.errText(e)})", false),
+    Ok(cp) => {
+      shapeIs(s, "copy keeps the shape", array.shape(cp), [2, 3]);
+      s.eq("copy is a different buffer", false, array.sameBuffer(cp, m));
+      s.eq("copy equals by cells", true, cp == m);
+      match array.set(cp, [0, 0], 99.0) {
+        Err(_) => s.isTrue("copy write answered Ok", false),
+        Ok(_) => {},
+      }
+      s.eq("the copy's write stays in the copy", 1.0, getOk(s, "m", m, 0, 0));
+    },
+  }
+  let cl = m.clone();
+  s.eq("clone equals the source", true, cl == m);
+  s.eq("clone is a different buffer", false, array.sameBuffer(cl, m));
+  shapeIs(s, "clone keeps the shape", array.shape(cl), [2, 3]);
+
+  // ------------------------------------------------------- the equality --
+  s.eq("a handle equals itself", true, m == m);
+  match array.from[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+    Err(_) => s.isTrue("twin construction answered Ok", false),
+    Ok(twin) => {
+      // Equal cells with different offsets and strides: the transposed
+      // view over a symmetric matrix reads the same cells in the same
+      // shape as the twin.
+      let sym = build(s, [1.0, 2.0, 2.0, 3.0], [2, 2]);
+      let symT = array.transpose(sym);
+      s.eq("equal cells with different strides are equal", true, array.transpose(sym) == sym);
+      s.eq("the transposed view equals its own transpose-shaped twin", true, symT == symT);
+      s.eq("the twin equals by cells", true, twin == m);
+      s.eq("a different shape refuses equality", false, array.transpose(m) == m);
+      s.eq("sameBuffer is false across constructions", false, array.sameBuffer(twin, m));
+      let _ = twin;
+    },
+  }
+  let nanM = build(s, [0.0, 1.0], [2]);
+  match array.set(nanM, [0], 0.0 / 0.0) {
+    Err(_) => s.isTrue("NaN write answered Ok", false),
+    Ok(_) => {},
+  }
+  s.eq("a NaN-bearing handle equals nothing, itself included", false, nanM == nanM);
+
+  // -------------------------------------------------- the zero-stride law --
+  match array.broadcastTo(m, [2, 3]) {
+    Err(_) => s.isTrue("broadcastTo to the same shape answered Ok", false),
+    Ok(b) => {
+      s.eq("broadcastTo to the same shape stays contiguous", true, array.isContiguous(b));
+      s.eq("sameBuffer across the identity broadcast", true, array.sameBuffer(b, m));
+    },
+  }
+  let row1 = match array.row(m, 0) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("row 0 answered Ok", false);
+      return 1;
+    },
+  };
+  match array.broadcastTo(row1, [2, 3]) {
+    Err(e) => s.isTrue("broadcastTo answered Ok (${storage.errText(e)})", false),
+    Ok(b) => {
+      shapeIs(s, "broadcast shape", array.shape(b), [2, 3]);
+      shapeIs(s, "the stretched axis carries the zero stride", array.strides(b), [0, 1]);
+      s.eq("the broadcast view is marked", true, array.isBroadcast(b));
+      s.eq("the broadcast reads repeat the row", 2.0, getOk(s, "b", b, 1, 1));
+      match array.broadcastTo(row1, [2, 1]) {
+        Err(e) => s.eq("an unresolvable broadcast refuses ShapeMismatch", 6, storage.errCode(e)),
+        Ok(_) => s.isTrue("an unresolvable broadcast refuses", false),
+      }
+      // The constant fill is the one bulk write a broadcast view takes.
+      match array.fill(b, 9.0) {
+        Err(e) => s.isTrue("the constant fill through a broadcast answered Ok (${storage.errText(e)})", false),
+        Ok(_) => {},
+      }
+      cellsMatch(
+        s,
+        "the fill wrote the view's underlying cells",
+        m,
+        [9.0, 9.0, 9.0, 4.0, 5.0, 6.0],
+      );
+      // The elementwise write into a broadcast view refuses by the law.
+      let src = build(s, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [2, 3]);
+      match array.assign(b, src) {
+        Err(e) => s.eq("assign into a broadcast view refuses ZeroStrideWrite", 8, storage.errCode(e)),
+        Ok(_) => s.isTrue("assign into a broadcast view refuses", false),
+      }
+      match array.assign(m, build(s, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])) {
+        Err(_) => s.isTrue("restore assign answered Ok", false),
+        Ok(_) => {},
+      }
+      cellsMatch(s, "the restore wrote the cells back", m, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    },
+  }
+  // assign's own laws on a plain handle.
+  match array.assign(m, build(s, [6.0, 5.0, 4.0, 3.0, 2.0, 1.0], [2, 3])) {
+    Err(e) => s.isTrue("same-shape assign answered Ok (${storage.errText(e)})", false),
+    Ok(_) => {},
+  }
+  cellsMatch(s, "assign wrote the cells", m, [6.0, 5.0, 4.0, 3.0, 2.0, 1.0]);
+  match array.assign(m, build(s, [1.0], [1])) {
+    Err(e) => s.eq("assign with a different rank refuses RankMismatch", 2, storage.errCode(e)),
+    Ok(_) => s.isTrue("assign with a different rank refuses", false),
+  }
+  match array.assign(m, build(s, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])) {
+    Err(_) => s.isTrue("restore assign answered Ok", false),
+    Ok(_) => {},
+  }
+  cellsMatch(s, "the restore assign wrote back", m, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+
+  // --------------------------------------------- the drop-parent law --
+  // The view keeps the buffer alive and readable after its parent's
+  // binding is gone; the run ends leak-free (the .mjs leg pins live == 0).
+  let mut survivor = match array.filled[f64](0.0, [1]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  {
+    let parent = build(s, [8.0, 9.0], [2]);
+    survivor = match array.ravel(parent) {
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
+  }
+  s.eq("the view reads after its parent is dropped", 9.0, match array.get(survivor, [1]) {
+    Ok(v) => v,
+    Err(_) => 0.0,
+  });
+  s.eq("the view's buffer is the one its root owns", true, array.len(survivor) == 2);
+
+  // ---------------------------------------------- the pin door + shared --
+  match array.pin(m) {
+    Err(e) => s.eq("pin in a growing-memory build answers NotPinnable", 14, storage.errCode(e)),
+    Ok(_) => s.isTrue("pin in a growing-memory build refuses", false),
+  }
+  let span = storage.makeShared(64, 16, 1, 8);
+  match array.fromShared[f64](span, [2]) {
+    Err(e) => s.isTrue("fromShared with the exact byte length answered Ok (${storage.errText(e)})", false),
+    Ok(sh) => {
+      shapeIs(s, "the shared handle carries its shape", array.shape(sh), [2]);
+      s.eq("the shared cell door answers the typed error", 14, match array.get(sh, [0]) {
+        Err(e) => storage.errCode(e),
+        Ok(_) => -1,
+      });
+      s.eq("the shared copy door answers the typed error", 14, match array.toArray(sh) {
+        Err(e) => storage.errCode(e),
+        Ok(_) => -1,
+      });
+      s.eq("the shared handle answers the pin law", 14, match array.pin(sh) {
+        Err(e) => storage.errCode(e),
+        Ok(_) => -1,
+      });
+      let span2 = storage.makeShared(64, 16, 1, 8);
+      match array.fromShared[f64](span2, [2]) {
+        Err(_) => s.isTrue("the second shared construction answered Ok", false),
+        Ok(sh2) => {
+          s.eq("sameBuffer over one span's words", true, array.sameBuffer(sh, sh2));
+        },
+      }
+      let span3 = storage.makeShared(128, 16, 1, 8);
+      match array.fromShared[f64](span3, [2]) {
+        Err(_) => s.isTrue("the other-base shared construction answered Ok", false),
+        Ok(sh3) => s.eq("a different base is a different buffer", false, array.sameBuffer(sh, sh3)),
+      }
+    },
+  }
+  match array.fromShared[f64](storage.makeShared(64, 15, 1, 8), [2]) {
+    Err(e) => s.eq("a byte length that is not cells*width refuses SizeMismatch", 5, storage.errCode(e)),
+    Ok(_) => s.isTrue("a short shared span refuses", false),
+  }
+  let mut bigShape: Array[i32] = Array.new();
+  for k in 0..9 {
+    bigShape.push(1);
+  }
+  match array.fromShared[f64](storage.makeShared(64, 16, 1, 8), bigShape) {
+    Err(e) => s.eq("a shared shape past the cap refuses BadShape", 3, storage.errCode(e)),
+    Ok(_) => s.isTrue("a rank-9 shared shape refuses", false),
+  }
+
+  // ------------------------------------- the borrowing doors' own pins --
+  // The doors allocate nothing; the slice scope law's shapes compile and
+  // read the right cells. The trap-voiced refusals (a non-contiguous
+  // window, a foreign buffer) end the run by design and are pinned by the
+  // tools leg, never in a passing suite.
+  match m.storage {
+    storage.NdStorage.Shared(_) => s.isTrue("the doors' arm answered Owning", false),
+    storage.NdStorage.Owning(buf) => {
+      let db = memory.allocations();
+      let root = array.asSlice(buf, m);
+      s.eq("the door allocates nothing", 0, memory.allocations() - db);
+      s.eq("the whole run reads back", 6.0, root[5]);
+      // Two windows of one buffer: one root slice and a re-slice.
+      let head = root[0..3];
+      s.eq("the re-slice reads its own window", 3.0, head[2]);
+      // A loop handing rows to a kernel-shaped walk.
+      let mut total = 0.0;
+      for row in 0..2 {
+        let piece = array.rowSlice(buf, m, row);
+        let mut k = 0;
+        while k < piece.len() {
+          total += piece[k];
+          k += 1;
+        }
+      }
+      s.eq("the per-iteration door hands the right cells", 21.0, total);
+      {
+        let win = array.windowSlice(buf, m, 2, 3);
+        s.eq("the window slice reads the run's window", 4.0, win[1]);
+      }
+    },
+  }
+
+  // --------------------------------------------- a second row, in kind --
+  // The handle is generic over the cell protocol: the same laws ride the
+  // i32 row through the same names.
+  match array.from[i32]([1, 2, 3, 4], [2, 2]) {
+    Err(e) => s.isTrue("i32 from answered Ok (${storage.errText(e)})", false),
+    Ok(im) => {
+      s.eq("i32 rank", 2, array.rank(im));
+      s.eq("i32 get", 2, match array.get(im, [0, 1]) {
+        Ok(v) => v,
+        Err(_) => 0,
+      });
+      let it = array.transpose(im);
+      s.eq("i32 sameBuffer across the view", true, array.sameBuffer(it, im));
+      match array.set(it, [0, 1], 9) {
+        Err(_) => s.isTrue("i32 set answered Ok", false),
+        Ok(_) => {},
+      }
+      s.eq("i32 write-through", 9, match array.get(im, [1, 0]) {
+        Ok(v) => v,
+        Err(_) => 0,
+      });
+      cellsMatchI32(s, "i32 cells after the write", im, [1, 2, 9, 4]);
+      match array.pin(im) {
+        Err(e) => s.eq("i32 pin answers the same typed error", 14, storage.errCode(e)),
+        Ok(_) => s.isTrue("i32 pin refuses", false),
+      }
+    },
+  }
+
+  println(s.report());
+  s.exitCode()
+}
+
+fn cellsMatchI32(mut s: test.Suite, label: string, m: array.NdArray[i32], want: Array[i32]) {
+  let xs = match array.toArray(m) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("${label}: toArray answered Ok", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if xs[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}

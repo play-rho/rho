@@ -2066,6 +2066,29 @@ return class extends Base {
     // individually addressable and the emitted imports keep a deterministic
     // order.
     let externOrdinal = 0;
+
+    // Collect impl blocks. Generic-target impls (`impl Pair[T]`) are recorded
+    // first, so concrete instantiations created while resolving the concrete
+    // impls below already see the generic impls' methods.
+    for (const item of module.items) {
+      if (item.kind !== "ImplDecl") continue;
+      if (this.isFromJsonConversionImpl(item)) {
+        this.collectFromJsonImpl(item);
+        continue;
+      }
+      if (this.isGenericImplTarget(item)) {
+        this.collectGenericImplDecl(item);
+      }
+    }
+    for (const item of module.items) {
+      if (item.kind !== "ImplDecl") continue;
+      if (this.isFromJsonConversionImpl(item) || this.isGenericImplTarget(item)) continue;
+      this.collectImplDecl(item);
+    }
+    // The ext blocks collect last: their uniqueness law reads the type's
+    // whole registered surface (the eager methods table, the concrete
+    // generic templates, the generic impl templates).
+
     for (const item of module.items) {
       if (item.kind === "ExternDecl") {
         this.collectExternSignature(item, externOrdinal++);
@@ -2502,28 +2525,6 @@ return class extends Base {
       this.fnDecls.set(decl.name, decl);
       this.fnOrder.push(decl.name);
     }
-
-    // Collect impl blocks. Generic-target impls (`impl Pair[T]`) are recorded
-    // first, so concrete instantiations created while resolving the concrete
-    // impls below already see the generic impls' methods.
-    for (const item of module.items) {
-      if (item.kind !== "ImplDecl") continue;
-      if (this.isFromJsonConversionImpl(item)) {
-        this.collectFromJsonImpl(item);
-        continue;
-      }
-      if (this.isGenericImplTarget(item)) {
-        this.collectGenericImplDecl(item);
-      }
-    }
-    for (const item of module.items) {
-      if (item.kind !== "ImplDecl") continue;
-      if (this.isFromJsonConversionImpl(item) || this.isGenericImplTarget(item)) continue;
-      this.collectImplDecl(item);
-    }
-    // The ext blocks collect last: their uniqueness law reads the type's
-    // whole registered surface (the eager methods table, the concrete
-    // generic templates, the generic impl templates).
     this.collectExtDecls(module);
 
     // A method name may not be declared twice for the same generic base IN

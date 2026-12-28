@@ -122,12 +122,16 @@ fn cellCount(shape: Array[i32]) -> Result[i32, storage.NdError] {
     if d < 0 {
       return Err(storage.NdError.BadShape(k, d));
     }
+    // A zero axis multiplies to an empty handle: the record's EmptyAxis
+    // answers where an operation needs its cells, never here.
     if d != 0 {
       let next = n * d;
-      if d != 0 && next / d != n {
+      if next / d != n {
         return Err(storage.NdError.BadShape(k, n));
       }
       n = next;
+    } else {
+      n = 0;
     }
     k += 1;
   }
@@ -316,7 +320,7 @@ pub fn fromShared[T: protocol.Cell](span: storage.NdSpan, shape: Array[i32]) -> 
   if storage.spanLen(span) != n * T.WIDTH {
     return Err(storage.NdError.SizeMismatch(n * T.WIDTH, storage.spanLen(span)));
   }
-  return Ok(frame(storage.NdStorage.Shared(span), 0, shape.len(), shape, contiguousOf(shape)));
+  return Ok(frame[T](storage.NdStorage.Shared(span), 0, shape.len(), shape, contiguousOf(shape)));
 }
 
 /// The canonical contiguous strides of a shape, row-major, as a fresh

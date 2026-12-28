@@ -1996,13 +1996,17 @@ function formatModule(ctx: FormatContext, mod: Module): string {
  * happens. The input is returned untouched when it has syntax errors or
  * holds a comment the printer cannot place.
  */
-export function formatResult(source: string): FormatResult {
+export function formatResult(source: string, knownFeatures?: readonly string[]): FormatResult {
   const unchanged = (
     diagnostics: Diagnostic[],
     unplacedComments: number,
   ): FormatResult => ({ text: source, changed: false, diagnostics, unplacedComments });
 
-  const parsed = parse(source);
+  // The build's declared feature vocabulary (the manifest's [features]
+  // table), when the formatting host knows it: the cfg grammar validates
+  // names against the tiers plus this list, so a manifest-declared name
+  // formats clean where a bare single-file parse would refuse it.
+  const parsed = parse(source, knownFeatures);
   if (parsed.diagnostics.length > 0) {
     return unchanged(parsed.diagnostics, 0);
   }
@@ -2035,6 +2039,6 @@ export function formatResult(source: string): FormatResult {
  * Returns the original source unchanged if it contains syntax errors or a
  * comment the printer cannot place (see `formatResult`).
  */
-export function format(source: string): string {
-  return formatResult(source).text;
+export function format(source: string, knownFeatures?: readonly string[]): string {
+  return formatResult(source, knownFeatures).text;
 }
