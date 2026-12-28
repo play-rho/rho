@@ -365,11 +365,10 @@ return class extends Base {
           });
           if (cond === undefined) {
             // unreachable(template): the trap is unconditional; fill the
-            // expected value slot with a dead zero exactly like the pool path.
+            // expected value slot with a dead zero exactly like the pool path
+            // (the vector's zero rides the splat the zero law spells).
             for (const instr of formatInstrs) this.emit(instr);
-            if (dst !== undefined && dst.wasm !== "none") {
-              this.emit({ k: "const", dst: dst.index, wasm: dst.wasm as WasmVal, value: 0 });
-            }
+            this.emitDeadZero(dst, "assert.zero");
             return;
           }
           this.emit({ k: "if", cond: cond.index, then: [], else: formatInstrs });
@@ -403,11 +402,10 @@ return class extends Base {
           // unreachable(msg): the trap is unconditional. The call never
           // returns, but the code after it must still be well-formed — fill
           // the expected value slot with a dead zero (a heap local's null is
-          // the same zero, and a unit slot needs nothing).
+          // the same zero, a unit slot needs nothing, and a vector slot
+          // takes the splat zero — the emitter spells no vector `const`).
           this.emit(trap());
-          if (dst !== undefined && dst.wasm !== "none") {
-            this.emit({ k: "const", dst: dst.index, wasm: dst.wasm as WasmVal, value: 0 });
-          }
+          this.emitDeadZero(dst, "assert.zero");
           return;
         }
         // assert(cond, msg): cond false takes the trap path. The condition's
@@ -1553,7 +1551,8 @@ return class extends Base {
             // allocation on the trap path. The call never returns, but the
             // code after it must still be well-formed — the pre-declared dst
             // takes a dead zero (a heap local's null is the same zero), the
-            // same law `unreachable` lowers with.
+            // same law `unreachable` lowers with (the vector's zero rides the
+            // splat that law spells).
             const entry = this.addString(OPTION_NONE_TRAP_MESSAGE);
             const kind = this.emitConstI32(TRAP_KIND_OPTION_NONE, "unwrap.kind");
             const zeroIndex = this.emitConstI32(0, "unwrap.zeroIndex");
@@ -1569,7 +1568,7 @@ return class extends Base {
               func: "__rho_trap",
               args: [kind.index, zeroIndex.index, zeroLength.index, offset.index, msgPtr.index, msgLen.index],
             });
-            this.emit({ k: "const", dst: dst.index, wasm: dst.wasm as WasmVal, value: 0 });
+            this.emitDeadZero(dst, "unwrap.zero");
             return;
           }
           if (method === "okOr") {
