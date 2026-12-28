@@ -1,0 +1,506 @@
+{
+ "lane": "fft",
+ "date": "2026-12-28",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "method": "lab/fft-ab.mjs — ndarray/fft's cfft128 forward (complex128 cells) against a plain JS reference implementation of the same DIT radix-2 transform (Float64Array pairs, spelled in the harness to mirror rho's walk exactly), plus the plan-reuse face (rho-held, the plan built once against rho-percall, the plan built per call; the JS reference builds its table per call). One timed run = one main() call = PASSES rounds of (the LCG refill + one forward transform) + one checksum line, the same scaffolding every side; the refill each pass keeps the values bounded (a repeated bare transform multiplies toward overflow — FFT^2 = n * reverse — an overflow is a broken harness, not a measurement). THE CHECKSUM LAW: every arm prints the SAME line — the JS mirror is held to bit equality (same permutation, same twiddle angles through Math.cos/Math.sin, same butterfly order), a divergence is a bug, never a rounding story; the mixed length (3000 = 2^3*3*5^3) has no JS mirror and carries the rho arms only. V8 harness: one instance per rho arm held across the timed calls; 3 warm-ups, then min-of-3 interleaved rounds, order rotated per round, one calibrationReading() between rounds, a ratio past the 1.8x burst bar naming the round poisoned while its samples still ride the min. Wasmtime leg: whole `wasmtime run` spawns of the two rho arms, pass counts sized to clear the spawn overhead, the arm's own two-pass spawn wall subtracted (the tiny driver, min-of-3, re-taken on both ends), the empty-driver wall recorded beside. Only within-record ratios are claims, every absolute wall is provisional under its load",
+ "loadAverageAtStart": "20.57 24.56 17.67",
+ "configs": [
+  {
+   "name": "fft-1024",
+   "n": 1024,
+   "passes": 2000,
+   "reason": "audio-frame scale: the 1024-frame window's forward transform, power of two",
+   "v8": {
+    "checksum": "-7.266935529364311",
+    "mins": {
+     "rho-held": 198.3727090000002,
+     "rho-percall": 433.17720800000006,
+     "js-ref": 74.4066670000002
+    },
+    "perPassUs": {
+     "rho-held": 99.186,
+     "rho-percall": 216.589,
+     "js-ref": 37.203
+    },
+    "ratios": {
+     "rho-percall/rho-held": 2.184,
+     "js-ref/rho-held": 0.375,
+     "js-ref/rho-percall": 0.172
+    },
+    "rounds": [
+     {
+      "ms": {
+       "rho-percall": 630.937833,
+       "js-ref": 116.18425000000025,
+       "rho-held": 198.3727090000002
+      },
+      "cal": 1.025,
+      "counted": true
+     },
+     {
+      "ms": {
+       "js-ref": 236.01908400000048,
+       "rho-held": 423.2317499999999,
+       "rho-percall": 433.17720800000006
+      },
+      "cal": 1.026,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-held": 230.63216699999975,
+       "rho-percall": 483.53641700000026,
+       "js-ref": 74.4066670000002
+      },
+      "cal": 1.019,
+      "counted": true
+     }
+    ],
+    "calibrationRatios": [
+     {
+      "ratio": 1.025,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.026,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.019,
+      "verdict": "healthy",
+      "counted": true
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "checksum": "-7.266935529364311",
+    "overheadEmptyMs": 9.65,
+    "overheadPerArmMs": {
+     "rho-held": 7.64,
+     "rho-percall": 7.87
+    },
+    "minMs": {
+     "rho-held": 6257.14,
+     "rho-percall": 8952.69
+    },
+    "workMs": {
+     "rho-held": 6249.491,
+     "rho-percall": 8944.821
+    },
+    "perPassUs": {
+     "rho-held": 312.475,
+     "rho-percall": 447.241
+    },
+    "ratios": {
+     "rho-percall/rho-held": 1.431
+    },
+    "rounds": [
+     {
+      "ms": {
+       "rho-percall": 11237.682958000005,
+       "rho-held": 6883.465333
+      },
+      "cal": 1.095,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-held": 6311.532333999996,
+       "rho-percall": 9212.669332999998
+      },
+      "cal": 1.059,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-percall": 8952.691791000005,
+       "rho-held": 6257.135499999989
+      },
+      "cal": 1.127,
+      "counted": true
+     }
+    ],
+    "calibrationRatios": [
+     {
+      "ratio": 1.095,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.059,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.127,
+      "verdict": "healthy",
+      "counted": true
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   }
+  },
+  {
+   "name": "fft-4096",
+   "n": 4096,
+   "passes": 400,
+   "reason": "image-row scale: 4096 bins, power of two",
+   "v8": {
+    "checksum": "52.298913049824144",
+    "mins": {
+     "rho-held": 171.83433399999922,
+     "rho-percall": 381.44245899999805,
+     "js-ref": 61.18970799999079
+    },
+    "perPassUs": {
+     "rho-held": 429.586,
+     "rho-percall": 953.606,
+     "js-ref": 152.974
+    },
+    "ratios": {
+     "rho-percall/rho-held": 2.22,
+     "js-ref/rho-held": 0.356,
+     "js-ref/rho-percall": 0.16
+    },
+    "rounds": [
+     {
+      "ms": {
+       "rho-percall": 405.4264170000097,
+       "js-ref": 61.18970799999079,
+       "rho-held": 173.22845799999777
+      },
+      "cal": 1.125,
+      "counted": true
+     },
+     {
+      "ms": {
+       "js-ref": 70.3873750000057,
+       "rho-held": 192.37458299999707,
+       "rho-percall": 406.0568750000093
+      },
+      "cal": 1.135,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-held": 171.83433399999922,
+       "rho-percall": 381.44245899999805,
+       "js-ref": 70.28208299999824
+      },
+      "cal": 1.124,
+      "counted": true
+     }
+    ],
+    "calibrationRatios": [
+     {
+      "ratio": 1.125,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.135,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.124,
+      "verdict": "healthy",
+      "counted": true
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "checksum": "52.298913049824144",
+    "overheadEmptyMs": 7.93,
+    "overheadPerArmMs": {
+     "rho-held": 9.59,
+     "rho-percall": 10.71
+    },
+    "minMs": {
+     "rho-held": 5516.04,
+     "rho-percall": 7643.09
+    },
+    "workMs": {
+     "rho-held": 5506.444,
+     "rho-percall": 7632.375
+    },
+    "perPassUs": {
+     "rho-held": 1376.611,
+     "rho-percall": 1908.094
+    },
+    "ratios": {
+     "rho-percall/rho-held": 1.386
+    },
+    "rounds": [
+     {
+      "ms": {
+       "rho-percall": 11881.78899999999,
+       "rho-held": 10857.209458000012
+      },
+      "cal": 1.175,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-held": 6881.689500000008,
+       "rho-percall": 8036.579375000001
+      },
+      "cal": 1.095,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-percall": 7643.086708000017,
+       "rho-held": 5516.037458000006
+      },
+      "cal": 1.099,
+      "counted": true
+     }
+    ],
+    "calibrationRatios": [
+     {
+      "ratio": 1.175,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.095,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.099,
+      "verdict": "healthy",
+      "counted": true
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   }
+  },
+  {
+   "name": "fft-65536",
+   "n": 65536,
+   "passes": 20,
+   "reason": "bulk: 64K bins, power of two",
+   "v8": {
+    "checksum": "-109.72435455504376",
+    "mins": {
+     "rho-held": 167.5262909999874,
+     "rho-percall": 287.5902079999796,
+     "js-ref": 47.60612499999115
+    },
+    "perPassUs": {
+     "rho-held": 8376.315,
+     "rho-percall": 14379.51,
+     "js-ref": 2380.306
+    },
+    "ratios": {
+     "rho-percall/rho-held": 1.717,
+     "js-ref/rho-held": 0.284,
+     "js-ref/rho-percall": 0.166
+    },
+    "rounds": [
+     {
+      "ms": {
+       "rho-percall": 293.9906670000055,
+       "js-ref": 55.1888340000005,
+       "rho-held": 169.94658399999025
+      },
+      "cal": 1.035,
+      "counted": true
+     },
+     {
+      "ms": {
+       "js-ref": 48.88779199999408,
+       "rho-held": 168.95062499999767,
+       "rho-percall": 301.1407079999917
+      },
+      "cal": 1.036,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-held": 167.5262909999874,
+       "rho-percall": 287.5902079999796,
+       "js-ref": 47.60612499999115
+      },
+      "cal": 1.035,
+      "counted": true
+     }
+    ],
+    "calibrationRatios": [
+     {
+      "ratio": 1.035,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.036,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.035,
+      "verdict": "healthy",
+      "counted": true
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "engine": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "checksum": "-109.72435455504376",
+    "overheadEmptyMs": 5.5,
+    "overheadPerArmMs": {
+     "rho-held": 69.99,
+     "rho-percall": 84.48
+    },
+    "minMs": {
+     "rho-held": 4252.76,
+     "rho-percall": 5290.1
+    },
+    "workMs": {
+     "rho-held": 4182.768,
+     "rho-percall": 5205.628
+    },
+    "perPassUs": {
+     "rho-held": 27885.122,
+     "rho-percall": 34704.189
+    },
+    "ratios": {
+     "rho-percall/rho-held": 1.245
+    },
+    "rounds": [
+     {
+      "ms": {
+       "rho-percall": 5517.939500000008,
+       "rho-held": 4297.611417000007
+      },
+      "cal": 1.049,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-held": 4252.755374999979,
+       "rho-percall": 5290.104042000021
+      },
+      "cal": 1.043,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-percall": 5340.93520800001,
+       "rho-held": 4425.043249999988
+      },
+      "cal": 1.052,
+      "counted": true
+     }
+    ],
+    "calibrationRatios": [
+     {
+      "ratio": 1.049,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.043,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.052,
+      "verdict": "healthy",
+      "counted": true
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   }
+  },
+  {
+   "name": "fft-3000",
+   "n": 3000,
+   "passes": 300,
+   "reason": "mixed radix: 2^3 * 3 * 5^3 — the 3/5 stages' literal-root butterflies; the JS reference has no mixed-radix mirror, so this row carries the rho arms only",
+   "v8": {
+    "checksum": "86.01533165823426",
+    "mins": {
+     "rho-held": 97.90233300000546,
+     "rho-percall": 174.34216699999524
+    },
+    "perPassUs": {
+     "rho-held": 326.341,
+     "rho-percall": 581.141
+    },
+    "ratios": {
+     "rho-percall/rho-held": 1.781
+    },
+    "rounds": [
+     {
+      "ms": {
+       "rho-percall": 174.3499160000065,
+       "rho-held": 97.90233300000546
+      },
+      "cal": 1.043,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-held": 98.1427079999994,
+       "rho-percall": 174.34216699999524
+      },
+      "cal": 1.045,
+      "counted": true
+     },
+     {
+      "ms": {
+       "rho-percall": 182.1144159999967,
+       "rho-held": 101.51262500000303
+      },
+      "cal": 1.044,
+      "counted": true
+     }
+    ],
+    "calibrationRatios": [
+     {
+      "ratio": 1.043,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.045,
+      "verdict": "healthy",
+      "counted": true
+     },
+     {
+      "ratio": 1.044,
+      "verdict": "healthy",
+      "counted": true
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": "skipped — the rho-only row's spawn leg adds no cross-engine claim"
+  }
+ ],
+ "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22) (present; the spawn leg rides it)",
+ "loadAverageAtEnd": "15.72 21.98 18.19",
+ "loadCaveat": "the working-day machine shared with sibling lanes (the load averages beside the record name the window); the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its rounds' calibrations beside the numbers — a poisoned round is named in the record while its samples still ride the min"
+}

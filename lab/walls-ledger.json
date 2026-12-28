@@ -3038,6 +3038,13 @@
       "harness": "lab/mathsimd-bench.mjs",
       "reason": "the mathsimd float-lane arms' timing record (spawn-wall method — the timed unit is one full engine spawn of a prebuilt module, nothing clocked inside, the noop variant subtracted; V8 and wasmtime, plus JS Math.* on V8) — re-taken by the same one command",
       "note": "all 44 scalar-vs-lane checksum pairs equal; the lane/scalar ratios span the sub-noise sqrt bound through asin 0.006 (V8) and the branch-cheap scalar family at 1.54 (atan) on V8, the record's reading naming the cause (the scalar pow2/ilogbAbs loop-and-search cost beside the lane helpers' bit-ladder)"
+    },
+    {
+      "record": "fft.json",
+      "kind": "dated-copy",
+      "harness": "lab/fft-ab.mjs",
+      "reason": "the FFT's timing record (ndarray/fft's cfft128 forward against a plain JS reference FFT — the V8 interleaved-min method with the plan-reuse pair beside it and the wasmtime spawn leg on the two rho arms) — re-taken by the same one command; the reference mirrors rho's walk and rho's own spelled sin/cos kernels so the checksum law holds bit-for-bit across every arm on the power-of-two sizes, and the mixed 3000 row carries the rho arms only",
+      "note": "all four configs' checksums bit-identical across arms; js-ref/rho-held 0.375 (1024), 0.356 (4096), 0.284 (65536) on V8 — the JS Float64Array reference runs 2.7-3.5x under rho's held-plan transform, the honest reading the record's method names; the plan-reuse face is the decision content: rho-percall/rho-held 2.18 / 2.22 / 1.72 on V8 and 1.43 / 1.39 / 1.25 on wasmtime (the plan build costs about one transform, so holding the plan halves the per-call price and the record's built-once law pays); mixed 3000 = 2^3*3*5^3 reads 1.78; every round's calibration healthy (1.02-1.14x, no poison) under the working-day load the record carries"
     }
   ]
 }
