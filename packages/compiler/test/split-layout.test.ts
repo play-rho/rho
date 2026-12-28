@@ -234,8 +234,13 @@ describe("the split packages' layout law", () => {
           // slice-call scope law's one-root refusal and the generic-callee
           // instance drain's pending-instance walk; the union measures 2910
           // lines, ceiling at 2915.
-          lines <= 2915,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2915; the monolith is reforming`,
+          // +10 more (2915 → 2925): the impl blocks' dependency-order
+          // collection (an impl header's instantiation reads the bounds its
+          // dependencies registered at their own collection) grew mono.ts's
+          // collectFnSignatures by the rank sort and its law comment; the
+          // rank helper itself lives in impls.ts.
+          lines <= 2925,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2925; the monolith is reforming`,
         );
       }
     }

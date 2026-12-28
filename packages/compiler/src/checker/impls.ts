@@ -718,6 +718,24 @@ return class extends Base {
     return t !== undefined && t.kind === "struct" && (t as StructType).def.exportHandle === true;
   }
 
+  /**
+   * The impl block's rank in the dependency order (`implCollectionOrder`, the
+   * project driver's dependencies-first module list): the origin module's
+   * position, the root and anything unlisted last. The origin rides the
+   * merged declaration as the module's own prefix (`numeric.`); the root
+   * spells "". The rank keeps an impl header's instantiation reading the
+   * bounds its dependencies' impl blocks registered at their own
+   * collection — never the load order, which interleaves siblings.
+   */
+  implCollectionRank(decl: ImplDecl): number {
+    const order = this.implCollectionOrder;
+    if (order === undefined) return 0;
+    if (decl.originModule === undefined || decl.originModule === "") return Number.MAX_SAFE_INTEGER;
+    const name = decl.originModule.endsWith(".") ? decl.originModule.slice(0, -1) : decl.originModule;
+    const at = order.indexOf(name);
+    return at === -1 ? Number.MAX_SAFE_INTEGER - 1 : at;
+  }
+
   collectImplDecl(decl: ImplDecl): void {
     // The bounded-impl spelling over a target that is no generic type's
     // parameter form: the block's parameter list binds nothing here (the
