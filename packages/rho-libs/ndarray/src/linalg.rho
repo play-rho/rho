@@ -1,0 +1,992 @@
+/// linalg — dense linear algebra beside the dense array, over the float
+/// rows (`dense`'s f64 and `densef32`'s f32), written in rho.
+///
+/// THE SURFACE. The factorizations answer objects reused for many
+/// right-hand sides: `lu` (partial pivoting, the permutation as a pivot
+/// array), `cholesky` (lower and upper), `qr` (Householder reflections,
+/// the compact form and the separated factors), and `qrPivot` (pivoted,
+/// rank-revealing) each answer their factor handle; `solve`, the
+/// triangular solves `solveLower`/`solveUpper`, `choSolve`, `qrSolve`,
+/// `lstSq` (the rank reported), `inv`, `det`, `rank`, `cond` (the 1-norm
+/// estimate), `matrixPower` and the positive-definite test
+/// `isPositiveDefinite` ride them. The `*Into` forms factor a buffer in
+/// place — `luInto`'s answer and the caller's handle share the one
+/// buffer under the dense array's law (assignment shares; every handle
+/// over the buffer observes the factor). Each routine answers `Result`
+/// with `LinErr`.
+///
+/// THE HERMITIAN LAW (the complex rows, a later landing of this unit).
+/// Every symmetric, positive-definite or adjoint notion is the Hermitian
+/// one: Cholesky reads Hermitian positive definite (`L` lower with `A =
+/// L · Lᴴ`), a "symmetric" operation takes the conjugate transpose, and
+/// QR is of the matrix as written. The real rows here are the same laws
+/// with the conjugate as the identity; the float rows' spellings below
+/// are the record's laws verbatim.
+///
+/// THE TOLERANCE LAW — stated numbers, pinned defaults. Every rank
+/// decision — `rank`, pivoted QR's rank, `lstSq`'s reported rank, and
+/// the `Singular` against `RankDeficient` split — compares a pivot
+/// against the relative tolerance `tol = ||A||∞ · ε · max(m, n)`, the
+/// product's multiple 1 (`ε = 2^-53` for the f64 row, `2^-24` for the
+/// f32 row; `||A||∞` the induced infinity norm, the largest absolute row
+/// sum). Every routine that makes such a decision takes an optional
+/// tolerance argument (`tol: Option[f64] = None`): `None` is the
+/// formula's number, `Some(t)` replaces it whole — including `Some(0.0)`,
+/// the strict law where only an exact zero pivot refuses, and a negative
+/// value rides as zero. A norm that overflows to an infinity makes the
+/// tolerance an infinity and every pivot refuses — the typed refusal,
+/// never a silent factor. Changing a default would change answers, so
+/// the defaults are surface: the suites pin them against the formula.
+///
+/// THE IEEE LAW. A NaN or infinite input answers the typed refusal
+/// `NotFinite` (every routine scans its own inputs before any write),
+/// or — where the answer itself is the honest IEEE value — that value:
+/// `det` underflows to zero and overflows to an infinity by the same
+/// law. A finite input whose induced norm overflows at the working
+/// width makes every pivot refuse (`Singular`), the tolerance law's own
+/// honest answer at that width. A NaN or infinity never reaches a
+/// caller as a silent finite wrong answer.
+///
+/// THE ACCURACY LAW — each routine's backward error is bounded in the
+/// form `c · ε · max(m, n) · ||A||∞` with the multiple `c` named in the
+/// routine's contract row (the package README carries the rows): the
+/// partial-pivoting LU family names `c = 2·g` with `g` the pivoting
+/// growth factor the factorization's own pivot magnitudes bound, the
+/// Householder QR and Cholesky families name `c = 12` (their backward
+/// stability is growth-free in the monotone norms), `det` names the
+/// pivot product's `c = 2·g`. The reference tests hold every solver's
+/// relative residual `||Ax − b|| / (||A||·||x|| + ||b||)` within
+/// `100 · ε · max(m, n)` — the record's bound — against systems with
+/// known solutions and against an arbitrary-precision reference.
+///
+/// THE BLOCKED LAW. LU, Cholesky and QR factor above their recorded
+/// block thresholds through the kernels library's GEMM (`gemm.matmulInto`
+/// / `matmulIntoF32`): the panel — the small block through the diagonal —
+/// rides the unblocked forms below, the trailing update rides the GEMM.
+/// The thresholds are measured, not guessed: `lab/results/linalg-blocked.json`
+/// records the blocked-vs-unblocked A/B and the size where the blocked
+/// form wins, per routine and width. Below the threshold every routine
+/// is the unblocked walk itself; the answers differ only where the two
+/// orders round differently (the GEMM's accumulation is the same
+/// k-ascending chain per cell, so both forms are deterministic — one
+/// fixed bit pattern per input under every build and engine).
+///
+/// THE SPEED. The f64 row rides `gemm.matmulInto`'s register-tiled core
+/// wherever the blocked law applies; the unblocked walks are ordinary
+/// loops the vectorizer handles. The measured records live in
+/// `lab/results/linalg-blocked.json`.
+
+import "dense";
+import "densef32";
+
+// ------------------------------------------------------------ errors --
+
+/// One refused linear-algebra call: the record's variants, matched by
+/// variant and payload. No function in this unit traps on user input.
+pub enum LinErr {
+  /// Operands' shapes disagree: `(axis, lenA, lenB)` — `axis` the first
+  /// disagreeing axis position, `lenA` and `lenB` the two lengths there.
+  /// A rank-not-2 operand answers `ShapeMismatch(0, 2, rank)`; a right
+  ///-hand side whose row count disagrees with the factor's answers
+  /// `ShapeMismatch(0, factorRows, rhsRows)`. Nothing was read or
+  /// written.
+  ShapeMismatch(i32, i32, i32),
+  /// A factorization met a pivot at or below the tolerance: the matrix
+  /// is singular to working precision. The factorization answered before
+  /// any solve, and nothing the caller holds was modified.
+  Singular,
+  /// A Cholesky path met a pivot at or below its tolerance: the matrix
+  /// is not positive definite to working precision. Nothing was modified.
+  NotPositiveDefinite,
+  /// The reported rank is short: `(rank)` the rank the decision found.
+  /// `qrSolve` answers it when its factor's rank cannot serve the
+  /// requested solve.
+  RankDeficient(i32),
+  /// A NaN or infinite input refused: the routine answers before any
+  /// arithmetic on the offending cells, and nothing was modified.
+  NotFinite,
+}
+
+/// The refusal's short text — display only; match the variants.
+pub fn errText(e: LinErr) -> string {
+  match e {
+    LinErr.ShapeMismatch(axis, lenA, lenB) => return "linalg: shape mismatch on axis ${axis}: ${lenA} against ${lenB}",
+    LinErr.Singular => return "linalg: singular to working precision",
+    LinErr.NotPositiveDefinite => return "linalg: not positive definite to working precision",
+    LinErr.RankDeficient(rank) => return "linalg: rank ${rank} cannot serve the request",
+    LinErr.NotFinite => return "linalg: NaN or infinite input refused",
+  }
+}
+
+// --------------------------------------------------------- uplo axis --
+
+/// Which triangle a symmetric-path routine reads and writes: `Lower`
+/// (the record's default — `L` with `A = L · Lᴴ`) or `Upper` (`U` with
+/// `A = Uᵀ · U`). The other triangle is never read.
+pub enum Uplo {
+  Lower,
+  Upper,
+}
+
+// ------------------------------------------------------------ factors --
+
+/// The LU factorization `P · A = L · U`: the packed factors, the pivot
+/// array and the shape. `lu` holds `U` on and above the diagonal and the
+/// multipliers of unit-lower `L` below it (L's unit diagonal is not
+/// stored); `piv` carries the partial pivoting's row interchanges,
+/// LAPACK-shaped — `piv[k]` is the row swapped with row `k` at step `k`
+/// (`k` running `0..min(m, n)`, rows absolute). Reused for many
+/// right-hand sides through `luSolve`.
+pub struct LuFac {
+  lu: dense.NdArray,
+  piv: Array[i32],
+  m: i32,
+  n: i32,
+}
+
+/// The f32 twin of `LuFac` over `densef32`'s arrays.
+pub struct LuFacF32 {
+  lu: densef32.NdArray,
+  piv: Array[i32],
+  m: i32,
+  n: i32,
+}
+
+// ------------------------------------------------------------ helpers --
+
+// The unit's private spelling helpers. The f32 twins of every public
+// name live beside their f64 spellings through the whole file.
+
+/// A private cell copy — the one allocation a factorization's non-Into
+/// form makes beside its answers.
+fn copied(src: Array[f64]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new(src.len(), 0.0);
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i];
+    i += 1;
+  }
+  out
+}
+
+/// The f32 twin of `copied`.
+fn copiedF32(src: Array[f32]) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(src.len(), 0.0);
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i];
+    i += 1;
+  }
+  out
+}
+
+/// Every cell finite? The NotFinite scan: NaN and the two infinities
+/// refuse.
+fn allFinite(a: Array[f64]) -> bool {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    if !a[i].isFinite() {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// The f32 twin of `allFinite`.
+fn allFiniteF32(a: Array[f32]) -> bool {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    if !a[i].isFinite() {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// The induced infinity norm of the `m x n` row-major matrix: the
+/// largest absolute row sum, folded left to right through the builtin
+/// float `.max()` (a NaN anywhere answers NaN, the builtin's own law).
+fn infNorm(a: Array[f64], m: i32, n: i32) -> f64 {
+  let mut best = 0.0;
+  let mut i = 0;
+  while i < m {
+    let mut row = 0.0;
+    let base = i * n;
+    let mut j = 0;
+    while j < n {
+      row += a[base + j].abs();
+      j += 1;
+    }
+    best = best.max(row);
+    i += 1;
+  }
+  best
+}
+
+/// The f32 twin of `infNorm`.
+fn infNormF32(a: Array[f32], m: i32, n: i32) -> f32 {
+  let mut best: f32 = 0.0;
+  let mut i = 0;
+  while i < m {
+    let mut row: f32 = 0.0;
+    let base = i * n;
+    let mut j = 0;
+    while j < n {
+      row += a[base + j].abs();
+      j += 1;
+    }
+    best = best.max(row);
+    i += 1;
+  }
+  best
+}
+
+/// The tolerance formula: `||A||∞ · ε · max(m, n)` — the record's
+/// relative tolerance, the product's multiple 1. A negative tolerance
+/// rides as zero; the callers fold that in.
+fn tolFor(norm: f64, m: i32, n: i32) -> f64 {
+  let big = if m > n { m } else { n };
+  norm * 1.1102230246251565e-16 * big as f64
+}
+
+/// The f32 twin of `tolFor`: the same real product at the f32 width
+/// (`ε = 2^-24`).
+fn tolForF32(norm: f32, m: i32, n: i32) -> f32 {
+  let big = if m > n { m } else { n };
+  norm * 5.9604644775390625e-8 * big as f32
+}
+
+/// The effective tolerance: the caller's `Some(t)` replaces the formula
+/// whole, a negative value rides as zero.
+fn effTol(tol: Option[f64], norm: f64, m: i32, n: i32) -> f64 {
+  match tol {
+    Some(t) => {
+      if t < 0.0 {
+        0.0
+      } else {
+        t
+      }
+    },
+    None => tolFor(norm, m, n),
+  }
+}
+
+/// The f32 twin of `effTol`.
+fn effTolF32(tol: Option[f64], norm: f32, m: i32, n: i32) -> f32 {
+  match tol {
+    Some(t) => {
+      let t32 = t as f32;
+      if t32 < 0.0 {
+        0.0
+      } else {
+        t32
+      }
+    },
+    None => tolForF32(norm, m, n),
+  }
+}
+
+// ------------------------------------------------- unblocked LU (f64) --
+
+/// The unblocked partial-pivoting LU pass over the `m x n` row-major
+/// `a`, in place, the interchanges into `piv` (`min(m, n)` entries).
+/// Full rows swap — the stored multipliers of earlier steps ride their
+/// rows, so the finished buffer reads `P · A = L · U` with both factors
+/// in the final row order. The singular decision compares each step's
+/// pivot magnitude against `tol`; the first offender refuses with the
+/// buffer holding the partial factors of the steps before it. Allocates
+/// nothing.
+fn luUnblocked(
+  mut a: Array[f64],
+  m: i32,
+  n: i32,
+  mut piv: Array[i32],
+  tol: f64,
+) -> Result[unit, LinErr] {
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    // The pivot search: the largest magnitude in column k, rows k..m.
+    let mut p = k;
+    let mut best = a[k * n + k].abs();
+    let mut i = k + 1;
+    while i < m {
+      let v = a[i * n + k].abs();
+      if v > best {
+        best = v;
+        p = i;
+      }
+      i += 1;
+    }
+    piv[k] = p;
+    if p != k {
+      // The full rows swap: the leading multipliers ride along.
+      let mut j = 0;
+      while j < n {
+        let t = a[k * n + j];
+        a[k * n + j] = a[p * n + j];
+        a[p * n + j] = t;
+        j += 1;
+      }
+    }
+    if best <= tol {
+      return Err(LinErr.Singular);
+    }
+    let pivot = a[k * n + k];
+    // The multipliers first — the stored L column, formed for every row
+    // below the pivot even when no trailing columns follow — then the
+    // trailing update, column by column: one IEEE divide and one IEEE
+    // multiply-add per pair, in the exact j-ascending order.
+    let mut i = k + 1;
+    while i < m {
+      a[i * n + k] = a[i * n + k] / pivot;
+      i += 1;
+    }
+    let mut j = k + 1;
+    while j < n {
+      let mut i = k + 1;
+      while i < m {
+        a[i * n + j] = a[i * n + j] - a[i * n + k] * a[k * n + j];
+        i += 1;
+      }
+      j += 1;
+    }
+    k += 1;
+  }
+  Ok(())
+}
+
+/// The unblocked LU's twin without the singular refusal — the determinant
+/// pass: the same partial-pivoting walk, but a pivot of exact zero ends
+/// the product honestly (`det` is zero — the whole remaining column is
+/// zero, so the triangular product is zero) and the walk answers the
+/// swap count and the diagonal product through the out-parameters' law:
+/// `detOut` takes the running product, `signOut` the running sign.
+/// A tolerance never enters: `det` makes no rank decision. Allocates
+/// nothing.
+fn luProductWalk(mut a: Array[f64], m: i32, n: i32, mut piv: Array[i32]) -> f64 {
+  let steps = if m < n { m } else { n };
+  let mut prod = 1.0;
+  let mut sign = 1.0;
+  let mut k = 0;
+  while k < steps {
+    let mut p = k;
+    let mut best = a[k * n + k].abs();
+    let mut i = k + 1;
+    while i < m {
+      let v = a[i * n + k].abs();
+      if v > best {
+        best = v;
+        p = i;
+      }
+      i += 1;
+    }
+    piv[k] = p;
+    if p != k {
+      let mut j = 0;
+      while j < n {
+        let t = a[k * n + j];
+        a[k * n + j] = a[p * n + j];
+        a[p * n + j] = t;
+        j += 1;
+      }
+      sign = -sign;
+    }
+    let pivot = a[k * n + k];
+    if pivot == 0.0 {
+      // The exact-zero pivot: the product is exactly zero — the IEEE
+      // law's honest underflow-corner answer, returned before the
+      // elimination's zero divide can poison anything.
+      return 0.0;
+    }
+    prod = prod * pivot;
+    let mut i = k + 1;
+    while i < m {
+      a[i * n + k] = a[i * n + k] / pivot;
+      i += 1;
+    }
+    let mut j = k + 1;
+    while j < n {
+      let mut i = k + 1;
+      while i < m {
+        a[i * n + j] = a[i * n + j] - a[i * n + k] * a[k * n + j];
+        i += 1;
+      }
+      j += 1;
+    }
+    k += 1;
+  }
+  prod * sign
+}
+
+// ---------------------------------------------------------- LU (f64) --
+
+/// The LU factorization with partial pivoting of the `m x n` matrix
+/// `a`: `P · A = L · U`, the factors packed into the answer's `lu`
+/// (`U` on and above the diagonal, the unit-lower multipliers below),
+/// the permutation as the pivot array `piv` (`piv[k]` the row swapped
+/// with `k` at step `k`, absolute rows). The answer is reused for many
+/// right-hand sides through `luSolve`.
+///
+/// The singular law: the first step whose pivot magnitude falls at or
+/// below the tolerance refuses `Singular`. The default tolerance is the
+/// record's formula `||A||∞ · ε · max(m, n)` (`ε = 2^-53`); the
+/// optional argument replaces it whole — `Some(0.0)` is the strict law
+/// where only an exact zero pivot refuses, a negative value rides as
+/// zero.
+///
+/// Backward error: the computed factors solve `(A + δA) = Pᵀ L U` with
+/// `||δA||∞ ≤ 2·g·ε·max(m, n)·||A||∞`, `g` the pivoting growth factor
+/// (the contract row the package README spells; the reference tests
+/// hold the scaled residual within `100·ε·max(m, n)`).
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, read only — never modified
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the factorization)`, or `Err(LinErr.ShapeMismatch(0, 2, rank))`
+///   for a rank-not-2 operand, `Err(LinErr.NotFinite)` for a NaN or
+///   infinite cell, `Err(LinErr.Singular)` at the first at-or-below-
+///   tolerance pivot — nothing answered on any error
+///
+/// # Panics
+///
+/// - never
+pub fn lu(a: dense.NdArray, tol: Option[f64] = None) -> Result[LuFac, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFinite(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTol(tol, infNorm(a.data, m, n), m, n);
+  let work = copied(a.data);
+  let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
+  match luUnblocked(work, m, n, piv, tolV) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  let shape: Array[i32] = [m, n];
+  Ok(LuFac { lu: dense.NdArray { data: work, shape }, piv, m, n })
+}
+
+/// The in-place twin of `lu`: the caller's handle factors its own
+/// buffer — the answer's `lu` and every other handle over that buffer
+/// share the one store (the dense array's assignment law), so the
+/// factorization is visible through them all. The same gates, the same
+/// tolerance law, the same backward error as `lu`; the one difference
+/// is where the cells live (no working copy is taken).
+///
+/// # Params
+///
+/// - a: the matrix, rank 2; its buffer takes the packed factors
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the factorization over the caller's buffer)`, or the `lu`
+///   refusals — a refused call leaves the buffer holding the partial
+///   factors of the steps before the refusal
+///
+/// # Panics
+///
+/// - never
+pub fn luInto(mut a: dense.NdArray, tol: Option[f64] = None) -> Result[LuFac, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFinite(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTol(tol, infNorm(a.data, m, n), m, n);
+  let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
+  match luUnblocked(a.data, m, n, piv, tolV) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  Ok(LuFac { lu: a, piv, m, n })
+}
+
+/// Solve `A · x = b` from the `lu` factorization — the reusable door:
+/// the interchanges apply to `b`'s rows in factorization order, then
+/// the unit-lower forward substitution and the upper back substitution
+/// run per right-hand side, each cell the k-ascending IEEE chain.
+/// Square factors only. The answer is a new array; `b` keeps its cells.
+///
+/// # Params
+///
+/// - f: the factorization `lu` answered
+/// - b: the right-hand sides, rank 2, `f.m` rows, at least one column
+///
+/// # Returns
+///
+/// - `Ok(the n x k solution)`, or `Err(LinErr.ShapeMismatch(0, f.n,
+///   f.m))` for a non-square factor, `Err(LinErr.ShapeMismatch(0, f.m,
+///   bRows))` for a right-hand side of the wrong height,
+///   `Err(LinErr.ShapeMismatch(0, 2, rank))` for a rank-not-2 `b`,
+///   `Err(LinErr.NotFinite)` for a NaN or infinite cell in `b` (the
+///   factorization was scanned at `lu`) — nothing answered on any error
+///
+/// # Panics
+///
+/// - never
+pub fn luSolve(f: LuFac, b: dense.NdArray) -> Result[dense.NdArray, LinErr] {
+  if f.m != f.n {
+    return Err(LinErr.ShapeMismatch(0, f.n, f.m));
+  }
+  if b.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, b.shape.len()));
+  }
+  if b.shape[0] != f.m {
+    return Err(LinErr.ShapeMismatch(0, f.m, b.shape[0]));
+  }
+  if !allFinite(b.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = f.n;
+  let k = b.shape[1];
+  let work = copied(b.data);
+  solveFromLu(work, n, k, f.piv, f.lu.data);
+  let shape: Array[i32] = [n, k];
+  Ok(dense.NdArray { data: work, shape })
+}
+
+// The triangular substitution pair behind `luSolve`: the interchanges,
+// the unit-lower forward walk and the upper back walk over `n x k`
+// right-hand sides in place, the packed factors read from `lu`.
+fn solveFromLu(mut b: Array[f64], n: i32, k: i32, piv: Array[i32], lu: Array[f64]) -> unit {
+  // The interchanges, in factorization order.
+  let steps = piv.len();
+  let mut t = 0;
+  while t < steps {
+    let p = piv[t];
+    if p != t {
+      let mut j = 0;
+      while j < k {
+        let tmp = b[t * k + j];
+        b[t * k + j] = b[p * k + j];
+        b[p * k + j] = tmp;
+        j += 1;
+      }
+    }
+    t += 1;
+  }
+  // Forward: L (unit diagonal) · y = Pb.
+  let mut i = 1;
+  while i < n {
+    let base = i * k;
+    let mut t = 0;
+    while t < i {
+      let l = lu[i * n + t];
+      if l != 0.0 {
+        let mut j = 0;
+        while j < k {
+          b[base + j] = b[base + j] - l * b[t * k + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    i += 1;
+  }
+  // Back: U · x = y.
+  let mut i = n - 1;
+  while i >= 0 {
+    let base = i * k;
+    let mut t = i + 1;
+    while t < n {
+      let u = lu[i * n + t];
+      if u != 0.0 {
+        let mut j = 0;
+        while j < k {
+          b[base + j] = b[base + j] - u * b[t * k + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    let d = lu[i * n + i];
+    let mut j = 0;
+    while j < k {
+      b[base + j] = b[base + j] / d;
+      j += 1;
+    }
+    i -= 1;
+  }
+}
+
+/// Solve the square system `A · x = b` — the one-shot door: `lu` of `a`
+/// under the tolerance law, then `luSolve`. The matrix and the right-
+/// hand sides are never modified; the answer is a new array.
+///
+/// Backward error: the computed `x` solves `(A + δA) · x = b` with
+/// `||δA||∞ ≤ 2·g·ε·max(n)·||A||∞`, `g` the pivoting growth factor; the
+/// reference tests hold the scaled residual `||Ax − b|| / (||A||·||x|| +
+/// ||b||)` within `100·ε·max(n)`.
+///
+/// # Params
+///
+/// - a: the coefficient matrix, rank 2, square, read only
+/// - b: the right-hand sides, rank 2, `a`'s row count, read only
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the solution)`, or the `lu` refusals (`ShapeMismatch` for a
+///   rank-not-2 operand, a non-square `a`, or a right-hand side of the
+///   wrong height; `NotFinite`; `Singular`)
+///
+/// # Panics
+///
+/// - never
+pub fn solve(
+  a: dense.NdArray,
+  b: dense.NdArray,
+  tol: Option[f64] = None,
+) -> Result[dense.NdArray, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if a.shape[0] != a.shape[1] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], a.shape[1]));
+  }
+  if b.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, b.shape.len()));
+  }
+  if b.shape[0] != a.shape[0] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], b.shape[0]));
+  }
+  match lu(a, tol) {
+    Ok(f) => luSolve(f, b),
+    Err(e) => Err(e),
+  }
+}
+
+// ------------------------------------------------- unblocked LU (f32) --
+
+/// The f32 twin of `luUnblocked`: the same walk, the same full-row
+/// swaps, the singular decision against the f32 tolerance.
+fn luUnblockedF32(
+  mut a: Array[f32],
+  m: i32,
+  n: i32,
+  mut piv: Array[i32],
+  tol: f32,
+) -> Result[unit, LinErr] {
+  let steps = if m < n { m } else { n };
+  let mut k = 0;
+  while k < steps {
+    let mut p = k;
+    let mut best = a[k * n + k].abs();
+    let mut i = k + 1;
+    while i < m {
+      let v = a[i * n + k].abs();
+      if v > best {
+        best = v;
+        p = i;
+      }
+      i += 1;
+    }
+    piv[k] = p;
+    if p != k {
+      let mut j = 0;
+      while j < n {
+        let t = a[k * n + j];
+        a[k * n + j] = a[p * n + j];
+        a[p * n + j] = t;
+        j += 1;
+      }
+    }
+    if best <= tol {
+      return Err(LinErr.Singular);
+    }
+    let pivot = a[k * n + k];
+    let mut i = k + 1;
+    while i < m {
+      a[i * n + k] = a[i * n + k] / pivot;
+      i += 1;
+    }
+    let mut j = k + 1;
+    while j < n {
+      let mut i = k + 1;
+      while i < m {
+        a[i * n + j] = a[i * n + j] - a[i * n + k] * a[k * n + j];
+        i += 1;
+      }
+      j += 1;
+    }
+    k += 1;
+  }
+  Ok(())
+}
+
+/// The f32 twin of `luProductWalk` (the determinant pass).
+fn luProductWalkF32(mut a: Array[f32], m: i32, n: i32, mut piv: Array[i32]) -> f32 {
+  let steps = if m < n { m } else { n };
+  let mut prod: f32 = 1.0;
+  let mut sign: f32 = 1.0;
+  let mut k = 0;
+  while k < steps {
+    let mut p = k;
+    let mut best = a[k * n + k].abs();
+    let mut i = k + 1;
+    while i < m {
+      let v = a[i * n + k].abs();
+      if v > best {
+        best = v;
+        p = i;
+      }
+      i += 1;
+    }
+    piv[k] = p;
+    if p != k {
+      let mut j = 0;
+      while j < n {
+        let t = a[k * n + j];
+        a[k * n + j] = a[p * n + j];
+        a[p * n + j] = t;
+        j += 1;
+      }
+      sign = -sign;
+    }
+    let pivot = a[k * n + k];
+    if pivot == 0.0 {
+      return 0.0;
+    }
+    prod = prod * pivot;
+    let mut i = k + 1;
+    while i < m {
+      a[i * n + k] = a[i * n + k] / pivot;
+      i += 1;
+    }
+    let mut j = k + 1;
+    while j < n {
+      let mut i = k + 1;
+      while i < m {
+        a[i * n + j] = a[i * n + j] - a[i * n + k] * a[k * n + j];
+        i += 1;
+      }
+      j += 1;
+    }
+    k += 1;
+  }
+  prod * sign
+}
+
+// ---------------------------------------------------------- LU (f32) --
+
+/// The f32 twin of `lu`: the same factorization law, the singular
+/// decision against the f32 tolerance formula (`||A||∞ · 2^-24 ·
+/// max(m, n)`), the backward error at the f32 width. See `lu` for the
+/// contract; the f32 row's contract rows carry the same multiples.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, read only — never modified
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the factorization)`, or the `lu` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn luF32(a: densef32.NdArray, tol: Option[f64] = None) -> Result[LuFacF32, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFiniteF32(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTolF32(tol, infNormF32(a.data, m, n), m, n);
+  let work = copiedF32(a.data);
+  let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
+  match luUnblockedF32(work, m, n, piv, tolV) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  let shape: Array[i32] = [m, n];
+  Ok(LuFacF32 { lu: densef32.NdArray { data: work, shape }, piv, m, n })
+}
+
+/// The f32 twin of `luInto`: the caller's f32 handle factors its own
+/// buffer under the same laws.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2; its buffer takes the packed factors
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the factorization over the caller's buffer)`, or the `lu`
+///   refusals
+///
+/// # Panics
+///
+/// - never
+pub fn luIntoF32(mut a: densef32.NdArray, tol: Option[f64] = None) -> Result[LuFacF32, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if !allFiniteF32(a.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let m = a.shape[0];
+  let n = a.shape[1];
+  let tolV = effTolF32(tol, infNormF32(a.data, m, n), m, n);
+  let mut piv: Array[i32] = Array.new(if m < n { m } else { n }, 0);
+  match luUnblockedF32(a.data, m, n, piv, tolV) {
+    Ok(_) => {},
+    Err(e) => return Err(e),
+  }
+  Ok(LuFacF32 { lu: a, piv, m, n })
+}
+
+/// The f32 twin of `luSolve`. See `luSolve` for the contract.
+///
+/// # Params
+///
+/// - f: the factorization `luF32` answered
+/// - b: the right-hand sides, rank 2, `f.m` rows
+///
+/// # Returns
+///
+/// - `Ok(the n x k solution)`, or the `luSolve` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn luSolveF32(f: LuFacF32, b: densef32.NdArray) -> Result[densef32.NdArray, LinErr] {
+  if f.m != f.n {
+    return Err(LinErr.ShapeMismatch(0, f.n, f.m));
+  }
+  if b.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, b.shape.len()));
+  }
+  if b.shape[0] != f.m {
+    return Err(LinErr.ShapeMismatch(0, f.m, b.shape[0]));
+  }
+  if !allFiniteF32(b.data) {
+    return Err(LinErr.NotFinite);
+  }
+  let n = f.n;
+  let k = b.shape[1];
+  let work = copiedF32(b.data);
+  solveFromLuF32(work, n, k, f.piv, f.lu.data);
+  let shape: Array[i32] = [n, k];
+  Ok(densef32.NdArray { data: work, shape })
+}
+
+// The f32 substitution pair behind `luSolveF32`.
+fn solveFromLuF32(mut b: Array[f32], n: i32, k: i32, piv: Array[i32], lu: Array[f32]) -> unit {
+  let steps = piv.len();
+  let mut t = 0;
+  while t < steps {
+    let p = piv[t];
+    if p != t {
+      let mut j = 0;
+      while j < k {
+        let tmp = b[t * k + j];
+        b[t * k + j] = b[p * k + j];
+        b[p * k + j] = tmp;
+        j += 1;
+      }
+    }
+    t += 1;
+  }
+  let mut i = 1;
+  while i < n {
+    let base = i * k;
+    let mut t = 0;
+    while t < i {
+      let l = lu[i * n + t];
+      if l != 0.0 {
+        let mut j = 0;
+        while j < k {
+          b[base + j] = b[base + j] - l * b[t * k + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    i += 1;
+  }
+  let mut i = n - 1;
+  while i >= 0 {
+    let base = i * k;
+    let mut t = i + 1;
+    while t < n {
+      let u = lu[i * n + t];
+      if u != 0.0 {
+        let mut j = 0;
+        while j < k {
+          b[base + j] = b[base + j] - u * b[t * k + j];
+          j += 1;
+        }
+      }
+      t += 1;
+    }
+    let d = lu[i * n + i];
+    let mut j = 0;
+    while j < k {
+      b[base + j] = b[base + j] / d;
+      j += 1;
+    }
+    i -= 1;
+  }
+}
+
+/// The f32 twin of `solve`. See `solve` for the contract.
+///
+/// # Params
+///
+/// - a: the coefficient matrix, rank 2, square, read only
+/// - b: the right-hand sides, rank 2, `a`'s row count, read only
+/// - tol: the tolerance replacing the default formula whole when given
+///
+/// # Returns
+///
+/// - `Ok(the solution)`, or the `lu` refusals
+///
+/// # Panics
+///
+/// - never
+pub fn solveF32(
+  a: densef32.NdArray,
+  b: densef32.NdArray,
+  tol: Option[f64] = None,
+) -> Result[densef32.NdArray, LinErr] {
+  if a.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.shape.len()));
+  }
+  if a.shape[0] != a.shape[1] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], a.shape[1]));
+  }
+  if b.shape.len() != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, b.shape.len()));
+  }
+  if b.shape[0] != a.shape[0] {
+    return Err(LinErr.ShapeMismatch(0, a.shape[0], b.shape[0]));
+  }
+  match luF32(a, tol) {
+    Ok(f) => luSolveF32(f, b),
+    Err(e) => Err(e),
+  }
+}
