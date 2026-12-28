@@ -420,6 +420,123 @@ fn main() -> i32 {
     Err(_) => s.isTrue("gtScalarMask flip ok", false),
   }
 
+  // The axis family is one generic body over the row: the integer row
+  // instantiates the whole surface beside f64, each answer riding the
+  // row's own compute width — the sums and products stay exact, the
+  // mean truncates through the row's division, the variance's f64 walk
+  // narrows through the row's store law, the arg positions and counts
+  // spell through the row's compute cast.
+  let ig = match array.fromElements[i32]([1, 2, 3, 4], [2, 2]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.sumAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 sumAxis row 0", 3, v[0]);
+      s.eq("i32 sumAxis row 1", 7, v[1]);
+    },
+    Err(_) => s.isTrue("i32 sumAxis ok", false),
+  }
+  match numeric.productAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 productAxis row 0", 2, v[0]);
+      s.eq("i32 productAxis row 1", 12, v[1]);
+    },
+    Err(_) => s.isTrue("i32 productAxis ok", false),
+  }
+  match numeric.meanAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 meanAxis row 0", 1, v[0]);
+      s.eq("i32 meanAxis row 1", 3, v[1]);
+    },
+    Err(_) => s.isTrue("i32 meanAxis ok", false),
+  }
+  match numeric.varAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 varAxis row 0", 0, v[0]);
+      s.eq("i32 varAxis row 1", 0, v[1]);
+    },
+    Err(_) => s.isTrue("i32 varAxis ok", false),
+  }
+  match numeric.stdAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 stdAxis row 0", 0, v[0]);
+      s.eq("i32 stdAxis row 1", 0, v[1]);
+    },
+    Err(_) => s.isTrue("i32 stdAxis ok", false),
+  }
+  match numeric.minAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 minAxis row 0", 1, v[0]);
+      s.eq("i32 minAxis row 1", 3, v[1]);
+    },
+    Err(_) => s.isTrue("i32 minAxis ok", false),
+  }
+  match numeric.maxAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 maxAxis row 0", 2, v[0]);
+      s.eq("i32 maxAxis row 1", 4, v[1]);
+    },
+    Err(_) => s.isTrue("i32 maxAxis ok", false),
+  }
+  match numeric.argminAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 argminAxis row 0", 0, v[0]);
+      s.eq("i32 argminAxis row 1", 0, v[1]);
+    },
+    Err(_) => s.isTrue("i32 argminAxis ok", false),
+  }
+  match numeric.argmaxAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 argmaxAxis row 0", 1, v[0]);
+      s.eq("i32 argmaxAxis row 1", 1, v[1]);
+    },
+    Err(_) => s.isTrue("i32 argmaxAxis ok", false),
+  }
+  match numeric.anyAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 anyAxis row 0", 1, v[0]);
+      s.eq("i32 anyAxis row 1", 1, v[1]);
+    },
+    Err(_) => s.isTrue("i32 anyAxis ok", false),
+  }
+  match numeric.allAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 allAxis row 0", 1, v[0]);
+      s.eq("i32 allAxis row 1", 1, v[1]);
+    },
+    Err(_) => s.isTrue("i32 allAxis ok", false),
+  }
+  match numeric.countAxis(ig, 1, false) {
+    Ok(v) => {
+      s.eq("i32 countAxis row 0", 2, v[0]);
+      s.eq("i32 countAxis row 1", 2, v[1]);
+    },
+    Err(_) => s.isTrue("i32 countAxis ok", false),
+  }
+  match numeric.meanAxis(ig, 1, true) {
+    Ok(v) => {
+      let ms = array.shape(v);
+      s.eq("i32 meanAxis keepdims rank", 2, array.rank(v));
+      s.eq("i32 meanAxis keepdims dim0", 2, ms[0]);
+      s.eq("i32 meanAxis keepdims dim1", 1, ms[1]);
+    },
+    Err(_) => s.isTrue("i32 meanAxis keepdims ok", false),
+  }
+  match numeric.sumAxis(ig, 5, false) {
+    Ok(_) => s.isTrue("i32 bad axis refused", false),
+    Err(e) => s.eq("i32 bad axis code", 12, storage.errCode(e)),
+  }
+  let emptyCells: Array[i32] = Array.new();
+  let zAxis = match array.fromElements[i32](emptyCells, [1, 0]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.sumAxis(zAxis, 1, false) {
+    Ok(_) => s.isTrue("i32 empty axis refused", false),
+    Err(e) => s.eq("i32 empty axis code", 11, storage.errCode(e)),
+  }
+
   // matmul: the rank-2 core, the transposed view served by its strided
   // walk, the 1-D promotion.
   let mm = match numeric.matmul(a, b) {

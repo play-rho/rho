@@ -2974,12 +2974,14 @@ fn writeAxisAnswer[T: protocol.Dtype](
     // The argmin/argmax arms answer the winning axis POSITION — the
     // selection arm ran for them (9 and 10 share 2 and 3's walk), the
     // lowest position on a tie, the first NaN's position when one is
-    // in the window.
+    // in the window. Both these arms and the count arm spell the
+    // position/count through the row's compute cast — the bare f64
+    // spelling would pin the whole axis family to the f64 row.
     9 | 10 => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, bestAt as f64);
+      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, bestAt as f64 as T.Compute);
     },
     _ => {
-      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, count as f64);
+      T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, count as f64 as T.Compute);
     },
   }
 }
