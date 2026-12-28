@@ -105,6 +105,9 @@ return class extends Base {
 
     const bodyInstrs: IrInstr[] = [];
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder (lower/fieldbind.ts): the body's field-path
+    // element accesses bind once into the preheader.
+    this.bindLoopFieldPaths([iterable.expr], stmt.body);
     const ctx: LoopCtx = { kind: "forArray", cursor, node: stmt };
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
@@ -186,6 +189,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -274,6 +278,8 @@ return class extends Base {
       // The body re-runs every iteration: assignments inside it are
       // loop-carried, so devirtualization facts die before the body lowers.
       this.killFactsAssignedIn(stmt.body);
+      // The field-path binder: the range loop's body binds like a while's.
+      this.bindLoopFieldPaths([iterable.start, iterable.end], stmt.body);
       const ctx: LoopCtx = {
         kind: "forRange",
         cursor,
@@ -302,6 +308,7 @@ return class extends Base {
       });
 
       this.unregisterLabelFlags(stmt);
+      this.unbindLoopFieldPaths();
       this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
       return;
     }
@@ -381,6 +388,8 @@ return class extends Base {
     // The body re-runs every iteration: assignments inside it are
     // loop-carried, so devirtualization facts die before the body lowers.
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: the collection loop's body binds like a while's.
+    this.bindLoopFieldPaths([iterable.expr], stmt.body);
     const ctx: LoopCtx = { kind: "forArray", cursor, node: stmt };
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
@@ -464,6 +473,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -523,6 +533,8 @@ return class extends Base {
 
     const bodyInstrs: IrInstr[] = [];
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: the string loop's body binds like a while's.
+    this.bindLoopFieldPaths([iterable.expr], stmt.body);
     const ctx: LoopCtx = { kind: "forString", cursor, stepLocal, ordinal, node: stmt };
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
@@ -567,6 +579,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -655,6 +668,8 @@ return class extends Base {
 
     const bodyInstrs: IrInstr[] = [];
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: the dynamic loop's body binds like a while's.
+    this.bindLoopFieldPaths([iterable.expr], stmt.body);
     const ctx: LoopCtx = { kind: "forDynamic", iterator: itTemp, stepWrap: wrapper, doneLocal, node: stmt };
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
@@ -687,6 +702,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -760,6 +776,8 @@ return class extends Base {
     // The body re-runs every iteration: assignments inside it are
     // loop-carried, so devirtualization facts die before the body lowers.
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: the iterator loop's body binds like a while's.
+    this.bindLoopFieldPaths([iterable.expr], stmt.body);
     const ctx: LoopCtx = {
       kind: "forIterator",
       iterator: itLocal,
@@ -809,6 +827,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -882,6 +901,8 @@ return class extends Base {
 
     const bodyInstrs: IrInstr[] = [];
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: the table walk's body binds like a while's.
+    this.bindLoopFieldPaths([iterable.expr], stmt.body);
     const ctx: LoopCtx = { kind: "forTable", cursor, ordinal, node: stmt };
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
@@ -1045,6 +1066,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -1228,6 +1250,9 @@ return class extends Base {
     // The body re-runs every iteration: assignments inside it are
     // loop-carried, so devirtualization facts die before the body lowers.
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: the fixed-array loop is a real while over the
+    // snapshot; its body binds like every other loop's.
+    this.bindLoopFieldPaths([iterable.expr], stmt.body);
     const ctx: LoopCtx = { kind: "forArray", cursor, node: stmt };
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
@@ -1335,6 +1360,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
     // The snapshot is an owned heap temp: rc-insert releases it at the
     // enclosing block's end, one drop, exactly the schedule any allocation
@@ -1410,6 +1436,8 @@ return class extends Base {
     // The body re-runs every iteration: assignments inside it are
     // loop-carried, so devirtualization facts die before the body lowers.
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: the zip loop's body binds like a while's.
+    this.bindLoopFieldPaths([firstExpr, secondExpr], stmt.body);
     const ctx: LoopCtx = { kind: "forZip", cursor: ordinal, node: stmt, zip: [side1, side2] };
     const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
     this.registerLabelFlags(stmt, jumpSites);
@@ -1434,6 +1462,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 

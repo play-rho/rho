@@ -220,9 +220,30 @@ describe("numerics: the committed records are fresh and coherent", () => {
       assert.ok(record.shapes?.[shape], `the reference record carries no ${shape} shape`);
       assert.ok(record.shapes[shape].v8?.minMs, `${shape}: no V8 reading`);
     }
-    for (const tax of ["fieldPathReadWrite", "fieldPathReadOnly", "monoTraitCall", "paramBound"]) {
+    // The field-path tax is CURED (the lowering binds the path once per
+    // loop, lower/fieldbind.ts): the shape times at parity with its direct
+    // spelling on both engines, pinned at the parity bar. The two open
+    // taxes stay visible above parity until their cures land.
+    const parityBar = 1.1;
+    for (const tax of ["fieldPathReadWrite", "fieldPathReadOnly"]) {
       assert.equal(typeof record.taxes?.[tax], "number", `the tax reading ${tax} is missing`);
-      assert.ok(record.taxes[tax] > 1, `${tax}: the tax multiple reads ${record.taxes[tax]} — the tax should be visible above parity`);
+      assert.ok(
+        record.taxes[tax] <= parityBar,
+        `${tax}: the tax multiple reads ${record.taxes[tax]} — the field-path cure regressed above parity`,
+      );
+      const shape = tax === "fieldPathReadWrite" ? "field-path-readwrite" : "field-path-readonly";
+      const wt = record.shapes[shape].wasmtime?.minMs;
+      if (wt?.fieldpath !== undefined && wt?.local !== undefined) {
+        const wtRatio = wt.fieldpath / wt.local;
+        assert.ok(
+          wtRatio <= parityBar,
+          `${shape}: the wasmtime ratio reads ${wtRatio.toFixed(3)} — the field-path cure regressed above parity`,
+        );
+      }
+    }
+    for (const tax of ["monoTraitCall", "paramBound"]) {
+      assert.equal(typeof record.taxes?.[tax], "number", `the tax reading ${tax} is missing`);
+      assert.ok(record.taxes[tax] > 1, `${tax}: the tax multiple reads ${record.taxes[tax]} — the open tax should be visible above parity`);
     }
   });
 

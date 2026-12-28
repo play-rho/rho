@@ -75,6 +75,9 @@ return class extends Base {
     this.devirtFacts.clear();
     this.labelFlags.clear();
     this.closureProvenance.clear();
+    // The field-path binding scopes are per loop body (pushed and popped
+    // symmetrically); a fresh function starts with none.
+    this.fieldPathBindScopes = [];
     // The instrumented build's shadow frame is per function: minted lazily
     // at this function's first step site, never carried across functions.
     this.curStepFrame = undefined;

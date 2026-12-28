@@ -37,6 +37,7 @@ import { WithText } from "./lower/text.js";
 import { WithBuiltins } from "./lower/builtins.js";
 import { WithBuiltinsCollections } from "./lower/builtins-collections.js";
 import { WithIndexing } from "./lower/indexing.js";
+import { WithFieldPathBinding } from "./lower/fieldbind.js";
 import { WithCalls } from "./lower/calls.js";
 import { WithLiterals } from "./lower/literals.js";
 import { WithExpressions } from "./lower/expressions.js";
@@ -50,17 +51,19 @@ const LowererFull =
       WithLiterals(
         WithCalls(
           WithIndexing(
-            WithBuiltinsCollections(
-              WithBuiltins(
-                WithText(
-                  WithBinary(
-                    WithReturns(
-                      WithLoops(
-                        WithStatements(
-                          WithLabels(
-                            WithDebug(
-                              WithFunctions(
-                                Lowerer,
+            WithFieldPathBinding(
+              WithBuiltinsCollections(
+                WithBuiltins(
+                  WithText(
+                    WithBinary(
+                      WithReturns(
+                        WithLoops(
+                          WithStatements(
+                            WithLabels(
+                              WithDebug(
+                                WithFunctions(
+                                  Lowerer,
+                                ),
                               ),
                             ),
                           ),
