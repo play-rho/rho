@@ -437,10 +437,11 @@ return class extends Base {
       case "BinaryExpr":
         return this.exprTreeMayCall(expr.left) || this.exprTreeMayCall(expr.right);
       case "SliceExpr":
+        // Open slice bounds desugar upstream; there is no expression to walk.
         return (
           this.exprTreeMayCall(expr.object) ||
-          this.exprTreeMayCall(expr.start) ||
-          this.exprTreeMayCall(expr.end)
+          (expr.start !== undefined && this.exprTreeMayCall(expr.start)) ||
+          (expr.end !== undefined && this.exprTreeMayCall(expr.end))
         );
       case "TryExpr":
       case "AwaitExpr":
@@ -520,13 +521,23 @@ return class extends Base {
         return this.exprTreeMayCall(stmt.cond) || this.blockMayCall(stmt.body);
       case "ForStmt": {
         if (stmt.iterable.kind === "range") {
-          if (this.exprTreeMayCall(stmt.iterable.start) || this.exprTreeMayCall(stmt.iterable.end)) return true;
+          // Unset for-head endpoints refuse at the checker; optionals stay
+          // typed for the value spellings that refuse earlier.
+          if (
+            (stmt.iterable.start !== undefined && this.exprTreeMayCall(stmt.iterable.start)) ||
+            (stmt.iterable.end !== undefined && this.exprTreeMayCall(stmt.iterable.end))
+          )
+            return true;
         } else if (this.exprTreeMayCall(stmt.iterable.expr)) {
           return true;
         }
         if (stmt.second !== undefined) {
           if (stmt.second.iterable.kind === "range") {
-            if (this.exprTreeMayCall(stmt.second.iterable.start) || this.exprTreeMayCall(stmt.second.iterable.end)) return true;
+            if (
+              (stmt.second.iterable.start !== undefined && this.exprTreeMayCall(stmt.second.iterable.start)) ||
+              (stmt.second.iterable.end !== undefined && this.exprTreeMayCall(stmt.second.iterable.end))
+            )
+              return true;
           } else if (this.exprTreeMayCall(stmt.second.iterable.expr)) {
             return true;
           }
@@ -562,8 +573,8 @@ return class extends Base {
       case "SliceExpr":
         return (
           this.exprTreeMentions(expr.object, name) ||
-          this.exprTreeMentions(expr.start, name) ||
-          this.exprTreeMentions(expr.end, name)
+          (expr.start !== undefined && this.exprTreeMentions(expr.start, name)) ||
+          (expr.end !== undefined && this.exprTreeMentions(expr.end, name))
         );
       case "TryExpr":
       case "AwaitExpr":
@@ -642,13 +653,21 @@ return class extends Base {
         return this.exprTreeMentions(stmt.cond, name) || this.blockMentions(stmt.body, name);
       case "ForStmt": {
         if (stmt.iterable.kind === "range") {
-          if (this.exprTreeMentions(stmt.iterable.start, name) || this.exprTreeMentions(stmt.iterable.end, name)) return true;
+          if (
+            (stmt.iterable.start !== undefined && this.exprTreeMentions(stmt.iterable.start, name)) ||
+            (stmt.iterable.end !== undefined && this.exprTreeMentions(stmt.iterable.end, name))
+          )
+            return true;
         } else if (this.exprTreeMentions(stmt.iterable.expr, name)) {
           return true;
         }
         if (stmt.second !== undefined) {
           if (stmt.second.iterable.kind === "range") {
-            if (this.exprTreeMentions(stmt.second.iterable.start, name) || this.exprTreeMentions(stmt.second.iterable.end, name)) return true;
+            if (
+              (stmt.second.iterable.start !== undefined && this.exprTreeMentions(stmt.second.iterable.start, name)) ||
+              (stmt.second.iterable.end !== undefined && this.exprTreeMentions(stmt.second.iterable.end, name))
+            )
+              return true;
           } else if (this.exprTreeMentions(stmt.second.iterable.expr, name)) {
             return true;
           }
