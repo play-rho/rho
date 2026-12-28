@@ -165,6 +165,10 @@ describe("unit features: the selection law", () => {
     compileOk('#[cfg(not(png))]\nfn baseline() -> i32 { 1 }\nfn main() -> i32 { baseline() }\n', noPng);
     const withPng = compile('#[cfg(not(png))]\nfn baseline() -> i32 { 1 }\nfn main() -> i32 { baseline() }\n', { unitFeatures: DECLARED });
     assert.equal(withPng.ok, false);
+    const row = withPng.diagnostics.find((d) => d.code === "E0224");
+    assert.ok(row !== undefined, `expected the undefined-name refusal, got: ${withPng.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`);
+    assert.match(row.message, /^undefined function 'baseline' — the name is declared only under #\[cfg\(not\(png\)\)\], which this build does not select/);
+    assert.match(row.message, /a \[features\] name this build does not enable; --features 'png' turns it on/);
   });
 
   it("a compiled-out unit's literals never reach the data section", () => {
