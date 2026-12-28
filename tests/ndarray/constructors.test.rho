@@ -163,13 +163,9 @@ fn main() -> i32 {
     },
     _ => s.isTrue("fromElements empty shape: wrong variant", false),
   }
-  match array.zeros[f64](emptyShape) {
-    Err(storage.NdError.RankMismatch(want, got)) => {
-      s.eq("zeros empty shape want", 1, want);
-      s.eq("zeros empty shape got", 0, got);
-    },
-    _ => s.isTrue("zeros empty shape: wrong variant", false),
-  }
+  // The shape-based constructors (zeros, filled) are not literals: the
+  // record names only the data spellings' refusal, and the rank-0 array
+  // rides the named scalar constructor beside them.
   // The cells-and-shape disagreement is the typed SizeMismatch.
   match array.from[f64]([1.0, 2.0], [3]) {
     Err(storage.NdError.SizeMismatch(want, got)) => {

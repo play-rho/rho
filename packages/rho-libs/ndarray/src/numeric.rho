@@ -1254,8 +1254,12 @@ fn maskNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T], which: i
   let mut owCells = array.cellsOf(out)?;
   let aw = awFull[0..n * slotW];
   let bw = bwFull[0..n * slotW];
+  // Code 5 is the not-equal mask: the equality kernel's answer negated
+  // cell for cell in the copy loop — the kernel walks once, the loop
+  // writes once.
+  let negate = which == 5;
   let r: Result[Array[byte], vecK.KerErr] = match which {
-    0 => maskK.eq[T](aw, bw),
+    0 | 5 => maskK.eq[T](aw, bw),
     1 => maskK.lt[T](aw, bw),
     2 => maskK.le[T](aw, bw),
     3 => maskK.gt[T](aw, bw),
@@ -1265,7 +1269,11 @@ fn maskNew[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T], which: i
     Ok(bytes) => {
       let mut i = 0;
       while i < n {
-        owCells[i] = bytes[i];
+        if negate {
+          owCells[i] = if bytes[i] != 0 { 0 } else { 1 };
+        } else {
+          owCells[i] = bytes[i];
+        }
         i += 1;
       }
       return Ok(out);
@@ -1296,6 +1304,10 @@ fn maskScalarNew[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute, which: i3
       1 => opsK.lessT[T](av, s),
       2 => opsK.leT[T](av, s),
       3 => opsK.greaterT[T](av, s),
+      4 => opsK.geT[T](av, s),
+      // The scalar not-equal: the equality predicate's negation — a NaN
+      // cell answers true, the IEEE law's own `!=`.
+      5 => !opsK.eqT[T](av, s),
       _ => opsK.geT[T](av, s),
     };
     if hit {
@@ -1310,6 +1322,13 @@ fn maskScalarNew[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute, which: i3
 
 pub fn eqMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
   return maskNew[T](a, b, 0);
+}
+
+/// The not-equal mask: the cells where the two operands differ, the
+/// equality kernel's answer negated. A NaN pair differs from everything,
+/// itself included — the IEEE `!=` over the row's compute type.
+pub fn neMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskNew[T](a, b, 5);
 }
 
 pub fn ltMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[bool], storage.NdError] {
@@ -1330,6 +1349,13 @@ pub fn geMask[T: protocol.Dtype](a: array.NdArray[T], b: array.NdArray[T]) -> Re
 
 pub fn eqScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
   return maskScalarNew[T](a, s, 0);
+}
+
+/// The scalar not-equal mask: the cells that differ from `s`, the
+/// equality predicate's negation (a NaN cell answers true — the IEEE
+/// `!=`).
+pub fn neScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
+  return maskScalarNew[T](a, s, 5);
 }
 
 pub fn ltScalarMask[T: protocol.Dtype](a: array.NdArray[T], s: T.Compute) -> Result[array.NdArray[bool], storage.NdError] {
@@ -1451,6 +1477,13 @@ pub fn select[T: protocol.Dtype](mask: array.NdArray[bool], x: array.NdArray[T],
     }
   }
   return Ok(out);
+}
+
+/// The selection family's record name beside `select`: the mask picks
+/// `x`'s or `y`'s cell, broadcast over the three shapes' join — the same
+/// walk, the second spelling.
+pub fn where[T: protocol.Dtype](mask: array.NdArray[bool], x: array.NdArray[T], y: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return select[T](mask, x, y);
 }
 
 // ------------------------------------------------- whole-array reductions ---

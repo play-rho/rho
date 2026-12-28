@@ -38,7 +38,6 @@
 /// stale span answers `SpanStale`; a live one answers `NotPinnable`.
 
 import "kernels/shared";
-import "kernels/convert" as convertK;
 import "std/iter" as iterStd;
 import "std/memory";
 import "std/trap";
@@ -344,11 +343,6 @@ pub fn from[T: protocol.Cell](
 /// broadcast view may take — here at construction, where the buffer is
 /// the library's own.
 pub fn filled[T: protocol.Cell](v: T, shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
-  if shape.len() == 0 {
-    // The rank-0 spelling is the named constructor `scalar`, never a
-    // shape list of no axes.
-    return Err(storage.NdError.RankMismatch(1, 0));
-  }
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
@@ -1913,11 +1907,6 @@ pub fn scalar[T: protocol.Cell](v: T) -> NdArray[T] {
 /// byte-stored rows widen their zero bytes, the mask row answers false).
 /// The shape refusals are `from`'s.
 pub fn zeros[T: protocol.Cell](shape: Array[i32]) -> Result[NdArray[T], storage.NdError] {
-  if shape.len() == 0 {
-    // The rank-0 spelling is the named constructor `scalar`, never a
-    // shape list of no axes.
-    return Err(storage.NdError.RankMismatch(1, 0));
-  }
   if !rankInCap(shape.len()) {
     return Err(storage.NdError.BadShape(shape.len(), 8));
   }
@@ -1991,96 +1980,15 @@ pub fn toBytes[T: protocol.Dtype](a: NdArray[T]) -> Result[Array[byte], storage.
     return Ok(Array.new());
   }
   // The typed byte stores land in place: the answer is sized once, then
-  // written cell by cell — the door's one copy out.
+  // written cell by cell through the row's own codec — the door's one
+  // copy out.
   let mut out: Array[byte] = Array.new(n * T.WIDTH, 0);
   let sw = slotWidth[T]();
   let mut w = cells[a.offset * sw..a.offset * sw + n * sw];
-  match T.TAG {
-    // The eight-byte plain rows.
-    0 => {
-      let mut i = 0;
-      while i < n {
-        out.storeF64(i * 8, T.loadScalar(w, i) as f64);
-        i += 1;
-      }
-    },
-    6 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI64(i * 8, T.loadScalar(w, i) as i64);
-        i += 1;
-      }
-    },
-    10 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI64(i * 8, T.loadScalar(w, i) as i64);
-        i += 1;
-      }
-    },
-    // The four-byte plain rows.
-    1 => {
-      let mut i = 0;
-      while i < n {
-        out.storeF32(i * 4, T.loadScalar(w, i) as f32);
-        i += 1;
-      }
-    },
-    7 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI32(i * 4, T.loadScalar(w, i) as i32);
-        i += 1;
-      }
-    },
-    11 => {
-      let mut i = 0;
-      while i < n {
-        out.storeI32(i * 4, T.loadScalar(w, i) as i32);
-        i += 1;
-      }
-    },
-    // The two-byte packed-cell float rows: the row's own encode law.
-    2 | 3 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU16(i * 2, f16.fromF32(T.loadScalar(w, i) as f32).toBits() as u16);
-        i += 1;
-      }
-    },
-    // The two-byte narrow integer rows: the wrapping narrow.
-    8 | 12 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU16(i * 2, T.loadScalar(w, i) as u16);
-        i += 1;
-      }
-    },
-    // The one-byte rows: the f8 markers encode through the conversion
-    // kernels' scalar spellings, the narrow integers and the raw byte
-    // narrow by the store law.
-    9 | 13 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU8(i, T.loadScalar(w, i) as byte);
-        i += 1;
-      }
-    },
-    4 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU8(i, convertK.encodeF8e4m3(T.loadScalar(w, i) as f32));
-        i += 1;
-      }
-    },
-    5 => {
-      let mut i = 0;
-      while i < n {
-        out.storeU8(i, convertK.encodeF8e5m2(T.loadScalar(w, i) as f32));
-        i += 1;
-      }
-    },
-    _ => {},
+  let mut i = 0;
+  while i < n {
+    T.storeCellBytes(out, i * T.WIDTH, T.loadScalar(w, i));
+    i += 1;
   }
   return Ok(out);
 }
@@ -2091,118 +1999,19 @@ pub fn toBytes[T: protocol.Dtype](a: NdArray[T]) -> Result[Array[byte], storage.
 /// count times the cell width answers `SizeMismatch`.
 /// The byte door's decode, one helper holding the root slice: the loop
 /// makes one root view before itself and re-slices it per iteration (the
-/// slice scope law), and every write lands through the protocol's own
-/// scalar store door — the row's store law applies the narrowing, so one
-/// spelling serves every `Dtype` row. The caller's buffer binding keeps
-/// its handle: the helper's parameter is its own binding.
+/// slice scope law), the cell read through the row's own byte codec and
+/// the write landing through the protocol's own scalar store door — the
+/// row's store law applies the narrowing, so one spelling serves every
+/// `Dtype` row. The caller's buffer binding keeps its handle: the
+/// helper's parameter is its own binding.
 fn decodeCells[T: protocol.Dtype](mut buf: Array[T.Store], bytes: Array[byte], n: i32) {
-  let slotsN = match T.TAG { 8 | 12 => 2, _ => 1 } * n;
+  let slotW = match T.TAG { 8 | 12 => 2, _ => 1 };
+  let slotsN = slotW * n;
   let mut root = buf[0..slotsN];
-  match T.TAG {
-    0 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadF64(i * 8) as T.Compute);
-        i += 1;
-      }
-    },
-    6 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI64(i * 8) as T.Compute);
-        i += 1;
-      }
-    },
-    10 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI64(i * 8) as T.Compute);
-        i += 1;
-      }
-    },
-    1 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadF32(i * 4) as T.Compute);
-        i += 1;
-      }
-    },
-    7 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI32(i * 4) as T.Compute);
-        i += 1;
-      }
-    },
-    11 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadU32(i * 4) as T.Compute);
-        i += 1;
-      }
-    },
-    // The packed float rows: the standing decode is exact.
-    2 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, f16.fromBits(bytes.loadU16(i * 2) as i32).toF32() as T.Compute);
-        i += 1;
-      }
-    },
-    3 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bf16.fromBits(bytes.loadU16(i * 2) as i32).toF32() as T.Compute);
-        i += 1;
-      }
-    },
-    // The narrow integer rows: the typed scalar loads, sign- or
-    // zero-extending as the row names.
-    8 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i * 2..i * 2 + 2], 0, bytes.loadI16(i * 2) as T.Compute);
-        i += 1;
-      }
-    },
-    12 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i * 2..i * 2 + 2], 0, bytes.loadU16(i * 2) as T.Compute);
-        i += 1;
-      }
-    },
-    9 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadI8(i) as T.Compute);
-        i += 1;
-      }
-    },
-    13 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, bytes.loadU8(i) as T.Compute);
-        i += 1;
-      }
-    },
-    // The 8-bit float markers decode through the conversion kernels'
-    // scalar spellings (exact per the FP8 law).
-    4 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, convertK.decodeF8e4m3(bytes.loadU8(i)) as T.Compute);
-        i += 1;
-      }
-    },
-    5 => {
-      let mut i = 0;
-      while i < n {
-        T.storeScalar(root[i..i + 1], 0, convertK.decodeF8e5m2(bytes.loadU8(i)) as T.Compute);
-        i += 1;
-      }
-    },
-    _ => {},
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(root[i * slotW..i * slotW + slotW], 0, T.loadCellBytes(bytes, i * T.WIDTH));
+    i += 1;
   }
 }
 

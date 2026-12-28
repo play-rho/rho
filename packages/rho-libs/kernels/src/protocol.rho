@@ -326,6 +326,19 @@ pub trait Dtype: Cell {
   fn storeScalar(mut w: Slice[Self.Store], i: i32, v: Self.Compute) {
     w[i] = v as Self.Store;
   }
+
+  /// One cell's little-endian byte encoding written at byte offset
+  /// `off`: the row's own encode law, the byte doors' one spelling per
+  /// row. The buffer holds `WIDTH` bytes for the cell — the plain rows'
+  /// typed scalar stores, the packed float rows' standing bit laws, the
+  /// 8-bit float rows' conversions-unit codecs, the narrow integers'
+  /// wrapping narrows, and the complex rows' interleaved words the tensor
+  /// container writes (the real word's IEEE-754 bit pattern little-endian
+  /// first, then the imaginary word's).
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: Self.Compute);
+  /// One cell read back from its little-endian byte encoding at byte
+  /// offset `off` — the inverse of `storeCellBytes` by the same law.
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> Self.Compute;
 }
 
 // ---------------------------------------------------- the rows' impls ---
@@ -454,6 +467,15 @@ impl Real for f64 {
 /// `f64` as a dtype: the storage-and-compute row for `f64`.
 impl Dtype for f64 {
   type Compute = f64;
+
+  /// `f64`'s byte codec: the typed scalar store and load, eight bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: f64) {
+    bytes.storeF64(off, v);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> f64 {
+    return bytes.loadF64(off);
+  }
 
   /// The IEEE law: the division is IEEE, so no divisor refuses — an
   /// infinite or NaN quotient answers, never `DivZero`.
@@ -611,6 +633,15 @@ impl Real for f32 {
 impl Dtype for f32 {
   type Compute = f32;
 
+  /// `f32`'s byte codec: the typed scalar store and load, four bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: f32) {
+    bytes.storeF32(off, v);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> f32 {
+    return bytes.loadF32(off);
+  }
+
   /// The IEEE law: the division is IEEE, so no divisor refuses.
   fn divRefusal(a: f32, b: f32) -> bool {
     return false;
@@ -671,6 +702,16 @@ impl Cell for f16 {
 /// `f16` as a dtype: the storage-and-compute row for `f16`.
 impl Dtype for f16 {
   type Compute = f32;
+
+  /// `f16`'s byte codec: the row's standing encode law (round to
+  /// nearest, ties to even, the canonical NaN), two bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: f32) {
+    bytes.storeU16(off, f16.fromF32(v).toBits() as u16);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> f32 {
+    return f16.fromBits(bytes.loadU16(off) as i32).toF32();
+  }
 
   /// The IEEE store law: the compute division is IEEE, no divisor refuses.
   fn divRefusal(a: f32, b: f32) -> bool {
@@ -739,6 +780,15 @@ impl Cell for bf16 {
 /// `bf16` as a dtype: the storage-and-compute row for `bf16`.
 impl Dtype for bf16 {
   type Compute = f32;
+
+  /// `bf16`'s byte codec: the row's standing encode law, two bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: f32) {
+    bytes.storeU16(off, bf16.fromF32(v).toBits() as u16);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> f32 {
+    return bf16.fromBits(bytes.loadU16(off) as i32).toF32();
+  }
 
   /// The IEEE store law: the compute division is IEEE, no divisor refuses.
   fn divRefusal(a: f32, b: f32) -> bool {
@@ -815,6 +865,16 @@ impl Cell for markers.F8e4m3 {
 impl Dtype for markers.F8e4m3 {
   type Compute = f32;
 
+  /// The `f8e4m3` byte codec: the conversions unit's scalar codec, one
+  /// byte.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: f32) {
+    bytes.storeU8(off, convert.encodeF8e4m3(v));
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> f32 {
+    return convert.decodeF8e4m3(bytes.loadU8(off));
+  }
+
   /// The IEEE store law: the compute division is IEEE, no divisor refuses.
   fn divRefusal(a: f32, b: f32) -> bool {
     return false;
@@ -889,6 +949,16 @@ impl Cell for markers.F8e5m2 {
 /// `markers.F8e5m2` as a dtype: the storage-and-compute row for `markers.F8e5m2`.
 impl Dtype for markers.F8e5m2 {
   type Compute = f32;
+
+  /// The `f8e5m2` byte codec: the conversions unit's scalar codec, one
+  /// byte.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: f32) {
+    bytes.storeU8(off, convert.encodeF8e5m2(v));
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> f32 {
+    return convert.decodeF8e5m2(bytes.loadU8(off));
+  }
 
   /// The IEEE store law: the compute division is IEEE, no divisor refuses.
   fn divRefusal(a: f32, b: f32) -> bool {
@@ -1066,6 +1136,15 @@ impl Integer for i64 {
 impl Dtype for i64 {
   type Compute = i64;
 
+  /// `i64`'s byte codec: the typed scalar store and load, eight bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: i64) {
+    bytes.storeI64(off, v);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> i64 {
+    return bytes.loadI64(off);
+  }
+
   /// The signed row's law: a zero divisor refuses, and so does the
   /// `MIN / -1` corner whose quotient overflows the width.
   fn divRefusal(a: i64, b: i64) -> bool {
@@ -1236,6 +1315,15 @@ impl Integer for i32 {
 impl Dtype for i32 {
   type Compute = i32;
 
+  /// `i32`'s byte codec: the typed scalar store and load, four bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: i32) {
+    bytes.storeI32(off, v);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> i32 {
+    return bytes.loadI32(off);
+  }
+
   /// The signed row's law: a zero divisor refuses, and so does the
   /// `MIN / -1` corner whose quotient overflows the width.
   fn divRefusal(a: i32, b: i32) -> bool {
@@ -1297,6 +1385,16 @@ impl Cell for i16 {
 /// `i16` as a dtype: the storage-and-compute row for `i16`.
 impl Dtype for i16 {
   type Compute = i32;
+
+  /// `i16`'s byte codec: the wrapping narrow on the store, the
+  /// sign-extending load, two bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: i32) {
+    bytes.storeU16(off, v as u16);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> i32 {
+    return bytes.loadI16(off);
+  }
 
   /// The narrow row computes in i32: a zero divisor refuses; the MIN/-1 corner cannot overflow the compute width from this row's cells.
   fn divRefusal(a: i32, b: i32) -> bool {
@@ -1361,6 +1459,16 @@ impl Cell for i8 {
 /// `i8` as a dtype: the storage-and-compute row for `i8`.
 impl Dtype for i8 {
   type Compute = i32;
+
+  /// `i8`'s byte codec: the wrapping narrow on the store, the
+  /// sign-extending load, one byte.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: i32) {
+    bytes.storeU8(off, v as byte);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> i32 {
+    return bytes.loadI8(off);
+  }
 
   /// The narrow row computes in i32: a zero divisor refuses.
   fn divRefusal(a: i32, b: i32) -> bool {
@@ -1538,6 +1646,15 @@ impl Integer for u64 {
 impl Dtype for u64 {
   type Compute = u64;
 
+  /// `u64`'s byte codec: the bit pattern little-endian, eight bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: u64) {
+    bytes.storeI64(off, v as i64);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> u64 {
+    return bytes.loadI64(off) as u64;
+  }
+
   /// The unsigned row's law: a zero divisor refuses.
   fn divRefusal(a: u64, b: u64) -> bool {
     return b == 0;
@@ -1714,6 +1831,15 @@ impl Integer for u32 {
 impl Dtype for u32 {
   type Compute = u32;
 
+  /// `u32`'s byte codec: the bit pattern little-endian, four bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: u32) {
+    bytes.storeI32(off, v as i32);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> u32 {
+    return bytes.loadU32(off);
+  }
+
   /// The unsigned row's law: a zero divisor refuses.
   fn divRefusal(a: u32, b: u32) -> bool {
     return b == 0;
@@ -1781,6 +1907,16 @@ impl Cell for u16 {
 impl Dtype for u16 {
   type Compute = i32;
 
+  /// `u16`'s byte codec: the wrapping narrow on the store, the
+  /// zero-extending load, two bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: i32) {
+    bytes.storeU16(off, v as u16);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> i32 {
+    return bytes.loadU16(off);
+  }
+
   /// The narrow row computes in i32: a zero divisor refuses.
   fn divRefusal(a: i32, b: i32) -> bool {
     return b == 0;
@@ -1844,6 +1980,15 @@ impl Cell for byte {
 /// `byte` as a dtype: the storage-and-compute row for `byte`.
 impl Dtype for byte {
   type Compute = i32;
+
+  /// `byte`'s byte codec: the cell IS the byte, one byte.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: i32) {
+    bytes.storeU8(off, v as byte);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> i32 {
+    return bytes.loadU8(off);
+  }
 
   /// The narrow row computes in i32: a zero divisor refuses.
   fn divRefusal(a: i32, b: i32) -> bool {
@@ -1994,6 +2139,22 @@ impl Numeric for complex.Complex128 {
 impl Dtype for complex.Complex128 {
   type Compute = complex.Complex128;
 
+  /// `complex128`'s byte codec: the interleaved words the tensor
+  /// container writes — the real word's IEEE-754 bit pattern
+  /// little-endian over eight bytes, then the imaginary word's (NaN
+  /// payload included), sixteen bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: complex.Complex128) {
+    bytes.storeF64(off, v.re);
+    bytes.storeF64(off + 8, v.im);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> complex.Complex128 {
+    return complex.Complex128 {
+      re: bytes.loadF64(off),
+      im: bytes.loadF64(off + 8),
+    };
+  }
+
   /// The IEEE law: the quotient of a division by zero is the infinite or
   /// NaN complex value, never a refusal.
   fn divRefusal(a: complex.Complex128, b: complex.Complex128) -> bool {
@@ -2141,6 +2302,22 @@ impl Numeric for complex.Complex64 {
 impl Dtype for complex.Complex64 {
   type Compute = complex.Complex64;
 
+  /// `complex64`'s byte codec: the interleaved words the tensor
+  /// container writes — the real word's IEEE-754 bit pattern
+  /// little-endian over four bytes, then the imaginary word's, eight
+  /// bytes.
+  fn storeCellBytes(mut bytes: Array[byte], off: i32, v: complex.Complex64) {
+    bytes.storeF32(off, v.re);
+    bytes.storeF32(off + 4, v.im);
+  }
+
+  fn loadCellBytes(bytes: Array[byte], off: i32) -> complex.Complex64 {
+    return complex.Complex64 {
+      re: bytes.loadF32(off),
+      im: bytes.loadF32(off + 4),
+    };
+  }
+
   /// The IEEE law: the quotient of a division by zero is the infinite or
   /// NaN complex value, never a refusal.
   fn divRefusal(a: complex.Complex64, b: complex.Complex64) -> bool {
@@ -2210,10 +2387,6 @@ impl Cell for bool {
     } else {
       buf.storeU8(i, 0);
     }
-  }
-
-  fn zeroStore() -> byte {
-    return 0;
   }
 }
 
