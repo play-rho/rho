@@ -1594,7 +1594,7 @@ pub fn scaleAddInto[T: protocol.Dtype](
   k: T.Compute,
   c: array.NdArray[T],
 ) -> Result[unit, storage.NdError] {
-  match scalarInto[T](out, x, k, 2) {
+  match mulScalarInto[T](out, x, k) {
     Ok(_) => {},
     Err(e) => return Err(e),
   }
@@ -3535,14 +3535,12 @@ pub fn trace[T: protocol.Dtype](a: array.NdArray[T]) -> Result[T.Compute, storag
   }
   let cells = array.cellsOf(a)?;
   let n = if a.shapeInline[0] < a.shapeInline[1] { a.shapeInline[0] } else { a.shapeInline[1] };
+  let all = cells[0..cells.len()];
   let mut acc = T.Compute.zero();
   let mut i = 0;
   while i < n {
-    acc = acc +
-      T.loadScalar(
-        cells[a.offset + i * a.stridesInline[0] + i * a.stridesInline[1]..a.offset + i * a.stridesInline[0] + i * a.stridesInline[1] + 1],
-        0,
-      );
+    let off = a.offset + i * a.stridesInline[0] + i * a.stridesInline[1];
+    acc = acc + T.loadScalar(all[off..off + 1], 0);
     i += 1;
   }
   return Ok(acc);
@@ -3960,7 +3958,7 @@ pub fn matmulMixed[T: protocol.Dtype + mixedK.MixedFloatRow](
       bw.lda,
       n,
       aw.transA,
-      bw.transB,
+      bw.transA,
     ) {
       Ok(_) => return Ok(out),
       Err(e) => return Err(mapKer[T](e)),
