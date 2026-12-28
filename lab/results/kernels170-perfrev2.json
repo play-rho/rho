@@ -1,0 +1,997 @@
+{
+  "item": "perfrev2-kernels170",
+  "levers": [
+    "LANDED \u2014 broadcast's general-strided fallback: the per-cell mixed-radix decomposition restructured into an odometer walk (per-axis index counters step and carry like an odometer's digits; the two offsets accumulate one stride step per axis per cell; the div/rem integer pre-scans ride the same odometer and still complete before any write; the fast paths untouched). Measured 1.30-2.06x on V8 and 1.26-1.82x on wasmtime across the four configs below \u2014 the deeper the rank, the bigger the win (the rank-4 shape reads 2.06x/1.82x) \u2014 with the checksum lines byte-identical.",
+    "LANDED \u2014 mixed.gemmSmallInto (the i8/i16 small GEMM): mmTileT's four-column register block mirrored (the transpose flags folded into two per-operand strides before the walks, one a-load serving four output columns, every cell keeping its own p-ascending i32 chain). Measured 1.72-1.79x on V8 and 1.48-1.74x on wasmtime across the three configs below, with the checksum lines byte-identical."
+  ],
+  "date": "2026-12-28",
+  "checkouts": {
+    "pre": {
+      "dir": "/Users/ning/Developer/play-rho/worktrees/perfrev2-base",
+      "head": "5aeea75ca"
+    },
+    "post": {
+      "dir": "/Users/ning/Developer/play-rho/worktrees/perfrev2",
+      "head": "bd25b868f"
+    }
+  },
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "wasmtime": "wasmtime wasmtime 40.0.0 (0807b003e 2025-12-22)",
+  "method": "lab/kernels170-perfrev2-ab.mjs \u2014 two checkouts of the same workspace compiled side by side in one Node process (--baseline names the pre-change checkout; each arm compiles and links its own kernels package through its own repo-relative resolver; the naive arms name no kernels module and compile once). One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically in every arm; the determinism law holds first (byte-identical checksum lines \u2014 both levers move address arithmetic and loop shape, never arithmetic order). The naive arms are the no-library twins of the OLD algorithms (the per-cell decomposition walk, the per-load mixOff branch), so naive/pre pins the replaced cost beside the levers. One instance per arm held across the timed calls; 3 warm-ups, then min-of-5 interleaved rounds (order rotated per round) with one calibrationReading() between rounds; a round past the 1.8 burst bar is recorded but never counted. The machine may carry sibling lanes: only within-record ratios are claims, every absolute wall provisional under its load; the record names the 1-minute load average at both ends and each config carries its per-round calibration ratios. The IR leg records the instruction-kind census of the config's audited core per arm. When wasmtime is on PATH, a second leg re-runs the pre/post arms through the external engine (one CLI spawn per timed run, alternating, min-of-5 after a warm spawn per arm) so a lever that only an optimizing tier folds on V8 still reads on the engine that executes it.",
+  "loadAverageAtStart": "3.24 15.65 15.30",
+  "loadCaveat": "the working machine; load_1m is named at both ends, the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
+  "configs": {
+    "bc-add-f64-512k": {
+      "reason": "the broadcast lever's shape: 512x512 f64, the general strided walk (a's inner stride 2 refuses every fast path)",
+      "checksum": "bc add f64 ck=-52.296875",
+      "minMs": {
+        "pre": 457.4,
+        "post": 353.06,
+        "naive": 447.7
+      },
+      "leverRatio": 1.3,
+      "naiveVsPostRatio": 1.27,
+      "rounds": [
+        {
+          "ms": {
+            "post": 353.51,
+            "naive": 447.7,
+            "pre": 457.74
+          },
+          "cal": 0.97,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 449.72,
+            "pre": 458.78,
+            "post": 355.39
+          },
+          "cal": 0.97,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 462.21,
+            "post": 353.06,
+            "naive": 453.01
+          },
+          "cal": 0.98,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 358.59,
+            "naive": 448.97,
+            "pre": 457.4
+          },
+          "cal": 0.98,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 449.86,
+            "pre": 461.07,
+            "post": 355.75
+          },
+          "cal": 0.97,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 0.97,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.97,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.97,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "broadcast.addInto__f64": {
+          "pre": {
+            "dup": 6,
+            "call": 55,
+            "enumTag": 2,
+            "const": 164,
+            "binop": 130,
+            "declareLocal": 63,
+            "if": 36,
+            "loadPayload": 4,
+            "dupReg": 2,
+            "drop": 20,
+            "allocEnum": 14,
+            "return": 10,
+            "blockScope": 19,
+            "storeLocal": 72,
+            "leaveBlock": 8,
+            "groupGet": 58,
+            "groupInit": 3,
+            "while": 10,
+            "loadField": 6
+          },
+          "post": {
+            "dup": 6,
+            "call": 62,
+            "enumTag": 2,
+            "const": 180,
+            "binop": 134,
+            "declareLocal": 63,
+            "if": 38,
+            "loadPayload": 4,
+            "dupReg": 2,
+            "drop": 21,
+            "allocEnum": 14,
+            "return": 10,
+            "blockScope": 19,
+            "storeLocal": 73,
+            "leaveBlock": 8,
+            "groupGet": 58,
+            "groupInit": 3,
+            "while": 10,
+            "loadField": 8,
+            "brk": 1
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 481.6,
+        "post": 382.5
+      },
+      "wasmtimeLeverRatio": 1.26
+    },
+    "bc-add-f64-r4": {
+      "reason": "the deeper-rank twin: rank 4 with 221184 cells, four div/mod pairs per cell before the lever",
+      "checksum": "bc add f64 ck=75.234375",
+      "minMs": {
+        "pre": 643.08,
+        "post": 311.94,
+        "naive": 616.59
+      },
+      "leverRatio": 2.06,
+      "naiveVsPostRatio": 1.98,
+      "rounds": [
+        {
+          "ms": {
+            "post": 311.94,
+            "naive": 627.59,
+            "pre": 643.1
+          },
+          "cal": 0.99,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 616.59,
+            "pre": 643.08,
+            "post": 316.27
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 644.55,
+            "post": 313.74,
+            "naive": 628.16
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 314.3,
+            "naive": 631.99,
+            "pre": 645.9
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 640.68,
+            "pre": 654.55,
+            "post": 312
+          },
+          "cal": 0.99,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 0.99,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.99,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "broadcast.addInto__f64": {
+          "pre": {
+            "dup": 6,
+            "call": 55,
+            "enumTag": 2,
+            "const": 164,
+            "binop": 130,
+            "declareLocal": 63,
+            "if": 36,
+            "loadPayload": 4,
+            "dupReg": 2,
+            "drop": 20,
+            "allocEnum": 14,
+            "return": 10,
+            "blockScope": 19,
+            "storeLocal": 72,
+            "leaveBlock": 8,
+            "groupGet": 58,
+            "groupInit": 3,
+            "while": 10,
+            "loadField": 6
+          },
+          "post": {
+            "dup": 6,
+            "call": 62,
+            "enumTag": 2,
+            "const": 180,
+            "binop": 134,
+            "declareLocal": 63,
+            "if": 38,
+            "loadPayload": 4,
+            "dupReg": 2,
+            "drop": 21,
+            "allocEnum": 14,
+            "return": 10,
+            "blockScope": 19,
+            "storeLocal": 73,
+            "leaveBlock": 8,
+            "groupGet": 58,
+            "groupInit": 3,
+            "while": 10,
+            "loadField": 8,
+            "brk": 1
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 676.2,
+        "post": 370.7
+      },
+      "wasmtimeLeverRatio": 1.82
+    },
+    "bc-div-i32-512k": {
+      "reason": "the div lever's shape: 512x512 i32, the integer pre-scan walk plus the write walk, both decomposed per cell before the lever",
+      "checksum": "bc div i32 ck=-6",
+      "minMs": {
+        "pre": 306.28,
+        "post": 213.89,
+        "naive": 174.58
+      },
+      "leverRatio": 1.43,
+      "naiveVsPostRatio": 0.82,
+      "rounds": [
+        {
+          "ms": {
+            "post": 213.89,
+            "naive": 175.45,
+            "pre": 314.08
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 180.99,
+            "pre": 312.38,
+            "post": 219.41
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 316.55,
+            "post": 223.43,
+            "naive": 187.43
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 221.79,
+            "naive": 179.3,
+            "pre": 313.89
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 174.58,
+            "pre": 306.28,
+            "post": 216.93
+          },
+          "cal": 1.05,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "broadcast.divInto__i32": {
+          "pre": {
+            "dup": 6,
+            "call": 62,
+            "enumTag": 1,
+            "const": 190,
+            "binop": 151,
+            "declareLocal": 78,
+            "if": 41,
+            "loadPayload": 2,
+            "dupReg": 1,
+            "drop": 17,
+            "allocEnum": 14,
+            "return": 11,
+            "blockScope": 22,
+            "storeLocal": 84,
+            "leaveBlock": 10,
+            "groupGet": 64,
+            "groupInit": 3,
+            "unop": 1,
+            "while": 12,
+            "loadField": 12,
+            "convert": 2
+          },
+          "post": {
+            "dup": 6,
+            "call": 76,
+            "enumTag": 1,
+            "const": 222,
+            "binop": 159,
+            "declareLocal": 78,
+            "if": 45,
+            "loadPayload": 2,
+            "dupReg": 1,
+            "drop": 20,
+            "allocEnum": 14,
+            "return": 11,
+            "blockScope": 22,
+            "storeLocal": 86,
+            "leaveBlock": 10,
+            "groupGet": 64,
+            "groupInit": 3,
+            "unop": 1,
+            "while": 12,
+            "convert": 2,
+            "loadField": 16,
+            "brk": 2
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 328,
+        "post": 221.2
+      },
+      "wasmtimeLeverRatio": 1.48
+    },
+    "bc-rem-i32-512k": {
+      "reason": "the rem twin: 512x512 i32, pre-scan plus write",
+      "checksum": "bc rem i32 ck=-66",
+      "minMs": {
+        "pre": 290.98,
+        "post": 207.74,
+        "naive": 182.07
+      },
+      "leverRatio": 1.4,
+      "naiveVsPostRatio": 0.88,
+      "rounds": [
+        {
+          "ms": {
+            "post": 207.74,
+            "naive": 182.17,
+            "pre": 290.98
+          },
+          "cal": 1.01,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 182.07,
+            "pre": 298.49,
+            "post": 214.68
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 300.26,
+            "post": 214.3,
+            "naive": 183.81
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 213.45,
+            "naive": 183.27,
+            "pre": 294.65
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 182.8,
+            "pre": 297.34,
+            "post": 210.91
+          },
+          "cal": 1.03,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.01,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "broadcast.remInto__i32": {
+          "pre": {
+            "dup": 6,
+            "call": 64,
+            "enumTag": 1,
+            "const": 178,
+            "binop": 138,
+            "declareLocal": 70,
+            "if": 38,
+            "loadPayload": 2,
+            "dupReg": 1,
+            "drop": 17,
+            "allocEnum": 14,
+            "return": 11,
+            "blockScope": 20,
+            "storeLocal": 76,
+            "leaveBlock": 8,
+            "groupGet": 61,
+            "groupInit": 3,
+            "unop": 1,
+            "while": 12,
+            "loadField": 10,
+            "convert": 1
+          },
+          "post": {
+            "dup": 6,
+            "call": 77,
+            "enumTag": 1,
+            "const": 209,
+            "binop": 145,
+            "declareLocal": 70,
+            "if": 42,
+            "loadPayload": 2,
+            "dupReg": 1,
+            "drop": 20,
+            "allocEnum": 14,
+            "return": 11,
+            "blockScope": 20,
+            "storeLocal": 77,
+            "leaveBlock": 8,
+            "groupGet": 61,
+            "groupInit": 3,
+            "unop": 1,
+            "while": 12,
+            "convert": 1,
+            "loadField": 14,
+            "brk": 2
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 342.1,
+        "post": 237.5
+      },
+      "wasmtimeLeverRatio": 1.44
+    },
+    "mm-i8-64": {
+      "reason": "the small-GEMM lever's shape: 64-cube i8, one accumulator per cell with an a- and b-load per (i,j,p) before the lever",
+      "checksum": "gemm i8 ck=201",
+      "minMs": {
+        "pre": 75.68,
+        "post": 42.37,
+        "naive": 54.69
+      },
+      "leverRatio": 1.79,
+      "naiveVsPostRatio": 1.29,
+      "rounds": [
+        {
+          "ms": {
+            "post": 42.37,
+            "naive": 54.69,
+            "pre": 76.01
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 54.74,
+            "pre": 75.68,
+            "post": 42.54
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 75.97,
+            "post": 43.07,
+            "naive": 57.72
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 43.26,
+            "naive": 56.25,
+            "pre": 78.15
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 55.48,
+            "pre": 76.03,
+            "post": 42.46
+          },
+          "cal": 1.02,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "mixed.gemmSmallInto__i8": {
+          "pre": {
+            "const": 44,
+            "binop": 57,
+            "if": 17,
+            "allocEnum": 19,
+            "return": 11,
+            "declareLocal": 13,
+            "groupGet": 19,
+            "call": 8,
+            "enumTag": 2,
+            "loadPayload": 2,
+            "dupReg": 2,
+            "drop": 9,
+            "while": 3,
+            "blockScope": 5,
+            "storeLocal": 25,
+            "leaveBlock": 4,
+            "convert": 3
+          },
+          "post": {
+            "const": 115,
+            "binop": 130,
+            "if": 28,
+            "allocEnum": 19,
+            "return": 11,
+            "declareLocal": 35,
+            "groupGet": 46,
+            "call": 26,
+            "enumTag": 2,
+            "loadPayload": 2,
+            "dupReg": 2,
+            "drop": 9,
+            "loadLocal": 4,
+            "while": 5,
+            "blockScope": 12,
+            "storeLocal": 46,
+            "convert": 12
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 108.7,
+        "post": 65
+      },
+      "wasmtimeLeverRatio": 1.67
+    },
+    "mm-i8-48-tB": {
+      "reason": "the transposed-B twin: 48-cube i8, transB = 1 (the shape class the tile lever's wasmtime win came from)",
+      "checksum": "gemm i8 ck=-1610",
+      "minMs": {
+        "pre": 75.51,
+        "post": 43.51,
+        "naive": 68.75
+      },
+      "leverRatio": 1.74,
+      "naiveVsPostRatio": 1.58,
+      "rounds": [
+        {
+          "ms": {
+            "post": 43.66,
+            "naive": 69.35,
+            "pre": 75.51
+          },
+          "cal": 0.99,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 68.87,
+            "pre": 75.86,
+            "post": 43.56
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 76.37,
+            "post": 43.57,
+            "naive": 68.75
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 43.51,
+            "naive": 69.47,
+            "pre": 76.08
+          },
+          "cal": 1.01,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 68.86,
+            "pre": 77.37,
+            "post": 44.26
+          },
+          "cal": 1.03,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 0.99,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.01,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "mixed.gemmSmallInto__i8": {
+          "pre": {
+            "const": 44,
+            "binop": 57,
+            "if": 17,
+            "allocEnum": 19,
+            "return": 11,
+            "declareLocal": 13,
+            "groupGet": 19,
+            "call": 8,
+            "enumTag": 2,
+            "loadPayload": 2,
+            "dupReg": 2,
+            "drop": 9,
+            "while": 3,
+            "blockScope": 5,
+            "storeLocal": 25,
+            "leaveBlock": 4,
+            "convert": 3
+          },
+          "post": {
+            "const": 115,
+            "binop": 130,
+            "if": 28,
+            "allocEnum": 19,
+            "return": 11,
+            "declareLocal": 35,
+            "groupGet": 46,
+            "call": 26,
+            "enumTag": 2,
+            "loadPayload": 2,
+            "dupReg": 2,
+            "drop": 9,
+            "loadLocal": 4,
+            "while": 5,
+            "blockScope": 12,
+            "storeLocal": 46,
+            "convert": 12
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 98.1,
+        "post": 66.5
+      },
+      "wasmtimeLeverRatio": 1.48
+    },
+    "mm-i16-48": {
+      "reason": "the i16 twin: 48-cube i16, two-byte cells",
+      "checksum": "gemm i16 ck=-495537",
+      "minMs": {
+        "pre": 78.85,
+        "post": 45.77,
+        "naive": 61.8
+      },
+      "leverRatio": 1.72,
+      "naiveVsPostRatio": 1.35,
+      "rounds": [
+        {
+          "ms": {
+            "post": 47.08,
+            "naive": 63.67,
+            "pre": 81.42
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 63.39,
+            "pre": 81,
+            "post": 46.85
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 80.33,
+            "post": 46.61,
+            "naive": 62.95
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 45.89,
+            "naive": 61.8,
+            "pre": 79.15
+          },
+          "cal": 1.02,
+          "counted": true
+        },
+        {
+          "ms": {
+            "naive": 61.9,
+            "pre": 78.85,
+            "post": 45.77
+          },
+          "cal": 0.98,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.02,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "mixed.gemmSmallInto__i16": {
+          "pre": {
+            "const": 47,
+            "binop": 60,
+            "if": 17,
+            "allocEnum": 19,
+            "return": 11,
+            "declareLocal": 13,
+            "groupGet": 19,
+            "call": 8,
+            "enumTag": 2,
+            "loadPayload": 2,
+            "dupReg": 2,
+            "drop": 9,
+            "while": 3,
+            "blockScope": 5,
+            "storeLocal": 25,
+            "leaveBlock": 4,
+            "convert": 3
+          },
+          "post": {
+            "const": 127,
+            "binop": 142,
+            "if": 28,
+            "allocEnum": 19,
+            "return": 11,
+            "declareLocal": 35,
+            "groupGet": 46,
+            "call": 26,
+            "enumTag": 2,
+            "loadPayload": 2,
+            "dupReg": 2,
+            "drop": 9,
+            "loadLocal": 4,
+            "while": 5,
+            "blockScope": 12,
+            "storeLocal": 46,
+            "convert": 12
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 113.4,
+        "post": 65
+      },
+      "wasmtimeLeverRatio": 1.74
+    }
+  },
+  "loadAverageAtEnd": "2.56 12.66 14.19"
+}

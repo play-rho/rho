@@ -3045,6 +3045,13 @@
       "harness": "lab/kernels170-perfrev-ab.mjs (--baseline <pre-change checkout>)",
       "reason": "the perfrev lane's generic numeric-stack A/B: the matmul.mmTileT stride-fold lever landed on the wasmtime evidence (1.23-1.24x across the three gemm configs, checksums byte-identical) beside the V8 ~1x reading (TurboFan folds the flag branch), and the reduce lane-schedule match-form lever's honest no-go (~1x on both engines, the source reverted) - the sum configs carry that reverted-arm measurement and the naive arms carry the first kernels-vs-naive ratios for the generic units; the record names both checkouts, the interleaved rounds and their calibration ratios",
       "note": "taken 2026-12-28 on a loaded working machine (load_1m ~2.5-3.5, sibling lanes): the interleaved min-of-rounds ratios are the reading, never the absolute walls; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
+    },
+    {
+      "record": "kernels170-perfrev2.json",
+      "kind": "dated-copy",
+      "harness": "lab/kernels170-perfrev2-ab.mjs (--baseline <pre-change checkout>)",
+      "reason": "the perfrev2 lane's A/B for the two medium restructures the first perfrev survey left report-only: the broadcast general-strided fallback's odometer walk (the per-cell mixed-radix decomposition gone; the div/rem integer pre-scans ride the same odometer and still complete before any write; the fast paths untouched) lands at 1.30-2.06x on V8 and 1.26-1.82x on wasmtime across the four broadcast configs, the deeper the rank the bigger the win, and the mixed i8/i16 GEMM's four-column register block (mmTileT's shape, the flags folded into per-operand strides) lands at 1.72-1.79x on V8 and 1.48-1.74x on wasmtime; the checksum lines are byte-identical across every arm and the naive arms pin the old algorithms' own cost beside each lever",
+      "note": "taken 2026-12-28 in a falling-load window (load_1m 3.2 at the start, 2.6 at the end; the machine still carries sibling lanes) with every config 5/5 healthy rounds and calibration 0.97-1.05; ratios reproduce across three runs of the harness within a hundredth; the wasmtime leg's spawn walls ride both arms equally; a quiet re-take re-runs the same harness with the same --baseline commit"
     }
   ]
 }

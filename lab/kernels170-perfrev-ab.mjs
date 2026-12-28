@@ -308,7 +308,7 @@ const CONFIGS = [
   },
   {
     name: "sum-f64-1m",
-    reason: "the lane-schedule lever's shape: 1M f64 cells, the `if lanes == 4` branch rode every two-cell iteration before the lever",
+    reason: "the blocked-lane schedule lever's shape: 1M f64 cells, the `if lanes == 4` branch rode every two-cell iteration before the lever",
     fill: FILL_F64,
     driver: sumDriver("f64", "0.0", 1 << 20, 8, FILL_F64),
     naive: sumNaiveDriver("f64", "0.0", 1 << 20, 8, FILL_F64),
