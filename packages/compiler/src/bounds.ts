@@ -1322,7 +1322,17 @@ function analyzeLoop(
   //     `declareLocal r; binop lt(counter, end); if ...spine writing r...`
   //     (an `&&`/`||` chain nests one `if` per operator, every one reading
   //     the previous conjunct's result), so the matcher admits any length
-  //     past the comparison and the spine law below prices the rest.
+  //     past the comparison and the spine law below prices the rest. The
+  //     comparison's operands may be the spine's own loads or carrier rows
+  //     read directly (the structured-SSA spelling).
+  //
+  // (b) the structured-SSA spelling: one comparison whose operands read the
+  //     counter's and the bound's rows directly — the moved constprop
+  //     dissolves the operand loads into value edges, the same shape
+  //     recognizeInduction's scalarConditionRegion already validates kinds
+  //     for. The slots it names are the same ones the init trace, the step
+  //     scan and the site gate chase below; the law is unchanged, only the
+  //     copy level between the row and the comparison is gone.
   //
   // The counting proof itself never looks at the condition again: the
   // counter's init and step writes and the bound's producer all live outside
@@ -1355,6 +1365,14 @@ function analyzeLoop(
   ) {
     counter = cond[0]!.src;
     endLocal = cond[1]!.src;
+  } else if (
+    cond.length === 1 &&
+    cond[0]!.k === "binop" &&
+    cond[0]!.op === "lt" &&
+    cond[0]!.wasm === "i32"
+  ) {
+    counter = cond[0]!.lhs;
+    endLocal = cond[0]!.rhs;
   } else {
     // The compound short-circuit spine: structure only here; the REST's law
     // (kinds, confinement, safe-call-only) runs once the receiver is known —
