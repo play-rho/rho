@@ -1963,6 +1963,222 @@ fn mixedWiringChecks(mut s: test.Suite) {
   }
 }
 
+// ------------------------------------------------- the guard/misc doors --
+
+fn miscChecks(mut s: test.Suite) {
+  // divBadT: the zero-divisor pre-scan per row — zero refuses on every
+  // row, the signed minimum over -1 refuses (the trap the division must
+  // never reach), -0.0 refuses on the float rows, and a NaN divisor
+  // does NOT refuse (the IEEE division answers the NaN itself).
+  s.isTrue("divBadT f64 zero", ops.divBadT[f64](1.0, 0.0));
+  s.isTrue("divBadT f64 negative zero", ops.divBadT[f64](1.0, 0.0 - 0.0));
+  s.isTrue("divBadT f64 NaN divisor does not refuse", !ops.divBadT[f64](1.0, 0.0 / 0.0));
+  s.isTrue("divBadT f64 clean", !ops.divBadT[f64](1.0, 2.0));
+  s.isTrue("divBadT i32 zero", ops.divBadT[i32](5, 0));
+  s.isTrue("divBadT i32 min over -1", ops.divBadT[i32](0 - 2147483647 - 1, 0 - 1));
+  s.isTrue("divBadT i32 min over 1 rides", !ops.divBadT[i32](0 - 2147483647 - 1, 1));
+  s.isTrue("divBadT i64 zero", ops.divBadT[i64](5i64, 0i64));
+  s.isTrue("divBadT i64 min over -1", ops.divBadT[i64](0i64 - 9223372036854775807i64 - 1, 0 - 1));
+  s.isTrue("divBadT i64 min over 1 rides", !ops.divBadT[i64](0i64 - 9223372036854775807i64 - 1, 1));
+  s.isTrue("divBadT byte zero rides the f64 compare", ops.divBadT[byte](5, 0));
+
+  // The shape guards: the cell counts and the Into triples' refusals at
+  // the packed narrow row — an odd byte length is not whole cells, the
+  // binary pair must agree, the output must have room, and the payloads
+  // name the law's own numbers.
+  let g2: Array[byte] = [1, 0, 2, 0];
+  let g3: Array[byte] = [1, 0, 2, 0, 3, 0];
+  let gOdd: Array[byte] = [1, 0, 2];
+  let g2v = g2[0..4];
+  let g3v = g3[0..6];
+  let gOddv = gOdd[0..3];
+  match ops.unaryCells[i16](g2v) {
+    Ok(n) => s.eq("unaryCells answers the cell count", 2, n),
+    Err(_) => s.isTrue("unaryCells refused", false),
+  }
+  match ops.unaryCells[i16](gOddv) {
+    Ok(_) => s.isTrue("the odd length answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(0, stride, have)) => {
+      s.eq("the odd length names the stride", 2, stride);
+      s.eq("the odd length names the bytes", 3, have);
+    },
+    Err(_) => s.isTrue("the odd length: wrong variant", false),
+  }
+  let mut gOut: Array[byte] = Array.new(6, 0);
+  let gOutv = gOut[0..6];
+  match ops.unaryIntoShape[i16](gOutv, g3v) {
+    Ok(n) => s.eq("unaryIntoShape answers the shared count", 3, n),
+    Err(_) => s.isTrue("unaryIntoShape refused", false),
+  }
+  match ops.unaryIntoShape[i16](g2v, g3v) {
+    Ok(_) => s.isTrue("the short output answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("the short output names the need", 3, need);
+      s.eq("the short output names the have", 2, have);
+    },
+    Err(_) => s.isTrue("the short output: wrong variant", false),
+  }
+  match ops.binCells[i16](g2v, g3v) {
+    Ok(_) => s.isTrue("the disagreeing pair answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(a, b)) => {
+      s.eq("the disagreeing pair names the left", 2, a);
+      s.eq("the disagreeing pair names the right", 3, b);
+    },
+    Err(_) => s.isTrue("the disagreeing pair: wrong variant", false),
+  }
+  match ops.binCells[i16](g2v, g2v) {
+    Ok(n) => s.eq("binCells answers the shared count", 2, n),
+    Err(_) => s.isTrue("binCells refused", false),
+  }
+  match ops.binIntoShape[i16](g2v, g3v, g3v) {
+    Ok(_) => s.isTrue("the short Into triple answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => s.eq("the short Into triple names the need", 3, need),
+    Err(_) => s.isTrue("the short Into triple: wrong variant", false),
+  }
+  match ops.binIntoShape[i16](gOutv, g3v, g3v) {
+    Ok(n) => s.eq("binIntoShape answers the shared count", 3, n),
+    Err(_) => s.isTrue("binIntoShape refused", false),
+  }
+
+  // amax and the symmetric 8-bit scales: the largest finite magnitude
+  // (the sign takes no part), the empty input zero, a NaN cell poisoning,
+  // and the scale answering amax/127 and amax/255 at the f32 chain.
+  let amaxIn: Array[f32] = [3.5f32, 0 - 7.25f32, 2.0f32];
+  let amaxInV = amaxIn[0..3];
+  match quant.amaxF32[f32](amaxInV) {
+    Ok(v) => s.eq("amaxF32 answers the largest magnitude", 7.25f32, v),
+    Err(_) => s.isTrue("amaxF32 refused", false),
+  }
+  let amaxEmpty: Array[f32] = [];
+  let amaxEmptyV = amaxEmpty[0..0];
+  match quant.amaxF32[f32](amaxEmptyV) {
+    Ok(v) => s.eq("amaxF32 empty answers zero", 0.0f32, v),
+    Err(_) => s.isTrue("amaxF32 empty refused", false),
+  }
+  let amaxNan: Array[f32] = [1.0f32, 0.0f32 / 0.0f32];
+  let amaxNanV = amaxNan[0..2];
+  match quant.amaxF32[f32](amaxNanV) {
+    Ok(v) => s.isTrue("amaxF32 answers the NaN cell", v != v),
+    Err(_) => s.isTrue("amaxF32 NaN refused", false),
+  }
+  let hIn: Array[f16] = [f16.fromF32(0 - 4.5f32), f16.fromF32(1.25f32)];
+  let hInV = hIn[0..2];
+  match quant.amaxF32[f16](hInV) {
+    Ok(v) => s.eq("amaxF32 rides the narrow row's widening", 4.5f32, v),
+    Err(_) => s.isTrue("amaxF32 f16 refused", false),
+  }
+  match quant.scaleI8[f32](amaxInV) {
+    Ok(v) => s.eq("scaleI8 answers amax/127", 7.25f32 / 127.0f32, v),
+    Err(_) => s.isTrue("scaleI8 refused", false),
+  }
+  match quant.scaleU8[f32](amaxInV) {
+    Ok(v) => s.eq("scaleU8 answers amax/255", 7.25f32 / 255.0f32, v),
+    Err(_) => s.isTrue("scaleU8 refused", false),
+  }
+  match quant.scaleI8[f32](amaxEmptyV) {
+    Ok(v) => s.eq("scaleI8 empty answers zero", 0.0f32, v),
+    Err(_) => s.isTrue("scaleI8 empty refused", false),
+  }
+
+  // The packed i16 GEMM and its Into form: the hand-computed 2x2 (the
+  // p-ascending i32 chain), the transposed right operand folding its
+  // stride, and the short output refusing before any write.
+  let ia: Array[byte] = [1, 0, 2, 0, 3, 0, 4, 0];
+  let ib: Array[byte] = [5, 0, 6, 0, 7, 0, 8, 0];
+  let iav = ia[0..8];
+  let ibv = ib[0..8];
+  match mixed.gemmI16(iav, ibv, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(c) => {
+      let want: Array[byte] = [19, 0, 22, 0, 43, 0, 50, 0];
+      let mut ok = c.len() == 8;
+      let mut j = 0;
+      while j < 8 {
+        ok = ok && c[j] == want[j];
+        j += 1;
+      }
+      s.isTrue("gemmI16 answers the hand product", ok);
+    },
+    Err(_) => s.isTrue("gemmI16 refused", false),
+  }
+  let mut i16Out: Array[byte] = Array.new(8, 0);
+  let i16OutV = i16Out[0..8];
+  match mixed.gemmI16Into(i16OutV, iav, ibv, 2, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(_) => {
+      let want: Array[byte] = [19, 0, 22, 0, 43, 0, 50, 0];
+      let mut ok = true;
+      let mut j = 0;
+      while j < 8 {
+        ok = ok && i16Out[j] == want[j];
+        j += 1;
+      }
+      s.isTrue("gemmI16Into writes the hand product", ok);
+    },
+    Err(_) => s.isTrue("gemmI16Into refused", false),
+  }
+  match mixed.gemmI16(iav, ibv, 2, 2, 2, 2, 2, 0, 1) {
+    Ok(c) => {
+      // B transposed: c00 = 1*5 + 2*6 = 17, c01 = 1*7 + 2*8 = 23.
+      let want: Array[byte] = [17, 0, 23, 0, 39, 0, 53, 0];
+      let mut ok = c.len() == 8;
+      let mut j = 0;
+      while j < 8 {
+        ok = ok && c[j] == want[j];
+        j += 1;
+      }
+      s.isTrue("gemmI16 rides the transposed right operand", ok);
+    },
+    Err(_) => s.isTrue("gemmI16 transB refused", false),
+  }
+  match mixed.gemmI16Into(i16OutV[0..2], iav, ibv, 2, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(_) => s.isTrue("the short gemmI16Into answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("the short gemmI16Into names the need", 4, need);
+      s.eq("the short gemmI16Into names the have", 1, have);
+    },
+    Err(_) => s.isTrue("the short gemmI16Into: wrong variant", false),
+  }
+
+  // firInto: the ascending-tap walk into the caller's buffer, the empty
+  // operand answering an empty run, and the short output refusing with
+  // the lengths named.
+  let taps: Array[f64] = [1.0, 2.0];
+  let sig: Array[f64] = [1.0, 2.0, 3.0];
+  let tapsV = taps[0..2];
+  let sigV = sig[0..3];
+  let mut firOut: Array[f64] = Array.new(4, 0.0);
+  let firOutV = firOut[0..4];
+  match convolve.firInto[f64](firOutV, tapsV, sigV) {
+    Ok(_) => {
+      let want: Array[f64] = [1.0, 4.0, 7.0, 6.0];
+      let mut ok = true;
+      let mut j = 0;
+      while j < 4 {
+        ok = ok && firOut[j] == want[j];
+        j += 1;
+      }
+      s.isTrue("firInto writes the ascending-tap walk", ok);
+    },
+    Err(_) => s.isTrue("firInto refused", false),
+  }
+  let emptySig: Array[f64] = [];
+  let mut firEmpty: Array[f64] = Array.new(4, 7.5);
+  let firEmptyV = firEmpty[0..4];
+  match convolve.firInto[f64](firEmptyV, tapsV, emptySig[0..0]) {
+    Ok(_) => {
+      s.eq("firInto over an empty signal writes nothing", 7.5, firEmpty[0]);
+    },
+    Err(_) => s.isTrue("firInto over an empty signal refused", false),
+  }
+  match convolve.firInto[f64](firOutV[0..3], tapsV, sigV) {
+    Ok(_) => s.isTrue("the short firInto answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("the short firInto names the need", 4, need);
+      s.eq("the short firInto names the have", 3, have);
+    },
+    Err(_) => s.isTrue("the short firInto: wrong variant", false),
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   rowChecks[f64](s, "f64");
@@ -1989,6 +2205,7 @@ fn main() -> i32 {
   gemmChecks(s);
   mixedChecks(s);
   mixedWiringChecks(s);
+  miscChecks(s);
   quantChecks(s);
   println(s.report());
   s.exitCode()

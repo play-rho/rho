@@ -3017,11 +3017,7 @@ pub fn sliceRanges[T: protocol.Cell](
     }
     let inclusive = r.flags & 4 != 0;
     let first = if r.flags & 1 != 0 { r.start } else { 0 };
-    let last = if r.flags & 2 != 0 {
-      if inclusive { r.end + 1 } else { r.end }
-    } else {
-      len
-    };
+    let last = if r.flags & 2 != 0 { r.end } else { len };
     let mut s = first;
     if s < 0 {
       s += len;

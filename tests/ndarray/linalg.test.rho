@@ -146,6 +146,66 @@ fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) 
   s.isTrue(label, ok);
 }
 
+// The narrow float rows' matrix and cells readers: the tests spell the
+// literals in f32 and ride the row's exact widening both ways.
+fn h16m(data: Array[f32], shape: Array[i32]) -> array.NdArray[f16] {
+  let mut cells: Array[f16] = Array.new(data.len(), f16.fromF32(0.0));
+  for i in 0..data.len() {
+    cells[i] = f16.fromF32(data[i]);
+  }
+  match array.fromElements[f16](cells, shape) {
+    Ok(v) => v,
+    Err(_) => h16m([0.0], [1]),
+  }
+}
+
+fn bf16m(data: Array[f32], shape: Array[i32]) -> array.NdArray[bf16] {
+  let mut cells: Array[bf16] = Array.new(data.len(), bf16.fromF32(0.0));
+  for i in 0..data.len() {
+    cells[i] = bf16.fromF32(data[i]);
+  }
+  match array.fromElements[bf16](cells, shape) {
+    Ok(v) => v,
+    Err(_) => bf16m([0.0], [1]),
+  }
+}
+
+fn cellsAre16(mut s: test.Suite, label: string, a: array.NdArray[f16], want: Array[f32]) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i].toF32() != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn cellsAreBf16(mut s: test.Suite, label: string, a: array.NdArray[bf16], want: Array[f32]) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => return,
+  };
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..t.len() {
+    if t[i].toF32() != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
 // ----------------------------------------------------------------- main --
 
 fn main() -> i32 {
@@ -482,6 +542,271 @@ fn main() -> i32 {
   let tw22 = array.transpose(m22w);
   cellsAreI64(s, "i64 transpose cells", tw22, [1i64, 3i64, 2i64, 4i64]);
   s.isTrue("i64 transpose round trip", array.transpose(tw22) == m22w);
+
+  // ----------------------------------------------------------- trace --
+
+  // The diagonal law at the three rectangularities: a square's full
+  // diagonal, and each non-square's leading min(rows, cols) cells —
+  // every term hand-computed.
+  match numeric.trace(m22a) {
+    Ok(v) => s.eq("f64 trace square", 5.0, v),
+    Err(_) => s.isTrue("f64 trace square answered Ok", false),
+  }
+  let m23t = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.trace(m23t) {
+    Ok(v) => s.eq("f64 trace wide", 6.0, v),
+    Err(_) => s.isTrue("f64 trace wide answered Ok", false),
+  }
+  let m32t = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]);
+  match numeric.trace(m32t) {
+    Ok(v) => s.eq("f64 trace tall", 5.0, v),
+    Err(_) => s.isTrue("f64 trace tall answered Ok", false),
+  }
+  // A transposed square traces the same: the diagonal is transpose's
+  // fixed point.
+  match numeric.trace(array.transpose(m22a)) {
+    Ok(v) => s.eq("f64 trace of the transpose", 5.0, v),
+    Err(_) => s.isTrue("f64 trace transpose answered Ok", false),
+  }
+  // The integer rows answer through the row's own compute type.
+  let trI = mi32([1, 2, 3, 4], [2, 2]);
+  match numeric.trace(trI) {
+    Ok(v) => s.eq("i32 trace", 5, v),
+    Err(_) => s.isTrue("i32 trace answered Ok", false),
+  }
+  // An empty axis leaves no diagonal cells: the sum answers zero.
+  match numeric.trace(m64([], [0, 2])) {
+    Ok(v) => s.eq("f64 trace empty", 0.0, v),
+    Err(_) => s.isTrue("f64 trace empty answered Ok", false),
+  }
+  // The squareness gate: the trace is a rank-2 name — every other rank
+  // refuses naming the rank, no matter its cells.
+  match numeric.trace(x) {
+    Ok(_) => s.isTrue("trace over a rank-1 answered Err", false),
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the rank-1 trace refuses naming the rank", 2, want);
+        s.eq("the rank-1 trace got", 1, got);
+      },
+      _ => s.isTrue("trace rank refusal: wrong variant", false),
+    },
+  }
+  let m222 = m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2, 2, 2]);
+  match numeric.trace(m222) {
+    Ok(_) => s.isTrue("trace over a rank-3 answered Err", false),
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the rank-3 trace refuses naming the rank", 2, want);
+        s.eq("the rank-3 trace got", 3, got);
+      },
+      _ => s.isTrue("trace rank refusal: wrong variant", false),
+    },
+  }
+
+  // ------------------------------------------------------- matmulAs --
+
+  // The converting product equals the explicit route (the product, then
+  // the cast) cell for cell, and the conversion's own rounding law at
+  // the corners: the widening conversions exact, the narrowings through
+  // the store law (the float rows round to nearest, the integers
+  // truncate through the wrap).
+  match numeric.matmulAs[f64, f32](a23, b32) {
+    Ok(c) => {
+      shapeIs(s, "matmulAs f64->f32 shape", array.shape(c), [2, 2]);
+      cellsAre32(s, "matmulAs f64->f32 cells", c, [58.0f32, 64.0f32, 139.0f32, 154.0f32]);
+      let prod = match numeric.matmul(a23, b32) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let cast = match numeric.astype[f64, f32](prod) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("matmulAs f64->f32 equals the explicit cast route", c == cast);
+    },
+    Err(_) => s.isTrue("matmulAs f64->f32 answered Ok", false),
+  }
+  // The integer route: i32 cells widening into i64 stay exact at values
+  // past i32's own product wrap.
+  let miA = mi32([100000, 200000, 300000, 400000], [2, 2]);
+  let miB = mi32([3, 4, 5, 6], [2, 2]);
+  match numeric.matmulAs[i32, i64](miA, miB) {
+    Ok(c) => {
+      let t = match array.toArray(c) {
+        Ok(v) => v,
+        Err(_) => [0i64],
+      };
+      s.isTrue(
+        "matmulAs i32->i64 exact",
+        t.len() == 4 && t[0] == 1300000i64 && t[1] == 1600000i64 && t[2] == 2900000i64 &&
+          t[3] == 3600000i64,
+      );
+    },
+    Err(_) => s.isTrue("matmulAs i32->i64 answered Ok", false),
+  }
+  // The narrowing wrap: an i64 product past byte's store truncates
+  // through the wrap law, the same cells the explicit cast route spells.
+  let mwA = mi64([300, 0, 0, 1], [2, 2]);
+  let mwB = mi64([1, 0, 0, 1], [2, 2]);
+  match numeric.matmulAs[i64, byte](mwA, mwB) {
+    Ok(c) => {
+      let t = match array.toArray(c) {
+        Ok(v) => v,
+        Err(_) => [0byte],
+      };
+      // 300 wraps to 44 through byte's one-byte store; 1 rides whole.
+      s.isTrue("matmulAs i64->byte wraps", t.len() == 4 && t[0] == 44byte && t[3] == 1byte);
+      let prod = match numeric.matmul(mwA, mwB) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let cast = match numeric.astype[i64, byte](prod) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("matmulAs i64->byte equals the explicit cast route", c == cast);
+    },
+    Err(_) => s.isTrue("matmulAs i64->byte answered Ok", false),
+  }
+  // The float rounding: a product not representable in the narrow row
+  // arrives through the row's round-to-nearest, identical to the cast
+  // route's cells bit for bit (the widen is exact, so the equality is
+  // the bits).
+  let mfA = m64([1.1, 2.2], [1, 2]);
+  let mfB = m64([1.0, 1.0], [2, 1]);
+  match numeric.matmulAs[f64, f16](mfA, mfB) {
+    Ok(c) => {
+      let prod = match numeric.matmul(mfA, mfB) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let cast = match numeric.astype[f64, f16](prod) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue("matmulAs f64->f16 equals the explicit cast route", c == cast);
+      // The store rounded: the answer's widened value disagrees with the
+      // f64 sum's own 3.3000000000000003 (the narrow row's nearest).
+      let t = match array.toArray(c) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      s.isTrue(
+        "matmulAs f64->f16 rounded once",
+        t.len() == 1 && t[0].toF32() as f64 != 3.3000000000000003,
+      );
+    },
+    Err(_) => s.isTrue("matmulAs f64->f16 answered Ok", false),
+  }
+  // The refusals are matmul's: the inner mismatch answers before any
+  // conversion.
+  match numeric.matmulAs[f64, f32](a23, m22b) {
+    Ok(_) => s.isTrue("matmulAs inner mismatch answered Err", false),
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("matmulAs inner mismatch axis", 0, axis);
+        s.eq("matmulAs inner mismatch mine", 3, mine);
+        s.eq("matmulAs inner mismatch yours", 2, yours);
+      },
+      _ => s.isTrue("matmulAs inner mismatch: wrong variant", false),
+    },
+  }
+
+  // ----------------------------------------------------- matmulMixed --
+
+  // The MixedFloatRow route over the narrow float rows: the products
+  // accumulate in the row's f32 compute value and each output cell
+  // stores back once — at the small exact literals the answer is the
+  // hand-computed product.
+  let hA = h16m([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let hB = h16m([5.0, 6.0, 7.0, 8.0], [2, 2]);
+  match numeric.matmulMixed[f16](hA, hB) {
+    Ok(c) => cellsAre16(s, "matmulMixed f16 cells", c, [19.0, 22.0, 43.0, 50.0]),
+    Err(_) => s.isTrue("matmulMixed f16 answered Ok", false),
+  }
+  let bA = bf16m([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let bB = bf16m([5.0, 6.0, 7.0, 8.0], [2, 2]);
+  match numeric.matmulMixed[bf16](bA, bB) {
+    Ok(c) => cellsAreBf16(s, "matmulMixed bf16 cells", c, [19.0, 22.0, 43.0, 50.0]),
+    Err(_) => s.isTrue("matmulMixed bf16 answered Ok", false),
+  }
+  // The transposed operand rides its flag (the direct arm) or the
+  // documented materialization — the answer is the same either way.
+  match numeric.matmulMixed[f16](hA, array.transpose(hA)) {
+    Ok(c) => cellsAre16(s, "matmulMixed f16 strided b", c, [5.0, 11.0, 11.0, 25.0]),
+    Err(_) => s.isTrue("matmulMixed f16 strided b answered Ok", false),
+  }
+  let h2316 = h16m([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let h2216 = h16m([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  // The rank gate: rank 2 answers, every other rank refuses naming it.
+  match numeric.matmulMixed[f16](hA, h16m([1.0, 2.0], [2])) {
+    Ok(_) => s.isTrue("matmulMixed rank-1 answered Err", false),
+    Err(e) => match e {
+      storage.NdError.RankMismatch(want, got) => {
+        s.eq("the rank-1 matmulMixed refuses naming the rank", 2, want);
+        s.eq("the rank-1 matmulMixed got", 1, got);
+      },
+      _ => s.isTrue("matmulMixed rank refusal: wrong variant", false),
+    },
+  }
+  // The inner mismatch refuses naming the two inner lengths.
+  match numeric.matmulMixed[f16](h2316, h2216) {
+    Ok(_) => s.isTrue("matmulMixed inner mismatch answered Err", false),
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("matmulMixed inner mismatch axis", 0, axis);
+        s.eq("matmulMixed inner mismatch mine", 3, mine);
+        s.eq("matmulMixed inner mismatch yours", 2, yours);
+      },
+      _ => s.isTrue("matmulMixed inner mismatch: wrong variant", false),
+    },
+  }
+
+  // ----------------------------------------------------- scaleAddInto --
+
+  // The fused scalar form: out = x·k + c, cellwise, hand-computed.
+  let saX = m64([1.0, 2.0, 3.0], [3]);
+  let saC = m64([10.0, 20.0, 30.0], [3]);
+  let mut saOut = match array.zeros[f64]([3]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.scaleAddInto(saOut, saX, 2.5, saC) {
+    Ok(_) => cellsAre(s, "scaleAddInto f64 cells", saOut, [12.5, 25.0, 37.5]),
+    Err(_) => s.isTrue("scaleAddInto f64 answered Ok", false),
+  }
+  // The negative scale rides the same law.
+  match numeric.scaleAddInto(saOut, saX, 0 - 1.0, saC) {
+    Ok(_) => cellsAre(s, "scaleAddInto negative k", saOut, [9.0, 18.0, 27.0]),
+    Err(_) => s.isTrue("scaleAddInto negative k answered Ok", false),
+  }
+  // The integer row: the i32 compute values, hand-computed.
+  let siX = mi32([1, 2], [2]);
+  let siC = mi32([7, 8], [2]);
+  let mut siOut = match array.zeros[i32]([2]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.scaleAddInto(siOut, siX, 3, siC) {
+    Ok(_) => cellsAreI32(s, "scaleAddInto i32 cells", siOut, [10, 14]),
+    Err(_) => s.isTrue("scaleAddInto i32 answered Ok", false),
+  }
+  // The shape gate: out must BE x's shape, answered before any write.
+  let saBad = match array.zeros[f64]([4]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  match numeric.scaleAddInto(saBad, saX, 2.0, saC) {
+    Ok(_) => s.isTrue("scaleAddInto shape mismatch answered Err", false),
+    Err(e) => match e {
+      storage.NdError.ShapeMismatch(axis, mine, yours) => {
+        s.eq("scaleAddInto shape mismatch axis", 0, axis);
+        s.eq("scaleAddInto shape mismatch mine", 4, mine);
+        s.eq("scaleAddInto shape mismatch yours", 3, yours);
+      },
+      _ => s.isTrue("scaleAddInto shape mismatch: wrong variant", false),
+    },
+  }
 
   // ------------------------------------------ the steady-state pin --
 
