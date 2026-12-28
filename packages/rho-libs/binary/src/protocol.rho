@@ -4,6 +4,13 @@
 /// rebuilds a framed stream from arbitrary chunks and resynchronizes past
 /// damage to its next boundary.
 ///
+/// THE SURFACE CENSUS. The two state machines carry their own operations:
+/// `impl Table` holds `send`, `settle`, `tick`, `pending`, `seqs`, `names`,
+/// `isPending`, `sent`, `settled` and `timedOut`, and `impl Stream` holds
+/// `feed`, `buffered`, `frames`, `resyncs`, `dropped` and `reset`. The
+/// builders `table()` and `stream()` stay free — an empty state machine has
+/// no receiver to ask yet — and `errMsg` stays free as the error companion.
+///
 /// THE TWO UNITS. A device protocol is a byte law (binary/codec's) plus a
 /// conversation law (this unit's): requests leave with sequence numbers,
 /// replies come back and must find the request they answer — often out of

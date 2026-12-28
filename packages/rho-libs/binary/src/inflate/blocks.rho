@@ -1,5 +1,10 @@
-// The decoder's block core: the three block types, the symbol decoder
-// and the raw entry points.
+/// The decoder's block core: the three block types, the symbol decoder
+/// and the raw entry points.
+///
+/// THE SURFACE CENSUS. `inflateRaw` is the module's one public operation: a
+/// plain transformation from a `Bytes` deflate stream to `Result[Bytes,
+/// InflateErr]`, so it stays free — the subject is std's `Bytes`, no
+/// declared type owns it. Every other helper is module-private.
 
 // ------------------------------------------------------------- block core --
 

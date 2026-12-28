@@ -1,6 +1,13 @@
 /// bitset — a set of non-negative i32 bit indices over i64 words, written in
 /// rho.
 ///
+/// THE SURFACE CENSUS. The set's own questions and mutators live on the
+/// type — `allocatedWords`, `count`, `isEmpty`, `test`, `has`, `flip`,
+/// `setRange`, `clearRange`, `union`, `intersection`, `difference`,
+/// `complement` and `bits` are `impl Bitset` methods, `impl Index` carries
+/// `s[i]` reads and writes, and `impl Eq` carries structural equality. The
+/// empty constructor `new` stays free: it has no set to ask yet.
+///
 /// TWO NAMES, ONE FUNCTION: `has` — the builtin Map/Set membership
 /// spelling — answers exactly what `test` answers; they are one
 /// function under two names, kept as a pair so the hash-table

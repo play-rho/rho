@@ -3,6 +3,13 @@
 /// INI-to-normalized-INI command-line tool prints (see the examples tree's
 /// ini showcase, examples/ini.rho).
 ///
+/// THE SURFACE CENSUS. `parse` stays free: it builds the `IniPlan` from the
+/// source bytes. Every other public function also takes the source `Bytes`
+/// first, with the plan as the index it reads — `keyBytes`, `valueBytes`,
+/// `writeJson` and `writeIni` stay free for that reason. No free function
+/// takes `IniPlan` or `IniErr` first, and neither data struct carries
+/// methods.
+///
 /// GRAMMAR. Line-based. A record is one line; callers that read text
 /// lines normalize CRLF, and the parser also accepts a `\r` before the
 /// line end for callers that hand it raw bytes. Blank lines separate

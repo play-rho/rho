@@ -1,5 +1,12 @@
-// The compressor's second half: the huffman length limiter, the code
-// maps, the fixed and dynamic block encoders and the deflate API.
+/// The compressor's second half: the huffman length limiter, the code
+/// maps, the fixed and dynamic block encoders and the deflate API.
+///
+/// THE SURFACE CENSUS. `deflateRaw`, `deflateFixedRaw`, `deflateDynamicRaw`,
+/// `zlibCompress` and `gzipCompress` are the public operations: the choice
+/// among stored, fixed and dynamic blocks and the zlib/gzip envelope, each a
+/// total free function from `Bytes` to `Bytes`, so no declared type carries
+/// them. The length limiter, code maps and block encoders stay
+/// module-private.
 
 import "std/bytesio";
 import "std/hash";

@@ -1,6 +1,14 @@
 /// decimal — a fixed-point decimal for money: an unscaled i128 magnitude
 /// carried at a scale of 0..=18 decimal places, written in rho.
 ///
+/// THE SURFACE CENSUS. The value's own operations live on the type: `div`,
+/// `quantize`, `trunc`, `round`, `compare`, `toDecimalString`, `toF64` and
+/// `fmtParts` are `impl Dec` methods, and `impl Add`, `Sub`, `Mul`, `Eq`
+/// and `Cmp` carry the arithmetic and comparison operators. `fromI64`,
+/// `fromI64Scaled` and `fromString` stay free: they construct a `Dec` from
+/// scalar or text input. `DecErr` is the positioned refusal record and
+/// `Round` the rounding-mode enum; neither carries methods.
+///
 /// THE REPRESENTATION. A `Dec` is a `value struct` — inline locals, no heap
 /// object, every copy a field copy — with the sign (`neg`), the scale, and
 /// the unscaled magnitude as five 30-bit limbs (`m0` the least significant,
