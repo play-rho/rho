@@ -277,13 +277,20 @@ pub fn ones[T: protocol.Dtype](shape: Array[i32]) -> Result[array.NdArray[T], st
 }
 
 /// The integers `0..n` as a rank-1 array of the row: the compute values
-/// narrowed by the row's store law.
+/// narrowed by the row's store law. The count ceiling is the shape law's
+/// own i32 range applied to the answer's byte run — a count whose cells
+/// leave that range refuses `BadShape` naming the axis and the count,
+/// before any allocation (the allocator's own failure is a trap, never a
+/// typed answer).
 pub fn arange[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdError] {
   let slotW = match T.TAG {
     8 | 12 => 2,
     _ => 1,
   };
   if n < 0 {
+    return Err(storage.NdError.BadShape(0, n));
+  }
+  if n as i64 * T.WIDTH as i64 > 2147483647i64 {
     return Err(storage.NdError.BadShape(0, n));
   }
   let slotN4 = match T.TAG {
@@ -293,9 +300,11 @@ pub fn arange[T: protocol.Dtype](n: i32) -> Result[array.NdArray[T], storage.NdE
   let mut cells: Array[T.Store] = Array.new(slotN4, T.zeroStore());
   {
     let mut w = cells[0..n * slotW];
+    let mut v = T.Compute.zero();
     let mut i = 0;
     while i < n {
-      T.storeScalar(w, i, i as f64);
+      T.storeScalar(w, i, v);
+      v = v + T.Compute.one();
       i += 1;
     }
   }

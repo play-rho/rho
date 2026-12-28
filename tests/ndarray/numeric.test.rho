@@ -526,6 +526,78 @@ fn main() -> i32 {
     Err(_) => s.isTrue("randInt negative dim: wrong variant", false),
   }
 
+  // arange: the ascending 0..n walk at the row's own store law — the i32
+  // and f64 rows spell the same values, the width-2 byte-stored row (i16)
+  // carries them through its two-slot cells, the zero count answers the
+  // empty rank-1 array — and the typed refusals stand in for the
+  // allocator's trap: a negative count and a count whose byte run leaves
+  // i32's range both answer BadShape naming the axis and the count,
+  // before any allocation.
+  match numeric.arange[i32](4) {
+    Ok(v) => {
+      s.eq("arange i32 [0]", 0, v[0]);
+      s.eq("arange i32 [3]", 3, v[3]);
+    },
+    Err(_) => s.isTrue("arange i32 ok", false),
+  }
+  match numeric.arange[f64](4) {
+    Ok(v) => {
+      s.eq("arange f64 [0]", 0.0, v[0]);
+      s.eq("arange f64 [3]", 3.0, v[3]);
+    },
+    Err(_) => s.isTrue("arange f64 ok", false),
+  }
+  match numeric.arange[i16](3) {
+    Ok(v) => {
+      s.eq("arange i16 [0]", 0, v[0]);
+      s.eq("arange i16 [2]", 2, v[2]);
+    },
+    Err(_) => s.isTrue("arange i16 ok", false),
+  }
+  match numeric.arange[f64](0) {
+    Ok(v) => {
+      s.eq("arange zero count rank", 1, array.rank(v));
+      s.eq("arange zero count len", 0, array.len(v));
+    },
+    Err(_) => s.isTrue("arange zero count ok", false),
+  }
+  match numeric.arange[f64](-3) {
+    Ok(_) => s.isTrue("arange negative count refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange negative count axis", 0, axis);
+      s.eq("arange negative count value", -3, value);
+    },
+    Err(_) => s.isTrue("arange negative count: wrong variant", false),
+  }
+  match numeric.arange[f64](2147483647) {
+    Ok(_) => s.isTrue("arange f64 ceiling refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange f64 ceiling axis", 0, axis);
+      s.eq("arange f64 ceiling value", 2147483647, value);
+    },
+    Err(_) => s.isTrue("arange f64 ceiling: wrong variant", false),
+  }
+  match numeric.arange[i32](2147483647) {
+    Ok(_) => s.isTrue("arange i32 ceiling refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange i32 ceiling axis", 0, axis);
+      s.eq("arange i32 ceiling value", 2147483647, value);
+    },
+    Err(_) => s.isTrue("arange i32 ceiling: wrong variant", false),
+  }
+  match numeric.arange[f32](536870912) {
+    Ok(_) => s.isTrue("arange f32 ceiling refused", false),
+    Err(storage.NdError.BadShape(axis, value)) => {
+      s.eq("arange f32 ceiling axis", 0, axis);
+      s.eq("arange f32 ceiling value", 536870912, value);
+    },
+    Err(_) => s.isTrue("arange f32 ceiling: wrong variant", false),
+  }
+  match numeric.arange[f32](5) {
+    Ok(v) => s.eq("arange f32 under the ceiling", 4.0, v[4]),
+    Err(_) => s.isTrue("arange f32 under ceiling ok", false),
+  }
+
   // The width-2 byte-stored row: two store slots per cell end to end —
   // the construction's buffer, the bytes door's length, and the values
   // back through the typed reads.
