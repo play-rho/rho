@@ -1,7 +1,7 @@
 /// convert — the storage-dtype conversions: the 8-bit float codecs
 /// (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the
-/// lane-parallel conversions of the stored-only float rows (`f16`,
-/// `bf16`, `f8e4m3`, `f8e5m2` — a stored lane group to `F32x4` and back),
+/// lane arms for the stored-only float rows (`f16`, `bf16`, `f8e4m3`,
+/// `f8e5m2` — a stored lane group to `F32x4` and back),
 /// the half-float and bfloat buffers to and from `f32`, the 8-bit float
 /// buffers to and from `f32`, and the 4-bit nibble pack and unpack.
 ///
@@ -17,8 +17,8 @@
 /// with the sign kept). No fused relaxed-SIMD instruction is used: the
 /// scalar and the lane arms answer one bit pattern.
 ///
-/// THE LANE ARMS. The `*Lanes` kernels are the lane-parallel face of the
-/// scalar codecs: lane k of the `I32x4` argument holds stored pattern k
+/// THE LANE ARMS. The `*Lanes` kernels are the lane face of the scalar
+/// codecs: lane k of the `I32x4` argument holds stored pattern k
 /// (the half floats' 16-bit pattern, the 8-bit floats' byte, zero
 /// extended) and lane k of the `F32x4` answer is the scalar conversion's
 /// exact bit pattern for that pattern. The integer and float lane
@@ -305,7 +305,7 @@ pub fn encodeF8e5m2(x: f32) -> byte {
 
 // --------------------------------------------------------- the lane arms --
 
-// The lane-parallel face of the scalar codecs above, stated once for all
+// The lane face of the scalar codecs above, stated once for all
 // eight kernels: lane k of the `I32x4` argument holds stored pattern k
 // zero extended (the half floats' 16-bit pattern, the 8-bit floats' byte),
 // lane k of the `F32x4` answer is the scalar conversion's exact bit
