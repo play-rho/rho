@@ -2,15 +2,29 @@
 
 import {
   ArrayLitExpr,
+  BlockExpr,
   CallExpr,
+  CastExpr,
+  ClosureExpr,
+  ComptimeExpr,
   Expr,
   FieldExpr,
   IdentExpr,
+  IfExpr,
   IndexExpr,
+  InterpStringExpr,
+  LoopExpr,
   MapLitExpr,
+  MatchExpr,
   SetLitExpr,
+  SliceExpr,
+  SpreadExpr,
+  Stmt,
   StructLitExpr,
+  TryExpr,
   TupleExpr,
+  UnaryExpr,
+  AwaitExpr,
 } from "../ast.js";
 import { KeyHelperSet } from "../checker.js";
 import type { Span } from "../span.js";
@@ -330,6 +344,366 @@ return class extends Base {
     const objType = this.typeOf((call.callee as FieldExpr).object);
     if (objType.kind !== "array" || !isHeap(objType.elem)) return undefined;
     return 0;
+  }
+
+  // ------------------------------------------------------------------
+  // The borrowed-place window law (the mut-call receiver cure).
+  //
+  // A BORROWED place read costs zero RC operations because the reference it
+  // hands the call is the owner chain's own — sound only while nothing
+  // between the read and the consuming call can release that chain. User
+  // code runs in exactly the windows the call site names: the argument
+  // expressions, the receiver chain's own index/get steps, and whatever
+  // bodies those evaluations reach. One frame of it can drop the chain when
+  // the root lives in a box (a captured `let mut` is a cell any call may
+  // reassign through) or when a window expression names the root (the value
+  // is handed to code that may move or drop it). A chain whose own index
+  // step evaluates a call can free the chain's already-read prefix
+  // mid-walk. Every other site keeps the borrowed lowering untouched:
+  // conservatism spends the dup/drop pair only where the window can
+  // actually run the freeing code, and a false YES costs two RC operations
+  // where a false NO is the miscompile class this predicate closes.
+  // ------------------------------------------------------------------
+
+  /**
+   * Whether a borrowed read of `recv` must take the owned shape because the
+   * window expressions (`windows` — the call's arguments, or the write's
+   * value) can run code that may release the receiver's owner chain. The
+   * walk is deliberately syntactic (no structured-SSA substrate yet): any
+   * call anywhere in a window counts, a closure literal counts as its body,
+   * and a mention of the root's name counts wherever it appears.
+   */
+  placeWindowMayFree(recv: Expr, windows: Expr[]): boolean {
+    const chainCall = this.chainStepsMayCall(recv);
+    let windowCall = false;
+    for (const w of windows) {
+      if (!windowCall && this.exprTreeMayCall(w)) windowCall = true;
+    }
+    if (!chainCall && !windowCall) return false;
+    if (chainCall) return true;
+    // The root's binding law: a capture or a same-frame cell can be
+    // reassigned by any call the window reaches; a plain frame local only
+    // when a window names it.
+    const rootName = this.rootNameOf(recv);
+    const entry = rootName !== "" ? this.lookupEntry(rootName) : undefined;
+    if (entry === undefined || "capture" in entry || "cell" in entry) return true;
+    for (const w of windows) {
+      if (this.exprTreeMentions(w, rootName)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the receiver chain's own index/get steps evaluate calls — the
+   * mid-walk free: the chain's earlier hops are already borrowed when the
+   * step's index expression runs. Rooted at a non-name (a recovery tape),
+   * any receiver at all answers true — the caller takes the owned shape.
+   */
+  chainStepsMayCall(recv: Expr): boolean {
+    let object = recv;
+    while (true) {
+      if (object.kind === "FieldExpr") {
+        object = object.object;
+        continue;
+      }
+      if (object.kind === "IndexExpr") {
+        for (const idx of object.indices) {
+          if (this.exprTreeMayCall(idx)) return true;
+        }
+        object = object.object;
+        continue;
+      }
+      if (object.kind === "CallExpr" && this.getStepIndexOf(object) !== undefined) {
+        if (this.exprTreeMayCall(object.args[0]!)) return true;
+        object = (object.callee as FieldExpr).object;
+        continue;
+      }
+      return false;
+    }
+  }
+
+  /** Conservative: does evaluating this expression run ANY user call? */
+  exprTreeMayCall(expr: Expr): boolean {
+    switch (expr.kind) {
+      case "CallExpr":
+        return true;
+      case "IndexExpr":
+        return this.exprTreeMayCall(expr.object) || expr.indices.some((i) => this.exprTreeMayCall(i));
+      case "FieldExpr":
+        return this.exprTreeMayCall(expr.object);
+      case "UnaryExpr":
+        return this.exprTreeMayCall(expr.operand);
+      case "BinaryExpr":
+        return this.exprTreeMayCall(expr.left) || this.exprTreeMayCall(expr.right);
+      case "SliceExpr":
+        return (
+          this.exprTreeMayCall(expr.object) ||
+          this.exprTreeMayCall(expr.start) ||
+          this.exprTreeMayCall(expr.end)
+        );
+      case "TryExpr":
+      case "AwaitExpr":
+      case "CastExpr":
+        return this.exprTreeMayCall(expr.expr);
+      case "StructLitExpr":
+        return (
+          expr.fields.some((f) => this.exprTreeMayCall(f.value)) ||
+          (expr.base !== undefined && this.exprTreeMayCall(expr.base))
+        );
+      case "TupleExpr":
+        return expr.elems.some((e) => this.exprTreeMayCall(e));
+      case "ArrayLitExpr":
+      case "SetLitExpr":
+        return expr.elems.some((e) => this.exprTreeMayCall(e));
+      case "MapLitExpr":
+        return expr.entries.some((e) => this.exprTreeMayCall(e.key) || this.exprTreeMayCall(e.value));
+      case "InterpStringExpr":
+        return expr.parts.some((p) => p.kind === "expr" && this.exprTreeMayCall(p.expr));
+      case "SpreadExpr":
+      case "ComptimeExpr":
+        return this.exprTreeMayCall(expr.expr);
+      case "BlockExpr":
+        return this.blockMayCall(expr);
+      case "LoopExpr":
+        return this.blockMayCall(expr.body);
+      case "IfExpr":
+        return (
+          this.exprTreeMayCall(expr.cond) ||
+          this.blockMayCall(expr.thenBranch) ||
+          (expr.elseBranch !== undefined &&
+            (expr.elseBranch.kind === "IfExpr"
+              ? this.exprTreeMayCall(expr.elseBranch)
+              : this.blockMayCall(expr.elseBranch)))
+        );
+      case "MatchExpr":
+        return (
+          this.exprTreeMayCall(expr.scrutinee) ||
+          expr.arms.some(
+            (a) =>
+              (a.guard !== undefined && this.exprTreeMayCall(a.guard)) ||
+              this.exprTreeMayCall(a.body),
+          )
+        );
+      case "ClosureExpr":
+        return this.blockMayCall(expr.body);
+      default:
+        return false;
+    }
+  }
+
+  /** The statement walk behind `exprTreeMayCall`'s block forms. */
+  blockMayCall(b: BlockExpr): boolean {
+    for (const stmt of b.stmts) {
+      if (this.stmtMayCall(stmt)) return true;
+    }
+    return b.tail !== undefined && this.exprTreeMayCall(b.tail);
+  }
+
+  stmtMayCall(stmt: Stmt): boolean {
+    switch (stmt.kind) {
+      case "AssignStmt": {
+        if (this.exprTreeMayCall(stmt.value)) return true;
+        if (stmt.target.kind === "IndexTarget") {
+          if (this.exprTreeMayCall(stmt.target.object)) return true;
+          for (const idx of stmt.target.indices) {
+            if (this.exprTreeMayCall(idx)) return true;
+          }
+        } else if (stmt.target.kind === "FieldTarget") {
+          if (this.exprTreeMayCall(stmt.target.object)) return true;
+        }
+        return false;
+      }
+      case "LetStmt":
+        return this.exprTreeMayCall(stmt.init) || (stmt.elseBlock !== undefined && this.blockMayCall(stmt.elseBlock));
+      case "WhileStmt":
+        return this.exprTreeMayCall(stmt.cond) || this.blockMayCall(stmt.body);
+      case "ForStmt": {
+        if (stmt.iterable.kind === "range") {
+          if (this.exprTreeMayCall(stmt.iterable.start) || this.exprTreeMayCall(stmt.iterable.end)) return true;
+        } else if (this.exprTreeMayCall(stmt.iterable.expr)) {
+          return true;
+        }
+        if (stmt.second !== undefined) {
+          if (stmt.second.iterable.kind === "range") {
+            if (this.exprTreeMayCall(stmt.second.iterable.start) || this.exprTreeMayCall(stmt.second.iterable.end)) return true;
+          } else if (this.exprTreeMayCall(stmt.second.iterable.expr)) {
+            return true;
+          }
+        }
+        return this.blockMayCall(stmt.body);
+      }
+      case "ReturnStmt":
+        return stmt.value !== undefined && this.exprTreeMayCall(stmt.value);
+      case "BreakStmt":
+        return stmt.value !== undefined && this.exprTreeMayCall(stmt.value);
+      case "DeferStmt":
+        return this.stmtMayCall(stmt.stmt);
+      case "ExprStmt":
+        return this.exprTreeMayCall(stmt.expr);
+      case "ContinueStmt":
+        return false;
+    }
+  }
+
+  /** Conservative: does this expression mention the given name anywhere? */
+  exprTreeMentions(expr: Expr, name: string): boolean {
+    switch (expr.kind) {
+      case "IdentExpr":
+        return expr.name === name;
+      case "IndexExpr":
+        return this.exprTreeMentions(expr.object, name) || expr.indices.some((i) => this.exprTreeMentions(i, name));
+      case "FieldExpr":
+        return this.exprTreeMentions(expr.object, name);
+      case "UnaryExpr":
+        return this.exprTreeMentions(expr.operand, name);
+      case "BinaryExpr":
+        return this.exprTreeMentions(expr.left, name) || this.exprTreeMentions(expr.right, name);
+      case "SliceExpr":
+        return (
+          this.exprTreeMentions(expr.object, name) ||
+          this.exprTreeMentions(expr.start, name) ||
+          this.exprTreeMentions(expr.end, name)
+        );
+      case "TryExpr":
+      case "AwaitExpr":
+      case "CastExpr":
+        return this.exprTreeMentions(expr.expr, name);
+      case "StructLitExpr":
+        return (
+          expr.fields.some((f) => this.exprTreeMentions(f.value, name)) ||
+          (expr.base !== undefined && this.exprTreeMentions(expr.base, name))
+        );
+      case "TupleExpr":
+        return expr.elems.some((e) => this.exprTreeMentions(e, name));
+      case "ArrayLitExpr":
+      case "SetLitExpr":
+        return expr.elems.some((e) => this.exprTreeMentions(e, name));
+      case "MapLitExpr":
+        return expr.entries.some((e) => this.exprTreeMentions(e.key, name) || this.exprTreeMentions(e.value, name));
+      case "InterpStringExpr":
+        return expr.parts.some((p) => p.kind === "expr" && this.exprTreeMentions(p.expr, name));
+      case "SpreadExpr":
+      case "ComptimeExpr":
+        return this.exprTreeMentions(expr.expr, name);
+      case "BlockExpr":
+        return this.blockMentions(expr, name);
+      case "LoopExpr":
+        return this.blockMentions(expr.body, name);
+      case "IfExpr":
+        return (
+          this.exprTreeMentions(expr.cond, name) ||
+          this.blockMentions(expr.thenBranch, name) ||
+          (expr.elseBranch !== undefined &&
+            (expr.elseBranch.kind === "IfExpr"
+              ? this.exprTreeMentions(expr.elseBranch, name)
+              : this.blockMentions(expr.elseBranch, name)))
+        );
+      case "MatchExpr":
+        return (
+          this.exprTreeMentions(expr.scrutinee, name) ||
+          expr.arms.some(
+            (a) =>
+              (a.guard !== undefined && this.exprTreeMentions(a.guard, name)) ||
+              this.exprTreeMentions(a.body, name),
+          )
+        );
+      case "ClosureExpr":
+        return this.blockMentions(expr.body, name);
+      default:
+        return false;
+    }
+  }
+
+  blockMentions(b: BlockExpr, name: string): boolean {
+    for (const stmt of b.stmts) {
+      if (this.stmtMentions(stmt, name)) return true;
+    }
+    return b.tail !== undefined && this.exprTreeMentions(b.tail, name);
+  }
+
+  stmtMentions(stmt: Stmt, name: string): boolean {
+    switch (stmt.kind) {
+      case "AssignStmt": {
+        if (this.exprTreeMentions(stmt.value, name)) return true;
+        if (stmt.target.kind === "IndexTarget") {
+          if (this.exprTreeMentions(stmt.target.object, name)) return true;
+          for (const idx of stmt.target.indices) {
+            if (this.exprTreeMentions(idx, name)) return true;
+          }
+        } else if (stmt.target.kind === "FieldTarget") {
+          if (this.exprTreeMentions(stmt.target.object, name)) return true;
+        }
+        return false;
+      }
+      case "LetStmt":
+        return this.exprTreeMentions(stmt.init, name) || (stmt.elseBlock !== undefined && this.blockMentions(stmt.elseBlock, name));
+      case "WhileStmt":
+        return this.exprTreeMentions(stmt.cond, name) || this.blockMentions(stmt.body, name);
+      case "ForStmt": {
+        if (stmt.iterable.kind === "range") {
+          if (this.exprTreeMentions(stmt.iterable.start, name) || this.exprTreeMentions(stmt.iterable.end, name)) return true;
+        } else if (this.exprTreeMentions(stmt.iterable.expr, name)) {
+          return true;
+        }
+        if (stmt.second !== undefined) {
+          if (stmt.second.iterable.kind === "range") {
+            if (this.exprTreeMentions(stmt.second.iterable.start, name) || this.exprTreeMentions(stmt.second.iterable.end, name)) return true;
+          } else if (this.exprTreeMentions(stmt.second.iterable.expr, name)) {
+            return true;
+          }
+        }
+        return this.blockMentions(stmt.body, name);
+      }
+      case "ReturnStmt":
+        return stmt.value !== undefined && this.exprTreeMentions(stmt.value, name);
+      case "BreakStmt":
+        return stmt.value !== undefined && this.exprTreeMentions(stmt.value, name);
+      case "DeferStmt":
+        return this.stmtMentions(stmt.stmt, name);
+      case "ExprStmt":
+        return this.exprTreeMentions(stmt.expr, name);
+      case "ContinueStmt":
+        return false;
+    }
+  }
+
+  /**
+   * The owned read of a borrowed-call receiver (the window cure's shape):
+   * the ordinary expression walk into a fresh temp — one retain at the walk
+   * — the temp the call borrows, the caller's drop after the call. The
+   * evaluation order is the borrowed walk's own; the only difference is the
+   * strong reference the window cannot release.
+   */
+  evalOwnedReceiver(expr: Expr, type: RhoType): number | undefined {
+    const temp = this.fillOwnedPlace(expr, type, "mutRecvOwned");
+    return temp !== undefined ? temp.index : undefined;
+  }
+
+  /**
+   * Fill a fresh temp with an OWNED reference to `expr` — the window cure's
+   * fill. A bare frame-local source copies through an explicit `dup`: a
+   * plain `loadLocal` read is the shape rc-insert's borrowed-receiver and
+   * last-use rewrites consume (they would elide the fill and strand the
+   * cure's post-call drop — the audit's E0900), while the dup is a real
+   * reference nothing rewrites. Every other source (a field hop's
+   * loadField, a cell read, an element get) already lands its own retained
+   * word, so the ordinary walk fills the temp directly.
+   */
+  fillOwnedPlace(expr: Expr, type: RhoType, label: string): IrLocal | undefined {
+    if (wasmOf(type) === "none") return undefined;
+    const temp = this.newTemp(type, label);
+    if (expr.kind === "IdentExpr") {
+      const entry = this.lookupEntry(expr.name);
+      if (entry !== undefined && !("capture" in entry) && !("cell" in entry)) {
+        const local = entry as IrLocal;
+        if (local.wasm !== "none") {
+          this.emit({ k: "dup", dst: temp.index, src: local.index });
+          return temp;
+        }
+      }
+    }
+    this.evalExpr(expr, temp);
+    return temp;
   }
 
   /**
