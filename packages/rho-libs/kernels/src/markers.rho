@@ -9,10 +9,10 @@
 /// laws, per format — the design record's rounding section carries them).
 /// The marker joins the language nowhere: no literal, no cast, no host
 /// kind — an array of the row's cells is an `Array[byte]` the marker's
-/// `Store` projection names (`Array[F8e4m3.Store]`), which is why the
-/// marker struct carries no field at all: it exists to be a dense-array
-/// element type's name, read through the protocol's associated members and
-/// never constructed as a value.
+/// `Store` projection names (`Array[F8e4m3.Store]`): the marker struct
+/// carries only its stored byte, so the protocol's scalar pair has a value
+/// to answer, and the type is mainly a dense-array element type's name read
+/// through the protocol's associated members.
 ///
 /// THE 4-BIT BLOCKS. The 4-bit formats are not dense-array rows: this
 /// package owns them as packed weight blocks — the packed bytes, the
@@ -28,18 +28,21 @@
 ///
 /// ```rho
 /// import "kernels/markers";
+/// import "kernels/protocol";
 ///
 /// fn main() -> i32 {
 ///   // The marker names the row; the cells are bytes the protocol reads.
-///   let widths: Array[F8e4m3.Store] = [0, 0, 0, 0];
-///   let packed = PackedI4 { bytes: [7, 112], count: 4, blockSize: 64,
-///                          scales: [0.5], zeroPoints: [] };
-///   println("${widths.len()} ${packed.count}");
+///   let b = markers.F8e4m3 { bits: 0x38 };
+///   let packed = markers.PackedI4 { bytes: Bytes.new(2, 0), count: 4,
+///                                   blockSize: 64, scales: [0.5],
+///                                   zeroPoints: [] };
+///   println("${b.bits} ${packed.count} ${protocol.tagName(4)}");
 ///   0
 /// }
 /// ```
 ///
-/// Prints `4 4`.
+/// Prints `56 4 f8e4m3` — the e4m3 byte 0x38, the block's element count,
+/// and the row's tag name.
 
 // ------------------------------------------------------- 8-bit floats ---
 

@@ -38,17 +38,18 @@
 /// ```rho
 /// import "kernels/protocol";
 ///
-/// fn mean2[T: Dtype](a: T, b: T) -> T {
+/// fn mean2[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> T.Compute {
 ///   let two = T.Compute.one() + T.Compute.one();
-///   return (a + b) * T.Compute.fromReal(T.Compute.one()) / two;
+///   return (a + b) / two;
 /// }
 ///
 /// fn main() -> i32 {
-///   let s: Array[f64] = [1.0, 2.0, 3.0, 4.0];
-///   println("${protocol.loadF64(s, 2)}");
+///   println("${mean2[f64](1.5, 2.5)} ${protocol.tagName(0)}");
 ///   0
 /// }
 /// ```
+///
+/// Prints `2.0 f64`.
 ///
 /// THE ROWS THIS UNIT CARRIES. One protocol impl per row of the dtype
 /// table, the design record's storage-and-compute law: storage is bytes
@@ -98,7 +99,7 @@
 /// ```rho
 /// import "kernels/protocol";
 ///
-/// fn windowSum[T: Dtype](w: Slice[T.Store], n: i32) -> T.Compute {
+/// fn windowSum[T: protocol.Dtype](w: Slice[T.Store], n: i32) -> T.Compute {
 ///   let mut acc = T.Compute.zero();
 ///   let mut i = 0;
 ///   while i + T.Compute.LANES <= n {
@@ -115,7 +116,7 @@
 /// }
 /// ```
 ///
-/// Prints `10 byte`.
+/// Prints `10.0 byte`.
 
 // ---------------------------------------------------------------- errors ---
 

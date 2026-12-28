@@ -192,6 +192,36 @@ fn scalarChecks(mut s: test.Suite) {
   s.eq("the mask row keeps its name", "bool", protocol.tagName(16));
   s.eq("an unlanded tag answers the unknown word", "<unknown>", protocol.tagName(99));
 
+  // ------------------------------------------------ the integer laws --
+  // The saturating chain clamps at every integer row's own bounds: the
+  // chain walks max + 1 (clamped to max), back down three and three
+  // (to max - 6), then up three and one (to max - 2). The answer is the
+  // row's max - 2, spelled by the row's own literals.
+  s.eq("i32's chain clamps", 2147483645, satChainT[i32](2147483647, 1, 3));
+  s.eq("i64's chain clamps", 9223372036854775805i64, satChainT[i64](9223372036854775807, 1, 3));
+  s.eq("u32's chain clamps", 4294967293u32, satChainT[u32](4294967295u32, 1, 3));
+  s.eq(
+    "u64's chain clamps",
+    18446744073709551613u64,
+    satChainT[u64](18446744073709551615u64, 1, 3),
+  );
+
+  // The checked corner: MIN / -1 names the overflow, / 0 names the zero
+  // divisor, MIN % -1 answers 0, 1 % 1 answers 0 — the full score 15 at
+  // every integer row.
+  s.eq("i32's checked corner", 15, checkedCornerT[i32](-2147483647 - 1, -1, 1));
+  s.eq("i64's checked corner", 15, checkedCornerT[i64](-9223372036854775807 - 1, -1, 1));
+  s.eq(
+    "u32's checked corner (no overflow corner, the divisor law scores)",
+    14,
+    checkedCornerT[u32](0, 4294967295u32, 1),
+  );
+  s.eq(
+    "u64's checked corner (no overflow corner, the divisor law scores)",
+    14,
+    checkedCornerT[u64](0, 18446744073709551615u64, 1),
+  );
+
   // The mask row: bool's Cell face is scalar (bytes in, bool out).
   let mask: Array[byte] = [1, 0, 1, 1];
   s.eq("the mask row's tag", 16, tagRow[bool]());
@@ -263,36 +293,6 @@ fn laneChecks(mut s: test.Suite) {
   s.eq("i16's accumulator carries 32,769 exactly", 32769, windowSumT[i16](s16[0..8], 4));
   let u16e: Array[byte] = [255, 255, 4, 0, 0, 0, 0, 0];
   s.eq("u16's accumulator carries 65,539 exactly", 65539, windowSumT[u16](u16e[0..8], 4));
-
-  // ------------------------------------------------ the integer laws --
-  // The saturating chain clamps at every integer row's own bounds: the
-  // chain walks max + 1 (clamped to max), back down three and three
-  // (to max - 6), then up three and one (to max - 2). The answer is the
-  // row's max - 2, spelled by the row's own literals.
-  s.eq("i32's chain clamps", 2147483645, satChainT[i32](2147483647, 1, 3));
-  s.eq("i64's chain clamps", 9223372036854775805i64, satChainT[i64](9223372036854775807, 1, 3));
-  s.eq("u32's chain clamps", 4294967293u32, satChainT[u32](4294967295u32, 1, 3));
-  s.eq(
-    "u64's chain clamps",
-    18446744073709551613u64,
-    satChainT[u64](18446744073709551615u64, 1, 3),
-  );
-
-  // The checked corner: MIN / -1 names the overflow, / 0 names the zero
-  // divisor, MIN % -1 answers 0, 1 % 1 answers 0 — the full score 15 at
-  // every integer row.
-  s.eq("i32's checked corner", 15, checkedCornerT[i32](-2147483647 - 1, -1, 1));
-  s.eq("i64's checked corner", 15, checkedCornerT[i64](-9223372036854775807 - 1, -1, 1));
-  s.eq(
-    "u32's checked corner (no overflow corner, the divisor law scores)",
-    14,
-    checkedCornerT[u32](0, 4294967295u32, 1),
-  );
-  s.eq(
-    "u64's checked corner (no overflow corner, the divisor law scores)",
-    14,
-    checkedCornerT[u64](0, 18446744073709551615u64, 1),
-  );
 
   // --------------------------------------------- a NEW dtype by impls --
   // The row below is written in THIS module — the type's own module, so
