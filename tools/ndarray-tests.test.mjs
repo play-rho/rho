@@ -718,9 +718,14 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
 // rides the fixed-memory arm's law). Every check passes and every run
 // leaks nothing under each variant, exactly as under the default build.
 describe("ndarray test suites under the other builds", () => {
+  // The fixed-memory ceiling names about twice the heaviest suite's
+  // measured peak: linalg-complex traps at 43 pages and runs at 44 (its
+  // Hermitian suite allocates the most), every other suite in the tree
+  // today peaks under 32. Normal suite growth keeps fitting; a real
+  // allocation accident still trips the fixed-memory OOM abort.
   const variants = [
     ["features: []", { features: [] }],
-    ["the fixed-memory build", { fixedMemory: true, initialPages: 32 }],
+    ["the fixed-memory build", { fixedMemory: true, initialPages: 96 }],
     ["the threads build", { features: ["threads"] }],
   ];
 

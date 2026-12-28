@@ -65,7 +65,13 @@ fn cellsNear(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Arra
   s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound);
 }
 
-fn cellsNear32(mut s: test.Suite, label: string, a: array.NdArray[f32], want: Array[f32], bound: f64) {
+fn cellsNear32(
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[f32],
+  want: Array[f32],
+  bound: f64,
+) {
   let t = flat32(a);
   if t.len() != want.len() {
     s.eq("${label}: len", want.len(), t.len());
@@ -317,7 +323,24 @@ fn f32Suite(mut s: test.Suite) {
     Ok(r) => s.eq("f32 rank deficient 1", 1, r),
     Err(e) => s.isTrue("f32 rank refused: ${linalggeneric.errText(e)}", false),
   }
-  let r2 = m32([1.0f32, 2.0f32, 1.0f32, 2.0f32, 4.0f32, 0.0f32, 3.0f32, 6.0f32, 1.0f32, 4.0f32, 8.0f32, 0.0f32], 4, 3);
+  let r2 = m32(
+    [
+      1.0f32,
+      2.0f32,
+      1.0f32,
+      2.0f32,
+      4.0f32,
+      0.0f32,
+      3.0f32,
+      6.0f32,
+      1.0f32,
+      4.0f32,
+      8.0f32,
+      0.0f32,
+    ],
+    4,
+    3,
+  );
   match linalggeneric.rank(r2) {
     Ok(r) => s.eq("f32 rank rectangular 2", 2, r),
     Err(e) => s.isTrue("f32 rank rectangular refused: ${linalggeneric.errText(e)}", false),

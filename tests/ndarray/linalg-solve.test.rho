@@ -213,13 +213,10 @@ fn main() -> i32 {
     },
     Err(e) => s.isTrue("pivoted 2x2 refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalggeneric.luSolve(
-    match linalggeneric.lu(m64([4.0, 2.0, 2.0, 2.0], 2, 2)) {
-      Ok(f) => f,
-      Err(_) => return 1,
-    },
-    m64([10.0, 6.0, 12.0, 6.0], 2, 2),
-  ) {
+  match linalggeneric.luSolve(match linalggeneric.lu(m64([4.0, 2.0, 2.0, 2.0], 2, 2)) {
+    Ok(f) => f,
+    Err(_) => return 1,
+  }, m64([10.0, 6.0, 12.0, 6.0], 2, 2)) {
     Ok(x) => cellsAre(s, "luSolve two rhs bits", x, [-1.0, 0.0, 7.0, 3.0]),
     Err(e) => s.isTrue("luSolve two rhs refused: ${linalggeneric.errText(e)}", false),
   }
@@ -236,7 +233,10 @@ fn main() -> i32 {
   }
   // The exact 3x3 system (dyadic): [[4,2,2],[2,2,1],[2,1,3]] x =
   // [8,5,9] answers [1,1,2].
-  match linalggeneric.solve(m64([4.0, 2.0, 2.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0], 3, 3), m64([8.0, 5.0, 9.0], 3, 1)) {
+  match linalggeneric.solve(
+    m64([4.0, 2.0, 2.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0], 3, 3),
+    m64([8.0, 5.0, 9.0], 3, 1),
+  ) {
     Ok(x) => cellsAre(s, "exact 3x3 solution bits", x, [0.25, 1.0, 2.5]),
     Err(e) => s.isTrue("exact 3x3 solve refused: ${linalggeneric.errText(e)}", false),
   }
@@ -312,7 +312,10 @@ fn main() -> i32 {
     Err(e) => match e {
       linalggeneric.LinErr.Singular => {
         let pf = flat64(partial);
-        s.isTrue("partial factors keep step 1-2 cells", pf[0] == 2.0 && pf[1] == 4.0 && pf[2] == 0.5);
+        s.isTrue(
+          "partial factors keep step 1-2 cells",
+          pf[0] == 2.0 && pf[1] == 4.0 && pf[2] == 0.5,
+        );
       },
       _ => s.isTrue("partial factors wrong error", false),
     },
@@ -359,7 +362,11 @@ fn main() -> i32 {
       _ => s.isTrue("pivot 1 eps refuses Singular, got ${linalggeneric.errText(e)}", false),
     },
   }
-  match linalggeneric.solve(m64([1.0 * e64, 0.0, 0.0, 1.0], 2, 2), m64([1.0 * e64, 1.0], 2, 1), Some(0.0)) {
+  match linalggeneric.solve(
+    m64([1.0 * e64, 0.0, 0.0, 1.0], 2, 2),
+    m64([1.0 * e64, 1.0], 2, 1),
+    Some(0.0),
+  ) {
     Ok(x) => cellsAre(s, "Some(0.0) replaces the default whole", x, [1.0, 1.0]),
     Err(e) => s.isTrue("Some(0.0) strict law refused: ${linalggeneric.errText(e)}", false),
   }
@@ -489,7 +496,10 @@ fn main() -> i32 {
   // The same battery mirrored at f32: exact bits, the shared-buffer
   // Into form, the tolerance boundary at ε = 2^-24, the Hilbert
   // residual at the f32 width, the blocked form at 128.
-  match linalggeneric.solve(m32([4.0f32, 2.0f32, 2.0f32, 2.0f32], 2, 2), m32([10.0f32, 6.0f32], 2, 1)) {
+  match linalggeneric.solve(
+    m32([4.0f32, 2.0f32, 2.0f32, 2.0f32], 2, 2),
+    m32([10.0f32, 6.0f32], 2, 1),
+  ) {
     Ok(x) => cellsAre32(s, "f32 exact 2x2 solution bits", x, [2.0f32, 1.0f32]),
     Err(e) => s.isTrue("f32 exact 2x2 refused: ${linalggeneric.errText(e)}", false),
   }
@@ -500,7 +510,10 @@ fn main() -> i32 {
     Ok(x) => cellsAre32(s, "f32 luSolve bits", x, [2.0f32, 1.0f32]),
     Err(e) => s.isTrue("f32 luSolve refused: ${linalggeneric.errText(e)}", false),
   }
-  match linalggeneric.solve(m32([2.0f32, 2.0f32, 4.0f32, 2.0f32], 2, 2), m32([6.0f32, 6.0f32], 2, 1)) {
+  match linalggeneric.solve(
+    m32([2.0f32, 2.0f32, 4.0f32, 2.0f32], 2, 2),
+    m32([6.0f32, 6.0f32], 2, 1),
+  ) {
     Ok(x) => cellsAre32(s, "f32 pivoted 2x2 bits", x, [0.0f32, 3.0f32]),
     Err(e) => s.isTrue("f32 pivoted 2x2 refused: ${linalggeneric.errText(e)}", false),
   }
@@ -514,7 +527,10 @@ fn main() -> i32 {
       _ => s.isTrue("f32 rank-1 lu names (0, 2, 1), got ${linalggeneric.errText(e)}", false),
     },
   }
-  match linalggeneric.solve(m32([1.0f32, 2.0f32, 2.0f32, 4.0f32], 2, 2), m32([1.0f32, 2.0f32], 2, 1)) {
+  match linalggeneric.solve(
+    m32([1.0f32, 2.0f32, 2.0f32, 4.0f32], 2, 2),
+    m32([1.0f32, 2.0f32], 2, 1),
+  ) {
     Ok(_) => s.isTrue("f32 singular must refuse", false),
     Err(e) => match e {
       linalggeneric.LinErr.Singular => s.isTrue("f32 singular names Singular", true),
@@ -528,7 +544,11 @@ fn main() -> i32 {
       _ => s.isTrue("f32 NaN refuses NotFinite, got ${linalggeneric.errText(e)}", false),
     },
   }
-  let inplace32 = m32([4.0f32, 2.0f32, 2.0f32, 2.0f32, 2.0f32, 1.0f32, 2.0f32, 1.0f32, 3.0f32], 3, 3);
+  let inplace32 = m32(
+    [4.0f32, 2.0f32, 2.0f32, 2.0f32, 2.0f32, 1.0f32, 2.0f32, 1.0f32, 3.0f32],
+    3,
+    3,
+  );
   let observer32 = inplace32;
   match linalggeneric.luInto(inplace32) {
     Ok(f) => {
@@ -547,18 +567,28 @@ fn main() -> i32 {
     Err(e) => s.isTrue("f32 luInto refused: ${linalggeneric.errText(e)}", false),
   }
   let e32 = 5.9604644775390625e-8f32;
-  match linalggeneric.solve(m32([4.0f32 * e32, 0.0f32, 0.0f32, 1.0f32], 2, 2), m32([4.0f32 * e32, 1.0f32], 2, 1)) {
+  match linalggeneric.solve(
+    m32([4.0f32 * e32, 0.0f32, 0.0f32, 1.0f32], 2, 2),
+    m32([4.0f32 * e32, 1.0f32], 2, 1),
+  ) {
     Ok(x) => cellsAre32(s, "f32 pivot 4 eps clears the default", x, [1.0f32, 1.0f32]),
     Err(e) => s.isTrue("f32 pivot 4 eps clears, got ${linalggeneric.errText(e)}", false),
   }
-  match linalggeneric.solve(m32([1.0f32 * e32, 0.0f32, 0.0f32, 1.0f32], 2, 2), m32([1.0f32 * e32, 1.0f32], 2, 1)) {
+  match linalggeneric.solve(
+    m32([1.0f32 * e32, 0.0f32, 0.0f32, 1.0f32], 2, 2),
+    m32([1.0f32 * e32, 1.0f32], 2, 1),
+  ) {
     Ok(_) => s.isTrue("f32 pivot 1 eps must refuse", false),
     Err(e) => match e {
       linalggeneric.LinErr.Singular => s.isTrue("f32 pivot 1 eps refuses Singular", true),
       _ => s.isTrue("f32 pivot 1 eps refuses Singular, got ${linalggeneric.errText(e)}", false),
     },
   }
-  match linalggeneric.solve(m32([1.0f32 * e32, 0.0f32, 0.0f32, 1.0f32], 2, 2), m32([1.0f32 * e32, 1.0f32], 2, 1), Some(0.0)) {
+  match linalggeneric.solve(
+    m32([1.0f32 * e32, 0.0f32, 0.0f32, 1.0f32], 2, 2),
+    m32([1.0f32 * e32, 1.0f32], 2, 1),
+    Some(0.0),
+  ) {
     Ok(x) => cellsAre32(s, "f32 Some(0.0) strict law", x, [1.0f32, 1.0f32]),
     Err(e) => s.isTrue("f32 Some(0.0) refused: ${linalggeneric.errText(e)}", false),
   }
@@ -595,11 +625,14 @@ fn main() -> i32 {
         }
         ri += 1;
       }
-      s.isTrue("f32 Hilbert 4 residual within the row's bound", worst <= 100.0f32 * e32 * 4.0f32 * 8.0f32);
+      s.isTrue(
+        "f32 Hilbert 4 residual within the row's bound",
+        worst <= 100.0f32 * e32 * 4.0f32 * 8.0f32,
+      );
     },
     Err(e) => s.isTrue("f32 Hilbert 4 refused: ${linalggeneric.errText(e)}", false),
   }
-  s.isTrue("f32 tolerance formula lands under 1", tolFormula32(4.0 * (e32 as f64), 2, 2) < 1.0);
+  s.isTrue("f32 tolerance formula lands under 1", tolFormula32(4.0 * e32 as f64, 2, 2) < 1.0);
   // The blocked form at 128, f32.
   let mut big32: Array[f32] = Array.new(128 * 128, 0.0f32);
   let mut st: i32 = 42;
@@ -635,7 +668,10 @@ fn main() -> i32 {
         }
         ri += 1;
       }
-      s.isTrue("f32 blocked 128 residual within the row's bound", worst <= 100.0f32 * e32 * 128.0f32 * 400.0f32);
+      s.isTrue(
+        "f32 blocked 128 residual within the row's bound",
+        worst <= 100.0f32 * e32 * 128.0f32 * 400.0f32,
+      );
     },
     Err(e) => s.isTrue("f32 blocked 128 refused: ${linalggeneric.errText(e)}", false),
   }
