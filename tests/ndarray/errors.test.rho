@@ -1,36 +1,45 @@
 // title: ndarray — every typed shape refusal, matched by variant and payload
 //
-// The NdErr battery over all four widths: the rank mismatch of a shape
-// list and an index list, the bad shape (zero, negative, overflowing),
-// the out-of-shape index (first offender named, negative index included),
-// the size mismatch at construction and at reshape — every payload
-// checked field by field, every refused set proven to have written
-// nothing, and the empty-shape and empty-data refusals. A trap anywhere
-// in this suite crashes the run, so green here is also the no-trap law.
+// The NdError battery over the widths: the rank mismatch of an index
+// list (every payload checked field by field), the bad shape (negative
+// dimension, the i32 cell-count overflow naming the accumulator), the
+// out-of-shape index (first offender named, the far past the negative
+// law's end refused with the index as written), the size mismatch at
+// construction and at reshape, the zero-axis law (a zero axis builds an
+// empty handle; the data's length must agree), every refused set proven
+// to have written nothing, and the refused reshape leaving its receiver
+// whole. A trap anywhere in this suite crashes the run, so green here is
+// also the no-trap law. The construction refusals' codes, the rank cap
+// and the view names' refusals ride handle.test.rho; the error
+// vocabulary's code and text tables ride error-codes.test.rho.
 
-import "ndarray/dense";
-import "ndarray/densef32";
-import "ndarray/densei32";
-import "ndarray/densei64";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/storage";
 import "std/test";
 
 // ---------------------------------------------------------------- helpers --
 
-// The cells 0..n-1 as f64 (the ramp reference the constructions read).
-fn rampOf(n: i32) -> Array[f64] {
-  let mut out: Array[f64] = Array.new();
-  for i in 0..n {
-    out.push(i as f64);
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
   }
-  out
 }
 
-// Fill every cell of the f64 array with the row-major sentinel 10 + flat,
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
+  }
+}
+
+// Fill every cell of the array with the row-major sentinel 10 + flat,
 // so a refused write anywhere shows up in a whole-array comparison.
-fn fillSentinel64(mut a: dense.NdArray) {
-  let rank = a.rank();
-  let dims = a.shape();
-  let total = a.len();
+fn fillSentinel[T: protocol.Cell](mut a: array.NdArray[T], ten: T) {
+  let rank = array.rank(a);
+  let dims = array.shape(a);
+  let total = array.len(a);
   let mut idx: Array[i32] = Array.new(rank, 0);
   for flat in 0..total {
     let mut rest = flat;
@@ -39,7 +48,7 @@ fn fillSentinel64(mut a: dense.NdArray) {
       idx[rank - 1 - d] = rest % dim;
       rest = rest / dim;
     }
-    match a.set(idx, 10.0 + flat as f64) {
+    match array.set(a, idx, ten + flat as f64 as T) {
       Ok(_) => {},
       Err(_) => return,
     }
@@ -48,11 +57,17 @@ fn fillSentinel64(mut a: dense.NdArray) {
 
 // The cells still read as the 10 + flat sentinel sequence — the
 // nothing-written proof.
-fn sentinelIntact64(mut s: test.Suite, label: string, a: dense.NdArray) {
-  let t = a.toArray();
-  let mut ok = t.len() == a.len();
+fn sentinelIntact[T: protocol.Cell](mut s: test.Suite, label: string, a: array.NdArray[T], ten: T) {
+  let t = match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => {
+      s.isTrue("${label}: toArray answered Ok", false);
+      return;
+    },
+  };
+  let mut ok = t.len() == array.len(a);
   for i in 0..t.len() {
-    if t[i] != 10.0 + i as f64 {
+    if !(t[i] == ten + i as f64 as T) {
       ok = false;
     }
   }
@@ -60,90 +75,17 @@ fn sentinelIntact64(mut s: test.Suite, label: string, a: dense.NdArray) {
 }
 
 // A refused set with `idx`: the refusal answered, then nothing written.
-fn refusedSet64(mut s: test.Suite, label: string, mut a: dense.NdArray, idx: Array[i32]) {
-  match a.set(idx, -1.0) {
+fn refusedSet[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  idx: Array[i32],
+  ten: T,
+) {
+  match array.set(a, idx, ten) {
     Ok(_) => s.isTrue("${label}: answered Err", false),
-    Err(_) => sentinelIntact64(s, "${label}: nothing written", a),
+    Err(_) => sentinelIntact[T](s, "${label}: nothing written", a, ten),
   }
-}
-
-// The f32 sentinel fill and its intact proof (rank 2 is the battery's
-// whole shape there).
-fn fillSentinel32(mut a: densef32.NdArray) {
-  let dims = a.shape();
-  let total = a.len();
-  let mut idx: Array[i32] = Array.new(2, 0);
-  for flat in 0..total {
-    idx[0] = flat / dims[1];
-    idx[1] = flat % dims[1];
-    match a.set(idx, 10.0 + flat as f32) {
-      Ok(_) => {},
-      Err(_) => return,
-    }
-  }
-}
-
-fn sentinelIntact32(mut s: test.Suite, label: string, a: densef32.NdArray) {
-  let t = a.toArray();
-  let mut ok = t.len() == a.len();
-  for i in 0..t.len() {
-    if t[i] != 10.0 + i as f32 {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
-}
-
-// The i32 sentinel fill and its intact proof.
-fn fillSentinelI32(mut a: densei32.NdArray) {
-  let dims = a.shape();
-  let total = a.len();
-  let mut idx: Array[i32] = Array.new(2, 0);
-  for flat in 0..total {
-    idx[0] = flat / dims[1];
-    idx[1] = flat % dims[1];
-    match a.set(idx, 10 + flat) {
-      Ok(_) => {},
-      Err(_) => return,
-    }
-  }
-}
-
-fn sentinelIntactI32(mut s: test.Suite, label: string, a: densei32.NdArray) {
-  let t = a.toArray();
-  let mut ok = t.len() == a.len();
-  for i in 0..t.len() {
-    if t[i] != 10 + i {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
-}
-
-// The i64 sentinel fill and its intact proof.
-fn fillSentinelI64(mut a: densei64.NdArray) {
-  let dims = a.shape();
-  let total = a.len();
-  let mut idx: Array[i32] = Array.new(2, 0);
-  for flat in 0..total {
-    idx[0] = flat / dims[1];
-    idx[1] = flat % dims[1];
-    match a.set(idx, 10 + flat) {
-      Ok(_) => {},
-      Err(_) => return,
-    }
-  }
-}
-
-fn sentinelIntactI64(mut s: test.Suite, label: string, a: densei64.NdArray) {
-  let t = a.toArray();
-  let mut ok = t.len() == a.len();
-  for i in 0..t.len() {
-    if t[i] != 10 + i {
-      ok = false;
-    }
-  }
-  s.isTrue(label, ok);
 }
 
 // ----------------------------------------------------------------- main --
@@ -155,192 +97,186 @@ fn main() -> i32 {
 
   // An index list shorter or longer than the rank: (want, got) = (rank,
   // idx.len()), on reads and writes alike.
-  let a = match dense.from(rampOf(6), [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match a.get([0]) {
+  let mut r6: Array[f64] = Array.new();
+  for i in 0..6 {
+    r6.push(i as f64);
+  }
+  let a = build[f64](r6, [2, 3]);
+  match array.get(a, [0]) {
     Ok(_) => s.isTrue("get [0] answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("get [0] want", 2, want);
       s.eq("get [0] got", 1, got);
     },
     Err(_) => s.isTrue("get [0]: wrong variant", false),
   }
-  match a.get([0, 0, 0]) {
+  match array.get(a, [0, 0, 0]) {
     Ok(_) => s.isTrue("get [0,0,0] answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("get [0,0,0] want", 2, want);
       s.eq("get [0,0,0] got", 3, got);
     },
     Err(_) => s.isTrue("get [0,0,0]: wrong variant", false),
   }
 
-  // A shape list of length zero has no rank: (1, 0), on every
-  // shape-taking operation.
-  let empty: Array[i32] = Array.new();
-  let noCells: Array[f64] = Array.new();
-  match dense.from([1.0], empty) {
-    Ok(_) => s.isTrue("from empty shape answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("from empty shape want", 1, want);
-      s.eq("from empty shape got", 0, got);
+  // --------------------------------------------------- the zero-axis law --
+
+  // A zero axis is a legal empty shape: the constructors build it (the
+  // data's length must agree with the zero cells), the reads answer
+  // rank and zero cells.
+  let empty: Array[f64] = Array.new();
+  match array.from[f64](empty, [0, 2]) {
+    Ok(m) => {
+      s.eq("the empty handle's rank", 2, array.rank(m));
+      s.eq("the empty handle's len", 0, array.len(m));
     },
-    Err(_) => s.isTrue("from empty shape: wrong variant", false),
+    Err(e) => s.isTrue("the empty handle builds (${storage.errText(e)})", false),
   }
-  match dense.zeros(empty) {
-    Ok(_) => s.isTrue("zeros empty shape answered Err", false),
-    Err(dense.NdErr.RankMismatch(_, _)) => s.isTrue("zeros empty shape refused", true),
-    Err(_) => s.isTrue("zeros empty shape: wrong variant", false),
+  match array.zeros[f64]([2, 0]) {
+    Ok(m) => s.eq("zeros over a zero axis builds", 0, array.len(m)),
+    Err(_) => s.isTrue("zeros over a zero axis answered Ok", false),
   }
-  match dense.filled(empty, 1.0) {
-    Ok(_) => s.isTrue("filled empty shape answered Err", false),
-    Err(dense.NdErr.RankMismatch(_, _)) => s.isTrue("filled empty shape refused", true),
-    Err(_) => s.isTrue("filled empty shape: wrong variant", false),
-  }
-  match a.reshape(empty) {
-    Ok(_) => s.isTrue("reshape empty shape answered Err", false),
-    Err(dense.NdErr.RankMismatch(want, got)) => {
-      s.eq("reshape empty shape want", 1, want);
-      s.eq("reshape empty shape got", 0, got);
+  match array.from[f64]([1.0, 2.0], [2, 0]) {
+    Ok(_) => s.isTrue("from data over a zero axis answered Err", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("from over a zero axis want", 0, want);
+      s.eq("from over a zero axis got", 2, got);
     },
-    Err(_) => s.isTrue("reshape empty shape: wrong variant", false),
+    Err(_) => s.isTrue("from over a zero axis: wrong variant", false),
+  }
+  // The rank-0 shape is the named constructor's: a data list must carry
+  // exactly one cell for it.
+  match array.fromElements[f64]([1.0, 2.0], []) {
+    Ok(_) => s.isTrue("from two cells over the rank-0 shape answered Err", false),
+    Err(storage.NdError.SizeMismatch(want, got)) => {
+      s.eq("the rank-0 shape's cell count", 1, want);
+      s.eq("the rank-0 shape's data", 2, got);
+    },
+    Err(_) => s.isTrue("the rank-0 shape: wrong variant", false),
   }
 
   // ----------------------------------------------------------- bad shape --
 
-  // A zero or negative dimension: (dim, value), first offender named.
-  match dense.from([1.0, 2.0], [2, 0]) {
-    Ok(_) => s.isTrue("from zero dim answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eq("from zero dim position", 1, dim);
-      s.eq("from zero dim value", 0, value);
-    },
-    Err(_) => s.isTrue("from zero dim: wrong variant", false),
-  }
-  match dense.from([1.0, 2.0], [0, 2]) {
-    Ok(_) => s.isTrue("from leading zero answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eq("from leading zero position", 0, dim);
-      s.eq("from leading zero value", 0, value);
-    },
-    Err(_) => s.isTrue("from leading zero: wrong variant", false),
-  }
-  match dense.from([1.0, 2.0], [2, -3]) {
+  // A negative dimension: (dim, value), first offender named.
+  match array.fromElements[f64]([1.0, 2.0], [2, -3]) {
     Ok(_) => s.isTrue("from negative dim answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
+    Err(storage.NdError.BadShape(dim, value)) => {
       s.eq("from negative dim position", 1, dim);
       s.eq("from negative dim value", -3, value);
     },
     Err(_) => s.isTrue("from negative dim: wrong variant", false),
   }
-  match dense.zeros([-1]) {
+  match array.zeros[f64]([-1]) {
     Ok(_) => s.isTrue("zeros negative dim answered Err", false),
-    Err(dense.NdErr.BadShape(_, _)) => s.isTrue("zeros negative dim refused", true),
-    Err(_) => s.isTrue("zeros negative dim: wrong variant", false),
-  }
-  match dense.filled([2, 2, 0], 1.0) {
-    Ok(_) => s.isTrue("filled zero dim answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
-      s.eq("filled zero dim position", 2, dim);
-      s.eq("filled zero dim value", 0, value);
+    Err(storage.NdError.BadShape(dim, value)) => {
+      s.eq("zeros negative dim position", 0, dim);
+      s.eq("zeros negative dim value", -1, value);
     },
-    Err(_) => s.isTrue("filled zero dim: wrong variant", false),
+    Err(_) => s.isTrue("zeros negative dim: wrong variant", false),
   }
 
   // A shape whose running cell count leaves i32's range: the law names
-  // the dimension where the product stopped being servable.
-  match dense.zeros([2147483647, 2]) {
+  // the dimension and the accumulator the product died at.
+  match array.zeros[f64]([2147483647, 2]) {
     Ok(_) => s.isTrue("overflow shape answered Err", false),
-    Err(dense.NdErr.BadShape(dim, value)) => {
+    Err(storage.NdError.BadShape(dim, value)) => {
       s.eq("overflow shape position", 1, dim);
-      s.eq("overflow shape value", 2, value);
+      s.eq("overflow shape accumulator", 2147483647, value);
     },
     Err(_) => s.isTrue("overflow shape: wrong variant", false),
   }
-  match a.reshape([2147483647, 2147483647]) {
+  match array.reshape(a, [2147483647, 2147483647]) {
     Ok(_) => s.isTrue("reshape overflow answered Err", false),
-    Err(dense.NdErr.BadShape(_, _)) => s.isTrue("reshape overflow refused", true),
+    Err(storage.NdError.BadShape(dim, value)) => {
+      s.eq("reshape overflow position", 1, dim);
+      s.eq("reshape overflow accumulator", 2147483647, value);
+    },
     Err(_) => s.isTrue("reshape overflow: wrong variant", false),
   }
 
   // ------------------------------------------------------- out of shape --
 
-  // Each dimension's overshoot, the first offender named, negatives
-  // included — reads and writes, same payloads.
-  match a.get([2, 0]) {
+  // Each dimension's overshoot, the first offender named — reads and
+  // writes, same payloads. The negative law reads -1 from the far end;
+  // one past that end refuses naming the index as written.
+  match array.get(a, [2, 0]) {
     Ok(_) => s.isTrue("get row overshoot answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("get row overshoot dim", 0, dim);
       s.eq("get row overshoot index", 2, index);
       s.eq("get row overshoot size", 2, size);
     },
     Err(_) => s.isTrue("get row overshoot: wrong variant", false),
   }
-  match a.get([0, 3]) {
+  match array.get(a, [0, 3]) {
     Ok(_) => s.isTrue("get column overshoot answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("get column overshoot dim", 1, dim);
       s.eq("get column overshoot index", 3, index);
       s.eq("get column overshoot size", 3, size);
     },
     Err(_) => s.isTrue("get column overshoot: wrong variant", false),
   }
-  match a.get([0, -1]) {
-    Ok(_) => s.isTrue("get negative index answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
-      s.eq("get negative index dim", 1, dim);
-      s.eq("get negative index index", -1, index);
-      s.eq("get negative index size", 3, size);
+  s.eq("the negative law reads the far end", 2.0, match array.get(a, [0, -1]) {
+    Ok(v) => v,
+    Err(_) => 0.0,
+  });
+  match array.get(a, [0, -4]) {
+    Ok(_) => s.isTrue("get past the negative end answered Err", false),
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
+      s.eq("get past the negative end dim", 1, dim);
+      s.eq("get past the negative end index", -4, index);
+      s.eq("get past the negative end size", 3, size);
     },
-    Err(_) => s.isTrue("get negative index: wrong variant", false),
+    Err(_) => s.isTrue("get past the negative end: wrong variant", false),
   }
-  match a.get([9, 9]) {
+  match array.get(a, [9, 9]) {
     Ok(_) => s.isTrue("get double overshoot answered Err", false),
-    Err(dense.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("get double overshoot names the FIRST offender", 0, dim);
       s.eq("get double overshoot index", 9, index);
       s.eq("get double overshoot size", 2, size);
     },
     Err(_) => s.isTrue("get double overshoot: wrong variant", false),
   }
-  match a.get([1, 2]) {
-    Ok(v) => s.eq("the in-shape corner still reads", 5.0, v),
-    Err(_) => s.isTrue("get [1,2] answered Ok", false),
-  }
+  s.eq("the in-shape corner still reads", 5.0, match array.get(a, [1, 2]) {
+    Ok(v) => v,
+    Err(_) => 0.0,
+  });
 
   // ------------------------------------------------------- size mismatch --
 
   // The cell count and the data length disagree, at construction
   // (want = the shape's cells, got = the data's length) and at reshape
   // (want = the new shape's cells, got = the array's own).
-  match dense.from([1.0, 2.0, 3.0, 4.0], [2, 3]) {
+  match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0], [2, 3]) {
     Ok(_) => s.isTrue("from short data answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("from short data want", 6, want);
       s.eq("from short data got", 4, got);
     },
     Err(_) => s.isTrue("from short data: wrong variant", false),
   }
-  match dense.from(noCells, [3]) {
+  let noCells: Array[f64] = Array.new();
+  match array.from[f64](noCells, [3]) {
     Ok(_) => s.isTrue("from empty data answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("from empty data want", 3, want);
       s.eq("from empty data got", 0, got);
     },
     Err(_) => s.isTrue("from empty data: wrong variant", false),
   }
-  match a.reshape([5]) {
+  match array.reshape(a, [5]) {
     Ok(_) => s.isTrue("reshape short answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("reshape short want", 5, want);
       s.eq("reshape short got", 6, got);
     },
     Err(_) => s.isTrue("reshape short: wrong variant", false),
   }
-  match a.reshape([2, 4]) {
+  match array.reshape(a, [2, 4]) {
     Ok(_) => s.isTrue("reshape long answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("reshape long want", 8, want);
       s.eq("reshape long got", 6, got);
     },
@@ -349,190 +285,171 @@ fn main() -> i32 {
 
   // ---------------------------------------------------- nothing written --
 
-  // Every refused set leaves every cell untouched: the sentinel fill, the
-  // refusal, the whole-array comparison. One proof per refusal shape.
-  let s1 = match dense.from(rampOf(6), [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  fillSentinel64(s1);
-  sentinelIntact64(s, "sentinel fill lands", s1);
-  refusedSet64(s, "set rank mismatch", s1, [0]);
-  refusedSet64(s, "set row overshoot", s1, [2, 0]);
-  refusedSet64(s, "set column overshoot", s1, [0, 3]);
-  refusedSet64(s, "set negative index", s1, [1, -1]);
-  refusedSet64(s, "set double overshoot", s1, [5, 5]);
+  // Every refused set leaves every cell untouched: the sentinel fill,
+  // the refusal, the whole-array comparison. One proof per refusal
+  // shape; the negative law's legal write lands and is restored.
+  let mut s6: Array[f64] = Array.new();
+  for i in 0..6 {
+    s6.push(i as f64);
+  }
+  let s1 = build[f64](s6, [2, 3]);
+  let ten64: f64 = 10.0;
+  fillSentinel[f64](s1, ten64);
+  sentinelIntact[f64](s, "sentinel fill lands", s1, ten64);
+  match array.set(s1, [1, -1], -1.0) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("the negative law's write lands (${storage.errText(e)})", false),
+  }
+  match array.set(s1, [1, 2], ten64 + 5.0) {
+    Ok(_) => {},
+    Err(_) => {},
+  }
+  sentinelIntact[f64](s, "the legal write restored", s1, ten64);
+  refusedSet[f64](s, "set rank mismatch", s1, [0], ten64);
+  refusedSet[f64](s, "set row overshoot", s1, [2, 0], ten64);
+  refusedSet[f64](s, "set column overshoot", s1, [0, 3], ten64);
+  refusedSet[f64](s, "set past the negative end", s1, [1, -4], ten64);
+  refusedSet[f64](s, "set double overshoot", s1, [5, 5], ten64);
 
-  // A refused reshape answers Err and changes nothing (the receiver keeps
-  // its shape and its cells — the copy law's other face).
-  match s1.reshape([7]) {
+  // A refused reshape answers Err and changes nothing (the receiver
+  // keeps its shape and its cells — the copy law's other face).
+  match array.reshape(s1, [7]) {
     Ok(_) => s.isTrue("reshape size refusal answered Err", false),
-    Err(dense.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("reshape size refusal want", 7, want);
       s.eq("reshape size refusal got", 6, got);
     },
     Err(_) => s.isTrue("reshape size refusal: wrong variant", false),
   }
-  sentinelIntact64(s, "refused reshape leaves the cells", s1);
-  s.eq("refused reshape leaves the rank", 2, s1.rank());
-
-  // ------------------------------------------------------ the error text --
-
-  // The display strings; matching stays on the variants.
-  s.eq("rank mismatch text", "rank mismatch", dense.errMsg(dense.NdErr.RankMismatch(2, 1)));
-  s.eq("bad shape text", "bad shape", dense.errMsg(dense.NdErr.BadShape(1, 0)));
-  s.eq("out of shape text", "index out of shape", dense.errMsg(dense.NdErr.OutOfBounds(0, 5, 2)));
-  s.eq("size mismatch text", "size mismatch", dense.errMsg(dense.NdErr.SizeMismatch(6, 4)));
+  sentinelIntact[f64](s, "refused reshape leaves the cells", s1, ten64);
+  s.eq("refused reshape leaves the rank", 2, array.rank(s1));
 
   // ------------------------------------------------------------- widths --
 
-  // The same refusal battery in miniature over the other three widths:
-  // one refusal per variant, payload matched field by field (the payloads
+  // The same refusal battery in miniature over the other widths: one
+  // refusal per variant, payload matched field by field (the payloads
   // are i32 at every width — the cell type is what differs), and the
   // nothing-written proof on the refused set.
-  let f32a = match densef32.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match f32a.get([0]) {
+  let f32a = build[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match array.get(f32a, [0]) {
     Ok(_) => s.isTrue("f32 get [0] answered Err", false),
-    Err(densef32.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("f32 rank mismatch want", 2, want);
       s.eq("f32 rank mismatch got", 1, got);
     },
     Err(_) => s.isTrue("f32 get [0]: wrong variant", false),
   }
-  match densef32.zeros([2, 0]) {
-    Ok(_) => s.isTrue("f32 zeros zero dim answered Err", false),
-    Err(densef32.NdErr.BadShape(dim, value)) => {
+  match array.zeros[f32]([2, -4]) {
+    Ok(_) => s.isTrue("f32 zeros negative dim answered Err", false),
+    Err(storage.NdError.BadShape(dim, value)) => {
       s.eq("f32 bad shape dim", 1, dim);
-      s.eq("f32 bad shape value", 0, value);
+      s.eq("f32 bad shape value", -4, value);
     },
-    Err(_) => s.isTrue("f32 zeros zero dim: wrong variant", false),
+    Err(_) => s.isTrue("f32 zeros negative dim: wrong variant", false),
   }
-  match f32a.get([3, 0]) {
+  match array.get(f32a, [3, 0]) {
     Ok(_) => s.isTrue("f32 overshoot answered Err", false),
-    Err(densef32.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("f32 overshoot dim", 0, dim);
       s.eq("f32 overshoot index", 3, index);
       s.eq("f32 overshoot size", 2, size);
     },
     Err(_) => s.isTrue("f32 overshoot: wrong variant", false),
   }
-  match f32a.reshape([7]) {
+  match array.reshape(f32a, [7]) {
     Ok(_) => s.isTrue("f32 reshape refusal answered Err", false),
-    Err(densef32.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("f32 size mismatch want", 7, want);
       s.eq("f32 size mismatch got", 6, got);
     },
     Err(_) => s.isTrue("f32 reshape refusal: wrong variant", false),
   }
-  let mut f32s = match densef32.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  fillSentinel32(f32s);
-  match f32s.set([2, 0], -1.0) {
-    Ok(_) => s.isTrue("f32 refused set answered Err", false),
-    Err(_) => {},
-  }
-  sentinelIntact32(s, "f32 refused set wrote nothing", f32s);
+  let f32s = build[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  let ten32: f32 = 10.0;
+  fillSentinel[f32](f32s, ten32);
+  refusedSet[f32](s, "f32 refused set", f32s, [2, 0], ten32);
 
-  let i32a = match densei32.from([1, 2, 3, 4, 5, 6], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match i32a.get([0]) {
+  let i32a = build[i32]([1, 2, 3, 4, 5, 6], [2, 3]);
+  match array.get(i32a, [0]) {
     Ok(_) => s.isTrue("i32 get [0] answered Err", false),
-    Err(densei32.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("i32 rank mismatch want", 2, want);
       s.eq("i32 rank mismatch got", 1, got);
     },
     Err(_) => s.isTrue("i32 get [0]: wrong variant", false),
   }
-  match densei32.zeros([0, 3]) {
-    Ok(_) => s.isTrue("i32 zeros zero dim answered Err", false),
-    Err(densei32.NdErr.BadShape(dim, value)) => {
-      s.eq("i32 bad shape dim", 0, dim);
-      s.eq("i32 bad shape value", 0, value);
-    },
-    Err(_) => s.isTrue("i32 zeros zero dim: wrong variant", false),
+  match array.zeros[i32]([0, 3]) {
+    Ok(m) => s.eq("i32 zeros over a zero axis builds", 0, array.len(m)),
+    Err(_) => s.isTrue("i32 zeros over a zero axis answered Ok", false),
   }
-  match i32a.get([0, 7]) {
+  match array.get(i32a, [0, 7]) {
     Ok(_) => s.isTrue("i32 overshoot answered Err", false),
-    Err(densei32.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("i32 overshoot dim", 1, dim);
       s.eq("i32 overshoot index", 7, index);
       s.eq("i32 overshoot size", 3, size);
     },
     Err(_) => s.isTrue("i32 overshoot: wrong variant", false),
   }
-  match i32a.reshape([4]) {
+  match array.reshape(i32a, [4]) {
     Ok(_) => s.isTrue("i32 reshape refusal answered Err", false),
-    Err(densei32.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("i32 size mismatch want", 4, want);
       s.eq("i32 size mismatch got", 6, got);
     },
     Err(_) => s.isTrue("i32 reshape refusal: wrong variant", false),
   }
-  let mut i32s = match densei32.from([1, 2, 3, 4, 5, 6], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  fillSentinelI32(i32s);
-  match i32s.set([0, -2], -1) {
-    Ok(_) => s.isTrue("i32 refused set answered Err", false),
+  let i32s = build[i32]([1, 2, 3, 4, 5, 6], [2, 3]);
+  let tenI: i32 = 10;
+  fillSentinel[i32](i32s, tenI);
+  match array.set(i32s, [0, -2], -1) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("the i32 negative law's write lands (${storage.errText(e)})", false),
+  }
+  match array.set(i32s, [0, 1], tenI + 1) {
+    Ok(_) => {},
     Err(_) => {},
   }
-  sentinelIntactI32(s, "i32 refused set wrote nothing", i32s);
+  refusedSet[i32](s, "i32 refused set", i32s, [0, -4], tenI);
 
-  let i64a = match densei64.from([1, 2, 3, 4, 5, 6], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match i64a.get([0]) {
+  let i64a = build[i64]([1, 2, 3, 4, 5, 6], [2, 3]);
+  match array.get(i64a, [0]) {
     Ok(_) => s.isTrue("i64 get [0] answered Err", false),
-    Err(densei64.NdErr.RankMismatch(want, got)) => {
+    Err(storage.NdError.RankMismatch(want, got)) => {
       s.eq("i64 rank mismatch want", 2, want);
       s.eq("i64 rank mismatch got", 1, got);
     },
     Err(_) => s.isTrue("i64 get [0]: wrong variant", false),
   }
-  match densei64.zeros([2, -4]) {
+  match array.zeros[i64]([2, -4]) {
     Ok(_) => s.isTrue("i64 zeros negative dim answered Err", false),
-    Err(densei64.NdErr.BadShape(dim, value)) => {
+    Err(storage.NdError.BadShape(dim, value)) => {
       s.eq("i64 bad shape dim", 1, dim);
       s.eq("i64 bad shape value", -4, value);
     },
     Err(_) => s.isTrue("i64 zeros negative dim: wrong variant", false),
   }
-  match i64a.get([1, 5]) {
+  match array.get(i64a, [1, 5]) {
     Ok(_) => s.isTrue("i64 overshoot answered Err", false),
-    Err(densei64.NdErr.OutOfBounds(dim, index, size)) => {
+    Err(storage.NdError.OutOfBounds(dim, index, size)) => {
       s.eq("i64 overshoot dim", 1, dim);
       s.eq("i64 overshoot index", 5, index);
       s.eq("i64 overshoot size", 3, size);
     },
     Err(_) => s.isTrue("i64 overshoot: wrong variant", false),
   }
-  match i64a.reshape([3, 3]) {
+  match array.reshape(i64a, [3, 3]) {
     Ok(_) => s.isTrue("i64 reshape refusal answered Err", false),
-    Err(densei64.NdErr.SizeMismatch(want, got)) => {
+    Err(storage.NdError.SizeMismatch(want, got)) => {
       s.eq("i64 size mismatch want", 9, want);
       s.eq("i64 size mismatch got", 6, got);
     },
     Err(_) => s.isTrue("i64 reshape refusal: wrong variant", false),
   }
-  let mut i64s = match densei64.from([1, 2, 3, 4, 5, 6], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  fillSentinelI64(i64s);
-  match i64s.set([5, 0], -1) {
-    Ok(_) => s.isTrue("i64 refused set answered Err", false),
-    Err(_) => {},
-  }
-  sentinelIntactI64(s, "i64 refused set wrote nothing", i64s);
+  let i64s = build[i64]([1, 2, 3, 4, 5, 6], [2, 3]);
+  let tenW: i64 = 10;
+  fillSentinel[i64](i64s, tenW);
+  refusedSet[i64](s, "i64 refused set", i64s, [5, 0], tenW);
 
   println(s.report());
   s.exitCode()

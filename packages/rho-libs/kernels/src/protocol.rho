@@ -2111,6 +2111,10 @@ impl Cell for bool {
       buf.storeU8(i, 0);
     }
   }
+
+  fn zeroStore() -> byte {
+    return 0;
+  }
 }
 
 // ---------------------------------------------------------- tag spellings ---
