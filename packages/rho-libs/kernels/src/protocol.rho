@@ -261,7 +261,7 @@ pub trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
     }
     let aa = Self.absolute(a);
     let ab = Self.absolute(b);
-    let positive = (a > zero) == (b > zero);
+    let positive = a > zero == b > zero;
     if positive {
       if aa > hi / ab { return hi; }
       return a * b;
