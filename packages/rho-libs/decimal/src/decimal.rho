@@ -526,7 +526,7 @@ impl Dec {
     if self.neg && out.len() > self.scale {
       text += "-";
     }
-    for i in (self.scale + 1..out.len()).rev() {
+    for i in (self.scale..out.len()).rev() {
       text += "${out[i]}";
     }
     if self.scale > 0 {
@@ -583,7 +583,7 @@ impl Dec {
       sign = "-";
     }
     let mut int = "";
-    for i in (self.scale + 1..out.len()).rev() {
+    for i in (self.scale..out.len()).rev() {
       int += "${out[i]}";
       // A comma rides after every third digit counted from the units end,
       // never before the last (lowest) integer digit.

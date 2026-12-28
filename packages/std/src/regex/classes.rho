@@ -78,8 +78,15 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
       at -= 1;
     }
     sorted.push(CharRange { lo: 0, hi: 0 });
-    for j in (at + 1..sorted.len()).rev() {
+    // The shift stays a hand while on purpose: this function answers the
+    // comptime class-table constants too, and the comptime evaluator does
+    // not carry the range-method for headers ((0..n).rev(), .step()) — a
+    // plain literal range-for header it does carry (the CRC table builders
+    // run under it), a method-call header refuses E0211.
+    let mut j = sorted.len() - 1;
+    while j > at {
       sorted[j] = sorted[j - 1];
+      j -= 1;
     }
     sorted[at] = r;
   }
