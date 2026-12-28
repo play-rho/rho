@@ -44,6 +44,13 @@
  *   sample fills keep their pushes).
  * - The counter is dead after the loop: no read of it anywhere outside the
  *   rewritten region, so dropping its init and step writes loses nothing.
+ * - Every write the rewritten region leaves behind dies with it: the rewrite
+ *   deletes the whole span and the loop, so a write-once temp the region
+ *   writes must have no reader outside it (the counter's own law,
+ *   generalized — the lowerer's temps are per-site; the structured-SSA
+ *   engine's shared const rows refuse). The receiver's declare and the
+ *   allocation temp ride the emitted replacement; a re-derived const bound
+ *   rides the emitted fresh const.
  *
  * The helper's result feeds the same declare the allocation fed, so rc-insert
  * sees the ordinary shape (a heap producer consumed by a local) and the
@@ -188,8 +195,21 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     valWasm: string;
     tagLocal: number | undefined;
     nLocal: number;
+    /** The bound's resolved constant when its row rode the condition (the
+     * structured-SSA spelling), emitted fresh because the rewrite deletes
+     * the row's write. */
+    nConst: number | undefined;
   };
   const jobs: Job[] = [];
+  const contains = (instrs: IrInstr[], instr: IrInstr): boolean => {
+    for (const ins of instrs) {
+      if (ins === instr) return true;
+      if (ins.k === "if" && (contains(ins.then, instr) || contains(ins.else ?? [], instr))) return true;
+      if (ins.k === "while" && (contains(ins.condInstrs, instr) || contains(ins.body, instr))) return true;
+      if (ins.k === "blockScope" && contains(ins.body, instr)) return true;
+    }
+    return false;
+  };
 
   walkInstrs(fn.body, (instr, list, newArrPos) => {
     if (instr.k !== "call") return;
@@ -225,23 +245,42 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     }
     if (recv < 0 || whilePos < 0 || spanWrites.size === 0) return;
 
-    // -- the loop's counter: the local the condition loads and compares.
+    // -- the loop's counter: the local the condition loads and compares. Two
+    //    spellings: the lowerer's three-instruction form over fresh loads,
+    //    and the structured-SSA materializer's one-instruction direct-row
+    //    compare — the legalization dissolves the loads, so the counter and
+    //    the bound ARE the compared slots (the same pair of forms presize's
+    //    own matcher admits).
     const loop = list[whilePos] as Extract<IrInstr, { k: "while" }>;
     const cond = loop.condInstrs;
+    // An empty condition (a `while true` spelling the rewrites can never
+    // prove a counting shape for) is not the form — read the compare only
+    // when the condition carries one.
+    const cmp = cond.length > 0 ? cond[cond.length - 1] : undefined;
+    // Three condition spellings: the lowerer's three-instruction form over
+    // fresh loads, the structured-SSA materializer's one-instruction
+    // direct-row compare, and the direct compare preceded by the bound's
+    // own re-derived const row (the moved constprop sinks a literal bound
+    // into the condition it gates). The counter and the bound ARE the
+    // compared slots either way.
+    const direct = cond.length === 1 || (cond.length === 2 && cond[0]!.k === "const");
     if (
-      cond.length !== 3 ||
-      cond[0]!.k !== "loadLocal" ||
-      cond[1]!.k !== "loadLocal" ||
-      cond[2]!.k !== "binop" ||
-      cond[2]!.op !== "lt" ||
-      cond[2]!.wasm !== "i32" ||
-      cond[2]!.lhs !== cond[0]!.dst ||
-      cond[2]!.rhs !== cond[1]!.dst
+      cmp === undefined ||
+      cmp.k !== "binop" ||
+      cmp.op !== "lt" ||
+      cmp.wasm !== "i32" ||
+      (direct
+        ? cmp.lhs === cmp.rhs
+        : cond.length !== 3 ||
+          cond[0]!.k !== "loadLocal" ||
+          cond[1]!.k !== "loadLocal" ||
+          cmp.lhs !== cond[0]!.dst ||
+          cmp.rhs !== cond[1]!.dst)
     ) {
       return;
     }
-    const counter = cond[0]!.src;
-    const nLocal = cond[1]!.src;
+    const counter = direct ? cmp.lhs : (cond[0] as Extract<IrInstr, { k: "loadLocal" }>).src;
+    const nLocal = direct ? cmp.rhs : (cond[1] as Extract<IrInstr, { k: "loadLocal" }>).src;
     if (nLocal === counter || nLocal === recv) return;
 
     // The counting loop's counter is written exactly twice — its init in the
@@ -298,6 +337,12 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         stepWrites++;
         continue;
       }
+      // The structured-SSA materializer's direct-store step: the `binop`
+      // written straight into the counter's row, no storeLocal after it.
+      if (b.k === "binop" && b.dst === counter) {
+        stepWrites++;
+        continue;
+      }
       const scalar = b.k === "const" || b.k === "loadLocal" || b.k === "binop" || b.k === "declareLocal";
       if (!scalar) return; // nesting, control flow, anything heap: refuse
       const w = writerOf(b);
@@ -311,9 +356,15 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     if (val === undefined) return;
     if (uniformByte(val, stride) === undefined) return;
 
-    // The step's meaning: counter = counter + 1 through write-once temps.
-    const stepWrite = loop.body.find((b) => b.k === "storeLocal" && (b as { dst: number }).dst === counter) as Extract<IrInstr, { k: "storeLocal" }>;
-    const bin = producerOf.get(stepWrite.src);
+    // The step's meaning: counter = counter + 1 through write-once temps —
+    // or the structured-SSA materializer's direct store, where the step
+    // `binop` IS the write into the counter's row.
+    const stepWrite = loop.body.find(
+      (b): b is Extract<IrInstr, { k: "storeLocal" }> | Extract<IrInstr, { k: "binop" }> =>
+        (b.k === "storeLocal" && b.dst === counter) || (b.k === "binop" && b.dst === counter),
+    );
+    if (stepWrite === undefined) return;
+    const bin = stepWrite.k === "storeLocal" ? producerOf.get(stepWrite.src) : stepWrite;
     if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") return;
     const l = constOf(bin.lhs);
     const r = constOf(bin.rhs);
@@ -332,6 +383,54 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const regionReads = readCount(loop.condInstrs, counter) + readCount(loop.body, counter);
     if (readCount(fn.body, counter) !== regionReads) return;
 
+    // The structured-SSA spelling may write the bound's const row inside the
+    // condition this rewrite deletes: resolve the row's value and emit it
+    // fresh (a const is position-independent). A non-const bound row written
+    // inside the loop would strand the helper's count on a deleted write.
+    let nConst: number | undefined;
+    if (nLocal >= 0) {
+      const boundProd = producerOf.get(nLocal);
+      if (boundProd?.k === "const" && boundProd.wasm === "i32" && Number.isInteger(Number(boundProd.value))) {
+        nConst = Number(boundProd.value);
+      } else if (boundProd !== undefined && (contains(loop.condInstrs, boundProd) || contains(loop.body, boundProd))) {
+        return;
+      }
+    }
+
+    // Every write the deleted region leaves behind must die with it: the
+    // rewrite deletes the whole span (the allocation, the counter's init
+    // chain) and the loop (condition and body), so a write-once temp the
+    // region writes and code outside reads would strand on a deleted write.
+    // The lowerer's temps are per-site and never leave the region; the
+    // structured-SSA engine's value commons can share one const row across
+    // sites (a fill's paint value doubling as a later store's value or heap
+    // flag), and that spelling refuses here. The counter has its own dead
+    // law above; the receiver's declare and the allocation temp ride the
+    // emitted replacement; the bound row rides the emitted fresh const
+    // (nConst).
+    const regionReadsOf = (local: number): number => {
+      let n = readCount(loop.condInstrs, local) + readCount(loop.body, local);
+      if (loop.cond === local) n++; // the while's own condition operand
+      for (let p = newArrPos; p < whilePos; p++) n += readCount([list[p]!], local);
+      return n;
+    };
+    const regionWriteDead = (w: number): boolean =>
+      w === counter ||
+      w === recv ||
+      w === recvTemp ||
+      (w === nLocal && nConst !== undefined) ||
+      readCount(fn.body, w) === regionReadsOf(w);
+    for (const w of spanWrites.keys()) {
+      if (!regionWriteDead(w)) return;
+    }
+    for (const b of loop.condInstrs) {
+      const w = writerOf(b);
+      if (w !== undefined && !regionWriteDead(w)) return;
+    }
+    for (const b of loop.body) {
+      const w = writerOf(b);
+      if (w !== undefined && !regionWriteDead(w)) return;
+    }
     jobs.push({
       list,
       from: newArrPos,
@@ -343,6 +442,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       valWasm: val.wasm,
       tagLocal: instr.args[0],
       nLocal,
+      nConst,
     });
   });
 
@@ -374,17 +474,31 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     });
     const replacement: IrInstr[] = [
       { k: "const", dst: valTemp, wasm: "i32", value: paintByte },
-      {
-        k: "call",
-        dst: job.recvTemp,
-        func: job.helper,
-        args:
-          job.tagLocal !== undefined && job.helper !== "__rho_bytes_fill_new"
-            ? [job.tagLocal, valTemp, job.nLocal]
-            : [valTemp, job.nLocal],
-      },
-      { k: "declareLocal", local: job.recv, init: job.recvTemp },
     ];
+    let countTemp = job.nLocal;
+    if (job.nConst !== undefined) {
+      countTemp = fn.locals.length;
+      fn.locals.push({
+        index: countTemp,
+        name: "$fill.n",
+        type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
+        wasm: "i32",
+        heap: false,
+        isParam: false,
+        isTemp: true,
+      });
+      replacement.push({ k: "const", dst: countTemp, wasm: "i32", value: job.nConst });
+    }
+    replacement.push({
+      k: "call",
+      dst: job.recvTemp,
+      func: job.helper,
+      args:
+        job.tagLocal !== undefined && job.helper !== "__rho_bytes_fill_new"
+          ? [job.tagLocal, valTemp, countTemp]
+          : [valTemp, countTemp],
+    });
+    replacement.push({ k: "declareLocal", local: job.recv, init: job.recvTemp });
     editAt(job.list, { pos: job.from, deleteCount: job.to - job.from + 1, insert: replacement });
   }
   for (const [list, edits] of listEdits) applyListEdits(list, edits);
