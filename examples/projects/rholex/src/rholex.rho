@@ -610,7 +610,7 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
             bytesio.peek(src, pos) == 0x5F {
             pos += 1;
           }
-          msg = "invalid digit '" + visibleRange(src, pos - 1, pos) + "' in binary literal";
+          msg = "invalid digit '${visibleRange(src, pos - 1, pos)}' in binary literal";
         }
       }
     } else {
@@ -801,7 +801,7 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                         pos += 2;
                       } else {
                         msg = noteMsg(
-                          "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                          "unknown escape sequence '${visibleRange(src, pos + 1, pos + 2)}'",
                           msg,
                         );
                         pos += 2;
@@ -907,7 +907,7 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                         pos += 1;
                       } else {
                         msg = noteMsg(
-                          "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                          "unknown escape sequence '${visibleRange(src, pos + 1, pos + 2)}'",
                           msg,
                         );
                         pos += 2;
@@ -1039,7 +1039,7 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
           if isSimpleEsc(e) {
             pos += 1;
           } else {
-            msg = "unknown escape sequence '" + visibleRange(src, pos, pos + 1) + "'";
+            msg = "unknown escape sequence '${visibleRange(src, pos, pos + 1)}'";
             pos += 1;
           }
         }
