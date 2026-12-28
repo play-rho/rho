@@ -246,13 +246,13 @@ fn anyRoundTrips(
   cells: Array[byte],
   shape: Array[i32],
   tag: i32,
-) -> bool {
+) {
   let wrote = tensors.writeAnyTensor(a);
   let data: Bytes = match wrote {
     Ok(d) => d,
     Err(e) => {
       s.isTrue("${label}: write refused (${tensors.errMsg(e)})", false);
-      return false;
+      return;
     },
   };
   let read = tensors.readAnyTensor(data);
@@ -260,7 +260,7 @@ fn anyRoundTrips(
     Ok(h) => h,
     Err(e) => {
       s.isTrue("${label}: read refused (${tensors.errMsg(e)})", false);
-      return false;
+      return;
     },
   };
   // The reader always answers offset 0, so the handle's own bytes are the
@@ -276,11 +276,10 @@ fn anyRoundTrips(
     Ok(d) => d,
     Err(e) => {
       s.isTrue("${label}: re-write refused (${tensors.errMsg(e)})", false);
-      return false;
+      return;
     },
   };
   s.isTrue("${label}: re-write byte-identical", sameBytes(data, d2));
-  return ok;
 }
 
 // One any round trip from the row's raw cells through the handle's own
@@ -291,37 +290,33 @@ fn anyRowRoundTrips(
   cells: Array[byte],
   shape: Array[i32],
   tag: i32,
-) -> bool {
+) {
   let built = anyarray.fromCellBytes(cells, shape, tag);
   let a: anyarray.AnyArray = match built {
     Ok(h) => h,
     Err(_) => {
       s.isTrue("${label}: handle refused", false);
-      return false;
+      return;
     },
   };
-  return anyRoundTrips(s, label, a, cells, shape, tag);
+  anyRoundTrips(s, label, a, cells, shape, tag);
 }
 
 // One any round trip from a typed handle through `fromArray` — the
 // write-once copy the typed half's `toBytes` spells.
-fn anyFromRoundTrips[T: protocol.Dtype](
-  mut s: test.Suite,
-  label: string,
-  a: array.NdArray[T],
-) -> bool {
+fn anyFromRoundTrips[T: protocol.Dtype](mut s: test.Suite, label: string, a: array.NdArray[T]) {
   let built = anyarray.fromArray[T](a);
   let h: anyarray.AnyArray = match built {
     Ok(hh) => hh,
     Err(_) => {
       s.isTrue("${label}: fromArray refused", false);
-      return false;
+      return;
     },
   };
   let cells = anyarray.toBytes(h);
   let shp = anyarray.shape(h);
   let tag = anyarray.dtype(h);
-  return anyRoundTrips(s, label, h, cells, shp, tag);
+  anyRoundTrips(s, label, h, cells, shp, tag);
 }
 
 fn main() -> i32 {
@@ -332,98 +327,60 @@ fn main() -> i32 {
   // The cells ride each row's own little-endian byte law, taken from the
   // typed half's own `toBytes` — the two halves must agree for the round
   // trip to be the container's at all.
-  let ok64 = anyFromRoundTrips[f64](
-    s,
-    "any f64",
-    handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], shape),
-  );
-  s.isTrue("any f64 round trip ran", ok64);
-  let ok32 = anyFromRoundTrips[f32](
+  anyFromRoundTrips[f64](s, "any f64", handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], shape));
+  anyFromRoundTrips[f32](
     s,
     "any f32",
     handleOf[f32]([1.5f32, -2.0f32, 3.25f32, -0.5f32, 100.0f32, 0.125f32], shape),
   );
-  s.isTrue("any f32 round trip ran", ok32);
   let mut h16: Array[f16] = Array.new();
   for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
     h16.push(f16.fromF32(v));
   }
-  let ok16 = anyFromRoundTrips[f16](s, "any f16", handleOf[f16](h16, shape));
-  s.isTrue("any f16 round trip ran", ok16);
+  anyFromRoundTrips[f16](s, "any f16", handleOf[f16](h16, shape));
   let mut b16: Array[bf16] = Array.new();
   for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
     b16.push(bf16.fromF32(v));
   }
-  let okb16 = anyFromRoundTrips[bf16](s, "any bf16", handleOf[bf16](b16, shape));
-  s.isTrue("any bf16 round trip ran", okb16);
-  let oki16 = anyRowRoundTrips(
+  anyFromRoundTrips[bf16](s, "any bf16", handleOf[bf16](b16, shape));
+  anyRowRoundTrips(
     s,
     "any i16",
     [208byte, 138byte, 1byte, 0byte, 2byte, 0byte, 3byte, 0byte, 4byte, 0byte, 48byte, 117byte],
     shape,
     8,
   );
-  s.isTrue("any i16 round trip ran", oki16);
-  let oki32 = anyFromRoundTrips[i32](
-    s,
-    "any i32",
-    handleOf[i32]([-2000000000, 1, 2, 3, 4, 2000000000], shape),
-  );
-  s.isTrue("any i32 round trip ran", oki32);
-  let oki64 = anyFromRoundTrips[i64](
-    s,
-    "any i64",
-    handleOf[i64]([-5000000000, 1, 2, 3, 4, 5000000000], shape),
-  );
-  s.isTrue("any i64 round trip ran", oki64);
-  let oku16 = anyRowRoundTrips(
+  anyFromRoundTrips[i32](s, "any i32", handleOf[i32]([-2000000000, 1, 2, 3, 4, 2000000000], shape));
+  anyFromRoundTrips[i64](s, "any i64", handleOf[i64]([-5000000000, 1, 2, 3, 4, 5000000000], shape));
+  anyRowRoundTrips(
     s,
     "any u16",
     [0byte, 0byte, 1byte, 0byte, 255byte, 255byte, 3byte, 0byte, 4byte, 0byte, 42byte, 0byte],
     shape,
     12,
   );
-  s.isTrue("any u16 round trip ran", oku16);
-  let oku32 = anyFromRoundTrips[u32](
+  anyFromRoundTrips[u32](
     s,
     "any u32",
     handleOf[u32]([0u32, 1u32, 4294967295u32, 3u32, 4u32, 42u32], shape),
   );
-  s.isTrue("any u32 round trip ran", oku32);
-  let oku64 = anyFromRoundTrips[u64](
+  anyFromRoundTrips[u64](
     s,
     "any u64",
     handleOf[u64]([0u64, 1u64, 2u64, 18446744073709551615u64, 4u64, 12345678901234u64], shape),
   );
-  s.isTrue("any u64 round trip ran", oku64);
-  let okbyte = anyRowRoundTrips(
-    s,
-    "any byte",
-    [0byte, 1byte, 255byte, 3byte, 4byte, 42byte],
-    shape,
-    13,
-  );
-  s.isTrue("any byte round trip ran", okbyte);
-  let oki8 = anyRowRoundTrips(
-    s,
-    "any i8",
-    [128byte, 255byte, 0byte, 1byte, 127byte, 42byte],
-    shape,
-    9,
-  );
-  s.isTrue("any i8 round trip ran", oki8);
+  anyRowRoundTrips(s, "any byte", [0byte, 1byte, 255byte, 3byte, 4byte, 42byte], shape, 13);
+  anyRowRoundTrips(s, "any i8", [128byte, 255byte, 0byte, 1byte, 127byte, 42byte], shape, 9);
   let mut e4: Array[byte] = Array.new();
   for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
     e4.push(convert.encodeF8e4m3(v));
   }
-  let oke4 = anyRowRoundTrips(s, "any f8e4m3", e4, shape, 4);
-  s.isTrue("any f8e4m3 round trip ran", oke4);
+  anyRowRoundTrips(s, "any f8e4m3", e4, shape, 4);
   let mut e5: Array[byte] = Array.new();
   for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
     e5.push(convert.encodeF8e5m2(v));
   }
-  let oke5 = anyRowRoundTrips(s, "any f8e5m2", e5, shape, 5);
-  s.isTrue("any f8e5m2 round trip ran", oke5);
+  anyRowRoundTrips(s, "any f8e5m2", e5, shape, 5);
 
   // -- the complex rows: the any byte path agrees with the typed codec ----
   let z128: Array[complex.Complex128] = [
@@ -438,15 +395,7 @@ fn main() -> i32 {
     Bytes.new(),
   );
   let z128Cells = cellsOfRange(z128Typed, payloadAt(z128Typed), payloadLen(z128Typed));
-  let okz128 = anyRoundTrips(
-    s,
-    "any complex128",
-    anyOf(z128Cells, shape, 14),
-    z128Cells,
-    shape,
-    14,
-  );
-  s.isTrue("any complex128 round trip ran", okz128);
+  anyRoundTrips(s, "any complex128", anyOf(z128Cells, shape, 14), z128Cells, shape, 14);
   let z128Any = tensors.writeAnyTensor(anyOf(z128Cells, shape, 14)).unwrapOr(Bytes.new());
   s.isTrue("any complex128 file equals the typed file", sameBytes(z128Typed, z128Any));
   let z64: Array[complex.Complex64] = [
@@ -461,8 +410,7 @@ fn main() -> i32 {
     Bytes.new(),
   );
   let z64Cells = cellsOfRange(z64Typed, payloadAt(z64Typed), payloadLen(z64Typed));
-  let okz64 = anyRoundTrips(s, "any complex64", anyOf(z64Cells, shape, 15), z64Cells, shape, 15);
-  s.isTrue("any complex64 round trip ran", okz64);
+  anyRoundTrips(s, "any complex64", anyOf(z64Cells, shape, 15), z64Cells, shape, 15);
   let z64Any = tensors.writeAnyTensor(anyOf(z64Cells, shape, 15)).unwrapOr(Bytes.new());
   s.isTrue("any complex64 file equals the typed file", sameBytes(z64Typed, z64Any));
 
@@ -573,8 +521,7 @@ fn main() -> i32 {
       return 1;
     },
   };
-  let okZero = anyRoundTrips(s, "any zero-sized", zeroH, Array.new(), [2, 0, 3], 0);
-  s.isTrue("any zero-sized round trip ran", okZero);
+  anyRoundTrips(s, "any zero-sized", zeroH, Array.new(), [2, 0, 3], 0);
   let scalarCells: Array[byte] = [0byte, 0byte, 0byte, 0byte, 0byte, 0byte, 24byte, 64byte];
   let builtScalar = anyarray.fromCellBytes(scalarCells, Array.new(), 0);
   let scalarH: anyarray.AnyArray = match builtScalar {
@@ -584,8 +531,7 @@ fn main() -> i32 {
       return 1;
     },
   };
-  let okScalar = anyRoundTrips(s, "any rank-0", scalarH, scalarCells, Array.new(), 0);
-  s.isTrue("any rank-0 round trip ran", okScalar);
+  anyRoundTrips(s, "any rank-0", scalarH, scalarCells, Array.new(), 0);
   s.isTrue("any rank-0 keeps its rank", anyarray.rank(scalarH) == 0);
 
   // -- the wrong-tag refusals name the tag --------------------------------
