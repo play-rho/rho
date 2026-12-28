@@ -895,6 +895,49 @@ describe("threads tier: the shared arena proofs (kernels/shared)", { skip: proof
   });
 });
 
+// The ndarray handles over the workers' arena (tests/threads/ndarray/):
+// the host's two rules re-pinned through the Real rows' bounded doors —
+// a host write made through the handle between worker runs is seen by
+// the next run, a host read made through the handle after the flags sees
+// the published span — and the worker-outlives-buffer refusal observed
+// mid-run (main resets the arena under the parked worker; the worker's
+// re-validation answers the arena's law and writes nothing). The
+// trap-voiced refusals ride their own runs: the borrowing accessor over
+// a shared handle and the bracket over a stale span raise the invariant
+// trap carrying the typed error's ordinal, and the run ends — the legs
+// hold the status and the rendered record.
+describe("threads tier: the ndarray handles over the shared arena", { skip: proofsLoadSkip }, () => {
+  const ndDir = join(proofsDir, "ndarray");
+
+  it("the host rules over the handles and the worker-outlives-buffer refusal hold (rho run --workers 2)", (t) => {
+    for (let round = 0; round < 3; round++) {
+      const proof = runProof(["run", "--workers", "2", join(ndDir, "workers.rho")]);
+      if (proof.dead) {
+        t.skip(deadRunSkipReason(`ndarray workers round ${round}`, proof.attempts));
+        return;
+      }
+      const run = proof.run;
+      assert.equal(run.status, 0, `round ${round} failed: ${run.stderr}`);
+      assert.ok(
+        run.stdout.includes("ndworkers=ok hostwrite=seen hostread=handle stale=refused split=0"),
+        `round ${round} stdout: ${run.stdout}`,
+      );
+    }
+  });
+
+  it("the borrowing accessor over a shared handle raises the invariant trap naming NotPinnable (rho run)", () => {
+    const run = runCli(["run", join(ndDir, "trap-borrow.rho")]);
+    assert.equal(run.status, 1, `the trap ends the run: ${run.stderr}`);
+    assert.match(run.stderr, /library invariant failed \(14, 1\)/);
+  });
+
+  it("the bracket over a stale span raises the invariant trap naming SpanStale (rho run)", () => {
+    const run = runCli(["run", join(ndDir, "trap-stale.rho")]);
+    assert.equal(run.status, 1, `the trap ends the run: ${run.stderr}`);
+    assert.match(run.stderr, /library invariant failed \(15, 1\)/);
+  });
+});
+
 describe("threads tier: the soak", { skip: proofsLoadSkip }, () => {
   it("the two park/wake drivers answer identical output across five iterations each", () => {
     // pattern-generation advances a generation only past both ready flags
