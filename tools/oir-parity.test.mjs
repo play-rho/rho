@@ -6,9 +6,10 @@
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the
  * byte-identity fixture's enumeration, every `examples/*.rho`, every
- * `tests/examples/*.test.rho` suite, the dedicated parity pins) is the
- * explicit script: `node tools/oir-parity.mjs` (see that file's header
- * for the oracle and the corpus definition).
+ * `tests/examples/*.test.rho` suite, the dedicated parity pins — each
+ * at every opt level) over both SIMD axes is the explicit script:
+ * `node tools/oir-parity.mjs` (see that file's header for the oracle,
+ * the axes and the corpus definition).
  *
  * The subset exercises every parity dimension at least once: the
  * fixture's loop-bearing and RC-heavy examples at every opt level, the
@@ -18,7 +19,10 @@
  * (both pipelines must fail the run the same way with agreeing
  * pre-trap stdout), the i64 wrap-and-relay pin, the block-argument
  * join pin, and the tests/examples suites. The A/B switches' off build
- * rides both engines too.
+ * rides both engines too, and the SIMD-off axis's representative
+ * drives run in their own block: the baseline surface under both
+ * engines, and the E0300 refusal-agreement law for a SIMD-calling
+ * program.
  */
 
 import { describe, it } from "node:test";
@@ -41,7 +45,9 @@ const entryOf = (label) => {
 
 /**
  * The representative subset: one label list per corpus group. Every
- * label must exist in the corpus (a rename breaks the pin loudly).
+ * label must exist in the corpus (a rename breaks the pin loudly). The
+ * corpus's labels carry their opt level; the SIMD axis rides the
+ * comparison — the off-axis drives live in the SIMD block below.
  */
 const SUBSET = [
   // The fixture's loop-bearing and RC-heavy examples, at the levels the
@@ -62,11 +68,11 @@ const SUBSET = [
   "fixture/tests/basics.test.rho@speed",
   "fixture/tests/collections.test.rho@speed",
   // The whole-examples and pin-suite groups' representatives.
-  "examples/loops.rho",
-  "examples/bigint-counting.rho",
-  "examples/collections.rho",
-  "tests/examples/basics.test.rho",
-  "tests/examples/numbers-bits.test.rho",
+  "examples/loops.rho@speed",
+  "examples/bigint-counting.rho@speed",
+  "examples/collections.rho@speed",
+  "tests/examples/basics.test.rho@speed",
+  "tests/examples/numbers-bits.test.rho@speed",
 ];
 
 /**
@@ -76,16 +82,16 @@ const SUBSET = [
  * relay, the block-argument joins, the loop carry with break/continue).
  */
 const PIN_LABELS = [
-  "pin/float-nan-and-negzero",
-  "pin/float-f32-rounding",
-  "pin/float-nan-through-loop",
-  "pin/int-wrap-and-fold",
-  "pin/i64-relay-and-print",
-  "pin/if-join-block-args",
-  "pin/loop-carry-and-continue",
-  "pin/trap-oob-after-print",
-  "pin/trap-div-zero",
-  "pin/blockscope-and-nested-if",
+  "pin/float-nan-and-negzero@speed",
+  "pin/float-f32-rounding@speed",
+  "pin/float-nan-through-loop@speed",
+  "pin/int-wrap-and-fold@speed",
+  "pin/i64-relay-and-print@speed",
+  "pin/if-join-block-args@speed",
+  "pin/loop-carry-and-continue@speed",
+  "pin/trap-oob-after-print@speed",
+  "pin/trap-div-zero@speed",
+  "pin/blockscope-and-nested-if@speed",
 ];
 
 describe("oir differential gate (fast subset, both engines)", () => {
@@ -149,8 +155,40 @@ describe("oir differential gate (fast subset, both engines)", () => {
     // while-bearing bodies until the loop passes migrate — and the loops
     // fixture legalizes back byte-identical, which the sweep records as
     // fact.
-    const verdict = await parityEntry(entryOf("examples/casts-and-bytes.rho"));
+    const verdict = await parityEntry(entryOf("examples/casts-and-bytes.rho@speed"));
     assert.equal(verdict.class, "ok");
     assert.equal(verdict.bytesDiffer, true, "the OIR engine's point is to change bytes where it fires");
+  });
+});
+
+describe("oir differential gate (the SIMD-off axis)", () => {
+  // The baseline surface (build.features = []): the vectorizer stands
+  // down by capability and the checker refuses every SIMD call, so the
+  // off axis is the loop passes' own net — every loop still runs through
+  // the OIR-converted bodies with no v128 in the module. The drives here
+  // are the axis's representative slice; the full sweep runs the whole
+  // corpus on both axes.
+  it("a loop-bearing program's off build answers identically under both engines", async () => {
+    if (loadSkip !== false) return assert.ok(true, loadSkip);
+    for (const label of ["fixture/examples/loops@speed", "fixture/inline/vec-zip@speed"]) {
+      const verdict = await parityEntry(entryOf(label), "off");
+      assert.equal(verdict.class, "ok", `${label}: ${verdict.class} ${verdict.detail}`);
+      assert.equal(verdict.bytesDiffer, true, `${label}: the vectorizer's stand-down must not erase the OIR engine's own rewrite bytes`);
+    }
+  });
+
+  it("the none level's off build keeps the byte-identity law", async () => {
+    if (loadSkip !== false) return assert.ok(true, loadSkip);
+    const verdict = await parityEntry(entryOf("fixture/examples/loops@none"), "off");
+    assert.equal(verdict.class, "ok");
+    assert.equal(verdict.bytesDiffer, false, "both engines stand down at none — the bytes are the legacy bytes, off axis included");
+  });
+
+  it("a SIMD-calling program refuses identically under both engines (the surface law)", async () => {
+    if (loadSkip !== false) return assert.ok(true, loadSkip);
+    const verdict = await parityEntry(entryOf("examples/simd-lanes.rho@speed"), "off");
+    assert.equal(verdict.class, "simd-refused-both", `the off build's E0300 refusal is the surface law: ${verdict.class} ${verdict.detail}`);
+    const suiteVerdict = await parityEntry(entryOf("tests/examples/numbers-bits.test.rho@speed"), "off");
+    assert.equal(suiteVerdict.class, "simd-refused-both", `the raw-intrinsic suite refuses the same way: ${suiteVerdict.class}`);
   });
 });

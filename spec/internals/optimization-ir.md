@@ -360,8 +360,9 @@ decision above: the optimizer moves whole, and the move is in flight.
   queries instead of re-deriving per-shape recognizers.
 - **The pass moves are in flight in decision 4's order.** Each pass
   lands behind the differential gate (`tools/oir-parity.mjs`, fast leg
-  `tools/oir-parity.test.mjs`, comparing the corpus under both engines;
-  its A/B records live under `lab/results/`) and deletes its legacy file
-  in the same slice. `legacy` stays the default and the byte-identity
-  baseline until the last slice's gate clears; `--opt none` remains the
-  scalar oracle both engines are debugged against.
+  `tools/oir-parity.test.mjs` — the corpus at every opt level, SIMD on
+  and off, compared under both engines; its A/B records live under
+  `lab/results/`) and deletes its legacy file in the same slice.
+  `legacy` stays the default and the byte-identity baseline until the
+  last slice's gate clears; `--opt none` remains the scalar oracle both
+  engines are debugged against.
