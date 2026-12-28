@@ -182,3 +182,89 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe("perfsystem: the committed census record and its contract table (the gap-to-row mapping's laws)", () => {
+  const RECORD = join(REPO, "lab", "results", "perf-census.json");
+  const TABLE_JSON = join(REPO, "lab", "results", "perf-contract.json");
+  const TABLE_MD = join(REPO, "lab", "results", "perf-contract.md");
+
+  it("the committed contract table is the committed record's (the drift guard on the committed pair)", () => {
+    // The guard's mechanics run on temp records above; this pin holds the
+    // COMMITTED pair to the same law: perf-contract.{json,md} — the whole
+    // table INCLUDING the gap-to-row mapping section — regenerate byte for
+    // byte from the committed perf-census.json. A hand-edited mapping, or a
+    // record re-taken without regenerating the table, reds here.
+    const res = runCensus(["--check", RECORD]);
+    assert.equal(
+      res.status,
+      0,
+      `the committed contract table drifted from the committed record — regenerate with \`node lab/perf-system/census.mjs --contractOnly ${RECORD}\`:\n${res.stdout}\n${res.stderr}`,
+    );
+    assert.match(res.stdout, /contract table matches the record; findings: \d+/);
+  });
+
+  it("the mapping's shape: every promise-parity miss carries a filed gap or is itself a finding", () => {
+    const contract = JSON.parse(readFileSync(TABLE_JSON, "utf8"));
+    assert.ok(contract.gapRule, "the contract states the gap rule");
+    assert.ok(contract.rows.length >= 50, "the committed contract carries the surface's rows");
+    const findings = contract.findings ?? [];
+    for (const row of contract.rows) {
+      const parity = row.verdicts.parity;
+      if (parity.verdict !== "miss" || !row.promise) continue;
+      const key = `${row.family}/${row.op}@${row.bulk}`;
+      const filed = parity.gap !== null && parity.gap !== undefined;
+      const finding = findings.find(
+        (f) => f.row === `${row.family}/${row.op}` && (f.finding ?? "").includes(`n=${row.bulk}`),
+      );
+      assert.ok(
+        filed || finding,
+        `${key}: a promise-parity miss with no gap filed and no finding — the unfiled-miss law is broken in the committed contract`,
+      );
+      if (filed) {
+        assert.ok(parity.gap.tag, `${key}: the filed gap names its tag`);
+        assert.ok(parity.gap.note, `${key}: the filed gap states its evidence note`);
+      }
+    }
+    // The mapping's markdown section lists exactly the gap-tagged rows.
+    const md = readFileSync(TABLE_MD, "utf8");
+    const mapping = md.slice(md.indexOf("## The gap-to-row mapping"));
+    for (const row of contract.rows) {
+      const parity = row.verdicts.parity;
+      if (parity.gap === null || parity.gap === undefined) continue;
+      const key = `${row.family}/${row.op}@${row.bulk}`;
+      assert.ok(mapping.includes(`| ${key} |`), `the mapping table carries no row for ${key}`);
+    }
+  });
+
+  it("reclassifying a gap is a change to the record, not a remark", async () => {
+    // The mapping is a pure function of the record's measurements: the
+    // regeneration is deterministic, and moving a probe's reading moves the
+    // attribution with it — so a gap can only be re-tagged by re-taking (or
+    // amending) the record, and the drift guard above holds the committed
+    // table to exactly that record.
+    const contractMod = await import(pathToFileURL(join(REPO, "lab/perf-system/contract.mjs")).href);
+    const record = JSON.parse(readFileSync(RECORD, "utf8"));
+    const first = contractMod.generate(record);
+    const second = contractMod.generate(JSON.parse(JSON.stringify(record)));
+    assert.equal(first.markdown, second.markdown, "the regeneration is deterministic");
+    const tagged = first.contract.rows.filter((r) => r.verdicts.parity.gap?.tag === "per-call trait dispatch");
+    assert.ok(tagged.length >= 1, "the committed record attributes at least one row to the trait-dispatch probe");
+    const perturbed = JSON.parse(JSON.stringify(record));
+    const probe = perturbed.probes.mins["probes.trait-mac@n4096"];
+    assert.ok(probe && Number.isFinite(probe.off), "the trait-dispatch probe's reading exists");
+    probe.off = perturbed.probes.mins["probes.local-mac-len@n4096"].off;
+    const after = contractMod.generate(perturbed);
+    const beforeTags = new Map(tagged.map((r) => [`${r.family}/${r.op}@${r.bulk}`, r.verdicts.parity.gap.tag]));
+    for (const [key, tagBefore] of beforeTags) {
+      const [family, opAt] = [key.slice(0, key.lastIndexOf("/")), key.slice(key.lastIndexOf("/") + 1)];
+      const [op, bulk] = [opAt.slice(0, opAt.lastIndexOf("@")), Number(opAt.slice(opAt.lastIndexOf("@") + 1))];
+      const row = after.contract.rows.find((r) => r.family === family && r.op === op && r.bulk === bulk);
+      assert.ok(row, `the perturbed regeneration keeps the ${key} row`);
+      assert.notEqual(
+        row.verdicts.parity.gap?.tag,
+        tagBefore,
+        `${key}: the attribution follows the probe's reading — reclassifying the gap required a record change, never a remark`,
+      );
+    }
+  });
+});

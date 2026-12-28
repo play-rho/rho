@@ -186,7 +186,7 @@ export function generate(record) {
       // the census's families block is not carried per op; the
       // contract reads the registry live (the drift guard pins the
       // record against the same registry the drivers came from).
-      const decl = DECLARED.get(`${familyId}/${opId}`) ?? { opClass: "elementwise", accelerated: false, memoryBound: false, allocating: false };
+      const decl = declaredFor(familyId, opId);
       const isComputeHeavy = COMPUTE_HEAVY.has(decl.opClass);
 
       const offMs = mins.off;
@@ -467,7 +467,24 @@ function renderMarkdown(contract) {
 
 /** The declared classes, read from the registry the drivers came from
  * (the census record carries the readings; the contract carries the
- * declarations — the drift guard pins the two together). */
+ * declarations — the drift guard pins the two together).
+ *
+ * The registry's family ids are the surface's CURRENT spellings; a record
+ * taken before a mechanical renaming still judges by the same declarations.
+ * The consolidated ndarray's adoption renamed three families without
+ * touching the operations (the four dense faces became the generic
+ * modules): the alias table bridges a record's pre-adoption family id to
+ * the registry's current one, and the one operation the consolidation
+ * renamed (the in-place scale is the generic face's mulScalarInto — same
+ * class, same flags). A renaming that is NOT mechanical — a family whose
+ * operations changed — must not land here; it is a record change: re-take
+ * the census and regenerate the table. */
+const FAMILY_ALIASES = new Map([
+  ["ndarray-dense-f64", "ndarray-numeric-f64"],
+  ["ndarray-densef32-f32", "ndarray-numeric-f32"],
+  ["ndarray-linalg-f64", "ndarray-linalggeneric-f64"],
+]);
+const OP_ALIASES = new Map([["ndarray-dense-f64/scaleInPlace", "mulScalarInto"]]);
 import { buildFamilies } from "./registry.mjs";
 const DECLARED = (() => {
   const map = new Map();
@@ -478,3 +495,22 @@ const DECLARED = (() => {
   }
   return map;
 })();
+function declaredFor(familyId, opId) {
+  const direct = DECLARED.get(`${familyId}/${opId}`);
+  if (direct) return direct;
+  const famAlias = FAMILY_ALIASES.get(familyId);
+  if (famAlias) {
+    const viaFam = DECLARED.get(`${famAlias}/${opId}`);
+    if (viaFam) return viaFam;
+  }
+  const opAlias = OP_ALIASES.get(`${familyId}/${opId}`);
+  if (opAlias) {
+    const viaOp = DECLARED.get(`${familyId}/${opAlias}`);
+    if (viaOp) return viaOp;
+    if (famAlias) {
+      const viaBoth = DECLARED.get(`${famAlias}/${opAlias}`);
+      if (viaBoth) return viaBoth;
+    }
+  }
+  return { opClass: "elementwise", accelerated: false, memoryBound: false, allocating: false };
+}

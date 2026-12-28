@@ -188,6 +188,34 @@ const POST_STEP = `fn main() -> i32 {
   0
 }`;
 
+/** The strided walk: the index composes the loop's induction by 2, so the
+ * composed high end reaches past the receiver's length (`2*n - 2 >= n`
+ * from two elements on) — the whole-window gate refuses it and the check
+ * stays, exactly the stride class the contiguity fact's own corruption
+ * seam pins at the facts layer (oir-facts.test.ts). */
+const STRIDED = `fn sumStrided(a: Array[i32], n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < n {
+    s += a.get(i * 2);
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(64, 0);
+  let mut i = 0;
+  while i < 64 {
+    a.set(i, i);
+    i += 1;
+  }
+  print(sumStrided(a, 16));
+  print(sumStrided(a, 32));
+  print(sumStrided(a, 33));
+  0
+}`;
+
 /** The slice view's check group: the elision deletes the inline check run
  * (the compare chain plus the trap branch) the lowerer spells per access. */
 const SLICE_WALK = `fn sliceSum(s: Slice[i32]) -> i32 {
@@ -352,6 +380,34 @@ describe("oir-bounds: the window proofs through the real pipeline", () => {
     assert.equal(a.ended, b.ended);
     assert.ok(countCalls(oir.ir!.funcs.find((f) => f.name === "main")!, "rho_array_get_unchecked") === 0, "the post-step site keeps its check");
     assert.deepEqual(b.record, a.record, "the kept check's trap agrees record for record");
+  });
+
+  it("a strided walk keeps its checks: the composed stride reaches past the length, so the window gate refuses", async () => {
+    const oir = compile(STRIDED, { opt: "speed", optPipeline: "oir" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    assert.equal(
+      countAll(oir.ir!, "rho_array_get_unchecked"),
+      0,
+      "the strided access keeps its checked read everywhere: no whole-window rename past a stride the length cannot bound",
+    );
+    assert.ok(
+      countAll(oir.ir!, "rho_array_get") >= 1,
+      "the checked get stays spelled (the walk still bounds-checks every access)",
+    );
+    // No prelude in the walk itself: the bound is a parameter AND the
+    // index strides, so route B's qualifying body refuses — the walk
+    // spells no trap of its own, its check stays the runtime call's.
+    const sumStrided = oir.ir!.funcs.find((f) => f.name === "sumStrided")!;
+    assert.equal(countCalls(sumStrided, "__rho_trap"), 0, "no prelude trap is spelled in the strided walk");
+    // In range the walk answers the legacy oracle's sums; out of range it
+    // traps where the oracle traps, with the same record.
+    const legacy = compile(STRIDED, { opt: "speed" });
+    assert.equal(legacy.ok, true);
+    const a = await runModule(legacy.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.out, b.out, "the kept checks answer the oracle's sums");
+    assert.equal(a.ended, b.ended);
+    assert.deepEqual(b.record, a.record, "the trap record agrees word for word");
   });
 
   it("the slice view's inline check group deletes and the walk answers identically", async () => {
