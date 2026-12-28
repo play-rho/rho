@@ -131,14 +131,14 @@ the within-record ratios are the only claims, as the record's
 | shape | niter=1 (saxpy itself, 400 rounds) | niter=32 (compute-bound, 24 rounds) |
 | --- | --- | --- |
 | serial | 1.0x | 1.0x |
-| copying pool (2 workers) | 3.75x **slower** than serial | 1.59x slower |
-| shared zero-copy (2 workers) | **0.86x serial, 0.23x of the copying pool** | 0.91x serial, 0.57x of the copying pool |
+| copying pool (2 workers) | 4.90x **slower** than serial | 0.93x (the leg's churn guard named it unstable that take) |
+| shared zero-copy (2 workers) | **0.84x serial, 0.17x of the copying pool** | 0.76x serial, 0.81x of the copying pool |
 
 The table is the whole argument: the copying pool pays three atomic-word
 passes over every element plus a handshake per chunk, which erases the
-second core for any kernel that is not compute-heavy (3.75x slower than
+second core for any kernel that is not compute-heavy (4.90x slower than
 just running it serially), while the shared buffer keeps it — one plain
-pass, two cores, 0.86x of serial (the leg also skips the heap arrays'
+pass, two cores, 0.84x of serial (the leg also skips the heap arrays'
 bounds-checked indexing, which is where its edge over the serial leg's
 1.0 comes from). The record carries the absolute walls, the batches, the
 spawn baseline and the churn guards beside these ratios.

@@ -68,8 +68,9 @@ are the claims):
 | copying pool (2 workers) | 4.64x **slower** than serial | 1.74x slower |
 | arena, published surface (2 workers) | **0.92x serial, 0.20x of the copying pool** | 0.94x serial, 0.54x of the copying pool |
 
-Beside the probe's committed ratios (copying 3.75x / shared 0.86x
-memory-bound; 1.59x / 0.91x compute-bound, also taken under load), the
+Beside the probe's committed ratios (copying 4.90x / shared 0.84x
+memory-bound; 0.93x churn-named / 0.76x compute-bound, also taken under
+load), the
 published surface keeps the zero-copy win: the copying pool erases the
 second core for any kernel that is not compute-heavy, and the shared
 spans are the only path that keeps it.

@@ -1,0 +1,327 @@
+// Lab harness source (lab/threads-arms/run.mjs compiles and drives it):
+// the GEMM family's three legs over one module — mode 0 the arm's serial
+// rows walk over the arena spans, mode 1 the pooled copy-free driver
+// (gemm.matmulSharedF64, one publish per round), mode 2 the COPYING POOL
+// (b resident in the region, a streamed in row-blocks, the workers
+// computing their slice of each out block over the region's words, the
+// copy back into the heap product). t() (the square row/column count)
+// and reps() are the const functions the harness rewrites per sweep
+// point; k is fixed at 64. The mode is a REGION CELL main stores before
+// the first publish. The workers branch on the mode cell per chunk:
+// mode 1 runs the arm's worker face over the spans, mode 2 maps its
+// slice of the out block's cells over the region's atomic words.
+// benchSetup / benchRun(mode) are the harness's doors; benchRun leaves
+// the run's checksum in the region (db+40, an i64) for the untimed
+// pilot to read — the exactness gate (serial, pooled and copying print
+// ONE checksum: every out cell takes the k-ascending chain whatever the
+// surface).
+import "kernels/gemm";
+import "kernels/shared";
+import "kernels/vector";
+import "std/atomic";
+import "std/parallel";
+
+fn t() -> i32 {
+  192
+}
+
+fn reps() -> i32 {
+  8
+}
+
+fn workers() -> i32 {
+  2
+}
+
+fn kdim() -> i32 {
+  64
+}
+
+// The copying leg's row-block width (32 rows: a block 16 KiB, out block
+// 64 KiB at n=256 — b stays resident beside them).
+const RB: i32 = 32;
+
+const DB_MODE: i32 = 0;
+
+const DB_M: i32 = 4;
+
+const DB_K: i32 = 8;
+
+const DB_N: i32 = 12;
+
+const DB_OUT: i32 = 16;
+
+const DB_A: i32 = 20;
+
+const DB_B: i32 = 24;
+
+const DB_GEN: i32 = 28;
+
+const DB_ARENA: i32 = 32;
+
+const DB_VERDICT0: i32 = 36;
+
+// The checksum cell is an i64 the doors store ATOMICALLY over the shared
+// memory: it sits 8-aligned (an atomic access traps on a shared memory
+// when the address misses the width's natural alignment).
+const DB_CHECK: i32 = 72;
+
+const DB_SETUP: i32 = 60;
+
+const DB_SEQ: i32 = 64;
+
+const DB_BRES: i32 = 48;
+
+const DB_ABLK: i32 = 52;
+
+const DB_OBLK: i32 = 56;
+
+// The copying staging (b resident, the a row-block, the out block) rides
+// the data area from STAGE0, past the program's DB cell block — the chunk
+// bytes never overlap the cells the doors and the workers read.
+const STAGE0: i32 = 1024;
+
+const STAGE: i32 = 393216;
+
+const REGION_BYTES: i32 = 16777216;
+
+const ARENA_BYTES: i32 = 3932160;
+
+#[cfg(threads)]
+pub fn benchSetup(mode: i32) -> i32 {
+  let m = t();
+  let kk = kdim();
+  let n = t();
+  let db = parallel.dataBase();
+  if atomic.loadI32(db + DB_SETUP) == 0 {
+    let arena = shared.arenaInit(db + STAGE, ARENA_BYTES);
+    atomic.storeI32(db + DB_ARENA, db + STAGE);
+    atomic.storeI32(db + DB_SETUP, 1);
+  }
+  let arena = shared.SharedArena { base: db + STAGE };
+  arena.reset();
+  let spA = allocSpan(arena, m * kk * 8, "a");
+  let spB = allocSpan(arena, kk * n * 8, "b");
+  let spOut = allocSpan(arena, m * n * 8, "out");
+  spanFill(shared.spanBase(spA), m * kk, 123456789);
+  spanFill(shared.spanBase(spB), kk * n, 765432109);
+  atomic.storeI32(db + DB_MODE, mode);
+  atomic.storeI32(db + DB_M, m);
+  atomic.storeI32(db + DB_K, kk);
+  atomic.storeI32(db + DB_N, n);
+  atomic.storeI32(db + DB_OUT, shared.spanBase(spOut));
+  atomic.storeI32(db + DB_A, shared.spanBase(spA));
+  atomic.storeI32(db + DB_B, shared.spanBase(spB));
+  atomic.storeI32(db + DB_GEN, shared.spanGeneration(spOut));
+  atomic.storeI32(db + DB_VERDICT0, 0);
+  atomic.storeI32(db + DB_VERDICT0 + 4, 0);
+  // The copying leg's staging (b resident, then the a block, then the
+  // out block) rides the data area from STAGE0.
+  atomic.storeI32(db + DB_BRES, parallel.dataBase() + STAGE0);
+  atomic.storeI32(db + DB_ABLK, parallel.dataBase() + STAGE0 + kk * n * 8 + 1024);
+  atomic.storeI32(db + DB_OBLK, parallel.dataBase() + STAGE0 + kk * n * 8 + RB * kk * 8 + 2048);
+  return 0;
+}
+
+fn allocSpan(arena: shared.SharedArena, byteLen: i32, what: string) -> shared.NdSpan {
+  let mut out = shared.NdSpan { base: 0, byteLen: 0, generation: 0, arena: 0 };
+  match arena.alloc(byteLen) {
+    Ok(s) => {
+      out = s;
+    },
+    Err(e) => unreachable("the arena holds ${what}: ${vector.errMsg(e)}"),
+  }
+  return out;
+}
+
+fn spanFill(base: i32, count: i32, seed: i32) {
+  let one: f64 = 1.0;
+  let scale: f64 = one / 8388608.0;
+  let half: f64 = one / 2.0;
+  let mut state: i32 = seed;
+  let mut i = 0;
+  while i < count {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    shared.storeF64(base + i * 8, u as f64 * scale - half);
+    i += 1;
+  }
+}
+
+#[cfg(threads)]
+pub fn benchRun(mode: i32, reps: i32) -> i32 {
+  let m = t();
+  let kk = kdim();
+  let n = t();
+  let w = workers();
+  let db = parallel.dataBase();
+  let arena = shared.SharedArena { base: db + STAGE };
+  let spOut = shared.NdSpan { base: atomic.loadI32(db + DB_OUT), byteLen: m * n * 8, generation: atomic.loadI32(db + DB_GEN), arena: db + STAGE };
+  let spA = shared.NdSpan { base: atomic.loadI32(db + DB_A), byteLen: m * kk * 8, generation: atomic.loadI32(db + DB_GEN), arena: db + STAGE };
+  let spB = shared.NdSpan { base: atomic.loadI32(db + DB_B), byteLen: kk * n * 8, generation: atomic.loadI32(db + DB_GEN), arena: db + STAGE };
+  if mode == 1 {
+    // The driver's parallel path, forced for the sweep (the wired
+    // matmulSharedF64 would run its serial arm below the recorded
+    // threshold): publish, wait; the workers carry the faces.
+    let mut r = 0;
+    while r < reps {
+      let seq = atomic.addI32(db + DB_SEQ, 1) + 1;
+      parallel.publishChunk(seq, m * n);
+      parallel.waitChunk();
+      r += 1;
+    }
+    let v0 = atomic.loadI32(db + DB_VERDICT0);
+    let v1 = atomic.loadI32(db + DB_VERDICT0 + 4);
+    if v0 != 0 || v1 != 0 {
+      print("FAIL worker verdicts ${v0},${v1}");
+      return 1;
+    }
+  } else if mode == 0 {
+    let mut r = 0;
+    while r < reps {
+      let verdict = gemm.matmulSharedRowsF64(spOut, spA, spB, m, kk, n, 0, m);
+      if verdict != 0 {
+        unreachable("the serial rows walk refused");
+      }
+      r += 1;
+    }
+  } else {
+    // THE COPYING POOL: b resident in the region, a streamed in
+    // row-blocks, the pool computing each block's out cells over the
+    // region's words, the block copied back into the heap product.
+    let bRes = atomic.loadI32(db + DB_BRES);
+    let aBlk = atomic.loadI32(db + DB_ABLK);
+    let oBlk = atomic.loadI32(db + DB_OBLK);
+    let mut i = 0;
+    while i < kk * n {
+      atomic.storeI64(bRes + i * 8, shared.loadF64(shared.spanBase(spB) + i * 8).toBits());
+      i += 1;
+    }
+    let mut ha: Array[f64] = Array.new(m * kk, 0.0);
+    let mut hout: Array[f64] = Array.new(m * n, 0.0);
+    i = 0;
+    while i < m * kk {
+      ha[i] = shared.loadF64(shared.spanBase(spA) + i * 8);
+      i += 1;
+    }
+    let rowBlocks = (m + RB - 1) / RB;
+    let mut r = 0;
+    while r < reps {
+      let mut blk = 0;
+      while blk < rowBlocks {
+        let r0 = blk * RB;
+        let rows = parallel.chunkLen(m, RB, blk);
+        let seq = atomic.addI32(db + DB_SEQ, 1) + 1;
+        i = 0;
+        while i < rows * kk {
+          atomic.storeI64(aBlk + i * 8, ha[r0 * kk + i].toBits());
+          i += 1;
+        }
+        parallel.publishChunk(seq, rows * n);
+        parallel.waitChunk();
+        i = 0;
+        while i < rows * n {
+          hout[r0 * n + i] = f64.fromBits(atomic.loadI64(oBlk + i * 8));
+          i += 1;
+        }
+        blk += 1;
+      }
+      r += 1;
+    }
+    // The run's checksum (the untimed pilot reads it from the region):
+    // the raw i64 bit patterns accumulated in the i64 wrap — the same ring
+    // the JS replica's asIntN accumulation spells (the f32 zero-extend
+    // correction would corrupt a 64-bit pattern here).
+    let mut acc: i64 = 0;
+    i = 0;
+    while i < m * n {
+      acc += hout[i].toBits();
+      i += 1;
+    }
+    atomic.storeI64(db + DB_CHECK, acc);
+    return 0;
+  }
+  // The span legs' checksum over the product span: the raw i64 bit
+  // patterns in the i64 wrap — the replica's ring (see the copying leg).
+  let mut acc: i64 = 0;
+  let outBase = shared.spanBase(spOut);
+  let mut i = 0;
+  while i < m * n {
+    acc += shared.loadF64(outBase + i * 8).toBits();
+    i += 1;
+  }
+  atomic.storeI64(db + DB_CHECK, acc);
+  return 0;
+}
+
+/// The harness's door into the region cells (the checksum and verdict
+/// words the doors leave behind).
+#[cfg(threads)]
+pub fn dbBase() -> i32 {
+  return parallel.dataBase();
+}
+
+#[cfg(threads)]
+pub fn benchEnd() -> i32 {
+  parallel.shutdown();
+  return 0;
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let db = parallel.dataBase();
+  let mut seen = 0;
+  let mut running = true;
+  while running {
+    let seq = parallel.waitGo(seen);
+    if seq < 0 {
+      running = false;
+    } else {
+      let mode = atomic.loadI32(db + DB_MODE);
+      let m = atomic.loadI32(db + DB_M);
+      let kk = atomic.loadI32(db + DB_K);
+      let n = atomic.loadI32(db + DB_N);
+      if mode == 1 {
+        let gen = atomic.loadI32(db + DB_GEN);
+        let arenaBase = atomic.loadI32(db + DB_ARENA);
+        let out = shared.NdSpan { base: atomic.loadI32(db + DB_OUT), byteLen: m * n * 8, generation: gen, arena: arenaBase };
+        let a = shared.NdSpan { base: atomic.loadI32(db + DB_A), byteLen: m * kk * 8, generation: gen, arena: arenaBase };
+        let b = shared.NdSpan { base: atomic.loadI32(db + DB_B), byteLen: kk * n * 8, generation: gen, arena: arenaBase };
+        let r0 = parallel.sliceStart(m, workers(), workerId);
+        let rows = parallel.sliceLen(m, workers(), workerId);
+        let verdict = gemm.matmulSharedRowsF64(out, a, b, m, kk, n, r0, rows);
+        if verdict != 0 {
+          atomic.storeI32(db + DB_VERDICT0 + workerId * 4, verdict);
+        }
+      } else {
+        // THE COPYING POOL'S WORKER HALF: the slice of the out block's
+        // cells over the region's atomic words, the k-ascending chain in
+        // fromBits/toBits pairs.
+        let count = parallel.currentCount();
+        let bRes = atomic.loadI32(db + DB_BRES);
+        let aBlk = atomic.loadI32(db + DB_ABLK);
+        let oBlk = atomic.loadI32(db + DB_OBLK);
+        let start = parallel.sliceStart(count, workers(), workerId);
+        let end = start + parallel.sliceLen(count, workers(), workerId);
+        let mut idx = start;
+        while idx < count && idx < end {
+          let row = idx / n;
+          let col = idx - row * n;
+          let mut acc: f64 = 0.0;
+          let mut p = 0;
+          while p < kk {
+            let av = f64.fromBits(atomic.loadI64(aBlk + (row * kk + p) * 8));
+            let bv = f64.fromBits(atomic.loadI64(bRes + (p * n + col) * 8));
+            acc = acc + av * bv;
+            p += 1;
+          }
+          atomic.storeI64(oBlk + idx * 8, acc.toBits());
+          idx += 1;
+        }
+      }
+      parallel.arrive(workers());
+      seen = seq;
+    }
+  }
+  0
+}

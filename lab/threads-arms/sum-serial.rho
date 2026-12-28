@@ -1,0 +1,46 @@
+// Lab harness source (lab/threads-arms/run.mjs compiles and drives it):
+// the FLOAT REDUCTION family's plain-build serial twin — a heap array,
+// the kernels library's own reduce.sum (the blocked fixed order) over
+// the same LCG words the threads module's span carries, one checksum
+// line (the sum's raw i64 bits). This is the engine-parity leg's
+// module: the V8 rows time main(); the wasmtime rows subtract the
+// two-pass spawn wall and hold the same line.
+import "kernels/reduce";
+import "kernels/vector";
+
+fn n() -> i32 {
+  262144
+}
+
+fn reps() -> i32 {
+  20
+}
+
+fn main() -> i32 {
+  let n = n();
+  let reps = reps();
+  let mut hx: Array[f64] = Array.new(n, 0.0);
+  let one: f64 = 1.0;
+  let scale: f64 = one / 8388608.0;
+  let half: f64 = one / 2.0;
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    hx[i] = u as f64 * scale - half;
+    i += 1;
+  }
+  let rx = hx[0..n];
+  let mut r = 0;
+  while r < reps {
+    match reduce.sum[f64](rx[0..n]) {
+      Ok(_) => {},
+      Err(e) => unreachable("sum refused: ${vector.errMsg(e)}"),
+    }
+    r += 1;
+  }
+  let bits = reduce.sum[f64](rx[0..n]).unwrapOr(0.0).toBits();
+  print("checksum ${bits}");
+  return 0;
+}
