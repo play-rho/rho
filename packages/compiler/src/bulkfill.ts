@@ -225,23 +225,32 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     }
     if (recv < 0 || whilePos < 0 || spanWrites.size === 0) return;
 
-    // -- the loop's counter: the local the condition loads and compares.
+    // -- the loop's counter: the local the condition loads and compares. Two
+    //    spellings: the lowerer's three-instruction form over fresh loads,
+    //    and the structured-SSA materializer's one-instruction direct-row
+    //    compare — the legalization dissolves the loads, so the counter and
+    //    the bound ARE the compared slots (the same pair of forms presize's
+    //    own matcher admits).
     const loop = list[whilePos] as Extract<IrInstr, { k: "while" }>;
     const cond = loop.condInstrs;
+    const cmp = cond[cond.length - 1]!;
+    const direct = cond.length === 1;
     if (
-      cond.length !== 3 ||
-      cond[0]!.k !== "loadLocal" ||
-      cond[1]!.k !== "loadLocal" ||
-      cond[2]!.k !== "binop" ||
-      cond[2]!.op !== "lt" ||
-      cond[2]!.wasm !== "i32" ||
-      cond[2]!.lhs !== cond[0]!.dst ||
-      cond[2]!.rhs !== cond[1]!.dst
+      cmp.k !== "binop" ||
+      cmp.op !== "lt" ||
+      cmp.wasm !== "i32" ||
+      (direct
+        ? cmp.lhs === cmp.rhs
+        : cond.length !== 3 ||
+          cond[0]!.k !== "loadLocal" ||
+          cond[1]!.k !== "loadLocal" ||
+          cmp.lhs !== cond[0]!.dst ||
+          cmp.rhs !== cond[1]!.dst)
     ) {
       return;
     }
-    const counter = cond[0]!.src;
-    const nLocal = cond[1]!.src;
+    const counter = direct ? cmp.lhs : (cond[0] as Extract<IrInstr, { k: "loadLocal" }>).src;
+    const nLocal = direct ? cmp.rhs : (cond[1] as Extract<IrInstr, { k: "loadLocal" }>).src;
     if (nLocal === counter || nLocal === recv) return;
 
     // The counting loop's counter is written exactly twice — its init in the
@@ -298,6 +307,12 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         stepWrites++;
         continue;
       }
+      // The structured-SSA materializer's direct-store step: the `binop`
+      // written straight into the counter's row, no storeLocal after it.
+      if (b.k === "binop" && b.dst === counter) {
+        stepWrites++;
+        continue;
+      }
       const scalar = b.k === "const" || b.k === "loadLocal" || b.k === "binop" || b.k === "declareLocal";
       if (!scalar) return; // nesting, control flow, anything heap: refuse
       const w = writerOf(b);
@@ -311,9 +326,15 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     if (val === undefined) return;
     if (uniformByte(val, stride) === undefined) return;
 
-    // The step's meaning: counter = counter + 1 through write-once temps.
-    const stepWrite = loop.body.find((b) => b.k === "storeLocal" && (b as { dst: number }).dst === counter) as Extract<IrInstr, { k: "storeLocal" }>;
-    const bin = producerOf.get(stepWrite.src);
+    // The step's meaning: counter = counter + 1 through write-once temps —
+    // or the structured-SSA materializer's direct store, where the step
+    // `binop` IS the write into the counter's row.
+    const stepWrite = loop.body.find(
+      (b): b is Extract<IrInstr, { k: "storeLocal" }> | Extract<IrInstr, { k: "binop" }> =>
+        (b.k === "storeLocal" && b.dst === counter) || (b.k === "binop" && b.dst === counter),
+    );
+    if (stepWrite === undefined) return;
+    const bin = stepWrite.k === "storeLocal" ? producerOf.get(stepWrite.src) : stepWrite;
     if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") return;
     const l = constOf(bin.lhs);
     const r = constOf(bin.rhs);
