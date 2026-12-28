@@ -589,41 +589,13 @@ return class extends Base {
       }
       return;
     }
-    // The associated-type projection (`T.Item`): the head is a type
-    // parameter of the declaration and the tail names an associated type one
-    // of its bound traits declares. A head in scope whose bounds declare no
-    // such member refuses here — the pointed voice for a projection that
-    // names nothing (the resolution-time check carries the same law).
+    // The associated-type projection (`T.Item`, `T.Compute.Vec`): the
+    // declaration-time chain walk lives beside the resolution-time twin in
+    // checker/assoc.ts, so both read the same bounds and supertrait closure.
     if (te.typeArgs.length === 0 && te.name.includes(".")) {
-      const dot = te.name.indexOf(".");
-      const head = te.name.slice(0, dot);
-      const member = te.name.slice(dot + 1);
+      const head = te.name.slice(0, te.name.indexOf("."));
       if (params.includes(head)) {
-        const bound = bounds?.find((b) => b.param === head);
-        // The bound's traits and their supertraits: every trait the bound
-        // reaches offers its members to the projections the declaration's
-        // types spell (`T.Store` under `[T: Dtype]` reads Cell's member).
-        const closure: string[] = [];
-        for (const t of bound?.traits ?? []) {
-          if (!this.traits.has(t.name)) continue;
-          if (!closure.includes(t.name)) closure.push(t.name);
-          for (const sup of this.supertraitClosure(t.name)) {
-            if (this.traits.has(sup) && !closure.includes(sup)) closure.push(sup);
-          }
-        }
-        const emptyTrait: TraitDecl = { kind: "TraitDecl", isPub: true, name: "<error>", nameSpan: { start: 0, end: 0 }, methods: [], span: { start: 0, end: 0 } };
-        const declaring = closure.filter(
-          (t) => this.assocMemberOf(this.traits.get(t) ?? emptyTrait, member) === "type",
-        );
-        if (declaring.length === 0) {
-          this.error(
-            bound === undefined
-              ? `the projection '${te.name}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to '${head}' on the declaration`
-              : `no bound of '${head}' declares an associated type '${member}' — the bound traits (${closure.map((t) => `'${t}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`,
-            te.span,
-            "E0207",
-          );
-        }
+        this.validateProjectionInScope(te.name, head, bounds?.find((b) => b.param === head), te.span);
         return;
       }
     }

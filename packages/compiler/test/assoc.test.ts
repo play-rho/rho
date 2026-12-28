@@ -664,3 +664,65 @@ describe("the audit's named stragglers beside the assoc surface", () => {
     );
   });
 });
+
+describe("the 2026 audit cure: deep projection chains in declaration types", () => {
+  it("a two-deep projection chain resolves in parameter, return and struct-field positions", async () => {
+    await runMain(
+      `
+      trait Cell { type Store; }
+      trait Numeric {
+        type Acc;
+        type Real;
+        type Vec;
+        const LANES: i32;
+      }
+      trait Dtype: Cell {
+        type Compute: Numeric;
+      }
+      struct Row { n: i32 }
+      impl Cell for Row { type Store = i32; }
+      impl Numeric for i32 {
+        type Acc = i64;
+        type Real = i32;
+        type Vec = i32;
+        const LANES: i32 = 4;
+      }
+      impl Dtype for Row { type Compute = i32; }
+      struct Holder[T: Dtype] { v: T.Compute.Vec, r: T.Compute.Real }
+      fn pass[T: Dtype](x: T.Compute.Vec, y: T.Compute.Real) -> T.Compute.Vec {
+        return x + y + T.Compute.LANES;
+      }
+      fn main() -> i32 {
+        let h = Holder[Row] { v: 2, r: 3 };
+        return pass[Row](h.v, h.r);
+      }
+    `,
+      9n,
+    );
+  });
+
+  it("refuses a two-deep chain whose second hop no bound of the associated type declares", () => {
+    const src =
+      "trait Numeric { type Real; const LANES: i32; }\ntrait Dtype { type Compute: Numeric; }\nfn f[T: Dtype](x: T.Compute.Nope) -> i32 { return 0; }\nfn main() -> i32 { return 0; }";
+    expectDiag(src, {
+      message:
+        "no bound of associated type 'Compute' declares an associated type 'Nope' — the projection reads the bounds the declaration carries ('Numeric')",
+      code: "E0207",
+      start: src.indexOf("T.Compute.Nope"),
+      end: src.indexOf("T.Compute.Nope") + "T.Compute.Nope".length,
+    });
+  });
+
+  it("refuses a two-deep chain over an unbounded parameter, naming the missing bound", () => {
+    const src =
+      "fn f[T](x: T.Compute.Vec) -> i32 { return 0; }\nfn main() -> i32 { return 0; }";
+    expectDiag(src, {
+      message:
+        "the projection 'T.Compute.Vec' needs a bound: type parameter 'T' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to 'T' on the declaration",
+      code: "E0207",
+      start: src.indexOf("T.Compute.Vec"),
+      end: src.indexOf("T.Compute.Vec") + "T.Compute.Vec".length,
+    });
+  });
+
+});

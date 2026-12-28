@@ -705,6 +705,79 @@ return class extends Base {
     );
   }
 
+  /**
+   * Declaration-time validation of a projection chain written in a generic
+   * declaration's type position (`T.Item`, `T.Compute.Vec`): the first hop
+   * reads the bound traits of `head` (supertraits included), and each further
+   * hop reads the bounds the previous hop's associated-type declaration
+   * carries. A hop naming nothing refuses with the declaration voice (E0207);
+   * an ambiguous hop is left to the resolution-time ambiguity voice.
+   */
+  validateProjectionInScope(
+    name: string,
+    head: string,
+    bound: TypeParamBound | undefined,
+    span: Span,
+  ): void {
+    const hops = name.slice(name.indexOf(".") + 1).split(".");
+    // The bound's traits and their supertraits: every trait the bound reaches
+    // offers its members to the declaration's projections (`T.Store` under
+    // `[T: Dtype]` reads Cell's member).
+    let closure: string[] = [];
+    for (const t of bound?.traits ?? []) {
+      if (!this.traits.has(t.name)) continue;
+      if (!closure.includes(t.name)) closure.push(t.name);
+      for (const sup of this.supertraitClosure(t.name)) {
+        if (this.traits.has(sup) && !closure.includes(sup)) closure.push(sup);
+      }
+    }
+    let traitName: string | undefined;
+    for (let i = 0; i < hops.length; i++) {
+      const hop = hops[i]!;
+      const declaring = closure.filter(
+        (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, hop) === "type",
+      );
+      if (declaring.length === 0) {
+        this.error(
+          i === 0
+            ? bound === undefined
+              ? `the projection '${name}' needs a bound: type parameter '${head}' names no trait, and a projection reads a bound trait's associated type — add ': <the trait>' to '${head}' on the declaration`
+              : `no bound of '${head}' declares an associated type '${hop}' — the bound traits (${closure.map((t) => `'${t}'`).join(", ")}) declare theirs on the trait body, and a projection reads one of those`
+            : `no bound of associated type '${hops[i - 1]!}' declares an associated type '${hop}' — the projection reads the bounds the declaration carries (${closure.map((t) => `'${t}'`).join(", ")})`,
+          span,
+          "E0207",
+        );
+        return;
+      }
+      // Two declarations at one hop are the resolution-time ambiguity voice's;
+      // the declaration-time walk accepts the spelling and leaves the choice
+      // to the concrete resolution.
+      if (declaring.length > 1) return;
+      traitName = declaring[0]!;
+      if (i === hops.length - 1) break;
+      // The next hop reads the bounds the associated-type declaration carries,
+      // supertraits included — the resolution-time chain walker's law.
+      const decl = this.traits.get(traitName)?.assocTypes?.find((m) => m.name === hop);
+      const next: string[] = (decl?.bounds ?? []).map((b) => b.name);
+      for (const boundName of [...next]) {
+        for (const sup of this.supertraitClosure(boundName)) {
+          if (this.traits.has(sup) && !next.includes(sup)) next.push(sup);
+        }
+      }
+      closure = next.filter((t) => this.traits.has(t));
+      if (closure.length === 0) {
+        this.error(
+          next.length === 0
+            ? `the projection '${hop}.${hops[i + 1]!}' names no bound: the associated type '${hop}' declares no trait bounds, so '${hops[i + 1]!}' names nothing through it — write the bounds on the declaration ('type ${hop}: <Trait>;') and read the members those traits declare`
+            : `no bound of associated type '${hop}' declares an associated type '${hops[i + 1]!}' — the projection reads the bounds the declaration carries (${next.map((t) => `'${t}'`).join(", ")})`,
+          span,
+          "E0207",
+        );
+        return;
+      }
+    }
+  }
+
   // ------------------------------------------------------------------
   // Associated consts
   // ------------------------------------------------------------------

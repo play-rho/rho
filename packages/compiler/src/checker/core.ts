@@ -1721,6 +1721,7 @@ export interface Checker {
   ): RhoType | undefined;
   assocConstValue(head: string, member: string, span: Span, requireLength?: boolean): number | undefined;
   tryReadBoundConstPath(expr: PathExpr): RhoType | undefined;
+  validateProjectionInScope(name: string, head: string, bound: TypeParamBound | undefined, span: Span): void;
   assocConstConstArg(head: string, member: string, span: Span): { type: PrimType; value: number | bigint } | undefined;
   validateAssocConstraints(
     bounds: TypeParamBound[] | undefined,
