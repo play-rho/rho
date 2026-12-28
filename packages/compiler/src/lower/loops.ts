@@ -50,6 +50,7 @@ import {
   fixArrayElementStride,
   isByteType,
   isUnitType,
+  mapValueSuffix,
   slotSuffix,
 } from "./shared.js";
 import type { LowererCtor } from "./core.js";
@@ -1115,13 +1116,17 @@ return class extends Base {
    * rides the slot's key field (`rho_ht_key`, or `rho_ht_key8` when the
    * entry is an i64 scalar); a map value rides the value word (`rho_ht_val`),
    * an 8-byte one the full field (`rho_ht_val8` i64 / `rho_ht_val8f` f64).
+   * The value side names its width through `mapValueSuffix` — the map-value
+   * slot law — so a byte value walks the word row like every other narrow
+   * value and can never drift onto the byte-packed Array row the map
+   * runtime does not carry.
    */
   tableEntryFunc(position: "key" | "val", t: RhoType): string {
     if (position === "key") {
       return slotSuffix(t) === "8" ? "rho_ht_key8" : "rho_ht_key";
     }
     if (t.kind === "prim" && t.name === "f64") return "rho_ht_val8f";
-    return slotSuffix(t) === "8" ? "rho_ht_val8" : "rho_ht_val";
+    return mapValueSuffix(t) === "8" ? "rho_ht_val8" : "rho_ht_val";
   }
 
   /**

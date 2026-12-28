@@ -27,6 +27,7 @@ import {
   arrayElemSuffix,
   arrayElemTag,
   isByteType,
+  mapValueSuffix,
   slotSuffix,
   wideSlotSuffix,
 } from "./shared.js";
@@ -963,7 +964,7 @@ return class extends Base {
           const clone = stagedKeyClone(staged, "mapSet");
           const { h, eq } = stagedKeyHashEq(staged, "mapSet");
           emitCall(
-            `rho_map_set${slotSuffix(info.typeArgs?.[1])}_c`,
+            `rho_map_set${mapValueSuffix(info.typeArgs?.[1])}_c`,
             [args[0]!.index, clone.index, h.index, eq.index, value.index, vHeap.index],
             [undefined, undefined, undefined, undefined, this.f32ArgConv(info.typeArgs?.[1]), undefined],
             undefined,
@@ -980,7 +981,7 @@ return class extends Base {
         const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
         const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
         emitCall(
-          `rho_map_set${slotSuffix(info.typeArgs?.[1])}`,
+          `rho_map_set${mapValueSuffix(info.typeArgs?.[1])}`,
           [args[0]!.index, ...key.args, value.index, kStr.index, kHeap.index, vHeap.index],
           [undefined, ...key.conv, this.f32ArgConv(info.typeArgs?.[1]), undefined, undefined, undefined, undefined],
           undefined,
@@ -1002,7 +1003,7 @@ return class extends Base {
           // exactly like the primitive-key path's `_o`.
           if (opt.def.inline === true) {
             emitCall(
-              `rho_map_get${slotSuffix(info.typeArgs?.[1])}_co`,
+              `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}_co`,
               [args[0]!.index, staged.key.index, h.index, eq.index],
               undefined,
               this.f32ResultConv(info.typeArgs?.[1]),
@@ -1014,7 +1015,7 @@ return class extends Base {
           const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
           const optSize = this.emitConstI32(opt.def.size, "optSize");
           emitCall(
-            `rho_map_get${slotSuffix(info.typeArgs?.[1])}_c`,
+            `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}_c`,
             [args[0]!.index, staged.key.index, h.index, eq.index, vHeap.index, optTypeId.index, optSize.index],
           );
           return;
@@ -1028,7 +1029,7 @@ return class extends Base {
         // optSize pair, no vHeap flag (an inline payload is a scalar).
         if (opt.def.inline === true) {
           emitCall(
-            `rho_map_get${slotSuffix(info.typeArgs?.[1])}_o`,
+            `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}_o`,
             [args[0]!.index, ...key.args, kStr.index, kHeap.index],
             [undefined, ...key.conv, undefined, undefined],
             this.f32ResultConv(info.typeArgs?.[1]),
@@ -1039,7 +1040,7 @@ return class extends Base {
         const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
         const optSize = this.emitConstI32(opt.def.size, "optSize");
         emitCall(
-          `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
+          `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}`,
           [
             args[0]!.index,
             ...key.args,
@@ -1083,7 +1084,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_co`,
+              func: `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}_co`,
               args: [args[0]!.index, staged.key.index, h.index, eq.index],
               ...(this.f32ResultConv(info.typeArgs?.[1]) !== undefined
                 ? { resultConv: this.f32ResultConv(info.typeArgs?.[1]) }
@@ -1096,7 +1097,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_c`,
+              func: `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}_c`,
               args: [args[0]!.index, staged.key.index, h.index, eq.index, vHeap.index, optTypeId.index, optSize.index],
             });
           }
@@ -1113,7 +1114,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}_o`,
+              func: `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}_o`,
               args: [args[0]!.index, ...key.args, kStr.index, kHeap.index],
               ...(inlineConv !== undefined ? { argConv: inlineConv } : {}),
               ...(this.f32ResultConv(info.typeArgs?.[1]) !== undefined
@@ -1130,7 +1131,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
+              func: `rho_map_get${mapValueSuffix(info.typeArgs?.[1])}`,
               args: [
                 args[0]!.index,
                 ...key.args,
@@ -1222,7 +1223,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(valType)}_co`,
+              func: `rho_map_get${mapValueSuffix(valType)}_co`,
               args: [args[0]!.index, stagedForGet!.index, h.index, eq.index],
               ...(this.f32ResultConv(valType) !== undefined
                 ? { resultConv: this.f32ResultConv(valType) }
@@ -1235,7 +1236,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(valType)}_c`,
+              func: `rho_map_get${mapValueSuffix(valType)}_c`,
               args: [args[0]!.index, stagedForGet!.index, h.index, eq.index, vHeap.index, optTypeId.index, optSize.index],
             });
           }
@@ -1252,7 +1253,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(valType)}_o`,
+              func: `rho_map_get${mapValueSuffix(valType)}_o`,
               args: [args[0]!.index, ...key.args, kStr.index, kHeap.index],
               ...(inlineConv !== undefined ? { argConv: inlineConv } : {}),
               ...(this.f32ResultConv(valType) !== undefined
@@ -1269,7 +1270,7 @@ return class extends Base {
             this.emit({
               k: "call",
               dst: optTemp.index,
-              func: `rho_map_get${slotSuffix(valType)}`,
+              func: `rho_map_get${mapValueSuffix(valType)}`,
               args: [
                 args[0]!.index,
                 ...key.args,
@@ -1326,7 +1327,7 @@ return class extends Base {
             const { h, eq } = stagedKeyHashEq(staged, "getOrInit.set");
             this.emit({
               k: "call",
-              func: `rho_map_set${slotSuffix(valType)}_c`,
+              func: `rho_map_set${mapValueSuffix(valType)}_c`,
               args: [mForSet.index, clone.index, h.index, eq.index, setValue.index, vHeap.index],
               ...(this.f32ArgConv(valType) !== undefined
                 ? { argConv: [undefined, undefined, undefined, undefined, this.f32ArgConv(valType), undefined] }
@@ -1340,7 +1341,7 @@ return class extends Base {
             const vHeap = this.emitConstI32(isHeapFlag(valType), "vHeap");
             this.emit({
               k: "call",
-              func: `rho_map_set${slotSuffix(valType)}`,
+              func: `rho_map_set${mapValueSuffix(valType)}`,
               args: [mForSet.index, ...key.args, setValue.index, kStr.index, kHeap.index, vHeap.index],
               ...(key.conv.some((c) => c !== undefined) || this.f32ArgConv(valType) !== undefined
                 ? { argConv: [undefined, ...key.conv, this.f32ArgConv(valType), undefined, undefined, undefined, undefined] }

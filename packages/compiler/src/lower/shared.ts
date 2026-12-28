@@ -365,13 +365,29 @@ function isWideSlotElem(type: RhoType): boolean {
 }
 
 /**
+ * Suffix for the map-VALUE helpers (`rho_map_set` / `rho_map_get` and their
+ * `_c` / `_o` / `_co` flavors): a map's value rides a full hash-table slot,
+ * so a byte value is a scalar word. `slotSuffix`'s byte-packed `1` is the
+ * Array[byte]-storage row (one byte per element; the snapshot helpers take
+ * it for their byte-packed RESULT arrays), and the map runtime carries no
+ * such row — a map naming `rho_map_set1` dies at emit (`has no function
+ * index`). i64 keeps `8`, f64 `8f`, every other narrow type the unsuffixed
+ * word form.
+ */
+export function mapValueSuffix(type: RhoType | undefined): string {
+  if (type !== undefined && isByteType(type)) return "";
+  return slotSuffix(type);
+}
+
+/**
  * Suffix for the hash-table helpers that depend only on the slot byte width —
  * `rho_map_new8` / `rho_map_has8` / `rho_map_remove8` and the snapshot `_v8`
  * table-stride marker. Both wide value types (i64, f64) share the one `8`
- * body; narrow values keep the unsuffixed form.
+ * body; narrow values — a byte value included, whose slot is a full word
+ * (see `mapValueSuffix`) — keep the unsuffixed form.
  */
 export function wideSlotSuffix(type: RhoType | undefined): string {
-  return slotSuffix(type) === "" ? "" : "8";
+  return mapValueSuffix(type) === "" ? "" : "8";
 }
 
 export const BOOL_TYPE: RhoType = { kind: "prim", name: "bool", wasm: "i32", heap: false };
