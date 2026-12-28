@@ -244,16 +244,38 @@ pub trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
   }
   fn saturatingMul(a: Self, b: Self) -> Self {
     let zero = Self.zero();
+    let one = Self.one();
     let hi = Self.fromF64(1e300);
     let lo = Self.fromF64(-1e300);
     if a == zero || b == zero { return zero; }
+    // The signed minimum's magnitude is one past `hi` and is not
+    // representable in Self (the unsigned minimum is zero, handled
+    // above); every product with it saturates to the sign's bound.
+    if a == lo {
+      if b > zero { return lo; }
+      return hi;
+    }
+    if b == lo {
+      if a > zero { return lo; }
+      return hi;
+    }
     let aa = Self.absolute(a);
     let ab = Self.absolute(b);
-    let positiveProduct = a > zero == b > zero;
-    let bound = if positiveProduct { hi } else { lo };
-    if aa > Self.absolute(bound) / ab {
-      return bound;
+    let positive = (a > zero) == (b > zero);
+    if positive {
+      if aa > hi / ab { return hi; }
+      return a * b;
     }
+    // A negative product fits while aa * ab <= hi + 1 (the lower bound's
+    // magnitude). hi = q * ab + r, so hi + 1 = (q + 1) * ab exactly when
+    // r + 1 == ab; otherwise q + 1 already passes hi + 1. `ab == one`
+    // reaches a*b directly so the limit never overflows.
+    if ab == one { return a * b; }
+    let q = hi / ab;
+    let r = hi % ab;
+    let mut limit = q;
+    if r + one == ab { limit = q + one; }
+    if aa > limit { return lo; }
     return a * b;
   }
   fn saturatingFromF64(x: f64) -> Self {
@@ -1794,6 +1816,10 @@ impl Cell for bool {
     } else {
       buf.storeU8(i, 0);
     }
+  }
+
+  fn zeroStore() -> byte {
+    return 0;
   }
 }
 
