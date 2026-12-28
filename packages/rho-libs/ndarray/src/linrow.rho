@@ -67,27 +67,35 @@ impl Row for f64 {
   fn mag(v: f64) -> f64 {
     return v.abs();
   }
+
   fn real(v: f64) -> f64 {
     return v;
   }
+
   fn ofF64(x: f64) -> f64 {
     return x;
   }
+
   fn conj(v: f64) -> f64 {
     return v;
   }
+
   fn eps() -> f64 {
     return 1.1102230246251565e-16;
   }
+
   fn isZero(v: f64) -> bool {
     return v == 0.0;
   }
+
   fn finite(v: f64) -> bool {
     return v.isFinite();
   }
+
   fn sqrtOfReal(s: f64) -> f64 {
     return math.sqrt(s);
   }
+
   fn reflectAlpha(x0: f64, normx: f64) -> f64 {
     if x0 >= 0.0 {
       return -normx;
@@ -102,27 +110,35 @@ impl Row for f32 {
   fn mag(v: f32) -> f64 {
     return v.abs() as f64;
   }
+
   fn real(v: f32) -> f64 {
     return v as f64;
   }
+
   fn ofF64(x: f64) -> f32 {
     return x as f32;
   }
+
   fn conj(v: f32) -> f32 {
     return v;
   }
+
   fn eps() -> f64 {
     return 5.9604644775390625e-8;
   }
+
   fn isZero(v: f32) -> bool {
     return v == 0.0;
   }
+
   fn finite(v: f32) -> bool {
     return v.isFinite();
   }
+
   fn sqrtOfReal(s: f32) -> f32 {
     return s.sqrt();
   }
+
   fn reflectAlpha(x0: f32, normx: f32) -> f32 {
     if x0 >= 0.0 {
       return -normx;
@@ -141,27 +157,35 @@ impl Row for complex.Complex128 {
   fn mag(v: complex.Complex128) -> f64 {
     return math.hypot(v.re, v.im);
   }
+
   fn real(v: complex.Complex128) -> f64 {
     return v.re;
   }
+
   fn ofF64(x: f64) -> complex.Complex128 {
     return complex.Complex128 { re: x, im: 0.0 };
   }
+
   fn conj(v: complex.Complex128) -> complex.Complex128 {
     return complex.Complex128 { re: v.re, im: -v.im };
   }
+
   fn eps() -> f64 {
     return 1.1102230246251565e-16;
   }
+
   fn isZero(v: complex.Complex128) -> bool {
     return v.re == 0.0 && v.im == 0.0;
   }
+
   fn finite(v: complex.Complex128) -> bool {
     return v.re.isFinite() && v.im.isFinite();
   }
+
   fn sqrtOfReal(s: complex.Complex128) -> complex.Complex128 {
     return complex.Complex128 { re: math.sqrt(s.re), im: 0.0 };
   }
+
   fn reflectAlpha(x0: complex.Complex128, normx: complex.Complex128) -> complex.Complex128 {
     let m = math.hypot(x0.re, x0.im);
     if m == 0.0 {
@@ -179,33 +203,44 @@ impl Row for complex.Complex64 {
   fn mag(v: complex.Complex64) -> f64 {
     return math.hypot(v.re as f64, v.im as f64);
   }
+
   fn real(v: complex.Complex64) -> f64 {
     return v.re as f64;
   }
+
   fn ofF64(x: f64) -> complex.Complex64 {
     return complex.Complex64 { re: x as f32, im: 0.0 };
   }
+
   fn conj(v: complex.Complex64) -> complex.Complex64 {
     return complex.Complex64 { re: v.re, im: -v.im };
   }
+
   fn eps() -> f64 {
     return 5.9604644775390625e-8;
   }
+
   fn isZero(v: complex.Complex64) -> bool {
     return v.re == 0.0 && v.im == 0.0;
   }
+
   fn finite(v: complex.Complex64) -> bool {
     return v.re.isFinite() && v.im.isFinite();
   }
+
   fn sqrtOfReal(s: complex.Complex64) -> complex.Complex64 {
     return complex.Complex64 { re: s.re.sqrt(), im: 0.0 };
   }
+
   fn reflectAlpha(x0: complex.Complex64, normx: complex.Complex64) -> complex.Complex64 {
     let m = math.hypot(x0.re as f64, x0.im as f64);
     if m == 0.0 {
-      return complex.Complex64 { re: -math.hypot(normx.re as f64, normx.im as f64) as f32, im: 0.0 };
+      return complex.Complex64 {
+        re: -math.hypot(normx.re as f64, normx.im as f64) as f32,
+        im: 0.0,
+      };
     }
     let scale = -math.hypot(normx.re as f64, normx.im as f64) / m;
-    return complex.Complex64 { re: x0.re * (scale as f32), im: x0.im * (scale as f32) };
+    return complex.Complex64 { re: x0.re * scale as f32, im: x0.im * scale as f32 };
   }
 }

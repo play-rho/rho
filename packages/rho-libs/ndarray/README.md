@@ -168,8 +168,8 @@ repository's
 | `ndarray/densef32` | `f32` | the same at f32 precision |
 | `ndarray/densei32` | `i32` | the same, exact integers |
 | `ndarray/densei64` | `i64` | the same, exact wide integers |
+| `ndarray/linrow` | `f64` + `f32` + `complex128` + `complex64` | the linear algebra row protocol: the modulus, the real part, the value built from an `f64`, the conjugate, the round-off unit, the zero and finite tests, the row-width square root and the Householder beta — one impl per served row, the per-row pieces the generic bodies instantiate |
 | `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian convention |
-| `ndarray/array` | all `Cell` rows | the single `NdArray[T: Cell]` handle over the storage slot, its O(1) views, the borrowing accessors, the pin entry point, equality and clone |
 | `ndarray/fft` | `complex128` / `complex64` / `f64` / `f32` | the mixed-radix FFT: forward and inverse, complex and real, radix 2, 3 and 5, plans and twiddle tables built once per length, the per-worker plan cache, unsupported lengths answered by `NdError.UnsupportedLength` |
 
 Each module carries the same surface: `from`/`zeros`/`filled` constructors,
@@ -662,9 +662,21 @@ and `Q·R` reconstructions, every typed refusal
 matched by variant and payload with the partial-state guarantee, the forced
 pivot swap and the growth-2 system, the Hilbert systems against the
 exact reference tables, the tolerance boundary one epsilon either way,
-the in-place buffer sharing, and the derived battery — rank,
+the in-place buffer sharing with its strided windows (`*Into` through a
+transpose view writes the factor through the strides, a broadcast
+window refuses before any write) and the derived battery — rank,
 the condition estimate within its Hager factor, the matrix powers, the
-pivoted QR's rank reveal and permutation.
+pivoted QR's rank reveal and permutation. The random-system battery
+(`linalg-solve`, `linalg-factor`, `linalg-derived`, `linalg-complex`)
+holds every solver's scaled residual on fixed-LCG systems with known
+solutions at both float widths and at the complex width, sizes on both
+sides of the blocked floors included. And `linalg-engines.test.rho`
+pins the deterministic bit pattern itself: each family folds its
+answer's sampled mantissa bits into one checksum and holds the literal,
+so the same compiled module prints byte-identical stdout under Node's
+WebAssembly engine and the external wasmtime (the parity sweep's fast
+subset carries it) and across the SIMD-off, fixed-memory and threads
+builds.
 
 ## Compatibility
 

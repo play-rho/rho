@@ -278,7 +278,11 @@ fn windowCopy[T: linrow.Row](a: array.NdArray[T]) -> Result[Array[T.Store], LinE
     while i < m {
       let mut j = 0;
       while j < n {
-        T.storeScalar(w, i * n + j, T.loadScalar(src, a.offset + i * a.stridesInline[0] + j * a.stridesInline[1]));
+        T.storeScalar(
+          w,
+          i * n + j,
+          T.loadScalar(src, a.offset + i * a.stridesInline[0] + j * a.stridesInline[1]),
+        );
         j += 1;
       }
       i += 1;
@@ -291,12 +295,19 @@ fn windowCopy[T: linrow.Row](a: array.NdArray[T]) -> Result[Array[T.Store], LinE
 /// side. A handle the caller built over shared storage reads through
 /// the same door; the failure class cannot reach a caller here (the
 /// factorizations build owning handles), so the arm names the scan
-/// refusal.
+/// refusal. A strided factor window — `*Into` on a strided view, or a
+/// strided triangle handed to the triangular solves — materializes
+/// through its strides: the substitution walks read the handle's
+/// logical row-major cells, never the backing buffer's raw order.
 fn factorCells[T: linrow.Row](h: array.NdArray[T]) -> Result[Array[T.Store], LinErr] {
-  return match array.cellsOf(h) {
-    Ok(c) => Ok(c),
-    Err(_) => Err(LinErr.NotFinite),
-  };
+  if array.isContiguous(h) {
+    return match array.cellsOf(h) {
+      Ok(c) => Ok(c),
+      Err(_) => Err(LinErr.NotFinite),
+    };
+  }
+  let work = windowCopy[T](h)?;
+  return Ok(work);
 }
 
 /// The dead arm the gates above every GEMM call refuse: the windows are
@@ -364,7 +375,7 @@ fn normOf[T: linrow.Row](work: Array[T.Store], base: i32, m: i32, n: i32) -> f64
 /// unit. A negative caller tolerance rides as zero at `effTol`.
 fn tolFor[T: linrow.Row](norm: f64, m: i32, n: i32) -> f64 {
   let big = if m > n { m } else { n };
-  return norm * T.eps() * (big as f64);
+  return norm * T.eps() * big as f64;
 }
 
 /// The effective tolerance: the caller's `Some(t)` replaces the formula
@@ -452,7 +463,14 @@ fn conjTranspose[T: linrow.Row](src: Slice[T.Store], dst: Array[T.Store], m: i32
 
 /// The leading `rows` x `kcols` block of the packed source copied into
 /// the packed destination.
-fn copyBlock[T: linrow.Row](src: Array[T.Store], dst: Array[T.Store], rows: i32, cols: i32, srcLd: i32, dstLd: i32) -> unit {
+fn copyBlock[T: linrow.Row](
+  src: Array[T.Store],
+  dst: Array[T.Store],
+  rows: i32,
+  cols: i32,
+  srcLd: i32,
+  dstLd: i32,
+) -> unit {
   let s = src[0..srcLd * rows];
   let d = dst[0..dstLd * rows];
   let mut i = 0;
@@ -475,7 +493,15 @@ fn norm1Vec[T: linrow.Row](work: Array[T.Store], n: i32) -> f64 {
 /// The scatter of the wide minimum-norm path's answer: `x[j]` gathers
 /// the conjugated `R[i][j] · w[i]` sums over the leading rows; a zero
 /// entry contributes nothing.
-fn scatterConj[T: linrow.Row](rw: Slice[T.Store], wBuf: Array[T.Store], xBuf: Array[T.Store], m: i32, n: i32, kcols: i32, rLd: i32) -> unit {
+fn scatterConj[T: linrow.Row](
+  rw: Slice[T.Store],
+  wBuf: Array[T.Store],
+  xBuf: Array[T.Store],
+  m: i32,
+  n: i32,
+  kcols: i32,
+  rLd: i32,
+) -> unit {
   let src = wBuf[0..m * kcols];
   let xw = xBuf[0..n * kcols];
   let mut i = 0;
@@ -486,7 +512,11 @@ fn scatterConj[T: linrow.Row](rw: Slice[T.Store], wBuf: Array[T.Store], xBuf: Ar
       if !T.isZero(rEntry) {
         let mut c = 0;
         while c < kcols {
-          T.storeScalar(xw, j * kcols + c, T.loadScalar(xw, j * kcols + c) + rEntry * T.loadScalar(src, i * kcols + c));
+          T.storeScalar(
+            xw,
+            j * kcols + c,
+            T.loadScalar(xw, j * kcols + c) + rEntry * T.loadScalar(src, i * kcols + c),
+          );
           c += 1;
         }
       }
@@ -577,7 +607,12 @@ fn luUnblocked[T: linrow.Row](
 /// column is zero, so the triangular product is zero) and the walk
 /// answers the signed diagonal product as its value. A tolerance never
 /// enters: `det` makes no rank decision. Allocates nothing.
-fn luProductWalk[T: linrow.Row](mut a: Slice[T.Store], m: i32, n: i32, mut piv: Array[i32]) -> T.Compute {
+fn luProductWalk[T: linrow.Row](
+  mut a: Slice[T.Store],
+  m: i32,
+  n: i32,
+  mut piv: Array[i32],
+) -> T.Compute {
   let steps = if m < n { m } else { n };
   let mut prod = T.Compute.one();
   let mut sign = 1.0;
@@ -766,7 +801,11 @@ fn luBlocked[T: linrow.Row](
           if !T.isZero(l) {
             let mut j = tEnd;
             while j < n {
-              T.storeScalar(a, i * n + j, T.loadScalar(a, i * n + j) - l * T.loadScalar(a, t * n + j));
+              T.storeScalar(
+                a,
+                i * n + j,
+                T.loadScalar(a, i * n + j) - l * T.loadScalar(a, t * n + j),
+              );
               j += 1;
             }
           }
@@ -929,7 +968,10 @@ pub fn lu[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Result
 /// # Panics
 ///
 /// - never
-pub fn luInto[T: linrow.Row](mut a: array.NdArray[T], tol: Option[f64] = None) -> Result[LuFac[T], LinErr] {
+pub fn luInto[T: linrow.Row](
+  mut a: array.NdArray[T],
+  tol: Option[f64] = None,
+) -> Result[LuFac[T], LinErr] {
   if a.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, a.rank));
   }
@@ -964,7 +1006,11 @@ pub fn luInto[T: linrow.Row](mut a: array.NdArray[T], tol: Option[f64] = None) -
     while i < m {
       let mut j = 0;
       while j < n {
-        T.storeScalar(dst, a.offset + i * a.stridesInline[0] + j * a.stridesInline[1], T.loadScalar(src, i * n + j));
+        T.storeScalar(
+          dst,
+          a.offset + i * a.stridesInline[0] + j * a.stridesInline[1],
+          T.loadScalar(src, i * n + j),
+        );
         j += 1;
       }
       i += 1;
@@ -977,7 +1023,13 @@ pub fn luInto[T: linrow.Row](mut a: array.NdArray[T], tol: Option[f64] = None) -
 /// unit-lower forward walk and the upper back walk over `n x k`
 /// right-hand sides in place, the packed factors read from the factor's
 /// own buffer.
-fn solveFromLu[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, piv: Array[i32], luw: Slice[T.Store]) -> unit {
+fn solveFromLu[T: linrow.Row](
+  work: Array[T.Store],
+  n: i32,
+  k: i32,
+  piv: Array[i32],
+  luw: Slice[T.Store],
+) -> unit {
   let b = work[0..n * k];
   // The interchanges, in factorization order.
   let steps = piv.len();
@@ -1236,7 +1288,12 @@ fn cholUpper[T: linrow.Row](mut a: Slice[T.Store], n: i32, tol: f64) -> Result[u
 /// a conjugated copy of the strip on the complex rows, the subtraction
 /// touches the lower triangle alone). The refusal law is the unblocked
 /// pass's, per panel pivot.
-fn cholBlockedLower[T: linrow.Row](a: Slice[T.Store], n: i32, tol: f64, nb: i32) -> Result[unit, LinErr] {
+fn cholBlockedLower[T: linrow.Row](
+  a: Slice[T.Store],
+  n: i32,
+  tol: f64,
+  nb: i32,
+) -> Result[unit, LinErr] {
   let mut k = 0;
   while k < n {
     let kk = if nb < n - k { nb } else { n - k };
@@ -1348,7 +1405,12 @@ fn cholBlockedLower[T: linrow.Row](a: Slice[T.Store], n: i32, tol: f64, nb: i32)
 /// (`U12 = U11⁻ᴴ · A12`, the conjugated forward substitution per strip
 /// column), and the trailing update `A22 -= U12ᴴ · U12` touching the
 /// upper triangle alone.
-fn cholBlockedUpper[T: linrow.Row](a: Slice[T.Store], n: i32, tol: f64, nb: i32) -> Result[unit, LinErr] {
+fn cholBlockedUpper[T: linrow.Row](
+  a: Slice[T.Store],
+  n: i32,
+  tol: f64,
+  nb: i32,
+) -> Result[unit, LinErr] {
   let mut k = 0;
   while k < n {
     let kk = if nb < n - k { nb } else { n - k };
@@ -1541,7 +1603,11 @@ fn cholFactor[T: linrow.Row](
 /// # Panics
 ///
 /// - never
-pub fn cholesky[T: linrow.Row](a: array.NdArray[T], uplo: Uplo, tol: Option[f64] = None) -> Result[CholFac[T], LinErr] {
+pub fn cholesky[T: linrow.Row](
+  a: array.NdArray[T],
+  uplo: Uplo,
+  tol: Option[f64] = None,
+) -> Result[CholFac[T], LinErr] {
   if a.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, a.rank));
   }
@@ -1619,7 +1685,11 @@ pub fn choleskyInto[T: linrow.Row](
     while i < n {
       let mut j = 0;
       while j < n {
-        T.storeScalar(dst, a.offset + i * a.stridesInline[0] + j * a.stridesInline[1], T.loadScalar(src, i * n + j));
+        T.storeScalar(
+          dst,
+          a.offset + i * a.stridesInline[0] + j * a.stridesInline[1],
+          T.loadScalar(src, i * n + j),
+        );
         j += 1;
       }
       i += 1;
@@ -1660,7 +1730,12 @@ fn cholForward[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, t: Slice[T.S
   }
 }
 
-fn cholBackTranspose[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, t: Slice[T.Store]) -> unit {
+fn cholBackTranspose[T: linrow.Row](
+  work: Array[T.Store],
+  n: i32,
+  k: i32,
+  t: Slice[T.Store],
+) -> unit {
   let b = work[0..n * k];
   let mut i = n - 1;
   while i >= 0 {
@@ -1698,7 +1773,11 @@ fn cholBackUpper[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, t: Slice[T
       if !T.isZero(uEntry) {
         let mut j = 0;
         while j < k {
-          T.storeScalar(b, base + j, T.loadScalar(b, base + j) - uEntry * T.loadScalar(b, u * k + j));
+          T.storeScalar(
+            b,
+            base + j,
+            T.loadScalar(b, base + j) - uEntry * T.loadScalar(b, u * k + j),
+          );
           j += 1;
         }
       }
@@ -1714,7 +1793,12 @@ fn cholBackUpper[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, t: Slice[T
   }
 }
 
-fn cholForwardTranspose[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, t: Slice[T.Store]) -> unit {
+fn cholForwardTranspose[T: linrow.Row](
+  work: Array[T.Store],
+  n: i32,
+  k: i32,
+  t: Slice[T.Store],
+) -> unit {
   let b = work[0..n * k];
   let mut i = 0;
   while i < n {
@@ -1725,7 +1809,11 @@ fn cholForwardTranspose[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, t: 
       if !T.isZero(uEntry) {
         let mut j = 0;
         while j < k {
-          T.storeScalar(b, base + j, T.loadScalar(b, base + j) - uEntry * T.loadScalar(b, u * k + j));
+          T.storeScalar(
+            b,
+            base + j,
+            T.loadScalar(b, base + j) - uEntry * T.loadScalar(b, u * k + j),
+          );
           j += 1;
         }
       }
@@ -1766,7 +1854,10 @@ fn cholForwardTranspose[T: linrow.Row](work: Array[T.Store], n: i32, k: i32, t: 
 /// # Panics
 ///
 /// - never
-pub fn choSolve[T: linrow.Row](f: CholFac[T], b: array.NdArray[T]) -> Result[array.NdArray[T], LinErr] {
+pub fn choSolve[T: linrow.Row](
+  f: CholFac[T],
+  b: array.NdArray[T],
+) -> Result[array.NdArray[T], LinErr] {
   if b.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, b.rank));
   }
@@ -1946,7 +2037,11 @@ fn qrBlocked[T: linrow.Row](
           T.storeScalar(a, t * n + j, T.loadScalar(a, t * n + j) - w);
           let mut i = t + 1;
           while i < m {
-            T.storeScalar(a, i * n + j, T.loadScalar(a, i * n + j) - w * T.loadScalar(a, i * n + t));
+            T.storeScalar(
+              a,
+              i * n + j,
+              T.loadScalar(a, i * n + j) - w * T.loadScalar(a, i * n + t),
+            );
             i += 1;
           }
           j += 1;
@@ -2177,7 +2272,10 @@ pub fn qr[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Result
 /// # Panics
 ///
 /// - never
-pub fn qrInto[T: linrow.Row](mut a: array.NdArray[T], tol: Option[f64] = None) -> Result[QrFac[T], LinErr] {
+pub fn qrInto[T: linrow.Row](
+  mut a: array.NdArray[T],
+  tol: Option[f64] = None,
+) -> Result[QrFac[T], LinErr] {
   if a.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, a.rank));
   }
@@ -2210,7 +2308,11 @@ pub fn qrInto[T: linrow.Row](mut a: array.NdArray[T], tol: Option[f64] = None) -
     while i < m {
       let mut j = 0;
       while j < n {
-        T.storeScalar(dst, a.offset + i * a.stridesInline[0] + j * a.stridesInline[1], T.loadScalar(src, i * n + j));
+        T.storeScalar(
+          dst,
+          a.offset + i * a.stridesInline[0] + j * a.stridesInline[1],
+          T.loadScalar(src, i * n + j),
+        );
         j += 1;
       }
       i += 1;
@@ -2276,7 +2378,11 @@ pub fn qrQ[T: linrow.Row](f: QrFac[T]) -> Result[array.NdArray[T], LinErr] {
           T.storeScalar(qw, t * k + c, T.loadScalar(qw, t * k + c) - w);
           let mut i = t + 1;
           while i < m {
-            T.storeScalar(qw, i * k + c, T.loadScalar(qw, i * k + c) - w * T.loadScalar(qrCellsw, i * n + t));
+            T.storeScalar(
+              qw,
+              i * k + c,
+              T.loadScalar(qw, i * k + c) - w * T.loadScalar(qrCellsw, i * n + t),
+            );
             i += 1;
           }
           c += 1;
@@ -2343,7 +2449,15 @@ pub fn qrR[T: linrow.Row](f: QrFac[T]) -> Result[array.NdArray[T], LinErr] {
 // The compact form's `Qᴴ` applied in place to the `n × kcols` right-
 // hand sides: the reflections forward, one column of b at a time, the
 // dot conjugating on the left.
-fn qrApplyQt[T: linrow.Row](work: Array[T.Store], rows: i32, kcols: i32, steps: i32, qrBuf: Array[T.Store], tau: Array[T.Compute], n: i32) -> unit {
+fn qrApplyQt[T: linrow.Row](
+  work: Array[T.Store],
+  rows: i32,
+  kcols: i32,
+  steps: i32,
+  qrBuf: Array[T.Store],
+  tau: Array[T.Compute],
+  n: i32,
+) -> unit {
   let b = work[0..rows * kcols];
   let qrw = qrBuf[0..rows * n];
   let mut t = 0;
@@ -2362,7 +2476,11 @@ fn qrApplyQt[T: linrow.Row](work: Array[T.Store], rows: i32, kcols: i32, steps: 
         T.storeScalar(b, t * kcols + c, T.loadScalar(b, t * kcols + c) - w);
         let mut i = t + 1;
         while i < rows {
-          T.storeScalar(b, i * kcols + c, T.loadScalar(b, i * kcols + c) - w * T.loadScalar(qrw, i * n + t));
+          T.storeScalar(
+            b,
+            i * kcols + c,
+            T.loadScalar(b, i * kcols + c) - w * T.loadScalar(qrw, i * n + t),
+          );
           i += 1;
         }
         c += 1;
@@ -2375,7 +2493,13 @@ fn qrApplyQt[T: linrow.Row](work: Array[T.Store], rows: i32, kcols: i32, steps: 
 // The upper-trapezoid back substitution behind `qrSolve`'s tall path:
 // `R[:n][:n] · x = y`, the diagonal divided once per row, the cells to
 // the right of the diagonal read alone.
-fn qrBackSub[T: linrow.Row](work: Array[T.Store], n: i32, kcols: i32, rw: Slice[T.Store], ld: i32) -> unit {
+fn qrBackSub[T: linrow.Row](
+  work: Array[T.Store],
+  n: i32,
+  kcols: i32,
+  rw: Slice[T.Store],
+  ld: i32,
+) -> unit {
   let x = work[0..n * kcols];
   let mut i = n - 1;
   while i >= 0 {
@@ -2386,7 +2510,11 @@ fn qrBackSub[T: linrow.Row](work: Array[T.Store], n: i32, kcols: i32, rw: Slice[
       if !T.isZero(uEntry) {
         let mut c = 0;
         while c < kcols {
-          T.storeScalar(x, base + c, T.loadScalar(x, base + c) - uEntry * T.loadScalar(x, u * kcols + c));
+          T.storeScalar(
+            x,
+            base + c,
+            T.loadScalar(x, base + c) - uEntry * T.loadScalar(x, u * kcols + c),
+          );
           c += 1;
         }
       }
@@ -2405,7 +2533,15 @@ fn qrBackSub[T: linrow.Row](work: Array[T.Store], n: i32, kcols: i32, rw: Slice[
 // The back substitution over the leading `rank` rows only (the basic
 // solution's window): `x[:rank]` solves `R[:rank][:rank] · x = y[:rank]`,
 // `x[rank:]` stays zero.
-fn qrBackSubWindow[T: linrow.Row](work: Array[T.Store], out: Array[T.Store], n: i32, kcols: i32, rw: Slice[T.Store], rank: i32, ld: i32) -> unit {
+fn qrBackSubWindow[T: linrow.Row](
+  work: Array[T.Store],
+  out: Array[T.Store],
+  n: i32,
+  kcols: i32,
+  rw: Slice[T.Store],
+  rank: i32,
+  ld: i32,
+) -> unit {
   let b = work[0..n * kcols];
   let x = out[0..n * kcols];
   let mut i = rank - 1;
@@ -2422,7 +2558,11 @@ fn qrBackSubWindow[T: linrow.Row](work: Array[T.Store], out: Array[T.Store], n: 
       if !T.isZero(uEntry) {
         let mut c = 0;
         while c < kcols {
-          T.storeScalar(x, base + c, T.loadScalar(x, base + c) - uEntry * T.loadScalar(x, u * kcols + c));
+          T.storeScalar(
+            x,
+            base + c,
+            T.loadScalar(x, base + c) - uEntry * T.loadScalar(x, u * kcols + c),
+          );
           c += 1;
         }
       }
@@ -2443,7 +2583,11 @@ fn qrBackSubWindow[T: linrow.Row](work: Array[T.Store], out: Array[T.Store], n: 
 // Cholesky core, then `x = Rᴴ · w`. The SPD path's refusal maps to the
 // rank refusal — a factor whose `R Rᴴ` the strict core cannot serve is
 // rank-deficient to working precision.
-fn qrSolveWide[T: linrow.Row](f: QrFac[T], work: Array[T.Store], kcols: i32) -> Result[array.NdArray[T], LinErr] {
+fn qrSolveWide[T: linrow.Row](
+  f: QrFac[T],
+  work: Array[T.Store],
+  kcols: i32,
+) -> Result[array.NdArray[T], LinErr] {
   let m = f.m;
   let n = f.n;
   let qrBuf = factorCells[T](f.qr)?;
@@ -2555,7 +2699,10 @@ pub fn qrSolve[T: linrow.Row](f: QrFac[T], b: array.NdArray[T]) -> Result[array.
 /// # Panics
 ///
 /// - never
-pub fn solveLower[T: linrow.Row](t: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], LinErr] {
+pub fn solveLower[T: linrow.Row](
+  t: array.NdArray[T],
+  b: array.NdArray[T],
+) -> Result[array.NdArray[T], LinErr] {
   if t.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, t.rank));
   }
@@ -2603,7 +2750,10 @@ pub fn solveLower[T: linrow.Row](t: array.NdArray[T], b: array.NdArray[T]) -> Re
 /// # Panics
 ///
 /// - never
-pub fn solveUpper[T: linrow.Row](t: array.NdArray[T], b: array.NdArray[T]) -> Result[array.NdArray[T], LinErr] {
+pub fn solveUpper[T: linrow.Row](
+  t: array.NdArray[T],
+  b: array.NdArray[T],
+) -> Result[array.NdArray[T], LinErr] {
   if t.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, t.rank));
   }
@@ -2637,7 +2787,11 @@ pub fn solveUpper[T: linrow.Row](t: array.NdArray[T], b: array.NdArray[T]) -> Re
 
 // The wide basic solution: the leading `rank` rows' window through the
 // R Rᴴ route at rank width, the remaining unknowns zero.
-fn lstSqWideBasic[T: linrow.Row](f: QrFac[T], work: Array[T.Store], kcols: i32) -> Result[array.NdArray[T], LinErr] {
+fn lstSqWideBasic[T: linrow.Row](
+  f: QrFac[T],
+  work: Array[T.Store],
+  kcols: i32,
+) -> Result[array.NdArray[T], LinErr] {
   let m = f.m;
   let n = f.n;
   let rk = f.rank;
@@ -2706,7 +2860,11 @@ fn lstSqWideBasic[T: linrow.Row](f: QrFac[T], work: Array[T.Store], kcols: i32) 
 /// # Panics
 ///
 /// - never
-pub fn lstSq[T: linrow.Row](a: array.NdArray[T], b: array.NdArray[T], tol: Option[f64] = None) -> Result[LsSol[T], LinErr] {
+pub fn lstSq[T: linrow.Row](
+  a: array.NdArray[T],
+  b: array.NdArray[T],
+  tol: Option[f64] = None,
+) -> Result[LsSol[T], LinErr] {
   if a.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, a.rank));
   }
@@ -2780,7 +2938,10 @@ pub fn lstSq[T: linrow.Row](a: array.NdArray[T], b: array.NdArray[T], tol: Optio
 /// # Panics
 ///
 /// - never
-pub fn inv[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Result[array.NdArray[T], LinErr] {
+pub fn inv[T: linrow.Row](
+  a: array.NdArray[T],
+  tol: Option[f64] = None,
+) -> Result[array.NdArray[T], LinErr] {
   if a.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, a.rank));
   }
@@ -3016,7 +3177,13 @@ fn norm1Mat[T: linrow.Row](w: Slice[T.Store], m: i32, n: i32) -> f64 {
 // Hermitian law spells — the identity on the real rows), Lᴴ back (unit
 // diagonal), then the interchanges undone in reverse — A = Pᵀ L U
 // spells the transposed solve's order.
-fn solveFromLuT[T: linrow.Row](work: Array[T.Store], n: i32, kcols: i32, piv: Array[i32], luw: Slice[T.Store]) -> unit {
+fn solveFromLuT[T: linrow.Row](
+  work: Array[T.Store],
+  n: i32,
+  kcols: i32,
+  piv: Array[i32],
+  luw: Slice[T.Store],
+) -> unit {
   let b = work[0..n * kcols];
   // Uᴴ · z = b (forward; Uᴴ is lower).
   let mut i = 0;
@@ -3028,7 +3195,11 @@ fn solveFromLuT[T: linrow.Row](work: Array[T.Store], n: i32, kcols: i32, piv: Ar
       if !T.isZero(uEntry) {
         let mut j = 0;
         while j < kcols {
-          T.storeScalar(b, base + j, T.loadScalar(b, base + j) - uEntry * T.loadScalar(b, t * kcols + j));
+          T.storeScalar(
+            b,
+            base + j,
+            T.loadScalar(b, base + j) - uEntry * T.loadScalar(b, t * kcols + j),
+          );
           j += 1;
         }
       }
@@ -3052,7 +3223,11 @@ fn solveFromLuT[T: linrow.Row](work: Array[T.Store], n: i32, kcols: i32, piv: Ar
       if !T.isZero(lEntry) {
         let mut j = 0;
         while j < kcols {
-          T.storeScalar(b, base + j, T.loadScalar(b, base + j) - lEntry * T.loadScalar(b, t * kcols + j));
+          T.storeScalar(
+            b,
+            base + j,
+            T.loadScalar(b, base + j) - lEntry * T.loadScalar(b, t * kcols + j),
+          );
           j += 1;
         }
       }
@@ -3127,8 +3302,8 @@ pub fn cond[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Resu
       // doors only — the walks and the fills slice their own bindings.
       let xWork: Array[T.Store] = Array.new(n, T.zeroStore());
       let bestBuf: Array[T.Store] = Array.new(n, T.zeroStore());
-      fillVec[T](xWork, n, T.ofF64(1.0 / (n as f64)));
-      fillVec[T](bestBuf, n, T.ofF64(1.0 / (n as f64)));
+      fillVec[T](xWork, n, T.ofF64(1.0 / n as f64));
+      fillVec[T](bestBuf, n, T.ofF64(1.0 / n as f64));
       solveFromLuT[T](xWork, n, 1, f.piv, luw);
       let mut gamma = norm1Vec[T](xWork, n);
       let mut probe = 0;
@@ -3420,7 +3595,10 @@ fn qrPivotWalk[T: linrow.Row](
 /// # Panics
 ///
 /// - never
-pub fn qrPivot[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> Result[QrPivotFac[T], LinErr] {
+pub fn qrPivot[T: linrow.Row](
+  a: array.NdArray[T],
+  tol: Option[f64] = None,
+) -> Result[QrPivotFac[T], LinErr] {
   if a.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, a.rank));
   }
@@ -3466,7 +3644,10 @@ pub fn qrPivot[T: linrow.Row](a: array.NdArray[T], tol: Option[f64] = None) -> R
 /// # Panics
 ///
 /// - never
-pub fn qrPivotSolve[T: linrow.Row](f: QrPivotFac[T], b: array.NdArray[T]) -> Result[array.NdArray[T], LinErr] {
+pub fn qrPivotSolve[T: linrow.Row](
+  f: QrPivotFac[T],
+  b: array.NdArray[T],
+) -> Result[array.NdArray[T], LinErr] {
   if b.rank != 2 {
     return Err(LinErr.ShapeMismatch(0, 2, b.rank));
   }

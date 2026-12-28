@@ -65,7 +65,13 @@ fn cellsNear(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Arra
   s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound);
 }
 
-fn cellsNear32(mut s: test.Suite, label: string, a: array.NdArray[f32], want: Array[f32], bound: f64) {
+fn cellsNear32(
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[f32],
+  want: Array[f32],
+  bound: f64,
+) {
   let t = flat32(a);
   if t.len() != want.len() {
     s.eq("${label}: len", want.len(), t.len());
@@ -118,6 +124,24 @@ fn mulSquare(a: Array[f64], b: Array[f64], n: i32) -> Array[f64] {
     i += 1;
   }
   return out;
+}
+
+// ||A||∞ — the largest absolute row sum of an m×n flat (the residual
+// bound's operand norm).
+fn normInfFlat(data: Array[f64], m: i32, n: i32) -> f64 {
+  let mut best = 0.0;
+  let mut i = 0;
+  while i < m {
+    let mut row = 0.0;
+    let mut j = 0;
+    while j < n {
+      row += data[i * n + j].abs();
+      j += 1;
+    }
+    best = best.max(row);
+    i += 1;
+  }
+  best
 }
 
 // ------------------------------------------------------------------- f64 --
@@ -308,6 +332,76 @@ fn f64Suite(mut s: test.Suite) {
       _ => s.isTrue("NaN qrPivot refuses NotFinite, got ${linalggeneric.errText(e)}", false),
     },
   }
+
+  // The random-system residual law on the derived doors: qrPivotSolve
+  // over a random 48x24 full-column-rank system with the consistent
+  // right-hand side — the rank reported 24, the scatter back to the
+  // original column order, the residual read against the matrix as
+  // written within the record's scaled bound.
+  let pm = 48;
+  let pn = 24;
+  let mut ap: Array[f64] = Array.new(pm * pn, 0.0);
+  let mut st: i32 = 13;
+  let mut i = 0;
+  while i < pm {
+    let mut j = 0;
+    while j < pn {
+      st = st * 1103515245 + 12345;
+      ap[i * pn + j] = (st & 2147483647) as f64 / 2147483648.0;
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut xp: Array[f64] = Array.new(pn, 0.0);
+  let mut st2: i32 = 57;
+  let mut i2 = 0;
+  while i2 < pn {
+    st2 = st2 * 1103515245 + 12345;
+    xp[i2] = (st2 & 2147483647) as f64 / 2147483648.0;
+    i2 += 1;
+  }
+  let mut bp: Array[f64] = Array.new(pm, 0.0);
+  let mut i3 = 0;
+  while i3 < pm {
+    let mut r = 0.0;
+    let mut j3 = 0;
+    while j3 < pn {
+      r += ap[i3 * pn + j3] * xp[j3];
+      j3 += 1;
+    }
+    bp[i3] = r;
+    i3 += 1;
+  }
+  match linalggeneric.qrPivot(m64(ap, pm, pn)) {
+    Ok(f) => {
+      s.eq("qrPivot 48x24 rank", pn, f.rank);
+      match linalggeneric.qrPivotSolve(f, m64(bp, pm, 1)) {
+        Ok(x) => {
+          let xf = flat64(x);
+          let mut worst = 0.0;
+          let mut ri = 0;
+          while ri < pm {
+            let mut r = 0.0;
+            let mut cj = 0;
+            while cj < pn {
+              r += ap[ri * pn + cj] * xf[cj];
+              cj += 1;
+            }
+            let d = (r - bp[ri]).abs();
+            if d > worst {
+              worst = d;
+            }
+            ri += 1;
+          }
+          let bound = 100.0 * 1.1102230246251565e-16 * pm as f64 *
+            (normInfFlat(ap, pm, pn) * normInfFlat(xp, pn, 1) + normInfFlat(bp, pm, 1));
+          s.isTrue("qrPivotSolve 48x24 residual (worst ${worst} <= ${bound})", worst <= bound);
+        },
+        Err(e) => s.isTrue("qrPivotSolve random refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("qrPivot 48x24 refused: ${linalggeneric.errText(e)}", false),
+  }
 }
 
 // ------------------------------------------------------------------- f32 --
@@ -317,7 +411,24 @@ fn f32Suite(mut s: test.Suite) {
     Ok(r) => s.eq("f32 rank deficient 1", 1, r),
     Err(e) => s.isTrue("f32 rank refused: ${linalggeneric.errText(e)}", false),
   }
-  let r2 = m32([1.0f32, 2.0f32, 1.0f32, 2.0f32, 4.0f32, 0.0f32, 3.0f32, 6.0f32, 1.0f32, 4.0f32, 8.0f32, 0.0f32], 4, 3);
+  let r2 = m32(
+    [
+      1.0f32,
+      2.0f32,
+      1.0f32,
+      2.0f32,
+      4.0f32,
+      0.0f32,
+      3.0f32,
+      6.0f32,
+      1.0f32,
+      4.0f32,
+      8.0f32,
+      0.0f32,
+    ],
+    4,
+    3,
+  );
   match linalggeneric.rank(r2) {
     Ok(r) => s.eq("f32 rank rectangular 2", 2, r),
     Err(e) => s.isTrue("f32 rank rectangular refused: ${linalggeneric.errText(e)}", false),

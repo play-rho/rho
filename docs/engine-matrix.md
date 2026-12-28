@@ -218,8 +218,9 @@ one of `spec/versions.md`'s open decisions, not a plan).
 ## The corpus legs
 
 The FEATURE grid above is half the matrix; the program half — every
-example, project, std driver and language pin running bit-for-bit
-identically under every engine — is the parity sweep:
+example, project, std driver, language pin and ndarray suite (the linalg
+engine-parity checksums among them) running bit-for-bit identically
+under every engine — is the parity sweep:
 
     python3 tools/memwatch.py run --timeout 3600 -- node tools/wasmparity.mjs        # the whole corpus, Node + wasmtime, under the memory-bounded runner
 

@@ -720,7 +720,13 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
 describe("ndarray test suites under the other builds", () => {
   const variants = [
     ["features: []", { features: [] }],
-    ["the fixed-memory build", { fixedMemory: true, initialPages: 32 }],
+    // The fixed-memory envelope: 96 pages (6 MiB) — the complex rows'
+    // Hermitian fills at the 128 blocked floor (four 256 KiB complex
+    // flats live across the Cholesky and LU legs) and the linalg engines
+    // driver's 256 QR (a 512 KiB flat beside its work copies) set the
+    // floor; the law pinned is "fixed" (no growth), not a tightness
+    // contest, so the envelope names the numeric suites' peak.
+    ["the fixed-memory build", { fixedMemory: true, initialPages: 96 }],
     ["the threads build", { features: ["threads"] }],
   ];
 

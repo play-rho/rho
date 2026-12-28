@@ -103,10 +103,14 @@ const SUBSET = [
   "std/tests/parse_f64.rho",
   "std/tests/simd_raw_api.rho",
   "std/tests/text_enc.rho",
-  // tests/: the language pins and the example-pinning suites.
+  // tests/: the language pins, the example-pinning suites, and the
+  // linalg engine-parity checksums — the dense linear algebra's
+  // deterministic bit patterns pinned as literals, byte-identical under
+  // both engines (the whole tests/ndarray tree rides the full sweep).
   "tests/examples/basics.test.rho",
   "tests/language/bare-none.test.rho",
   "tests/std-docs/numeric.test.rho",
+  "tests/ndarray/linalg-engines.test.rho",
 ];
 
 describe("wasm engine parity (fast subset, both engines)", () => {

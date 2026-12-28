@@ -1,0 +1,313 @@
+// title: linalg — the engine-parity checksums: one deterministic bit pattern per family
+//
+// The deterministic algorithm is the parity claim's whole body. The same
+// compiled module under Node's built-in WebAssembly engine and the
+// external wasmtime reference engine must print byte-identical stdout —
+// the wasm parity sweep runs this suite under both engines and compares
+// the bytes — and the ndarray build-variant legs run it under the
+// SIMD-off, fixed-memory and threads builds. Each family fills its
+// operands from the fixed i32 LCG (the wrap law makes the chain a pure
+// function of the seed), folds the answer's sampled mantissa bits into
+// one xor — the blocked A/B record's checksum shape — and pins the
+// literal, so any change in the arithmetic's bit pattern reds here
+// instead of drifting silently. The families sweep every factorization
+// and solver beside the tolerance decisions (rank reports and the
+// singular refusal ride beside the answers) at sizes on both sides of
+// the blocked floors: the 32 legs ride the unblocked walks, the 128 LU
+// and Cholesky legs and the 256 QR leg ride the GEMM-backed trailing
+// updates.
+
+import "ndarray/array";
+import "ndarray/linalggeneric";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn m64(data: Array[f64], m: i32, n: i32) -> array.NdArray[f64] {
+  match array.fromElements[f64](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => m64([0.0], 1, 1),
+  }
+}
+
+fn flat64(a: array.NdArray[f64]) -> Array[f64] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0],
+  }
+}
+
+// The deterministic i32 LCG fill in [0, 1) with a diagonal boost —
+// every engine and build generates the same cells from the same seed.
+fn lcgFill(mut cells: Array[f64], n: i32, diag: f64) -> unit {
+  let mut st: i32 = 42;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
+      j += 1;
+    }
+    cells[i * n + i] = cells[i * n + i] + diag;
+    i += 1;
+  }
+}
+
+// The rectangular LCG fill over an m×n flat, its own stream.
+fn lcgFillRect(mut cells: Array[f64], m: i32, n: i32) -> unit {
+  let mut st: i32 = 7;
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
+// The LCG vector fill in [0, 1), its own stream.
+fn lcgVec(mut cells: Array[f64], n: i32) -> unit {
+  let mut st: i32 = 99;
+  let mut i = 0;
+  while i < n {
+    st = st * 1103515245 + 12345;
+    cells[i] = (st & 2147483647) as f64 / 2147483648.0;
+    i += 1;
+  }
+}
+
+// The sampled-bit fold: the xor of every eighth cell's IEEE bits — the
+// blocked A/B record's checksum shape, an exact integer fold and a pure
+// function of the answer's bits.
+fn fold(a: Array[f64]) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < a.len() {
+    acc = acc ^ a[i].toBits();
+    i += 8;
+  }
+  return acc;
+}
+
+// The pivot array's fold: the xor of the (1-shifted) entries.
+fn foldPiv(p: Array[i32]) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < p.len() {
+    acc = acc ^ p[i] as i64 + 1;
+    i += 1;
+  }
+  return acc;
+}
+
+// The Hermitian positive-definite fill: M·Mᵀ + n·I over an LCG matrix.
+fn spdFromLCG(n: i32) -> Array[f64] {
+  let mut m: Array[f64] = Array.new(n * n, 0.0);
+  lcgFill(m, n, 0.0);
+  let mut mt: Array[f64] = Array.new(n * n, 0.0);
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      mt[j * n + i] = m[i * n + j];
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut sym: Array[f64] = Array.new(n * n, 0.0);
+  let mut r = 0;
+  while r < n {
+    let mut c = 0;
+    while c < n {
+      let mut acc = 0.0;
+      let mut t = 0;
+      while t < n {
+        acc += m[r * n + t] * mt[t * n + c];
+        t += 1;
+      }
+      sym[r * n + c] = acc;
+      c += 1;
+    }
+    r += 1;
+  }
+  let mut d = 0;
+  while d < n {
+    sym[d * n + d] += n as f64;
+    d += 1;
+  }
+  return sym;
+}
+
+// The row-major product of an m×n flat with a length-n vector.
+fn matvec(a: Array[f64], x: Array[f64], m: i32, n: i32) -> Array[f64] {
+  let mut out: Array[f64] = Array.new(m, 0.0);
+  let mut i = 0;
+  while i < m {
+    let mut r = 0.0;
+    let mut j = 0;
+    while j < n {
+      r += a[i * n + j] * x[j];
+      j += 1;
+    }
+    out[i] = r;
+    i += 1;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The unblocked LU and the solve riding it at 32: the packed factors'
+  // fold and the solution's fold.
+  let n32 = 32;
+  let mut a32: Array[f64] = Array.new(n32 * n32, 0.0);
+  lcgFill(a32, n32, n32 as f64);
+  let ones32: Array[f64] = Array.new(n32, 1.0);
+  let b32 = matvec(a32, ones32, n32, n32);
+  match linalggeneric.lu(m64(a32, n32, n32)) {
+    Ok(f) => s.eq("lu32 bits", -9156527233372046533i64, fold(flat64(f.lu))),
+    Err(e) => s.isTrue("lu32 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.solve(m64(a32, n32, n32), m64(b32, n32, 1)) {
+    Ok(x) => s.eq("solve32 bits", 1, fold(flat64(x))),
+    Err(e) => s.isTrue("solve32 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The unblocked Cholesky at 32: the lower factor's fold.
+  let spd32 = spdFromLCG(n32);
+  match linalggeneric.cholesky(m64(spd32, n32, n32), linalggeneric.Uplo.Lower) {
+    Ok(f) => s.eq("chol32 bits", 53694778401399630i64, fold(flat64(f.t))),
+    Err(e) => s.isTrue("chol32 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The unblocked QR at 32x24: the compact form's, tau's and the
+  // separated R's folds.
+  let qm = 32;
+  let qn = 24;
+  let mut aq: Array[f64] = Array.new(qm * qn, 0.0);
+  lcgFillRect(aq, qm, qn);
+  match linalggeneric.qr(m64(aq, qm, qn)) {
+    Ok(f) => {
+      s.eq("qr32 compact bits", 9221359749412459812i64, fold(flat64(f.qr)));
+      s.eq("qr32 tau bits", 4608517823473340291i64, fold(f.tau));
+      match linalggeneric.qrR(f) {
+        Ok(r) => s.eq("qr32 R bits", -4604005226126012308i64, fold(flat64(r))),
+        Err(e) => s.isTrue("qr32 R refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("qr32 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The pivoted QR at 40x28 with an exactly zero trailing column: the
+  // rank decision rides an exact zero pivot (never a rounding boundary),
+  // beside the compact form's and permutation's folds.
+  let pm = 40;
+  let pn = 28;
+  let mut ap: Array[f64] = Array.new(pm * pn, 0.0);
+  lcgFillRect(ap, pm, pn);
+  let mut j = 0;
+  while j < pm {
+    ap[j * pn + (pn - 1)] = 0.0;
+    j += 1;
+  }
+  match linalggeneric.qrPivot(m64(ap, pm, pn)) {
+    Ok(f) => {
+      s.eq("qrp40 rank", pn - 1, f.rank);
+      s.eq("qrp40 compact bits", 35149727838555822i64, fold(flat64(f.qr)));
+      s.eq("qrp40 piv bits", 28, foldPiv(f.piv));
+    },
+    Err(e) => s.isTrue("qrp40 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The rank decision on the same deficient fill, and lstSq's basic
+  // solution at 64x20.
+  match linalggeneric.rank(m64(ap, pm, pn)) {
+    Ok(r) => s.eq("rank40 deficient", pn - 1, r),
+    Err(e) => s.isTrue("rank40 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let lm = 64;
+  let ln = 20;
+  let mut al: Array[f64] = Array.new(lm * ln, 0.0);
+  lcgFillRect(al, lm, ln);
+  let mut xl: Array[f64] = Array.new(ln, 0.0);
+  lcgVec(xl, ln);
+  let bl = matvec(al, xl, lm, ln);
+  match linalggeneric.lstSq(m64(al, lm, ln), m64(bl, lm, 1)) {
+    Ok(sol) => {
+      s.eq("ls64 rank", ln, sol.rank);
+      s.eq("ls64 bits", 4603603300783226882i64, fold(flat64(sol.x)));
+    },
+    Err(e) => s.isTrue("ls64 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The inverse and the determinant at 48 and 12.
+  let n48 = 48;
+  let mut a48: Array[f64] = Array.new(n48 * n48, 0.0);
+  lcgFill(a48, n48, n48 as f64);
+  match linalggeneric.inv(m64(a48, n48, n48)) {
+    Ok(ai) => s.eq("inv48 bits", 16726658840949999i64, fold(flat64(ai))),
+    Err(e) => s.isTrue("inv48 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let n12 = 12;
+  let mut a12: Array[f64] = Array.new(n12 * n12, 0.0);
+  lcgFill(a12, n12, n12 as f64);
+  match linalggeneric.det(m64(a12, n12, n12)) {
+    Ok(d) => s.eq("det12 bits", 4802577551887244835i64, fold([d])),
+    Err(e) => s.isTrue("det12 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The condition estimate's fold at 48, and the singular refusal
+  // beside it (the tolerance law's typed answer rides the same stdout).
+  match linalggeneric.cond(m64(a48, n48, n48)) {
+    Ok(c) => s.eq("cond48 bits", 4610649779476341320i64, fold([c])),
+    Err(e) => s.isTrue("cond48 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.solve(m64([1.0, 2.0, 2.0, 4.0], 2, 2), m64([1.0, 2.0], 2, 1)) {
+    Ok(_) => s.isTrue("singular solve must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.Singular => s.isTrue("singular solve refuses Singular", true),
+      _ => s.isTrue("singular solve refuses Singular, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+
+  // The blocked legs: the 128 LU solve, the 128 Cholesky factor and the
+  // 256 QR — the GEMM-backed trailing updates' bit patterns pinned.
+  let n128 = 128;
+  let mut a128: Array[f64] = Array.new(n128 * n128, 0.0);
+  lcgFill(a128, n128, n128 as f64);
+  let ones128: Array[f64] = Array.new(n128, 1.0);
+  let b128 = matvec(a128, ones128, n128, n128);
+  match linalggeneric.solve(m64(a128, n128, n128), m64(b128, n128, 1)) {
+    Ok(x) => s.eq("lu128 solve bits", 12, fold(flat64(x))),
+    Err(e) => s.isTrue("lu128 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let spd128 = spdFromLCG(n128);
+  match linalggeneric.cholesky(m64(spd128, n128, n128), linalggeneric.Uplo.Lower) {
+    Ok(f) => s.eq("chol128 bits", -9191519817421630739i64, fold(flat64(f.t))),
+    Err(e) => s.isTrue("chol128 refused: ${linalggeneric.errText(e)}", false),
+  }
+  s.isTrue(
+    "spd128 is positive definite",
+    linalggeneric.isPositiveDefinite(m64(spd128, n128, n128)),
+  );
+  let n256 = 256;
+  let mut a256: Array[f64] = Array.new(n256 * n256, 0.0);
+  lcgFill(a256, n256, n256 as f64);
+  match linalggeneric.qr(m64(a256, n256, n256)) {
+    Ok(f) => {
+      s.eq("qr256 rank", n256, f.rank);
+      s.eq("qr256 compact bits", 9107442582279877290i64, fold(flat64(f.qr)));
+    },
+    Err(e) => s.isTrue("qr256 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}
