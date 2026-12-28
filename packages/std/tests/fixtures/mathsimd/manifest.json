@@ -1,90 +1,134 @@
 {
   "contracts": {
     "acos": {
+      "domain": "[-1, 1]",
+      "special": "acos(1) = +0, acos(-1) = pi, acos(0) = pi/2, |x| > 1 = NaN",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "asin": {
+      "domain": "[-1, 1]",
+      "special": "asin(+-0) = +-0, asin(+-1) = +-pi/2, |x| > 1 = NaN",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "atan": {
+      "domain": "all f64",
+      "special": "atan(+-0) = +-0, atan(+-inf) = +-pi/2",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "atan2": {
+      "domain": "all (y, x) pairs",
+      "special": "full IEEE zero/infinity table: atan2(+-0, -0) = +-pi, atan2(+-0, +0) = +-0, either argument infinite picks the quadrant constants",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "cbrt": {
+      "domain": "all f64",
+      "special": "cbrt(+-0) = +-0, cbrt(+-inf) = +-inf (odd)",
       "ulp_f32_max": 0,
       "ulp_f64_max": 0
     },
     "cos": {
+      "domain": "all f64 (validated range |x| <= 32pi, as sin)",
+      "special": "cos(+-0) = 1, cos(+-inf) = NaN",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "cosh": {
+      "domain": "all f64",
+      "special": "cosh(+-0) = 1, cosh(+-inf) = +inf",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "erf": {
+      "domain": "all f64",
+      "special": "erf(+-0) = +-0, erf(+-inf) = +-1 (exact +-1 for |x| >= 6), odd",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "exp": {
+      "domain": "all f64",
+      "special": "exp(+-0) = 1, exp(+inf) = +inf, exp(-inf) = +0; underflow to +0 below ~-745.13, overflow to +inf above ~709.78",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "expm1": {
+      "domain": "all f64",
+      "special": "expm1(+-0) = +-0, expm1(+inf) = +inf, expm1(-inf) = -1",
       "ulp_f32_max": 0,
       "ulp_f64_max": 2
     },
     "hypot": {
+      "domain": "all (a, b) pairs",
+      "special": "hypot(+-inf, anything) = +inf (even against a NaN), hypot(x, NaN) = NaN, hypot(+-0, +-0) = +0",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "ln": {
+      "domain": "x > 0",
+      "special": "ln(+-0) = -inf, ln(x < 0) = NaN, ln(1) = +0, ln(+inf) = +inf",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "log10": {
+      "domain": "x > 0",
+      "special": "same specials as ln: log10(+-0) = -inf, log10(x < 0) = NaN, log10(+inf) = +inf",
       "ulp_f32_max": 0,
       "ulp_f64_max": 2
     },
     "log1p": {
+      "domain": "x >= -1",
+      "special": "log1p(+-0) = +-0, log1p(-1) = -inf, log1p(x < -1) = NaN, log1p(+inf) = +inf",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "log2": {
+      "domain": "x > 0",
+      "special": "same specials as ln: log2(+-0) = -inf, log2(x < 0) = NaN, log2(+inf) = +inf",
       "ulp_f32_max": 0,
       "ulp_f64_max": 3
     },
     "pow": {
+      "domain": "all (x, y) pairs per the IEEE table (x < 0 with non-integer y = NaN)",
+      "special": "full IEEE 754 pow special-case table (zeros, ones, negatives, infinities)",
       "ulp_f32_max": 0,
       "ulp_f64_max": 624
     },
     "sigmoid": {
+      "domain": "all f64",
+      "special": "sigmoid(+-0) = 0.5, sigmoid(+inf) = 1, sigmoid(-inf) = +0 (the t/(1+t) branch keeps the subnormal tail down to x = -745)",
       "ulp_f32_max": 0,
       "ulp_f64_max": 2
     },
     "sin": {
+      "domain": "all f64 (validated range |x| <= 32pi; beyond it the formula is unchanged and accuracy degrades through the n-rounding)",
+      "special": "sin(+-0) = +-0, sin(+-inf) = NaN",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "sinh": {
+      "domain": "all f64",
+      "special": "sinh(+-0) = +-0, sinh(+-inf) = +-inf",
       "ulp_f32_max": 0,
       "ulp_f64_max": 2
     },
     "sqrt": {
+      "domain": "x >= 0",
+      "special": "sqrt(+-0) = +-0, sqrt(+inf) = +inf, sqrt(x < 0) = NaN",
       "ulp_f32_max": 0,
       "ulp_f64_max": 0
     },
     "tan": {
+      "domain": "all f64 (validated range |x| <= 32pi, as sin; near the pi/2 asymptotes the ulp count grows with tan's magnitude, the absolute error staying below ~3e-12 in range)",
+      "special": "tan(+-0) = +-0, tan(+-inf) = NaN",
       "ulp_f32_max": 0,
       "ulp_f64_max": 1
     },
     "tanh": {
+      "domain": "all f64",
+      "special": "tanh(+-0) = +-0, tanh(+-inf) = +-1 (exact +-1 past 22)",
       "ulp_f32_max": 0,
       "ulp_f64_max": 2
     }

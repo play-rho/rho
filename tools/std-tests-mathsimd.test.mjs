@@ -540,6 +540,8 @@ describe("std/mathsimd committed reference tables", () => {
       assert.ok(c, `no contract for ${fn}`);
       assert.ok(Number.isFinite(c.ulp_f64_max), `${fn}: no f64 bound`);
       assert.ok(Number.isFinite(c.ulp_f32_max), `${fn}: no f32 bound`);
+      assert.ok(typeof c.domain === "string" && c.domain.length > 0, `${fn}: no domain`);
+      assert.ok(typeof c.special === "string" && c.special.length > 0, `${fn}: no special values`);
     }
     verifyFixtureHashes();
   });

@@ -28,9 +28,10 @@
 /// - exp, ln, log10, log2, sin, cos, tan, asin, acos, atan, atan2 are
 ///   faithful ports of the msun/fdlibm implementations, special cases
 ///   included (NaN, ±inf, signed zeros, subnormal inputs). The argument
-///   reduction for sin/cos/tan uses a two-part Cody-Waite split of pi/2
-///   whose two chunks add back EXACTLY to the pi/2 double, with a tail
-///   correction passed to the kernels.
+///   reduction for sin/cos/tan uses four Cody-Waite chunks of pi/2 (the
+///   third split Dekker-style so its product stays exact, the fourth
+///   carrying the reconstruction's own residual, derived at 90 digits
+///   outside the tree), with a tail correction passed to the kernels.
 /// - log1p, cbrt, hypot, erf, sigmoid complete the float set. log1p runs
 ///   the unit's own ln on an EXACT two-part sum (the Knuth remainder of
 ///   1 + x rides alongside, so no bit of a small x is lost); cbrt seeds a
@@ -79,12 +80,13 @@
 ///   near the unit region and grows with |y*ln x| beyond it (hundreds of
 ///   ulps measured at |y*ln x| ~ 670). Bit-exactness with the host pow is
 ///   NOT claimed (its algorithm differs).
-/// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and the
-///   four-chunk Cody-Waite constant carries the true pi/2 to ~1e-48 over
-///   n <= 64, so accuracy degrades ONLY through the n-rounding: arguments
-///   whose x*2/pi lies within ~1e-12 of a half-integer can reduce with n
-///   off by one. Beyond ~12874 the claim is unchanged formula, degraded
-///   accuracy.
+/// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and each
+///   chunk product and subtraction in the four-chunk Cody-Waite split is
+///   exact (the tail recovers each stage's rounding — see reduce), so
+///   accuracy degrades ONLY through the n-rounding: arguments whose
+///   x*2/pi lies within ~1e-12 of a half-integer can reduce with n off
+///   by one. The validated range is [-32pi, 32pi]; beyond it the formula
+///   is unchanged and accuracy degrades.
 ///
 /// Every function is deterministic and pure; no global state exists (rho
 /// has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
@@ -1667,8 +1669,8 @@ pub fn log1p(x: f64) -> f64 {
 /// same twoProduct sqrt uses) lands the double. The result scales back by
 /// 2^q — exact, single rounding even into the subnormal range, though
 /// cbrt of a subnormal is itself normal (2^-358 and up). Validated bound:
-/// correctly rounded to within 1 ulp on the committed table and on
-/// generator sweeps over every exponent binade.
+/// correctly rounded — 0 ulps on the committed table — and generator
+/// sweeps over every exponent binade agree.
 ///
 /// # Example
 ///
