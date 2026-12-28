@@ -44,6 +44,10 @@ fn main() {
 The run prints `0 open p`, `3 text hi`, `5 close p`, `other` — one pass, one
 token at a time, each with its start position in the source string.
 
+The tokenizer also adopts std/iter's `Iterator`, so `for tok in t { ... }`
+drives the same stream: one full pass sees every token including the `Eof`,
+and a second pass sees nothing.
+
 ## Module
 
 `xml/xml` carries the whole surface: the tokenizer, the eight token kinds

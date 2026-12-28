@@ -1,0 +1,114 @@
+// title: xml/docs — the iterator adoption: `for` and the pull spelling
+//
+// The in-code pins for `impl iterStd.Iterator for Tokenizer`: `for` over a
+// tokenizer walks the same stream the written `next` pulls, token for
+// token, on a well-formed document and on a recovering one; the body sees
+// the `Eof` token exactly once; a second full iteration walks nothing (the
+// stream ends once); and the written spelling answers `None` forever
+// after. Every expectation lives in the checks below — the exit status is
+// the verdict.
+
+import "std/test";
+import "xml/xml";
+
+// One token as one comparable line: kind, position, payload.
+fn show(t: xml.Tok) -> string {
+  match t {
+    xml.Tok.Text(p, s) => "text@${p} [${s}]",
+    xml.Tok.Open(p, name, attrs, sc) => {
+      let mut line = "open@${p} ${name} ${sc}";
+      for i in 0..attrs.len() {
+        let a = attrs[i];
+        line += " {${a.name}=${a.value} q=${a.quoted}}";
+      }
+      line
+    },
+    xml.Tok.Close(p, name) => "close@${p} ${name}",
+    xml.Tok.Comment(p, s) => "comment@${p} [${s}]",
+    xml.Tok.CData(p, s) => "cdata@${p} [${s}]",
+    xml.Tok.Doctype(p, s) => "doctype@${p} [${s}]",
+    xml.Tok.Pi(p, target, s) => "pi@${p} ${target} [${s}]",
+    xml.Tok.Eof => "eof",
+  }
+}
+
+// The stream a `for` loop walks, rendered token by token.
+fn forStream(src: string) -> Array[string] {
+  let mut out: Array[string] = Array.new();
+  let mut t = xml.overStr(src);
+  for tok in t {
+    out.push(show(tok));
+  }
+  out
+}
+
+// The stream the written pull spelling walks, rendered token by token.
+fn pullStream(src: string) -> Array[string] {
+  let mut out: Array[string] = Array.new();
+  let mut t = xml.overStr(src);
+  while let Some(tok) = t.next() {
+    out.push(show(tok));
+  }
+  out
+}
+
+// The two spellings agree, line for line: one count check, one element
+// check, and the count is the stream's own (every token plus the Eof).
+fn agree(mut s: test.Suite, label: string, want: Array[string], got: Array[string]) {
+  s.eq("${label}: the token count", want.len(), got.len());
+  let mut ok = true;
+  let mut i = 0;
+  while i < want.len() && i < got.len() {
+    if want[i] != got[i] {
+      ok = false;
+    }
+    i += 1;
+  }
+  s.isTrue("${label}: token for token", ok);
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The well-formed document: every construct in one line, both spellings
+  // walk it, and the Eof rides the loop body as the stream's own law says.
+  let doc = "<p class=\"intro\">Hi &amp; bye</p><!-- note --><![CDATA[raw]]><?pi p?><br/>";
+  agree(s, "for", pullStream(doc), forStream(doc));
+  let fs = forStream(doc);
+  s.isTrue("the well-formed stream carries the Eof", fs[fs.len() - 1] == "eof");
+
+  // A recovering document: the truncated comment still yields its token
+  // and one recovery, and the iterator spelling walks the same stream.
+  let bad = "<b>ok</b><!-- cut off";
+  agree(s, "for over a recovering stream", pullStream(bad), forStream(bad));
+  let mut t = xml.overStr(bad);
+  let mut recs = 0;
+  for _ in t {
+    recs += 1;
+  }
+  s.eq("the recovering stream's token count", 5, recs);
+  s.eq("the recovery rides along", 1, t.recoveries().len());
+
+  // The exhaustion law: one full pass sees the Eof exactly once, a second
+  // full pass walks nothing, and the written spelling answers None after.
+  let mut one = xml.overStr("<br/>");
+  let mut seen = 0;
+  let mut eofSeen = 0;
+  for tok in one {
+    seen += 1;
+    if let xml.Tok.Eof = tok {
+      eofSeen += 1;
+    }
+  }
+  s.eq("one pass walks the Open and the Eof", 2, seen);
+  s.eq("the body sees the Eof exactly once", 1, eofSeen);
+  let mut second = 0;
+  for _ in one {
+    second += 1;
+  }
+  s.eq("a second full pass walks nothing", 0, second);
+  s.isTrue("the pull spelling answers None after the end", one.next().isNone());
+
+  println(s.report());
+  return s.exitCode();
+}
