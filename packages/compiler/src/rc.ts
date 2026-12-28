@@ -1738,6 +1738,19 @@ class RcInserter {
         case "dupReg":
         case "drop": {
           out.push(instr);
+          // An explicit lowerer drop releases the slot's reference here:
+          // mark it consumed so the frame-end walks emit no second
+          // (null-safe but redundant) drop of the slot — a second drop
+          // stranded the sandwich's pair elision, whose window closes at
+          // the FIRST drop and left the later one naming a deleted dup.
+          // A dupReg is its own in-place bump (released with the source
+          // slot) and keeps its bookkeeping untouched.
+          if (instr.k === "drop") {
+            const dropped = state.get(instr.local) ?? "uninit";
+            if (dropped === "owned" || dropped === "maybe") {
+              state.set(instr.local, "consumed");
+            }
+          }
           break;
         }
 

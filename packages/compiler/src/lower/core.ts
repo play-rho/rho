@@ -951,6 +951,10 @@ export interface Lowerer {
   lowerCall(expr: CallExpr, dst: IrLocal | undefined): void;
   lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void;
   evalBorrowedReceiver(expr: Expr): number | undefined;
+  placeWindowMayFree(recv: Expr, windows: Expr[]): boolean;
+  chainStepsMayCall(recv: Expr): boolean;
+  evalOwnedReceiver(expr: Expr, type: RhoType): number | undefined;
+  fillOwnedPlace(expr: Expr, type: RhoType, label: string): IrLocal | undefined;
   chainHasHeapIndexStep(expr: Expr): boolean;
   evalBorrowedIndexedPlace(expr: Expr): IrLocal | undefined;
   lowerValueStructLit(expr: StructLitExpr, type: StructType, dst: IrLocal): void;

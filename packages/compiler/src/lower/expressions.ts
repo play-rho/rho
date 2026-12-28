@@ -656,6 +656,11 @@ return class extends Base {
       }
       if (typed.wasm === "v128") return false;
     }
+    // The borrowed-place window law: the receiver reads borrowed, the index
+    // evaluates after it — code the index runs may free the array under the
+    // walk. Those shapes take the ordinary owned read paths (the false
+    // return falls through to them), which hold their own reference.
+    if (this.placeWindowMayFree(indexExpr.object, [indexExpr.indices[0]!])) return false;
     const recv = this.evalBorrowedReceiver(indexExpr.object);
     if (recv === undefined) return false;
     const idx = this.evalToTemp(indexExpr.indices[0]!, "unboxFieldIdx");
