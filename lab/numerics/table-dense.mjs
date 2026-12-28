@@ -65,8 +65,8 @@ function denseInit(ty, extras = []) {
     "let shape: Array[i32] = [n];",
     `let dataA: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`,
     `let dataB: Array[${ty}] = Array.new(n, ${RHO_B[ty]});`,
-    `let a = match array.from(dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
-    `let b = match array.from(dataB, shape) { Ok(m) => m, Err(_) => return 1 };`,
+    `let a = match array.from[${ty}](dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
+    `let b = match array.from[${ty}](dataB, shape) { Ok(m) => m, Err(_) => return 1 };`,
     `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
     ...extras,
   ];
@@ -101,7 +101,7 @@ function denseAllocRow({ mod, ty, op, call, plainStep, jsStep, smalls, note }) {
       init: denseInit(ty),
       libPass: () => [
         `let z = match ${call} { Ok(m) => m, Err(_) => return 1 };`,
-        "zdata = z.data;",
+        "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };",
       ],
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
@@ -156,11 +156,11 @@ function denseIntoRow({ mod, ty, op, call, plainStep, jsStep, smalls, note, with
     driver: {
       imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
       init: denseInit(ty, [
-        `let out = match array.zeros(shape) { Ok(m) => m, Err(_) => return 1 };`,
+        `let out = match array.zeros[${ty}](shape) { Ok(m) => m, Err(_) => return 1 };`,
         `let mut out2: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
-        ...(withC ? [`let c = match array.filled(shape, ${ty === I32 ? "5" : "0.5"}) { Ok(m) => m, Err(_) => return 1 };`] : []),
+        ...(withC ? [`let c = match array.filled[${ty}](${ty === I32 ? "5" : "0.5"}, shape) { Ok(m) => m, Err(_) => return 1 };`] : []),
       ]),
-      libPass: () => [...matchUnit(call), "zdata = out.data;"],
+      libPass: () => [...matchUnit(call), "zdata = match array.cellsOf(out) { Ok(cs) => cs, Err(_) => return 1 };"],
       plainPass: () => [
         "let mut i = 0;",
         "while i < n {",
@@ -209,7 +209,7 @@ function denseInPlaceRow({ mod, ty, op, call, k, plainStep, jsStep, smalls, note
     driver: {
       imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
       init: denseInit(ty, [`let mut out2: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`]),
-      libPass: () => [`${call};`, "zdata = a.data;"],
+      libPass: () => [`${call};`, "zdata = match array.cellsOf(a) { Ok(cs) => cs, Err(_) => return 1 };"],
       plainPass: () => [
         "let mut i = 0;",
         "while i < n {",
@@ -265,11 +265,11 @@ function denseBroadcastRow({ mod, ty, op, into, call, smalls, note }) {
         "let sb: Array[i32] = [1, w];",
         `let dataA: Array[${ty}] = Array.new(n, ${RHO_A[ty]});`,
         `let dataB: Array[${ty}] = Array.new(w, ${RHO_B[ty]});`,
-        `let a = match array.from(dataA, sa) { Ok(m) => m, Err(_) => return 1 };`,
-        `let b = match array.from(dataB, sb) { Ok(m) => m, Err(_) => return 1 };`,
+        `let a = match array.from[${ty}](dataA, sa) { Ok(m) => m, Err(_) => return 1 };`,
+        `let b = match array.from[${ty}](dataB, sb) { Ok(m) => m, Err(_) => return 1 };`,
         ...(into
           ? [
-              `let out = match array.zeros(sa) { Ok(m) => m, Err(_) => return 1 };`,
+              `let out = match array.zeros[${ty}](sa) { Ok(m) => m, Err(_) => return 1 };`,
               `let mut out2: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
               `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
             ]
@@ -277,8 +277,8 @@ function denseBroadcastRow({ mod, ty, op, into, call, smalls, note }) {
       ],
       libPass: () =>
         into
-          ? [...matchUnit(call), "zdata = out.data;"]
-          : [`let z = match ${call} { Ok(m) => m, Err(_) => return 1 };`, "zdata = z.data;"],
+          ? [...matchUnit(call), "zdata = match array.cellsOf(out) { Ok(cs) => cs, Err(_) => return 1 };"]
+          : [`let z = match ${call} { Ok(m) => m, Err(_) => return 1 };`, "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };"],
       plainPass: () => [
         into ? "" : `let mut out: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
         "let mut i = 0;",
@@ -388,13 +388,13 @@ function denseMatmulRow({ mod, ty, op, call, rust, smalls }) {
         "let sb: Array[i32] = [k, n];",
         `let dataA: Array[${ty}] = Array.new(m * k, 1.25);`,
         `let dataB: Array[${ty}] = Array.new(k * n, 0.5);`,
-        `let a = match array.from(dataA, sa) { Ok(m2) => m2, Err(_) => return 1 };`,
-        `let b = match array.from(dataB, sb) { Ok(m2) => m2, Err(_) => return 1 };`,
+        `let a = match array.from[${ty}](dataA, sa) { Ok(m2) => m2, Err(_) => return 1 };`,
+        `let b = match array.from[${ty}](dataB, sb) { Ok(m2) => m2, Err(_) => return 1 };`,
         `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
       ],
       libPass: () => [
         `let z = match ${call} { Ok(m2) => m2, Err(_) => return 1 };`,
-        "zdata = z.data;",
+        "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };",
       ],
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(m * n, ${ZERO[ty]});`,
@@ -482,8 +482,8 @@ function denseFromRow({ mod, ty, smalls }) {
         `let mut zdata: Array[${ty}] = Array.new(1, ${ZERO[ty]});`,
       ],
       libPass: () => [
-        `let z = match array.from(dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
-        "zdata = z.data;",
+        `let z = match array.from[${ty}](dataA, shape) { Ok(m) => m, Err(_) => return 1 };`,
+        "zdata = match array.cellsOf(z) { Ok(cs) => cs, Err(_) => return 1 };",
       ],
       plainPass: () => [
         `let mut out: Array[${ty}] = Array.new(n, ${ZERO[ty]});`,
