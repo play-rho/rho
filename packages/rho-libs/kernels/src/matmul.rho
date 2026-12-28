@@ -84,15 +84,6 @@ fn mmExtentT(rows: i32, cols: i32, ld: i32, trans: i32, aCells: i32) -> Result[u
   return Ok(());
 }
 
-// The element offset of (r, c) in a stored matrix under its transpose
-// flag and leading dimension.
-fn mmOff(r: i32, c: i32, ld: i32, trans: i32) -> i32 {
-  if trans == 1 {
-    return c * ld + r;
-  }
-  return r * ld + c;
-}
-
 // The shared shape checks of one matrix multiply; answers the output
 // cell count m * n.
 fn mmShapeT(
@@ -139,7 +130,10 @@ fn mmShapeT(
 }
 
 // One tile of the multiply: rows of the output over full columns, four
-// columns per register block with the p-ascending chain per cell.
+// columns per register block with the p-ascending chain per cell. The
+// transpose flags fold into two strides per operand before the walks —
+// the offsets the loops compute are the same integers `mmOff` spelled,
+// with the flag branch hoisted out of the p walk.
 fn mmTileT[T: protocol.Dtype](
   mut out: Slice[T.Store],
   a: Slice[T.Store],
@@ -157,39 +151,47 @@ fn mmTileT[T: protocol.Dtype](
   baseB: i32,
   baseO: i32,
 ) -> unit {
+  let aRowStride = if transA == 1 { 1 } else { lda };
+  let aColStride = if transA == 1 { lda } else { 1 };
+  let bRowStride = if transB == 1 { 1 } else { ldb };
+  let bColStride = if transB == 1 { ldb } else { 1 };
   let mut i = rowStart;
   while i < rowEnd {
+    let aRow = baseA + i * aRowStride;
+    let oRow = baseO + i * ldc;
     let mut j = 0;
     while j + 4 <= n {
+      let bCol = baseB + j * bColStride;
       let mut c0 = T.Compute.widen(T.Compute.zero());
       let mut c1 = T.Compute.widen(T.Compute.zero());
       let mut c2 = T.Compute.widen(T.Compute.zero());
       let mut c3 = T.Compute.widen(T.Compute.zero());
       let mut p = 0;
       while p < k {
-        let av = T.Compute.widen(T.loadScalar(a, baseA + mmOff(i, p, lda, transA)));
-        c0 = c0 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j, ldb, transB)));
-        c1 = c1 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j + 1, ldb, transB)));
-        c2 = c2 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j + 2, ldb, transB)));
-        c3 = c3 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j + 3, ldb, transB)));
+        let av = T.Compute.widen(T.loadScalar(a, aRow + p * aColStride));
+        let bv0 = T.Compute.widen(T.loadScalar(b, bCol + p * bRowStride));
+        c0 = c0 + av * bv0;
+        c1 = c1 + av * T.Compute.widen(T.loadScalar(b, bCol + bColStride + p * bRowStride));
+        c2 = c2 + av * T.Compute.widen(T.loadScalar(b, bCol + 2 * bColStride + p * bRowStride));
+        c3 = c3 + av * T.Compute.widen(T.loadScalar(b, bCol + 3 * bColStride + p * bRowStride));
         p += 1;
       }
-      let orow = baseO + i * ldc + j;
-      T.storeScalar(out, orow, T.Compute.truncate(c0));
-      T.storeScalar(out, orow + 1, T.Compute.truncate(c1));
-      T.storeScalar(out, orow + 2, T.Compute.truncate(c2));
-      T.storeScalar(out, orow + 3, T.Compute.truncate(c3));
+      T.storeScalar(out, oRow + j, T.Compute.truncate(c0));
+      T.storeScalar(out, oRow + j + 1, T.Compute.truncate(c1));
+      T.storeScalar(out, oRow + j + 2, T.Compute.truncate(c2));
+      T.storeScalar(out, oRow + j + 3, T.Compute.truncate(c3));
       j += 4;
     }
     while j < n {
+      let bCol = baseB + j * bColStride;
       let mut c0 = T.Compute.widen(T.Compute.zero());
       let mut p = 0;
       while p < k {
-        let av = T.Compute.widen(T.loadScalar(a, baseA + mmOff(i, p, lda, transA)));
-        c0 = c0 + av * T.Compute.widen(T.loadScalar(b, baseB + mmOff(p, j, ldb, transB)));
+        let av = T.Compute.widen(T.loadScalar(a, aRow + p * aColStride));
+        c0 = c0 + av * T.Compute.widen(T.loadScalar(b, bCol + p * bRowStride));
         p += 1;
       }
-      T.storeScalar(out, baseO + i * ldc + j, T.Compute.truncate(c0));
+      T.storeScalar(out, oRow + j, T.Compute.truncate(c0));
       j += 1;
     }
     i += 1;
