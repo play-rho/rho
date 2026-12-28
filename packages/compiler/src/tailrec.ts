@@ -102,7 +102,9 @@
  *   distinct temporaries, so none of these ever fire on lowered code;
  * - a non-unit function (or member) without a trailing return carrier, an
  *   extern declaration, a v128 parameter (the zero seed has no constant
- *   form), or a component whose summed body exceeds the instruction bound.
+ *   form), or a component whose member count exceeds the fuse bound
+ *   (MAX_SCC_FUSE_MEMBERS — the fused shape's output IR is quadratic in
+ *   members) or whose summed body exceeds the instruction bound.
  *
  * Devirtualization thunks (`fnref$...`, `mval$...`) and hoisted closure bodies
  * carry no special casing: they are ordinary graph nodes, and a component
@@ -619,6 +621,28 @@ class BodyTransformer {
  */
 const MAX_TRANSFORM_INSTRS = 25_000;
 
+/**
+ * Components above this many members keep plain recursion even when every
+ * intra-component edge is a validated tail call. The fused one-switch shape
+ * is quadratic in the component's size by construction: the trampoline's
+ * parameter list is the union of every member's movable slots, so each of
+ * the N entry wrappers seeds the other N-1 members' slots with zero
+ * constants (N x N instructions of output IR), and the selector dispatch is
+ * a compare chain one arm per member, an O(N) cost on every hop at run
+ * time. Measured on an N-member chain (opt=none, before this bound): the
+ * pass's output IR held 168k / 656k / 2.59M instructions at N=400/800/1600
+ * — four times per doubling — and the full compile read 342ms / 1298ms at
+ * N=400/800 at opt=speed. Below the bound both costs are small (64 members:
+ * at most ~4k seed instructions, at most 64 compares per hop), so the
+ * transform keeps everything a hand-written or generated state machine
+ * plausibly has; above it the module keeps plain recursion — the same
+ * depth-bound honest wall as every other disqualification, where a run
+ * needing unbounded depth traps at the configured depth limit and never
+ * misexecutes. The bound is a constant, so the decision is deterministic:
+ * identical input always takes the same path.
+ */
+const MAX_SCC_FUSE_MEMBERS = 64;
+
 /** Flattened instruction count of a body (explicit stack, like countSelfCalls). */
 function countInstrs(list: IrInstr[]): number {
   let n = 0;
@@ -1033,13 +1057,16 @@ function tryTransformScc(members: IrFunc[], moduleIndexOf: ReadonlyMap<string, n
 
   // Component-wide qualification: no externs (they carry no body), one
   // common return shape (the tail-call law forces it; the check is
-  // defensive), no parameter captured by any closure, and a summed body size
-  // under the same bound the self rewrite applies to its loop body.
+  // defensive), no parameter captured by any closure, a member count under
+  // the fuse bound (the fused shape's output is quadratic in members — see
+  // MAX_SCC_FUSE_MEMBERS), and a summed body size under the same bound the
+  // self rewrite applies to its loop body.
   for (const m of members) {
     if (m.extern !== undefined) return undefined;
     if (m.wasmRet !== head.wasmRet) return undefined;
     if (paramCapturedByClosure(m)) return undefined;
   }
+  if (members.length > MAX_SCC_FUSE_MEMBERS) return undefined;
   let size = 0;
   for (const m of members) size += countInstrs(m.body);
   if (size > MAX_TRANSFORM_INSTRS) return undefined;
