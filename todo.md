@@ -250,135 +250,6 @@ their reasons; the differential corpus is identical in results across every
 configuration; the status table exists; a planted regression in any cure
 fails the calibrated gate.
 
-### 170. `@rho-libs/kernels`: the complete numeric kernel surface, scalar-first
-
-**Release class.** Blocking — for the surface: every family, every row,
-the typed error law. Its floors follow the group's rule.
-
-**Why.** kernels has real wins in GEMM/conv/FIR and honest scalar twins, but
-its API takes owned `Array[T]` for vector kernels, has no i64 and no
-small-integer kernels, lacks the unary/math/selection/reduction surface,
-and its scalar arm has never been held to the JS TypedArray floor. No
-vectorized transcendental function exists anywhere in the tree (`std/math`
-is scalar software), and there is no storage-dtype conversion, no
-quantization kernel, no mixed-precision kernel and no broadcast-aware
-binary kernel. The high-level library cannot be completed by working
-around missing primitives in ndarray, and consumers cannot move hot code to
-kernels when the primitive is absent.
-
-**Change.** Complete kernels as the shared low-level library over the dtype
-protocol (the landed protocol), with borrowed inputs, explicit output buffers and an
-internal accelerated implementation for every advertised accelerated
-operation:
-
-- **Types and inputs** — every row of the dtype table the operation applies
-  to; `Slice[T]` borrowed read-only windows as inputs (a byte-stored row
-  hands `Slice[byte]`) and `*Into` outputs that accept local contiguous
-  views without copying cells; allocating convenience wrappers as thin
-  layers over the `*Into` cores. Every operation states its aliasing and
-  overlap law under the landed storage model's laws. A kernel binds its arrays to locals
-  before its loops and shapes its loops for the bounds law until item 169's
-  cures are in the tree.
-- **The inner loop dispatches on a constant.** A kernel generic over `[T:
-  Dtype]` selects its cell code by `T`'s const tag (the landed protocol's `Cell`
-  member), so after monomorphization every branch on the row is folded and
-  no per-element call depends on an inlining budget. A per-element call of a
-  protocol member appears inside a kernel's hot loop only where item 169's
-  cures inline it, and the IR review of the acceptance names which.
-- **Reduction order.** Every float reduction — sum, product, dot, the norms,
-  mean — runs one blocked fixed-order algorithm: the range is cut into
-  blocks of a fixed size, each block is accumulated by a fixed lane
-  schedule, and the block results are combined in index order. The same
-  algorithm serves the scalar arm, the SIMD arm and the threads arms (item
-  181), so an answer depends on the length and the values alone — never on
-  the build, the engine or the worker count — and it is more accurate than a
-  left-to-right walk (the error grows with the logarithm of the length). The
-  left-to-right order stays available as the separately named
-  `sumSequential` and `dotSequential`. The block size and the schedule are
-  numbers in the design record.
-- **The error law of every kernel.** Shape, length and domain errors answer
-  typed `KerErr` variants, never a trap. An integer division or remainder
-  with a zero divisor is found by a pre-scan and answers
-  `KerErr.DivZero(cell)` — the language's trapping operator is never
-  reached. A float division by zero is IEEE. The one trap a kernel raises
-  is the invariant trap of the library entry, for a buffer changed under a callback.
-- **Required operation families** — fill/copy (overlap-safe); scale, axpy,
-  add/sub/mul/div/rem and scalar forms; unary abs/neg/sqrt/exp/log/pow/
-  floor/ceil/round/min/max/clip and float relu/sigmoid/tanh; elementwise
-  min/max and comparisons returning a mask plus select/where; sum/product/
-  min/max/count/any/all/argmin/argmax and norms/dot; GEMM for every compute
-  dtype with leading dimensions, transpose flags and batched matmul, and
-  the int8/int16 dot product; 2-D valid/same convolution (f32 and f64 with
-  documented stride/padding) and FIR full convolution (f32/f64); the
-  byte-window kernels graphics needs (existing fill/copy/mod-256 add/
-  interleave/deinterleave/saturating pack, generalized only where a
-  consumer needs it); broadcast-aware binary kernels (contiguous,
-  scalar/row/column stride and general strided fallback) so ndarray does
-  not reimplement broadcast per cell; the small-integer families — wrapping
-  and saturating add/sub/mul, widening and narrowing with saturation, the
-  average, the Q15 multiply, signed and unsigned ordering; the
-  storage-dtype conversions — the 16-bit and 8-bit floats to and from `f32`
-  buffers (item 179), the 4-bit unpack and pack — each a vectorized buffer
-  kernel; **the quantization family** — `f32`/`f16` to int8, uint8, the
-  8-bit floats and the 4-bit blocks with per-tensor and per-channel scales
-  and zero points, symmetric and asymmetric, the rounding law stated, and
-  the dequantize kernels back; **mixed-precision GEMM and convolution**
-  (16-bit and 8-bit float storage, int8 storage; `f32`/`i32` accumulation;
-  the input format stored back) converting each tile once per block. The
-  math functions are the landed math library's: the kernels call `std/math`,
-  never a private copy.
-- **What stays scalar.** Arbitrary closure `map`/`zipMap` remain scalar
-  callbacks unless the compiler inlines the known callee; all common math
-  has a named kernel. Every other bulk operation has a lane arm; where no
-  instruction serves the operation (the emulated `I64x2` multiply and
-  min/max, the `I8x16` multiply through `I16x8` widening) the lane sequence
-  measurement prefers is used, and the operations for which no lane sequence
-  wins are the contract table's named `Scalar` rows with the reason stated.
-- **Scalar performance** — scalar arms are production implementations, not
-  a fallback: unrolled/blocked loops, multiple accumulators where the
-  arithmetic order permits, register blocking for GEMM, hoisted
-  bounds/length checks and no hidden allocation. Under `features=[]` every
-  kernel is benchmarked against the equivalent JS TypedArray loop (the
-  narrow integers against `Int8Array`/`Uint8Array`/`Int16Array`/`Uint16Array`,
-  u32/u64 against `Uint32Array`/`BigUint64Array`); a scalar arm that loses
-  materially to it is a bug in the library or the compiler, not an excuse.
-- **Contract and records** — every public export declares its class
-  (`Accelerated` or `Scalar` with the reason), its floor (item 173's
-  numbers), and its bit/trap/NaN rules; a mixed-precision kernel declares
-  its floor as a fraction of the same-shape `f32` kernel, a storage
-  conversion its floor against the memory copy of the same bytes. The
-  `kernelcons` and `nnmig` definitions are unified under item 173's harness
-  and re-measured on the final tree; no two records may disagree about the
-  same consumer path. A consumer migration keeps an older hand arm only
-  until the kernel beats it on both engines and all shapes; then the arm is
-  removed. Docs and generated API pages carry the class table and the error
-  law.
-- **Bytes out.** A kernel's result is a buffer: it leaves as bytes to the
-  host, to a file or to another kernel without a conversion step (item 171)
-  — one copy where the bytes leave the handle family, none at a host view. A
-  quantized weight leaves through the tensor container, which carries its
-  scales and zero points (item 190).
-
-**Acceptance.** An API inventory shows every family above implemented for
-every applicable dtype row with no placeholder; borrowed slice inputs and
-preallocated outputs allocate zero cells; all shape/alias/overflow/
-division/NaN/empty/tail corners have typed-error and bit-exact tests,
-including the zero-divisor pre-scan and the invariant trap for a buffer
-changed under a callback; IR review of every generic kernel's hot loop shows
-no test of the row and no per-element protocol call except where its
-inlining is shown; the reduction-order pin holds (the scalar, the SIMD and
-the two-worker answers of every float reduction are bit-identical at every
-worker count, and the sequential spellings answer the left-to-right order);
-`features=[]` scalar arms meet the JS TypedArray floors on V8 and wasmtime;
-SIMD arms meet their declared gains and beat plain rho loops and the prior
-hand-written consumer arms; the math functions called are the landed math library's (no
-private copy exists in the package); the mixed-precision kernels meet their
-declared fraction of the `f32` kernel; the conversion kernels meet their
-floors; i64 and the small integers are judged by floor — a lane sequence is
-used where measurement prefers it, never by kind; closure map is documented
-scalar or accelerated by a proven inlining; consumer records agree; a
-planted regression in any arm fails the calibrated gates.
-
 ### 171. `@rho-libs/ndarray`: the complete dense-array surface on owning views and generic kernels
 
 **Release class.** Blocking — for the surface and its aliasing, copy and
@@ -441,7 +312,7 @@ faces — with the following complete 0.1 surface:
   accessor in the surface.
 - **Elementwise and math** — add/sub/mul/div/rem with scalar forms and
   broadcasting (scalar/row/column fast paths), fused axpy/mulAdd and
-  Into/in-place forms, the unary math and the float activations of item 170,
+  Into/in-place forms, the unary math and the float activations of the landed kernels library,
   comparisons returning boolean masks, logical all/any/where/select (a mask
   is `NdArray[bool]`, the landed protocol's `Cell` row: byte cells, selection and
   counting over its bytes); `map`/`zipMap` remain scalar-callback
@@ -459,7 +330,7 @@ faces — with the following complete 0.1 surface:
   twin where NaN propagation differs; integer input answering the float row
   unless the method is exact), with negative-axis normalisation and optional
   keepdims; empty-axis identities and typed errors; NaN/−0 rules documented
-  per operation; float reductions follow item 170's blocked fixed order (one
+  per operation; float reductions follow the landed kernels library's blocked fixed order (one
   answer for a length and its values in every build and at every worker
   count) with the sequential spellings beside them; the accumulator law of
   the landed protocol per row. `dot`, `norm`/`norm1`/`normInf`, `outer`, `trace`.
@@ -470,7 +341,7 @@ faces — with the following complete 0.1 surface:
   views served by a strided kernel without an eager hidden copy (otherwise
   an explicit costed materialization), with the kernels'
   leading-dimension/transposition parameters; the mixed-precision matmul of
-  item 170. The factorizations and solvers are item 188's unit, reached from
+  the landed kernels library. The factorizations and solvers are item 188's unit, reached from
   the same handles.
 - **Sorting and search** — sort/argsort (axis, stable, the order rule),
   searchsorted, unique, `nonzero`/`flatnonzero`, `take`/`put`, with
@@ -811,7 +682,7 @@ over the float rows (`f64`, `f32`) and the complex rows (item 183):
   dense array's); each factorization answers an object reused for many
   right-hand sides; `*Into` forms factor a buffer in place under the landed storage
   model's alias laws.
-- **Blocked algorithms** on item 170's GEMM — LU and Cholesky blocked
+- **Blocked algorithms** on the landed kernels library's GEMM — LU and Cholesky blocked
   right-looking, QR blocked — with the small panels through the unblocked
   forms; the complex rows through item 183's kernels.
 - **Accuracy as a stated bound** — each routine states its backward error
@@ -865,7 +736,7 @@ depend on how many workers ran.
   so does every call below the arm's threshold.
 - Each arm carries a measured size threshold below which it runs serial,
   recorded under `lab/results/` per engine.
-- Their answers follow item 170's blocked fixed order, so they equal the
+- Their answers follow the landed kernels library's blocked fixed order, so they equal the
   serial answers bit for bit at every worker count.
 - A consumer migration keeps its copying-pool path only until the copy-free
   arm beats it on both engines and all shapes above the threshold; then the
@@ -886,7 +757,7 @@ pool and with the serial run on both engines, and its rows are in
 is the most frozen surface a release has, since files written by 0.1.0 are
 read by every later version. Its floors follow the group's rule.
 
-**Why.** The group can quantize (item 170's family, the 4-bit blocks of
+**Why.** The group can quantize (the landed kernels library's quant family, the 4-bit blocks of
 the landed protocol) and can move a buffer as bytes (`toBytes`, the erased handle of
 item 171), and nothing owns the last step: a quantized model's weights
 written to a file and read back. No header, no dtype tag encoding, no
@@ -1105,14 +976,14 @@ The numeric group's dependencies, as gates:
    184, its slices 1 and 2 (loops, then the effect, alias and range facts)
    first, because item 169's cures read them and no cure may add a legacy
    recognizer.
-4. **The storage model**: the landed storage model and protocol open 170, 171, 179 and 183; 171's
+4. **The storage model**: the landed storage model, protocol and kernels library open 171, 179 and 183; 171's
    numeric surface and 176's operators wait on 185.
-5. **The libraries**: 170's math families rest on the landed math library; 170 before 171's
-   numeric surface; 179 with 170's storage conversions; 181 with 170 (its
-   mechanism); 183, 188 and 190 after 170 and 171 — 188's second phase after
+5. **The libraries**: the kernels library's math families rest on the landed math library; the kernels library before 171's
+   numeric surface; 179 with the kernels library's storage conversions; 181 with the kernels library (its
+   mechanism); 183, 188 and 190 after the kernels library and 171 — 188's second phase after
    its first, 190 after 171's erased handle.
 6. **The array's language surface**: 174 and 177 after the record, beside
-   170 and 171 — 171's acceptance runs through them; the range values and
+   the kernels library and 171 — 171's acceptance runs through them; the range values and
    the operator right-hand types are landed.
 7. **Item 184's last slice flips the default** before 173's full matrix is
    taken: the matrix is measured on the final pipeline or it measures
