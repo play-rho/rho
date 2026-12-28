@@ -11,3 +11,5 @@ features = ["threads"]
 
 [dependencies]
 std = { package = "@play-rho/std", version = "^0.1.0" }
+kernels = { package = "@rho-libs/kernels", version = "^0.1.0" }
+ndarray = { package = "@rho-libs/ndarray", version = "^0.1.0" }

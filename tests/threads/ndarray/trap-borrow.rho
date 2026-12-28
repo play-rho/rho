@@ -1,0 +1,37 @@
+// The borrowing accessors' shared-case refusal, pinned at the run
+// boundary: the door takes the slice law's root buffer and the handle;
+// over a shared handle the storage match's Shared arm raises the
+// invariant trap carrying the NotPinnable ordinal — the run ENDS, the
+// tools leg holds the status and the rendered record. A caller reaches
+// the door with an owning buffer in hand (the only way a buffer value
+// exists) and the shared handle as the window: the refusal names the
+// span law, never a slice over bytes the workers may write.
+import "kernels/shared";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/atomic";
+
+fn main() -> i32 {
+  let arena = shared.arenaInit(atomic.regionBase() + 64, 512);
+  let span = match arena.alloc(64) {
+    Ok(s) => array.spanOf(s),
+    Err(_) => return 1,
+  };
+  let sharedHandle = match array.fromShared[f64](span, [8]) {
+    Ok(v) => v,
+    Err(_) => return 2,
+  };
+  let owning = match array.from[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [8]) {
+    Ok(v) => v,
+    Err(_) => return 3,
+  };
+  // The buffer value from the owning handle's own storage match — the
+  // slice law's root — and the SHARED handle as the window.
+  let buf = match owning.storage {
+    storage.NdStorage.Owning(b) => b,
+    storage.NdStorage.Shared(_) => return 4,
+  };
+  let slice = array.asSlice[f64](buf, sharedHandle);
+  print("unreachable: the door answered ${slice.len()}");
+  0
+}

@@ -234,6 +234,48 @@ for (const niter of [1, 32]) {
   legs[`arena:niter${niter}`].ratio_vs_copy = ratioOf(`arena:niter${niter}`, `copy:niter${niter}`);
 }
 
+// ------------------------------------------------------------ the engines --
+// The threads tier is V8-only by its recorded law (a plain wasmtime
+// refuses a shared memory; a rho threads module's memory is an IMPORT,
+// so plain `wasmtime run` refuses it one wall earlier — docs/engine-
+// matrix.md's threads row). The two-worker legs therefore run on V8
+// alone; pinned here cheaply: the serial wasm runs under wasmtime when
+// one is on PATH (the same checksum), and the arena wasm refuses at
+// instantiate with the documented import error.
+
+function enginesLeg() {
+  const found = spawnSync("which", ["wasmtime"], { encoding: "utf8" });
+  const wasmtimeBin = found.stdout.trim().length > 0 ? found.stdout.trim() : null;
+  if (wasmtimeBin === null) return { wasmtime: "absent — the engines leg names the skip" };
+  const serial = compile({ shape: "serial", niter: 1, rounds: 400 });
+  const want = expected(1, 400);
+  let serialOk = false;
+  let serialOut = "";
+  try {
+    const run = spawnSync(wasmtimeBin, ["run", serial.wasmPath], { encoding: "utf8", timeout: 60000 });
+    serialOut = `${run.stdout}\n${run.stderr}`;
+    const match = /checksum (-?\d+)/.exec(run.stdout);
+    serialOk = run.status === 0 && match !== null && BigInt(match[1]) === want;
+  } finally {
+    rmSync(serial.dir, { recursive: true, force: true });
+  }
+  const arena = compile({ shape: "arena", niter: 1, rounds: 400 });
+  let refused = "";
+  try {
+    const run = spawnSync(wasmtimeBin, ["run", arena.wasmPath], { encoding: "utf8", timeout: 60000 });
+    refused = `${run.stdout}\n${run.stderr}`.trim();
+  } finally {
+    rmSync(arena.dir, { recursive: true, force: true });
+  }
+  return {
+    wasmtime: "present",
+    serial_wasmtime_run: serialOk ? "ok — the same checksum on wasmtime" : `FAILED: ${serialOut.trim().slice(0, 200)}`,
+    arena_wasmtime_refusal: refused.split("\n").filter((l) => l.trim().length > 0).slice(0, 6).join(" | ").slice(0, 400),
+  };
+}
+
+const engines = enginesLeg();
+
 // ------------------------------------------------------------ the record --
 
 const record = {
@@ -252,6 +294,7 @@ const record = {
     ? "quiet machine: the calibration kernel sat in band and load stayed under 1.5"
     : "TAKEN UNDER LOAD — the ratios (ratio_vs_serial, ratio_vs_copy) are the only claims; re-take absolute walls on a quiet machine",
   spawn_baseline_ms: Math.round(spawnBaseline * 1000) / 1000,
+  engines,
   exactness: {
     all_shapes_bit_exact: exactnessFailures === 0,
     note:
@@ -275,6 +318,7 @@ const table = VARIANTS.map((v) => {
 }).join("\n");
 
 console.log(table);
+console.log(`engines: ${engines.serial_wasmtime_run} | arena under wasmtime: ${engines.arena_wasmtime_refusal.slice(0, 80)}`);
 console.log(`spawn baseline ${record.spawn_baseline_ms}ms | calibration ${calibration.verdict} (${calibration.ratio}) | load ${record.load_1m}/${record.load_15m} | quiet=${quiet}`);
 if (exactnessFailures > 0) {
   console.error(`EXACTNESS FAILURES: ${exactnessFailures}`);

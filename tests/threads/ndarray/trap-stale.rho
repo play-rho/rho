@@ -1,0 +1,33 @@
+// The trapping doors' stale-span refusal, pinned at the run boundary:
+// the bracket's flat read over a span the arena handed out again raises
+// the invariant trap carrying the SpanStale ordinal — the run ENDS, the
+// tools leg holds the status and the rendered record. The typed doors
+// answer SpanStale as a value (the suites pin them); the bracket's
+// runtime door has no error channel, so the same staleness arrives as
+// the trap, never a read of the new occupant's bytes.
+import "kernels/shared";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/atomic";
+
+fn main() -> i32 {
+  let arena = shared.arenaInit(atomic.regionBase() + 64, 512);
+  let span = match arena.alloc(64) {
+    Ok(s) => array.spanOf(s),
+    Err(_) => return 1,
+  };
+  let mut h = match array.fromShared[f64](span, [8]) {
+    Ok(v) => v,
+    Err(_) => return 2,
+  };
+  match h.sharedSetFlat(0, 5.5) {
+    Ok(_) => {},
+    Err(_) => return 3,
+  }
+  // The reclaim: every span of the frame reads stale from here.
+  arena.reset();
+  // The bracket's flat read: the trapping door over a stale span.
+  let v = h[0];
+  print("unreachable: the bracket answered ${v}");
+  0
+}

@@ -1,0 +1,371 @@
+// The ndarray handles over the workers' arena: the host's two rules
+// re-pinned through the Real rows' bounded doors, and the
+// worker-outlives-buffer refusal observed mid-run.
+//
+// The protocol (the region's own layout; the arena rides the tail):
+//
+//   +16  the round flag — main publishes each round through the HANDOFF
+//        (store the round number FIRST, then notify both workers; a
+//        worker parked in the wait wakes on the notify, never on the
+//        store alone)
+//   +20  the arrival count — each worker adds one after its work and
+//        notifies the cell; main resets it before each publish
+//   +24  worker 0's half-one-done flag (store + notify): the stale-run
+//        handshake's first half
+//   +28  main's reset-done flag (store + notify): the handshake's second
+//        half — the worker parks past it and only then re-validates its
+//        span, so the staleness answer is deterministic, never a race
+//   +32  the worker's staleness verdict: 0 = the span answered live, 1 =
+//        the span answered stale and the worker REFUSED (nothing written)
+//   +36  worker 0's recorded output start (the split's law)
+//   +40..+60  the spans' words — x's base, y's base, z's base, the element
+//        count, x's generation, z's generation, the arena's base — the
+//        workers read them through atomic loads (the words are
+//        coordination, not payload)
+//
+// The rounds: rounds 1 and 2 run y[i] = y[i] + x[i] over the workers'
+// own ranges (plain loads and stores — disjoint output ranges, the
+// ordering law needs no atomic on the data). MAIN holds the ndarray
+// handles over x and y the whole time and touches the spans only through
+// the bounded doors: after round 1's arrivals it READS the published
+// span through y's handle (the host read after the flag), between the
+// rounds it WRITES x[0] = 1000.0 through x's handle while no worker
+// holds the span, and after round 2 it reads y's published values again
+// — y[0] answers the host's write, every other cell answers 2i.
+//
+// Round 3 is the worker-outlives-buffer case: worker 0 fills the first
+// half of a fresh span, signals half-one, and PARKS; main — the owning
+// thread — resets the arena under the parked worker and signals
+// reset-done; the worker re-validates its span (the arena's own
+// generation check, the same comparison the typed doors run) and answers
+// STALE, writing nothing: the refusal the arena's law gives a worker
+// whose buffer was reclaimed, never a dangling access. Main verifies the
+// verdict and the untouched second half.
+//
+// Main's spins ride std/atomic's WATCHDOG pattern, so a lost wake or a
+// pool that never boots ends the run as a named trap on stderr instead
+// of hanging the suite.
+import "kernels/shared";
+import "kernels/vector";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/atomic";
+import "std/parallel";
+
+const REGION_BYTES: i32 = 4096;
+
+const ARENA_BASE: i32 = 64;
+
+const N: i32 = 64;
+
+const SPINS: i32 = 2000000000;
+
+fn waitArrivals(base: i32, target: i32) {
+  let mut spins = 0;
+  let mut seen = atomic.loadI32(base + 20);
+  while seen < target {
+    if spins > SPINS {
+      eprintln("watchdog arrivals=${seen}/${target}");
+      unreachable("watchdog");
+    }
+    spins += 1;
+    atomic.pollI32(base + 20, seen);
+    seen = atomic.loadI32(base + 20);
+  }
+}
+
+fn handleOf(r: Result[array.NdArray[f32], storage.NdError], what: string) -> array.NdArray[f32] {
+  match r {
+    Ok(v) => return v,
+    Err(e) => unreachable("${what}: ${storage.errText(e)}"),
+  }
+}
+
+fn waitFlag(base: i32, cell: i32) {
+  let mut spins = 0;
+  while atomic.loadI32(base + cell) == 0 {
+    if spins > SPINS {
+      eprintln("watchdog flag ${cell}");
+      unreachable("watchdog");
+    }
+    spins += 1;
+    atomic.pollI32(base + cell, 0);
+  }
+}
+
+#[cfg(threads)]
+pub fn workerMain(workerId: i32) -> i32 {
+  let base = atomic.regionBase();
+  let mut seen = 0;
+  let mut round = 0;
+  while round < 3 {
+    // Park past the round the caller's blocking decision read: the
+    // generation-counter pattern re-checks after every park.
+    let fresh = atomic.waitPastI32(base + 16, seen);
+    seen = fresh;
+    if round < 2 {
+      // The rounds 1 and 2 kernel over the worker's own range: the fixed
+      // contiguous split, one output range to exactly one worker, plain
+      // loads and stores over the disjoint ranges.
+      let xbase = atomic.loadI32(base + 40);
+      let ybase = atomic.loadI32(base + 44);
+      let n = atomic.loadI32(base + 52);
+      let start = parallel.sliceStart(n, 2, workerId);
+      let end = start + parallel.sliceLen(n, 2, workerId);
+      if workerId == 0 {
+        atomic.storeI32(base + 36, start);
+      }
+      let mut i = start;
+      while i < end {
+        let x = shared.loadF32(xbase + i * 4);
+        let y = shared.loadF32(ybase + i * 4);
+        shared.storeF32(ybase + i * 4, y + x);
+        i += 1;
+      }
+    } else if workerId == 0 {
+      // Round 3: the worker-outlives-buffer case. The span's words are
+      // the region's; the span VALUE is built here — a worker body uses
+      // the free operations over the raw words, never a handle.
+      let zbase = atomic.loadI32(base + 48);
+      let n = atomic.loadI32(base + 52);
+      let gen = atomic.loadI32(base + 56);
+      let arenaBase = atomic.loadI32(base + 60);
+      let span = shared.NdSpan { base: zbase, byteLen: n * 4, generation: gen, arena: arenaBase };
+      // Half one: the span is live (main published it this round), the
+      // fill runs, then the handshake's first half.
+      let live = shared.spanIsLive(span);
+      let half = n / 2;
+      if live {
+        let mut i = 0;
+        while i < half {
+          shared.storeF32(zbase + i * 4, i as f32 + 1.0);
+          i += 1;
+        }
+      }
+      atomic.storeI32(base + 24, if live { 1 } else { 2 });
+      atomic.notifyI32(base + 24, 1);
+      // Park past main's reset: the owning thread reclaims every span
+      // while this worker waits, deterministically.
+      let _ = atomic.waitPastI32(base + 28, 0);
+      // The re-validation: the arena handed the bytes out again — the
+      // count the span carries is past. The worker answers the arena's
+      // typed refusal (the staleness the checked doors spell) and writes
+      // NOTHING: never a dangling access.
+      if shared.spanIsLive(span) {
+        atomic.storeI32(base + 32, 0);
+        let mut i = half;
+        while i < n {
+          shared.storeF32(zbase + i * 4, -1.0);
+          i += 1;
+        }
+      } else {
+        atomic.storeI32(base + 32, 1);
+      }
+    }
+    // The arrival is a handoff: the add is the store, the notify is
+    // load-bearing — a parked main wakes on the notify, never on the
+    // store alone.
+    let _ = atomic.addI32(base + 20, 1);
+    atomic.notifyI32(base + 20, 1);
+    round += 1;
+  }
+  0
+}
+
+fn main() -> i32 {
+  let base = atomic.regionBase();
+  let arena = shared.arenaInit(base + ARENA_BASE, REGION_BYTES - ARENA_BASE);
+  let mut bad = 0;
+  let mut xspan = storage.makeShared(0, 0, 0, 0);
+  let mut yspan = storage.makeShared(0, 0, 0, 0);
+
+  // The spans: one arena, two hand-outs, x then y — disjoint ranges of
+  // one arena buffer, the ndarray handles built over them at once.
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      xspan = array.spanOf(s);
+    },
+    Err(e) => unreachable("the arena holds x: ${vector.errMsg(e)}"),
+  }
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      yspan = array.spanOf(s);
+    },
+    Err(e) => unreachable("the arena holds y: ${vector.errMsg(e)}"),
+  }
+  let mut hx = handleOf(array.fromShared[f32](xspan, [N]), "x's handle builds");
+  let mut hy = handleOf(array.fromShared[f32](yspan, [N]), "y's handle builds");
+
+  // The fill: x[i] = i, y[i] = 0 — MAIN writes through the bounded doors
+  // (the handles' flat writes land in the span's bytes; no worker reads
+  // yet — the round flag is still zero and the workers park past it).
+  let mut i = 0;
+  while i < N {
+    match hx.sharedSetFlat(i, i as f32) {
+      Ok(_) => {},
+      Err(e) => unreachable("the host fill writes: ${storage.errText(e)}"),
+    }
+    match hy.sharedSetFlat(i, 0.0) {
+      Ok(_) => {},
+      Err(_) => {},
+    }
+    i += 1;
+  }
+  // The spans' words go out before the round's publish (the workers read
+  // them only after the flag answers, the seq_cst order).
+  atomic.storeI32(base + 40, storage.spanBase(xspan));
+  atomic.storeI32(base + 44, storage.spanBase(yspan));
+  atomic.storeI32(base + 48, 0);
+  atomic.storeI32(base + 52, N);
+  atomic.storeI32(base + 56, storage.spanGeneration(xspan));
+  atomic.storeI32(base + 60, storage.spanArena(xspan));
+
+  // Round 1: reset the arrivals, publish the round through the handoff —
+  // store the round FIRST, then wake both workers.
+  atomic.storeI32(base + 20, 0);
+  atomic.handoffI32(base + 16, 1, 2);
+  waitArrivals(base, 2);
+
+  // THE HOST'S READ RULE over ndarray handles: after the flags, the
+  // published span's values are exactly the formula's — read through the
+  // handle's bounded doors, not the raw addresses.
+  i = 0;
+  while i < N {
+    match hy.sharedGetFlat(i) {
+      Ok(v) => {
+        if v != i as f32 {
+          bad += 1;
+          print("FAIL round1 y[${i}]=${v}");
+          i = N;
+        }
+      },
+      Err(e) => {
+        bad += 1;
+        print("FAIL round1 read: ${storage.errText(e)}");
+        i = N;
+      },
+    }
+    i += 1;
+  }
+
+  // THE HOST'S WRITE RULE over ndarray handles: the host writes a span
+  // between worker runs, while no worker holds it (both workers arrived
+  // at round 1's end and are parked past the round they saw). x[0]
+  // becomes 1000.0 through the handle; round 2's kernel reads it.
+  match hx.sharedSetFlat(0, 1000.0) {
+    Ok(_) => {},
+    Err(e) => unreachable("the host write lands: ${storage.errText(e)}"),
+  }
+
+  // Round 2: same publish shape.
+  atomic.storeI32(base + 20, 0);
+  atomic.handoffI32(base + 16, 2, 2);
+  waitArrivals(base, 2);
+
+  // The host read after the flags again: y[0] = 1000.0 (the host write,
+  // seen by the next run), y[i] = 2i otherwise.
+  i = 0;
+  while i < N {
+    let want: f32 = if i == 0 { 1000.0 } else { (i * 2) as f32 };
+    match hy.sharedGetFlat(i) {
+      Ok(v) => {
+        if v != want {
+          bad += 1;
+          print("FAIL round2 y[${i}]=${v} want ${want}");
+          i = N;
+        }
+      },
+      Err(e) => {
+        bad += 1;
+        print("FAIL round2 read: ${storage.errText(e)}");
+        i = N;
+      },
+    }
+    i += 1;
+  }
+
+  // The split's law: one output range to exactly one worker — the
+  // recorded start is the fixed contiguous split's 0.
+  let s0 = atomic.loadI32(base + 36);
+  if s0 != 0 {
+    bad += 1;
+    print("FAIL the split start ${s0}");
+  }
+
+  // Round 3: the worker-outlives-buffer case. A fresh span, unpublished
+  // bytes (the region's zeroed tail), the words out, then the publish.
+  match arena.alloc(N * 4) {
+    Ok(s) => {
+      atomic.storeI32(base + 48, storage.spanBase(array.spanOf(s)));
+      atomic.storeI32(base + 56, storage.spanGeneration(array.spanOf(s)));
+    },
+    Err(e) => unreachable("the arena holds z: ${vector.errMsg(e)}"),
+  }
+  atomic.storeI32(base + 24, 0);
+  atomic.storeI32(base + 28, 0);
+  atomic.storeI32(base + 32, 0);
+  atomic.storeI32(base + 20, 0);
+  atomic.handoffI32(base + 16, 3, 2);
+  // Worker 0 fills half one and signals; main verifies the fill, then
+  // reclaims the arena under the parked worker and releases it.
+  waitFlag(base, 24);
+  if atomic.loadI32(base + 24) != 1 {
+    bad += 1;
+    print("FAIL the first half answered ${atomic.loadI32(base + 24)}");
+  }
+  let zbase = atomic.loadI32(base + 48);
+  let half = N / 2;
+  i = 0;
+  while i < half {
+    let got = shared.loadF32(zbase + i * 4);
+    if got != i as f32 + 1.0 {
+      bad += 1;
+      print("FAIL z half-one [${i}]=${got}");
+      i = half;
+    }
+    i += 1;
+  }
+  arena.reset();
+  atomic.storeI32(base + 28, 1);
+  atomic.notifyI32(base + 28, 1);
+  waitArrivals(base, 2);
+  // The verdict: the worker's re-validation answered STALE — the arena's
+  // law, never a dangling access — and the second half's bytes still hold
+  // the fresh region's zeros.
+  if atomic.loadI32(base + 32) != 1 {
+    bad += 1;
+    print("FAIL the staleness verdict ${atomic.loadI32(base + 32)}");
+  }
+  i = half;
+  while i < N {
+    let got = shared.loadF32(zbase + i * 4);
+    if got != 0.0 {
+      bad += 1;
+      print("FAIL z half-two [${i}]=${got}");
+      i = N;
+    }
+    i += 1;
+  }
+  // And the handles main still holds answer the typed refusal after the
+  // reclaim: the same law at the doors.
+  match hx.sharedGetFlat(0) {
+    Ok(_) => {
+      bad += 1;
+      print("FAIL the reclaimed handle answered Ok");
+    },
+    Err(e) => {
+      if storage.errCode(e) != 15 {
+        bad += 1;
+        print("FAIL the reclaimed handle names ${storage.errCode(e)}");
+      }
+    },
+  }
+
+  if bad == 0 {
+    print("ndworkers=ok hostwrite=seen hostread=handle stale=refused split=0");
+    0
+  } else {
+    print("ndworkers=failed checks=${bad}");
+    1
+  }
+}

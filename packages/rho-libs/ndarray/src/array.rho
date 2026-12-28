@@ -30,12 +30,31 @@
 /// nothing to check.
 ///
 /// THE SHARED CASE. A handle over `NdStorage.Shared` compiles, validates
-/// its shape and byte length at construction, and answers `sameBuffer`
-/// over base, offset and length — but every cell door (reads, writes,
-/// copies, the borrowing accessors, `pin`) answers the typed error naming
-/// the law: the span's bytes belong to the arena, the workers may write
-/// them, and the span's typed doors are the threads arms' to land. A
-/// stale span answers `SpanStale`; a live one answers `NotPinnable`.
+/// its shape and byte length at construction (`fromShared`), answers
+/// `sameBuffer` over base, offset and length, and carries the arena's
+/// lifetime law: the arena handed the span out at a generation, and every
+/// cell door checks the handle's generation against the arena's frame
+/// base before anything moves — a stale span (the arena handed the bytes
+/// out again) answers `SpanStale` at the typed doors and the invariant
+/// trap at the trapping bracket doors, never the new occupant's bytes.
+///
+/// THE SHARED CELL DOORS. The span's cells are not an `Array` — no
+/// borrowing accessor, pin or copy-out door opens over a shared handle
+/// (`NotPinnable` names the law; the workers may write the bytes and the
+/// threads arms are their door) — but the cells ARE read and written in
+/// place: the Real rows' typed doors below (`sharedGet`/`sharedSet` and
+/// their flat twins) walk the span's bytes through kernels/shared's typed
+/// loads and stores, staleness-checked through `spanLiveWords`, and
+/// answer exactly `get`/`set` over the owning case. They are bounded
+/// `protocol.Real` — f64, f32, i64, i32, u32, u64 — because a cell door
+/// that moves a generic row's bytes through the scalar cast table is only
+/// checkable when every row it may instantiate for casts inside the
+/// table, and these six rows (the dtype table's compute rows, the shared
+/// surface's own) are exactly that set; every other row's handle answers
+/// the typed refusal at the generic doors. The structural view names
+/// (row, col, transpose, slice, broadcast, the O(1) reshape and ravel of
+/// contiguous windows) work over a shared handle for every row — they
+/// rewrite the stride tables and never touch cells.
 
 import "kernels/shared";
 import "kernels/convert" as convertK;
@@ -207,12 +226,14 @@ fn like[T: protocol.Cell](a: NdArray[T]) -> NdArray[T] {
   return h;
 }
 
-/// The handle's cells when they can be reached: the owning case's array,
-/// or the typed refusal for the shared case (a stale span names the
-/// staleness, a live one names the span law). The numeric half shares
-/// this door; the slice scope law applies at every call. Allocates
-/// nothing. The two builds' arms are the private helper below; the
-/// export stays one name.
+/// The handle's cells when they can be reached as one array: the owning
+/// case's array, or the typed refusal for the shared case (a stale span
+/// names the staleness, a live one names the span law — a shared span's
+/// cells are not an `Array` and no copy-out door opens over one; the
+/// in-place doors are the Real rows' `sharedGet`/`sharedSet` below). The
+/// numeric half shares this door; the slice scope law applies at every
+/// call. Allocates nothing. The two builds' arms are the private helper
+/// below; the export stays one name.
 pub fn cellsOf[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
   match a.storage {
     storage.NdStorage.Owning(buf) => return Ok(storage.bufferCells(buf)),
@@ -353,11 +374,29 @@ pub fn filled[T: protocol.Cell](v: T, shape: Array[i32]) -> Result[NdArray[T], s
   return Ok(owningFrame[T](buf, shape.len(), shape));
 }
 
+/// The arena's hand-out as the storage slot names it: the same four words
+/// (base, byte length, generation, arena) carried from the kernels'
+/// `shared.NdSpan` into the storage slot's own value. The threads tier's
+/// bridge — a plain build has no arena to hand a span out, and
+/// `fromShared` there takes a hand-made `storage.NdSpan`. A value copy:
+/// the span allocates nothing and the words are the caller's to keep.
+#[cfg(threads)]
+pub fn spanOf(span: shared.NdSpan) -> storage.NdSpan {
+  return storage.makeShared(
+    shared.spanBase(span),
+    shared.spanLen(span),
+    shared.spanGeneration(span),
+    shared.spanArena(span),
+  );
+}
+
 /// Build a handle over a shared span: one buffer with a shape, its bytes
 /// the shared arena handed out. The span's byte length must equal the
 /// shape's cell count times the cell width (`SizeMismatch` naming both);
-/// the handle's lifetime is the arena's law. The cell doors answer the
-/// typed error — see the module's shared-case note.
+/// the handle's lifetime is the arena's law. The Real rows' cell doors
+/// read and write the span's bytes in place (`sharedGet`/`sharedSet` and
+/// their flat twins); the other doors answer the typed error — see the
+/// module's shared-case note.
 pub fn fromShared[T: protocol.Cell](
   span: storage.NdSpan,
   shape: Array[i32],
@@ -465,6 +504,12 @@ pub fn isBroadcast[T: protocol.Cell](a: NdArray[T]) -> bool {
 }
 
 // ------------------------------------------------------ cell access ---
+// The generic doors read and write the owning case's cells. Over the
+// shared case they carry the staleness law first — a stale span answers
+// `SpanStale` here exactly as at every typed door — and a live span
+// answers `NotPinnable`, because a shared span's cells are not an `Array`
+// the generic door could walk for any row; the Real rows' in-place doors
+// are `sharedGet`/`sharedSet` beside this block.
 
 /// The typed read at an index list: the negative-from-the-far-end law per
 /// axis, out of range the typed error naming the axis, the index and the
@@ -489,9 +534,186 @@ pub fn set[T: protocol.Cell](
   return Ok(());
 }
 
+// ------------------------------------------- the shared span's cell doors ---
+// The Real rows' in-place cell doors: the read and write that serve the
+// shared case, answering exactly `get`/`set` over the owning case. A live
+// shared span's bytes move through kernels/shared's typed scalar loads
+// and stores — one plain wasm load or store each at the cell's byte
+// address — staleness-checked through `spanLiveWords` before anything
+// touches the span, so a span the arena handed out again answers
+// `SpanStale` and never the new occupant's bytes.
+//
+// THE BOUND IS THE DOOR'S OWN LAW. The block bounds the handle's row to
+// `protocol.Real` — f64, f32, i64, i32, u32, u64, the dtype table's
+// compute rows and the shared surface's own — and the bound is what makes
+// the doors checkable: a cell door moves the row's value through the
+// scalar cast table (the load answers the raw word, the row's type is the
+// target), and the table owns exactly the pairs whose two sides are the
+// numeric scalars. Inside the block the parameter carries the type's own
+// `Cell` bound beside the block's `Real` (the impl-bound law), so the
+// cells read and write through the protocol's own doors over the owning
+// case, and every arm's cast is a table pair under every row the block
+// can instantiate for — the doors compile for the six Real rows and
+// refuse at the candidate gate for every other, naming the missing bound.
+// A row outside the bound keeps the generic doors' typed refusal over the
+// shared case. The workers write these bytes too: the host's access rules
+// are the shared unit's own documentation (write a span only while no
+// worker runs on it; read what a worker published only after the
+// publish-then-flag hand-off).
+/// The shared span's typed cell read at an ELEMENT offset, the row's own
+/// width stepping the byte address: one plain wasm load at the cell's
+/// byte address, the word arriving in the row's own type (the u64/u32
+/// words ride the bit route — same-class wraps, no conversion step beside
+/// the load). The span-level face of the handle's `sharedGet`/
+/// `sharedGetFlat` and of the numeric half's span kernels; the caller
+/// owns the staleness gate and the offset's bounds. The bound is the row
+/// set the doors serve: `Cell` names the tag and the width, `Real` keeps
+/// the row set to the six full-width numeric rows whose every
+/// instantiation holds the arms' casts inside the scalar cast table.
+#[cfg(threads)]
+pub fn spanCellLoad[T: protocol.Cell + protocol.Real](span: storage.NdSpan, elem: i32) -> T {
+  let addr = storage.spanBase(span) + elem * T.WIDTH;
+  match T.TAG {
+    0 => return shared.loadF64(addr) as T,
+    1 => return shared.loadF32(addr) as T,
+    6 => return shared.loadI64(addr) as T,
+    7 => return shared.loadI32(addr) as T,
+    10 => return shared.loadI64(addr) as u64 as T,
+    _ => return shared.loadI32(addr) as u32 as T,
+  }
+}
+
+/// The shared span's typed cell write at an ELEMENT offset: the store
+/// law's mirror of `spanCellLoad`, the value narrowed by the cast table's
+/// own pairs. The caller owns the staleness gate and the offset's bounds;
+/// the bound is `spanCellLoad`'s.
+#[cfg(threads)]
+pub fn spanCellStore[T: protocol.Cell + protocol.Real](span: storage.NdSpan, elem: i32, v: T) {
+  let addr = storage.spanBase(span) + elem * T.WIDTH;
+  match T.TAG {
+    0 => shared.storeF64(addr, v as f64),
+    1 => shared.storeF32(addr, v as f32),
+    6 => shared.storeI64(addr, v as i64),
+    7 => shared.storeI32(addr, v as i32),
+    10 => shared.storeI64(addr, v as u64 as i64),
+    _ => shared.storeI32(addr, v as u32 as i32),
+  }
+}
+
+#[cfg(threads)]
+impl[T: protocol.Real] NdArray[T] {
+  /// The staleness gate every shared door runs first: the handle's
+  /// generation against the arena's frame base, through the arena's own
+  /// word. A stale span answers `SpanStale`; a live one answers through.
+  fn sharedCellLive(self, span: storage.NdSpan) -> Result[unit, storage.NdError] {
+    if shared.spanLiveWords(storage.spanArena(span), storage.spanGeneration(span)) {
+      return Ok(());
+    }
+    return Err(storage.NdError.SpanStale);
+  }
+
+  /// The typed read of one cell at an ELEMENT offset of the span: the
+  /// span-level door below, the handle's staleness gate already run.
+  fn sharedLoad(self, span: storage.NdSpan, elem: i32) -> T {
+    return spanCellLoad[T](span, elem);
+  }
+
+  /// The typed write of one cell at an ELEMENT offset of the span: the
+  /// store law's mirror of `sharedLoad`.
+  fn sharedStore(self, span: storage.NdSpan, elem: i32, v: T) {
+    spanCellStore[T](span, elem, v);
+  }
+
+  /// The typed read at an index list, over either storage case: the
+  /// owning case is `get` itself (same offsets, same negative law, same
+  /// out-of-range error); a live shared span reads its cell in place, a
+  /// stale one answers `SpanStale`.
+  pub fn sharedGet(self, indices: Array[i32]) -> Result[T, storage.NdError] {
+    let off = flatOf(self, indices)?;
+    match self.storage {
+      storage.NdStorage.Owning(buf) => return Ok(T.load(storage.bufferCells(buf), self.offset + off)),
+      storage.NdStorage.Shared(span) => {
+        self.sharedCellLive(span)?;
+        return Ok(self.sharedLoad(span, self.offset + off));
+      },
+    }
+  }
+
+  /// The typed write at an index list through a writable binding: the
+  /// mirror of `sharedGet`, the same laws both ways. The write lands in
+  /// the span's bytes — every other handle over the same span reads it
+  /// (the alias law), and a write is visible through the intersecting
+  /// ranges of the arena's other spans in program order within one thread
+  /// (the overlap law the kernels' shared unit states; across threads
+  /// only after a sequentially consistent flag pair).
+  pub fn sharedSet(mut self, indices: Array[i32], v: T) -> Result[unit, storage.NdError] {
+    let off = flatOf(self, indices)?;
+    match self.storage {
+      storage.NdStorage.Owning(buf) => {
+        T.store(storage.bufferCells(buf), self.offset + off, v);
+        return Ok(());
+      },
+      storage.NdStorage.Shared(span) => {
+        self.sharedCellLive(span)?;
+        self.sharedStore(span, self.offset + off, v);
+        return Ok(());
+      },
+    }
+  }
+
+  /// The flat read at a row-major position, over either storage case:
+  /// the negative-from-the-far-end law the bracket's flat door carries,
+  /// out of range the typed error naming the position. The shared case's
+  /// laws are `sharedGet`'s.
+  pub fn sharedGetFlat(self, i: i32) -> Result[T, storage.NdError] {
+    let n = cellTotal(self);
+    let mut v = i;
+    if v < 0 {
+      v += n;
+    }
+    if v < 0 || v >= n {
+      return Err(storage.NdError.OutOfBounds(0, i, n));
+    }
+    match self.storage {
+      storage.NdStorage.Owning(buf) => return Ok(T.load(storage.bufferCells(buf), self.offset + v)),
+      storage.NdStorage.Shared(span) => {
+        self.sharedCellLive(span)?;
+        return Ok(self.sharedLoad(span, self.offset + v));
+      },
+    }
+  }
+
+  /// The flat write at a row-major position through a writable binding:
+  /// the mirror of `sharedGetFlat`.
+  pub fn sharedSetFlat(mut self, i: i32, v: T) -> Result[unit, storage.NdError] {
+    let n = cellTotal(self);
+    let mut w = i;
+    if w < 0 {
+      w += n;
+    }
+    if w < 0 || w >= n {
+      return Err(storage.NdError.OutOfBounds(0, i, n));
+    }
+    match self.storage {
+      storage.NdStorage.Owning(buf) => {
+        T.store(storage.bufferCells(buf), self.offset + w, v);
+        return Ok(());
+      },
+      storage.NdStorage.Shared(span) => {
+        self.sharedCellLive(span)?;
+        self.sharedStore(span, self.offset + w, v);
+        return Ok(());
+      },
+    }
+  }
+}
+
 /// The constant fill: every cell receives the same value. The one bulk
 /// write a broadcast view may take — every repeated cell receives the
-/// same value, so the answer cannot depend on the write order.
+/// same value, so the answer cannot depend on the write order. Over the
+/// shared case the door carries the staleness law first and a live span
+/// answers `NotPinnable` (the bulk walk needs the cells as an `Array`;
+/// the span-side bulk writes are the threads arms' span kernels).
 pub fn fill[T: protocol.Cell](mut a: NdArray[T], v: T) -> Result[unit, storage.NdError] {
   let cells = cellsOf(a)?;
   if cellTotal(a) == 0 {
@@ -539,7 +761,10 @@ pub fn fill[T: protocol.Cell](mut a: NdArray[T], v: T) -> Result[unit, storage.N
 /// same-index elementwise form (defined cell by cell). Shapes must match
 /// exactly; a zero stride on any of `a`'s axes would make the answer
 /// depend on the write order, so it refuses with `ZeroStrideWrite`
-/// naming the axis.
+/// naming the axis. Over the shared case either handle carries the
+/// staleness law first and a live span answers `NotPinnable` — the
+/// span-to-span elementwise kernel with the overlap law's copy-first
+/// contract is `numeric.axpyShared`, the threads arms' own door.
 pub fn assign[T: protocol.Cell](
   mut a: NdArray[T],
   src: NdArray[T],

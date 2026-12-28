@@ -19,6 +19,15 @@
 /// beside them. `map`/`zipMap` stay the scalar-callback conveniences the
 /// storage model's callback law names, never the accelerated path.
 ///
+/// THE THREADS ARM. One span-taking elementwise kernel rides beside the
+/// family under `#[cfg(threads)]` — `axpyShared`, the shared arena's
+/// spans' own door (y[i] = k*x[i] + y[i] over the spans' typed cell
+/// doors, the overlap law's copy-first contract stated in its header).
+/// The rest of the module keeps the cells-as-arrays plumbing, so a
+/// handle over `NdStorage.Shared` answers the typed refusals here (the
+/// staleness law first) — the span kernels are the threads arms' bulk
+/// surface, and the handles' in-place cell doors live in `array.rho`.
+///
 /// THE OPERATOR LAW. The operators are the trait impls at the foot of
 /// this module: array–array `+ - * / %` and unary `-` are infallible
 /// after validation (they compute the broadcast plan before the first
@@ -36,6 +45,7 @@ import "kernels/matmul" as mmK;
 import "kernels/ops" as opsK;
 import "kernels/protocol";
 import "kernels/reduce" as redK;
+import "kernels/shared";
 import "kernels/vector" as vecK;
 import "std/math";
 import "std/random";
@@ -876,6 +886,114 @@ pub fn mulAddInto[T: protocol.Dtype](mut out: array.NdArray[T], a: array.NdArray
     Err(e) => return Err(e),
   }
   return elementwiseInto[T](out, out, c, 0);
+}
+
+// ------------------------------------------------- the shared span arms ---
+// The threads build's span-taking elementwise kernel: bulk data resident
+// in the shared memory runs here with no copy anywhere, the values moving
+// through kernels/shared's typed scalar loads and stores at the spans'
+// own addresses. The arm lives beside the elementwise family it mirrors
+// (`axpyInto` rides the cells-as-arrays plumbing; a shared span's cells
+// are not an `Array`, so this arm walks the addresses directly), bounded
+// `Cell + Real` — the full-width numeric rows whose every instantiation
+// holds the doors' casts inside the scalar cast table (the bound law
+// `array.rho`'s shared cell doors state).
+
+/// The threads arms' elementwise kernel over the shared arena's spans:
+/// `y[i] = k * x[i] + y[i]` for `i in 0..n`, the cells read and written
+/// in place through the spans' typed doors (`array.spanCellLoad`/
+/// `array.spanCellStore`), no copy anywhere on the disjoint path.
+///
+/// THE OVERLAP LAW IS THIS KERNEL'S CONTRACT. Two spans of one arena are
+/// different buffers whose address ranges may intersect; a kernel whose
+/// input and output ranges intersect copies the READ side first — exactly
+/// one fresh buffer, the allocation the counter observes — and runs over
+/// the copy, so the answer is the disjoint shape's answer bit for bit and
+/// no write lands ahead of a read the walk has not made yet. Disjoint
+/// ranges allocate nothing and run in place. A range-parallel split gives
+/// one output range to exactly ONE worker, whatever its inputs (the fixed
+/// contiguous split std/parallel's `sliceStart`/`sliceLen` compute); the
+/// visibility across workers is the ordering law's own — a plain write is
+/// visible through an intersecting span after a sequentially consistent
+/// flag pair, and within one worker in program order (kernels/shared's
+/// ordering and overlap paragraphs).
+///
+/// The doors, in the order the kernel runs them: both spans must be LIVE
+/// — a span the arena handed out again answers `SpanStale` before any
+/// cell moves; `n` cells of the row's width must fit BOTH spans'
+/// requested byte lengths (`SizeMismatch` naming the want and the
+/// smaller have; a negative `n` is the empty walk); the overlap check
+/// runs on the address ranges the two spans spell. The kernel is the
+/// OWNING thread's call (the intersecting path allocates the read side's
+/// copy — a heap object, and heap objects never cross a thread); a
+/// worker body runs its own arithmetic over the raw addresses the
+/// program handed it, under the same copy-first contract spelled at the
+/// call site.
+///
+/// # Performance
+///
+/// - **Scalar** — one typed load and one typed store per cell beside the
+///   row's own arithmetic; the intersecting path's copy is the overlap
+///   law's serialization, one pass over the read side.
+#[cfg(threads)]
+pub fn axpyShared[T: protocol.Cell + protocol.Real](
+  k: T,
+  n: i32,
+  x: storage.NdSpan,
+  y: storage.NdSpan,
+) -> Result[unit, storage.NdError] {
+  if n <= 0 {
+    return Ok(());
+  }
+  if !shared.spanLiveWords(storage.spanArena(x), storage.spanGeneration(x)) {
+    return Err(storage.NdError.SpanStale);
+  }
+  if !shared.spanLiveWords(storage.spanArena(y), storage.spanGeneration(y)) {
+    return Err(storage.NdError.SpanStale);
+  }
+  let want = (n as i64) * (T.WIDTH as i64);
+  let xLen = storage.spanLen(x) as i64;
+  let yLen = storage.spanLen(y) as i64;
+  if want > xLen || want > yLen {
+    let have = if xLen < yLen { xLen } else { yLen };
+    let wantI = if want > 2147483647i64 { 2147483647 } else { want as i32 };
+    let haveI = if have > 2147483647i64 { 2147483647 } else { have as i32 };
+    return Err(storage.NdError.SizeMismatch(wantI, haveI));
+  }
+  let xBase = storage.spanBase(x);
+  let yBase = storage.spanBase(y);
+  let count = n;
+  // THE OVERLAP CHECK: the address ranges `[base, base + want)` the two
+  // spans spell. Intersecting ranges copy the read side first — one
+  // fresh buffer, the allocation the counter observes — and the walk
+  // reads the copy.
+  let intersects = xBase < yBase + (want as i32) && yBase < xBase + (want as i32);
+  if intersects {
+    // The read side's copy: ONE fresh buffer, the allocation the counter
+    // observes, filled before the first write lands (the serialization
+    // the law demands), then the walk reads it.
+    let mut copy = Array.new(count, T.zero());
+    let mut i = 0;
+    while i < count {
+      copy[i] = array.spanCellLoad[T](x, i);
+      i += 1;
+    }
+    let mut i = 0;
+    while i < count {
+      let yv = array.spanCellLoad[T](y, i);
+      array.spanCellStore[T](y, i, yv + k * copy[i]);
+      i += 1;
+    }
+    return Ok(());
+  }
+  let mut i = 0;
+  while i < count {
+    let xv = array.spanCellLoad[T](x, i);
+    let yv = array.spanCellLoad[T](y, i);
+    array.spanCellStore[T](y, i, yv + k * xv);
+    i += 1;
+  }
+  return Ok(());
 }
 
 /// The scalar `x·k + c` fused form into `out`.
