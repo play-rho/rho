@@ -1,0 +1,1136 @@
+{
+  "item": "laneconv-kernels179",
+  "levers": [
+    "LANDED — the conversions unit's lane arms for the stored-only float rows: the eight `*Lanes` kernels (a stored lane group to one F32x4 and back, written on the integer and float lane operations — shifts, masks, selects, one strict f32 add-trick for the variable-cut subnormal rounding, no per-lane branch, no relaxed instruction) and the eight buffer kernels split into the pair law's two arms, the simd walk moving four cells per step through the lane kernels. Measured against the scalar arms and the memory copy of the same bytes across the eight conversion configs below.",
+    "LANDED — the mixed-precision float GEMM walks its own tile: a private accessor trait whose four impls carry nothing but conversions-unit calls (the scalar codecs at the per-cell loads and stores, the lane kernels at the contiguous b quad and the once-per-tile output store), mmTileT's four-column register block with the same p-ascending f32 chains per cell. Answers and refusals pinned to the generic kernel's bits by the suite's differential block; the 64-cube measured below."
+  ],
+  "date": "2026-12-28",
+  "checkouts": {
+    "pre": {
+      "dir": "/Users/ning/Developer/play-rho/worktrees/179b-base",
+      "head": "7cbe8170c"
+    },
+    "post": {
+      "dir": "/Users/ning/Developer/play-rho/worktrees/179b",
+      "head": "46a1a940f"
+    }
+  },
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "wasmtime": "wasmtime wasmtime 40.0.0 (0807b003e 2025-12-22)",
+  "method": "lab/kernels179-laneconv-ab.mjs — two checkouts of the same workspace compiled side by side in one Node process (--baseline names the pre-change checkout; each arm compiles and links its own kernels package through its own repo-relative resolver; the memcpy arms name no kernels module and compile once). One timed run = one main() call = the fixed fill + reps passes + one checksum line, spelled identically in the pre and post arms; the determinism law holds first on that pair (byte-identical checksum lines — the levers move the conversion's shape, never arithmetic order). The memcpy arm is the no-library twin of the conversion's byte traffic (two plain byte-copy loops spelling the stored input read and the f32 output written), its checksum line its own. One instance per arm held across the timed calls; 3 warm-ups, then min-of-5 interleaved rounds (order rotated per round) with one calibrationReading() between rounds; a round past the 1.8 burst bar is recorded but never counted. The machine may carry sibling lanes: only within-record ratios are claims, every absolute wall provisional under its load; the record names the 1-minute load average at both ends and each config carries its per-round calibration ratios. The IR leg records the instruction-kind census of the config's audited core per arm. When wasmtime is on PATH, a second leg re-runs the pre/post arms through the external engine (one CLI spawn per timed run, alternating, min-of-5 after a warm spawn per arm).",
+  "loadAverageAtStart": "7.91 6.41 10.34",
+  "loadCaveat": "the working machine; load_1m is named at both ends, the interleaved min-of-rounds ratios are the reading, never the absolute walls, and each config carries its per-round calibration ratios beside the numbers",
+  "configs": {
+    "cv-f16-decode": {
+      "reason": "the f16 buffer decode over 1M seeded patterns: the lane group widened through decodeF16Lanes four cells at a step against the scalar widening walk",
+      "checksum": "cv f16dec ck=nan",
+      "memcpyChecksum": "cp f16dec ck=7428.0",
+      "minMs": {
+        "pre": 80.26,
+        "post": 53.58,
+        "memcpy": 203.43
+      },
+      "leverRatio": 1.5,
+      "memcpyMinMs": 203.43,
+      "rounds": [
+        {
+          "ms": {
+            "post": 54,
+            "pre": 80.86,
+            "cp": 207.02
+          },
+          "cal": 1,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 80.44,
+            "post": 53.88,
+            "cp": 203.43
+          },
+          "cal": 0.99,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 53.99,
+            "pre": 80.62,
+            "cp": 204.97
+          },
+          "cal": 1,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 82.91,
+            "post": 54.16,
+            "cp": 205.76
+          },
+          "cal": 0.98,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 53.58,
+            "pre": 80.26,
+            "cp": 204.25
+          },
+          "cal": 0.99,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.99,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.98,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 0.99,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.f16ToF32Core": {
+          "pre": {
+            "groupGet": 33,
+            "declareLocal": 2,
+            "binop": 159,
+            "if": 31,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 152,
+            "while": 2,
+            "call": 20,
+            "unop": 25,
+            "loadLocal": 25,
+            "reinterpret": 5,
+            "storeLocal": 2
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 6,
+            "const": 43,
+            "while": 2,
+            "binop": 43,
+            "call": 10,
+            "simdSplat": 1,
+            "simdReplaceLane": 3,
+            "storeLocal": 2,
+            "if": 6,
+            "unop": 5,
+            "loadLocal": 5,
+            "reinterpret": 1
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 104.2,
+        "post": 61.3
+      },
+      "wasmtimeLeverRatio": 1.7
+    },
+    "cv-f16-encode": {
+      "reason": "the f16 buffer encode over 1M seeded f32 words: encodeF16Lanes against the scalar rounding walk",
+      "checksum": "cv f16enc ck=1983181.0",
+      "memcpyChecksum": "cp f16enc ck=7428.0",
+      "minMs": {
+        "pre": 374.34,
+        "post": 69.2,
+        "memcpy": 203.72
+      },
+      "leverRatio": 5.41,
+      "memcpyMinMs": 203.72,
+      "rounds": [
+        {
+          "ms": {
+            "post": 83.92,
+            "pre": 374.34,
+            "cp": 206.27
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 376.96,
+            "post": 69.8,
+            "cp": 207.92
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 69.2,
+            "pre": 374.37,
+            "cp": 203.72
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 375.65,
+            "post": 69.28,
+            "cp": 208.6
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 71.9,
+            "pre": 392.32,
+            "cp": 206.19
+          },
+          "cal": 1.04,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.f32ToF16Core": {
+          "pre": {
+            "groupGet": 33,
+            "declareLocal": 2,
+            "binop": 254,
+            "if": 36,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 212,
+            "while": 2,
+            "call": 20,
+            "reinterpret": 5,
+            "loadLocal": 30,
+            "unop": 10,
+            "storeLocal": 2
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 3,
+            "const": 56,
+            "while": 2,
+            "binop": 62,
+            "call": 10,
+            "simdExtractLane": 4,
+            "storeLocal": 2,
+            "if": 7,
+            "reinterpret": 1,
+            "loadLocal": 6,
+            "unop": 2
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 438.4,
+        "post": 73.1
+      },
+      "wasmtimeLeverRatio": 6
+    },
+    "cv-bf16-decode": {
+      "reason": "the bf16 buffer decode over 1M seeded patterns: decodeBf16Lanes against the scalar widening walk",
+      "checksum": "cv bf16dec ck=3.938155240121616e37",
+      "memcpyChecksum": "cp bf16dec ck=7428.0",
+      "minMs": {
+        "pre": 63.9,
+        "post": 31.88,
+        "memcpy": 207.64
+      },
+      "leverRatio": 2,
+      "memcpyMinMs": 207.64,
+      "rounds": [
+        {
+          "ms": {
+            "post": 32.41,
+            "pre": 65.02,
+            "cp": 207.64
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 63.9,
+            "post": 32.31,
+            "cp": 220.62
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 31.88,
+            "pre": 64.24,
+            "cp": 221.68
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 65.1,
+            "post": 33.09,
+            "cp": 211.76
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 31.91,
+            "pre": 64.32,
+            "cp": 211.52
+          },
+          "cal": 1.03,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.bf16ToF32Core": {
+          "pre": {
+            "groupGet": 33,
+            "declareLocal": 2,
+            "binop": 79,
+            "if": 16,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 92,
+            "while": 2,
+            "call": 20,
+            "unop": 10,
+            "loadLocal": 10,
+            "reinterpret": 5,
+            "storeLocal": 2
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 6,
+            "const": 31,
+            "while": 2,
+            "binop": 27,
+            "call": 10,
+            "simdSplat": 1,
+            "simdReplaceLane": 3,
+            "storeLocal": 2,
+            "if": 3,
+            "unop": 2,
+            "loadLocal": 2,
+            "reinterpret": 1
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 89.8,
+        "post": 50.6
+      },
+      "wasmtimeLeverRatio": 1.78
+    },
+    "cv-bf16-encode": {
+      "reason": "the bf16 buffer encode over 1M seeded f32 words: encodeBf16Lanes against the scalar rounding walk",
+      "checksum": "cv bf16enc ck=2008867.0",
+      "memcpyChecksum": "cp bf16enc ck=7428.0",
+      "minMs": {
+        "pre": 59.34,
+        "post": 31.91,
+        "memcpy": 203.52
+      },
+      "leverRatio": 1.86,
+      "memcpyMinMs": 203.52,
+      "rounds": [
+        {
+          "ms": {
+            "post": 32.25,
+            "pre": 59.72,
+            "cp": 207.71
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 59.34,
+            "post": 32.54,
+            "cp": 206.54
+          },
+          "cal": 1,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 32.11,
+            "pre": 59.83,
+            "cp": 205.55
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 60.62,
+            "post": 31.91,
+            "cp": 203.96
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 31.98,
+            "pre": 61.01,
+            "cp": 203.52
+          },
+          "cal": 1,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.f32ToBf16Core": {
+          "pre": {
+            "groupGet": 33,
+            "declareLocal": 2,
+            "binop": 109,
+            "if": 21,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 117,
+            "while": 2,
+            "call": 20,
+            "reinterpret": 5,
+            "unop": 5,
+            "loadLocal": 15,
+            "storeLocal": 2
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 3,
+            "const": 37,
+            "while": 2,
+            "binop": 33,
+            "call": 10,
+            "simdExtractLane": 4,
+            "storeLocal": 2,
+            "if": 4,
+            "reinterpret": 1,
+            "unop": 1,
+            "loadLocal": 3
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 78.7,
+        "post": 48.8
+      },
+      "wasmtimeLeverRatio": 1.61
+    },
+    "cv-e4m3-decode": {
+      "reason": "the f8e4m3 buffer decode over 1M seeded bytes: decodeF8e4m3Lanes against the scalar codec walk",
+      "checksum": "cv e4dec ck=nan",
+      "memcpyChecksum": "cp e4dec ck=10143.0",
+      "minMs": {
+        "pre": 199.37,
+        "post": 62.95,
+        "memcpy": 222.75
+      },
+      "leverRatio": 3.17,
+      "memcpyMinMs": 222.75,
+      "rounds": [
+        {
+          "ms": {
+            "post": 80.5,
+            "pre": 199.68,
+            "cp": 224.58
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 199.6,
+            "post": 64.09,
+            "cp": 222.75
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 63.59,
+            "pre": 200.52,
+            "cp": 226.48
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 200.26,
+            "post": 62.95,
+            "cp": 225.19
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 63.14,
+            "pre": 199.37,
+            "cp": 232.06
+          },
+          "cal": 1.04,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.f8e4m3ToF32Core": {
+          "pre": {
+            "groupGet": 9,
+            "declareLocal": 2,
+            "binop": 10,
+            "if": 3,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 12,
+            "while": 1,
+            "call": 5,
+            "storeLocal": 1
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 6,
+            "const": 20,
+            "while": 2,
+            "binop": 20,
+            "call": 11,
+            "convert": 4,
+            "simdSplat": 1,
+            "simdReplaceLane": 3,
+            "storeLocal": 2,
+            "if": 2
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 268.7,
+        "post": 65.9
+      },
+      "wasmtimeLeverRatio": 4.08
+    },
+    "cv-e4m3-encode": {
+      "reason": "the f8e4m3 buffer encode over 1M seeded f32 words: encodeF8e4m3Lanes against the scalar codec walk",
+      "checksum": "cv e4enc ck=10165.0",
+      "memcpyChecksum": "cp e4enc ck=10143.0",
+      "minMs": {
+        "pre": 667.15,
+        "post": 93.63,
+        "memcpy": 233.01
+      },
+      "leverRatio": 7.13,
+      "memcpyMinMs": 233.01,
+      "rounds": [
+        {
+          "ms": {
+            "post": 93.83,
+            "pre": 695.89,
+            "cp": 241.24
+          },
+          "cal": 1.06,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 674.73,
+            "post": 101.01,
+            "cp": 248.68
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 93.63,
+            "pre": 667.15,
+            "cp": 233.01
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 695.74,
+            "post": 117.95,
+            "cp": 261.96
+          },
+          "cal": 1.09,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 108.96,
+            "pre": 719.05,
+            "cp": 255.34
+          },
+          "cal": 1.04,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.06,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.09,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.f32ToF8e4m3Core": {
+          "pre": {
+            "groupGet": 9,
+            "declareLocal": 2,
+            "binop": 10,
+            "if": 3,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 12,
+            "while": 1,
+            "call": 5,
+            "storeLocal": 1
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 3,
+            "const": 21,
+            "while": 2,
+            "binop": 20,
+            "call": 11,
+            "simdExtractLane": 4,
+            "convert": 4,
+            "storeLocal": 2,
+            "if": 2
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 758.7,
+        "post": 93.8
+      },
+      "wasmtimeLeverRatio": 8.09
+    },
+    "cv-e5m2-decode": {
+      "reason": "the f8e5m2 buffer decode over 1M seeded bytes: decodeF8e5m2Lanes against the scalar codec walk",
+      "checksum": "cv e5dec ck=nan",
+      "memcpyChecksum": "cp e5dec ck=10143.0",
+      "minMs": {
+        "pre": 190.36,
+        "post": 75.01,
+        "memcpy": 248.3
+      },
+      "leverRatio": 2.54,
+      "memcpyMinMs": 248.3,
+      "rounds": [
+        {
+          "ms": {
+            "post": 81.34,
+            "pre": 190.65,
+            "cp": 260.31
+          },
+          "cal": 1.24,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 190.67,
+            "post": 75.01,
+            "cp": 248.3
+          },
+          "cal": 1.09,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 76.2,
+            "pre": 194.25,
+            "cp": 272.65
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 190.36,
+            "post": 76.81,
+            "cp": 261.28
+          },
+          "cal": 1.11,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 94.26,
+            "pre": 190.51,
+            "cp": 266.62
+          },
+          "cal": 1.07,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.24,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.09,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.11,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.07,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.f8e5m2ToF32Core": {
+          "pre": {
+            "groupGet": 9,
+            "declareLocal": 2,
+            "binop": 10,
+            "if": 3,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 12,
+            "while": 1,
+            "call": 5,
+            "storeLocal": 1
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 6,
+            "const": 20,
+            "while": 2,
+            "binop": 20,
+            "call": 11,
+            "convert": 4,
+            "simdSplat": 1,
+            "simdReplaceLane": 3,
+            "storeLocal": 2,
+            "if": 2
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 255.7,
+        "post": 71.5
+      },
+      "wasmtimeLeverRatio": 3.58
+    },
+    "cv-e5m2-encode": {
+      "reason": "the f8e5m2 buffer encode over 1M seeded f32 words: encodeF8e5m2Lanes against the scalar codec walk",
+      "checksum": "cv e5enc ck=10024.0",
+      "memcpyChecksum": "cp e5enc ck=10143.0",
+      "minMs": {
+        "pre": 689.51,
+        "post": 93.1,
+        "memcpy": 227.07
+      },
+      "leverRatio": 7.41,
+      "memcpyMinMs": 227.07,
+      "rounds": [
+        {
+          "ms": {
+            "post": 93.73,
+            "pre": 695.39,
+            "cp": 227.53
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 689.51,
+            "post": 93.1,
+            "cp": 227.07
+          },
+          "cal": 1.04,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 94.26,
+            "pre": 708.97,
+            "cp": 236.92
+          },
+          "cal": 1.05,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 698.23,
+            "post": 99.81,
+            "cp": 244.53
+          },
+          "cal": 1.06,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 97.4,
+            "pre": 708.03,
+            "cp": 228.63
+          },
+          "cal": 1.03,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.04,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.06,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "convert.f32ToF8e5m2Core": {
+          "pre": {
+            "groupGet": 9,
+            "declareLocal": 2,
+            "binop": 10,
+            "if": 3,
+            "allocEnum": 3,
+            "return": 2,
+            "const": 12,
+            "while": 1,
+            "call": 5,
+            "storeLocal": 1
+          },
+          "post": {
+            "groupGet": 17,
+            "declareLocal": 3,
+            "const": 21,
+            "while": 2,
+            "binop": 20,
+            "call": 11,
+            "simdExtractLane": 4,
+            "convert": 4,
+            "storeLocal": 2,
+            "if": 2
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 733.8,
+        "post": 89.8
+      },
+      "wasmtimeLeverRatio": 8.17
+    },
+    "mm-f16-64": {
+      "reason": "the mixed-precision f16 GEMM 64-cube: the mixed unit's own tile (the b quad decoded as one lane group, the output quad narrowed once at the store) against the delegating row-generic walk",
+      "checksum": "mm f16 ck=9330688.0",
+      "minMs": {
+        "pre": 158.17,
+        "post": 96.24
+      },
+      "leverRatio": 1.64,
+      "rounds": [
+        {
+          "ms": {
+            "post": 97.21,
+            "pre": 167.28
+          },
+          "cal": 1.03,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 158.55,
+            "post": 107.68
+          },
+          "cal": 1.1,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 96.57,
+            "pre": 173.31
+          },
+          "cal": 1.1,
+          "counted": true
+        },
+        {
+          "ms": {
+            "pre": 158.17,
+            "post": 98.31
+          },
+          "cal": 1.06,
+          "counted": true
+        },
+        {
+          "ms": {
+            "post": 96.24,
+            "pre": 163.89
+          },
+          "cal": 1.05,
+          "counted": true
+        }
+      ],
+      "healthyRounds": 5,
+      "attempts": 5,
+      "calibrationRatios": [
+        {
+          "ratio": 1.03,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.1,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.1,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.06,
+          "verdict": "healthy",
+          "counted": true
+        },
+        {
+          "ratio": 1.05,
+          "verdict": "healthy",
+          "counted": true
+        }
+      ],
+      "irCensus": {
+        "mixed.mmMixedFloatTile__f16": {
+          "pre": {
+            "const": 25,
+            "binop": 52,
+            "declareLocal": 46,
+            "if": 4,
+            "loadLocal": 4,
+            "while": 5,
+            "blockScope": 22,
+            "storeLocal": 49,
+            "call": 12
+          },
+          "post": {
+            "const": 28,
+            "binop": 37,
+            "declareLocal": 24,
+            "if": 4,
+            "loadLocal": 4,
+            "while": 5,
+            "call": 6,
+            "simdExtractLane": 4,
+            "storeLocal": 10,
+            "simdSplat": 1,
+            "simdReplaceLane": 3
+          }
+        }
+      },
+      "wasmtimeMinMs": {
+        "pre": 218.6,
+        "post": 106
+      },
+      "wasmtimeLeverRatio": 2.06
+    }
+  },
+  "loadAverageAtEnd": "6.94 6.43 9.99"
+}

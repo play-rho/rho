@@ -18,9 +18,13 @@
 /// THE SHAPES AND ERRORS. The GEMM leading dimensions, transpose flags,
 /// valid/same convolution shapes and their refusals are the generic
 /// `matmul` and `convolve` units' own (negative dimensions, shape and
-/// buffer refusals answered before any write). Each wrapper delegates the
-/// walk to the row-generic kernel with the concrete storage row, so the
-/// answers are the same bits the generic kernel gives that row.
+/// buffer refusals answered before any write). The float-storage GEMM
+/// wrappers run this unit's own tile walk (the float rows' accessor
+/// trait beside the i8/i16 walk below), whose every conversion is a
+/// `kernels/convert` call — the scalar codecs at the per-cell loads and
+/// stores, the lane kernels at the quad groups and the output store —
+/// and the convolution wrappers delegate to the row-generic kernels;
+/// every answer is the same bits the generic kernel gives that row.
 ///
 /// # Example
 ///
@@ -41,6 +45,7 @@
 /// Prints `11.0`.
 
 import "convolve";
+import "convert";
 import "markers";
 import "matmul";
 import "ops";
@@ -48,11 +53,463 @@ import "protocol";
 import "smallint";
 import "vector";
 
+// --------------------------------------------------- the float rows' walk --
+
+// The mixed-precision float rows' own walk, beside the i8/i16 walk below:
+// one generic tile over a private row accessor trait whose four impls
+// (f16, bf16, the two 8-bit float markers) carry the row's conversions —
+// and nothing else. Every decode and encode in the impls is a
+// `kernels/convert` call: the scalar codec for the per-cell loads and
+// stores (`convert.decodeF8e4m3` and its siblings; the half floats'
+// standing `toF32()`/`fromF32()` widening), the lane kernels for the
+// quad groups (`convert.decodeF16Lanes` and its siblings — the stored
+// lane group to one `F32x4`, bit identical to the scalar codecs cell by
+// cell over every stored pattern). The unit rolls no private conversion.
+//
+// The answers stay the generic kernel's bits by construction: the walk
+// below is `matmul.mmTileT`'s four-column register block with the same
+// p-ascending `f32` chain per cell (the products and adds of the decoded
+// values in the same order), and the store narrows through the row's
+// lane encode — the all-pattern pins hold the lane encoders to the
+// scalar store law. The refusal ladder is `matmul.gemmInto`'s, step for
+// step and payload for payload.
+
+// The float rows' accessor trait: one stored cell and one stored lane
+// group read as `f32` values, one `f32` and one lane group narrowed back
+// by the row's store law. Private to this unit; the impls are thin
+// callers of the conversions unit's codecs and lane kernels.
+trait MixedFloatRow {
+  type Store;
+  /// One stored cell at `i` read as the row's `f32` value (the row's
+  /// scalar decode law).
+  fn loadCell(w: Slice[Self.Store], i: i32) -> f32;
+  /// Four stored cells at `i`, `i + s`, `i + 2s`, `i + 3s` read as one
+  /// `F32x4` (lane k = cell `i + k*s`'s decode). The contiguous quad
+  /// (`s == 1`) rides the conversions unit's lane decode in one call.
+  fn loadQuad(w: Slice[Self.Store], i: i32, s: i32) -> F32x4;
+  /// Four `f32` values narrowed by the row's store law into the
+  /// contiguous cells `i..i + 3` through the conversions unit's lane
+  /// encode.
+  fn storeQuad(mut w: Slice[Self.Store], i: i32, v: F32x4);
+  /// One `f32` value narrowed by the row's store law into the cell at
+  /// `i` (the row's scalar store law).
+  fn storeCell(mut w: Slice[Self.Store], i: i32, v: f32);
+}
+
+/// `f16`'s accessor row: the compiler's widening at the scalar loads, the
+/// conversions unit's lane kernels at the quad groups.
+impl MixedFloatRow for f16 {
+  type Store = f16;
+
+  fn loadCell(w: Slice[f16], i: i32) -> f32 {
+    return w.getUnchecked(i).toF32();
+  }
+
+  #[cfg(simd)]
+  fn loadQuad(w: Slice[f16], i: i32, s: i32) -> F32x4 {
+    if s == 1 {
+      let h = I32x4.splat(w.getUnchecked(i).toBits());
+      let h1 = h.withLane(1, w.getUnchecked(i + 1).toBits());
+      let h2 = h1.withLane(2, w.getUnchecked(i + 2).toBits());
+      return convert.decodeF16Lanes(h2.withLane(3, w.getUnchecked(i + 3).toBits()));
+    }
+    let v = F32x4.splat(w.getUnchecked(i).toF32());
+    let v1 = v.withLane(1, w.getUnchecked(i + s).toF32());
+    let v2 = v1.withLane(2, w.getUnchecked(i + 2 * s).toF32());
+    return v2.withLane(3, w.getUnchecked(i + 3 * s).toF32());
+  }
+
+  #[cfg(not(simd))]
+  fn loadQuad(w: Slice[f16], i: i32, s: i32) -> F32x4 {
+    let w = w;
+    let i = i;
+    let s = s;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeQuad(mut w: Slice[f16], i: i32, v: F32x4) {
+    let pats = convert.encodeF16Lanes(v);
+    w.setUnchecked(i, f16.fromBits(pats.lane(0)));
+    w.setUnchecked(i + 1, f16.fromBits(pats.lane(1)));
+    w.setUnchecked(i + 2, f16.fromBits(pats.lane(2)));
+    w.setUnchecked(i + 3, f16.fromBits(pats.lane(3)));
+  }
+
+  #[cfg(not(simd))]
+  fn storeQuad(mut w: Slice[f16], i: i32, v: F32x4) {
+    let w = w;
+    let i = i;
+    let v = v;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  fn storeCell(mut w: Slice[f16], i: i32, v: f32) {
+    w.setUnchecked(i, f16.fromF32(v));
+  }
+}
+
+/// `bf16`'s accessor row: the compiler's widening at the scalar loads, the
+/// conversions unit's lane kernels at the quad groups.
+impl MixedFloatRow for bf16 {
+  type Store = bf16;
+
+  fn loadCell(w: Slice[bf16], i: i32) -> f32 {
+    return w.getUnchecked(i).toF32();
+  }
+
+  #[cfg(simd)]
+  fn loadQuad(w: Slice[bf16], i: i32, s: i32) -> F32x4 {
+    if s == 1 {
+      let h = I32x4.splat(w.getUnchecked(i).toBits());
+      let h1 = h.withLane(1, w.getUnchecked(i + 1).toBits());
+      let h2 = h1.withLane(2, w.getUnchecked(i + 2).toBits());
+      return convert.decodeBf16Lanes(h2.withLane(3, w.getUnchecked(i + 3).toBits()));
+    }
+    let v = F32x4.splat(w.getUnchecked(i).toF32());
+    let v1 = v.withLane(1, w.getUnchecked(i + s).toF32());
+    let v2 = v1.withLane(2, w.getUnchecked(i + 2 * s).toF32());
+    return v2.withLane(3, w.getUnchecked(i + 3 * s).toF32());
+  }
+
+  #[cfg(not(simd))]
+  fn loadQuad(w: Slice[bf16], i: i32, s: i32) -> F32x4 {
+    let w = w;
+    let i = i;
+    let s = s;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeQuad(mut w: Slice[bf16], i: i32, v: F32x4) {
+    let pats = convert.encodeBf16Lanes(v);
+    w.setUnchecked(i, bf16.fromBits(pats.lane(0)));
+    w.setUnchecked(i + 1, bf16.fromBits(pats.lane(1)));
+    w.setUnchecked(i + 2, bf16.fromBits(pats.lane(2)));
+    w.setUnchecked(i + 3, bf16.fromBits(pats.lane(3)));
+  }
+
+  #[cfg(not(simd))]
+  fn storeQuad(mut w: Slice[bf16], i: i32, v: F32x4) {
+    let w = w;
+    let i = i;
+    let v = v;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  fn storeCell(mut w: Slice[bf16], i: i32, v: f32) {
+    w.setUnchecked(i, bf16.fromF32(v));
+  }
+}
+
+/// `markers.F8e4m3`'s accessor row: the conversions unit's scalar codec at
+/// the scalar loads and stores, its lane kernels at the quad groups.
+impl MixedFloatRow for markers.F8e4m3 {
+  type Store = byte;
+
+  fn loadCell(w: Slice[byte], i: i32) -> f32 {
+    return convert.decodeF8e4m3(w.loadU8Unchecked(i));
+  }
+
+  #[cfg(simd)]
+  fn loadQuad(w: Slice[byte], i: i32, s: i32) -> F32x4 {
+    if s == 1 {
+      let p = I32x4.splat(w.loadU8Unchecked(i) as i32);
+      let p1 = p.withLane(1, w.loadU8Unchecked(i + 1) as i32);
+      let p2 = p1.withLane(2, w.loadU8Unchecked(i + 2) as i32);
+      return convert.decodeF8e4m3Lanes(p2.withLane(3, w.loadU8Unchecked(i + 3) as i32));
+    }
+    let v = F32x4.splat(convert.decodeF8e4m3(w.loadU8Unchecked(i)));
+    let v1 = v.withLane(1, convert.decodeF8e4m3(w.loadU8Unchecked(i + s)));
+    let v2 = v1.withLane(2, convert.decodeF8e4m3(w.loadU8Unchecked(i + 2 * s)));
+    return v2.withLane(3, convert.decodeF8e4m3(w.loadU8Unchecked(i + 3 * s)));
+  }
+
+  #[cfg(not(simd))]
+  fn loadQuad(w: Slice[byte], i: i32, s: i32) -> F32x4 {
+    let w = w;
+    let i = i;
+    let s = s;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeQuad(mut w: Slice[byte], i: i32, v: F32x4) {
+    let pats = convert.encodeF8e4m3Lanes(v);
+    w.storeU8Unchecked(i, pats.lane(0) as byte);
+    w.storeU8Unchecked(i + 1, pats.lane(1) as byte);
+    w.storeU8Unchecked(i + 2, pats.lane(2) as byte);
+    w.storeU8Unchecked(i + 3, pats.lane(3) as byte);
+  }
+
+  #[cfg(not(simd))]
+  fn storeQuad(mut w: Slice[byte], i: i32, v: F32x4) {
+    let w = w;
+    let i = i;
+    let v = v;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  fn storeCell(mut w: Slice[byte], i: i32, v: f32) {
+    w.storeU8Unchecked(i, convert.encodeF8e4m3(v));
+  }
+}
+
+/// `markers.F8e5m2`'s accessor row: the conversions unit's scalar codec at
+/// the scalar loads and stores, its lane kernels at the quad groups.
+impl MixedFloatRow for markers.F8e5m2 {
+  type Store = byte;
+
+  fn loadCell(w: Slice[byte], i: i32) -> f32 {
+    return convert.decodeF8e5m2(w.loadU8Unchecked(i));
+  }
+
+  #[cfg(simd)]
+  fn loadQuad(w: Slice[byte], i: i32, s: i32) -> F32x4 {
+    if s == 1 {
+      let p = I32x4.splat(w.loadU8Unchecked(i) as i32);
+      let p1 = p.withLane(1, w.loadU8Unchecked(i + 1) as i32);
+      let p2 = p1.withLane(2, w.loadU8Unchecked(i + 2) as i32);
+      return convert.decodeF8e5m2Lanes(p2.withLane(3, w.loadU8Unchecked(i + 3) as i32));
+    }
+    let v = F32x4.splat(convert.decodeF8e5m2(w.loadU8Unchecked(i)));
+    let v1 = v.withLane(1, convert.decodeF8e5m2(w.loadU8Unchecked(i + s)));
+    let v2 = v1.withLane(2, convert.decodeF8e5m2(w.loadU8Unchecked(i + 2 * s)));
+    return v2.withLane(3, convert.decodeF8e5m2(w.loadU8Unchecked(i + 3 * s)));
+  }
+
+  #[cfg(not(simd))]
+  fn loadQuad(w: Slice[byte], i: i32, s: i32) -> F32x4 {
+    let w = w;
+    let i = i;
+    let s = s;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  #[cfg(simd)]
+  fn storeQuad(mut w: Slice[byte], i: i32, v: F32x4) {
+    let pats = convert.encodeF8e5m2Lanes(v);
+    w.storeU8Unchecked(i, pats.lane(0) as byte);
+    w.storeU8Unchecked(i + 1, pats.lane(1) as byte);
+    w.storeU8Unchecked(i + 2, pats.lane(2) as byte);
+    w.storeU8Unchecked(i + 3, pats.lane(3) as byte);
+  }
+
+  #[cfg(not(simd))]
+  fn storeQuad(mut w: Slice[byte], i: i32, v: F32x4) {
+    let w = w;
+    let i = i;
+    let v = v;
+    return unreachable("the lane families require the simd build tier");
+  }
+
+  fn storeCell(mut w: Slice[byte], i: i32, v: f32) {
+    w.storeU8Unchecked(i, convert.encodeF8e5m2(v));
+  }
+}
+
+// The refusal ladder of one float mixed multiply: `matmul.gemmInto`'s own
+// checks, step for step and payload for payload (the cell count of a
+// window is the slot count — the float rows' store slots are one cell
+// wide — and the largest linear offset, the negative dimensions, the
+// output coverage and the m*n overflow all answer what the generic
+// kernel answers).
+fn mixFloatExtent(rows: i32, cols: i32, ld: i32, trans: i32, cells: i32) -> Result[unit, vector.KerErr] {
+  if trans != 0 && trans != 1 {
+    return Err(vector.KerErr.ShapeMismatch(0, trans, 1));
+  }
+  if ld < 0 {
+    return Err(vector.KerErr.NegativeDim(ld));
+  }
+  if rows <= 0 || cols <= 0 {
+    return Ok(());
+  }
+  let storedRows = if trans == 1 { cols } else { rows };
+  let storedCols = if trans == 1 { rows } else { cols };
+  let need = (storedRows - 1) * ld + storedCols;
+  if need > cells {
+    return Err(vector.KerErr.BufferTooSmall(need, cells));
+  }
+  return Ok(());
+}
+
+fn gemmMixedFloatInto[R: MixedFloatRow](
+  mut out: Slice[R.Store],
+  a: Slice[R.Store],
+  b: Slice[R.Store],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> Result[unit, vector.KerErr] {
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mixFloatExtent(m, k, lda, transA, a.len())?;
+  mixFloatExtent(k, n, ldb, transB, b.len())?;
+  if ldc < 0 {
+    return Err(vector.KerErr.NegativeDim(ldc));
+  }
+  if m > 0 && n > 0 {
+    let need = (m - 1) * ldc + n;
+    if need > out.len() {
+      return Err(vector.KerErr.BufferTooSmall(need, out.len()));
+    }
+  }
+  let mut total = m * n;
+  if m != 0 && total / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if m > 0 && n > 0 {
+    mmMixedFloatTile[R](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+  }
+  return Ok(());
+}
+
+// One tile of the float mixed multiply: `matmul.mmTileT`'s four-column
+// register block with the row's conversions riding the accessor trait —
+// one decoded `a` cell serving four output columns through the p walk,
+// the four decoded `b` cells of the step read as one lane group (the
+// contiguous quad through the conversions unit's lane decode), and the
+// four accumulated cells narrowed once at the store through the row's
+// lane encode. Every cell keeps its own p-ascending `f32` chain, so the
+// answers are the generic kernel's bits; the simd and scalar arms of the
+// walk spell the same chains.
+#[cfg(simd)]
+fn mmMixedFloatTile[R: MixedFloatRow](
+  mut out: Slice[R.Store],
+  a: Slice[R.Store],
+  b: Slice[R.Store],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> unit {
+  let aRowStride = if transA == 1 { 1 } else { lda };
+  let aColStride = if transA == 1 { lda } else { 1 };
+  let bRowStride = if transB == 1 { 1 } else { ldb };
+  let bColStride = if transB == 1 { ldb } else { 1 };
+  let mut i = 0;
+  while i < m {
+    let aRow = i * aRowStride;
+    let oRow = i * ldc;
+    let mut j = 0;
+    while j + 4 <= n {
+      let bCol = j * bColStride;
+      let mut c0: f32 = 0.0;
+      let mut c1: f32 = 0.0;
+      let mut c2: f32 = 0.0;
+      let mut c3: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        let av = R.loadCell(a, aRow + p * aColStride);
+        let bv = R.loadQuad(b, bCol + p * bRowStride, bColStride);
+        c0 = c0 + av * bv.lane(0);
+        c1 = c1 + av * bv.lane(1);
+        c2 = c2 + av * bv.lane(2);
+        c3 = c3 + av * bv.lane(3);
+        p += 1;
+      }
+      let cv = F32x4.splat(c0).withLane(1, c1).withLane(2, c2).withLane(3, c3);
+      R.storeQuad(out, oRow + j, cv);
+      j += 4;
+    }
+    while j < n {
+      let bCol = j * bColStride;
+      let mut acc: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        acc = acc + R.loadCell(a, aRow + p * aColStride) * R.loadCell(b, bCol + p * bRowStride);
+        p += 1;
+      }
+      R.storeCell(out, oRow + j, acc);
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
+// The scalar arm of the tile: the same chains through the row's scalar
+// decode and store laws (the conversions unit's scalar codecs; the half
+// floats' standing widening).
+#[cfg(not(simd))]
+fn mmMixedFloatTile[R: MixedFloatRow](
+  mut out: Slice[R.Store],
+  a: Slice[R.Store],
+  b: Slice[R.Store],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+) -> unit {
+  let aRowStride = if transA == 1 { 1 } else { lda };
+  let aColStride = if transA == 1 { lda } else { 1 };
+  let bRowStride = if transB == 1 { 1 } else { ldb };
+  let bColStride = if transB == 1 { ldb } else { 1 };
+  let mut i = 0;
+  while i < m {
+    let aRow = i * aRowStride;
+    let oRow = i * ldc;
+    let mut j = 0;
+    while j + 4 <= n {
+      let bCol = j * bColStride;
+      let mut c0: f32 = 0.0;
+      let mut c1: f32 = 0.0;
+      let mut c2: f32 = 0.0;
+      let mut c3: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        let av = R.loadCell(a, aRow + p * aColStride);
+        c0 = c0 + av * R.loadCell(b, bCol + p * bRowStride);
+        c1 = c1 + av * R.loadCell(b, bCol + bColStride + p * bRowStride);
+        c2 = c2 + av * R.loadCell(b, bCol + 2 * bColStride + p * bRowStride);
+        c3 = c3 + av * R.loadCell(b, bCol + 3 * bColStride + p * bRowStride);
+        p += 1;
+      }
+      R.storeCell(out, oRow + j, c0);
+      R.storeCell(out, oRow + j + 1, c1);
+      R.storeCell(out, oRow + j + 2, c2);
+      R.storeCell(out, oRow + j + 3, c3);
+      j += 4;
+    }
+    while j < n {
+      let bCol = j * bColStride;
+      let mut acc: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        acc = acc + R.loadCell(a, aRow + p * aColStride) * R.loadCell(b, bCol + p * bRowStride);
+        p += 1;
+      }
+      R.storeCell(out, oRow + j, acc);
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
 /// Mixed-precision GEMM for `f16` storage: every product accumulates in `f32` and each output cell stores back in `f16`, with the generic GEMM leading dimensions and transpose flags.
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -88,14 +545,14 @@ pub fn gemmF16Into(
   transA: i32,
   transB: i32,
 ) -> Result[unit, vector.KerErr] {
-  return matmul.gemmInto[f16](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+  return gemmMixedFloatInto[f16](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
 }
 
 /// A fresh `Array[f16]` holding the mixed-precision `f16` GEMM of `a` and `b`.
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -127,7 +584,34 @@ pub fn gemmF16(
   transA: i32,
   transB: i32,
 ) -> Result[Array[f16], vector.KerErr] {
-  return matmul.gemm[f16](a, b, m, n, k, lda, ldb, transA, transB);
+  let aCells = a.len();
+  let bCells = b.len();
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mixFloatExtent(m, k, lda, transA, aCells)?;
+  mixFloatExtent(k, n, ldb, transB, bCells)?;
+  let mut total = m * n;
+  if m != 0 && total / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if m == 0 || n == 0 {
+    total = 0;
+  }
+  let mut out: Array[f16] = Array.new(total, f16.fromF32(0.0));
+  {
+    match gemmMixedFloatInto[f16](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
 }
 
 /// Mixed-precision valid 2-D convolution for `f16` storage: `f32` accumulation and `f16` storage back.
@@ -270,7 +754,7 @@ pub fn conv2dSameF16(
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -306,14 +790,14 @@ pub fn gemmBf16Into(
   transA: i32,
   transB: i32,
 ) -> Result[unit, vector.KerErr] {
-  return matmul.gemmInto[bf16](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+  return gemmMixedFloatInto[bf16](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
 }
 
 /// A fresh `Array[bf16]` holding the mixed-precision `bf16` GEMM of `a` and `b`.
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -345,7 +829,34 @@ pub fn gemmBf16(
   transA: i32,
   transB: i32,
 ) -> Result[Array[bf16], vector.KerErr] {
-  return matmul.gemm[bf16](a, b, m, n, k, lda, ldb, transA, transB);
+  let aCells = a.len();
+  let bCells = b.len();
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mixFloatExtent(m, k, lda, transA, aCells)?;
+  mixFloatExtent(k, n, ldb, transB, bCells)?;
+  let mut total = m * n;
+  if m != 0 && total / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if m == 0 || n == 0 {
+    total = 0;
+  }
+  let mut out: Array[bf16] = Array.new(total, bf16.fromF32(0.0));
+  {
+    match gemmMixedFloatInto[bf16](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
 }
 
 /// Mixed-precision valid 2-D convolution for `bf16` storage: `f32` accumulation and `bf16` storage back.
@@ -488,7 +999,7 @@ pub fn conv2dSameBf16(
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -524,14 +1035,14 @@ pub fn gemmF8e4m3Into(
   transA: i32,
   transB: i32,
 ) -> Result[unit, vector.KerErr] {
-  return matmul.gemmInto[markers.F8e4m3](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+  return gemmMixedFloatInto[markers.F8e4m3](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
 }
 
 /// A fresh `Array[byte]` holding the mixed-precision `markers.F8e4m3` GEMM of `a` and `b`.
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -563,7 +1074,34 @@ pub fn gemmF8e4m3(
   transA: i32,
   transB: i32,
 ) -> Result[Array[byte], vector.KerErr] {
-  return matmul.gemm[markers.F8e4m3](a, b, m, n, k, lda, ldb, transA, transB);
+  let aCells = a.len();
+  let bCells = b.len();
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mixFloatExtent(m, k, lda, transA, aCells)?;
+  mixFloatExtent(k, n, ldb, transB, bCells)?;
+  let mut total = m * n;
+  if m != 0 && total / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if m == 0 || n == 0 {
+    total = 0;
+  }
+  let mut out: Array[byte] = Array.new(total, 0byte);
+  {
+    match gemmMixedFloatInto[markers.F8e4m3](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
 }
 
 /// Mixed-precision valid 2-D convolution for `markers.F8e4m3` storage: `f32` accumulation and `markers.F8e4m3` storage back.
@@ -706,7 +1244,7 @@ pub fn conv2dSameF8e4m3(
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -742,14 +1280,14 @@ pub fn gemmF8e5m2Into(
   transA: i32,
   transB: i32,
 ) -> Result[unit, vector.KerErr] {
-  return matmul.gemmInto[markers.F8e5m2](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+  return gemmMixedFloatInto[markers.F8e5m2](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
 }
 
 /// A fresh `Array[byte]` holding the mixed-precision `markers.F8e5m2` GEMM of `a` and `b`.
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the row-generic scalar walk with the format's widening loads.
+/// - **Accelerated** — the mixed-precision walk's simd arm reads the `b` quad as one stored lane group through the conversions unit's lane decode and narrows the output quad once at the store through the row's lane encode; the `features = []` build answers with the scalar codecs beside the same p-ascending `f32` chains. The answers are one fixed bit pattern under every build.
 ///
 /// # Params
 ///
@@ -781,7 +1319,34 @@ pub fn gemmF8e5m2(
   transA: i32,
   transB: i32,
 ) -> Result[Array[byte], vector.KerErr] {
-  return matmul.gemm[markers.F8e5m2](a, b, m, n, k, lda, ldb, transA, transB);
+  let aCells = a.len();
+  let bCells = b.len();
+  if m < 0 {
+    return Err(vector.KerErr.NegativeDim(m));
+  }
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  if k < 0 {
+    return Err(vector.KerErr.NegativeDim(k));
+  }
+  mixFloatExtent(m, k, lda, transA, aCells)?;
+  mixFloatExtent(k, n, ldb, transB, bCells)?;
+  let mut total = m * n;
+  if m != 0 && total / m != n {
+    return Err(vector.KerErr.ShapeMismatch(0, m, n));
+  }
+  if m == 0 || n == 0 {
+    total = 0;
+  }
+  let mut out: Array[byte] = Array.new(total, 0byte);
+  {
+    match gemmMixedFloatInto[markers.F8e5m2](out[0..total], a, b, m, n, k, lda, ldb, n, transA, transB) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
 }
 
 /// Mixed-precision valid 2-D convolution for `markers.F8e5m2` storage: `f32` accumulation and `markers.F8e5m2` storage back.

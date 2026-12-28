@@ -1,6 +1,8 @@
 /// convert — the storage-dtype conversions: the 8-bit float codecs
 /// (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the
-/// half-float and bfloat buffers to and from `f32`, the 8-bit float
+/// lane arms for the stored-only float rows (`f16`, `bf16`, `f8e4m3`,
+/// `f8e5m2` — a stored lane group to `F32x4` and back),
+/// the half-float and bfloat buffers to and from `f32`, the 8-bit float
 /// buffers to and from `f32`, and the 4-bit nibble pack and unpack.
 ///
 /// THE ROUNDING LAWS. The 8-bit floats follow the OCP FP8 specification
@@ -14,6 +16,21 @@
 /// through the subnormals to zero, a NaN input to the canonical quiet NaN
 /// with the sign kept). No fused relaxed-SIMD instruction is used: the
 /// scalar and the lane arms answer one bit pattern.
+///
+/// THE LANE ARMS. The `*Lanes` kernels are the lane face of the scalar
+/// codecs: lane k of the `I32x4` argument holds stored pattern k
+/// (the half floats' 16-bit pattern, the 8-bit floats' byte, zero
+/// extended) and lane k of the `F32x4` answer is the scalar conversion's
+/// exact bit pattern for that pattern. The integer and float lane
+/// operations carry the whole conversion — shifts, masks, selects, one
+/// strict `f32x4` add-trick for the variable-cut subnormal rounding —
+/// with no per-lane branch anywhere; the round-to-nearest-even law is
+/// the scalar spellings' own, and the pins hold every stored pattern of
+/// every format through both arms to the same bits. The buffer kernels'
+/// walks are declared twice on that law: the `#[cfg(simd)]` arm moves
+/// four cells per step through the `*Lanes` kernels, the
+/// `#[cfg(not(simd))]` arm is the scalar walk the `features = []` build
+/// answers with — the cells converted are identical under every build.
 ///
 /// THE BUFFER KERNELS. Every `*Into` form reads one slice and writes a
 /// caller slice of the same length (an output longer than the input keeps
@@ -286,6 +303,400 @@ pub fn encodeF8e5m2(x: f32) -> byte {
   return ((pat | sign << 7) & 0xFF) as byte;
 }
 
+// --------------------------------------------------------- the lane arms --
+
+// The lane face of the scalar codecs above, stated once for all
+// eight kernels: lane k of the `I32x4` argument holds stored pattern k
+// zero extended (the half floats' 16-bit pattern, the 8-bit floats' byte),
+// lane k of the `F32x4` answer is the scalar conversion's exact bit
+// pattern for that pattern, and the `I32x4` answers of the encodes carry
+// the stored patterns the same way. The whole conversion rides the
+// integer and float lane operations — shifts, masks, compares, selects,
+// one strict `f32x4` add-trick where the scalar rounds at a variable cut
+// (the subnormal bands: the scaled significand is exact in `f32`, so the
+// add of 1.5 * 2^23 and its subtraction round the value to the integer
+// the scalar's shift-and-round-up spells, ties to even included). The
+// band selects are the scalar branches spelled `a.select(b, mask)` —
+// lane k takes a where the band holds, b where it does not — and the
+// select chains apply the scalar code's band order band for band. The
+// package's pins hold every stored pattern of every format through both
+// arms to the same bits; these kernels are `#[cfg(simd)]`-only (the
+// scalar walks are the pair's other arm).
+
+/// Widen one stored `f16` lane group to its exact `f32` values: lane k of
+/// the answer is `f16.fromBits(h.lane(k)).toF32()`'s bit pattern. The
+/// normals re-bias in place, the subnormal band normalizes through the
+/// exact `f32` of the mantissa scaled by 2^-24, the infinities widen
+/// exactly, and the NaNs answer the canonical quiet NaN of the sign —
+/// the compiler's own inline expansion, spelled on the lanes.
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar widening; the buffer
+///   walk `f16ToF32Into` moves four cells per step through it under the
+///   default build, and the all-pattern pins hold its answers to the
+///   scalar path's bits.
+///
+/// # Params
+///
+/// - h: one stored lane group, lane k = stored pattern k zero extended
+///
+/// # Returns
+///
+/// - the widened `F32x4`, lane k = the exact `f32` of pattern k
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn decodeF16Lanes(h: I32x4) -> F32x4 {
+  let sign32 = h.and(I32x4.splat(0x8000)).shl(16);
+  let exp = h.shrU(10).and(I32x4.splat(0x1F));
+  let frac = h.and(I32x4.splat(0x3FF));
+  let fracNz = frac.ne(I32x4.splat(0));
+  let isNan = exp.eq(I32x4.splat(31)).and(fracNz);
+  let is0 = exp.eq(I32x4.splat(0));
+  let isSub = is0.and(fracNz);
+  // the subnormal band: the exact f32 of frac * 2^-24 carries the
+  // normalized bits the scalar's clz shift spells (the exponent field
+  // (p + 103) << 23 and the mantissa field are the same integers)
+  let subBits = (F32x4.convertI32x4U(frac) * F32x4.splat(0.000000059604644775390625)).bits().asI32x4();
+  let subAns = sign32.or(subBits);
+  let norm = sign32.or(exp.sub(I32x4.splat(15)).add(I32x4.splat(127)).shl(23)).or(frac.shl(13));
+  let sp = sign32.or(I32x4.splat(0x7FC00000)).select(sign32.or(I32x4.splat(0x7F800000)), fracNz);
+  let a1 = sign32.select(norm, is0);
+  let a2 = subAns.select(a1, isSub);
+  let a3 = sign32.or(I32x4.splat(0x7F800000)).select(a2, exp.eq(I32x4.splat(31)));
+  return sp.select(a3, isNan).bits().asF32x4();
+}
+
+/// Round one `f32` lane group to its stored `f16` patterns: lane k of the
+/// answer is `f16.fromF32(v.lane(k)).toBits()`. Round to nearest with
+/// ties to even over the 13 dropped mantissa bits (the normals' add-trick
+/// and the variable-cut subnormal band through the strict `f32` add-trick),
+/// overflow to the infinity of the sign, underflow through the subnormals
+/// to zero, a NaN input to the canonical quiet NaN, sign kept.
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar rounding; the buffer
+///   walk `f32ToF16Into` moves four cells per step through it under the
+///   default build, and the pins hold its answers to the scalar path's
+///   bits over every f32 band.
+///
+/// # Params
+///
+/// - v: the binary32 lane group
+///
+/// # Returns
+///
+/// - the stored lane group, lane k = the rounded 16-bit pattern
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn encodeF16Lanes(v: F32x4) -> I32x4 {
+  let x = v.bits().asI32x4();
+  let sign16 = x.shrU(16).and(I32x4.splat(0x8000));
+  let abs = x.and(I32x4.splat(0x7FFFFFFF));
+  let exp = abs.shrU(23);
+  let mant = abs.and(I32x4.splat(0x7FFFFF));
+  let mantNz = mant.ne(I32x4.splat(0));
+  let sp = sign16.or(I32x4.splat(0x7E00)).select(sign16.or(I32x4.splat(0x7C00)), mantNz);
+  let e16 = exp.sub(I32x4.splat(112));
+  let m = mant.or(I32x4.splat(0x800000));
+  let sh13 = m.shrU(13);
+  let m2 = m.add(I32x4.splat(0x0FFF)).add(sh13.and(I32x4.splat(1)));
+  let mant16 = m2.shrU(13);
+  let e16c = e16.add(mant16.shrU(11));
+  let norm = sign16.or(e16c.shl(10)).or(mant16.and(I32x4.splat(0x3FF)));
+  // the subnormal band: the scaled significand m * 2^(exp-126) is exact
+  // in f32 (its bits are the exponent field (exp + 24) << 23 over the
+  // mantissa field), and adding 1.5 * 2^23 and subtracting it back rounds
+  // to the integer frac16 at one ulp — nearest, ties to even, the scalar
+  // shift-and-round-up's own law; a full subnormal carries into the
+  // smallest normal through the plain or, the scalar's shape
+  let y = exp.add(I32x4.splat(24)).shl(23).or(mant).bits().asF32x4();
+  let c = F32x4.splat(12582912.0);
+  let frac16 = I32x4.truncSatF32x4S(y + c - c);
+  let sub = sign16.or(frac16);
+  let ovf = exp.geU(I32x4.splat(143)).and(exp.leU(I32x4.splat(254)));
+  let isNorm = exp.geU(I32x4.splat(113)).and(exp.leU(I32x4.splat(142)));
+  let isSubB = exp.geU(I32x4.splat(102)).and(exp.leU(I32x4.splat(112)));
+  let a1 = norm.select(sign16, isNorm);
+  let a2 = sub.select(a1, isSubB);
+  let a3 = sign16.or(I32x4.splat(0x7C00)).select(a2, ovf);
+  return sp.select(a3, exp.eq(I32x4.splat(255)));
+}
+
+/// Widen one stored `bf16` lane group to its exact `f32` values: lane k of
+/// the answer is `bf16.fromBits(h.lane(k)).toF32()`'s bit pattern — the
+/// 16-bit left shift, exact at every pattern but the NaNs, which answer
+/// the canonical quiet NaN of the sign.
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar widening; the buffer
+///   walk `bf16ToF32Into` moves four cells per step through it under the
+///   default build, and the all-pattern pins hold its answers to the
+///   scalar path's bits.
+///
+/// # Params
+///
+/// - h: one stored lane group, lane k = stored pattern k zero extended
+///
+/// # Returns
+///
+/// - the widened `F32x4`, lane k = the exact `f32` of pattern k
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn decodeBf16Lanes(h: I32x4) -> F32x4 {
+  let wide = h.shl(16);
+  let expField = h.and(I32x4.splat(0x7F80));
+  let fracField = h.and(I32x4.splat(0x7F));
+  let isNan = expField.eq(I32x4.splat(0x7F80)).and(fracField.ne(I32x4.splat(0)));
+  let nanPat = wide.and(I32x4.splat(0x80000000u32 as i32)).or(I32x4.splat(0x7FC00000));
+  return nanPat.select(wide, isNan).bits().asF32x4();
+}
+
+/// Round one `f32` lane group to its stored `bf16` patterns: lane k of the
+/// answer is `bf16.fromF32(v.lane(k)).toBits()`. Round to nearest with
+/// ties to even over the whole word's low half (the add-trick), overflow
+/// folding into the infinity, and every special but the true infinity
+/// answering the canonical quiet NaN of the sign.
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar rounding; the buffer
+///   walk `f32ToBf16Into` moves four cells per step through it under the
+///   default build, and the pins hold its answers to the scalar path's
+///   bits over every f32 band.
+///
+/// # Params
+///
+/// - v: the binary32 lane group
+///
+/// # Returns
+///
+/// - the stored lane group, lane k = the rounded 16-bit pattern
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn encodeBf16Lanes(v: F32x4) -> I32x4 {
+  let x = v.bits().asI32x4();
+  let abs = x.and(I32x4.splat(0x7FFFFFFF));
+  let isSp = abs.geU(I32x4.splat(0x7F800000));
+  let shifted = x.shrU(16);
+  let sign16 = shifted.and(I32x4.splat(0x8000));
+  let nanPat = sign16.or(I32x4.splat(0x7FC0));
+  let isTrueInf = abs.eq(I32x4.splat(0x7F800000)).and(x.and(I32x4.splat(0x7FFF)).eq(I32x4.splat(0)));
+  let sp = shifted.select(nanPat, isTrueInf);
+  let lsb = shifted.and(I32x4.splat(1));
+  let rounded = x.add(I32x4.splat(0x7FFF)).add(lsb);
+  let out = rounded.shrU(16);
+  return sp.select(out, isSp);
+}
+
+/// Decode one stored `f8e4m3` lane group to its exact `f32` values: lane k
+/// of the answer is `decodeF8e4m3(b.lane(k) as byte)`'s bit pattern —
+/// exponent bias 7, the subnormal band exact through the scaled mantissa,
+/// the pattern `S.1111.111` the only NaN (the canonical quiet NaN, sign
+/// kept).
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar codec; the buffer walk
+///   `f8e4m3ToF32Into` moves four bytes per step through it under the
+///   default build, and the all-pattern pins hold its answers to the
+///   scalar path's bits.
+///
+/// # Params
+///
+/// - b: one stored lane group, lane k = stored byte k zero extended
+///
+/// # Returns
+///
+/// - the decoded `F32x4`, lane k = the exact binary32 of byte k
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn decodeF8e4m3Lanes(b: I32x4) -> F32x4 {
+  let sign = b.and(I32x4.splat(0x80)).shl(24);
+  let exp = b.shrU(3).and(I32x4.splat(15));
+  let man = b.and(I32x4.splat(7));
+  let manNz = man.ne(I32x4.splat(0));
+  let isNanP = exp.eq(I32x4.splat(15)).and(man.eq(I32x4.splat(7)));
+  let isSub = exp.eq(I32x4.splat(0)).and(manNz);
+  // the subnormal band: the exact f32 of man * 2^-9 carries the
+  // normalized bits the scalar's three-way bucket spells
+  let subAns = sign.or((F32x4.convertI32x4U(man) * F32x4.splat(0.001953125)).bits().asI32x4());
+  let norm = sign.or(exp.add(I32x4.splat(120)).shl(23)).or(man.shl(20));
+  let nan = sign.or(I32x4.splat(0x7FC00000));
+  let a1 = sign.select(norm, exp.eq(I32x4.splat(0)));
+  let a2 = subAns.select(a1, isSub);
+  return nan.select(a2, isNanP).bits().asF32x4();
+}
+
+/// Encode one `f32` lane group to its stored `f8e4m3` bytes: lane k of the
+/// answer is `encodeF8e4m3(v.lane(k))`'s byte. Round to nearest with ties
+/// to even; no infinities — a value beyond the maximum finite 448 answers
+/// the canonical NaN, underflow reaches zero through the subnormals.
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar codec; the buffer walk
+///   `f32ToF8e4m3Into` moves four cells per step through it under the
+///   default build, and the pins hold its answers to the scalar path's
+///   bits over every f32 band.
+///
+/// # Params
+///
+/// - v: the binary32 lane group
+///
+/// # Returns
+///
+/// - the stored lane group, lane k = the stored byte
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn encodeF8e4m3Lanes(v: F32x4) -> I32x4 {
+  let x = v.bits().asI32x4();
+  let sign = x.shrU(31).and(I32x4.splat(1));
+  let abs = x.and(I32x4.splat(0x7FFFFFFF));
+  let exp = abs.shrU(23);
+  let mant = abs.and(I32x4.splat(0x7FFFFF));
+  // the normal band exp >= 121 (the exp == 255 specials fold into its
+  // overflow answer, the canonical NaN 0x7F — the scalar's own shape)
+  let q = mant.shrU(20);
+  let rem = mant.and(I32x4.splat(0xFFFFF));
+  let roundUp = rem.gtU(I32x4.splat(0x80000)).or(rem.eq(I32x4.splat(0x80000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))));
+  let q3 = q.add(roundUp.and(I32x4.splat(1)));
+  let carry = q3.eq(I32x4.splat(8));
+  let q3c = I32x4.splat(0).select(q3, carry);
+  let e4 = exp.sub(I32x4.splat(120)).add(carry.and(I32x4.splat(1)));
+  let ovfN = e4.gtU(I32x4.splat(15)).or(e4.eq(I32x4.splat(15)).and(q3c.eq(I32x4.splat(7))));
+  let normAns = I32x4.splat(0x7F).select(e4.shl(3).or(q3c), ovfN);
+  // the subnormal band 117..120: the scaled significand m * 2^(exp-141)
+  // is exact in f32 (the exponent field (exp + 9) << 23 over the
+  // mantissa field), and the add-trick rounds to the integer code the
+  // scalar's variable shift spells — ties to even included, the code 8
+  // (the smallest normal) falling out of the rounding carry
+  let y = exp.add(I32x4.splat(9)).shl(23).or(mant).bits().asF32x4();
+  let c = F32x4.splat(12582912.0);
+  let qq = I32x4.truncSatF32x4S(y + c - c);
+  let subBand = exp.geU(I32x4.splat(117)).and(exp.leU(I32x4.splat(120)));
+  let a1 = normAns.select(I32x4.splat(0), exp.geU(I32x4.splat(121)));
+  let a2 = qq.select(a1, subBand);
+  return a2.or(sign.shl(7));
+}
+
+/// Decode one stored `f8e5m2` lane group to its exact `f32` values: lane k
+/// of the answer is `decodeF8e5m2(b.lane(k) as byte)`'s bit pattern —
+/// exponent bias 15, IEEE-shaped: subnormals down to 2^-16, signed
+/// infinities, NaNs (the canonical quiet NaN, sign kept).
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar codec; the buffer walk
+///   `f8e5m2ToF32Into` moves four bytes per step through it under the
+///   default build, and the all-pattern pins hold its answers to the
+///   scalar path's bits.
+///
+/// # Params
+///
+/// - b: one stored lane group, lane k = stored byte k zero extended
+///
+/// # Returns
+///
+/// - the decoded `F32x4`, lane k = the exact binary32 of byte k
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn decodeF8e5m2Lanes(b: I32x4) -> F32x4 {
+  let sign = b.and(I32x4.splat(0x80)).shl(24);
+  let exp = b.shrU(2).and(I32x4.splat(31));
+  let man = b.and(I32x4.splat(3));
+  let manNz = man.ne(I32x4.splat(0));
+  let isInf = exp.eq(I32x4.splat(31)).and(man.eq(I32x4.splat(0)));
+  let isSub = exp.eq(I32x4.splat(0)).and(manNz);
+  // the subnormal band: the exact f32 of man * 2^-16 carries the
+  // normalized bits the scalar's two-way bucket spells
+  let subAns = sign.or((F32x4.convertI32x4U(man) * F32x4.splat(0.0000152587890625)).bits().asI32x4());
+  let inf = sign.or(I32x4.splat(0x7F800000));
+  let nan = sign.or(I32x4.splat(0x7FC00000));
+  let norm = sign.or(exp.add(I32x4.splat(112)).shl(23)).or(man.shl(21));
+  let a1 = sign.select(norm, exp.eq(I32x4.splat(0)));
+  let a2 = subAns.select(a1, isSub);
+  let a3 = inf.select(a2, isInf);
+  return nan.select(a3, exp.eq(I32x4.splat(31)).and(manNz)).bits().asF32x4();
+}
+
+/// Encode one `f32` lane group to its stored `f8e5m2` bytes: lane k of the
+/// answer is `encodeF8e5m2(v.lane(k))`'s byte. Round to nearest with ties
+/// to even; overflow answers an infinity of the sign, underflow reaches
+/// zero through the subnormals, a NaN answers the canonical quiet NaN,
+/// sign kept.
+///
+/// # Performance
+///
+/// - **Accelerated** — the lane face of the scalar codec; the buffer walk
+///   `f32ToF8e5m2Into` moves four cells per step through it under the
+///   default build, and the pins hold its answers to the scalar path's
+///   bits over every f32 band.
+///
+/// # Params
+///
+/// - v: the binary32 lane group
+///
+/// # Returns
+///
+/// - the stored lane group, lane k = the stored byte
+///
+/// # Panics
+///
+/// - never
+#[cfg(simd)]
+pub fn encodeF8e5m2Lanes(v: F32x4) -> I32x4 {
+  let x = v.bits().asI32x4();
+  let sign = x.shrU(31).and(I32x4.splat(1));
+  let abs = x.and(I32x4.splat(0x7FFFFFFF));
+  let exp = abs.shrU(23);
+  let mant = abs.and(I32x4.splat(0x7FFFFF));
+  let infNan = I32x4.splat(0x7E).select(I32x4.splat(0x7C), mant.ne(I32x4.splat(0)));
+  let q = mant.shrU(21);
+  let rem = mant.and(I32x4.splat(0x1FFFFF));
+  let roundUp = rem.gtU(I32x4.splat(0x100000)).or(rem.eq(I32x4.splat(0x100000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))));
+  let q2 = q.add(roundUp.and(I32x4.splat(1)));
+  let carry = q2.eq(I32x4.splat(4));
+  let q2c = I32x4.splat(0).select(q2, carry);
+  let e5 = exp.sub(I32x4.splat(112)).add(carry.and(I32x4.splat(1)));
+  let normAns = I32x4.splat(0x7C).select(e5.shl(2).or(q2c), e5.gtU(I32x4.splat(30)));
+  // the subnormal band 110..112: the scaled significand m * 2^(exp-134)
+  // is exact in f32 (the exponent field (exp + 16) << 23 over the
+  // mantissa field), and the add-trick rounds to the integer code the
+  // scalar's variable shift spells, the code 4 carry included
+  let y = exp.add(I32x4.splat(16)).shl(23).or(mant).bits().asF32x4();
+  let c = F32x4.splat(12582912.0);
+  let qq = I32x4.truncSatF32x4S(y + c - c);
+  let subBand = exp.geU(I32x4.splat(110)).and(exp.leU(I32x4.splat(112)));
+  let a1 = normAns.select(I32x4.splat(0), exp.geU(I32x4.splat(113)));
+  let a2 = qq.select(a1, subBand);
+  let a3 = infNan.select(a2, exp.eq(I32x4.splat(255)));
+  return a3.or(sign.shl(7));
+}
+
 // --------------------------------------------------- half float buffers --
 
 /// Convert an `f16` slice to an `f32` output: out[i] = src[i].toF32(),
@@ -294,10 +705,11 @@ pub fn encodeF8e5m2(x: f32) -> byte {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the scalar conversion expands inline per cell through
-///   the compiler's half-float lowering; the lane transcription and its
-///   measured fraction of the memory copy are the lane conversion
-///   slice's record.
+/// - **Accelerated** — the default build walks stored lane groups through
+///   `decodeF16Lanes` four cells at a step (the scalar loop for the last
+///   `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The cells converted are identical under every build — the
+///   all-pattern pins hold both arms to the scalar widening's bits.
 ///
 /// # Params
 ///
@@ -317,19 +729,39 @@ pub fn f16ToF32Into(mut out: Slice[f32], src: Slice[f16]) -> Result[unit, vector
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  f16ToF32Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `f16ToF32Into`: the stored lane group widened
+// through `decodeF16Lanes` under a simd build, the scalar widening loop
+// under `features = []`. Private; the cells converted are identical.
+#[cfg(simd)]
+fn f16ToF32Core(mut out: Slice[f32], src: Slice[f16]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i + 4 <= n {
-    out[i] = src[i].toF32();
-    out[i + 1] = src[i + 1].toF32();
-    out[i + 2] = src[i + 2].toF32();
-    out[i + 3] = src[i + 3].toF32();
+    let h = I32x4.splat(src.getUnchecked(i).toBits());
+    let h1 = h.withLane(1, src.getUnchecked(i + 1).toBits());
+    let h2 = h1.withLane(2, src.getUnchecked(i + 2).toBits());
+    let v = decodeF16Lanes(h2.withLane(3, src.getUnchecked(i + 3).toBits()));
+    out.storeF32x4Unchecked(i, v);
     i += 4;
   }
   while i < n {
     out[i] = src[i].toF32();
     i += 1;
   }
-  Ok(())
+}
+
+#[cfg(not(simd))]
+fn f16ToF32Core(mut out: Slice[f32], src: Slice[f16]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i].toF32();
+    i += 1;
+  }
 }
 
 /// A fresh `Array[f32]` holding the exact widening of `src`'s f16 cells.
@@ -368,9 +800,10 @@ pub fn f16ToF32(src: Slice[f16]) -> Result[Array[f32], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the scalar conversion expands inline per cell through
-///   the compiler's half-float lowering (the lane transcription's record
-///   is the lane conversion slice's).
+/// - **Accelerated** — the default build walks `F32x4` groups through
+///   `encodeF16Lanes` four cells at a step (the scalar loop for the last
+///   `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The cells stored are identical under every build.
 ///
 /// # Params
 ///
@@ -389,19 +822,39 @@ pub fn f32ToF16Into(mut out: Slice[f16], src: Slice[f32]) -> Result[unit, vector
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  f32ToF16Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `f32ToF16Into`: the f32 lane group rounded through
+// `encodeF16Lanes` under a simd build, the scalar rounding loop under
+// `features = []`. Private; the cells stored are identical.
+#[cfg(simd)]
+fn f32ToF16Core(mut out: Slice[f16], src: Slice[f32]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i + 4 <= n {
-    out[i] = f16.fromF32(src[i]);
-    out[i + 1] = f16.fromF32(src[i + 1]);
-    out[i + 2] = f16.fromF32(src[i + 2]);
-    out[i + 3] = f16.fromF32(src[i + 3]);
+    let pats = encodeF16Lanes(src.loadF32x4Unchecked(i));
+    out.setUnchecked(i, f16.fromBits(pats.lane(0)));
+    out.setUnchecked(i + 1, f16.fromBits(pats.lane(1)));
+    out.setUnchecked(i + 2, f16.fromBits(pats.lane(2)));
+    out.setUnchecked(i + 3, f16.fromBits(pats.lane(3)));
     i += 4;
   }
   while i < n {
     out[i] = f16.fromF32(src[i]);
     i += 1;
   }
-  Ok(())
+}
+
+#[cfg(not(simd))]
+fn f32ToF16Core(mut out: Slice[f16], src: Slice[f32]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = f16.fromF32(src[i]);
+    i += 1;
+  }
 }
 
 /// A fresh `Array[f16]` holding the rounded storage cells of `src`.
@@ -437,8 +890,10 @@ pub fn f32ToF16(src: Slice[f32]) -> Result[Array[f16], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the scalar conversion expands inline per cell through
-///   the compiler's half-float lowering.
+/// - **Accelerated** — the default build walks stored lane groups through
+///   `decodeBf16Lanes` four cells at a step (the scalar loop for the last
+///   `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The cells converted are identical under every build.
 ///
 /// # Params
 ///
@@ -457,19 +912,39 @@ pub fn bf16ToF32Into(mut out: Slice[f32], src: Slice[bf16]) -> Result[unit, vect
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  bf16ToF32Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `bf16ToF32Into`: the stored lane group widened
+// through `decodeBf16Lanes` under a simd build, the scalar widening loop
+// under `features = []`. Private; the cells converted are identical.
+#[cfg(simd)]
+fn bf16ToF32Core(mut out: Slice[f32], src: Slice[bf16]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i + 4 <= n {
-    out[i] = src[i].toF32();
-    out[i + 1] = src[i + 1].toF32();
-    out[i + 2] = src[i + 2].toF32();
-    out[i + 3] = src[i + 3].toF32();
+    let h = I32x4.splat(src.getUnchecked(i).toBits());
+    let h1 = h.withLane(1, src.getUnchecked(i + 1).toBits());
+    let h2 = h1.withLane(2, src.getUnchecked(i + 2).toBits());
+    let v = decodeBf16Lanes(h2.withLane(3, src.getUnchecked(i + 3).toBits()));
+    out.storeF32x4Unchecked(i, v);
     i += 4;
   }
   while i < n {
     out[i] = src[i].toF32();
     i += 1;
   }
-  Ok(())
+}
+
+#[cfg(not(simd))]
+fn bf16ToF32Core(mut out: Slice[f32], src: Slice[bf16]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i].toF32();
+    i += 1;
+  }
 }
 
 /// A fresh `Array[f32]` holding the exact widening of `src`'s bf16 cells.
@@ -507,8 +982,10 @@ pub fn bf16ToF32(src: Slice[bf16]) -> Result[Array[f32], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the scalar conversion expands inline per cell through
-///   the compiler's half-float lowering.
+/// - **Accelerated** — the default build walks `F32x4` groups through
+///   `encodeBf16Lanes` four cells at a step (the scalar loop for the last
+///   `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The cells stored are identical under every build.
 ///
 /// # Params
 ///
@@ -527,19 +1004,39 @@ pub fn f32ToBf16Into(mut out: Slice[bf16], src: Slice[f32]) -> Result[unit, vect
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  f32ToBf16Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `f32ToBf16Into`: the f32 lane group rounded through
+// `encodeBf16Lanes` under a simd build, the scalar rounding loop under
+// `features = []`. Private; the cells stored are identical.
+#[cfg(simd)]
+fn f32ToBf16Core(mut out: Slice[bf16], src: Slice[f32]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i + 4 <= n {
-    out[i] = bf16.fromF32(src[i]);
-    out[i + 1] = bf16.fromF32(src[i + 1]);
-    out[i + 2] = bf16.fromF32(src[i + 2]);
-    out[i + 3] = bf16.fromF32(src[i + 3]);
+    let pats = encodeBf16Lanes(src.loadF32x4Unchecked(i));
+    out.setUnchecked(i, bf16.fromBits(pats.lane(0)));
+    out.setUnchecked(i + 1, bf16.fromBits(pats.lane(1)));
+    out.setUnchecked(i + 2, bf16.fromBits(pats.lane(2)));
+    out.setUnchecked(i + 3, bf16.fromBits(pats.lane(3)));
     i += 4;
   }
   while i < n {
     out[i] = bf16.fromF32(src[i]);
     i += 1;
   }
-  Ok(())
+}
+
+#[cfg(not(simd))]
+fn f32ToBf16Core(mut out: Slice[bf16], src: Slice[f32]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = bf16.fromF32(src[i]);
+    i += 1;
+  }
 }
 
 /// A fresh `Array[bf16]` holding the rounded storage cells of `src`.
@@ -577,7 +1074,10 @@ pub fn f32ToBf16(src: Slice[f32]) -> Result[Array[bf16], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the store walk over the exact byte decode.
+/// - **Accelerated** — the default build walks stored byte groups through
+///   `decodeF8e4m3Lanes` four cells at a step (the scalar loop for the
+///   last `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The cells decoded are identical under every build.
 ///
 /// # Params
 ///
@@ -596,12 +1096,39 @@ pub fn f8e4m3ToF32Into(mut out: Slice[f32], src: Slice[byte]) -> Result[unit, ve
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  f8e4m3ToF32Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `f8e4m3ToF32Into`: the stored byte group decoded
+// through `decodeF8e4m3Lanes` under a simd build, the scalar decode loop
+// under `features = []`. Private; the cells decoded are identical.
+#[cfg(simd)]
+fn f8e4m3ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    let p = I32x4.splat(src.loadU8Unchecked(i) as i32);
+    let p1 = p.withLane(1, src.loadU8Unchecked(i + 1) as i32);
+    let p2 = p1.withLane(2, src.loadU8Unchecked(i + 2) as i32);
+    let v = decodeF8e4m3Lanes(p2.withLane(3, src.loadU8Unchecked(i + 3) as i32));
+    out.storeF32x4Unchecked(i, v);
+    i += 4;
+  }
+  while i < n {
+    out[i] = decodeF8e4m3(src[i]);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn f8e4m3ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i < n {
     out[i] = decodeF8e4m3(src[i]);
     i += 1;
   }
-  Ok(())
 }
 
 /// A fresh `Array[f32]` holding the exact decoding of `src`'s `f8e4m3`
@@ -641,7 +1168,10 @@ pub fn f8e4m3ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the store walk over the encode codec.
+/// - **Accelerated** — the default build walks `F32x4` groups through
+///   `encodeF8e4m3Lanes` four cells at a step (the scalar loop for the
+///   last `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The bytes stored are identical under every build.
 ///
 /// # Params
 ///
@@ -660,12 +1190,39 @@ pub fn f32ToF8e4m3Into(mut out: Slice[byte], src: Slice[f32]) -> Result[unit, ve
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  f32ToF8e4m3Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `f32ToF8e4m3Into`: the f32 lane group encoded
+// through `encodeF8e4m3Lanes` under a simd build, the scalar encode loop
+// under `features = []`. Private; the bytes stored are identical.
+#[cfg(simd)]
+fn f32ToF8e4m3Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    let pats = encodeF8e4m3Lanes(src.loadF32x4Unchecked(i));
+    out.storeU8Unchecked(i, pats.lane(0) as byte);
+    out.storeU8Unchecked(i + 1, pats.lane(1) as byte);
+    out.storeU8Unchecked(i + 2, pats.lane(2) as byte);
+    out.storeU8Unchecked(i + 3, pats.lane(3) as byte);
+    i += 4;
+  }
+  while i < n {
+    out[i] = encodeF8e4m3(src[i]);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn f32ToF8e4m3Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i < n {
     out[i] = encodeF8e4m3(src[i]);
     i += 1;
   }
-  Ok(())
 }
 
 /// A fresh `Array[byte]` holding the `f8e4m3` encodings of `src`.
@@ -701,7 +1258,10 @@ pub fn f32ToF8e4m3(src: Slice[f32]) -> Result[Array[byte], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the store walk over the exact byte decode.
+/// - **Accelerated** — the default build walks stored byte groups through
+///   `decodeF8e5m2Lanes` four cells at a step (the scalar loop for the
+///   last `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The cells decoded are identical under every build.
 ///
 /// # Params
 ///
@@ -720,12 +1280,39 @@ pub fn f8e5m2ToF32Into(mut out: Slice[f32], src: Slice[byte]) -> Result[unit, ve
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  f8e5m2ToF32Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `f8e5m2ToF32Into`: the stored byte group decoded
+// through `decodeF8e5m2Lanes` under a simd build, the scalar decode loop
+// under `features = []`. Private; the cells decoded are identical.
+#[cfg(simd)]
+fn f8e5m2ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    let p = I32x4.splat(src.loadU8Unchecked(i) as i32);
+    let p1 = p.withLane(1, src.loadU8Unchecked(i + 1) as i32);
+    let p2 = p1.withLane(2, src.loadU8Unchecked(i + 2) as i32);
+    let v = decodeF8e5m2Lanes(p2.withLane(3, src.loadU8Unchecked(i + 3) as i32));
+    out.storeF32x4Unchecked(i, v);
+    i += 4;
+  }
+  while i < n {
+    out[i] = decodeF8e5m2(src[i]);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn f8e5m2ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i < n {
     out[i] = decodeF8e5m2(src[i]);
     i += 1;
   }
-  Ok(())
 }
 
 /// A fresh `Array[f32]` holding the exact decoding of `src`'s `f8e5m2`
@@ -764,7 +1351,10 @@ pub fn f8e5m2ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Scalar** — the store walk over the encode codec.
+/// - **Accelerated** — the default build walks `F32x4` groups through
+///   `encodeF8e5m2Lanes` four cells at a step (the scalar loop for the
+///   last `n % 4`); a `features = []` build answers with the scalar loop
+///   alone. The bytes stored are identical under every build.
 ///
 /// # Params
 ///
@@ -783,12 +1373,39 @@ pub fn f32ToF8e5m2Into(mut out: Slice[byte], src: Slice[f32]) -> Result[unit, ve
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
+  f32ToF8e5m2Core(out, src);
+  Ok(())
+}
+
+// The two arms behind `f32ToF8e5m2Into`: the f32 lane group encoded
+// through `encodeF8e5m2Lanes` under a simd build, the scalar encode loop
+// under `features = []`. Private; the bytes stored are identical.
+#[cfg(simd)]
+fn f32ToF8e5m2Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
+  let n = src.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    let pats = encodeF8e5m2Lanes(src.loadF32x4Unchecked(i));
+    out.storeU8Unchecked(i, pats.lane(0) as byte);
+    out.storeU8Unchecked(i + 1, pats.lane(1) as byte);
+    out.storeU8Unchecked(i + 2, pats.lane(2) as byte);
+    out.storeU8Unchecked(i + 3, pats.lane(3) as byte);
+    i += 4;
+  }
+  while i < n {
+    out[i] = encodeF8e5m2(src[i]);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn f32ToF8e5m2Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
+  let n = src.len();
   let mut i = 0;
   while i < n {
     out[i] = encodeF8e5m2(src[i]);
     i += 1;
   }
-  Ok(())
 }
 
 /// A fresh `Array[byte]` holding the `f8e5m2` encodings of `src`.
