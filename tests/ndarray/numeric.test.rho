@@ -212,6 +212,60 @@ fn main() -> i32 {
     Err(e) => s.eq("bad axis", 12, storage.errCode(e)),
   }
 
+  // The axis spread rides the flat var's law: the window's own mean
+  // subtracted before the squares (population, divide by n) — never the
+  // raw squares. var([1,2,3]) is 2/3 exactly (the f64 division's own
+  // bits); stdAxis is its square root; the non-uniform window [1,1,4]
+  // spreads 2 around its mean of 2; and the axis answer equals the flat
+  // var on the same cells.
+  let ramp = match array.fromElements[f64]([1.0, 2.0, 3.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.varAxis(ramp, 0, false) {
+    Ok(v) => s.eq("varAxis([1,2,3]) = 2/3", 2.0 / 3.0, v[0]),
+    Err(_) => s.isTrue("varAxis ramp ok", false),
+  }
+  match numeric.varAxis(ramp, 0, true) {
+    Ok(v) => {
+      s.eq("varAxis keepdims rank", 1, array.rank(v));
+      let ks = array.shape(v);
+      s.eq("varAxis keepdims dim0", 1, ks[0]);
+      s.eq("varAxis keepdims = 2/3", 2.0 / 3.0, v[0]);
+    },
+    Err(_) => s.isTrue("varAxis keepdims ok", false),
+  }
+  let twoThirds = 2.0 / 3.0;
+  match numeric.stdAxis(ramp, 0, false) {
+    Ok(v) => s.isTrue("stdAxis = sqrt(2/3)", (v[0] - twoThirds.sqrt()).abs() < 1e-12),
+    Err(_) => s.isTrue("stdAxis ramp ok", false),
+  }
+  let spread = match array.fromElements[f64]([1.0, 1.0, 4.0], [3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  match numeric.varAxis(spread, 0, false) {
+    Ok(v) => s.eq("varAxis([1,1,4]) = 2", 2.0, v[0]),
+    Err(_) => s.isTrue("varAxis spread ok", false),
+  }
+  match numeric.stdAxis(spread, 0, false) {
+    Ok(v) => s.isTrue("stdAxis([1,1,4]) = sqrt(2)", (v[0] - 2.0f64.sqrt()).abs() < 1e-12),
+    Err(_) => s.isTrue("stdAxis spread ok", false),
+  }
+  match numeric.var(ramp) {
+    Ok(v) => s.eq("flat var = 2/3", 2.0 / 3.0, v),
+    Err(_) => s.isTrue("flat var ok", false),
+  }
+  match numeric.varAxis(ramp, 0, false) {
+    Ok(v) => {
+      match numeric.var(ramp) {
+        Ok(f) => s.eq("varAxis answers the flat var's law", f, v[0]),
+        Err(_) => s.isTrue("varAxis-vs-var ok", false),
+      }
+    },
+    Err(_) => s.isTrue("varAxis-vs-var ramp ok", false),
+  }
+
   // matmul: the rank-2 core, the transposed view served by its strided
   // walk, the 1-D promotion.
   let mm = match numeric.matmul(a, b) {

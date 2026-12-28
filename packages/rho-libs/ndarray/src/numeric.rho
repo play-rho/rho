@@ -2784,8 +2784,7 @@ fn axisReduce[T: protocol.Dtype](
           count += 1;
         },
         5 | 6 => {
-          let d = v as f64;
-          acc = acc + d * d;
+          acc = acc + v;
           count += 1;
         },
         7 => {
@@ -2806,7 +2805,30 @@ fn axisReduce[T: protocol.Dtype](
       }
       axisPos += 1;
     }
-    writeAxisAnswer[T](ocw, oi, slotW, acc, best, bestAt, count, anyHit, allHit, which);
+    if which == 5 || which == 6 {
+      // The variance walk is the flat `var`'s two-pass law: the window's
+      // mean first (the arm-4 sum over the window's length), then the
+      // squared deviations in f64, over the window's length. The raw
+      // squares never answer — a window's spread is around its own mean.
+      let n = count as f64 as T.Compute;
+      let m = acc / n;
+      let mut sq = 0.0;
+      let mut pass = 0;
+      while pass < a.shapeInline[ax] {
+        let v = axisCellAt[T](a, cells, ocw, oi, ax, pass, keepdims);
+        let d = (v - m) as f64;
+        sq = sq + d * d;
+        pass += 1;
+      }
+      let variance = sq / count as f64;
+      if which == 5 {
+        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, variance as T.Compute);
+      } else {
+        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, math.sqrt(variance) as T.Compute);
+      }
+    } else {
+      writeAxisAnswer[T](ocw, oi, slotW, acc, best, bestAt, count, anyHit, allHit, which);
+    }
     oi += 1;
   }
   return Ok(out);
@@ -2917,15 +2939,8 @@ fn writeAxisAnswer[T: protocol.Dtype](
       let n = count as f64 as T.Compute;
       T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, acc / n);
     },
-    5 | 6 => {
-      let n = count as f64 as T.Compute;
-      let variance = acc / n;
-      if which == 5 {
-        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, variance);
-      } else {
-        T.storeScalar(ocw[oi * slotW..oi * slotW + 1], 0, math.sqrt(variance as f64) as T.Compute);
-      }
-    },
+    // The variance arms never reach here — `axisReduce` serves 5 and 6
+    // itself, the two-pass walk around the window's own mean.
     7 => {
       T.storeScalar(
         ocw[oi * slotW..oi * slotW + 1],
