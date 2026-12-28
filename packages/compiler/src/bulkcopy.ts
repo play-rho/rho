@@ -445,13 +445,16 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     // reads would strand on a deleted write. The lowerer's temps are
     // per-site and never leave the loop; the structured-SSA engine's value
     // commons can share one const row across sites (a fill's paint value
-    // doubling as a later store's value or heap flag), and that spelling
-    // refuses here. The counter has its own dead law above; the bound row
-    // the rewrite re-derives rides the emitted fresh const (nConst).
+    // doubling as a later store's value or heap flag — or this loop's bound
+    // row feeding a LATER loop's condition), and that spelling refuses here.
+    // The counter has its own dead law above. The bound row rides the
+    // emitted fresh const (nConst) only while every read of it dies with the
+    // region — the general check below refuses a shared bound row exactly
+    // like any other shared writer, so the exemption the old spelling carried
+    // is gone: a bound row shared past the loop takes the refusal.
     for (const b of [...loop.condInstrs, ...loop.body]) {
       const w = writerOf(b);
       if (w === undefined || w === counter) continue;
-      if (w === nLocal && nConst !== undefined) continue;
       const regionReads =
         readCount(loop.condInstrs, w) + readCount(loop.body, w) + (loop.cond === w ? 1 : 0);
       if (readCount(fn.body, w) !== regionReads) return;

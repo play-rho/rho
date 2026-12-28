@@ -404,10 +404,12 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     // The lowerer's temps are per-site and never leave the region; the
     // structured-SSA engine's value commons can share one const row across
     // sites (a fill's paint value doubling as a later store's value or heap
-    // flag), and that spelling refuses here. The counter has its own dead
-    // law above; the receiver's declare and the allocation temp ride the
-    // emitted replacement; the bound row rides the emitted fresh const
-    // (nConst).
+    // flag — or this loop's bound row feeding a LATER loop's condition), and
+    // that spelling refuses here. The counter has its own dead law above;
+    // the receiver's declare and the allocation temp ride the emitted
+    // replacement; the bound row rides the emitted fresh const (nConst) only
+    // while every read of it dies with the region — a shared bound row takes
+    // the general refusal like any other writer.
     const regionReadsOf = (local: number): number => {
       let n = readCount(loop.condInstrs, local) + readCount(loop.body, local);
       if (loop.cond === local) n++; // the while's own condition operand
@@ -418,7 +420,6 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       w === counter ||
       w === recv ||
       w === recvTemp ||
-      (w === nLocal && nConst !== undefined) ||
       readCount(fn.body, w) === regionReadsOf(w);
     for (const w of spanWrites.keys()) {
       if (!regionWriteDead(w)) return;
