@@ -33,7 +33,6 @@ export interface Module {
    * the merged item order (pre-order entry: an importer precedes its own
    * imports there).
    */
-  moduleCompleteOrder?: Map<string, number>;
 }
 
 /**

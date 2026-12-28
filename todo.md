@@ -51,87 +51,6 @@ Working rules for every item:
 
 ## Language
 
-### 181. Shared numeric buffers: bulk data resident in the shared memory
-
-**Release class.** Blocking — the shared buffer is a published surface (the
-arena, the handle's shared case and their laws), and a 0.1.0 that offered no
-way to put bulk data where workers and the host reach it would freeze
-`std/parallel`'s copy-in, copy-out pool as the only threading surface the
-numeric stack has. What is not promised here is the copy-free speed of the
-range-parallel kernels: that is item 189, included.
-
-**Why.** The threads build shares one memory across the workers and the
-host and reserves a shared region for coordination. The threads design law
-keeps every heap object single-threaded forever, the region is 4096 bytes
-by default, and `std/parallel`'s data-parallel pool therefore copies a
-chunk of a heap array into the region, maps it there and copies it back.
-Typed plain loads and stores over region addresses exist for `i8`–`i64`
-(`std/atomic`'s non-atomic forms); none exist for floats, no 16-byte window
-loads from a raw address, and no law gives bulk data a lifetime in the
-region. For a numeric kernel the copy in and the copy out are two extra
-passes over the data, which erases a second core's gain for every kernel
-that is not compute-heavy. After SIMD, several cores are the largest
-performance lever wasm has, and the shape of a shared buffer — how it is
-named, allocated, handed to a worker and to the host — is surface that
-publication freezes.
-
-**Change.** First the validating probe, ahead of the record (Order's gate
-1): kept under `lab/`, on today's threads build — one shared buffer, two
-workers running one elementwise kernel over it with no copy, and the host
-reading the result through its view — so the architecture is proved in the
-tree before the record's design sections is accepted, not only reserved on
-paper. The probe is throwaway evidence, not this item's surface. Then, after
-the record, the design section's mechanism, whole:
-
-- **The shared arena.** Bulk buffers allocated inside the shared memory,
-  from a region sized at build time as today, with the lifetime law the
-  record chooses (frame-reset, or a thread-safe free) and a typed refusal
-  when it is full.
-- **Correct operations over shared addresses.** Typed scalar loads and
-  stores for every width including `f32`/`f64`, the 16-byte lane windows,
-  and the ordering law: plain accesses to disjoint ranges need no atomic;
-  publish-then-flag through the sequential-consistent atomics is exact; no
-  heap object ever crosses.
-- **The handle's shared case.** The storage type the landed storage
-  model names gains its implemented shared case: a handle over a shared buffer is constructed,
-  read and written like any other, and its lifetime is the arena's law. Two
-  spans of one arena are different buffers whose ranges may intersect: for
-  them the landed storage model's overlap law reads "the same buffer" as "intersecting
-  address ranges" (a kernel whose input and output spans intersect copies
-  the read side first by its stated contract). A range-parallel split gives
-  one output range to exactly one worker, whatever its inputs.
-- **The host's view.** The host reaches the shared memory through the view
-  whose life the ABI's view-life law names, and the law of concurrent access is stated, not
-  implied: the host writes a span only while no worker runs on it, and reads
-  what a worker published only after the publish-then-flag hand-off; any
-  other host access while workers run is a data race, and the documentation
-  names it as one. `pin` is not offered over a shared handle (the landed storage model): the
-  host reaches a shared span directly.
-- **Arena reuse.** A span returned to the arena and handed out again ends
-  every view, window and host view cut over it before: the arena counts
-  its handings-out, a handle carries the count it was handed at, and an
-  access through a handle whose count is stale answers the arena's typed
-  refusal, never a dangling access.
-
-**Acceptance.** The validating probe exists under `lab/` and runs on both
-engines. The arena's lifetime tests and the leak checks pass; a worker that
-outlives its buffer is refused by the arena's law, never by a dangling
-access; a full arena answers the typed refusal. A handle over a shared
-buffer is constructed, read and written like a heap handle, and
-`as[T]`-style structural operations work over it; two handles over
-intersecting spans follow the overlap law (a write through one is read
-through the other in range; an elementwise kernel over intersecting input
-and output spans copies first, observed by allocation count); a
-range-parallel split assigns one output range to exactly one worker. The two
-host rules each have a test (a host write made between worker runs is seen
-by the next run; a host read after the flag sees the published span); a span
-handed out again under a stale handle answers the typed refusal; `pin` and
-the borrowing accessors refuse over a shared handle with the typed error;
-the typed loads and stores for every width and the lane windows over shared
-addresses exist and are pinned (one instruction each); the threads
-reference, the atomics reference, the hosts documentation and the site's
-port carry the law; the suite's threads legs run in CI and are green.
-
 ### 169. The compiler makes abstraction free: three measured taxes and the census
 
 **Release class.** Included — the three taxes are measured costs, not
@@ -630,45 +549,6 @@ matrices, the threshold recorded), with the records under `lab/results/`;
 the owning package's README carries the accuracy bounds, the tolerances and
 the comparison rows; the functions are in the stdlib reference and the
 site's port.
-
-### 189. Range-parallel kernels over shared buffers
-
-**Release class.** Included — performance work on the mechanism item 181
-delivers: the copy-free speed of the bulk operations across workers, with
-their size thresholds. Nothing here is surface; the arms are reached by the
-same calls as the serial ones.
-
-**Why.** With the shared arena and the handle's shared case in the tree
-(item 181), a bulk operation over a shared buffer still runs serial until
-its threads arm exists. Each arm removes two passes over the data — the
-copy into the region and the copy back — and that is where a second core
-pays: for every kernel that is not compute-heavy the copies, not the
-arithmetic, were the cost. A small array is slower across workers than in
-one, so each arm needs a measured threshold, and an answer must not
-depend on how many workers ran.
-
-**Change.**
-
-- **The arms.** The kernels' and the dense array's bulk operations gain
-  `#[cfg(threads)]` arms that split a fixed range per worker and run over
-  a shared buffer without copying; the off build keeps the serial arm, and
-  so does every call below the arm's threshold.
-- Each arm carries a measured size threshold below which it runs serial,
-  recorded under `lab/results/` per engine.
-- Their answers follow the landed kernels library's blocked fixed order, so they equal the
-  serial answers bit for bit at every worker count.
-- A consumer migration keeps its copying-pool path only until the copy-free
-  arm beats it on both engines and all shapes above the threshold; then the
-  copying path is removed.
-
-**Acceptance.** A two-worker GEMM, a two-worker elementwise map and a
-two-worker float reduction over a shared buffer equal the serial answers bit
-for bit at every worker count tested; each arm's threshold is measured and
-recorded (below it the parallel arm is never slower than the serial one); a
-record under `lab/results/` compares the copy-free path with the copying
-pool and with the serial run on both engines, and its rows are in
-`@rho-libs/ndarray`'s and `@rho-libs/kernels`' README comparisons (item
-173); a planted regression in any arm fails the calibrated gate.
 
 ### 184. The structured-SSA substrate: the optimizer moves onto it, whole
 
