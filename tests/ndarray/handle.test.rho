@@ -216,6 +216,17 @@ fn main() -> i32 {
     Err(e) => s.eq("a bad col answers OutOfBounds", 4, storage.errCode(e)),
     Ok(_) => s.isTrue("a bad col refuses", false),
   }
+  // Rank 0 has no axes: the col refusal names the first axis position like
+  // row's twin refusal — the payload and its text spell axis 0, never the
+  // negative rank-1 arithmetic.
+  let noShape: Array[i32] = Array.new();
+  match array.filled[f64](2.5, noShape) {
+    Err(e) => s.isTrue("rank-0 filled answered Ok (${storage.errText(e)})", false),
+    Ok(scalar) => match array.col(scalar, 0) {
+      Err(e) => s.eq("col over rank 0 names axis 0", "ndarray: axis 0 is outside the axes", storage.errText(e)),
+      Ok(_) => s.isTrue("col over rank 0 refuses", false),
+    },
+  }
 
   // permuteAxes / swapAxes / squeeze / expandDims / window / flip.
   match array.permuteAxes(m, [1, 0]) {
