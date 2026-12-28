@@ -3038,6 +3038,25 @@
       "harness": "lab/mathsimd-bench.mjs",
       "reason": "the mathsimd float-lane arms' timing record (spawn-wall method — the timed unit is one full engine spawn of a prebuilt module, nothing clocked inside, the noop variant subtracted; V8 and wasmtime, plus JS Math.* on V8) — re-taken by the same one command",
       "note": "all 44 scalar-vs-lane checksum pairs equal; the lane/scalar ratios span the sub-noise sqrt bound through asin 0.006 (V8) and the branch-cheap scalar family at 1.54 (atan) on V8, the record's reading naming the cause (the scalar pow2/ilogbAbs loop-and-search cost beside the lane helpers' bit-ladder)"
+    },
+    {
+      "record": "ndarray-generic-2026-12-28.json",
+      "kind": "dated-copy",
+      "harness": "lab/try/ndbench-run.mjs driver over the real pipeline (one compile, fresh instantiateRho per rep, 5 warmups + 30 timed reps, per-rep leak check)",
+      "engines": "rho on V8",
+      "retake": {
+        "command": [
+          "node",
+          "lab/try/ndbench-run.mjs"
+        ],
+        "cwd": "repo",
+        "out": "results/ndarray-generic-2026-12-28.json",
+        "headlines": [
+          "ndarray.whole_program_best_ms",
+          "ndarray.whole_program_median_ms"
+        ]
+      },
+      "note": "the ndarray generic surface's whole-program leg (256x256 addInto + 128 matmul + sum + 20000 sort) at its first landing; taken under tools/memwatch.py run on a loaded working-day machine (loadavg in the record), a loaded-era floor, nothing promotable to a quiet band"
     }
   ]
 }

@@ -2782,8 +2782,8 @@ fn showDim[T: protocol.Cell + Show](cells: Array[T.Store], a: NdArray[T], dim: i
 }
 
 /// The printing contract: the display's nested text.
-// impl[T: protocol.Cell + Show] Show for NdArray[T] {
-//   fn show(self) -> string {
-//     return display[T](self);
-//   }
-// }
+impl[T: protocol.Cell + Show] Show for NdArray[T] {
+  fn show(self) -> string {
+    return display[T](self);
+  }
+}
