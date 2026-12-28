@@ -543,87 +543,6 @@ unmet floor with its measured number, and the root README carries no
 performance section; the shipped surface is reviewed against the design
 record (`spec/internals/numeric-surface.md`).
 
-### 179. Lane conversions for the stored-only float dtypes
-
-**Release class.** Blocking.
-
-**Why.** `f16`/`bf16` convert through software lowered inline — the scalar
-path, and a four-lane path the compiler expands for its own purposes — and
-the all-pattern round trip is pinned for the scalar spelling; the 8-bit
-floats are library dtypes decoded from bytes (the landed protocol) with no conversion
-at all yet. A buffer converted lane by lane needs a lane-parallel form in
-every case, and its rounding law must be the scalar's bit for bit, or a
-stored buffer would change value by the path it took. The cost of these
-conversions decides whether half and byte storage is worth its bandwidth
-saving.
-
-**Change.**
-
-- In `@rho-libs/kernels`, the lane-parallel conversions for `f16`, `bf16`,
-  `f8e4m3` and `f8e5m2`, written on the integer and float lane operations
-  (pure rho): a stored lane group to `F32x4` and back, bit-identical to the
-  scalar conversions applied element by element. The 8-bit floats' scalar
-  decode and encode are written beside them under the record's laws.
-- Exposing the compiler's own expansion as a builtin is a measured choice
-  and not a requirement: it is done only if the library's lane arm cannot
-  meet its floor against the memory copy of the same bytes.
-
-**Acceptance.** Every stored pattern converts to the same `f32` through
-both spellings, and every `f32` rounds to the same stored pattern through
-both (the all-pattern acceptance the scalar pairs hold, widened to every
-new format and to the lane arms); a buffer conversion through the lane arm
-is measured against the scalar arm and against the memory copy of the same
-bytes, with the record under `lab/results/`; the mixed-precision kernels
-call these and no private conversion.
-
-### 183. Complex arrays and the FFT
-
-**Release class.** Blocking.
-
-**Why.** The dtype table names complex64 and complex128 as compute types
-(the landed protocol) and nothing implements them: no kernel family holds a complex
-multiply, no FFT is in the numeric stack (the audio library carries a
-private one), and a dense array without complex arithmetic and the FFT
-leaves signal and image work outside the stack. Complex numbers are also
-unordered, so the protocol they join is `Numeric` without `Real`.
-
-**Change.**
-
-- **The types.** `complex64` and `complex128` as value structs of two
-  floats in a std unit (its name the record fixes), with `Numeric` (add,
-  subtract, multiply, divide and negate through the operator traits),
-  `conjugate`, `magnitude`, `argument`, equality through `Eq`, and
-  construction from and to polar form; no ordering.
-- **The kernels.** Add, subtract, scale, negate and conjugate over arrays
-  through the float lanes; the complex multiply and multiply-accumulate as
-  dedicated kernels with their formula named (the four-product form,
-  bit-identical in the scalar and lane arms); magnitude and phase.
-- **The FFT.** Forward and inverse, complex and real, radix-2, radix-3 and
-  radix-5 (so the common audio and image frame lengths serve), with a
-  stated relative-error bound against a reference, bit-identical between
-  the SIMD and scalar builds (one algorithm), an allocation law (the plan
-  and the twiddle factors are built once per length and reused), the plan
-  cache's law under `#[cfg(threads)]` (a plan is built once per length and
-  published through the flag hand-off, or once per worker — the record
-  decides; the answers are bit-identical either way), and other lengths by
-  Bluestein or a typed refusal — the record decides.
-- **The dense array.** `NdArray[complex64]`/`[complex128]` carry the
-  structural surface and the elementwise complex family; `fft`/`ifft`/
-  `rfft`/`irfft` are library functions over them.
-- **One FFT in the tree.** The audio library's FFT is replaced by this one
-  or calls it.
-
-**Acceptance.** Reference tests against a committed table (exact for the
-chosen algorithm) and a relative-error bound against an arbitrary-precision
-reference; SIMD and scalar builds identical; the real FFT's inverse round
-trip within bound; every length the record made supported is tested and an
-unsupported one answers the typed refusal, never a trap; the plan cache is
-tested with two workers (one plan per length under the publish law, or one
-per worker by the record's law, with identical answers and no leak);
-measured against a JS reference implementation on both engines (record
-under `lab/results/`); the audio suite green over the shared FFT; the
-types and functions are in the stdlib reference and the site's port.
-
 ### 188. Dense linear algebra: factorizations and solvers
 
 **Release class.** Blocking — for the surface and its accuracy bounds, in
@@ -976,10 +895,10 @@ The numeric group's dependencies, as gates:
    184, its slices 1 and 2 (loops, then the effect, alias and range facts)
    first, because item 169's cures read them and no cure may add a legacy
    recognizer.
-4. **The storage model**: the landed storage model, protocol and kernels library open 171, 179 and 183; 171's
+4. **The storage model**: the landed storage model, protocol and kernels library open 171 and 183; 171's
    numeric surface and 176's operators wait on 185.
 5. **The libraries**: the kernels library's math families rest on the landed math library; the kernels library before 171's
-   numeric surface; 179 with the kernels library's storage conversions; 181 with the kernels library (its
+   numeric surface; 181 with the kernels library (its
    mechanism); 183, 188 and 190 after the kernels library and 171 — 188's second phase after
    its first, 190 after 171's erased handle.
 6. **The array's language surface**: 174 and 177 after the record, beside
