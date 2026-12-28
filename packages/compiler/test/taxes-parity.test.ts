@@ -554,3 +554,144 @@ describe("taxes: the A/B switches are load-bearing", () => {
     assert.ok(offBorrowed < onBorrowed, "the off switch lowers the accesses through owned temps");
   });
 });
+
+// ---------------------------------------------------------------------------
+// The wrapper-chain and known-closure pin (item 169's acceptance line): a
+// wrapper -> core chain folds away and a monomorphic callback — a named fn
+// or a non-capturing closure — is spelled into the executed loop directly:
+// no indirect call anywhere the loop runs. The fold has two shapes (the
+// inliner folds the whole chain into the caller, or the devirtualizer
+// specializes the walk per callback) — the reachable-code law below holds
+// for both, and the unspecialized walk body's residual indirect call is
+// dead code nothing reachable executes.
+// ---------------------------------------------------------------------------
+
+const CHAIN_HELP = `
+fn mapInto(mut out: Array[f32], src: Array[f32], f: (f32) -> f32) {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = f(src[i]);
+    i += 1;
+  }
+}
+
+fn zipInto(mut out: Array[f32], a: Array[f32], b: Array[f32], f: (f32, f32) -> f32) {
+  let n = a.len();
+  let mut i = 0;
+  while i < n {
+    out[i] = f(a[i], b[i]);
+    i += 1;
+  }
+}
+`;
+
+const CHAIN_NAMED = `
+${CHAIN_HELP}
+fn double(x: f32) -> f32 {
+  return x * 2.0;
+}
+
+fn main() -> i32 {
+  let n = 16;
+  let a: Array[f32] = Array.new(n, 1.5);
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  mapInto(out, a, double);
+  let mut ck: f32 = 0.0;
+  let mut i = 0;
+  while i < n {
+    ck = ck + out[i];
+    i += 1;
+  }
+  print(ck);
+  0
+}
+`;
+
+const CHAIN_CLOSURE = `
+${CHAIN_HELP}
+fn main() -> i32 {
+  let n = 16;
+  let a: Array[f32] = Array.new(n, 1.5);
+  let b: Array[f32] = Array.new(n, 2.5);
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  zipInto(out, a, b, fn(x: f32, y: f32) -> f32 { x + y });
+  let mut ck: f32 = 0.0;
+  let mut i = 0;
+  while i < n {
+    ck = ck + out[i];
+    i += 1;
+  }
+  print(ck);
+  0
+}
+`;
+
+/** The call graph's reachable set from `main`, then the indirect-call count
+ * over every reachable function — the executed code's law. The unspecialized
+ * walk body's residual indirect call is dead code (nothing reachable calls
+ * it once the devirtualizer specialized or the inliner folded the chain). */
+function reachableIndirectCalls(ir: { funcs: { name: string; body: IrInstr[] }[] }): number {
+  const byName = new Map(ir.funcs.map((f) => [f.name, f]));
+  const seen = new Set<string>(["main"]);
+  const queue = ["main"];
+  let indirect = 0;
+  while (queue.length > 0) {
+    const fn = byName.get(queue.pop()!);
+    if (fn === undefined) continue;
+    const stack: IrInstr[][] = [fn.body];
+    while (stack.length > 0) {
+      for (const instr of stack.pop()!) {
+        if (instr.k === "callIndirect") indirect += 1;
+        if (instr.k === "call" && !seen.has(instr.func)) {
+          seen.add(instr.func);
+          queue.push(instr.func);
+        }
+        if (instr.k === "if") stack.push(instr.then, instr.else ?? []);
+        else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
+        else if (instr.k === "switch") for (const c of instr.cases) stack.push(c.body), stack.push(instr.fallback);
+        else if (instr.k === "blockScope") stack.push(instr.body);
+      }
+    }
+  }
+  return indirect;
+}
+
+describe("taxes: the wrapper chains and known closures show direct inlined operations", () => {
+  it("a known fn's map walk folds to direct operations — no indirect call in the executed chain", async () => {
+    const result = compile(CHAIN_NAMED);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true);
+    assert.equal(
+      reachableIndirectCalls(result.ir!),
+      0,
+      "every function reachable from main spells the callback's operations directly",
+    );
+    // The run answers the doubled sum (the callback ran per element).
+    const out = { text: "" };
+    const instance = await instantiateRho(result.wasm!.slice(), (chunk) => {
+      out.text += chunk;
+    });
+    assert.equal((instance.exports["main"] as () => number)(), 0);
+    assert.equal(out.text.trim(), "48.0", "16 cells at 1.5 doubled sum to 48");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a non-capturing closure's zip walk folds to direct operations — no indirect call in the executed chain", async () => {
+    const result = compile(CHAIN_CLOSURE);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.rcVerify?.ok, true);
+    assert.equal(
+      reachableIndirectCalls(result.ir!),
+      0,
+      "every function reachable from main spells the closure's operations directly",
+    );
+    const out = { text: "" };
+    const instance = await instantiateRho(result.wasm!.slice(), (chunk) => {
+      out.text += chunk;
+    });
+    assert.equal((instance.exports["main"] as () => number)(), 0);
+    assert.equal(out.text.trim(), "64.0", "16 pairs of 1.5 + 2.5 sum to 64");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
