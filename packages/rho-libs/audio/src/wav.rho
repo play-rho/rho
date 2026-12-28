@@ -96,7 +96,7 @@ pub struct WavErr {
 // law pins `end == data.len()` before any decode, so the typed loads'
 // bounds law never fires).
 fn u16At(b: Bytes, i: i32) -> i32 {
-  b.loadU16(i) as i32
+  b.loadU16(i)
 }
 
 fn u32At(b: Bytes, i: i32) -> i32 {
