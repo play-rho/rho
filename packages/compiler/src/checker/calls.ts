@@ -497,7 +497,7 @@ return class extends Base {
    * except for the two shapes this path OWNS: a member the bounds provide
    * that takes a receiver (the call must go through a value), and a member
    * no bound provides (the bound-voice refusal, replacing the enum
-   * constructor's `unknown enum 'T'` a type parameter's head used to earn).
+   * constructor's `unknown enum 'T'` message for a type parameter's head).
    * A concrete type's head (`i32.zero()`) refuses with the bound spelling
    * when the type implements a trait carrying such a member; every other
    * concrete head keeps its ordinary voices.
