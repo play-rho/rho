@@ -1,0 +1,319 @@
+// std/io adapter edges: the readers and writers the seam tests reach only
+// through happy paths, pinned here at their laws — bufReader's one-fill
+// metering (a byte-at-a-time readLine drains the staged block, not the
+// source), its short-chunk retention and its error pass-through;
+// limitReader's prefix cut, its idempotent end and its zero limit;
+// countingReader's zero start and its error-leaves-count law; multiWriter's
+// in-order fan-out, its short-sink stop and its empty-fan success;
+// discard's counted swallow; bytesCursor's shared position and idempotent
+// end; bytesWriter's intoBytes aliasing; writeAll's short-write loop and
+// its stalled-write refusal at the offset it stalled at.
+import "std/io";
+
+// A reader serving ONE byte per read: a short chunk is a value, not the
+// end — only 0 after the source is drained is.
+struct Trickle {
+  src: Bytes,
+  at: i32,
+}
+
+fn trickle(b: Bytes) -> Trickle {
+  Trickle { src: b, at: 0 }
+}
+
+impl io.Reader for Trickle {
+  fn read(mut self, mut buf: Bytes) -> Result[i32, io.IoError] {
+    if self.at >= self.src.len() {
+      return Ok(0);
+    }
+    buf.set(0, self.src[self.at]);
+    self.at += 1;
+    Ok(1)
+  }
+}
+
+// A reader that refuses every read with a positioned Io record: the
+// adapters must hand the failure through untouched.
+struct Failer {
+  pad: i32,
+}
+
+fn failer() -> Failer {
+  Failer { pad: 0 }
+}
+
+impl io.Reader for Failer {
+  fn read(mut self, mut buf: Bytes) -> Result[i32, io.IoError] {
+    Err(io.IoError.Io(7))
+  }
+}
+
+// A sink taking one byte per write: writeAll's loop feeds it until done.
+struct OneByte {
+  got: Bytes,
+}
+
+fn oneByte() -> OneByte {
+  OneByte { got: Bytes.new() }
+}
+
+impl io.Writer for OneByte {
+  fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
+    if buf.len() == 0 {
+      return Ok(0);
+    }
+    self.got.push(buf[0]);
+    Ok(1)
+  }
+}
+
+// A sink taking two bytes on its first call and nothing after: writeAll
+// must refuse at the offset it stalled at.
+struct TwoThenStall {
+  calls: i32,
+}
+
+fn twoThenStall() -> TwoThenStall {
+  TwoThenStall { calls: 0 }
+}
+
+impl io.Writer for TwoThenStall {
+  fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
+    self.calls += 1;
+    if self.calls == 1 {
+      if buf.len() < 2 {
+        return Ok(buf.len());
+      }
+      return Ok(2);
+    }
+    Ok(0)
+  }
+}
+
+// A sink that refuses every write.
+struct FailSink {
+  pad: i32,
+}
+
+fn failSink() -> FailSink {
+  FailSink { pad: 0 }
+}
+
+impl io.Writer for FailSink {
+  fn write(mut self, buf: Bytes) -> Result[i32, io.IoError] {
+    Err(io.IoError.Access)
+  }
+}
+
+fn main() -> i32 {
+  // bufReader's metering law: the first read pulls ONE block (the whole
+  // 11-byte source, the request capped by what the source had) and every
+  // later line — and the clean end — is served from the stage. The
+  // byte-at-a-time readLine drains the buffer, never the source.
+  let mut meter = io.countingReader(io.bytesCursor("alpha\nbeta\n".intoBytes()));
+  let src: dyn io.Reader = meter;
+  let mut br = io.bufReader(src);
+  match io.readLine(br) {
+    Ok(Some(l)) => println("l1=${l}:${meter.count()}"),
+    _ => println("l1=BAD"),
+  }
+  match io.readLine(br) {
+    Ok(Some(l)) => println("l2=${l}:${meter.count()}"),
+    _ => println("l2=BAD"),
+  }
+  match io.readLine(br) {
+    Ok(None) => println("lend=${meter.count()}"),
+    _ => println("lend=BAD"),
+  }
+
+  // Short chunks ride the stage: one byte per underlying read is still
+  // the whole answer, and the drained reader's end is the clean 0.
+  let mut t = trickle("abc".intoBytes());
+  let tsrc: dyn io.Reader = t;
+  let mut tbr = io.bufReader(tsrc);
+  let all = match io.readAll(tbr, 100) {
+    Ok(b) => "${b.len()}:${b[0]},${b[2]}",
+    Err(e) => "ERR ${io.errMsg(e)}",
+  };
+  println("trickle=${all}");
+  let mut none = io.buffer(4);
+  match tbr.read(none) {
+    Ok(n) => println("tdrain=${n}"),
+    Err(_) => println("tdrain=BAD"),
+  }
+
+  // The failure passes through the buffer untouched: the same record, at
+  // the same position, refusing the read.
+  let mut f = failer();
+  let fsrc: dyn io.Reader = f;
+  let mut fbr = io.bufReader(fsrc);
+  let mut req = io.buffer(4);
+  match fbr.read(req) {
+    Err(e) => println("bfail=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("bfail=BAD"),
+  }
+
+  // limitReader's prefix law: a read bigger than the remaining limit is
+  // cut at the limit, the reads past it answer the end again and again,
+  // and a zero limit is the end from the first ask.
+  let mut lr = io.limitReader(io.bytesCursor("0123456789".intoBytes()), 4);
+  let mut big = io.buffer(10);
+  match lr.read(big) {
+    Ok(n) => println("lim=${n}:${io.slice(big, 0, n)[0]},${io.slice(big, 0, n)[3]}"),
+    Err(e) => println("lim ERR ${io.errMsg(e)}"),
+  }
+  match lr.read(big) {
+    Ok(n) => println("limend=${n}"),
+    Err(_) => println("limend=BAD"),
+  }
+  match lr.read(big) {
+    Ok(n) => println("limend2=${n}"),
+    Err(_) => println("limend2=BAD"),
+  }
+  let mut z = io.limitReader(io.bytesCursor("abc".intoBytes()), 0);
+  let mut req1 = io.buffer(3);
+  match z.read(req1) {
+    Ok(n) => println("zero=${n}"),
+    Err(_) => println("zero=BAD"),
+  }
+  let cut = io.limitReader(io.bytesCursor("wxyz".intoBytes()), 3);
+  match io.readAll(cut, 100) {
+    Ok(b) => println("cut=${b.len()}:${b[0]}"),
+    Err(e) => println("cut ERR ${io.errMsg(e)}"),
+  }
+  let mut flr = failer();
+  let mut flimited = io.limitReader(flr, 10);
+  let mut req2 = io.buffer(4);
+  match flimited.read(req2) {
+    Err(e) => println("lfail=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("lfail=BAD"),
+  }
+
+  // countingReader's meter: zero before any read, the total after, and a
+  // refused read leaves the count where it was.
+  let mut m0 = io.countingReader(io.bytesCursor("abc".intoBytes()));
+  println("c0=${m0.count()}");
+  match io.readAll(m0, 10) {
+    Ok(b) => println("c1=${b.len()}:${m0.count()}"),
+    Err(_) => println("c1=BAD"),
+  }
+  let mut mf = failer();
+  let mut mfail = io.countingReader(mf);
+  let mut req3 = io.buffer(4);
+  match mfail.read(req3) {
+    Err(e) => println("cfail=${io.errMsg(e)}@${io.errPos(e)}:${mfail.count()}"),
+    Ok(_) => println("cfail=BAD"),
+  }
+
+  // multiWriter's fan-out: one write lands in every sink in order; a
+  // short sink stops the fan (the later sinks never see that write, and
+  // the short count is the answer); a refusing sink's error is the
+  // write's; an empty fan accepts the write and stores it nowhere.
+  let w1 = io.bytesWriter();
+  let w2 = io.bytesWriter();
+  let sinks: Array[dyn io.Writer] = [w1, w2];
+  let mut fan = io.multiWriter(sinks);
+  match io.writeAll(fan, "hey".intoBytes()) {
+    Ok(_) => println("fan=${w1.intoBytes().len()}:${w2.intoBytes().len()}"),
+    Err(e) => println("fan ERR ${io.errMsg(e)}"),
+  }
+  let mut s1 = oneByte();
+  let w3 = io.bytesWriter();
+  let sinks2: Array[dyn io.Writer] = [s1, w3];
+  let mut fan2 = io.multiWriter(sinks2);
+  match io.writeAll(fan2, "xyz".intoBytes()) {
+    Ok(_) => println("shortfan=${s1.got.len()}:${w3.intoBytes().len()}:${s1.got[2]}"),
+    Err(e) => println("shortfan ERR ${io.errMsg(e)}"),
+  }
+  let mut fk = failSink();
+  let sinks3: Array[dyn io.Writer] = [fk];
+  let mut fan3 = io.multiWriter(sinks3);
+  match fan3.write("q".intoBytes()) {
+    Err(e) => println("fanfail=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("fanfail=BAD"),
+  }
+  let none: Array[dyn io.Writer] = [];
+  let mut fan0 = io.multiWriter(none);
+  match fan0.write("hey".intoBytes()) {
+    Ok(n) => println("emptyfan=${n}"),
+    Err(_) => println("emptyfan=BAD"),
+  }
+
+  // discard: the counted swallow, the empty write included.
+  let mut d = io.discard();
+  match d.write("".intoBytes()) {
+    Ok(n) => println("d0=${n}"),
+    Err(_) => println("d0=BAD"),
+  }
+  let mut bigBuf = Bytes.new();
+  for i in 0..1000 {
+    bigBuf.push(65 + i % 26);
+  }
+  match d.write(bigBuf) {
+    Ok(n) => println("d1=${n}"),
+    Err(_) => println("d1=BAD"),
+  }
+
+  // bytesCursor's shared position: the copy of a cursor is another view
+  // of the SAME position — what one advances, the other continues from —
+  // and its end is idempotent, a zero-length request a no-progress value.
+  let mut a = io.bytesCursor("ab".intoBytes());
+  let mut atoo = a;
+  let mut one = io.buffer(1);
+  let mut n1 = 0;
+  match a.read(one) {
+    Ok(n) => {
+      n1 = n;
+    },
+    Err(_) => {},
+  }
+  match atoo.read(one) {
+    Ok(n) => println("alias=${n1}:${io.slice(one, 0, n)[0]}"),
+    Err(_) => println("alias=BAD"),
+  }
+  let mut c = io.bytesCursor("k".intoBytes());
+  let mut req4 = io.buffer(1);
+  let _ = c.read(req4);
+  match c.read(req4) {
+    Ok(n) => println("cend=${n}"),
+    Err(_) => println("cend=BAD"),
+  }
+  match c.read(req4) {
+    Ok(n) => println("cend2=${n}"),
+    Err(_) => println("cend2=BAD"),
+  }
+  let mut zr = io.bytesCursor("xy".intoBytes());
+  let mut empty = io.buffer(0);
+  match zr.read(empty) {
+    Ok(n) => println("emptyreq=${n}"),
+    Err(_) => println("emptyreq=BAD"),
+  }
+
+  // bytesWriter's intoBytes hands out the buffer itself: a later write
+  // shows through what the caller already holds.
+  let mut w = io.bytesWriter();
+  let _ = w.write("ab".intoBytes());
+  let held = w.intoBytes();
+  let _ = w.write("cd".intoBytes());
+  println("alias2=${held.len()}:${held[2]}");
+
+  // writeAll over a short sink loops until the whole buffer is taken;
+  // over a stalled sink it refuses with the offset it stalled at; over a
+  // refusing sink the refusal is the answer.
+  let mut short = oneByte();
+  match io.writeAll(short, "abcd".intoBytes()) {
+    Ok(_) => println("shortall=${short.got.len()}:${short.got[3]}"),
+    Err(e) => println("shortall ERR ${io.errMsg(e)}"),
+  }
+  let mut stall = twoThenStall();
+  match io.writeAll(stall, "abcd".intoBytes()) {
+    Err(e) => println("stall=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("stall=BAD"),
+  }
+  let mut fsink = failSink();
+  match io.writeAll(fsink, "x".intoBytes()) {
+    Err(e) => println("wfail=${io.errMsg(e)}@${io.errPos(e)}"),
+    Ok(_) => println("wfail=BAD"),
+  }
+  0
+}

@@ -133,6 +133,18 @@ gatedDescribe("web/midi", () => {
       "running note on ch 0 note 60 vel 0 body 2",
       "full note on ch 0 note 60 vel 64 body 3",
       "round trip true",
+      // The builder path: the constructor half re-spells channel voices
+      // at full status (the recording's two running-status bodies grow a
+      // byte each), and the built file reads back to the same container.
+      "builtGrows=true",
+      "builtRead=true",
+      // The meta constructors' body spellings, the push bound at the
+      // 28-bit varint, and the from-scratch container's byte-exact
+      // framing.
+      "tempo ff510307a120",
+      "name ff03026162 eot ff2f00",
+      "pushBound=err pushEdge=ok",
+      "solo=true",
       "",
     ]);
     // The lifetime law from the host side: two devices built (the

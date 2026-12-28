@@ -448,6 +448,12 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       "hand=0 handW=0 gen=41 genW=4242 missed=41",
       "barrier=1,0,1 parties=1",
       "spin=1,0 spinW=1,0",
+      // The free-function i32 row: every rmw answers the old value, the
+      // cas miss answers the current cell and writes nothing, and the
+      // poll/notify pair answers on the caller's own thread.
+      "freeI32=100,105,103,100,103,102 cas=12,12 cell=500 poll=1 notify=0",
+      // The wide row's remaining free spellings (add, xchg, cas, poll).
+      "freeW2=1000,1007 cas=555,555 cell=44 poll=1",
       "",
     ].join("\n"));
   });

@@ -22,9 +22,9 @@ unit named beside it. Every path named below is a file in the tree.
 | `collections/pqueue` | `packages/std/tests/pqueue_api.rho` | `tests/std-docs/collections.test.rho` |
 | `collections/bitset` | `packages/std/tests/bitset_api.rho` | `tests/std-docs/collections.test.rho` |
 | `collections/lru` | `packages/std/tests/lru_api.rho` | `tests/std-docs/services.test.rho` |
-| `binary/io` | `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/io_api.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
-| `binary/codec` | `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
-| `binary/protocol` | `packages/std/tests/protocol_api.rho` | — |
+| `binary/io` | `packages/std/tests/codec_errors.rho`, `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/io_api.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
+| `binary/codec` | `packages/std/tests/codec_errors.rho`, `packages/std/tests/codec_hostile.rho`, `packages/std/tests/codec_wire.rho`, `packages/std/tests/protocol_api.rho`, `packages/std/tests/serial_api.rho`, `packages/std/tests/serial_frame.rho`, `packages/std/tests/webcodecs_api.rho` | `tests/std-docs/codec.test.rho`, `tests/std-docs/media.test.rho` |
+| `binary/protocol` | `packages/std/tests/codec_errors.rho`, `packages/std/tests/protocol_api.rho` | — |
 | `binary/inflate` | `packages/std/tests/deflate_api.rho`, `packages/std/tests/deflate_scale.rho`, `packages/std/tests/image_api.rho`, `packages/std/tests/inflate_api.rho`, `packages/std/tests/inflate_big.rho`, `packages/std/tests/inflate_dynerr.rho`, `packages/std/tests/inflate_stored.rho`, `packages/std/tests/props_inflate.rho` | `tests/std-docs/codec.test.rho` |
 | `crypto/crypto` | `packages/std/tests/crypto_vectors.rho` | `tests/std-docs/crypto.test.rho` |
 | `decimal/decimal` | `packages/std/tests/decimal.rho` | `tests/std-docs/numeric.test.rho` |

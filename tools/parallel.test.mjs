@@ -112,6 +112,13 @@ describe("std/parallel: every function at its documented boundary", () => {
       "qlen0=true",
       "qlen1=1",
       "qhandle=true popped=true empty=true",
+      // The cancellation flag: a fresh region reads 0, the request
+      // stores 1, and there is no un-cancel.
+      "cancel0=true",
+      "cancel1=1",
+      // The free queuePop: published slots pop without parking, FIFO
+      // across two cells, the drain reads back empty.
+      "popFree=true drained=true",
       "publish=true",
       "arrived=true",
       "signaled=true",

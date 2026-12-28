@@ -924,6 +924,24 @@ gatedDescribe("std/math", () => {
       // exact integers.
       "true",
       "true true",
+      // log1p: the precision law the naive ln(1+x) loses (1e-17, where
+      // 1+x rounds to 1, still answers 1e-17), the domain edges (-1 is
+      // -inf, below it NaN), and the signed zeros passing through.
+      "1e-17", // JS Math.log1p(1e-17) agrees
+      "-inf", "nan", "0.0", "-0.0",
+      // cbrt: the exact cubes, the oddness law, and the seed binade's
+      // non-cube against the host libm's spelling.
+      "3.0", "-2.0", "1.2599210498948732", // JS Math.cbrt(2) agrees
+      // hypot: the exact triple, the rescale that survives 1e300 without
+      // overflowing (JS Math.hypot agrees), the infinite argument that
+      // beats a NaN, and the signed zeros' +0.
+      "5.0", "1.4142135623730952e300", "inf", "0.0",
+      // erf: the doc's committed values, the oddness law around them, the
+      // even 1 at the infinities, the signed zero, NaN.
+      "0.8427007929497149", "-0.8427007929497149",
+      "0.5204998778130465", "-0.5204998778130465",
+      "0.9953222650189527", "-0.9953222650189527",
+      "1.0", "-1.0", "-0.0", "nan",
       "",
     ];
     assert.deepEqual(out.split("\n"), expected);

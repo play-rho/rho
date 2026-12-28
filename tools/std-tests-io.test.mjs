@@ -432,6 +432,10 @@ gatedDescribe("std/bytesio", () => {
       "u64le16=ok 81985529216486895@24",
       "u64short=err exhausted@17",
       "i64le=ok -9223372036854775808@8 i64be=ok 9223372036854775807@16",
+      // loadLE: the raw assembler reads what is there — the LE window
+      // back exactly, the partial width, the empty width, and the
+      // big-endian window answered byte-swapped (-129).
+      "rawLE=true true true true",
       "rb0=ok@2",
       "rb1=ok 1@1",
       "rb3=ok 52 18 171@6",
@@ -866,6 +870,146 @@ fn main() -> i32 {
     assert.equal(hostInstance.exports.__rho_live_objects(), 0, "the stream walk must end leak-free");
     assert.equal(seen.out, ["got first", "got second", "total 11", ""].join("\n"));
     assert.equal(seen.err, "");
+  });
+
+  it("runs the typed-error driver: every IoError variant matched by name, the whole errno table, and the fall-through (io_errors.rho)", async () => {
+    // The host-level drivers fire the refusals their hosts can raise and
+    // assert the display text; this driver constructs every variant and
+    // matches the TAG — the law the shared text cannot serve (Io and
+    // Other both answer "io error") — plus every documented errno row
+    // and the unmapped-errno fall-through beside them.
+    const out = await driverLines("io_errors.rho");
+    assert.equal(out, [
+      "NotFound not found@0",
+      "Access access denied@0",
+      "Exists(5) already exists@5",
+      "NotDir not a directory@0",
+      "IsDir(7) is a directory@7",
+      "Io(9) io error@9",
+      "WouldBlock would block@0",
+      "BadFd bad file descriptor@0",
+      "Other(42) io error@42",
+      "e2=Access access denied@0",
+      "e6=WouldBlock would block@0",
+      "e8=BadFd bad file descriptor@0",
+      "e20=Exists(0) already exists@0",
+      "e29=Io(0) io error@0",
+      "e31=IsDir(0) is a directory@0",
+      "e44=NotFound not found@0",
+      "e54=NotDir not a directory@0",
+      "e63=Other(63) io error@63",
+      "e28=Other(28) io error@28",
+      "e999=Other(999) io error@999",
+      "twins=io error==io error @9==@9",
+      "",
+    ].join("\n"));
+  });
+
+  it("runs the adapter-edge driver: bufReader's one-fill metering, limitReader's cut, countingReader's meter, multiWriter's fan-out, the cursors' aliasing, and writeAll's stalls (io_adapters.rho)", async () => {
+    // The adapters the trait-seam and claim probes reach only on happy
+    // paths: the buffer that drains instead of pulling, the prefix cut
+    // and its idempotent end, the meter a refusal leaves where it was,
+    // the fan-out a short sink stops before the later sinks, the cursor
+    // copy that shares its position, the sink that hands out its own
+    // buffer, and the write loop that names the offset it stalled at.
+    const out = await driverLines("io_adapters.rho");
+    assert.equal(out, [
+      "l1=alpha:11",
+      "l2=beta:11",
+      "lend=11",
+      "trickle=3:97,99",
+      "tdrain=0",
+      "bfail=io error@7",
+      "lim=4:48,51",
+      "limend=0",
+      "limend2=0",
+      "zero=0",
+      "cut=3:119",
+      "lfail=io error@7",
+      "c0=0",
+      "c1=3:3",
+      "cfail=io error@7:0",
+      "fan=3:3",
+      "shortfan=3:1:122",
+      "fanfail=access denied@0",
+      "emptyfan=3",
+      "d0=0",
+      "d1=1000",
+      "alias=1:98",
+      "cend=0",
+      "cend2=0",
+      "emptyreq=0",
+      "alias2=4:99",
+      "shortall=4:100",
+      "stall=io error@2",
+      "wfail=access denied@0",
+      "",
+    ].join("\n"));
+  });
+
+  it("runs the binary typed-error driver: every CdcErr, IoErr and ProtErr variant matched by name with its payload, and the legal boundaries beside each (codec_errors.rho)", async () => {
+    // The hostile sweeps count refusals, so a Truncated/Overlong swap
+    // would pass them; this driver constructs each refusal deliberately,
+    // matches the variant it answers with, pins the payload positions
+    // the units document (a varint's first byte, the asking position,
+    // the trailer's first byte), and pairs every refusal with the legal
+    // boundary beside it — the tenth byte that is pure sign, the field
+    // window's two ends, the seek exactly to the end, the exhausted
+    // cursor's clean None, the sequence number a settle frees.
+    const out = await driverLines("codec_errors.rho");
+    assert.equal(out, [
+      "b1=171",
+      "b2=Truncated(1) truncated",
+      "b3=Truncated(0)",
+      "b4=Truncated(0)",
+      "b5=2:2",
+      "b6=None",
+      "b7=2:0a00",
+      "b8=NegativeLength(0)",
+      "b9=NegativeLength(0)",
+      "b10=OutOfRange(0)",
+      "b11=OutOfRange(0)",
+      "b12=3",
+      "b13=None",
+      "b14=Truncated(0)",
+      "b15=2",
+      "c1=Truncated(0) truncated",
+      "c2=0",
+      "c3=128",
+      "c4=Overlong(0)",
+      "c5=Overlong(0)",
+      "c6=-9223372036854775808",
+      "c7=Overlong(0)",
+      "c8=-9223372036854775808",
+      "c9=BadTag(field id@0)",
+      "c10=BadTag(wire type@0)",
+      "c11=BadTag(wire type@0)",
+      "c12=BadTag(field id@0)",
+      "c13=536870911:5",
+      "c14=1:0",
+      "c15=BadTag(field id@0)",
+      "c16=BadTag(field id@0)",
+      "c16b=BadTag(wire type@0)",
+      "c17=None",
+      "c18=BadTag(expected field 2, found 1 wire 0@1)",
+      "c19=42",
+      "c20=BadFrame(missing delimiter@2)",
+      "c21=BadFrame(stuffed zero@1)",
+      "c22=BadFrame(overrun@0)",
+      "c23=BadFrame(short checksum@2)",
+      "c24=3:7",
+      "c25=BadFrame(checksum mismatch@3)",
+      "p1=BadTimeout(-5) bad timeout",
+      "p2=BadTimeout(10)",
+      "p3=DuplicateSeq(1)",
+      "p4=UnknownSeq(99)",
+      "p5=UnknownSeq(1)",
+      "p6=ok",
+      "p7=1:0",
+      "p8=UnknownSeq(7)",
+      "p9=ok",
+      "",
+    ].join("\n"));
   });
 });
 

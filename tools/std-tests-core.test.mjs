@@ -2064,7 +2064,13 @@ gatedDescribe("std/xml", () => {
     // no recoveries; 10,000 lone '<' ride as one text token.
     assert.equal(lines[19], "deep=10000 10000 recs=0");
     assert.equal(lines[20], "lts=2 recs=0");
-    assert.equal(lines[21], "");
+    // The vocabulary census: every recovery the sweeps and the crafted
+    // inputs answered, deduped — exactly the module header's documented
+    // set (a message outside the law would push the count past eleven,
+    // a rewording would blank its boolean).
+    assert.equal(lines[21], "vocab=11");
+    assert.equal(lines[22], "known=truetruetruetruetruetruetruetruetruetruetrue");
+    assert.equal(lines[23], "");
   });
 
   it("the iterator adoption: for and the pull spelling walk one stream, and the stream ends once", async () => {
