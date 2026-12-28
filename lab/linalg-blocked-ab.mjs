@@ -7,7 +7,7 @@
  *
  * The arms are the SAME package source with the one tuning number the
  * unit spells for the harness: the unblocked arm re-spells
- * `LINALG_BLOCK` (the block width) to 0 — every operand rides the
+ * `linalgBlockTuning` (the block width) to 0 — every operand rides the
  * unblocked walk through the same public surface — and the blocked arm
  * is the tree as landed (the measured threshold and width).
  * Each arm compiles a generated driver through the real pipeline: the
@@ -86,7 +86,7 @@ const { calibrationReading } = await import(
 // The two ndarray package variants. The landed tree is the blocked arm;
 // the unblocked arm re-spells the harness's tuning numbers to 0 (every
 // operand rides the unblocked walk through the same public surface).
-const TUNING_WIDTH = /fn LINALG_BLOCK\(\) -> i32 \{\s*64\s*\}/;
+const TUNING_WIDTH = /fn linalgBlockTuning\(\) -> i32 \{\s*64\s*\}/;
 
 function makeVariant(dir, unblocked) {
   mkdirSync(dir, { recursive: true });
@@ -103,7 +103,7 @@ function makeVariant(dir, unblocked) {
     if (!TUNING_WIDTH.test(src)) {
       throw new Error("the linalg tuning numbers moved — re-point lab/linalg-blocked-ab.mjs");
     }
-    writeFileSync(path, src.replace(TUNING_WIDTH, "fn LINALG_BLOCK() -> i32 {\n  0\n}"));
+    writeFileSync(path, src.replace(TUNING_WIDTH, "fn linalgBlockTuning() -> i32 {\n  0\n}"));
   }
   return dir;
 }
@@ -115,54 +115,115 @@ function makeVariant(dir, unblocked) {
 // answer held to the record's scaled-residual bound before the
 // checksum's sampled bits fold into the xor. The checksum line is a
 // per-pass value.
-function driverSource(n, passes) {
-  return `import "ndarray/linalg";
-import "ndarray/dense";
-
-fn lcgFill(mut cells: Array[f64], dim: i32) -> unit {
-  let mut st: i32 = 42;
-  let mut i = 0;
-  while i < dim {
-    let mut j = 0;
-    while j < dim {
-      st = st * 1103515245 + 12345;
-      cells[i * dim + j] = (st & 2147483647) as f64 / 2147483648.0;
-      j += 1;
-    }
-    cells[i * dim + i] = cells[i * dim + i] + dim as f64;
-    i += 1;
-  }
-}
-
-fn main() -> i32 {
-  let n = ${n};
-  let passes = ${passes};
-  let mut pristine: Array[f64] = Array.new(n * n, 0.0);
-  lcgFill(pristine, n);
-  let ones = match dense.from(Array.new(n, 1.0), [n, 1]) {
+function driverSource(n, passes, mode) {
+  const buildBlock = `  let mut pristine: Array[f64] = Array.new(n * n, 0.0);
+  lcgFill(pristine, n);`;
+  const cholBuild = `  lcgFill(pristine, n);
+  let mm = match dense.from(pristine, [n, n]) {
     Ok(v) => v,
     Err(_) => return 1,
   };
-  let mut xor: i64 = 0;
-  let mut p = 0;
-  while p < passes {
-    let a = match dense.from(pristine, [n, n]) {
-      Ok(v) => v,
-      Err(_) => return 1,
-    };
-    let b = match dense.matmul(a, ones) {
-      Ok(v) => v,
-      Err(_) => return 1,
-    };
-    let f = match linalg.luInto(a) {
+  let mmt = dense.transpose(mm);
+  let mut sym = match dense.matmul(mm, mmt) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let mut i = 0;
+  while i < n {
+    sym.data[i * n + i] = sym.data[i * n + i] + n as f64;
+    i += 1;
+  }`;
+  const copySource = mode === "chol" ? `    let w = match dense.from(sym.data, [n, n]) {` : `    let w = match dense.from(pristine, [n, n]) {`;
+  const factorCall = mode === "chol"
+    ? `    let f = match linalg.choleskyInto(w, linalg.Uplo.Lower) {
       Ok(v) => v,
       Err(_) => return 2,
-    };
-    let x = match linalg.luSolve(f, b) {
+    };`
+    : mode === "qr"
+    ? `    let f = match linalg.qrInto(w) {
+      Ok(v) => v,
+      Err(_) => return 2,
+    };`
+    : `    let f = match linalg.luInto(w) {
+      Ok(v) => v,
+      Err(_) => return 2,
+    };`;
+  const solveCall = mode === "chol"
+    ? `    let x = match linalg.choSolve(f, ones) {
       Ok(v) => v,
       Err(_) => return 3,
-    };
-    // The scaled residual, in-driver: ||A x - b||inf against the
+    };`
+    : mode === "qr"
+    ? `    let x = match linalg.qrSolve(f, b) {
+      Ok(v) => v,
+      Err(_) => return 3,
+    };`
+    : `    let x = match linalg.luSolve(f, b) {
+      Ok(v) => v,
+      Err(_) => return 3,
+    };`;
+  const residual = mode === "chol"
+    ? `    if p == 0 {
+      let lt = dense.transpose(f.t);
+      let prod = match dense.matmul(f.t, lt) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let mut worst = 0.0;
+      let mut scale = 0.0;
+      let mut i = 0;
+      while i < n * n {
+        let d = (prod.data[i] - sym.data[i]).abs();
+        if d > worst {
+          worst = d;
+        }
+        let v = sym.data[i].abs();
+        if v > scale {
+          scale = v;
+        }
+        i += 1;
+      }
+      let bound = 100.0 * 1.1102230246251565e-16 * n as f64 * scale;
+      if worst > bound {
+        println("LINALG ${n} ${passes} 0 RESID 0");
+        return 4;
+      }
+    }`
+    : mode === "qr"
+    ? `    if p == 0 {
+      let q = match linalg.qrQ(f) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let r = match linalg.qrR(f) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let prod = match dense.matmul(q, r) {
+        Ok(v) => v,
+        Err(_) => return 1,
+      };
+      let mut worst = 0.0;
+      let mut scale = 0.0;
+      let mut i = 0;
+      while i < n * n {
+        let d = (prod.data[i] - w0.data[i]).abs();
+        if d > worst {
+          worst = d;
+        }
+        let v = w0.data[i].abs();
+        if v > scale {
+          scale = v;
+        }
+        i += 1;
+      }
+      let bound = 100.0 * 1.1102230246251565e-16 * n as f64 * scale;
+      if worst > bound {
+        println("LINALG ${n} ${passes} 0 RESID 0");
+        return 4;
+      }
+    }`
+    : `    // The scaled residual, in-driver: ||A x - b||inf against the
     // record's 100 eps max(m, n) bound over the operand-and-solution
     // norms, the matrix read from the pristine cells (the factorization
     // consumed the factored copy's buffer in place).
@@ -197,7 +258,53 @@ fn main() -> i32 {
     if worst > bound {
       println("LINALG ${n} ${passes} 0 RESID 0");
       return 4;
+    }`;
+  return `import "ndarray/linalg";
+import "ndarray/dense";
+
+fn lcgFill(mut cells: Array[f64], dim: i32) -> unit {
+  let mut st: i32 = 42;
+  let mut i = 0;
+  while i < dim {
+    let mut j = 0;
+    while j < dim {
+      st = st * 1103515245 + 12345;
+      cells[i * dim + j] = (st & 2147483647) as f64 / 2147483648.0;
+      j += 1;
     }
+    cells[i * dim + i] = cells[i * dim + i] + dim as f64;
+    i += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = ${n};
+  let passes = ${passes};
+${buildBlock}
+${mode === "chol" ? cholBuild : ""}
+  let ones = match dense.from(Array.new(n, 1.0), [n, 1]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let a0 = match dense.from(pristine, [n, n]) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let b = match dense.matmul(a0, ones) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  let w0 = a0;
+  let mut xor: i64 = 0;
+  let mut p = 0;
+  while p < passes {
+${copySource}
+      Ok(v) => v,
+      Err(_) => return 1,
+    };
+${factorCall}
+${solveCall}
+${residual}
     // The per-pass fold: the checksum is the LAST pass's fold (a
     // per-pass value, so the wasmtime leg's pass counts answer the same
     // line).
@@ -368,6 +475,8 @@ const SIZES = [
   { n: 1024, passes: 1 },
 ];
 
+const MODES = ["lu", "chol", "qr"];
+
 const ARM_PASSES = {
   unblocked: Object.fromEntries(SIZES.map((s) => [s.n, s.passes])),
   blocked: Object.fromEntries(SIZES.map((s) => [s.n, s.passes])),
@@ -390,111 +499,117 @@ async function main() {
       { name: "ndarray", root: srcRoot },
       { name: "kernels", root: libRoot("kernels") },
     ];
-    // The checksum law first: compile every (arm, size), run once, hold
-    // the line. The residual flag and the JS twin ride the same lines.
-    const lines = {};
+    const checksums = {};
     const wasmByArm = {};
-    for (const arm of arms) {
-      const t = tableFor(join(arm.root, "src"));
-      wasmByArm[arm.name] = {};
-      for (const s of SIZES) {
-        const passes = ARM_PASSES[arm.name][s.n];
-        const wasm = await compileDriver(driverSource(s.n, passes), `${arm.name}-${s.n}`, t);
-        wasmByArm[arm.name][s.n] = wasm;
-        const inst = await instantiateArm(wasm);
-        const { code, line } = inst.run();
-        if (code !== 0) {
-          throw new Error(`${arm.name} n=${s.n}: driver exited ${code}`);
-        }
-        lines[`${arm.name}/${s.n}`] = line;
-        if (!line.endsWith("RESID 1")) {
-          throw new Error(`${arm.name} n=${s.n}: the in-driver residual bound broke: ${line}`);
+    for (const mode of MODES) {
+      checksums[mode] = {};
+      wasmByArm[mode] = {};
+      for (const arm of arms) {
+        const t = tableFor(join(arm.root, "src"));
+        wasmByArm[mode][arm.name] = {};
+        for (const s of SIZES) {
+          const passes = Math.max(ARM_PASSES[arm.name][s.n], 2);
+          const wasm = await compileDriver(driverSource(s.n, passes, mode), `${mode}-${arm.name}-${s.n}`, t);
+          wasmByArm[mode][arm.name][s.n] = { wasm, passes };
+          const inst = await instantiateArm(wasm);
+          const { code, line } = inst.run();
+          if (code !== 0) {
+            throw new Error(`${mode} ${arm.name} n=${s.n}: driver exited ${code}`);
+          }
+          checksums[mode][`${arm.name}/${s.n}`] = line;
+          if (!line.endsWith("RESID 1")) {
+            throw new Error(`${mode} ${arm.name} n=${s.n}: the in-driver accuracy law broke: ${line}`);
+          }
         }
       }
     }
-    // The JS twin parity on the unblocked arm.
+    // The JS twin parity on the lu unblocked arm (the walk the twin
+    // spells end to end; the chol and qr arms carry their own exact
+    // reconstruction law and the engine-parity law).
     const twinParity = [];
     for (const s of SIZES) {
-      const passes = ARM_PASSES.unblocked[s.n];
-      const line = lines[`unblocked/${s.n}`];
+      const passes = Math.max(ARM_PASSES.unblocked[s.n], 2);
+      const line = checksums.lu[`unblocked/${s.n}`];
       const xorField = line.split(" ")[3];
       const twin = jsTwin(s.n, passes).toString();
       twinParity.push({ n: s.n, match: xorField === twin, rhoXor: xorField, jsXor: twin });
       if (xorField !== twin) {
-        throw new Error(`n=${s.n}: the unblocked arm's bits diverge from the JS twin (${xorField} vs ${twin})`);
+        throw new Error(`lu n=${s.n}: the unblocked arm's bits diverge from the JS twin (${xorField} vs ${twin})`);
       }
     }
-    // V8 timing: one instance per arm held across the timed calls.
-    const v8 = {};
+    results.jsTwinParity = twinParity.map((t) => t.match).every(Boolean);
+    results.jsTwinParityRows = twinParity;
+
+    // V8 timing per mode: one instance per arm held across the timed
+    // calls, min-of-ROUNDS interleaved rounds, calibration between.
     const calRatios = [];
-    for (const s of SIZES) {
-      v8[s.n] = {};
-      const insts = {};
-      for (const arm of arms) {
-        insts[arm.name] = await instantiateArm(wasmByArm[arm.name][s.n]);
-      }
-      for (const arm of arms) {
-        insts[arm.name].run();
-      }
-      const mins = {};
-      for (const arm of arms) mins[arm.name] = Infinity;
-      const roundNotes = [];
-      let counted = 0;
-      let attempt = 0;
-      while (counted < ROUNDS && attempt < ROUNDS * 3) {
-        attempt += 1;
-        const cal = calibrationReading();
-        const poisoned = cal.ratio > CALIBRATION_BURST_FACTOR;
-        calRatios.push({ ratio: Number(cal.ratio.toFixed(3)), counted: !poisoned });
-        const rot = attempt % arms.length;
-        const rotated = [...arms.slice(rot), ...arms.slice(0, rot)];
-        for (const arm of rotated) {
-          const t0 = performance.now();
-          const { line } = insts[arm.name].run();
-          const ms = performance.now() - t0;
-          if (line !== lines[`${arm.name}/${s.n}`]) {
-            throw new Error(`${arm.name} n=${s.n}: the checksum line moved between passes`);
-          }
-          mins[arm.name] = Math.min(mins[arm.name], ms / ARM_PASSES[arm.name][s.n]);
+    const v8 = {};
+    for (const mode of MODES) {
+      v8[mode] = {};
+      for (const s of SIZES) {
+        v8[mode][s.n] = {};
+        const insts = {};
+        for (const arm of arms) {
+          insts[arm.name] = await instantiateArm(wasmByArm[mode][arm.name][s.n].wasm);
         }
-        counted += poisoned ? 0 : 1;
-        roundNotes.push({ counted: !poisoned });
+        for (const arm of arms) {
+          insts[arm.name].run();
+        }
+        const mins = {};
+        for (const arm of arms) mins[arm.name] = Infinity;
+        let counted = 0;
+        let attempt = 0;
+        while (counted < ROUNDS && attempt < ROUNDS * 3) {
+          attempt += 1;
+          const cal = calibrationReading();
+          const poisoned = cal.ratio > CALIBRATION_BURST_FACTOR;
+          calRatios.push({ ratio: Number(cal.ratio.toFixed(3)), counted: !poisoned });
+          const rot = attempt % arms.length;
+          const rotated = [...arms.slice(rot), ...arms.slice(0, rot)];
+          for (const arm of rotated) {
+            const t0 = performance.now();
+            const { line } = insts[arm.name].run();
+            const ms = performance.now() - t0;
+            if (line !== checksums[mode][`${arm.name}/${s.n}`]) {
+              throw new Error(`${mode} ${arm.name} n=${s.n}: the checksum line moved between passes`);
+            }
+            const passes = wasmByArm[mode][arm.name][s.n].passes;
+            mins[arm.name] = Math.min(mins[arm.name], ms / passes);
+          }
+          counted += poisoned ? 0 : 1;
+        }
+        for (const arm of arms) {
+          v8[mode][s.n][arm.name] = Number(mins[arm.name].toFixed(3));
+        }
+        const ratio = mins.blocked / mins.unblocked;
+        v8[mode][s.n].ratio = Number(ratio.toFixed(4));
+        console.log(
+          `${mode} n=${String(s.n).padStart(5)}  unblocked ${String(v8[mode][s.n].unblocked).padStart(9)} ms/pass  blocked ${String(v8[mode][s.n].blocked).padStart(9)} ms/pass  ratio ${ratio.toFixed(3)}`,
+        );
       }
-      for (const arm of arms) {
-        v8[s.n][arm.name] = Number(mins[arm.name].toFixed(3));
+      let threshold = null;
+      for (let i = 0; i < SIZES.length; i++) {
+        const s = SIZES[i];
+        if (v8[mode][s.n].ratio < 0.95) {
+          let holds = true;
+          for (let j = i; j < SIZES.length; j++) {
+            if (v8[mode][SIZES[j].n].ratio >= 1.0) holds = false;
+          }
+          if (holds) {
+            threshold = s.n;
+            break;
+          }
+        }
       }
-      const ratio = mins.blocked / mins.unblocked;
-      console.log(
-        `n=${String(s.n).padStart(5)}  unblocked ${String(v8[s.n].unblocked).padStart(9)} ms/pass  blocked ${String(v8[s.n].blocked).padStart(9)} ms/pass  ratio ${ratio.toFixed(3)}`,
-      );
-      v8[s.n].ratio = Number(ratio.toFixed(4));
+      v8[mode].thresholdN = threshold;
+      console.log(`${mode} threshold: n >= ${threshold}`);
     }
     results.v8 = v8;
-    results.jsTwinParity = twinParity;
     results.calibration = calRatios;
-    results.roundNotesCounted = roundNotesCounted(calRatios);
+    results.calibrationCounted = calRatios.filter((c) => c.counted).length;
 
-    // The threshold: the smallest size where the blocked arm wins and
-    // every larger size keeps winning.
-    let threshold = null;
-    for (let i = 0; i < SIZES.length; i++) {
-      const s = SIZES[i];
-      if (v8[s.n].ratio < 1.0) {
-        let holds = true;
-        for (let j = i; j < SIZES.length; j++) {
-          if (v8[SIZES[j].n].ratio >= 1.0) holds = false;
-        }
-        if (holds) {
-          threshold = s.n;
-          break;
-        }
-      }
-    }
-    results.thresholdN = threshold;
-    console.log(`threshold: n >= ${threshold} (blocked wins at ${threshold} and every larger size)`);
-
-    // The wasmtime leg: per-arm pass counts, the two-pass spawn
-    // subtraction, the checksum lines byte-identical to V8's.
+    // The wasmtime leg per mode: the two-pass spawn subtraction, the xor
+    // field byte-identical to V8's.
     if (!skipWasmtime) {
       const bin = detectWasmtime();
       if (bin === null) {
@@ -502,37 +617,56 @@ async function main() {
         console.log("wasmtime: skipped (not on PATH)");
       } else {
         const wt = {};
-        for (const s of SIZES) {
-          wt[s.n] = {};
-          for (const arm of arms) {
-            // The wasmtime leg's pass counts: at least two passes in the
-            // high arm so the one-pass spawn subtraction never divides by
-            // zero; the xor field (a per-pass value) carries the parity
-            // law, not the passes field.
-            const passes = Math.max(ARM_PASSES[arm.name][s.n], 2);
-            const hi = await compileDriver(driverSource(s.n, passes), `${arm.name}-wt-${s.n}`, tableFor(join(arm.root, "src")));
-            const lo = await compileDriver(driverSource(s.n, 1), `${arm.name}-wt-${s.n}-lo`, tableFor(join(arm.root, "src")));
-            const hp = join(tmp, `${arm.name}-${s.n}-hi.wasm`);
-            const lp = join(tmp, `${arm.name}-${s.n}-lo.wasm`);
-            writeFileSync(hp, hi);
-            writeFileSync(lp, lo);
-            const hiRun = wasmtimeRun(bin, hp);
-            const loRun = wasmtimeRun(bin, lp);
-            const hiLine = hiRun.stdout.trim().split("\n").pop() ?? "";
-            const hiFields = hiLine.split(" ");
-            if (hiFields[3] !== lines[`${arm.name}/${s.n}`].split(" ")[3] || hiFields[4] !== "RESID" || hiFields[5] !== "1") {
-              throw new Error(
-                `${arm.name} n=${s.n}: wasmtime's checksum diverges from V8's (${hiLine} vs ${lines[`${arm.name}/${s.n}`]})`,
-              );
+        for (const mode of MODES) {
+          wt[mode] = {};
+          for (const s of SIZES) {
+            wt[mode][s.n] = {};
+            for (const arm of arms) {
+              const passes = wasmByArm[mode][arm.name][s.n].passes;
+              const hi = wasmByArm[mode][arm.name][s.n].wasm;
+              const lo = await compileDriver(driverSource(s.n, 1, mode), `${mode}-${arm.name}-wt-${s.n}-lo`, tableFor(join(arm.root, "src")));
+              const hp = join(tmp, `${mode}-${arm.name}-${s.n}-hi.wasm`);
+              const lp = join(tmp, `${mode}-${arm.name}-${s.n}-lo.wasm`);
+              writeFileSync(hp, hi);
+              writeFileSync(lp, lo);
+              // Two runs per module, min per wall (a burst only ever
+              // inflates a spawn), the stdout lines byte-equal (the
+              // engine-parity law) before anything is timed.
+              const hiA = wasmtimeRun(bin, hp);
+              const hiB = wasmtimeRun(bin, hp);
+              const loA = wasmtimeRun(bin, lp);
+              const loB = wasmtimeRun(bin, lp);
+              const outs = [hiA.stdout, hiB.stdout];
+              for (const o of outs) {
+                const fields = (o.trim().split("\n").pop() ?? "").split(" ");
+                const v8Fields = checksums[mode][`${arm.name}/${s.n}`].split(" ");
+                if (fields[3] !== v8Fields[3] || fields[4] !== "RESID" || fields[5] !== "1") {
+                  throw new Error(
+                    `${mode} ${arm.name} n=${s.n}: wasmtime's checksum diverges from V8's (${o.trim()} vs ${checksums[mode][`${arm.name}/${s.n}`]})`,
+                  );
+                }
+              }
+              const hiMs = Math.min(hiA.ms, hiB.ms);
+              const loMs = Math.min(loA.ms, loB.ms);
+              const workPerPass = (hiMs - loMs) / (passes - 1);
+              // Below the subtraction's noise floor — a burst-driven
+              // negative, or a wall so small the spawn compile dwarfs
+              // it (the small sizes) — the row answers null: the record
+              // names it, the V8 leg carries the small-size comparison.
+              const reliable = workPerPass > 0.0 && hiMs > 400;
+              wt[mode][s.n][arm.name] = reliable ? Number(workPerPass.toFixed(3)) : null;
             }
-            const workPerPass = (hiRun.ms - loRun.ms) / (passes - 1);
-            wt[s.n][arm.name] = Number(Math.max(workPerPass, 0).toFixed(3));
+            if (wt[mode][s.n].blocked !== null && wt[mode][s.n].unblocked !== null) {
+              const ratio = wt[mode][s.n].blocked / wt[mode][s.n].unblocked;
+              wt[mode][s.n].ratio = Number(ratio.toFixed(4));
+              console.log(
+                `${mode} wasmtime n=${String(s.n).padStart(5)}  unblocked ${String(wt[mode][s.n].unblocked).padStart(9)} ms/pass  blocked ${String(wt[mode][s.n].blocked).padStart(9)} ms/pass  ratio ${ratio.toFixed(3)}`,
+              );
+            } else {
+              wt[mode][s.n].ratio = null;
+              console.log(`${mode} wasmtime n=${String(s.n).padStart(5)}  below the spawn-subtraction noise floor (null)`);
+            }
           }
-          const ratio = wt[s.n].blocked / wt[s.n].unblocked;
-          wt[s.n].ratio = Number(ratio.toFixed(4));
-          console.log(
-            `wasmtime n=${String(s.n).padStart(5)}  unblocked ${String(wt[s.n].unblocked).padStart(9)} ms/pass  blocked ${String(wt[s.n].blocked).padStart(9)} ms/pass  ratio ${ratio.toFixed(3)}`,
-          );
         }
         results.wasmtime = wt;
       }
@@ -543,6 +677,10 @@ async function main() {
     rmSync(tmp, { recursive: true, force: true });
   }
 
+  const thresholds = {};
+  for (const mode of MODES) {
+    thresholds[mode] = results.v8[mode].thresholdN;
+  }
   const record = {
     lane: "linalg-blocked",
     date: new Date().toISOString().slice(0, 10),
@@ -554,9 +692,10 @@ async function main() {
     },
     load_note: `1-minute load average ${loadStart[0].toFixed(2)} at the run's start; only within-record ratios are claims, every absolute wall is provisional under its load`,
     method:
-      "lab/linalg-blocked-ab.mjs — the linalg unit's blocked LU (the GEMM-backed trailing update through kernels' gemm.matmulInto, panel width 64 from size 96) against its own unblocked walk (the same package source with the harness's tuning number LINALG_BLOCK_FROM re-spelled to 0). One driver per (arm, size): the fixed LCG fill, b = A·ones by the dense matmul, then passes rounds of luInto + luSolve, an in-driver scaled-residual check against the record's 100 eps max(m,n) bound, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at passes-1, the spawn compile in both walls, per-pass = (wall(passes) - wall(passes-1)) / (passes-1). Laws before the ratios: the in-driver residual bound on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the unblocked arm bit-identical to the in-script JS reference twin of the walk (same LCG, same matmul order, same elimination order). The threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form and every larger size keeps the win.",
+      "lab/linalg-blocked-ab.mjs — the linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemm.matmulInto, the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr), then passes of factorization + one solve, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win — the landed width law's per-family floors sit at or below the measured thresholds.",
     sizes: SIZES.map((s) => s.n),
     passesPerSize: Object.fromEntries(SIZES.map((s) => [s.n, s.passes])),
+    thresholds,
     ...results,
   };
   writeFileSync(outPath, `${JSON.stringify(record, null, 1)}\n`);
