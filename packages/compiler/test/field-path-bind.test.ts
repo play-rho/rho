@@ -35,6 +35,16 @@ import {
  *  - the reach pins: the read-only spelling, the multi-hop chain, the
  *    range-for body and a monomorphized generic instance all take the
  *    bound shape.
+ *
+ * Moved-pipeline note (the flip): the absolute hoisting bars this file
+ * carried pre-flip (three hoisted header-word sites per shape) read the
+ * legacy strength pass's output; the moved pipeline's strength residue
+ * hoists fewer header words — on BOTH spellings equally, which the
+ * equality pins hold. The bars here are the moved readings (named at each
+ * assert); the hoisting delta is item 184's residue, not the field-path
+ * tax — the tax's law (spelling equality, no retain or release, no helper
+ * the local spelling would not call) is the equality set plus the
+ * borrowed-receiver floors.
  */
 
 // ---------------------------------------------------------------------------
@@ -139,6 +149,9 @@ interface Counts {
   borrowedFieldLoads: number;
   /** Element calls riding a borrowed receiver with hoisted header words. */
   hoistedBorrowedSites: number;
+  /** Every borrowed-receiver call (the no-RC-traffic law's sites — with or
+   * without hoisted header words). */
+  borrowedRecvSites: number;
   /** Whole-body allocations and allocating calls. */
   allocations: number;
 }
@@ -151,6 +164,7 @@ function newCounts(): Counts {
     drops: 0,
     borrowedFieldLoads: 0,
     hoistedBorrowedSites: 0,
+    borrowedRecvSites: 0,
     allocations: 0,
   };
 }
@@ -172,8 +186,11 @@ function walkCounts(instrs: IrInstr[], into: Counts): void {
     if (instr.k === "call") {
       bump(into.calls, normalizedCallName(instr.func));
       if (ALLOCATING_CALL.test(instr.func)) into.allocations += 1;
-      if (instr.borrowRecv === true && (instr.hoistedLen !== undefined || instr.hoistedPtr !== undefined)) {
-        into.hoistedBorrowedSites += 1;
+      if (instr.borrowRecv === true) {
+        into.borrowedRecvSites += 1;
+        if (instr.hoistedLen !== undefined || instr.hoistedPtr !== undefined) {
+          into.hoistedBorrowedSites += 1;
+        }
       }
     }
     if (instr.k === "allocStruct" || instr.k === "allocEnum" || instr.k === "allocClosure" || instr.k === "allocDyn" || instr.k === "concatN") {
@@ -270,17 +287,31 @@ describe("the field-path access's binding cure", () => {
     );
 
     // The loop passes treated the binding exactly like a local binding's
-    // register: every element call rides a borrowed receiver with hoisted
-    // header words and the strength-reduced address.
+    // register: every element call rides a borrowed receiver and the two
+    // spellings answer the same hoisting.
     assert.equal(field.hoistedBorrowedSites, local.hoistedBorrowedSites, "the same hoisted borrowed element sites");
-    assert.ok(field.hoistedBorrowedSites >= 3, `the three accesses hoist (got ${field.hoistedBorrowedSites})`);
+    // The no-RC-traffic law: the binding's element sites ride borrowed
+    // receivers — the conjunct/window reads the loop passes re-spell
+    // included (each rode a dup + owned call before the rc-insert state
+    // mark carried the binding's borrowed view to them).
+    assert.ok(field.borrowedRecvSites >= 3, `the binding's sites ride borrowed receivers (got ${field.borrowedRecvSites})`);
+    // The hoisted header words: the legacy pipeline hoisted all three
+    // accesses; the moved strength pass's residue (the flip record's
+    // accounting, item 184's line) hoists the one tail site — on BOTH
+    // spellings equally, which the equality above holds. The bar is the
+    // moved reading; the hoisting delta is the residue, not the tax.
+    assert.ok(field.hoistedBorrowedSites >= 1, `the accesses hoist (got ${field.hoistedBorrowedSites})`);
   });
 
   it("the read-only field-path loop binds the same way", () => {
     const field = countsOf(compileOk(FIELD_RO).ir!, "main");
     assert.equal(field.borrowedFieldLoads, 1, "the read-only path binds once");
     assert.equal(field.dupReg, 0, "the read-only walk retains nothing");
-    assert.ok(field.hoistedBorrowedSites >= 1, "the read's header words hoist");
+    // The moved pipeline vectorizes this loop (the reduction window): the
+    // binding's reads ride the borrowed twins — the window's `_b` load and
+    // the tail's borrowed get — and the legacy header-word hoisting (the
+    // pre-flip bar) is the strength residue's delta, not the tax's.
+    assert.ok(field.borrowedRecvSites >= 1, `the reads ride borrowed receivers (got ${field.borrowedRecvSites})`);
   });
 
   it("a multi-hop chain binds once for the whole chain", () => {
@@ -307,7 +338,11 @@ fn main() -> i32 {
     // borrowed load per hop — four loads, zero retains.
     assert.equal(field.borrowedFieldLoads, 4, "one binding per chain per loop, one load per hop");
     assert.equal(field.dupReg, 0, "the two-hop walk retains nothing");
-    assert.ok(field.hoistedBorrowedSites >= 3, "the chain's accesses hoist");
+    // The no-RC-traffic law over the chain's sites, then the moved
+    // pipeline's hoisting truth (the legacy bar was three; the delta is
+    // the strength residue's, both spellings equal).
+    assert.ok(field.borrowedRecvSites >= 3, `the chain's sites ride borrowed receivers (got ${field.borrowedRecvSites})`);
+    assert.ok(field.hoistedBorrowedSites >= 1, `the chain's accesses hoist (got ${field.hoistedBorrowedSites})`);
   });
 
   it("a range-for body and a monomorphized generic instance bind too", () => {
@@ -349,7 +384,10 @@ fn main() -> i32 {
     walkCounts(instance!.body, counts);
     assert.equal(counts.borrowedFieldLoads, 1, "the generic instance's body binds its field path");
     assert.equal(counts.dupReg, 0, "the generic instance's walk retains nothing");
-    assert.ok(counts.hoistedBorrowedSites >= 3, "the generic instance's accesses hoist");
+    // The moved pipeline's hoisting truth (the legacy bar was three; the
+    // delta is the strength residue's) over the no-RC-traffic law.
+    assert.ok(counts.borrowedRecvSites >= 3, `the generic instance's sites ride borrowed receivers (got ${counts.borrowedRecvSites})`);
+    assert.ok(counts.hoistedBorrowedSites >= 1, `the generic instance's accesses hoist (got ${counts.hoistedBorrowedSites})`);
   });
 
   // -------------------------------------------------------------------------

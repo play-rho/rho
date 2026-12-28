@@ -2,7 +2,7 @@
   "schema": "rho-taxes-ab/1",
   "date": "2026-12-28",
   "machine": "darwin arm64 12 cores 24 GiB",
-  "loadAverageAtStart": 47.88,
+  "loadAverageAtStart": 10.47,
   "baselines": {
     "compiler": "workspace @play-rho/compiler (this checkout's build; the A/B sides ride one compiler through the internal switches)",
     "node": "v26.15.0",
@@ -25,7 +25,7 @@
       },
       "cured": {}
     },
-    "thirdTaxNote": "the parameter-bounded loop's row rides every state unchanged — its cure is the vectorizer's per-receiver conjunct law and carries no switch in this record; its baseline-state row is the shape's baseline, not its cure's"
+    "thirdTaxNote": "the parameter-bounded loop's row rides every state unchanged — its cure (the bounds pass's one-time min-length prelude, the per-element checks renamed under the proved window) is always on and carries no switch here; both of its rows measure the cured shape"
   },
   "shapes": {
     "field-path-readwrite": {
@@ -40,59 +40,59 @@
         "baseline": {
           "v8": {
             "minMs": {
-              "fieldpath": 55.3187,
-              "local": 10.095
+              "fieldpath": 54.561,
+              "local": 2.0982
             },
             "ratios": {
-              "tax": 5.4798
+              "tax": 26.0037
             }
           },
           "wasmtime": {
             "minMs": {
-              "fieldpath": 224.89,
-              "local": 26.675
+              "fieldpath": 223.087,
+              "local": 4.46
             },
             "ratios": {
-              "tax": 8.4307
+              "tax": 50.0195
             }
           }
         },
         "cured": {
           "v8": {
             "minMs": {
-              "fieldpath": 10.1788,
-              "local": 10.1144
+              "fieldpath": 2.038,
+              "local": 2.0707
             },
             "ratios": {
-              "tax": 1.0064
+              "tax": 0.9842
             }
           },
           "wasmtime": {
             "minMs": {
-              "fieldpath": 27.056,
-              "local": 26.575
+              "fieldpath": 4.432,
+              "local": 4.53
             },
             "ratios": {
-              "tax": 1.0181
+              "tax": 0.9784
             }
           }
         }
       },
       "v8": {
-        "jsMinMs": 8.7495,
+        "jsMinMs": 8.7636,
         "healthyRounds": 3,
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 0.998,
+            "ratio": 0.986,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.014,
+            "ratio": 0.989,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.004,
+            "ratio": 0.996,
             "verdict": "healthy"
           }
         ]
@@ -102,23 +102,23 @@
         "rounds": [
           {
             "ms": {
-              "baseline/fieldpath": 224.889792,
-              "baseline/local": 26.674584,
-              "cure1/fieldpath": 27.217708,
-              "cure1/local": 26.664042,
-              "cured/fieldpath": 27.056458,
-              "cured/local": 26.825625
+              "baseline/fieldpath": 223.087458,
+              "baseline/local": 4.468583,
+              "cure1/fieldpath": 4.463958,
+              "cure1/local": 4.452458,
+              "cured/fieldpath": 4.432125,
+              "cured/local": 4.531791
             },
             "counted": true
           },
           {
             "ms": {
-              "baseline/local": 26.805166,
-              "cure1/fieldpath": 26.756833,
-              "cure1/local": 26.935625,
-              "cured/fieldpath": 27.164708,
-              "cured/local": 26.575334,
-              "baseline/fieldpath": 226.5715
+              "baseline/local": 4.459875,
+              "cure1/fieldpath": 6.701167,
+              "cure1/local": 4.613375,
+              "cured/fieldpath": 4.451041,
+              "cured/local": 4.530167,
+              "baseline/fieldpath": 224.505417
             },
             "counted": true
           }
@@ -137,59 +137,59 @@
         "baseline": {
           "v8": {
             "minMs": {
-              "fieldpath": 23.8215,
-              "local": 7.9972
+              "fieldpath": 23.8712,
+              "local": 7.7641
             },
             "ratios": {
-              "tax": 2.9787
+              "tax": 3.0746
             }
           },
           "wasmtime": {
             "minMs": {
-              "fieldpath": 110.394,
-              "local": 15.081
+              "fieldpath": 108.358,
+              "local": 15.158
             },
             "ratios": {
-              "tax": 7.3201
+              "tax": 7.1486
             }
           }
         },
         "cured": {
           "v8": {
             "minMs": {
-              "fieldpath": 8.224,
-              "local": 7.9151
+              "fieldpath": 7.778,
+              "local": 7.7802
             },
             "ratios": {
-              "tax": 1.039
+              "tax": 0.9997
             }
           },
           "wasmtime": {
             "minMs": {
-              "fieldpath": 15.107,
-              "local": 14.915
+              "fieldpath": 15.427,
+              "local": 15.262
             },
             "ratios": {
-              "tax": 1.0129
+              "tax": 1.0108
             }
           }
         }
       },
       "v8": {
-        "jsMinMs": 30.055,
+        "jsMinMs": 30.0637,
         "healthyRounds": 3,
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 1.048,
+            "ratio": 1.004,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.033,
+            "ratio": 1.004,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.036,
+            "ratio": 0.992,
             "verdict": "healthy"
           }
         ]
@@ -199,23 +199,23 @@
         "rounds": [
           {
             "ms": {
-              "baseline/fieldpath": 123.13,
-              "baseline/local": 15.113042,
-              "cure1/fieldpath": 15.167666,
-              "cure1/local": 15.068708,
-              "cured/fieldpath": 15.122417,
-              "cured/local": 15.110792
+              "baseline/fieldpath": 115.429583,
+              "baseline/local": 17.097666,
+              "cure1/fieldpath": 15.47675,
+              "cure1/local": 15.50675,
+              "cured/fieldpath": 15.427417,
+              "cured/local": 15.770625
             },
             "counted": true
           },
           {
             "ms": {
-              "baseline/local": 15.08075,
-              "cure1/fieldpath": 15.365958,
-              "cure1/local": 15.036708,
-              "cured/fieldpath": 15.107458,
-              "cured/local": 14.915208,
-              "baseline/fieldpath": 110.394166
+              "baseline/local": 15.158084,
+              "cure1/fieldpath": 15.433334,
+              "cure1/local": 15.092875,
+              "cured/fieldpath": 15.506917,
+              "cured/local": 15.262167,
+              "baseline/fieldpath": 108.357875
             },
             "counted": true
           }
@@ -234,59 +234,59 @@
         "baseline": {
           "v8": {
             "minMs": {
-              "trait": 53.1295,
-              "direct": 1.84
+              "trait": 51.683,
+              "direct": 2.1157
             },
             "ratios": {
-              "tax": 28.8747
+              "tax": 24.4283
             }
           },
           "wasmtime": {
             "minMs": {
-              "trait": 301.134,
-              "direct": 8.381
+              "trait": 295.698,
+              "direct": 4.381
             },
             "ratios": {
-              "tax": 35.9306
+              "tax": 67.4955
             }
           }
         },
         "cured": {
           "v8": {
             "minMs": {
-              "trait": 1.815,
-              "direct": 1.8303
+              "trait": 2.0716,
+              "direct": 2.0863
             },
             "ratios": {
-              "tax": 0.9916
+              "tax": 0.993
             }
           },
           "wasmtime": {
             "minMs": {
-              "trait": 12.16,
-              "direct": 8.031
+              "trait": 4.443,
+              "direct": 4.443
             },
             "ratios": {
-              "tax": 1.5141
+              "tax": 1
             }
           }
         }
       },
       "v8": {
-        "jsMinMs": 8.7667,
+        "jsMinMs": 8.7639,
         "healthyRounds": 3,
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 1.025,
+            "ratio": 1.004,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.044,
+            "ratio": 0.992,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.042,
+            "ratio": 0.997,
             "verdict": "healthy"
           }
         ]
@@ -296,23 +296,23 @@
         "rounds": [
           {
             "ms": {
-              "baseline/trait": 307.435625,
-              "baseline/direct": 8.474334,
-              "cure1/trait": 349.170834,
-              "cure1/direct": 8.036291,
-              "cured/trait": 13.633125,
-              "cured/direct": 8.030917
+              "baseline/trait": 299.892875,
+              "baseline/direct": 4.4325,
+              "cure1/trait": 298.340875,
+              "cure1/direct": 4.419041,
+              "cured/trait": 4.443125,
+              "cured/direct": 4.8275
             },
             "counted": true
           },
           {
             "ms": {
-              "baseline/direct": 8.380583,
-              "cure1/trait": 310.295875,
-              "cure1/direct": 8.205416,
-              "cured/trait": 12.160208,
-              "cured/direct": 8.080792,
-              "baseline/trait": 301.134084
+              "baseline/direct": 4.381375,
+              "cure1/trait": 298.200959,
+              "cure1/direct": 4.617709,
+              "cured/trait": 4.4605,
+              "cured/direct": 4.442958,
+              "baseline/trait": 295.698291
             },
             "counted": true
           }
@@ -331,59 +331,59 @@
         "baseline": {
           "v8": {
             "minMs": {
-              "param": 1.8499,
-              "len": 1.8129
+              "param": 2.0306,
+              "len": 2.0137
             },
             "ratios": {
-              "tax": 1.0204
+              "tax": 1.0084
             }
           },
           "wasmtime": {
             "minMs": {
-              "param": 8.046,
-              "len": 14.099
+              "param": 4.425,
+              "len": 3.845
             },
             "ratios": {
-              "tax": 0.5707
+              "tax": 1.1508
             }
           }
         },
         "cured": {
           "v8": {
             "minMs": {
-              "param": 1.8397,
-              "len": 1.85
+              "param": 2.082,
+              "len": 2.0795
             },
             "ratios": {
-              "tax": 0.9944
+              "tax": 1.0012
             }
           },
           "wasmtime": {
             "minMs": {
-              "param": 8.042,
-              "len": 13.435
+              "param": 4.403,
+              "len": 3.832
             },
             "ratios": {
-              "tax": 0.5986
+              "tax": 1.149
             }
           }
         }
       },
       "v8": {
-        "jsMinMs": 8.764,
+        "jsMinMs": 8.713,
         "healthyRounds": 3,
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 1.049,
+            "ratio": 0.997,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.04,
+            "ratio": 0.982,
             "verdict": "healthy"
           },
           {
-            "ratio": 1.065,
+            "ratio": 0.996,
             "verdict": "healthy"
           }
         ]
@@ -393,23 +393,23 @@
         "rounds": [
           {
             "ms": {
-              "baseline/param": 8.158583,
-              "baseline/len": 14.098958,
-              "cure1/param": 8.051708,
-              "cure1/len": 16.405959,
-              "cured/param": 8.042292,
-              "cured/len": 13.533208
+              "baseline/param": 4.931,
+              "baseline/len": 4.018875,
+              "cure1/param": 4.439833,
+              "cure1/len": 3.896375,
+              "cured/param": 4.451083,
+              "cured/len": 3.832291
             },
             "counted": true
           },
           {
             "ms": {
-              "baseline/len": 15.50625,
-              "cure1/param": 9.253334,
-              "cure1/len": 14.491708,
-              "cured/param": 8.042,
-              "cured/len": 13.435167,
-              "baseline/param": 8.045958
+              "baseline/len": 3.844709,
+              "cure1/param": 4.470458,
+              "cure1/len": 3.875416,
+              "cured/param": 4.402875,
+              "cured/len": 4.235791,
+              "baseline/param": 4.424667
             },
             "counted": true
           }

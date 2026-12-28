@@ -17,9 +17,10 @@
  *   cured    — both on: the tree as it ships.
  *
  * The third tax (the parameter-bounded loop) rides every state unchanged —
- * its cure is the vectorizer's per-receiver min-bound conjunct law (a
- * separate lane's deliverable) and carries no switch here; its row in the
- * baseline state is the recorded baseline of the shape, not of its cure.
+ * its cure (the bounds pass's one-time min-length prelude, the per-element
+ * checks renamed under the proved window) is always on and carries no
+ * switch here; both of its rows measure the cured shape, and the state
+ * axis only names the row's other two cures' levers.
  * The JS TypedArray twin rides the same rounds.
  *
  * The exactness law is the whole system's: every arm of a shape — every
@@ -315,7 +316,7 @@ async function main() {
     exactness: "every arm of a shape — every switch state, both engines — prints the same checksum integer; live objects 0 at exit",
     switchStates: Object.fromEntries(STATES.map((s) => [s.name, s.switches])),
     thirdTaxNote:
-      "the parameter-bounded loop's row rides every state unchanged — its cure is the vectorizer's per-receiver conjunct law and carries no switch in this record; its baseline-state row is the shape's baseline, not its cure's",
+      "the parameter-bounded loop's row rides every state unchanged — its cure (the bounds pass's one-time min-length prelude, the per-element checks renamed under the proved window) is always on and carries no switch here; both of its rows measure the cured shape",
   };
 
   const shared = {
