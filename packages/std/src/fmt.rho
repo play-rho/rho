@@ -186,9 +186,7 @@ fn digitsRadix(v: i64, radix: i32, upper: bool) -> string {
     x = x / r;
   }
   let mut out = "";
-  let mut i = parts.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..parts.len()).rev() {
     out += parts[i];
   }
   out

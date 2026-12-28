@@ -209,39 +209,37 @@ impl Bitset {
   /// empty or inverted range does nothing; a negative `lo` starts at 0; `hi`
   /// above the span grows the set to cover it.
   pub fn setRange(mut self, lo: i32, hi: i32) {
-    let mut a = if lo < 0 {
+    let start = if lo < 0 {
       0
     } else {
       lo
     };
-    if hi <= a {
+    if hi <= start {
       return;
     }
     self.growTo((hi - 1) / 64);
-    while a < hi {
+    for a in start..hi {
       self.words[a / 64] |= 1i64 << a % 64;
-      a += 1;
     }
   }
 
   /// Clear every bit in [lo, hi) within the allocated span (the range is
   /// clamped to it; bits beyond the span are already clear) and trim.
   pub fn clearRange(mut self, lo: i32, hi: i32) {
-    let mut a = if lo < 0 {
+    let start = if lo < 0 {
       0
     } else {
       lo
     };
     let top = self.words.len() * 64;
-    let mut b = if hi > top {
+    let end = if hi > top {
       top
     } else {
       hi
     };
-    while a < b {
+    for a in start..end {
       let bit = 1i64 << a % 64;
       self.words[a / 64] &= bit ^ -1i64;
-      a += 1;
     }
     self.trim();
   }
@@ -255,8 +253,7 @@ impl Bitset {
       b.words.len()
     };
     let mut words: Array[i64] = Array.new();
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       let av: i64 = if i < self.words.len() {
         self.words[i]
       } else {
@@ -268,7 +265,6 @@ impl Bitset {
         0
       };
       words.push(av | bv);
-      i += 1;
     }
     let mut out = Bitset { words };
     out.trim();

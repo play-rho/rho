@@ -309,10 +309,8 @@ pub fn overReader(mut r: dyn traits.Reader) -> Reader {
 // keeps the copy).
 fn sliceOf(b: Bytes, at: i32, n: i32) -> Bytes {
   let mut out = Bytes.new(n);
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     out.push(b[at + i]);
-    i += 1;
   }
   out
 }
@@ -632,10 +630,8 @@ impl Reader {
     match self.scanPull(want) {
       Some(end) => {
         let mut out = Bytes.new(end + 1 - self.pos);
-        let mut i = self.pos;
-        while i <= end {
+        for i in self.pos..=end {
           out.push(self.byteAt(i));
-          i += 1;
         }
         self.consumeTo(end + 1);
         Ok(out)
@@ -809,11 +805,9 @@ impl Reader {
   /// Eight bytes little-endian as the two's-complement i64 the bits spell.
   pub fn readU64LE(mut self) -> Result[i64, IoErr] {
     let mut v: i64 = 0;
-    let mut k = 0;
-    while k < 8 {
+    for k in 0..8 {
       let b = self.readByte()?;
       v = v | (b & 0xFF) as i64 << k * 8;
-      k += 1;
     }
     Ok(v)
   }

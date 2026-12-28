@@ -55,10 +55,8 @@ fn ticketValue(t: i32) -> i32 {
 
 fn serialLedger() -> i32 {
   let mut sum = 0;
-  let mut t = 0;
-  while t < TICKETS {
+  for t in 0..TICKETS {
     sum += ticketValue(t);
-    t += 1;
   }
   sum
 }
@@ -91,10 +89,8 @@ fn run() -> i32 {
   // The join, in ticket order: the log's cells replayed the way the
   // tickets were issued — the workload's own order.
   let mut replay = 0;
-  let mut t = 0;
-  while t < TICKETS {
+  for t in 0..TICKETS {
     replay += atomic.loadI32(db + LOG + t * 4);
-    t += 1;
   }
   let want = serialLedger();
   let got = balance.load();

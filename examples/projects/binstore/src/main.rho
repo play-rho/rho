@@ -17,13 +17,11 @@ import "std/fmt";
 // One id lookup over the ledger view: the row's fields, or "absent".
 fn lookup(all: Slice[byte], want: i32) -> string {
   let records = all.len() / 8;
-  let mut r = 0;
-  while r < records {
+  for r in 0..records {
     let rec = all[r * 8..r * 8 + 8];
     if record.idAt(rec) == want {
       return "qty ${record.qtyAt(rec)}, weight ${record.weightAt(rec)}";
     }
-    r += 1;
   }
   "absent"
 }
@@ -55,8 +53,7 @@ fn main() -> i32 {
   let mut reportWeight = 0i64;
   let mut heaviest = 0;
   let mut heavyWeight = 0;
-  let mut r = 0;
-  while r < records {
+  for r in 0..records {
     let rec = all[r * 8..r * 8 + 8];
     let id = record.idAt(rec);
     let qty = record.qtyAt(rec);
@@ -68,7 +65,6 @@ fn main() -> i32 {
       heavyWeight = weight;
       heaviest = id;
     }
-    r += 1;
   }
 
   // The report's sum and the library's walk answer the same total —

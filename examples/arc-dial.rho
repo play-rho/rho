@@ -42,8 +42,7 @@ fn main() {
   // The twelve tick marks: short radial butt-cap strokes from radius 19
   // out to 23.5, one strokePath call each, at the clock's own angles.
   let mut tickPixels = 0;
-  let mut k = 0;
-  while k < 12 {
+  for k in 0..12 {
     let a = math.pi() / 2.0 + k as f64 * math.pi() / 6.0;
     let xa = 32.0 + 19.0 * math.cos(a);
     let ya = 32.0 + 19.0 * math.sin(a);
@@ -73,7 +72,6 @@ fn main() {
         return;
       },
     }
-    k += 1;
   }
   // The gauge sweep: a 120-degree arc of the radius-15 circle walked as
   // one open path, butt caps, stroked at width 3. Its two endpoints are

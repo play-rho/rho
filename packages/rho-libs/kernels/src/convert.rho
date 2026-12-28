@@ -296,7 +296,7 @@ pub fn encodeF8e5m2(x: f32) -> byte {
 ///
 /// - **Scalar** — the scalar conversion expands inline per cell through
 ///   the compiler's half-float lowering; the lane transcription and its
-///   measured fraction of the memory copy are the lane-conversion
+///   measured fraction of the memory copy are the lane conversion
 ///   slice's record.
 ///
 /// # Params
@@ -370,7 +370,7 @@ pub fn f16ToF32(src: Slice[f16]) -> Result[Array[f32], vector.KerErr] {
 ///
 /// - **Scalar** — the scalar conversion expands inline per cell through
 ///   the compiler's half-float lowering (the lane transcription's record
-///   is the lane-conversion slice's).
+///   is the lane conversion slice's).
 ///
 /// # Params
 ///

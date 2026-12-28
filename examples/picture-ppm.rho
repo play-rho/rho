@@ -14,17 +14,13 @@ import "graphics/image";
 
 fn main() {
   let mut img = image.newImage(8, 8);
-  let mut y = 0;
-  while y < 8 {
-    let mut x = 0;
-    while x < 8 {
+  for y in 0..8 {
+    for x in 0..8 {
       let at = (y * 8 + x) * 3;
       img.pixels[at] = 33 + x * 11 % 94;
       img.pixels[at + 1] = 33 + y * 11 % 94;
       img.pixels[at + 2] = 33 + (x + y) * 6 % 94;
-      x += 1;
     }
-    y += 1;
   }
   let ppm = image.writePpm(img);
   for v in ppm {

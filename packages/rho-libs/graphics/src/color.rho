@@ -500,14 +500,12 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
   let mut vals: Array[i32] = Array.new(4);
   if digits == 3 {
     // #RGB: one digit per channel, doubled (the CSS shorthand law).
-    let mut i = 0;
-    while i < 3 {
+    for i in 0..3 {
       let d = hex.digitVal(cs[i + 1] as i32);
       if d < 0 {
         return Err(ColorErr { msg: "invalid hex digit", pos: i + 1 });
       }
       vals.push(d << 4 | d);
-      i += 1;
     }
   } else {
     // #RRGGBB / #RRGGBBAA: two digits per channel, high nibble first.
@@ -949,8 +947,7 @@ fn ansiRgb(i: i32) -> (i32, i32, i32) {
 fn nearestPalette(r: i32, g: i32, b: i32, n: i32) -> i32 {
   let mut best = -1;
   let mut bestD = 0;
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     let p = ansiRgb(i);
     let dr = p.0 - r;
     let dg = p.1 - g;
@@ -960,7 +957,6 @@ fn nearestPalette(r: i32, g: i32, b: i32, n: i32) -> i32 {
       best = i;
       bestD = d;
     }
-    i += 1;
   }
   best
 }

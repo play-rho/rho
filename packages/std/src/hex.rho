@@ -171,15 +171,14 @@ fn width32(v: i32) -> i32 {
 /// one-line word form.
 pub fn encodeI32(v: i32, digits: i32 = 8, upper: bool = false) -> string {
   let sig = width32(v);
-  let mut k = if digits > sig {
+  let top = if digits > sig {
     digits
   } else {
     sig
   };
   let mut out = "";
-  while k > 0 {
+  for k in (1..=top).rev() {
     out += "${digitChar((v as u32 >> (k * 4 - 4)) as i32 & 0xF, upper) as byte as char}";
-    k -= 1;
   }
   out
 }
@@ -221,15 +220,14 @@ fn width64(v: i64) -> i32 {
 /// `digits` is 16 (the full double word), `upper` false.
 pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
   let sig = width64(v);
-  let mut k = if digits > sig {
+  let top = if digits > sig {
     digits
   } else {
     sig
   };
   let mut out = "";
-  while k > 0 {
+  for k in (1..=top).rev() {
     out += "${digitChar((v as u64 >> ((k * 4 - 4) as i64)) as i32 & 0xF, upper) as byte as char}";
-    k -= 1;
   }
   out
 }

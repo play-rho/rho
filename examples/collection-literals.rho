@@ -55,10 +55,8 @@ fn main() {
   // pushes never reallocate, while the plain form doubles its buffer
   // from 8 bytes as it grows.
   let mut b: Bytes = Bytes.new(4096);
-  let mut i = 0;
-  while i < 4096 {
+  for _ in 0..4096 {
     b.push(72);
-    i += 1;
   }
 
   println("array ${a.len()}, map ${m.len()}, set ${s.len()}, bytes ${b.len()}");

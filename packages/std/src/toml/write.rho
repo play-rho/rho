@@ -321,9 +321,7 @@ fn writeDocTable(entries: Array[Entry], path: Array[Bytes], mut out: Bytes) {
         t2.idx = cur + 1;
         stack.push(t2);
         let n = items.len();
-        let mut i = n;
-        while i > 0 {
-          i -= 1;
+        for i in (0..n).rev() {
           let elem = items[i];
           match elem {
             TomlValue.Table(childEntries) => {

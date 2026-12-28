@@ -416,12 +416,10 @@ impl Table {
   pub fn seqs(self) -> Array[i64] {
     let mut out: Array[i64] = Array.new();
     let n = self.reqs.len();
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       if self.liveAt(i) {
         out.push(self.reqs[i].seq);
       }
-      i += 1;
     }
     out
   }
@@ -430,12 +428,10 @@ impl Table {
   pub fn names(self) -> Array[string] {
     let mut out: Array[string] = Array.new();
     let n = self.reqs.len();
-    let mut i = 0;
-    while i < n {
+    for i in 0..n {
       if self.liveAt(i) {
         out.push(self.reqs[i].name);
       }
-      i += 1;
     }
     out
   }
@@ -635,10 +631,8 @@ impl Stream {
 // its own private twin; this unit stays self-contained over `Bytes`).
 fn sliceBytes(b: Bytes, at: i32, n: i32) -> Bytes {
   let mut out = Bytes.new(n);
-  let mut k = 0;
-  while k < n {
+  for k in 0..n {
     out.push(b[at + k]);
-    k += 1;
   }
   out
 }

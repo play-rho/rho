@@ -81,9 +81,7 @@ fn emitAst(mut prog: Array[Cell], a: Ast, patLen: i32) -> Result[Frag, RegexErr]
       parts.push(curAst);
       let mut entry = -1;
       let mut outs: Array[i32] = Array.new();
-      let mut i = parts.len();
-      while i > 0 {
-        i -= 1;
+      for i in (0..parts.len()).rev() {
         let f = emitAst(prog, parts[i], patLen)?;
         if entry == -1 {
           entry = f.entry;

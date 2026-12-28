@@ -153,9 +153,7 @@ pub fn toDecimalString(a: Array[i64]) -> string {
     chunks.push(dm.1 as i32);
   }
   let mut out = "";
-  let mut i = chunks.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..chunks.len()).rev() {
     if i == chunks.len() - 1 {
       out += "${chunks[i]}";
     } else {
@@ -194,9 +192,7 @@ pub fn toDigits(a: Array[i64]) -> Array[byte] {
     }
   }
   let mut out: Array[byte] = Array.new();
-  let mut i = rev.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..rev.len()).rev() {
     out.push(rev[i]);
   }
   out
@@ -347,9 +343,7 @@ pub fn compare(a: Array[i64], b: Array[i64]) -> i32 {
     }
     return 1;
   }
-  let mut i = a.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..a.len()).rev() {
     let x = a[i];
     let y = b[i];
     if x < y {
@@ -473,9 +467,8 @@ pub fn divmodBig(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
   }
   let mut quo: Array[i64] = Array.new();
   let mut rem: Array[i64] = Array.new();
-  let mut k = bitLen(a);
-  while k > 0 {
-    k -= 1;
+  let bits = bitLen(a);
+  for k in (0..bits).rev() {
     rem = shl(rem, 1);
     let bit = a[k / 30] >> k % 30 & 1;
     if bit == 1 {
@@ -529,9 +522,7 @@ pub fn divmodSmall(mut a: Array[i64], d: i64) -> (Array[i64], i64) {
     return outPair;
   }
   let mut rem: i64 = 0;
-  let mut i = a.len();
-  while i > 0 {
-    i -= 1;
+  for i in (0..a.len()).rev() {
     let cur = rem << 30 | a[i];
     let q = cur / d;
     rem = cur % d;

@@ -447,19 +447,16 @@ pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
   // presized here (the known-size-builder law, std/bytesio) and the copy
   // below never reallocates.
   let mut n = 0;
-  let mut i = from;
-  while i < to {
+  for i in (from..to).step(2) {
     let s = p.segs[i];
     if s < 0 {
       n += 1;
     } else {
       n += p.segs[i + 1] - s;
     }
-    i += 2;
   }
   out = Bytes.new(n);
-  i = from;
-  while i < to {
+  for i in (from..to).step(2) {
     let s = p.segs[i];
     let e = p.segs[i + 1];
     if s < 0 {
@@ -469,7 +466,6 @@ pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
         out.push(src[b]);
       }
     }
-    i += 2;
   }
   out
 }
@@ -560,8 +556,7 @@ fn outCapHint(src: Bytes, fields: i32, records: i32) -> i32 {
 fn pushField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
   let from = p.fieldOff[f];
   let to = p.fieldOff[f + 1];
-  let mut i = from;
-  while i < to {
+  for i in (from..to).step(2) {
     let s = p.segs[i];
     let e = p.segs[i + 1];
     if s < 0 {
@@ -569,7 +564,6 @@ fn pushField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
     } else {
       pushEscapedRange(src, s, e, out);
     }
-    i += 2;
   }
 }
 
@@ -652,8 +646,7 @@ pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
 fn fieldNeedsQuotes(src: Bytes, p: CsvPlan, f: i32) -> bool {
   let from = p.fieldOff[f];
   let to = p.fieldOff[f + 1];
-  let mut i = from;
-  while i < to {
+  for i in (from..to).step(2) {
     let s = p.segs[i];
     if s < 0 {
       // A literal quote from "" unescaping.
@@ -666,7 +659,6 @@ fn fieldNeedsQuotes(src: Bytes, p: CsvPlan, f: i32) -> bool {
         return true;
       }
     }
-    i += 2;
   }
   false
 }
@@ -677,8 +669,7 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
   if !fieldNeedsQuotes(src, p, f) {
     let from = p.fieldOff[f];
     let to = p.fieldOff[f + 1];
-    let mut i = from;
-    while i < to {
+    for i in (from..to).step(2) {
       let s = p.segs[i];
       if s >= 0 {
         let e = p.segs[i + 1];
@@ -686,15 +677,13 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
           out.push(src[b]);
         }
       }
-      i += 2;
     }
     return;
   }
   out.push(0x22);
   let from = p.fieldOff[f];
   let to = p.fieldOff[f + 1];
-  let mut i = from;
-  while i < to {
+  for i in (from..to).step(2) {
     let s = p.segs[i];
     let e = p.segs[i + 1];
     if s < 0 {
@@ -709,7 +698,6 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
         }
       }
     }
-    i += 2;
   }
   out.push(0x22);
 }

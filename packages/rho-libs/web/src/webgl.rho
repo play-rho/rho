@@ -1077,10 +1077,7 @@ impl Ctx {
     let mut out: Array[i32] = Array.new();
     for i in 0..n {
       let at = i * 4;
-      out.push(
-        scratch.get(at) as i32 | scratch.get(at + 1) << 8 | scratch.get(at + 2) << 16 |
-          scratch.get(at + 3) << 24,
-      );
+      out.push(scratch.loadU32(at) as i32);
     }
     Ok(out)
   }
@@ -1098,9 +1095,7 @@ impl Ctx {
     let mut out: Array[f32] = Array.new();
     for i in 0..n {
       let at = i * 4;
-      let bits = scratch.get(at) as i32 | scratch.get(at + 1) << 8 | scratch.get(at + 2) << 16 |
-        scratch.get(at + 3) << 24;
-      out.push(f32.fromBits(bits));
+      out.push(f32.fromBits(scratch.loadU32(at) as i32));
     }
     Ok(out)
   }
