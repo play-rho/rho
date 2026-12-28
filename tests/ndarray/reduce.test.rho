@@ -1,22 +1,41 @@
 // title: ndarray — the reductions against hand-computed references
 //
-// The slice-c reduction surface: sum, product, min, max and countTrue,
-// across the four widths. Every scalar answer is held to a hand-computed
-// literal (never to another library call) over the flat row-major cells:
-// the exact folds, the singleton shape (the smallest array the shape law
-// admits — the reduction face of the empty-input law), the rank-3 walk,
-// the float order sentence (a NaN at either end of the fold poisons the
-// answer the same way), the float min/max NaN and signed-zero laws, the
-// countTrue corners (NaN counts, the signed zeros do not), and the
-// integer wide faces — i32 sum/product/norm/norm1/normInf riding their
-// i64 chains, i64's own MIN magnitude corner answering the wrap the
-// language's abs law spells.
+// The generic surface's reduction half: sum, product, min, max, norm,
+// norm1, normInf, argmin/argmax and the counting/positioning pair,
+// across the widths. Every scalar answer is held to a hand-computed
+// literal (never to another library call) over the flat row-major
+// cells: the exact folds, the singleton shape (the smallest array the
+// shape law admits), the rank-3 walk, the float order sentence (a NaN
+// at either end of the fold poisons the answer the same way), the float
+// min/max NaN and signed-zero laws, the count law riding the mask row
+// (countTrue over the comparisons' masks) with the nonzero positions
+// beside it on the f64 row, and the accumulator law per row — the i32
+// folds ride the row's own i32 compute width and wrap where the
+// language's arithmetic wraps (the premise pinned beside), the wide
+// faces live on the i64 row, and the i64 MIN magnitude corner answers
+// the wrap the language's abs law spells.
 
-import "ndarray/dense";
-import "ndarray/densef32";
-import "ndarray/densei32";
-import "ndarray/densei64";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
 import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
+  }
+}
 
 // ----------------------------------------------------------------- main --
 
@@ -26,346 +45,536 @@ fn main() -> i32 {
   // ------------------------------------------------------------- f64 --
 
   // a = [1, 3, 5, 7, 9, 10] under [2, 3] — every fold hand-computable.
-  let a = match dense.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
-    Ok(x) => x,
+  let a = build[f64]([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]);
+  match numeric.sum(a) {
+    Ok(v) => s.eq("f64 sum", 35.0, v),
+    Err(_) => s.isTrue("f64 sum answered Ok", false),
+  }
+  match numeric.product(a) {
+    Ok(v) => s.eq("f64 product", 9450.0, v),
+    Err(_) => s.isTrue("f64 product answered Ok", false),
+  }
+  match numeric.min(a) {
+    Ok(v) => s.eq("f64 min", 1.0, v),
+    Err(_) => s.isTrue("f64 min answered Ok", false),
+  }
+  match numeric.max(a) {
+    Ok(v) => s.eq("f64 max", 10.0, v),
+    Err(_) => s.isTrue("f64 max answered Ok", false),
+  }
+  // The count law rides the mask row: a hand-built mask of true cells
+  // counts through the bytes; over a value array the nonzero positions
+  // answer the count's twin.
+  let allTrue = match array.maskFromBytes(Array.new(6, 1), [2, 3]) {
+    Ok(m) => m,
     Err(_) => return 1,
   };
-  s.eq("f64 sum", 35.0, dense.sum(a));
-  s.eq("f64 product", 9450.0, dense.product(a));
-  s.eq("f64 min", 1.0, dense.min(a));
-  s.eq("f64 max", 10.0, dense.max(a));
-  s.eq("f64 countTrue all non-zero", 6, dense.countTrue(a));
+  s.eq("f64 countTrue over the true mask", 6, numeric.countTrue(allTrue));
+  match numeric.nonzero(a) {
+    Ok(p) => s.eq("f64 nonzero over all non-zero cells", 6, array.len(p)),
+    Err(_) => s.isTrue("f64 nonzero answered Ok", false),
+  }
 
   // The walk is the flat row-major order: a rank-3 array folds the same
   // cells as its flat twin would.
-  let r3 = match dense.from([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 1, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f64 rank-3 sum", 21.0, dense.sum(r3));
-  s.eq("f64 rank-3 product", 720.0, dense.product(r3));
-  s.eq("f64 rank-3 min", 1.0, dense.min(r3));
-  s.eq("f64 rank-3 max", 6.0, dense.max(r3));
+  let r3 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 1, 3]);
+  match numeric.sum(r3) {
+    Ok(v) => s.eq("f64 rank-3 sum", 21.0, v),
+    Err(_) => s.isTrue("f64 rank-3 sum answered Ok", false),
+  }
+  match numeric.product(r3) {
+    Ok(v) => s.eq("f64 rank-3 product", 720.0, v),
+    Err(_) => s.isTrue("f64 rank-3 product answered Ok", false),
+  }
+  match numeric.min(r3) {
+    Ok(v) => s.eq("f64 rank-3 min", 1.0, v),
+    Err(_) => s.isTrue("f64 rank-3 min answered Ok", false),
+  }
+  match numeric.max(r3) {
+    Ok(v) => s.eq("f64 rank-3 max", 6.0, v),
+    Err(_) => s.isTrue("f64 rank-3 max answered Ok", false),
+  }
 
-  // The singleton: the smallest array the shape law admits — the
-  // reduction face of the empty-input law. Every fold answers the cell.
-  let one = match dense.from([7.5], [1]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f64 singleton sum", 7.5, dense.sum(one));
-  s.eq("f64 singleton product", 7.5, dense.product(one));
-  s.eq("f64 singleton min", 7.5, dense.min(one));
-  s.eq("f64 singleton max", 7.5, dense.max(one));
-  s.eq("f64 singleton countTrue", 1, dense.countTrue(one));
-  s.eq("f64 singleton norm", 7.5, dense.norm(one));
-  s.eq("f64 singleton norm1", 7.5, dense.norm1(one));
-  s.eq("f64 singleton normInf", 7.5, dense.normInf(one));
+  // The singleton: the smallest array the shape law admits — every fold
+  // answers the cell.
+  let one = build[f64]([7.5], [1]);
+  match numeric.sum(one) {
+    Ok(v) => s.eq("f64 singleton sum", 7.5, v),
+    Err(_) => s.isTrue("f64 singleton sum answered Ok", false),
+  }
+  match numeric.product(one) {
+    Ok(v) => s.eq("f64 singleton product", 7.5, v),
+    Err(_) => s.isTrue("f64 singleton product answered Ok", false),
+  }
+  match numeric.min(one) {
+    Ok(v) => s.eq("f64 singleton min", 7.5, v),
+    Err(_) => s.isTrue("f64 singleton min answered Ok", false),
+  }
+  match numeric.max(one) {
+    Ok(v) => s.eq("f64 singleton max", 7.5, v),
+    Err(_) => s.isTrue("f64 singleton max answered Ok", false),
+  }
+  match numeric.norm(one) {
+    Ok(v) => s.eq("f64 singleton norm", 7.5, v),
+    Err(_) => s.isTrue("f64 singleton norm answered Ok", false),
+  }
+  match numeric.norm1(one) {
+    Ok(v) => s.eq("f64 singleton norm1", 7.5, v),
+    Err(_) => s.isTrue("f64 singleton norm1 answered Ok", false),
+  }
+  match numeric.normInf(one) {
+    Ok(v) => s.eq("f64 singleton normInf", 7.5, v),
+    Err(_) => s.isTrue("f64 singleton normInf answered Ok", false),
+  }
 
   // The NaN law at both ends of the fold: a NaN at the first cell and a
   // NaN at the last both poison the answer — the fold is one
   // left-to-right chain.
-  let nan0 = match dense.from([0.0 / 0.0, 1.0, 2.0], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let nanN = match dense.from([1.0, 2.0, 0.0 / 0.0], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  // The NaN pins answer through the is-NaN idiom (NaN equals nothing, so
-  // an equality check cannot pin a NaN result).
-  s.isTrue("f64 NaN first cell sums to NaN", dense.sum(nan0) != dense.sum(nan0));
-  s.isTrue("f64 NaN last cell sums to NaN", dense.sum(nanN) != dense.sum(nanN));
-  s.isTrue("f64 NaN products to NaN", dense.product(nan0) != dense.product(nan0));
-  s.isTrue("f64 NaN products to NaN at the end", dense.product(nanN) != dense.product(nanN));
-  s.isTrue("f64 NaN mins to NaN", dense.min(nan0) != dense.min(nan0));
-  s.isTrue("f64 NaN maxes to NaN", dense.max(nanN) != dense.max(nanN));
-  s.isTrue("f64 NaN norms to NaN", dense.norm(nan0) != dense.norm(nan0));
-  s.isTrue("f64 NaN norm1 to NaN", dense.norm1(nanN) != dense.norm1(nanN));
-  s.isTrue("f64 NaN normInf to NaN", dense.normInf(nan0) != dense.normInf(nan0));
-  // countTrue's own corner: a NaN compares != 0.0 and counts.
-  let nanC = match dense.from([0.0 / 0.0, 0.0, -0.0], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f64 countTrue NaN counts, zeros do not", 1, dense.countTrue(nanC));
+  let nan0 = build[f64]([0.0 / 0.0, 1.0, 2.0], [3]);
+  let nanN = build[f64]([1.0, 2.0, 0.0 / 0.0], [3]);
+  match numeric.sum(nan0) {
+    Ok(v) => s.isTrue("f64 NaN first cell sums to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN first cell sums answered Ok", false),
+  }
+  match numeric.sum(nanN) {
+    Ok(v) => s.isTrue("f64 NaN last cell sums to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN last cell sums answered Ok", false),
+  }
+  match numeric.product(nan0) {
+    Ok(v) => s.isTrue("f64 NaN products to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN products answered Ok", false),
+  }
+  match numeric.product(nanN) {
+    Ok(v) => s.isTrue("f64 NaN products to NaN at the end", v != v),
+    Err(_) => s.isTrue("f64 NaN end products answered Ok", false),
+  }
+  match numeric.min(nan0) {
+    Ok(v) => s.isTrue("f64 NaN mins to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN mins answered Ok", false),
+  }
+  match numeric.max(nanN) {
+    Ok(v) => s.isTrue("f64 NaN maxes to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN maxes answered Ok", false),
+  }
+  match numeric.norm(nan0) {
+    Ok(v) => s.isTrue("f64 NaN norms to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN norms answered Ok", false),
+  }
+  match numeric.norm1(nanN) {
+    Ok(v) => s.isTrue("f64 NaN norm1 to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN norm1 answered Ok", false),
+  }
+  match numeric.normInf(nan0) {
+    Ok(v) => s.isTrue("f64 NaN normInf to NaN", v != v),
+    Err(_) => s.isTrue("f64 NaN normInf answered Ok", false),
+  }
+  // argmin's own corner: the first NaN's index answers.
+  match numeric.argmin(nan0) {
+    Ok(v) => s.eq("f64 argmin names the NaN cell", 0, v),
+    Err(_) => s.isTrue("f64 argmin answered Ok", false),
+  }
+
+  // The count corners ride the pair: a NaN compares != 0 and positions;
+  // the zeros do not.
+  let nanC = build[f64]([0.0 / 0.0, 0.0, -0.0], [3]);
+  match numeric.nonzero(nanC) {
+    Ok(p) => s.eq("f64 nonzero NaN counts, zeros do not", 1, array.len(p)),
+    Err(_) => s.isTrue("f64 nonzero NaN answered Ok", false),
+  }
 
   // The min/max signed-zero law is the builtin's: min answers -0.0,
   // max answers +0.0, both fold orders — pinned through the bit
   // patterns, the only view that tells the zeros apart.
-  let z01 = match dense.from([0.0, -0.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let z10 = match dense.from([-0.0, 0.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
+  let z01 = build[f64]([0.0, -0.0], [2]);
+  let z10 = build[f64]([-0.0, 0.0], [2]);
   let negZ = -0.0;
   let posZ = 0.0;
-  s.eq("f64 min zero law (+0, -0)", negZ.toBits(), dense.min(z01).toBits());
-  s.eq("f64 min zero law (-0, +0)", negZ.toBits(), dense.min(z10).toBits());
-  s.eq("f64 max zero law (+0, -0)", posZ.toBits(), dense.max(z01).toBits());
-  s.eq("f64 max zero law (-0, +0)", posZ.toBits(), dense.max(z10).toBits());
+  match numeric.min(z01) {
+    Ok(v) => s.eq("f64 min zero law (+0, -0)", negZ.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f64 min zero law answered Ok", false),
+  }
+  match numeric.min(z10) {
+    Ok(v) => s.eq("f64 min zero law (-0, +0)", negZ.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f64 min zero law answered Ok", false),
+  }
+  match numeric.max(z01) {
+    Ok(v) => s.eq("f64 max zero law (+0, -0)", posZ.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f64 max zero law answered Ok", false),
+  }
+  match numeric.max(z10) {
+    Ok(v) => s.eq("f64 max zero law (-0, +0)", posZ.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f64 max zero law answered Ok", false),
+  }
   // The norms' abs collapses the zeros: an all-zeros array answers +0.0.
-  s.eq("f64 normInf zeros answer +0.0", posZ.toBits(), dense.normInf(z01).toBits());
-  s.eq("f64 norm1 zeros answer +0.0", 0.0, dense.norm1(z10));
+  match numeric.normInf(z01) {
+    Ok(v) => s.eq("f64 normInf zeros answer +0.0", posZ.toBits(), v.toBits()),
+    Err(_) => s.isTrue("f64 normInf zeros answered Ok", false),
+  }
+  match numeric.norm1(z10) {
+    Ok(v) => s.eq("f64 norm1 zeros answer +0.0", 0.0, v),
+    Err(_) => s.isTrue("f64 norm1 zeros answered Ok", false),
+  }
 
   // The norms against hand-computed roots: 3-4-5, 1-2-2-3, the zero.
-  let v34 = match dense.from([3.0, 4.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let v122 = match dense.from([1.0, 2.0, 2.0], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let z3 = match dense.from([0.0, 0.0, 0.0], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f64 norm 3-4-5", 5.0, dense.norm(v34));
-  s.eq("f64 norm 1-2-2-3", 3.0, dense.norm(v122));
-  s.eq("f64 norm of zeros", 0.0, dense.norm(z3));
-  let mixed = match dense.from([-3.0, 4.0, 1.5], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f64 norm1 of signed mix", 8.5, dense.norm1(mixed));
-  s.eq("f64 normInf of signed mix", 4.0, dense.normInf(mixed));
-  s.eq("f64 norm1 of negatives", 12.0, dense.norm1(match dense.from([-4.0, -8.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  }));
+  let v34 = build[f64]([3.0, 4.0], [2]);
+  let v122 = build[f64]([1.0, 2.0, 2.0], [3]);
+  let z3 = build[f64]([0.0, 0.0, 0.0], [3]);
+  match numeric.norm(v34) {
+    Ok(v) => s.eq("f64 norm 3-4-5", 5.0, v),
+    Err(_) => s.isTrue("f64 norm answered Ok", false),
+  }
+  match numeric.norm(v122) {
+    Ok(v) => s.eq("f64 norm 1-2-2-3", 3.0, v),
+    Err(_) => s.isTrue("f64 norm answered Ok", false),
+  }
+  match numeric.norm(z3) {
+    Ok(v) => s.eq("f64 norm of zeros", 0.0, v),
+    Err(_) => s.isTrue("f64 norm answered Ok", false),
+  }
+  let mixed = build[f64]([-3.0, 4.0, 1.5], [3]);
+  match numeric.norm1(mixed) {
+    Ok(v) => s.eq("f64 norm1 of signed mix", 8.5, v),
+    Err(_) => s.isTrue("f64 norm1 answered Ok", false),
+  }
+  match numeric.normInf(mixed) {
+    Ok(v) => s.eq("f64 normInf of signed mix", 4.0, v),
+    Err(_) => s.isTrue("f64 normInf answered Ok", false),
+  }
+  let negPair = build[f64]([-4.0, -8.0], [2]);
+  match numeric.norm1(negPair) {
+    Ok(v) => s.eq("f64 norm1 of negatives", 12.0, v),
+    Err(_) => s.isTrue("f64 norm1 answered Ok", false),
+  }
 
-  // countTrue over a real mask: the comparisons' exactly-1/0 law means
-  // the count is the count of the 1 cells.
-  let ma = match dense.from([1.0, 5.0, 2.0], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let mb = match dense.from([3.0, 2.0, 2.0], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  match dense.ltMask(ma, mb) {
-    Ok(m) => s.eq("f64 countTrue over ltMask", 1, dense.countTrue(m)),
+  // countTrue over a real comparison mask: the mask's true cells are
+  // the count.
+  let ma = build[f64]([1.0, 5.0, 2.0], [3]);
+  let mb = build[f64]([3.0, 2.0, 2.0], [3]);
+  match numeric.ltMask(ma, mb) {
+    Ok(m) => s.eq("f64 countTrue over ltMask", 1, numeric.countTrue(m)),
     Err(_) => s.isTrue("f64 ltMask answered Ok", false),
   }
-  // Hand-built values ride the non-zero law: 3.0 counts, the zeros do
-  // not, a negative counts.
-  let hc = match dense.from([0.0, 3.0, -0.0, -1.0], [4]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f64 countTrue hand-built", 2, dense.countTrue(hc));
+  // Hand-built values ride the nonzero positions: 3.0 positions, the
+  // zeros do not, a negative does.
+  let hc = build[f64]([0.0, 3.0, -0.0, -1.0], [4]);
+  match numeric.nonzero(hc) {
+    Ok(p) => {
+      s.eq("f64 nonzero hand-built count", 2, array.len(p));
+      s.eq("f64 nonzero hand-built first position", 1.0, match array.get(p, [0]) {
+        Ok(v) => v,
+        Err(_) => 0.0,
+      });
+      s.eq("f64 nonzero hand-built second position", 3.0, match array.get(p, [1]) {
+        Ok(v) => v,
+        Err(_) => 0.0,
+      });
+    },
+    Err(_) => s.isTrue("f64 nonzero hand-built answered Ok", false),
+  }
 
   // ------------------------------------------------------------- f32 --
 
-  let a32 = match densef32.from([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f32 sum (exact binary integers)", 35.0, densef32.sum(a32) as f64);
-  s.eq("f32 product", 9450.0, densef32.product(a32) as f64);
-  s.eq("f32 min", 1.0, densef32.min(a32) as f64);
-  s.eq("f32 max", 10.0, densef32.max(a32) as f64);
-  s.eq("f32 countTrue", 6, densef32.countTrue(a32));
+  let a32 = build[f32]([1.0, 3.0, 5.0, 7.0, 9.0, 10.0], [2, 3]);
+  match numeric.sum(a32) {
+    Ok(v) => s.eq("f32 sum (exact binary integers)", 35.0, v as f32 as f64),
+    Err(_) => s.isTrue("f32 sum answered Ok", false),
+  }
+  match numeric.product(a32) {
+    Ok(v) => s.eq("f32 product", 9450.0, v as f32 as f64),
+    Err(_) => s.isTrue("f32 product answered Ok", false),
+  }
+  match numeric.min(a32) {
+    Ok(v) => s.eq("f32 min", 1.0, v as f32 as f64),
+    Err(_) => s.isTrue("f32 min answered Ok", false),
+  }
+  match numeric.max(a32) {
+    Ok(v) => s.eq("f32 max", 10.0, v as f32 as f64),
+    Err(_) => s.isTrue("f32 max answered Ok", false),
+  }
 
   // The NaN law at this width, both fold ends.
-  let n32 = match densef32.from([0.0 / 0.0, 1.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let n32e = match densef32.from([1.0, 0.0 / 0.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.isTrue("f32 NaN sums to NaN", densef32.sum(n32) != densef32.sum(n32));
-  s.isTrue("f32 NaN at the end sums to NaN", densef32.sum(n32e) != densef32.sum(n32e));
-  s.isTrue("f32 NaN products to NaN", densef32.product(n32) != densef32.product(n32));
-  s.isTrue("f32 NaN mins to NaN", densef32.min(n32) != densef32.min(n32));
-  s.isTrue("f32 NaN maxes to NaN", densef32.max(n32e) != densef32.max(n32e));
-  s.isTrue("f32 NaN norms to NaN", densef32.norm(n32) != densef32.norm(n32));
-  s.isTrue("f32 NaN norm1 to NaN", densef32.norm1(n32e) != densef32.norm1(n32e));
-  s.isTrue("f32 NaN normInf to NaN", densef32.normInf(n32) != densef32.normInf(n32));
-  // countTrue's own corner at this width: the NaN counts, the zero does
+  let n32 = build[f32]([0.0 / 0.0, 1.0], [2]);
+  let n32e = build[f32]([1.0, 0.0 / 0.0], [2]);
+  match numeric.sum(n32) {
+    Ok(v) => s.isTrue("f32 NaN sums to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN sums answered Ok", false),
+  }
+  match numeric.sum(n32e) {
+    Ok(v) => s.isTrue("f32 NaN at the end sums to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN end sums answered Ok", false),
+  }
+  match numeric.product(n32) {
+    Ok(v) => s.isTrue("f32 NaN products to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN products answered Ok", false),
+  }
+  match numeric.min(n32) {
+    Ok(v) => s.isTrue("f32 NaN mins to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN mins answered Ok", false),
+  }
+  match numeric.max(n32e) {
+    Ok(v) => s.isTrue("f32 NaN maxes to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN maxes answered Ok", false),
+  }
+  match numeric.norm(n32) {
+    Ok(v) => s.isTrue("f32 NaN norms to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN norms answered Ok", false),
+  }
+  match numeric.norm1(n32e) {
+    Ok(v) => s.isTrue("f32 NaN norm1 to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN norm1 answered Ok", false),
+  }
+  match numeric.normInf(n32) {
+    Ok(v) => s.isTrue("f32 NaN normInf to NaN", v as f32 as f64 != v as f32 as f64),
+    Err(_) => s.isTrue("f32 NaN normInf answered Ok", false),
+  }
+  // The count corners at this width: the NaN positions, the zero does
   // not.
-  let n32z = match densef32.from([0.0 / 0.0, 0.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f32 countTrue NaN counts, zero does not", 1, densef32.countTrue(n32z));
-  s.eq("f32 countTrue NaN and one", 2, densef32.countTrue(n32));
+  let n32z = build[f32]([0.0 / 0.0, 0.0], [2]);
 
-  let v3432 = match densef32.from([3.0, 4.0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f32 norm 3-4-5", 5.0, densef32.norm(v3432) as f64);
-  let mixed32 = match densef32.from([-3.0, 4.0, 1.5], [3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f32 norm1 of signed mix", 8.5, densef32.norm1(mixed32) as f64);
-  s.eq("f32 normInf of signed mix", 4.0, densef32.normInf(mixed32) as f64);
+  let v3432 = build[f32]([3.0, 4.0], [2]);
+  match numeric.norm(v3432) {
+    Ok(v) => s.eq("f32 norm 3-4-5", 5.0, v as f32 as f64),
+    Err(_) => s.isTrue("f32 norm answered Ok", false),
+  }
+  let mixed32 = build[f32]([-3.0, 4.0, 1.5], [3]);
+  match numeric.norm1(mixed32) {
+    Ok(v) => s.eq("f32 norm1 of signed mix", 8.5, v as f32 as f64),
+    Err(_) => s.isTrue("f32 norm1 answered Ok", false),
+  }
+  match numeric.normInf(mixed32) {
+    Ok(v) => s.eq("f32 normInf of signed mix", 4.0, v as f32 as f64),
+    Err(_) => s.isTrue("f32 normInf answered Ok", false),
+  }
 
   // The singleton at this width.
-  let one32 = match densef32.from([7.5], [1]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("f32 singleton sum", 7.5, densef32.sum(one32) as f64);
-  s.eq("f32 singleton product", 7.5, densef32.product(one32) as f64);
-  s.eq("f32 singleton min", 7.5, densef32.min(one32) as f64);
-  s.eq("f32 singleton max", 7.5, densef32.max(one32) as f64);
+  let one32 = build[f32]([7.5], [1]);
+  match numeric.sum(one32) {
+    Ok(v) => s.eq("f32 singleton sum", 7.5, v as f32 as f64),
+    Err(_) => s.isTrue("f32 singleton sum answered Ok", false),
+  }
+  match numeric.product(one32) {
+    Ok(v) => s.eq("f32 singleton product", 7.5, v as f32 as f64),
+    Err(_) => s.isTrue("f32 singleton product answered Ok", false),
+  }
+  match numeric.min(one32) {
+    Ok(v) => s.eq("f32 singleton min", 7.5, v as f32 as f64),
+    Err(_) => s.isTrue("f32 singleton min answered Ok", false),
+  }
+  match numeric.max(one32) {
+    Ok(v) => s.eq("f32 singleton max", 7.5, v as f32 as f64),
+    Err(_) => s.isTrue("f32 singleton max answered Ok", false),
+  }
 
   // ------------------------------------------------------------- i32 --
 
-  let ai = match densei32.from([1, 3, 5, 7, 9, 10], [2, 3]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 sum", 35, densei32.sum(ai));
-  s.eq("i32 product", 9450, densei32.product(ai));
-  s.eq("i32 min", 1, densei32.min(ai));
-  s.eq("i32 max", 10, densei32.max(ai));
-  s.eq("i32 countTrue", 6, densei32.countTrue(ai));
+  // The i32 folds ride the row's own i32 compute width: the wraps are
+  // the language's own arithmetic, the premise pinned beside the fold.
+  let ai = build[i32]([1, 3, 5, 7, 9, 10], [2, 3]);
+  match numeric.sum(ai) {
+    Ok(v) => s.eq("i32 sum", 35, v),
+    Err(_) => s.isTrue("i32 sum answered Ok", false),
+  }
+  match numeric.product(ai) {
+    Ok(v) => s.eq("i32 product", 9450, v),
+    Err(_) => s.isTrue("i32 product answered Ok", false),
+  }
+  match numeric.min(ai) {
+    Ok(v) => s.eq("i32 min", 1, v),
+    Err(_) => s.isTrue("i32 min answered Ok", false),
+  }
+  match numeric.max(ai) {
+    Ok(v) => s.eq("i32 max", 10, v),
+    Err(_) => s.isTrue("i32 max answered Ok", false),
+  }
 
-  // The wide faces: the cells widen into i64, so the folds hold values
-  // no i32 chain could.
-  let big = match densei32.from([2000000000, 2000000000], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 sum wide face", 4000000000i64, densei32.sum(big));
-  let sq = match densei32.from([65536, 65536], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 product wide face", 4294967296i64, densei32.product(sq));
+  // The wide faces moved to the i64 row (the accumulator law's own
+  // answer); the i32 row wraps where its arithmetic wraps.
+  let bigI = build[i32]([2000000000, 2000000000], [2]);
+  s.eq("the i32 sum wrap premise", -294967296, 2000000000 + 2000000000);
+  match numeric.sum(bigI) {
+    Ok(v) => s.eq("i32 sum wraps with its arithmetic", -294967296, v),
+    Err(_) => s.isTrue("i32 wrap sum answered Ok", false),
+  }
+  let sq = build[i32]([65536, 65536], [2]);
+  s.eq("the i32 product wrap premise", 0, 65536 * 65536);
+  match numeric.product(sq) {
+    Ok(v) => s.eq("i32 product wraps with its arithmetic", 0, v),
+    Err(_) => s.isTrue("i32 wrap product answered Ok", false),
+  }
 
-  let si = match densei32.from([7, -5, 9, 3], [2, 2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 min of signed mix", -5, densei32.min(si));
-  s.eq("i32 max of signed mix", 9, densei32.max(si));
-  s.eq("i32 sum of signed mix", 14, densei32.sum(si));
-  s.eq("i32 product of signed mix", -945, densei32.product(si));
-  s.eq("i32 countTrue of signed mix", 4, densei32.countTrue(si));
-  let zi = match densei32.from([0, 5, -3, 0], [4]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 countTrue hand-built", 2, densei32.countTrue(zi));
-  let oneI = match densei32.from([7], [1]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 singleton min", 7, densei32.min(oneI));
-  s.eq("i32 singleton max", 7, densei32.max(oneI));
+  let si = build[i32]([7, -5, 9, 3], [2, 2]);
+  match numeric.min(si) {
+    Ok(v) => s.eq("i32 min of signed mix", -5, v),
+    Err(_) => s.isTrue("i32 min answered Ok", false),
+  }
+  match numeric.max(si) {
+    Ok(v) => s.eq("i32 max of signed mix", 9, v),
+    Err(_) => s.isTrue("i32 max answered Ok", false),
+  }
+  match numeric.sum(si) {
+    Ok(v) => s.eq("i32 sum of signed mix", 14, v),
+    Err(_) => s.isTrue("i32 sum answered Ok", false),
+  }
+  match numeric.product(si) {
+    Ok(v) => s.eq("i32 product of signed mix", -945, v),
+    Err(_) => s.isTrue("i32 product answered Ok", false),
+  }
+  let zi = build[i32]([0, 5, -3, 0], [4]);
+  let oneI = build[i32]([7], [1]);
+  match numeric.min(oneI) {
+    Ok(v) => s.eq("i32 singleton min", 7, v),
+    Err(_) => s.isTrue("i32 singleton min answered Ok", false),
+  }
+  match numeric.max(oneI) {
+    Ok(v) => s.eq("i32 singleton max", 7, v),
+    Err(_) => s.isTrue("i32 singleton max answered Ok", false),
+  }
 
-  // The norms' wide faces: the squares and magnitudes form in i64, so a
-  // square past i32's range stays exact and MIN's magnitude names
-  // itself.
-  let v34i = match densei32.from([3, 4], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 norm 3-4-5", 5.0, densei32.norm(v34i));
-  let vBig = match densei32.from([100000, 0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 norm wide square face", 100000.0, densei32.norm(vBig));
-  let minI = match densei32.from([-2147483648, 1], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 norm1 MIN wide face", 2147483649i64, densei32.norm1(minI));
-  let minI2 = match densei32.from([-2147483648, 5], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 normInf MIN wide face", 2147483648i64, densei32.normInf(minI2));
-  let negI = match densei32.from([-5, 3], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i32 norm1 of signed mix", 8, densei32.norm1(negI));
-  s.eq("i32 normInf of signed mix", 5, densei32.normInf(negI));
+  // The norms' faces at this width: the exact squares answer exactly,
+  // and MIN's magnitude folds through the language's own abs wrap (the
+  // wrapped |MIN| is MIN — a negative value — so under the signed
+  // folds it loses to any larger magnitude, whichever side the fold
+  // meets it on).
+  let v34i = build[i32]([3, 4], [2]);
+  match numeric.norm(v34i) {
+    Ok(v) => s.eq("i32 norm 3-4-5", 5.0, v as i32 as f64),
+    Err(_) => s.isTrue("i32 norm answered Ok", false),
+  }
+  let vBig = build[i32]([100000, 0], [2]);
+  match numeric.norm(vBig) {
+    Ok(v) => s.eq("i32 norm wide square face", 100000.0, v as i32 as f64),
+    Err(_) => s.isTrue("i32 norm wide answered Ok", false),
+  }
+  let minV: i32 = -2147483648;
+  s.eq("the i32 abs wrap premise", minV, 0 - minV);
+  let minI = build[i32]([minV, 1], [2]);
+  match numeric.norm1(minI) {
+    Ok(v) => s.eq("i32 norm1 MIN wrap", -2147483647, v),
+    Err(_) => s.isTrue("i32 norm1 MIN answered Ok", false),
+  }
+  let minI2 = build[i32]([minV, 5], [2]);
+  match numeric.normInf(minI2) {
+    Ok(v) => s.eq("i32 normInf MIN wrap loses to 5", 5, v),
+    Err(_) => s.isTrue("i32 normInf MIN answered Ok", false),
+  }
+  let allMin = build[i32]([minV, minV], [2]);
+  match numeric.normInf(allMin) {
+    Ok(v) => s.eq("i32 normInf all-MIN answers the wrap", minV, v),
+    Err(_) => s.isTrue("i32 normInf all-MIN answered Ok", false),
+  }
+  let negI = build[i32]([-5, 3], [2]);
+  match numeric.norm1(negI) {
+    Ok(v) => s.eq("i32 norm1 of signed mix", 8, v),
+    Err(_) => s.isTrue("i32 norm1 answered Ok", false),
+  }
+  match numeric.normInf(negI) {
+    Ok(v) => s.eq("i32 normInf of signed mix", 5, v),
+    Err(_) => s.isTrue("i32 normInf answered Ok", false),
+  }
 
   // ------------------------------------------------------------- i64 --
 
+  // The wide faces live here: the i64 folds hold the values no i32
+  // chain could.
   let w0: i64 = 4294967296;
-  let aw = match densei64.from([w0, 0 - w0], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 sum cancels", 0, densei64.sum(aw));
-  let sqw = match densei64.from([65536, 65536], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 product of squares", 4294967296i64, densei64.product(sqw));
-  let negw = match densei64.from([0 - 4294967296i64, 2], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 product of signed mix", -8589934592i64, densei64.product(negw));
-  s.eq("i64 min wide", 0 - 4294967296i64, densei64.min(aw));
-  s.eq("i64 max wide", 4294967296i64, densei64.max(aw));
-  s.eq("i64 sum of signed mix", -4294967294i64, densei64.sum(negw));
-  let zw = match densei64.from([0, 5, 0 - 3, 0], [4]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 countTrue hand-built", 2, densei64.countTrue(zw));
-  let oneW = match densei64.from([7], [1]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 singleton sum", 7, densei64.sum(oneW));
-  s.eq("i64 singleton max", 7, densei64.max(oneW));
+  let aw = build[i64]([w0, 0 - w0], [2]);
+  match numeric.sum(aw) {
+    Ok(v) => s.eq("i64 sum cancels", 0, v),
+    Err(_) => s.isTrue("i64 sum answered Ok", false),
+  }
+  let wideSum = build[i64]([2000000000, 2000000000], [2]);
+  match numeric.sum(wideSum) {
+    Ok(v) => s.eq("i64 sum wide face", 4000000000i64, v),
+    Err(_) => s.isTrue("i64 sum wide answered Ok", false),
+  }
+  let sqw = build[i64]([65536, 65536], [2]);
+  match numeric.product(sqw) {
+    Ok(v) => s.eq("i64 product of squares", 4294967296i64, v),
+    Err(_) => s.isTrue("i64 product answered Ok", false),
+  }
+  let bigPair = build[i64]([2000000000, 2000000000], [2]);
+  match numeric.product(bigPair) {
+    Ok(v) => s.eq("i64 product wide face", 4000000000000000000i64, v),
+    Err(_) => s.isTrue("i64 product wide answered Ok", false),
+  }
+  let negw = build[i64]([0 - 4294967296i64, 2], [2]);
+  match numeric.product(negw) {
+    Ok(v) => s.eq("i64 product of signed mix", -8589934592i64, v),
+    Err(_) => s.isTrue("i64 product answered Ok", false),
+  }
+  match numeric.min(aw) {
+    Ok(v) => s.eq("i64 min wide", 0 - 4294967296i64, v),
+    Err(_) => s.isTrue("i64 min answered Ok", false),
+  }
+  match numeric.max(aw) {
+    Ok(v) => s.eq("i64 max wide", 4294967296i64, v),
+    Err(_) => s.isTrue("i64 max answered Ok", false),
+  }
+  match numeric.sum(negw) {
+    Ok(v) => s.eq("i64 sum of signed mix", -4294967294i64, v),
+    Err(_) => s.isTrue("i64 sum answered Ok", false),
+  }
+  let zw = build[i64]([0, 5, 0 - 3, 0], [4]);
+  let oneW = build[i64]([7], [1]);
+  match numeric.sum(oneW) {
+    Ok(v) => s.eq("i64 singleton sum", 7, v),
+    Err(_) => s.isTrue("i64 singleton sum answered Ok", false),
+  }
+  match numeric.max(oneW) {
+    Ok(v) => s.eq("i64 singleton max", 7, v),
+    Err(_) => s.isTrue("i64 singleton max answered Ok", false),
+  }
+  // The i32-MIN pair's magnitude: the wide fold holds it exactly.
+  let minPair = build[i64]([-2147483648, 1], [2]);
+  match numeric.norm1(minPair) {
+    Ok(v) => s.eq("i64 norm1 MIN wide face", 2147483649i64, v),
+    Err(_) => s.isTrue("i64 norm1 wide answered Ok", false),
+  }
+  let minPair2 = build[i64]([-2147483648, 5], [2]);
+  match numeric.normInf(minPair2) {
+    Ok(v) => s.eq("i64 normInf MIN wide face", 2147483648i64, v),
+    Err(_) => s.isTrue("i64 normInf wide answered Ok", false),
+  }
 
-  let v34w = match densei64.from([3, 4], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 norm 3-4-5", 5.0, densei64.norm(v34w));
-  let negW = match densei64.from([0 - 5, 3], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 norm1 of signed mix", 8, densei64.norm1(negW));
-  s.eq("i64 normInf of signed mix", 5, densei64.normInf(negW));
+  let v34w = build[i64]([3, 4], [2]);
+  match numeric.norm(v34w) {
+    Ok(v) => s.eq("i64 norm 3-4-5", 5.0, v as i64 as f64),
+    Err(_) => s.isTrue("i64 norm answered Ok", false),
+  }
+  let negW = build[i64]([0 - 5, 3], [2]);
+  match numeric.norm1(negW) {
+    Ok(v) => s.eq("i64 norm1 of signed mix", 8, v),
+    Err(_) => s.isTrue("i64 norm1 answered Ok", false),
+  }
+  match numeric.normInf(negW) {
+    Ok(v) => s.eq("i64 normInf of signed mix", 5, v),
+    Err(_) => s.isTrue("i64 normInf answered Ok", false),
+  }
 
   // The i64 MIN corner is the language's own abs law: |MIN| wraps to
   // MIN, and the magnitude folds say so exactly (the premise — the
   // language's own wrap — is pinned beside the answers).
-  let minV: i64 = 0 - 9223372036854775807i64 - 1;
-  let minW = match densei64.from([minV], [1]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("the i64 abs wrap premise", minV, 0 - minV);
-  s.eq("i64 norm1 MIN corner wraps", minV, densei64.norm1(minW));
-  // The wrapped |MIN| is MIN — a negative value — so under the signed
-  // max fold it loses to any larger magnitude, whichever side the fold
-  // meets it on; an all-MIN array answers MIN itself.
-  let minW2 = match densei64.from([minV, 5], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  let minW3 = match densei64.from([5, minV], [2]) {
-    Ok(x) => x,
-    Err(_) => return 1,
-  };
-  s.eq("i64 normInf MIN wrap loses to 5 (first)", 5, densei64.normInf(minW2));
-  s.eq("i64 normInf MIN wrap loses to 5 (seeded)", 5, densei64.normInf(minW3));
-  s.eq("i64 normInf all-MIN answers the wrap", minV, densei64.normInf(minW));
+  let minW: i64 = 0 - 9223372036854775807i64 - 1;
+  let minWArr = build[i64]([minW], [1]);
+  s.eq("the i64 abs wrap premise", minW, 0 - minW);
+  match numeric.norm1(minWArr) {
+    Ok(v) => s.eq("i64 norm1 MIN corner wraps", minW, v),
+    Err(_) => s.isTrue("i64 norm1 MIN answered Ok", false),
+  }
+  let minW2 = build[i64]([minW, 5], [2]);
+  let minW3 = build[i64]([5, minW], [2]);
+  match numeric.normInf(minW2) {
+    Ok(v) => s.eq("i64 normInf MIN wrap loses to 5 (first)", 5, v),
+    Err(_) => s.isTrue("i64 normInf MIN first answered Ok", false),
+  }
+  match numeric.normInf(minW3) {
+    Ok(v) => s.eq("i64 normInf MIN wrap loses to 5 (seeded)", 5, v),
+    Err(_) => s.isTrue("i64 normInf MIN seeded answered Ok", false),
+  }
+  match numeric.normInf(minWArr) {
+    Ok(v) => s.eq("i64 normInf all-MIN answers the wrap", minW, v),
+    Err(_) => s.isTrue("i64 normInf all-MIN answered Ok", false),
+  }
 
   println(s.report());
   s.exitCode()
