@@ -356,14 +356,21 @@ import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop } from "./ir.js";
 import { collectWrites, writerOf, walkInstrs } from "./irwalk.js";
 import type { SimdLanes } from "./types.js";
 
+// The lane vocabulary below (the op tables, the flavor/carrier classifiers,
+// the budgets) is the vectorizer's SHARED LAW, not shape matching: the
+// substrate vectorizer (`src/oir/vec.ts`) reads these exports so the two
+// engines map body ops onto exactly the same lane surface and refuse with
+// exactly the same reason texts. When the migration's last slice deletes
+// this file, the vocabulary moves with it (the ADR's law: a pass's pins
+// move with the pass).
 /** Largest whole-body subtree (in instructions) the rewrite duplicates. */
-const MAX_BODY = 96;
+export const MAX_BODY = 96;
 
 /** Most loops one function may vectorize (the module-bytes guard). */
-const MAX_VECTORIZES_PER_FUNC = 8;
+export const MAX_VECTORIZES_PER_FUNC = 8;
 
 /** Numeric headroom for every constant that enters the trip arithmetic. */
-const NUM_LIMIT = 1 << 30;
+export const NUM_LIMIT = 1 << 30;
 
 /**
  * The length-preserving element accesses the strict scans admit (the same
@@ -373,7 +380,7 @@ const NUM_LIMIT = 1 << 30;
  * stretch). Everything else — pushes, pops, user calls, allocations — kills
  * the proof: the length stability ends where they begin.
  */
-const LENGTH_PRESERVING =
+export const LENGTH_PRESERVING =
   /^(rho_array_get|rho_array_get1|rho_array_get8|rho_array_get8f|rho_array_set|rho_array_set1|rho_array_set8|rho_array_set8f|rho_bytes_get|rho_bytes_set|rho_array_len|rho_bytes_len|rho_simd_load_i16x8|rho_simd_store_i16x8|rho_simd_load_f32x4|rho_simd_store_f32x4|rho_simd_load_i32x4|rho_simd_store_i32x4|rho_simd_load_f64x2|rho_simd_store_f64x2|rho_simd_load_i64x2|rho_simd_store_i64x2|rho_simd_bytes_load_f32x4|rho_simd_bytes_store_f32x4|rho_simd_bytes_load_i32x4|rho_simd_bytes_store_i32x4|rho_simd_bytes_load_f64x2|rho_simd_bytes_store_f64x2|rho_simd_bytes_load_i64x2|rho_simd_bytes_store_i64x2|rho_simd_bytes_load_i16x8|rho_simd_bytes_store_i16x8|rho_simd_bytes_load_i8x16|rho_simd_bytes_store_i8x16|rho_simd_bytes_load_ext8x8_s|rho_simd_bytes_load_ext8x8_u|rho_simd_bytes_load_ext16x4_s|rho_simd_bytes_load_ext16x4_u|rho_simd_bytes_load_ext32x2_s|rho_simd_bytes_load_ext32x2_u)(_unchecked)?(_b)?$/;
 
 /**
@@ -391,32 +398,32 @@ const BUILD_FILL = /^rho_array_fill_val(1|8|8f)?(_h)?$/;
 const FILL_COUNT_ARG = 2;
 
 /** The element flavor a recognized site carries. */
-type Flavor = "f32" | "f64" | "i32" | "i64" | "bytes";
+export type Flavor = "f32" | "f64" | "i32" | "i64" | "bytes";
 
-function isArrayGet(func: string): boolean {
+export function isArrayGet(func: string): boolean {
   return /^rho_array_get(_unchecked)?(_b)?$/.test(func);
 }
-function isArraySet(func: string): boolean {
+export function isArraySet(func: string): boolean {
   return /^rho_array_set(_unchecked)?(_b)?$/.test(func);
 }
-function isBytesGet(func: string): boolean {
+export function isBytesGet(func: string): boolean {
   return /^rho_bytes_get(_unchecked)?(_b)?$/.test(func);
 }
-function isBytesSet(func: string): boolean {
+export function isBytesSet(func: string): boolean {
   return /^rho_bytes_set(_unchecked)?(_b)?$/.test(func);
 }
 /** Array[byte] — the byte-packed array carrier (one byte of storage per
  * element, the same layout Bytes uses; the window helpers' +12/+20 header
  * shape both carriers share). */
-function isByteSlotGet(func: string): boolean {
+export function isByteSlotGet(func: string): boolean {
   return /^rho_array_get1(_unchecked)?(_b)?$/.test(func);
 }
-function isByteSlotSet(func: string): boolean {
+export function isByteSlotSet(func: string): boolean {
   return /^rho_array_set1(_unchecked)?(_b)?$/.test(func);
 }
 
 /** The flavor of a recognized get call (undefined = not a recognized get). */
-function flavorOfGet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
+export function flavorOfGet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
   if (isArrayGet(instr.func)) return instr.resultConv === "bitsf32" ? "f32" : "i32";
   // The 8-byte-slot accessors: Array[f64] reads f64, Array[i64] reads i64
   // (no conversion wrinkle — the value IS the slot's 8 bytes).
@@ -428,7 +435,7 @@ function flavorOfGet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined
 }
 
 /** The flavor of a recognized set call (undefined = not a recognized set). */
-function flavorOfSet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
+export function flavorOfSet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined {
   if (isArraySet(instr.func)) return instr.argConv?.[2] === "f32bits" ? "f32" : "i32";
   if (/^rho_array_set8f(_unchecked)?(_b)?$/.test(instr.func)) return "f64";
   if (/^rho_array_set8(_unchecked)?(_b)?$/.test(instr.func)) return "i64";
@@ -442,7 +449,7 @@ function flavorOfSet(instr: Extract<IrInstr, { k: "call" }>): Flavor | undefined
  * elements of the slot families. Decided per site — one body may mix
  * carriers of one flavor (a Bytes load into an Array[byte] store), but a
  * receiver's own length always reads through its own carrier's helper. */
-function carrierOf(call: Extract<IrInstr, { k: "call" }>): "array" | "bytes" {
+export function carrierOf(call: Extract<IrInstr, { k: "call" }>): "array" | "bytes" {
   return isBytesGet(call.func) || isBytesSet(call.func) ? "bytes" : "array";
 }
 
@@ -455,7 +462,7 @@ function carrierOf(call: Extract<IrInstr, { k: "call" }>): "array" | "bytes" {
  * words with no RC traffic — the ownership would drop on the floor. The
  * site refuses; the loop stays scalar.
  */
-function heapElementFree(
+export function heapElementFree(
   instr: Extract<IrInstr, { k: "call" }>,
   producerOfSlot: (slot: number) => IrInstr | undefined,
 ): boolean {
@@ -479,7 +486,7 @@ function heapElementFree(
  * remainder — the per-lane trap parity; the compares — no lane twin; the
  * casts) stays out.
  */
-const REDUCIBLE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+export const REDUCIBLE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["add", new Set(["f32", "f64", "i32", "i64"])],
   ["sub", new Set(["f32", "f64", "i32", "i64"])],
   ["mul", new Set(["f32", "f64", "i32", "i64"])],
@@ -491,7 +498,7 @@ const REDUCIBLE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 ]);
 
 /** The scalar wasm width a flavor's lanes ride (the extract/sum locals'). */
-function scalarWasmOf(flavor: Flavor): "f32" | "f64" | "i32" | "i64" {
+export function scalarWasmOf(flavor: Flavor): "f32" | "f64" | "i32" | "i64" {
   switch (flavor) {
     case "f32":
       return "f32";
@@ -512,11 +519,11 @@ function scalarWasmOf(flavor: Flavor): "f32" | "f64" | "i32" | "i64" {
  * i8x16 — the scalar byte op wraps at 8 bits and so does i8x16_add/sub per
  * lane, so the map is exact where the i32x4 reading was not.
  */
-type LaneFam = "f32x4" | "f64x2" | "i32x4" | "i64x2" | "i8x16";
+export type LaneFam = "f32x4" | "f64x2" | "i32x4" | "i64x2" | "i8x16";
 
 /** The v128 lane op (with its family) a scalar body op maps onto, or
  * undefined = refuse. */
-function laneOpOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam: LaneFam } | undefined {
+export function laneOpOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam: LaneFam } | undefined {
   if (flavor === "f32") {
     if (wasm !== "f32") return undefined;
     switch (op) {
@@ -619,13 +626,13 @@ function laneOpOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam
 
 /** Whether a mapped lane op takes its second operand as the scalar i32
  * count (the shifts' shape — no v128 image, no splat). */
-function isLaneShift(lane: string): boolean {
+export function isLaneShift(lane: string): boolean {
   return lane.endsWith("_shl") || lane.endsWith("_shr_s") || lane.endsWith("_shr_u");
 }
 
 /** The v128 unop name (with its family) a scalar body unop maps onto, or
  * undefined = refuse. */
-function laneUnopOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam: LaneFam } | undefined {
+export function laneUnopOf(op: string, wasm: string, flavor: Flavor): { lane: string; fam: LaneFam } | undefined {
   if (flavor === "f32" && wasm === "f32") {
     switch (op) {
       case "abs":
@@ -672,7 +679,7 @@ function laneUnopOf(op: string, wasm: string, flavor: Flavor): { lane: string; f
 /** The lane family a flavor's window copies ride when the body has no ops
  * (the load/store names' family — every family's 16-byte reinterpret moves
  * the same bytes, so the pick is free). */
-function defaultFamOf(flavor: Flavor): LaneFam {
+export function defaultFamOf(flavor: Flavor): LaneFam {
   switch (flavor) {
     case "f64":
       return "f64x2";
@@ -687,7 +694,7 @@ function defaultFamOf(flavor: Flavor): LaneFam {
 
 /** A byte-uniform constant: all four bytes equal, so a lane-wide bitwise op
  * with it computes the masked byte op on every element. */
-function byteUniformConst(v: number): boolean {
+export function byteUniformConst(v: number): boolean {
   const b0 = v & 0xff;
   return b0 === ((v >>> 8) & 0xff) && b0 === ((v >>> 16) & 0xff) && b0 === ((v >>> 24) & 0xff);
 }
@@ -712,7 +719,7 @@ export function vectorizeElementwiseLoops(
  * instead of planning the rhs as a v128 image — the lane shift instruction
  * has no splat shape.
  */
-type CountPlan =
+export type CountPlan =
   | { kind: "countConst"; wasm: "i32"; value: number | bigint }
   // `wrap`: the scalar count rides an i64 slot (the lowerer widens a shift
   // count to the left operand's width) and the lane instruction takes the
@@ -854,7 +861,7 @@ interface Plan {
 
 /** The loop's own source span: the first span any instruction in the loop's
  * subtree carries (the accesses' spans name the loop's source region). */
-function loopSpan(loop: Extract<IrInstr, { k: "while" }>): { start: number; end?: number } | undefined {
+export function loopSpan(loop: Extract<IrInstr, { k: "while" }>): { start: number; end?: number } | undefined {
   const stack: IrInstr[][] = [loop.condInstrs, loop.body];
   while (stack.length > 0) {
     for (const ins of stack.pop()!) {
@@ -867,7 +874,7 @@ function loopSpan(loop: Extract<IrInstr, { k: "while" }>): { start: number; end?
   return undefined;
 }
 
-function rewriteFunc(fn: IrFunc, fnName: string, report: VectorizeRemark[] | undefined): void {
+export function rewriteFunc(fn: IrFunc, fnName: string, report: VectorizeRemark[] | undefined): void {
   // One walk collects every candidate's plan; the rewrites then apply by
   // node identity (positions re-found per rewrite), so the main/tail nodes a
   // rewrite introduces are never re-recognized.
@@ -2813,7 +2820,7 @@ function gapClean(
  * reference; the view local holds it to the frame's end).
  */
 /** One fresh temp local of the given wasm width (the rewrites' plumbing). */
-function newTempLocal(fn: IrFunc, name: string, wasm: "i32" | "f32" | "f64" | "i64" | "v128"): number {
+export function newTempLocal(fn: IrFunc, name: string, wasm: "i32" | "f32" | "f64" | "i64" | "v128"): number {
   const idx = fn.locals.length;
   fn.locals.push({
     index: idx,

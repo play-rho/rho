@@ -1,0 +1,6651 @@
+{
+ "date": "2026-12-28",
+ "what": "the oir differential gate's widened sweep: the corpus at every opt level (speed, size, none) with SIMD on and off, the structured-SSA pipeline vs the legacy oracle",
+ "adr": "spec/internals/optimization-ir.md (decision 4, the differential gate; the owner's 2026-12-28 decision)",
+ "runner": "node tools/oir-parity.mjs --record lab/results/oir-parity-2026-12-29-vecslice.json",
+ "verdict": "GREEN — every comparison agrees (or refuses identically under the named law)",
+ "engines": {
+  "legacy": "the default pipeline (CompileOptions.optPipeline unset, i.e. 'legacy') — the semantic oracle",
+  "oir": "the structured-SSA pipeline (CompileOptions.optPipeline: 'oir') — the substrate under migration"
+ },
+ "method": {
+  "parity": "stdout bytes, stderr bytes, exit status, trap agreement (pre-failure stdout bit-for-bit), __rho_live_objects at exit; the float bit patterns ride the printed bytes (the printer is round-trip exact)",
+  "axes": [
+   "simd on: the default build",
+   "simd off: build.features = [] — the baseline surface; the checker refuses every SIMD call (E0300) and the vectorizer stands down by capability"
+  ],
+  "opt_levels": [
+   "speed",
+   "size",
+   "none"
+  ],
+  "none_law": "at the none level the OIR step stands down — its bytes must equal the legacy bytes exactly, both SIMD axes",
+  "refusal_law": "an E0300 refusal under the off build must come from both engines with the same diagnostic codes; any other compile refusal is a gate failure",
+  "exclusions": "unbind-both (an import set the host leg cannot bind) and no-main (library units) are named, never counted green silently"
+ },
+ "machine": {
+  "platform": "darwin arm64 25.2.0",
+  "node": "v26.15.0",
+  "cpus": 12,
+  "loadavg_start": [
+   46.42626953125,
+   63.29443359375,
+   49.7939453125
+  ],
+  "loadavg_end": [
+   65.03857421875,
+   71.25732421875,
+   60.86376953125
+  ],
+  "load_note": "the compile-twice legs are CPU-bound; on a saturated machine the walls are meaningless but the verdicts are not — parity is bytes, never time"
+ },
+ "corpus": {
+  "programs": 471,
+  "of_catalog": 471,
+  "comparisons": 942,
+  "by_prefix": [
+   "fixture: 66",
+   "examples: 309",
+   "tests: 66",
+   "pin: 30"
+  ]
+ },
+ "tally": {
+  "total": 942,
+  "ok": 891,
+  "okTrap": 18,
+  "simdRefusedBoth": 9,
+  "unbindBoth": 24,
+  "noMain": 0,
+  "compileError": 0,
+  "diverged": 0,
+  "bytesDiffer": 602,
+  "byAxis": {
+   "on": {
+    "comparisons": 471,
+    "ok": 450,
+    "ok-trap": 9,
+    "simd-refused-both": 0,
+    "unbind-both": 12,
+    "no-main": 0,
+    "compile-error": 0,
+    "divergence": 0
+   },
+   "off": {
+    "comparisons": 471,
+    "ok": 441,
+    "ok-trap": 9,
+    "simd-refused-both": 9,
+    "unbind-both": 12,
+    "no-main": 0,
+    "compile-error": 0,
+    "divergence": 0
+   }
+  },
+  "kinds": {},
+  "seconds": "589.8"
+ },
+ "verdicts": [
+  {
+   "label": "fixture/examples/fibonacci@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fibonacci@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fibonacci@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/tail-recursion@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/tail-recursion@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/tail-recursion@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/collections@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/collections@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/collections@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/structs-and-traits@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/structs-and-traits@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/structs-and-traits@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/result@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/result@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/result@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/closures@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/closures@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/closures@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/generics@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/generics@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/generics@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fixed-arrays@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fixed-arrays@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fixed-arrays@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/bounds-and-unchecked@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/bounds-and-unchecked@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/bounds-and-unchecked@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/slice-walks@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/slice-walks@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/slice-walks@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/simd-lanes@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/simd-lanes@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/simd-lanes@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/word-frequency@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/word-frequency@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/word-frequency@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/sort-once@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/sort-once@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/sort-once@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/mlp-xor@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/mlp-xor@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/mlp-xor@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/inline/vec-zip@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/inline/vec-zip@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/inline/vec-zip@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/basics.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/basics.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/basics.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/structs.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/structs.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/structs.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/collections.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/collections.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/collections.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/ml-random.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/ml-random.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/ml-random.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@speed+ab-off",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@speed+ab-off",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fibonacci@none+tailcall-off",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/arc-dial.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/arc-dial.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/arc-dial.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/async-timeout.rho@speed",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_fetch\": module is not an object or function)"
+  },
+  {
+   "label": "examples/async-timeout.rho@size",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_fetch\": module is not an object or function)"
+  },
+  {
+   "label": "examples/async-timeout.rho@none",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_fetch\": module is not an object or function)"
+  },
+  {
+   "label": "examples/atomic-ledger.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/atomic-ledger.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/atomic-ledger.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-chain.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-chain.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-chain.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-from-stdin.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-from-stdin.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-from-stdin.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-spectrum.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 145B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-spectrum.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 145B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-spectrum.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 145B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bigint-counting.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bigint-counting.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bigint-counting.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bit-writers.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bit-writers.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bit-writers.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bitset.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 260B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bitset.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 260B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bitset.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 260B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bounds-and-unchecked.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bounds-and-unchecked.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bounds-and-unchecked.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bytesio-format.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 341B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bytesio-format.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 341B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bytesio-format.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 341B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/case-map.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 216B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/case-map.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 216B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/case-map.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 216B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/casts-and-bytes.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/casts-and-bytes.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/casts-and-bytes.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/cat.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/cat.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/cat.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/checked-arith.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 299B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/checked-arith.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 299B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/checked-arith.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 299B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/civil-time.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 371B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/civil-time.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 371B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/civil-time.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 371B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/clock-bench.rho@speed",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "examples/clock-bench.rho@size",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "examples/clock-bench.rho@none",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "examples/clone.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 290B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/clone.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 290B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/clone.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 290B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/closures.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/closures.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/closures.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collection-literals.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collection-literals.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collection-literals.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collections.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collections.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collections.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/compress.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 130B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/compress.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 130B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/compress.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 130B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/csv-to-json.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 227B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/csv-to-json.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 227B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/csv-to-json.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 227B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/decimal-money.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/decimal-money.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/decimal-money.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/defer-cleanup.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 407B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/defer-cleanup.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 407B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/defer-cleanup.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 407B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/deferred-init.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 11B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/deferred-init.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 11B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/deferred-init.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 11B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/device-session.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 229B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/device-session.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 229B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/device-session.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 229B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/dynamic-dispatch.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 33B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/dynamic-dispatch.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 33B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/dynamic-dispatch.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 33B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/eq-cmp.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 78B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/eq-cmp.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 78B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/eq-cmp.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 78B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ext-methods.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 182B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ext-methods.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 182B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ext-methods.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 182B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/extern-clock.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 115B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/extern-clock.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 115B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/extern-clock.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 115B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fibonacci.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fibonacci.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fibonacci.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fixed-arrays.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fixed-arrays.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fixed-arrays.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/for-and-patterns.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 110B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/for-and-patterns.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 110B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/for-and-patterns.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 110B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/format-specs.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 141B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/format-specs.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 141B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/format-specs.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 141B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/function-overloads.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 107B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/function-overloads.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 107B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/function-overloads.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 107B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/generics.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/generics.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/generics.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/greet.rho@speed",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_env\": module is not an object or function)"
+  },
+  {
+   "label": "examples/greet.rho@size",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_env\": module is not an object or function)"
+  },
+  {
+   "label": "examples/greet.rho@none",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_env\": module is not an object or function)"
+  },
+  {
+   "label": "examples/grep.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/grep.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/grep.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/heart-svg.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 550B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/heart-svg.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 550B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/heart-svg.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 550B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/hex-codec.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 239B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/hex-codec.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 239B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/hex-codec.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 239B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-from-stdin.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-from-stdin.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-from-stdin.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-pipeline.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 103B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-pipeline.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 103B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-pipeline.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 103B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/index-and-conversions.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/index-and-conversions.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/index-and-conversions.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ini.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 442B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ini.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 442B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ini.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 442B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/inline-particles.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 144B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/inline-particles.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 144B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/inline-particles.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 144B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/json-walk.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 329B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/json-walk.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 329B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/json-walk.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 329B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/lazy-views.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 150B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/lazy-views.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 150B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/lazy-views.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 150B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/leaderboard.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 225B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/leaderboard.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 225B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/leaderboard.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 225B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-consts.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 95B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-consts.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 95B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-consts.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 95B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-labels.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-labels.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-labels.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loops.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loops.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loops.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/match-guards.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 77B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/match-guards.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 77B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/match-guards.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 77B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/midi-scale.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 284B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/midi-scale.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 284B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/midi-scale.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 284B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mlp-xor.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mlp-xor.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mlp-xor.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mutating-methods.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 48B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mutating-methods.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 48B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mutating-methods.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 48B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/nn-train.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/nn-train.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/nn-train.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/numbers.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/numbers.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/numbers.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/packed-frames.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 358B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/packed-frames.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 358B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/packed-frames.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 358B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/parallel-filter.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/parallel-filter.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/parallel-filter.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/patterns-strings.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 44B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/patterns-strings.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 44B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/patterns-strings.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 44B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/pendulum-table.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/pendulum-table.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/pendulum-table.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/picture-ppm.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/picture-ppm.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/picture-ppm.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/primitive-methods.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 99B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/primitive-methods.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 99B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/primitive-methods.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 99B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/print-queue.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 421B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/print-queue.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 421B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/print-queue.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 421B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/printing.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 127B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/printing.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 127B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/printing.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 127B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/projection-params.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/projection-params.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/projection-params.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/property-testing.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 212B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/property-testing.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 212B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/property-testing.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 212B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/random-shapes.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/random-shapes.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/random-shapes.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/read-line.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/read-line.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/read-line.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/regex-log.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 346B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/regex-log.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 346B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/regex-log.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 346B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/result.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/result.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/result.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ring-pipeline.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ring-pipeline.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ring-pipeline.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/route-ledger.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 220B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/route-ledger.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 220B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/route-ledger.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 220B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/season-scan.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 89B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/season-scan.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 89B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/season-scan.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 89B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/seeded-darts.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 221B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/seeded-darts.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 221B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/seeded-darts.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 221B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sets-bytes-maps.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 69B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sets-bytes-maps.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 69B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sets-bytes-maps.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 69B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/shared-captures.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 19B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/shared-captures.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 19B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/shared-captures.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 19B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/show-trait.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 183B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/show-trait.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 183B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/show-trait.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 183B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/simd-lanes.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/simd-lanes.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/simd-lanes.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sine-tone.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 133B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sine-tone.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 133B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sine-tone.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 133B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slice-walks.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slice-walks.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slice-walks.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slices.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 25B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slices.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 25B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slices.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 25B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sort-once.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sort-once.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sort-once.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/stderr.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 38B, live 0 — agree"
+  },
+  {
+   "label": "examples/stderr.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 38B, live 0 — agree"
+  },
+  {
+   "label": "examples/stderr.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 0B, stderr 38B, live 0 — agree"
+  },
+  {
+   "label": "examples/strings.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 92B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/strings.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 92B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/strings.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 92B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-patterns.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 61B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-patterns.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 61B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-patterns.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 61B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-punning.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-punning.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-punning.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/structs-and-traits.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/structs-and-traits.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/structs-and-traits.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tail-recursion.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tail-recursion.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tail-recursion.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/test-suite.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 181B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/test-suite.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 181B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/test-suite.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 181B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/text-encodings.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 316B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/text-encodings.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 316B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/text-encodings.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 316B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/toml-config.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 255B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/toml-config.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 255B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/toml-config.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 255B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/trait-bounds.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 51B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/trait-bounds.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 51B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/trait-bounds.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 51B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/transport-checksum.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 178B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/transport-checksum.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 178B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/transport-checksum.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 178B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tuples-and-operators.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 68B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tuples-and-operators.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 68B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tuples-and-operators.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 68B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/typed-args.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 72B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/typed-args.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 72B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/typed-args.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 72B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/value-structs.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/value-structs.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/value-structs.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-motion.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 174B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-motion.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 174B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-motion.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 174B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-write.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 180B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-write.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 180B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-write.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 180B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/wc.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/wc.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/wc.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/weak.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 39B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/weak.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 39B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/weak.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 39B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/word-frequency.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/word-frequency.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/word-frequency.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/basics.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/basics.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/basics.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/clone.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/clone.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/clone.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/collections.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/collections.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/collections.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/data-formats.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/data-formats.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/data-formats.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/defer.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/defer.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/defer.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/eq-cmp.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/eq-cmp.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/eq-cmp.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/errors-patterns.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/errors-patterns.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/errors-patterns.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ext-methods.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ext-methods.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ext-methods.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/functions.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/functions.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/functions.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/index-conversions.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/index-conversions.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/index-conversions.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/io-host.test.rho@speed",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #5 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "tests/examples/io-host.test.rho@size",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #5 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "tests/examples/io-host.test.rho@none",
+   "simd": "on",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #5 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "tests/examples/logsum.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/logsum.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/logsum.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-image.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-image.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-image.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-signal.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-signal.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-signal.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ml-random.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ml-random.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ml-random.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/numbers-bits.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/numbers-bits.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/numbers-bits.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/parsing.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/parsing.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/parsing.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/streams.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/streams.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/streams.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/strings-text.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 14B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/strings-text.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 14B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/strings-text.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 14B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/structs.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/structs.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/structs.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/threads.test.rho@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/threads.test.rho@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/threads.test.rho@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/trap-record.rho@speed",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (8 bytes)"
+  },
+  {
+   "label": "tests/examples/trap-record.rho@size",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (8 bytes)"
+  },
+  {
+   "label": "tests/examples/trap-record.rho@none",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": false,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (8 bytes)"
+  },
+  {
+   "label": "pin/float-nan-and-negzero@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 42B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-and-negzero@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 42B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-and-negzero@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 42B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-f32-rounding@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 66B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-f32-rounding@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 66B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-f32-rounding@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 66B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-through-loop@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-through-loop@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-through-loop@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/int-wrap-and-fold@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 40B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/int-wrap-and-fold@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 40B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/int-wrap-and-fold@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 40B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/i64-relay-and-print@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 255, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/i64-relay-and-print@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 255, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/i64-relay-and-print@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 255, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/if-join-block-args@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 21B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/if-join-block-args@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 21B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/if-join-block-args@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 21B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/loop-carry-and-continue@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/loop-carry-and-continue@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/loop-carry-and-continue@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/trap-oob-after-print@speed",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-oob-after-print@size",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-oob-after-print@none",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": false,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-div-zero@speed",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-div-zero@size",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-div-zero@none",
+   "simd": "on",
+   "class": "ok-trap",
+   "bytes_differ": false,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/blockscope-and-nested-if@speed",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/blockscope-and-nested-if@size",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/blockscope-and-nested-if@none",
+   "simd": "on",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fibonacci@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fibonacci@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fibonacci@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/tail-recursion@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/tail-recursion@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/tail-recursion@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/collections@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/collections@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/collections@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/structs-and-traits@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/structs-and-traits@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/structs-and-traits@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/result@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/result@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/result@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/closures@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/closures@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/closures@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/generics@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/generics@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/generics@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fixed-arrays@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fixed-arrays@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fixed-arrays@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/bounds-and-unchecked@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/bounds-and-unchecked@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/bounds-and-unchecked@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/slice-walks@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/slice-walks@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/slice-walks@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/simd-lanes@speed",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "fixture/examples/simd-lanes@size",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "fixture/examples/simd-lanes@none",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "fixture/examples/word-frequency@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/word-frequency@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/word-frequency@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/sort-once@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/sort-once@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/sort-once@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/mlp-xor@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/mlp-xor@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/mlp-xor@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/inline/vec-zip@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/inline/vec-zip@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/inline/vec-zip@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/basics.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/basics.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/basics.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/structs.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/structs.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/structs.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/collections.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/collections.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/collections.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/ml-random.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/ml-random.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/tests/ml-random.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/arc-dial@speed+ab-off",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/loops@speed+ab-off",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "fixture/examples/fibonacci@none+tailcall-off",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/arc-dial.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/arc-dial.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/arc-dial.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 764B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/async-timeout.rho@speed",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_fetch\": module is not an object or function)"
+  },
+  {
+   "label": "examples/async-timeout.rho@size",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_fetch\": module is not an object or function)"
+  },
+  {
+   "label": "examples/async-timeout.rho@none",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_fetch\": module is not an object or function)"
+  },
+  {
+   "label": "examples/atomic-ledger.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/atomic-ledger.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/atomic-ledger.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-chain.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-chain.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-chain.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-from-stdin.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-from-stdin.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-from-stdin.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-spectrum.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 145B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-spectrum.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 145B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/audio-spectrum.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 145B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bigint-counting.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bigint-counting.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bigint-counting.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bit-writers.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bit-writers.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bit-writers.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 202B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bitset.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 260B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bitset.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 260B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bitset.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 260B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bounds-and-unchecked.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bounds-and-unchecked.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bounds-and-unchecked.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 41B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bytesio-format.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 341B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bytesio-format.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 341B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/bytesio-format.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 341B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/case-map.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 216B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/case-map.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 216B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/case-map.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 216B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/casts-and-bytes.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/casts-and-bytes.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/casts-and-bytes.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/cat.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/cat.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/cat.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/checked-arith.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 299B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/checked-arith.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 299B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/checked-arith.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 299B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/civil-time.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 371B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/civil-time.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 371B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/civil-time.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 371B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/clock-bench.rho@speed",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "examples/clock-bench.rho@size",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "examples/clock-bench.rho@none",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "examples/clone.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 290B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/clone.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 290B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/clone.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 290B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/closures.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/closures.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/closures.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collection-literals.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collection-literals.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collection-literals.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 53B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collections.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collections.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/collections.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 84B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/compress.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 130B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/compress.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 130B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/compress.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 130B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/csv-to-json.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 227B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/csv-to-json.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 227B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/csv-to-json.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 227B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/decimal-money.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/decimal-money.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/decimal-money.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/defer-cleanup.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 407B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/defer-cleanup.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 407B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/defer-cleanup.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 407B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/deferred-init.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 11B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/deferred-init.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 11B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/deferred-init.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 11B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/device-session.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 229B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/device-session.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 229B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/device-session.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 229B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/dynamic-dispatch.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 33B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/dynamic-dispatch.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 33B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/dynamic-dispatch.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 33B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/eq-cmp.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 78B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/eq-cmp.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 78B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/eq-cmp.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 78B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ext-methods.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 182B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ext-methods.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 182B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ext-methods.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 182B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/extern-clock.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 115B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/extern-clock.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 115B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/extern-clock.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 115B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fibonacci.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fibonacci.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fibonacci.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 13B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fixed-arrays.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fixed-arrays.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/fixed-arrays.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 12B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/for-and-patterns.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 110B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/for-and-patterns.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 110B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/for-and-patterns.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 110B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/format-specs.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 141B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/format-specs.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 141B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/format-specs.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 141B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/function-overloads.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 107B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/function-overloads.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 107B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/function-overloads.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 107B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/generics.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/generics.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/generics.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/greet.rho@speed",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_env\": module is not an object or function)"
+  },
+  {
+   "label": "examples/greet.rho@size",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_env\": module is not an object or function)"
+  },
+  {
+   "label": "examples/greet.rho@none",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #1 \"rho_env\": module is not an object or function)"
+  },
+  {
+   "label": "examples/grep.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/grep.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/grep.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/heart-svg.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 550B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/heart-svg.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 550B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/heart-svg.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 550B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/hex-codec.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 239B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/hex-codec.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 239B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/hex-codec.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 239B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-from-stdin.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-from-stdin.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-from-stdin.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 67B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-pipeline.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 103B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-pipeline.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 103B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/image-pipeline.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 103B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/index-and-conversions.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/index-and-conversions.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/index-and-conversions.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ini.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 442B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ini.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 442B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ini.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 442B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/inline-particles.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 144B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/inline-particles.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 144B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/inline-particles.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 144B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/json-walk.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 329B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/json-walk.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 329B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/json-walk.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 329B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/lazy-views.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 150B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/lazy-views.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 150B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/lazy-views.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 150B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/leaderboard.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 225B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/leaderboard.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 225B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/leaderboard.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 225B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-consts.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 95B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-consts.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 95B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-consts.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 95B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-labels.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-labels.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loop-labels.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loops.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loops.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/loops.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 87B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/match-guards.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 77B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/match-guards.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 77B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/match-guards.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 77B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/midi-scale.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 284B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/midi-scale.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 284B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/midi-scale.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 284B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mlp-xor.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mlp-xor.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mlp-xor.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 136B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mutating-methods.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 48B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mutating-methods.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 48B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/mutating-methods.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 48B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/nn-train.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/nn-train.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/nn-train.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/numbers.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/numbers.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/numbers.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 47B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/packed-frames.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 358B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/packed-frames.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 358B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/packed-frames.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 358B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/parallel-filter.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/parallel-filter.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/parallel-filter.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 37B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/patterns-strings.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 44B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/patterns-strings.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 44B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/patterns-strings.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 44B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/pendulum-table.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/pendulum-table.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/pendulum-table.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 190B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/picture-ppm.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/picture-ppm.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/picture-ppm.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 262B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/primitive-methods.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 99B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/primitive-methods.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 99B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/primitive-methods.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 99B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/print-queue.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 421B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/print-queue.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 421B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/print-queue.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 421B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/printing.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 127B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/printing.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 127B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/printing.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 127B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/projection-params.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/projection-params.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/projection-params.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/property-testing.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 212B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/property-testing.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 212B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/property-testing.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 212B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/random-shapes.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/random-shapes.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/random-shapes.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 196B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/read-line.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/read-line.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/read-line.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/regex-log.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 346B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/regex-log.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 346B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/regex-log.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 346B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/result.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/result.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/result.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 20, stdout 0B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ring-pipeline.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ring-pipeline.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/ring-pipeline.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/route-ledger.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 220B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/route-ledger.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 220B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/route-ledger.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 220B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/season-scan.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 89B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/season-scan.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 89B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/season-scan.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 89B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/seeded-darts.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 221B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/seeded-darts.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 221B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/seeded-darts.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 221B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sets-bytes-maps.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 69B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sets-bytes-maps.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 69B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sets-bytes-maps.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 69B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/shared-captures.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 19B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/shared-captures.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 19B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/shared-captures.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 19B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/show-trait.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 183B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/show-trait.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 183B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/show-trait.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 183B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/simd-lanes.rho@speed",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "examples/simd-lanes.rho@size",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "examples/simd-lanes.rho@none",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "examples/sine-tone.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 133B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sine-tone.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 133B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sine-tone.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 133B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slice-walks.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slice-walks.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slice-walks.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 81B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slices.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 25B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slices.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 25B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/slices.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 25B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sort-once.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sort-once.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/sort-once.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 161B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/stderr.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 38B, live 0 — agree"
+  },
+  {
+   "label": "examples/stderr.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 0B, stderr 38B, live 0 — agree"
+  },
+  {
+   "label": "examples/stderr.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 0B, stderr 38B, live 0 — agree"
+  },
+  {
+   "label": "examples/strings.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 92B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/strings.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 92B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/strings.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 92B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-patterns.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 61B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-patterns.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 61B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-patterns.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 61B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-punning.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-punning.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/struct-punning.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 58B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/structs-and-traits.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/structs-and-traits.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/structs-and-traits.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tail-recursion.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tail-recursion.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tail-recursion.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 34B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/test-suite.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 181B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/test-suite.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 181B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/test-suite.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 181B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/text-encodings.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 316B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/text-encodings.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 316B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/text-encodings.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 316B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/toml-config.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 255B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/toml-config.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 255B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/toml-config.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 255B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/trait-bounds.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 51B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/trait-bounds.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 51B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/trait-bounds.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 51B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/transport-checksum.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 178B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/transport-checksum.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 178B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/transport-checksum.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 178B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tuples-and-operators.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 68B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tuples-and-operators.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 68B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/tuples-and-operators.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 68B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/typed-args.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 72B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/typed-args.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 72B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/typed-args.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 72B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/value-structs.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/value-structs.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/value-structs.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 27B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-motion.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 174B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-motion.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 174B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-motion.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 174B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-write.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 180B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-write.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 180B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/video-write.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 180B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/wc.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/wc.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/wc.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 17B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/weak.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 39B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/weak.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 39B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/weak.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 39B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/word-frequency.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/word-frequency.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "examples/word-frequency.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 38B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/basics.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/basics.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/basics.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/clone.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/clone.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/clone.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/collections.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/collections.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/collections.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 564B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/data-formats.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/data-formats.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/data-formats.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/defer.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/defer.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/defer.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/eq-cmp.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/eq-cmp.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/eq-cmp.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/errors-patterns.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/errors-patterns.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/errors-patterns.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ext-methods.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ext-methods.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ext-methods.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/functions.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/functions.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/functions.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/index-conversions.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/index-conversions.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/index-conversions.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/io-host.test.rho@speed",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #5 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "tests/examples/io-host.test.rho@size",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #5 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "tests/examples/io-host.test.rho@none",
+   "simd": "off",
+   "class": "unbind-both",
+   "detail": "excluded — neither leg can bind the import set (WebAssembly.instantiate(): Import #5 \"rho_clock\" \"clock.monotonicMs\": function import requires a callable)"
+  },
+  {
+   "label": "tests/examples/logsum.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/logsum.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/logsum.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-image.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-image.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-image.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-signal.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-signal.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/media-signal.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ml-random.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ml-random.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/ml-random.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/numbers-bits.test.rho@speed",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "tests/examples/numbers-bits.test.rho@size",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "tests/examples/numbers-bits.test.rho@none",
+   "simd": "off",
+   "class": "simd-refused-both",
+   "detail": "the off build refuses the SIMD surface under both engines identically (E0300,E0300,E0300,E0300)"
+  },
+  {
+   "label": "tests/examples/parsing.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/parsing.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/parsing.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/streams.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/streams.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/streams.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/strings-text.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 14B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/strings-text.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 14B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/strings-text.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 14B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/structs.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/structs.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/structs.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 26B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/threads.test.rho@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/threads.test.rho@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/threads.test.rho@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 1B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "tests/examples/trap-record.rho@speed",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (8 bytes)"
+  },
+  {
+   "label": "tests/examples/trap-record.rho@size",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (8 bytes)"
+  },
+  {
+   "label": "tests/examples/trap-record.rho@none",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": false,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (8 bytes)"
+  },
+  {
+   "label": "pin/float-nan-and-negzero@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 42B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-and-negzero@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 42B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-and-negzero@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 42B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-f32-rounding@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 66B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-f32-rounding@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 66B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-f32-rounding@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 66B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-through-loop@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-through-loop@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/float-nan-through-loop@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 45B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/int-wrap-and-fold@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 40B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/int-wrap-and-fold@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 40B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/int-wrap-and-fold@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 40B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/i64-relay-and-print@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 255, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/i64-relay-and-print@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 255, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/i64-relay-and-print@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 255, stdout 52B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/if-join-block-args@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 21B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/if-join-block-args@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 21B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/if-join-block-args@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 21B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/loop-carry-and-continue@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/loop-carry-and-continue@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/loop-carry-and-continue@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/trap-oob-after-print@speed",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-oob-after-print@size",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-oob-after-print@none",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": false,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-div-zero@speed",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-div-zero@size",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": true,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/trap-div-zero@none",
+   "simd": "off",
+   "class": "ok-trap",
+   "bytes_differ": false,
+   "detail": "both pipelines failed the run (trap: unreachable); pre-failure stdout agrees (12 bytes)"
+  },
+  {
+   "label": "pin/blockscope-and-nested-if@speed",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/blockscope-and-nested-if@size",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": true,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  },
+  {
+   "label": "pin/blockscope-and-nested-if@none",
+   "simd": "off",
+   "class": "ok",
+   "bytes_differ": false,
+   "detail": "status 0, stdout 5B, stderr 0B, live 0 — agree"
+  }
+ ]
+}

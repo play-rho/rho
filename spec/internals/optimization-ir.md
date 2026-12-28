@@ -380,3 +380,33 @@ decision above: the optimizer moves whole, and the move is in flight.
   `legacy` stays the default and the byte-identity baseline until the
   last slice's gate clears; `--opt none` remains the scalar oracle both
   engines are debugged against.
+- **The vectorizer's legality half has moved (slice 3d, the migration's
+  last pass).** `src/oir/vec.ts` plans each candidate on the form — the
+  counting law from the loop tree (one carried induction stepped +1, a
+  constant seed, the bound stable by dominance), the unit-stride law
+  from the def-use graph, the dependence law over (write, op) pairs
+  through may-alias receivers (distance 0 same-phase, distance a step
+  multiple aligned by one runtime conjunct, store-store pairs included —
+  the pair class the legacy alignment law did not state), and the range
+  law as per-receiver hoisted conjuncts (the legacy build chase and the
+  stretch-guard discharge were optimizations of that law; the conjunct
+  is emitted instead) — and the emission spells the same hand-written
+  std/simd MIR shapes into the same pre-insert slot through the `oir-
+  vectorize` descriptor (the legacy `vectorize` descriptor stands the
+  oir engine down; a function the conversion bails on takes the legacy
+  walk inside the step, exactly one vectorizer per function). The lane
+  vocabulary, the reason texts and the remark surface are shared with
+  `vec.ts` by export, not copied; the legacy file stays until the flip
+  (decision 2's law). The staged gap named above shows here: slice
+  windows under this pipeline keep a checked access in the body (the
+  bounds elision's per-shape chases do not follow the legalized
+  spelling yet), the flat-body law refuses with `body shape`, and the
+  scalar tail keeps the loop exact until the bounds pass moves. The
+  fixed-array frame-slot dispatch windows decline with their own reason
+  (`fixed-array dispatch`) — recorded as owed, a rewrite of their own.
+  Gate evidence: the full differential sweep green at every opt level
+  with SIMD on and off (`lab/results/oir-parity-2026-12-29-vecslice.json`,
+  942 comparisons, 0 divergences), and the three-arm A/B on the SIMD
+  corpus shapes — scalar / legacy-vec / oir-vec, V8 and wasmtime, stdout
+  bit-equality enforced, compile-time recorded
+  (`lab/results/oirvec-vecslice.json`).

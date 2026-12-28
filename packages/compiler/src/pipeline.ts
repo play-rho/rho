@@ -68,6 +68,7 @@ import { buildUnwindPads, type UnwindPadResult } from "./unwind.js";
 import type { EmitOptions } from "./wasm/emit.js";
 import type { IrModule } from "./ir.js";
 import { vectorizeElementwiseLoops, type VectorizeRemark } from "./vec.js";
+import { vectorizeOnOir } from "./oir/vec.js";
 
 /**
  * The pipeline's phases, in run order. The registry must visit them
@@ -562,11 +563,51 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // to rc-insert like the rewrites above; see vec.ts for the firing law.
     // The on-request remarks ride the config's sink; a size/none build
     // reports nothing (the pass stood down with the other growth passes).
-    included: (config) => levelRunsGrowth(config) && config.features.has("simd"),
+    // The vectorizer's migration slice (the optimization record's
+    // decision 4, step 7): under the gated `optPipeline: "oir"` engine
+    // this descriptor stands down wholesale — the oir-vectorize descriptor below
+    // takes the slot (the legality half runs on the structured-SSA form;
+    // functions the conversion bails on take this pass's own module walk
+    // inside that step), so exactly one vectorizer path ever touches a
+    // function.
+    included: (config) =>
+      levelRunsGrowth(config) && config.features.has("simd") && config.optPipeline !== "oir",
     run: (ctx) => {
       vectorizeElementwiseLoops(ctx.module, true, ctx.config.vectorizeRemarks);
       // The remark stream's pass-level summary; the per-loop detail rides
       // the public vectorizeReport (the config's sink), never the stream.
+      if (ctx.config.vectorizeRemarks !== undefined) {
+        const vectorized = ctx.config.vectorizeRemarks.filter((r) => r.vectorized).length;
+        ctx.remark(
+          `vectorized ${vectorized} loop(s), ${ctx.config.vectorizeRemarks.length - vectorized} stayed scalar`,
+        );
+      }
+    },
+  },
+  {
+    name: "oir-vectorize",
+    phase: "pre-insert",
+    rewritesControlFlow: true,
+    dialect: "pre-insert",
+    requires: ["simd"],
+    // The vectorizer's migration slice (spec/internals/optimization-ir.md,
+    // decision 4, step 7): the vectorizer's legality half moved onto the
+    // structured-SSA substrate. Per function: lowerToOir -> the loop tree and the def-use
+    // graph decide (dependence distance + alias facts + ranges — the unit-
+    // stride walk, the flat body, the (write, op) distance law over
+    // may-alias receivers, the per-receiver range conjuncts; the legal
+    // scalar fallback always emitted) -> the windowed main loop spliced
+    // before the original loop as the tail. A function the conversion
+    // bails on takes the legacy vectorizer's own module walk INSIDE this
+    // pass — the all-or-nothing law, exactly one vectorizer path per
+    // function. Registered directly after the legacy vectorize so the
+    // stable phase sort lands it in exactly the slot it replaces; the
+    // default configuration ("legacy") never includes it and resolves
+    // byte-identically. The remarks ride the same vectorizeReport sink.
+    included: (config) =>
+      levelRunsGrowth(config) && config.features.has("simd") && config.optPipeline === "oir",
+    run: (ctx) => {
+      vectorizeOnOir(ctx.module, ctx.config.vectorizeRemarks);
       if (ctx.config.vectorizeRemarks !== undefined) {
         const vectorized = ctx.config.vectorizeRemarks.filter((r) => r.vectorized).length;
         ctx.remark(
