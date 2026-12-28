@@ -486,7 +486,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         "✔ std docs: graphics — color, font, geom, pdf, tex, webgl, webgpu",
         "✔ std docs: harnesses — props, test",
         "✔ std docs: media — audio, design, dsp, image, svg, video, wav, webcodecs",
-        "✔ std docs: numeric — bigint, bits, checked, decimal, linalg, math, nn, random, simd",
+        "✔ std docs: numeric — bigint, bits, checked, complex, decimal, linalg, math, nn, random, simd",
         "✔ std docs: services — log, lru, xml",
         "✔ std docs: text and parsing — case, fmt, hex, hyphen, parse, regex, text, unicode",
         "✔ std docs: time — clock, future, time",

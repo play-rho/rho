@@ -7,7 +7,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { gatedDescribe, testsDir, runDriver, driverLines, toNum, toBits, ulpDiff, makeRandom, rhoFloat } from "./std-test-shared.mjs";
+import { gatedDescribe, testsDir, runDriver, driverLines, suiteDriver, toNum, toBits, ulpDiff, makeRandom, rhoFloat } from "./std-test-shared.mjs";
 
 // -------------------------------------------------------------- bigint --
 //
@@ -1863,6 +1863,24 @@ function snapToFixed(x, p) {
   const t = x.toFixed(p);
   return t[0] === "-" && !/[1-9]/.test(t.slice(1)) ? t.slice(1) : t;
 }
+
+// ------------------------------------------------------------ complex --
+//
+// std/complex is the numeric stack's complex rows' scalar surface: the
+// value structs, the operator traits, conjugate/magnitude/argument, Eq
+// and the polar pair. The suite driver holds every law in code (the
+// four-product identity products, Smith's branch both ways, the NaN
+// refusal, the signed-zero conjugate, the polar round trip, both rows);
+// this leg runs it once and judges it by the suite's exit status, with
+// the leak census and the empty failure report pinned beside it.
+gatedDescribe("std/complex", () => {
+  it("holds the value structs' laws, leak-free (complex_api.rho)", async () => {
+    const run = await suiteDriver("complex_api.rho");
+    assert.equal(run.rc, 0, `the complex suite failed:\n${run.stdout}`);
+    assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+    assert.equal(run.stdout, "\n", "a green suite's report is the empty string");
+  });
+});
 
 gatedDescribe("std/fmt", () => {
   it("pins the integer laws, the toFixed tie/sign laws, and the specials", async () => {

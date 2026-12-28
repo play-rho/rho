@@ -147,6 +147,7 @@ const STD_UNITS = [
   "bytesio",
   "case",
   "checked",
+  "complex",
   "clock",
   "env",
   "error",

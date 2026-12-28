@@ -98,7 +98,7 @@ describe("the roadmap's anchored landed statements", () => {
 
   it("stage 6: the named std units exist, the count matches, the @rho-libs packages exist", () => {
     const units = stdUnits();
-    assert.equal(units.length, 43, `the std tree carries 43 units, found ${units.length}`);
+    assert.equal(units.length, 44, `the std tree carries 44 units, found ${units.length}`);
     const stated = /(\d+) units shipped in `@play-rho\/std`/.exec(roadmap);
     assert.ok(stated, "the roadmap states the std unit count");
     assert.equal(Number(stated[1]), units.length, "the roadmap's std unit count matches the std tree");
