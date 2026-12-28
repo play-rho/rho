@@ -51,7 +51,7 @@ A tensor record (kind 1) carries, in order:
 
 | Field | Width | Law |
 | --- | --- | --- |
-| dtype tag | 1 byte | the shared tag encoding (`f64` 0, `f32` 1, `f16` 2, `bf16` 3, `f8e4m3` 4, `f8e5m2` 5, `i64` 6, `i32` 7, `i16` 8, `i8` 9, `u64` 10, `u32` 11, `u16` 12, `byte` 13, `bool` 16) |
+| dtype tag | 1 byte | the shared tag encoding (`f64` 0, `f32` 1, `f16` 2, `bf16` 3, `f8e4m3` 4, `f8e5m2` 5, `i64` 6, `i32` 7, `i16` 8, `i8` 9, `u64` 10, `u32` 11, `u16` 12, `byte` 13, `complex128` 14, `complex64` 15, `bool` 16) |
 | rank | 1 byte | at most the handle's cap of 8 |
 | name | 1 + n bytes | a `u8`-prefixed UTF-8 string; `writeTensor` writes the empty name |
 | element count | 4 bytes | `u32`; the shape's product must equal it |
@@ -85,7 +85,10 @@ row-major order and written as it is read — the same one pass, no
 intermediate buffer. The 4-bit payloads pack **low nibble first**:
 element `2i` is byte `i`'s low nibble, element `2i + 1` its high nibble,
 an odd count pads the last byte's high nibble with zero, and the element
-count says how many are real.
+count says how many are real. The complex rows carry each cell as the
+real word's bit pattern little-endian, then the imaginary word's (eight
+plus eight bytes for `complex128`, four plus four for `complex64`),
+NaN payload included.
 
 **Zero-sized and rank-0.** A zero-sized tensor (an axis of length zero) is
 written with a payload of length zero and reads back with its shape. A
@@ -181,13 +184,10 @@ Refused by absence — no function exists:
 - **Interoperability with any outside format** — safetensors, ONNX, GGUF,
   NumPy's `.npy`/`.npz`. The unit reads and writes its own container and
   nothing else. The external cross-check is a one-way test of the plain
-  rows' payload encodings against committed `.npy` files, not a reader.
+  rows' payload encodings against committed `.npy` files, not a reader;
+  the complex rows' encodings are pinned by their golden round trips.
 - **A compressed payload** is not a 0.1.0 record kind; a later minor may
   add it as a new record kind this reader skips by length.
-- **The complex rows** (tags 14, 15) are named in the dtype table but
-  their value structs have not landed; the codec impls cover the landed
-  rows, and the complex rows join as the minor addition the version policy
-  spells.
 - **Erased-handle reads** (`AnyArray` for a dtype known only at run time)
   ride the erased handle's own item; the typed doors here carry the
   statically known rows.
