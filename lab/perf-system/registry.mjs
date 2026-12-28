@@ -2042,12 +2042,12 @@ export function buildFamilies() {
     ],
   });
 
-  // ---- 15. ndarray/dense (f64, the high-level dense-array paths) ----
+  // ---- 15. ndarray/numeric (f64, the high-level dense-array paths; the structural calls ride ndarray/array) ----
   families.push({
-    ...denseFamily("f64", "ndarray/dense", "dense", "the f64 dense-array paths: the elementwise family that answers a new array, the Into family, the reductions, transpose, matmul and the row/column broadcast"),
+    ...denseFamily("f64", "ndarray/numeric", "numeric", "the f64 dense-array paths over the generic numeric face (construction rides ndarray/array): the elementwise family that answers a new array, the Into family, the reductions, transpose, matmul and the row/column broadcast"),
     rows: [
-      row({ id: "add", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, allocating: true, ...denseAlloc2("f64", "ndarray/dense", "add", (x, y) => x + y) }),
-      row({ id: "mul", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, allocating: true, ...denseAlloc2("f64", "ndarray/dense", "mul", (x, y) => x * y) }),
+      row({ id: "add", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, allocating: true, ...denseAlloc2("f64", "ndarray/numeric", "add", (x, y) => x + y) }),
+      row({ id: "mul", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, allocating: true, ...denseAlloc2("f64", "ndarray/numeric", "mul", (x, y) => x * y) }),
       row({
         id: "addScalar", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, allocating: true,
         rho: (n, seeds) => ({
@@ -2055,11 +2055,11 @@ export function buildFamilies() {
             `    let shp: Array[i32] = [n];`,
             `    let mut da: Array[f64] = Array.new(n, 0.0);`,
             `    fillLcgF64(da, n, ${seeds.a});`,
-            `    let na = match dense.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      let c = dense.addScalar(na, 1.0);`, `      acc += c.data[0];`],
+          body: [`      let c = numeric.addScalar(na, 1.0);`, `      acc += c.data[0];`],
           cell: `0.0`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2082,7 +2082,7 @@ export function buildFamilies() {
           return { state: { a: pair.a }, z: null, run };
         },
       }),
-      row({ id: "addInto", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, ...denseInto2("f64", "ndarray/dense", "addInto", (x, y) => x + y) }),
+      row({ id: "addInto", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, ...denseInto2("f64", "ndarray/numeric", "addInto", (x, y) => x + y) }),
       row({
         id: "mulAddInto", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true,
         rho: (n, seeds) => ({
@@ -2094,14 +2094,14 @@ export function buildFamilies() {
             `    fillLcgF64(da, n, ${seeds.a});`,
             `    fillLcgF64(db, n, ${seeds.b});`,
             `    fillLcgF64(dc, n, ${seeds.a + 31});`,
-            `    let na = match dense.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
-            `    let nb = match dense.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
-            `    let nc = match dense.from(dc, shp) { Ok(x) => x, Err(_) => return 1 };`,
-            `    let z = match dense.zeros(shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let nb = match array.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let nc = match array.from(dc, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let z = match array.zeros(shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      dense.mulAddInto(z, na, nb, nc).unwrapOr(());`, `      acc += z.data[0];`],
+          body: [`      numeric.mulAddInto(z, na, nb, nc).unwrapOr(());`, `      acc += z.data[0];`],
           cell: `z.data[n - 1]`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2123,17 +2123,17 @@ export function buildFamilies() {
         },
       }),
       row({
-        id: "scaleInPlace", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true,
+        id: "mulScalarInto", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true,
         rho: (n, seeds) => ({
           pre: [
             `    let shp: Array[i32] = [n];`,
             `    let mut da: Array[f64] = Array.new(n, 0.0);`,
             `    fillLcgF64(da, n, ${seeds.a});`,
-            `    let mut ma = match dense.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let mut ma = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      dense.scaleInPlace(ma, 1.0);`, `      acc += ma.data[0];`],
+          body: [`      numeric.mulScalarInto(ma, ma, 1.0);`, `      acc += ma.data[0];`],
           cell: `ma.data[n - 1]`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2158,11 +2158,11 @@ export function buildFamilies() {
             `    let shp: Array[i32] = [n];`,
             `    let mut da: Array[f64] = Array.new(n, 0.0);`,
             `    fillLcgF64(da, n, ${seeds.a});`,
-            `    let na = match dense.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      acc += dense.sum(na);`],
+          body: [`      acc += numeric.sum(na).unwrapOr(0.0);`],
           cell: `0.0`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2182,12 +2182,12 @@ export function buildFamilies() {
             `    let mut db: Array[f64] = Array.new(n, 0.0);`,
             `    fillLcgF64(da, n, ${seeds.a});`,
             `    fillLcgF64(db, n, ${seeds.b});`,
-            `    let na = match dense.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
-            `    let nb = match dense.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let nb = match array.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      acc += dense.dot(na, nb).unwrapOr(0.0);`],
+          body: [`      acc += numeric.dot(na, nb).unwrapOr(0.0);`],
           cell: `0.0`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2205,11 +2205,11 @@ export function buildFamilies() {
             `    let shp: Array[i32] = [n];`,
             `    let mut da: Array[f64] = Array.new(n, 0.0);`,
             `    fillLcgF64(da, n, ${seeds.a});`,
-            `    let na = match dense.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      acc += dense.min(na);`],
+          body: [`      acc += numeric.min(na).unwrapOr(0.0);`],
           cell: `0.0`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2234,11 +2234,11 @@ export function buildFamilies() {
             `    let shp: Array[i32] = [m, m];`,
             `    let mut da: Array[f64] = Array.new(m * m, 0.0);`,
             `    fillLcgF64(da, m * m, ${seeds.a});`,
-            `    let na = match dense.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      let t = dense.transpose(na);`, `      acc += t.data[m * m - 1];`],
+          body: [`      let t = array.transpose(na);`, `      acc += t.data[m * m - 1];`],
           cell: `0.0`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2269,7 +2269,7 @@ export function buildFamilies() {
         allocating: true,
         sizes: [64 * 64],
         reps: () => 30,
-        rho: (cells, seeds) => denseMatmulRho("f64", "ndarray/dense", 64, 64, 64, 30, seeds),
+        rho: (cells, seeds) => denseMatmulRho("f64", "ndarray/numeric", 64, 64, 64, 30, seeds),
         js: (cells, seeds) => denseMatmulJs("f64", 64, 64, 64, seeds),
       },
       {
@@ -2281,7 +2281,7 @@ export function buildFamilies() {
         allocating: true,
         sizes: [128 * 128],
         reps: () => 4,
-        rho: (cells, seeds) => denseMatmulRho("f64", "ndarray/dense", 128, 128, 128, 4, seeds),
+        rho: (cells, seeds) => denseMatmulRho("f64", "ndarray/numeric", 128, 128, 128, 4, seeds),
         js: (cells, seeds) => denseMatmulJs("f64", 128, 128, 128, seeds),
       },
       {
@@ -2303,12 +2303,12 @@ export function buildFamilies() {
             `    let mut db: Array[f64] = Array.new(cols, 0.0);`,
             `    fillLcgF64(da, rows, ${seeds.a});`,
             `    fillLcgF64(db, cols, ${seeds.b});`,
-            `    let na = match dense.from(da, shpA) { Ok(x) => x, Err(_) => return 1 };`,
-            `    let nb = match dense.from(db, shpB) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shpA) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let nb = match array.from(db, shpB) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      let c = match dense.addBroadcast(na, nb) { Ok(x) => x, Err(_) => return 1 };`, `      acc += c.data[0];`],
+          body: [`      let c = match numeric.add(na, nb) { Ok(x) => x, Err(_) => return 1 };`, `      acc += c.data[0];`],
           cell: `0.0`,
-          imports: [`import "ndarray/dense";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF64"],
           accTy: "f64",
           accZero: "0.0",
@@ -2329,12 +2329,12 @@ export function buildFamilies() {
     ],
   });
 
-  // ---- 16. ndarray/densef32 (f32) ----
+  // ---- 16. ndarray/numeric (f32) ----
   families.push({
-    ...denseFamily("f32", "ndarray/densef32", "densef32", "the f32 dense-array paths: the elementwise pair, the Into spelling, the sum, and the matmul"),
+    ...denseFamily("f32", "ndarray/numeric", "numeric", "the f32 dense-array paths over the generic numeric face (construction rides ndarray/array): the elementwise pair, the Into spelling, the sum, and the matmul"),
     rows: [
-      row({ id: "add", ty: "f32", opClass: "elementwise", accelerated: true, memoryBound: true, allocating: true, ...denseAlloc2("f32", "ndarray/densef32", "add", (x, y) => fr(x + y)) }),
-      row({ id: "addInto", ty: "f32", opClass: "elementwise", accelerated: true, memoryBound: true, ...denseInto2("f32", "ndarray/densef32", "addInto", (x, y) => fr(x + y)) }),
+      row({ id: "add", ty: "f32", opClass: "elementwise", accelerated: true, memoryBound: true, allocating: true, ...denseAlloc2("f32", "ndarray/numeric", "add", (x, y) => fr(x + y)) }),
+      row({ id: "addInto", ty: "f32", opClass: "elementwise", accelerated: true, memoryBound: true, ...denseInto2("f32", "ndarray/numeric", "addInto", (x, y) => fr(x + y)) }),
       row({
         id: "sum", ty: "f32", opClass: "reduction", accelerated: true, memoryBound: false,
         rho: (n, seeds) => ({
@@ -2342,11 +2342,11 @@ export function buildFamilies() {
             `    let shp: Array[i32] = [n];`,
             `    let mut da: Array[f32] = Array.new(n, 0.0);`,
             `    fillLcgF32(da, n, ${seeds.a});`,
-            `    let na = match densef32.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+            `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
           ],
-          body: [`      acc += densef32.sum(na);`],
+          body: [`      acc += numeric.sum(na).unwrapOr(0.0);`],
           cell: `0.0`,
-          imports: [`import "ndarray/densef32";`],
+          imports: [`import "ndarray/numeric";`, `import "ndarray/array";`],
           helpers: ["fillLcgF32"],
           accTy: "f32",
           accZero: "0.0",
@@ -2366,7 +2366,7 @@ export function buildFamilies() {
         allocating: true,
         sizes: [64 * 64],
         reps: () => 30,
-        rho: (cells, seeds) => denseMatmulRho("f32", "ndarray/densef32", 64, 64, 64, 30, seeds),
+        rho: (cells, seeds) => denseMatmulRho("f32", "ndarray/numeric", 64, 64, 64, 30, seeds),
         js: (cells, seeds) => denseMatmulJs("f32", 64, 64, 64, seeds),
       },
       {
@@ -2378,7 +2378,7 @@ export function buildFamilies() {
         allocating: true,
         sizes: [128 * 128],
         reps: () => 4,
-        rho: (cells, seeds) => denseMatmulRho("f32", "ndarray/densef32", 128, 128, 128, 4, seeds),
+        rho: (cells, seeds) => denseMatmulRho("f32", "ndarray/numeric", 128, 128, 128, 4, seeds),
         js: (cells, seeds) => denseMatmulJs("f32", 128, 128, 128, seeds),
       },
     ],
@@ -2438,7 +2438,7 @@ export function buildFamilies() {
     });
   }
 
-  // ---- 18. ndarray/linalg (the f64 factorizations) ----
+  // ---- 18. ndarray/linalggeneric (the f64 factorizations) ----
   {
     const LIN_SIZES = [
       { m: 64, cells: 64 * 64, reps: 30 },
@@ -2453,24 +2453,24 @@ export function buildFamilies() {
           const s = LIN_SIZES.find((sh) => sh.cells === cells);
           const callLines = kind === "lu"
             ? [
-              `      match linalg.lu(ma) { Ok(f) => match linalg.luSolve(f, bb) { Ok(x) => { acc += x.data[m - 1]; }, Err(_) => return 1 }, Err(_) => return 1 };`,
+              `      match linalggeneric.lu(ma) { Ok(f) => match linalggeneric.luSolve(f, bb) { Ok(x) => { acc += x.data[m - 1]; }, Err(_) => return 1 }, Err(_) => return 1 };`,
             ]
             : [
-              `      match linalg.cholesky(ma, linalg.Uplo.Lower) { Ok(f) => match linalg.choSolve(f, bb) { Ok(x) => { acc += x.data[m - 1]; }, Err(_) => return 1 }, Err(_) => return 1 };`,
+              `      match linalggeneric.cholesky(ma, linalggeneric.Uplo.Lower) { Ok(f) => match linalggeneric.choSolve(f, bb) { Ok(x) => { acc += x.data[m - 1]; }, Err(_) => return 1 }, Err(_) => return 1 };`,
             ];
           return {
             pre: [
               `    let m = ${s.m};`,
               `    let shp: Array[i32] = [m, m];`,
               `    let shp2: Array[i32] = [m, 1];`,
-              `    let ma = match dense.from(spdData(m, ${seeds.a}), shp) { Ok(x) => x, Err(_) => return 1 };`,
+              `    let ma = match array.from(spdData(m, ${seeds.a}), shp) { Ok(x) => x, Err(_) => return 1 };`,
               `    let mut bv: Array[f64] = Array.new(m, 0.0);`,
               `    fillLcgF64(bv, m, ${seeds.b});`,
-              `    let bb = match dense.from(bv, shp2) { Ok(x) => x, Err(_) => return 1 };`,
+              `    let bb = match array.from(bv, shp2) { Ok(x) => x, Err(_) => return 1 };`,
             ],
             body: callLines,
             cell: `0.0`,
-            imports: [`import "ndarray/dense";`, `import "ndarray/linalg";`],
+            imports: [`import "ndarray/numeric";`, `import "ndarray/linalggeneric";`],
             helpers: ["fillLcgF64"],
             customLines: SPD_DATA_LINES,
             accTy: "f64",
@@ -2490,9 +2490,9 @@ export function buildFamilies() {
         },
       });
     families.push({
-      id: "ndarray-linalg-f64",
+      id: "ndarray-linalggeneric-f64",
       package: "@rho-libs/ndarray",
-      module: "ndarray/linalg",
+      module: "ndarray/linalggeneric",
       title: "the dense f64 factorizations and their solves: LU with partial pivoting and the Cholesky L·Lᵀ (the JS twins are the reference algorithms; the rows ride the tolerance)",
       dtype: "f64",
       rows: [linRow("lu-solve-64", "lu"), linRow("lu-solve-128", "lu"), linRow("cholesky-solve-64", "chol"), linRow("cholesky-solve-128", "chol")],
@@ -2884,7 +2884,7 @@ export function fillC128Split(re, im, n, seed) {
 // --------------------------------------------------- ndarray row makers --
 
 function denseFamily(ty, mod, ns, title) {
-  return { id: `ndarray-${mod === "ndarray/dense" ? "dense" : "densef32"}-${ty}`, package: "@rho-libs/ndarray", module: mod, title, dtype: ty };
+  return { id: `ndarray-numeric-${ty}`, package: "@rho-libs/ndarray", module: mod, title, dtype: ty };
 }
 
 function denseAlloc2(ty, mod, op, jsOp) {
@@ -2899,8 +2899,8 @@ function denseAlloc2(ty, mod, op, jsOp) {
         `    let mut db: Array[${ty}] = Array.new(n, 0.0);`,
         `    ${fill}(da, n, ${seeds.a});`,
         `    ${fill}(db, n, ${seeds.b});`,
-        `    let na = match ${ns}.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
-        `    let nb = match ${ns}.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
+        `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+        `    let nb = match array.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
       ],
       body: [`      let c = match ${ns}.${op}(na, nb) { Ok(m) => m, Err(_) => return 1 };`, `      acc += c.data[n - 1];`],
       cell: `0.0`,
@@ -2933,9 +2933,9 @@ function denseInto2(ty, mod, op, jsOp) {
         `    let mut db: Array[${ty}] = Array.new(n, 0.0);`,
         `    ${fill}(da, n, ${seeds.a});`,
         `    ${fill}(db, n, ${seeds.b});`,
-        `    let na = match ${ns}.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
-        `    let nb = match ${ns}.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
-        `    let z = match ${ns}.zeros(shp) { Ok(x) => x, Err(_) => return 1 };`,
+        `    let na = match array.from(da, shp) { Ok(x) => x, Err(_) => return 1 };`,
+        `    let nb = match array.from(db, shp) { Ok(x) => x, Err(_) => return 1 };`,
+        `    let z = match array.zeros(shp) { Ok(x) => x, Err(_) => return 1 };`,
       ],
       body: [`      ${ns}.${op}(z, na, nb).unwrapOr(());`, `      acc += z.data[0];`],
       cell: `z.data[n - 1]`,
@@ -2967,8 +2967,8 @@ function denseMatmulRho(ty, mod, m, k, n2, reps, seeds) {
       `    let mut db: Array[${ty}] = Array.new(kk * nn, 0.0);`,
       `    ${fill}(da, m * kk, ${seeds.a});`,
       `    ${fill}(db, kk * nn, ${seeds.b});`,
-      `    let na = match ${ns}.from(da, shpA) { Ok(x) => x, Err(_) => return 1 };`,
-      `    let nb = match ${ns}.from(db, shpB) { Ok(x) => x, Err(_) => return 1 };`,
+      `    let na = match array.from(da, shpA) { Ok(x) => x, Err(_) => return 1 };`,
+      `    let nb = match array.from(db, shpB) { Ok(x) => x, Err(_) => return 1 };`,
     ],
     body: [`      let c = match ${ns}.matmul(na, nb) { Ok(x) => x, Err(_) => return 1 };`, `      acc += c.data[0];`],
     cell: `0.0`,

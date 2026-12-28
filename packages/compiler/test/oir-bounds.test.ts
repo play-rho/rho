@@ -96,8 +96,9 @@ const COUNTING = `fn main() -> i32 {
   0
 }`;
 
-/** Item 169's third tax: the loop's bound is a parameter, not a length —
- * the prelude proves the window once and the per-element checks rename. */
+/** The parameter-bound tax: the loop's bound is a parameter, not a
+ * length — the prelude proves the window once and the per-element
+ * checks rename. */
 const PARAM_BOUND = `fn sumTo(a: Array[i32], n: i32) -> i32 {
   let mut s = 0;
   let mut i = 0;

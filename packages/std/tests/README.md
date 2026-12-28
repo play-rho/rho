@@ -75,15 +75,10 @@ unit named beside it. Every path named below is a file in the tree.
 | `kernels/quant` | `tests/kernels/surface.test.rho` | — |
 | `kernels/mixed` | `tests/kernels/surface.test.rho` | — |
 | `kernels/cmath` | `tests/kernels/cmath.test.rho` | — |
-| `ndarray/core` | `tests/ndarray/core.test.rho` (through the dense faces) | — |
-| `ndarray/dense` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/densef32` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/densei32` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/densei64` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
-| `ndarray/storage` | `tests/ndarray/handle.test.rho` | — |
-| `ndarray/array` | `tests/ndarray/handle.test.rho` | — |
+| `ndarray/storage` | `tests/ndarray/error-codes.test.rho`, `tests/ndarray/handle.test.rho` | — |
+| `ndarray/array` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/constructors.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/handle.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/shape-ops.test.rho`, `tests/ndarray/views.test.rho` | — |
 | `ndarray/numeric` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/complex.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/masks.test.rho`, `tests/ndarray/numeric.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/sort-axis.test.rho` | — |
-| `ndarray/anyarray` | `tests/ndarray/anyarray.test.rho`, `tests/ndarray/complex.test.rho`, `tests/ndarray/numeric.test.rho` | — |
+| `ndarray/anyarray` | `tests/ndarray/anyarray.test.rho`, `tests/ndarray/complex.test.rho`, `tests/ndarray/numeric.test.rho`, `tests/ndarray/rows.test.rho` | — |
 | `ndarray/fft` | `tests/ndarray/fft.test.rho` | — |
 | `ndarray/linrow` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho`, `tests/ndarray/linalg-complex.test.rho` (the rows ride the generic bodies) | — |
 | `ndarray/linalggeneric` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho`, `tests/ndarray/linalg-complex.test.rho`, `tests/ndarray/linalg-engines.test.rho` | — |

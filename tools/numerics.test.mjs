@@ -105,17 +105,21 @@ describe("numerics: the operation table covers the numeric surface", () => {
 
   it("every ndarray public path the parity promise names is a census row per face", async () => {
     const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
-    for (const face of ["dense", "densef32", "densei32", "densei64"]) {
+    for (const ty of ["f64", "f32", "i32", "i64"]) {
       for (const op of ["add", "sum"]) {
         assert.ok(
-          ROWS.some((r) => r.module === `ndarray/${face}` && r.op === op),
-          `the ndarray face ${face} carries no census row for ${op}`,
+          ROWS.some((r) => r.module === "ndarray/numeric" && r.dtype === ty && r.op === op),
+          `the ndarray numeric face carries no ${ty} census row for ${op}`,
         );
       }
     }
-    const f32Rows = ROWS.filter((r) => r.module === "ndarray/densef32").map((r) => r.op);
-    for (const op of ["add", "sum", "dot", "matmul", "addInto", "addBroadcast", "addBroadcastInto", "from", "scaleInPlace", "mulAddInto", "min", "mul"]) {
-      assert.ok(f32Rows.includes(op), `the densef32 face carries no census row for ${op}`);
+    assert.ok(
+      ROWS.some((r) => r.module === "ndarray/array" && r.op === "from" && r.dtype === "f32"),
+      "the ndarray array face carries no from census row",
+    );
+    const f32Rows = ROWS.filter((r) => r.module === "ndarray/numeric" && r.dtype === "f32").map((r) => r.op);
+    for (const op of ["add", "sum", "dot", "matmul", "addInto", "addBroadcast", "addBroadcastInto", "mulScalarInto", "mulAddInto", "min", "mul"]) {
+      assert.ok(f32Rows.includes(op), `the ndarray numeric f32 face carries no census row for ${op}`);
     }
   });
 

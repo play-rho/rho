@@ -2104,6 +2104,9 @@ fn maskScalarOrdNew[T: protocol.Dtype](
   return Ok(out);
 }
 
+/// The equality mask: `true` at the cells where the two operands are
+/// equal. A NaN pair equals nothing, itself included — the IEEE `==`
+/// over the row's compute type.
 pub fn eq[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2121,6 +2124,9 @@ pub fn neMask[T: protocol.Dtype](
   return maskEqNew[T](a, b, true);
 }
 
+/// The less-than mask: `true` at the cells where `a`'s cell is below
+/// `b`'s. A NaN cell compares false against everything — the IEEE `<`
+/// over the ordered rows (the unordered rows refuse at the caller).
 pub fn lt[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2128,6 +2134,9 @@ pub fn lt[T: protocol.Dtype](
   return maskOrdNew[T](a, b, 1);
 }
 
+/// The at-or-below mask: `true` at the cells where `a`'s cell does not
+/// exceed `b`'s. A NaN cell compares false against everything — the
+/// IEEE `<=` over the ordered rows.
 pub fn le[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2135,6 +2144,9 @@ pub fn le[T: protocol.Dtype](
   return maskOrdNew[T](a, b, 2);
 }
 
+/// The greater-than mask: `true` at the cells where `a`'s cell stands
+/// above `b`'s. A NaN cell compares false against everything — the IEEE
+/// `>` over the ordered rows.
 pub fn gt[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2142,6 +2154,9 @@ pub fn gt[T: protocol.Dtype](
   return maskOrdNew[T](a, b, 3);
 }
 
+/// The at-or-above mask: `true` at the cells where `a`'s cell is not
+/// below `b`'s. A NaN cell compares false against everything — the IEEE
+/// `>=` over the ordered rows.
 pub fn ge[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -3166,18 +3181,14 @@ pub fn flatnonzero[T: protocol.Dtype](
 /// axis fastest), so a strided view answers its own row-major cell —
 /// the offset spaces never mix. Scalar arithmetic only: no index array,
 /// no allocation.
-fn flatCellAt[T: protocol.Dtype](
-  a: array.NdArray[T],
-  strides: Array[i32],
-  i: i32,
-) -> i32 {
+fn flatCellAt[T: protocol.Dtype](a: array.NdArray[T], strides: Array[i32], i: i32) -> i32 {
   let mut off = a.offset;
   let mut rem = i;
   let mut k = a.rank - 1;
   while k >= 0 {
     let d = a.shapeInline[k];
     if d > 0 {
-      off += (rem % d) * strides[k];
+      off += rem % d * strides[k];
       rem /= d;
     }
     k -= 1;
@@ -4634,7 +4645,7 @@ fn cumWalk[T: protocol.Dtype](
   let inStrides = array.strides(a);
   let outStrides = rowMajorStrides(shape);
   let dim = shape[ax];
-  let outer = cellTotalOf(shape) / (if dim == 0 { 1 } else { dim });
+  let outer = cellTotalOf(shape) / if dim == 0 { 1 } else { dim };
   let mut oi = 0;
   while oi < outer {
     let ib = windowBaseAt[T](shape, inStrides, a.offset, ax, oi);
@@ -4818,8 +4829,16 @@ pub fn allClose[T: protocol.Dtype + protocol.Real](
   // the mask family's walk runs.
   let aReady = cellsReadyFor[T](a, aCells, joined);
   let bReady = cellsReadyFor[T](b, bCells, joined);
-  let aPacked: Result[Array[T.Store], storage.NdError] = if aReady { Ok(aCells) } else { expandCells[T](a, aCells, joined) };
-  let bPacked: Result[Array[T.Store], storage.NdError] = if bReady { Ok(bCells) } else { expandCells[T](b, bCells, joined) };
+  let aPacked: Result[Array[T.Store], storage.NdError] = if aReady {
+    Ok(aCells)
+  } else {
+    expandCells[T](a, aCells, joined)
+  };
+  let bPacked: Result[Array[T.Store], storage.NdError] = if bReady {
+    Ok(bCells)
+  } else {
+    expandCells[T](b, bCells, joined)
+  };
   let awFull = match aPacked {
     Ok(v) => v,
     Err(_) => return false,

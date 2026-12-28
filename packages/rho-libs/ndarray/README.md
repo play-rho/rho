@@ -11,7 +11,7 @@ The structural half — construction, the bracket indexing with its typed
 `roll`/`squeeze`/`expandDims`/`swapAxes`/`permuteAxes`/`broadcastTo`),
 gather/scatter (`take`/`put`), the shape surgery
 (`concat`/`stack`/`split`/`arraySplit`/`tile`/`repeat`/`fromRows`), the
-iterators, and the bytes doors — is bounded `[T: Cell]`, so it serves
+iterators, and the byte access — is bounded `[T: Cell]`, so it serves
 every row including the mask and the user's own cells. The numeric half
 is bounded `[T: Dtype]`: construction (`ones`/`arange`/`linspace`/
 `eye`/`identity`/`diag`/`rand`/`randn`/`randInt`), `astype`, the
@@ -46,7 +46,7 @@ factorizations answering reusable factor handles with their in-place
 derived functions — inverse, determinant, rank, the condition estimate,
 the matrix power and the pivoted rank-revealing QR — over the two float
 rows and the two complex rows (the complex rows under the Hermitian
-law). The `ndarray/fft` module is the mixed-radix FFT over the complex
+convention). The `ndarray/fft` module is the mixed-radix FFT over the complex
 and real rows.
 
 In a rho project, add the package by name: `rho add` records the route the
@@ -94,7 +94,7 @@ fn main() -> i32 {
 ```
 
 Prints `[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]` — the handle's nested text;
-then `9.0 6` — the bracket write landed and `len` is the cell count;
+then `9.0 6` — the bracket write took effect and `len` is the cell count;
 then `[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1` — the rank-1 flattening of the
 same cells.
 
@@ -177,10 +177,10 @@ repository's
 | module | rows | surface |
 | --- | --- | --- |
 | `ndarray/storage` | all `Cell` rows | the error vocabulary (`NdError` with its `errText`/`errCode`), the owning buffer (`NdBuffer`) and the two-case storage enum (`NdStorage.Owning`/`Shared`) |
-| `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: construction, the bracket doors and the typed reads, the O(1) views, slicing, gather/scatter, the shape surgery, the iterators, the bytes doors, the pin entry point, the `Show` display, the operator impls' structural side |
+| `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: construction, bracket indexing and the typed reads, the O(1) views, slicing, gather/scatter, the shape surgery, the iterators, the byte access, the pin entry point, the `Show` display, the operator impls' structural side |
 | `ndarray/numeric` | all `Dtype` rows | the numeric surface — the constructors, `astype`, the elementwise family with broadcasting in the shape gate and the no-temporary `*Into` twins, the unary math, the masks, the reductions and axis reductions, the median/quantile family and its NaN twins, sort/search, `dot`/`matmul`, `allClose` — as free functions and the operator impls, bounded `[T: Dtype]` |
 | `ndarray/anyarray` | all rows + the mask | the erased `AnyArray`: bytes + shape + tag under the kernels' protocol encoding, the checked `asArray[T]` and `asMask`, the dtype-free shape/stride/bytes names and O(1) views |
-| `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `qrPivotSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian law |
+| `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `qrPivotSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian convention |
 | `ndarray/fft` | `complex128` / `complex64` / `f64` / `f32` | the mixed-radix FFT: forward and inverse, complex and real, radix 2, 3 and 5, plans and twiddle tables built once per length, unsupported lengths answered by `NdError.UnsupportedLength` |
 
 ## The dtype table
@@ -190,7 +190,7 @@ carries it and the erased handle's tags are its own encoding (the same
 encoding the tensor container writes). `Store` is the cell's storage
 type, `slots` the storage-array entries one cell occupies (the packed
 narrow integers carry two byte slots per cell — `slotWidth`/`runSlots`
-are the sizing law), `Compute` the arithmetic width the numeric half
+are the sizing helpers), `Compute` the arithmetic width the numeric half
 computes in, `Acc` the reduction accumulator (the narrow rows reduce in
 their compute width; only the eight wide rows carry a wider
 accumulator).
@@ -256,7 +256,7 @@ the `flatten`/`ravel` pair answer fresh arrays; `reshape` itself is the
 O(1) re-stride and refuses a window that does not walk contiguous
 cells (`NotContiguous`) — the copy twins are where a strided window
 goes when a fresh array is wanted. `toBytes`/`fromBytes` (and the mask
-row's `maskToBytes`/`maskFromBytes`) are the byte law: one copy out,
+row's `maskToBytes`/`maskFromBytes`) are the byte access: one copy out,
 one copy in, the row's own little-endian cell encoding. `sameBuffer`
 answers whether two handles ride one storage (the allocation serial's
 own identity), `pin` detaches a contiguous window's cells for the
@@ -265,13 +265,13 @@ span or outside the build).
 
 ## Indexing
 
-The bracket doors read and write one cell at every arity 1..8 —
+The bracket indexing reads and writes one cell at every arity 1..8 —
 `a[i]`, `a[i, j]`, up to `a[i, j, k, l, m, n, o, p]` — bounds-checked
 against the handle's own shape, the index form trapping on an
 overshoot (a program error, like a list index out of range). The typed
 reads answer an `Option` instead — `tryGet1`..`tryGet4` are `None` past
 the axis, the fallback forms `getOr1`..`getOr4` answer the caller's
-value there — and the checked doors that carry numbers (`take`/`put`,
+value there — and the checked accessors that carry numbers (`take`/`put`,
 the window family) name `OutOfBounds(axis, index, length)` in their
 `Result`, before anything moves. There is no index-array accessor in the
 surface — a program that holds its indices in an `Array[i32]` spells
@@ -306,7 +306,7 @@ Prints `5.0 2.0` — the transposed view read at its own positions (the
 base's `a[2, 0]` and `a[0, 1]`); then `refused` — the typed read is
 `None` past the axis; then `[4.0, 3.0]` — the gathered cells in the
 picked order. A view writes need the `mut` binding the handles section
-names; every door checks before it writes, so a refused call leaves the
+names; every accessor checks before it writes, so a refused call leaves the
 buffer exactly as it was.
 
 ## Elementwise operations
@@ -408,7 +408,7 @@ NaN (for `min`/`max`, the builtin's propagate-on-either-side rule, with
 the signed zeros ordering by sign); the `nan*` twins (`nanSum`,
 `nanMean`, `nanMin`, `nanMax`, `nanProduct`, `nanArgmin`, `nanArgmax`,
 `nanVar`, `nanStd`, `nanMedian`) drop NaN cells instead, and an
-all-NaN window answers the NaN value through the operation's own law.
+all-NaN window answers the NaN value through the operation's own rule.
 `countTrue` counts the true cells of a mask. An empty axis answers the
 operation's identity where one exists (`sum` 0, `product` 1 — the
 axis forms answering the same-shaped empty) and `EmptyAxis` where the
@@ -474,7 +474,7 @@ running prefixes along an axis; the median family — `median`,
 at the stated convention (`BadQuantile` outside 0..1). `var`/`std` and
 their `Sample` forms state the denominator in the name (the population
 forms over n, the sample forms over n−1). `allClose(a, b, rtol, atol)`
-is the tolerance law — `|a − b| ≤ atol + rtol·|b|` with the defaults
+is the tolerance rule — `|a − b| ≤ atol + rtol·|b|` with the defaults
 `rtol = 1e-5`, `atol = 1e-8` as surface (`None` takes the default,
 `Some(t)` replaces it whole); a NaN pair answers false.
 
@@ -489,7 +489,7 @@ vectors, `trace` the main-diagonal sum. `matmul` takes rank-2 operands —
 `SizeMismatch(aCols, bRows)` before any work — and rides the kernels'
 gemm at the float widths entered with the arrays' own flats (no input
 copy — a call's whole allocation story is its answer). A rank-1 operand
-is promoted by the vector law: `m · v` answers the matrix-vector
+is promoted by the vector rule: `m · v` answers the matrix-vector
 product, `v · m` the vector-matrix one, `v · w` the dot; batched
 operands ride the leading axes as a batch of matrices; a transposed
 view is served by the strided walk — the view's own strides, no
@@ -539,7 +539,7 @@ A window is a view: `window(a, start, size)`, `row(a, i)`, `col(a, j)`,
 `slice`, `sliceRanges`, `rowSlice` answer handles sharing the source's
 buffer at a sub-shape — O(1), zero cells copied, writes through the
 window landing in the source and writes through the source landing in
-the window (the handles section's aliasing law). The refusals are the
+the window (the handles section's aliasing rule). The refusals are the
 package's own typed errors: a window list with the wrong length
 (`RankMismatch`), an extent below 1 or a start outside its dimension
 (`OutOfBounds`, rendered `index 2 out of bounds on axis 1 of length 3`
@@ -673,22 +673,22 @@ shape, strides, rank, cell count and bytes in and out are all available
 without knowing the dtype, and the views (`transpose`, `reshape`,
 `flatten`, `squeeze`, `expandDims`) are the same O(1) re-strides the
 typed half carries. `fromCellBytes(bytes, shape, tag)` copies the bytes
-in once and refuses an unknown tag, a shape law breach, or a byte
+in once and refuses an unknown tag, a shape-rule breach, or a byte
 length disagreeing with `cells * widthOfTag(tag)`; `fromArray` rides
 the typed half's own `toBytes`; `asArray[T]()` checks the tag first
 (`TagMismatch(found, expected)` before any cell moves), then decodes
 through the typed half's `fromBytes` — the row's checked decode. The
 honest copy classes: a whole contiguous window decodes in one copy, a
-window cut rides the bytes door first (two copies), and the zero-copy
+window cut rides the byte access first (two copies), and the zero-copy
 alias needs a shared-storage bridge the checker's store-typed
-parameters do not yet spell — the concrete handover door
+parameters do not yet spell — the concrete handover function
 `array.owningBytes(bytes, shape, offset)` is where a byte-store owner
 hands its own array over with nothing copied (the byte-stored rows of
 the table: the f8 markers, the narrow integers, `byte`, and the mask
-row). `asMask` is the mask row's own door, decoding through the mask
-row's normalize law (any nonzero byte is the true cell). A strided
+row). `asMask` is the mask row's own function, decoding through the mask
+row's normalize rule (any nonzero byte is the true cell). A strided
 erased window refuses `NotContiguous` where a decode needs a
-contiguous run — `flatten` or the bytes door cut one first.
+contiguous run — `flatten` or the byte access cut one first.
 
 ## Dense linear algebra (`ndarray/linalggeneric`)
 
@@ -816,7 +816,7 @@ pin the whole surface.
 ## The error matrix
 
 One error type, `ndarray/storage`'s `NdError`, carried by every typed
-door in the package; `errText` renders the line, `errCode` the stable
+function in the package; `errText` renders the line, `errCode` the stable
 ordinal. Every refusal lands before any write — a refused call leaves
 the buffer exactly as it was.
 
@@ -848,14 +848,14 @@ named future direction rather than an oversight: `einsum` and
 loop); sparse, banded and structured storage (the handle is dense
 row-major only); eigenvalues, singular values and eigenvectors (the
 linalg layer serves factorizations and solvers; decompositions beyond
-LU/Cholesky/QR are not landed); masked arrays with a stored mask
+LU/Cholesky/QR are not provided); masked arrays with a stored mask
 (the mask family composes explicit masks; no operation carries one
 implicitly); structured or object dtypes (a row is one `Cell` type;
 a user struct joins whole as a cell, not field-wise); a `base` link on
-a view (views share buffers by value law; there is no parent pointer
+a view (views share buffers by value semantics; there is no parent pointer
 and no refcount cycle); character or string arithmetic on an array
 (cells are `Cell` rows; strings are not a row); an index-array `get`/
-`set` accessor (the bracket doors and `take`/`put` are the spellings);
+`set` accessor (bracket indexing and `take`/`put` are the spellings);
 GPU, JIT or host-format rides (the package compiles to standard
 WebAssembly and serves the same artifact on every host); and a
 zero-copy erased-to-typed alias (the checker's store-typed parameters
@@ -871,12 +871,12 @@ the per-config verdicts and their method live in
 `lab/results/ndarray.json` (the A/B over the naive rho loop and naive
 JS on V8, and over naive rho on wasmtime). The generic surface's
 whole-program legs and their calibration are recorded in
-`lab/results/ndarray-generic-2026-12-28.json`. The allocation classes
-are laws, not measurements: a fresh answer allocates its cells and its
+the repository's `lab/results/` beside the other dated records. The
+allocation classes are rules, not measurements: a fresh answer allocates its cells and its
 handle and no metadata object at any rank; every Into twin, accessor
 and view construction is held to zero real allocations in the
-generated IR by the tools leg; the buffer law is the two copies (one
-in at construction, one out at the bytes doors). The linear algebra's
+generated IR by the tools leg; the buffer rule is the two copies (one
+in at construction, one out at the byte access). The linear algebra's
 blocked thresholds and their measured A/B live in
 `lab/results/linalg-blocked.json`, the exact references in
 `lab/results/linalg-reference.json`.
@@ -885,7 +885,7 @@ blocked thresholds and their measured A/B live in
 
 `tests/ndarray/` compiles and runs the whole surface through the real
 compiler: the per-row bodies instantiating every row of the table, the
-user cell suite, the byte pins, the view and offset laws, the error
+user cell suite, the byte pins, the view and offset rules, the error
 matrix matched by variant and payload, the memory pins (the steady-state
 allocation counts and the leak-free exit), and the linalg batteries
 over the exact reference tables. The leg runs on both engines — V8 and

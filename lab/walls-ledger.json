@@ -3106,6 +3106,111 @@
       "harness": "lab/fft-ab.mjs",
       "reason": "the FFT's timing record (ndarray/fft's cfft128 forward against a plain JS reference FFT — the V8 interleaved-min method with the plan-reuse pair beside it and the wasmtime spawn leg on the two rho arms) — re-taken by the same one command; the reference mirrors rho's walk and rho's own spelled sin/cos kernels so the checksum law holds bit-for-bit across every arm on the power-of-two sizes, and the mixed 3000 row carries the rho arms only",
       "note": "all four configs' checksums bit-identical across arms; js-ref/rho-held 0.375 (1024), 0.356 (4096), 0.284 (65536) on V8 — the JS Float64Array reference runs 2.7-3.5x under rho's held-plan transform, the honest reading the record's method names; the plan-reuse face is the decision content: rho-percall/rho-held 2.18 / 2.22 / 1.72 on V8 and 1.43 / 1.39 / 1.25 on wasmtime (the plan build costs about one transform, so holding the plan halves the per-call price and the record's built-once law pays); mixed 3000 = 2^3*3*5^3 reads 1.78; every round's calibration healthy (1.02-1.14x, no poison) under the working-day load the record carries"
+    },
+    {
+      "record": "oir-bounds-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/oir-bounds-ab.mjs",
+      "reason": "the structured-SSA bounds pass's A/B: the checked spelling under the legacy pipeline vs the proven window under optPipeline 'oir' — the two sides are one tree's two pipeline spellings judged in one interleaved run, so the row documents the comparison; a re-take is the same driver under the memory-bounded runner",
+      "note": "GREEN: every kernel answers identically (the elision never moves an answer), the per-element check leaves the loop body on the proven shapes, and the compile-time cost of the proof is recorded beside the win"
+    },
+    {
+      "record": "oir-parity-2026-12-29.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's dated sweep record (the whole corpus at every opt level, SIMD on and off, Node's WebAssembly and wasmtime, the conversion census and the compile-time A/B) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "GREEN: every comparison agrees (or refuses identically under the named E0300 law), zero census reds, the none level's bytes equal the legacy bytes on both axes"
+    },
+    {
+      "record": "oirhoist-round1.json",
+      "kind": "dated-copy",
+      "harness": "lab/oirhoist-ab.mjs",
+      "reason": "the OIR hoist step's A/B round record (the structured-SSA judgment vs the legacy MIR hoist on loop-heavy programs) — the two sides are one tree's two pipeline spellings; re-taken by the named driver, round2 judging round1 with --compare",
+      "note": "8 programs, all 8 byte-differing (the hoist demonstrably fires), zero stdout drift, the run ratios split 4/4 around 1.0 — the rewrite is performance-neutral on this shape set, as the ADR's step expected"
+    },
+    {
+      "record": "oirhoist-round2.json",
+      "kind": "dated-copy",
+      "harness": "lab/oirhoist-ab.mjs",
+      "reason": "the hoist A/B's second round (the same driver re-run with --compare round1) — a dated confirmation record, not a fresh lever",
+      "note": "8 programs, 8 byte-differing, zero drift, ratios 3/5 — round1's neutrality holds"
+    },
+    {
+      "record": "oirstrength-round1.json",
+      "kind": "dated-copy",
+      "harness": "lab/oirstrength-ab.mjs",
+      "reason": "the OIR strength-reduction step's A/B round record (the induction judgment on the structured-SSA form vs the legacy MIR pass) — the two sides are one tree's two pipeline spellings; re-taken by the named driver, round2 judging round1",
+      "note": "8 programs, all 8 byte-differing, zero stdout drift, ratios 3/5 around 1.0"
+    },
+    {
+      "record": "oirstrength-round2.json",
+      "kind": "dated-copy",
+      "harness": "lab/oirstrength-ab.mjs",
+      "reason": "the strength A/B's second round (the same driver re-run with --compare round1) — a dated confirmation record",
+      "note": "8 programs, 8 byte-differing, zero drift, ratios 6/2 — the spread stays inside the load band the rounds' machine blocks name"
+    },
+    {
+      "record": "oirunroll-round1.json",
+      "kind": "dated-copy",
+      "harness": "lab/oirunroll-ab.mjs",
+      "reason": "the OIR unroll steps' A/B round record (the counting-loop and LCG judgments on the structured-SSA form vs the legacy MIR unrolls) — the two sides are one tree's two pipeline spellings; re-taken by the named driver, round2 judging round1",
+      "note": "10 programs (the examples whose while counts the pipelines decide differently plus the kernels as controls), all 10 byte-differing, 9 with a differing unroll count, zero stdout drift, ratios 5/5"
+    },
+    {
+      "record": "oirunroll-round2.json",
+      "kind": "dated-copy",
+      "harness": "lab/oirunroll-ab.mjs",
+      "reason": "the unroll A/B's second round (the same driver re-run with --compare round1) — a dated confirmation record",
+      "note": "10 programs, 10 byte-differing, 9 unroll-count differences, zero drift, ratios 3/7 — round1's reading holds"
+    },
+    {
+      "record": "oirvec-vecslice.json",
+      "kind": "ab-eras",
+      "harness": "lab/oirvec-ab.mjs",
+      "reason": "the substrate vectorizer's A/B: three arms over the SIMD corpus shapes (the scalar stand-down, the legacy pipeline's vectorizer, optPipeline 'oir''s structured-SSA vectorizer) plus the compile-time cost of the substrate pass — the arms are one tree's three pipeline spellings in one interleaved run, judged also under wasmtime 40",
+      "note": "the checksums agree across all three arms on every shape; the per-shape min walls and the compile ratios the record carries are the vectorizer tuning's input, named in the optimization record's amendment"
+    },
+    {
+      "record": "perf-census.json",
+      "kind": "dated-copy",
+      "harness": "lab/perf-system/census.mjs",
+      "reason": "the unified numerical performance system's census record (the first SIMD-off-versus-JS-TypedArray census: 627 configs, 20 families, the calibrated interleaved min-of-rounds, both engines in separate phases) — re-taken by the harness's own run command; the promise rows' verdicts are same-process ratios and the calibration and load blocks ride inside the record",
+      "note": "the 2026-12-28 capture: the contract rows and their verdicts generated into perf-contract.json beside it, the host boundary crossed in perf-hostbound.json, zero unfiled findings at capture time"
+    },
+    {
+      "record": "perf-contract.json",
+      "kind": "dated-copy",
+      "harness": "lab/perf-system/contract.mjs",
+      "reason": "the per-operation contract GENERATED from perf-census.json's readings (generatedFrom names the source record) — regenerated by the same harness run that takes the census, never hand-edited; the ratio verdicts ride the census capture's own walls",
+      "note": "every row's floors recompute from the census's ms blocks (the drift check tools/perfsystem.test.mjs runs), each promise verdict carries its gap-to-row mapping when it misses"
+    },
+    {
+      "record": "perf-hostbound.json",
+      "kind": "dated-copy",
+      "harness": "lab/perf-system/census.mjs",
+      "reason": "the host boundary record over the two sizes the census's host-boundary phase crosses (copy in/out and zero-copy view at 65536 and 8388608 cells, both engines) — re-taken by the same census run; the crossing costs are the copy's own walls",
+      "note": "the module's blockSum read exactly what the view wrote (checked before timing) — the law the record's name carries"
+    },
+    {
+      "record": "taxes-baseline.json",
+      "kind": "ab-eras",
+      "harness": "lab/taxes-ab.mjs",
+      "reason": "the abstraction taxes' A/B baseline state: the three shapes on both engines with the two cures' internal switches OFF (the pre-cure code paths), the shipped state measured beside them in the same load window — the sides are one tree's switch spellings, not commits, so the row documents the comparison",
+      "note": "the pre-cure readings the cure records judge: the field-path tax's multiple and the mono trait-call tax's multiple against their direct spellings, on V8 and wasmtime, one interleaved run, checksums byte-identical across arms"
+    },
+    {
+      "record": "taxes-cure1.json",
+      "kind": "ab-eras",
+      "harness": "lab/taxes-ab.mjs",
+      "reason": "cure 1 judged: the field-path element-access binding (lower/fieldbind.ts) — the baseline state (binder off) against the cure1 state (binder on, trait leaf off) in one load window",
+      "note": "the two field-path shapes are the cure's own judgment: read-write and read-only land at parity on both engines with the binder on"
+    },
+    {
+      "record": "taxes-cure2.json",
+      "kind": "ab-eras",
+      "harness": "lab/taxes-ab.mjs",
+      "reason": "cure 2 judged: the monomorphized trait leaf's flat inline with borrowed array arguments (inline.ts) — the baseline state (leaf off) against the shipped state (both cures on) in one load window",
+      "note": "the mono-trait-call shape is the cure's own judgment: the inline lands at parity with the direct spelling on V8; the wasmtime scalar-fallback band is stated in the record and held by the numerics pin's named bar"
     }
   ]
 }

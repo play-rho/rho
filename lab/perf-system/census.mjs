@@ -220,10 +220,10 @@ const opFilter = args.values.ops ? args.values.ops.split(",").map((s) => s.trim(
 let families = buildFamilies();
 if (famFilter) families = families.filter((f) => famFilter.includes(f.id));
 if (SMOKE) {
-  // Two tiny kernels end to end: the f64 add row and the densef32
+  // Two tiny kernels end to end: the f64 add row and the f32 dense
   // addInto row, two sizes each, one round, no wasmtime (the smoke's
   // named skip), no probe family.
-  families = families.filter((f) => ["kernels-vector-f64", "ndarray-densef32-f32"].includes(f.id));
+  families = families.filter((f) => ["kernels-vector-f64", "ndarray-numeric-f32"].includes(f.id));
   families = families.map((f) => ({
     ...f,
     rows: f.rows

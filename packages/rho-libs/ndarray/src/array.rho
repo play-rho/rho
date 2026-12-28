@@ -2200,7 +2200,15 @@ pub fn owningBytes[T: protocol.Cell](
   if offset < 0 || offset * T.WIDTH + slots > bytes.len() {
     return Err(storage.NdError.SizeMismatch(offset * T.WIDTH + slots, bytes.len()));
   }
-  return Ok(frame[T](storage.NdStorage.Owning(storage.makeOwning[T](bytes)), offset, shape.len(), shape, contiguousOf(shape)));
+  return Ok(
+    frame[T](
+      storage.NdStorage.Owning(storage.makeOwning[T](bytes)),
+      offset,
+      shape.len(),
+      shape,
+      contiguousOf(shape),
+    ),
+  );
 }
 
 // ------------------------------------------------------------ bytes ----
@@ -2397,7 +2405,7 @@ fn flatDecompose[T: protocol.Cell](a: NdArray[T], pos: i32) -> i32 {
   while k >= 0 {
     let d = a.shapeInline[k];
     if d > 0 {
-      off += (rem % d) * a.stridesInline[k];
+      off += rem % d * a.stridesInline[k];
       rem /= d;
     }
     k -= 1;
@@ -2892,6 +2900,8 @@ pub fn getOr3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, fallback:
   }
 }
 
+/// The rank-4 fallback read: the element, or `fallback` where
+/// `tryGet4` answers `None`. Allocates nothing at all.
 pub fn getOr4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32, fallback: T) -> T {
   match tryGet4(a, i, j, k, l) {
     Some(v) => return v,
