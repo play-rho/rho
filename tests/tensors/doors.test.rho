@@ -1,0 +1,233 @@
+// title: tensors — the doors: views, named sets, and the file seam
+//
+// The doors' own laws: a non-contiguous view (transposed, flipped,
+// strided) is written in row-major order in one pass and reads back as the
+// contiguous array of the same cells, a broadcast view is refused naming
+// the axis and the stride (the caller's `copy` materializes it first), a
+// named set round-trips its UTF-8 names and their written order, the empty
+// set is legal, a duplicate name answers the typed error naming the name
+// at the write and at the read, `readTensor` refuses a multi-tensor file
+// naming the count, and the doors over an open file answer the same bytes
+// as the doors over `Bytes`.
+
+import "kernels/markers";
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/fs";
+import "std/io";
+import "std/test";
+import "tensors/tensors";
+
+fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
+  let mut h = array.NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  let mut k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+fn cellsBytes[T: protocol.Cell](h: array.NdArray[T]) -> Array[T.Store] {
+  match h.storage {
+    storage.NdStorage.Owning(buf) => return storage.bufferCells(buf),
+    storage.NdStorage.Shared(_) => return Array.new(),
+  }
+}
+
+fn arrayEq(h: array.NdArray[f64], want: Array[f64]) -> bool {
+  match h.storage {
+    storage.NdStorage.Owning(buf) => {
+      let got = storage.bufferCells(buf);
+      if got.len() != want.len() {
+        return false;
+      }
+      let mut i = 0;
+      while i < want.len() {
+        if got[i] != want[i] {
+          return false;
+        }
+        i += 1;
+      }
+      return true;
+    },
+    storage.NdStorage.Shared(_) => return false,
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let shape: Array[i32] = [2, 3];
+
+  // -- non-contiguous views: one pass, row-major, contiguous read-back ---
+  let grid = handleOf[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], shape);
+  let wantT: Array[f64] = [1.0, 4.0, 2.0, 5.0, 3.0, 6.0];
+  let tv = array.transpose(grid);
+  s.isTrue("transpose is a view", !array.isContiguous(tv));
+  match tensors.writeTensor[f64](tv) {
+    Ok(data) => match tensors.readTensor[f64](data) {
+      Ok(h) => {
+        s.isTrue("transposed shape", array.shape(h)[0] == 3 && array.shape(h)[1] == 2);
+        s.isTrue("transposed cells row-major", arrayEq(h, wantT));
+        s.isTrue("read-back is contiguous", array.isContiguous(h));
+      },
+      Err(e) => s.isTrue("transposed read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("transposed write refused (${tensors.errMsg(e)})", false),
+  }
+  let wantF: Array[f64] = [3.0, 2.0, 1.0, 6.0, 5.0, 4.0];
+  match array.flip(grid, 1) {
+    Ok(fv) => match tensors.writeTensor[f64](fv) {
+      Ok(data) => match tensors.readTensor[f64](data) {
+        Ok(h) => s.isTrue("flipped cells row-major", arrayEq(h, wantF)),
+        Err(e) => s.isTrue("flipped read refused (${tensors.errMsg(e)})", false),
+      },
+      Err(e) => s.isTrue("flipped write refused (${tensors.errMsg(e)})", false),
+    },
+    Err(_) => s.isTrue("flip refused", false),
+  }
+  let wantC: Array[f64] = [2.0, 5.0];
+  match array.col(grid, 1) {
+    Ok(cv) => match tensors.writeTensor[f64](cv) {
+      Ok(data) => match tensors.readTensor[f64](data) {
+        Ok(h) => {
+          s.isTrue("column shape", array.shape(h)[0] == 2);
+          s.isTrue("column cells row-major", arrayEq(h, wantC));
+        },
+        Err(e) => s.isTrue("column read refused (${tensors.errMsg(e)})", false),
+      },
+      Err(e) => s.isTrue("column write refused (${tensors.errMsg(e)})", false),
+    },
+    Err(_) => s.isTrue("column view refused", false),
+  }
+
+  // -- the broadcast refusal names the axis and the stride ---------------
+  match array.broadcastTo(grid, [2, 2, 3]) {
+    Ok(bv) => match tensors.writeTensor[f64](bv) {
+      Ok(_) => s.isTrue("broadcast write must refuse", false),
+      Err(e) => match e {
+        tensors.TensorsErr.ZeroStride(ax, st) => {
+          s.isTrue("broadcast refused naming stride", ax == 0 && st == 0)
+        },
+        _ => s.isTrue("broadcast refused with the wrong variant", false),
+      },
+    },
+    Err(_) => s.isTrue("broadcastTo refused", false),
+  }
+  match array.broadcastTo(grid, [2, 2, 3]) {
+    Ok(bv) => match array.copy(bv) {
+      Ok(materialized) => match tensors.writeTensor[f64](materialized) {
+        Ok(_) => s.isTrue("a copied broadcast writes", true),
+        Err(_) => s.isTrue("a copied broadcast must write", false),
+      },
+      Err(_) => s.isTrue("copy refused", false),
+    },
+    Err(_) => s.isTrue("broadcastTo refused again", false),
+  }
+
+  // -- named sets: names, order, the empty set, duplicates ---------------
+  let mut bs = tensors.setBuilder();
+  let alpha = handleOf[f64]([1.0, -2.0], [2]);
+  let beta = handleOf[byte]([1byte, 2byte, 3byte], [3]);
+  match tensors.addTensor[f64](bs, "alpha", alpha) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("alpha add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[byte](bs, "beta", beta) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("beta add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[f64](bs, "alpha", alpha) {
+    Ok(_) => s.isTrue("duplicate add must refuse", false),
+    Err(e) => match e {
+      tensors.TensorsErr.DuplicateName(n) => s.isTrue("duplicate names the name", n == "alpha"),
+      _ => s.isTrue("duplicate add wrong variant", false),
+    },
+  }
+  match tensors.readSet(tensors.writeSet(bs)) {
+    Ok(set) => {
+      s.isTrue(
+        "set holds two in order",
+        tensors.setLen(set) == 2 && tensors.entryName(tensors.entryAt(set, 0)) == "alpha" &&
+          tensors.entryName(tensors.entryAt(set, 1)) == "beta",
+      );
+      s.isTrue(
+        "set keeps tags",
+        tensors.entryTag(tensors.entryAt(set, 0)) == 0 &&
+          tensors.entryTag(tensors.entryAt(set, 1)) == 13,
+      );
+      match tensors.entryTensor[f64](tensors.entryAt(set, 0)) {
+        Ok(h) => s.isTrue("alpha cells", arrayEq(h, [1.0, -2.0])),
+        Err(_) => s.isTrue("alpha decode refused", false),
+      }
+    },
+    Err(_) => s.isTrue("set read refused", false),
+  }
+  let emptyData = tensors.writeSet(tensors.setBuilder());
+  s.isTrue("empty set is 20 bytes", emptyData.len() == 20);
+  match tensors.readSet(emptyData) {
+    Ok(set) => s.isTrue("empty set reads empty", tensors.setLen(set) == 0),
+    Err(_) => s.isTrue("empty set read refused", false),
+  }
+  match tensors.readTensor[f64](tensors.writeSet(bs)) {
+    Ok(_) => s.isTrue("two-record file must refuse readTensor", false),
+    Err(e) => match e {
+      tensors.TensorsErr.NotSingleton(c) => s.isTrue("readTensor names the count", c == 2),
+      _ => s.isTrue("readTensor wrong variant", false),
+    },
+  }
+
+  // -- the doors over a file agree with the doors over Bytes -------------
+  let fileData = tensors.writeTensor[f64](grid).unwrapOr(Bytes.new());
+  match fs.writeFile("tensors_roundtrip_tmp.bin", fileData) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("tmp write failed (${io.errMsg(e)})", false),
+  }
+  match fs.openRead("tensors_roundtrip_tmp.bin") {
+    Ok(f) => match tensors.readTensorFrom[f64](f, 1048576) {
+      Ok(h) => s.isTrue("file door agrees with the Bytes door", arrayEq(h, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])),
+      Err(e) => s.isTrue("file read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("tmp open failed (${io.errMsg(e)})", false),
+  }
+  match fs.openWrite("tensors_roundtrip_tmp2.bin") {
+    Ok(f) => {
+      let mut sb = tensors.setBuilder();
+      match tensors.addTensor[f64](sb, "alpha", grid) {
+        Ok(_) => {},
+        Err(_) => s.isTrue("file set add failed", false),
+      }
+      match tensors.writeSetTo(f, sb) {
+        Ok(_) => {},
+        Err(e) => s.isTrue("file set write refused (${tensors.errMsg(e)})", false),
+      }
+    },
+    Err(e) => s.isTrue("tmp2 open failed (${io.errMsg(e)})", false),
+  }
+  match fs.openRead("tensors_roundtrip_tmp2.bin") {
+    Ok(f) => match tensors.readSetFrom(f, 1048576) {
+      Ok(set) => s.isTrue("file set door agrees", tensors.setLen(set) == 1 && tensors.entryName(tensors.entryAt(set, 0)) == "alpha"),
+      Err(e) => s.isTrue("file set read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("tmp2 reopen failed (${io.errMsg(e)})", false),
+  }
+  let _ = fs.remove("tensors_roundtrip_tmp.bin");
+  let _ = fs.remove("tensors_roundtrip_tmp2.bin");
+
+  println(s.report());
+  return s.exitCode();
+}

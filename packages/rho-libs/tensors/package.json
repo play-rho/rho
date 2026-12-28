@@ -1,0 +1,40 @@
+{
+  "name": "@rho-libs/tensors",
+  "version": "0.1.0",
+  "description": "The tensor container: one file format for arrays and quantized weights — the fixed little-endian header (the RHOTNSR magic, the 1.0 format version under the record's version policy, the CRC-32 over everything after the checksum field), one self-describing record per tensor (the shared dtype tag encoding, the rank, the UTF-8 length-prefixed name, the element count, the row-major shape, the payload's offset and length, and the quantization record: per-tensor/per-channel/packed-int4-signed/packed-int4-unsigned, the axis, the block size, the scale and zero-point dtype tags and payloads, the count, the rounding-law enumeration), payloads at 8-aligned offsets with the 4-bit rows packed low nibble first — writeTensor/readTensor for one array and writeSet/readSet for a named collection, each over Bytes or over an open file of std/fs, every non-contiguous view written in row-major order in one pass with no intermediate buffer, a broadcast view refused naming the stride, and every hostile input answered by the typed error naming the field before any allocation sized by the file's own numbers.",
+  "license": "MIT",
+  "files": [
+    "rho.toml",
+    "src",
+    "README.md",
+    "LICENSE",
+    "!**/.rho-cache"
+  ],
+  "dependencies": {
+    "@play-rho/std": "workspace:^",
+    "@rho-libs/kernels": "workspace:^",
+    "@rho-libs/ndarray": "workspace:^"
+  },
+  "keywords": [
+    "rho",
+    "webassembly",
+    "wasm",
+    "language",
+    "library"
+  ],
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/rho-libs/tensors"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "prepack": "pnpm --filter @rho-libs/tensors... run build"
+  }
+}

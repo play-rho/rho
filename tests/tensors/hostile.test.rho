@@ -1,0 +1,512 @@
+// title: tensors — every hostile byte answers the typed error naming the field
+//
+// The untrusted-input law, one pin per hostile case: a truncated file, a
+// wrong magic, an unknown version, an unknown dtype tag, a length or
+// offset that overflows or leaves the file, a shape whose product
+// disagrees with the element count, a rank above the handle's cap, a
+// broken quantization block, and a checksum mismatch each answer the
+// variant naming the field it read — and a reader never traps: every
+// single-byte flip of a valid file (with the checksum honestly recomputed,
+// so the mutation reaches the record parser) answers Ok or the typed Err,
+// never a trap.
+
+import "ndarray/array";
+import "ndarray/storage";
+import "std/test";
+import "tensors/tensors";
+
+// ---------------------------------------------------------- the helpers --
+
+fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
+  let mut h = array.NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  let mut k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+// A valid single-tensor f64 file: shape [2, 3], the empty name, 48 bytes
+// of payload. The record body sits at 29; the payload at 112; the file is
+// 160 bytes.
+fn validFile() -> Bytes {
+  let a = handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], [2, 3]);
+  return tensors.writeTensor[f64](a).unwrapOr(Bytes.new());
+}
+
+fn copyOf(src: Bytes) -> Bytes {
+  let mut out = Bytes.new(src.len(), 0byte);
+  let mut i = 0;
+  while i < src.len() {
+    out[i] = src[i] as i32;
+    i += 1;
+  }
+  return out;
+}
+
+fn patch(mut data: Bytes, at: i32, v: i32) -> Bytes {
+  data[at] = v;
+  return data;
+}
+
+fn putU32At(mut data: Bytes, at: i32, v: i32) -> Bytes {
+  data[at] = v & 0xFF;
+  data[at + 1] = v >> 8 & 0xFF;
+  data[at + 2] = v >> 16 & 0xFF;
+  data[at + 3] = v >> 24 & 0xFF;
+  return data;
+}
+
+fn putU64At(mut data: Bytes, at: i32, v: i64) -> Bytes {
+  let lo = (v & 0xFFFFFFFF) as i32;
+  let hi = (v >> 32 & 0xFFFFFFFF) as i32;
+  let _ = putU32At(data, at, lo);
+  return putU32At(data, at + 4, hi);
+}
+
+// The honest checksum: the mutation reaches the record parser.
+fn reseal(mut data: Bytes) -> Bytes {
+  let crc = tensors.crc32From(data, 16);
+  data[12] = crc & 0xFF;
+  data[13] = crc >> 8 & 0xFF;
+  data[14] = crc >> 16 & 0xFF;
+  data[15] = crc >> 24 & 0xFF;
+  return data;
+}
+
+fn truncated(src: Bytes, n: i32) -> Bytes {
+  let mut out = Bytes.new(n, 0byte);
+  let mut i = 0;
+  while i < n {
+    out[i] = src[i] as i32;
+    i += 1;
+  }
+  return out;
+}
+
+// One hostile answer, checked by variant and payload.
+fn expectErr(mut s: test.Suite, label: string, data: Bytes, mut f: (tensors.TensorsErr) -> bool) {
+  match tensors.readTensor[f64](data) {
+    Ok(_) => s.isTrue("${label}: must refuse", false),
+    Err(e) => {
+      if !f(e) {
+        s.isTrue("${label}: wrong variant (${tensors.errMsg(e)})", false);
+      } else {
+        s.isTrue(label, true);
+      }
+    },
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let good = validFile();
+  s.isTrue("the valid file is 160 bytes", good.len() == 160);
+
+  // -- truncation below the checksum names the missing field -------------
+  expectErr(s, "truncation at 7", truncated(good, 7), fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Truncated(f) => return f == tensors.FLD_MAGIC,
+      _ => return false,
+    }
+  });
+  expectErr(s, "truncation at 11", truncated(good, 11), fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Truncated(f) => return f == tensors.FLD_VERSION,
+      _ => return false,
+    }
+  });
+  expectErr(s, "truncation at 15", truncated(good, 15), fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Truncated(f) => return f == tensors.FLD_CHECKSUM,
+      _ => return false,
+    }
+  });
+  expectErr(s, "truncation at 19", truncated(good, 19), fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Checksum => return true,
+      _ => return false,
+    }
+  });
+  // A truncation at or past the checksum corrupts the covered bytes: the
+  // checksum is the field that fails.
+  expectErr(s, "truncation at 130", truncated(good, 130), fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Checksum => return true,
+      _ => return false,
+    }
+  });
+
+  // -- the magic ----------------------------------------------------------
+  let mut k = 0;
+  while k < 8 {
+    let bad = patch(copyOf(good), k, good[k] as i32 + 1 & 0xFF);
+    expectErr(s, "magic byte ${k} flipped", bad, fn(e: tensors.TensorsErr) -> bool {
+      match e {
+        tensors.TensorsErr.BadMagic => return true,
+        _ => return false,
+      }
+    });
+    k += 1;
+  }
+
+  // -- the version names both numbers -------------------------------------
+  let major2 = reseal(putU32At(copyOf(good), 8, 2 | 3 << 16));
+  expectErr(s, "major 2 minor 3", major2, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Version(maj, min) => return maj == 2 && min == 3,
+      _ => return false,
+    }
+  });
+  let major0 = reseal(putU32At(copyOf(good), 8, 0));
+  expectErr(s, "major 0", major0, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Version(maj, min) => return maj == 0 && min == 0,
+      _ => return false,
+    }
+  });
+
+  // -- an unknown dtype tag names the tag ---------------------------------
+  let tag99 = reseal(patch(copyOf(good), 29, 99));
+  expectErr(s, "unknown tag 99", tag99, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.UnknownTag(t) => return t == 99,
+      _ => return false,
+    }
+  });
+
+  // -- offsets and lengths that leave the file ----------------------------
+  let offBig = reseal(putU64At(copyOf(good), 44, 200));
+  expectErr(
+    s,
+    "payload offset past the file",
+    offBig,
+    fn(e: tensors.TensorsErr) -> bool {
+      match e {
+        tensors.TensorsErr.OutOfBounds(f, v, l) => return f == tensors.FLD_PAYLOAD && v == 200 && l == 160,
+        _ => return false,
+      }
+    },
+  );
+  let lenBig = reseal(putU64At(copyOf(good), 52, 49));
+  expectErr(
+    s,
+    "payload length past the file",
+    lenBig,
+    fn(e: tensors.TensorsErr) -> bool {
+      match e {
+        tensors.TensorsErr.OutOfBounds(f, v, l) => return f == tensors.FLD_PAYLOAD && v == 161 && l == 160,
+        _ => return false,
+      }
+    },
+  );
+  let lenHuge = reseal(putU64At(copyOf(good), 52, -1));
+  expectErr(s, "payload length u64 max", lenHuge, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.OutOfBounds(f, _, _) => return f == tensors.FLD_PAYLOAD,
+      _ => return false,
+    }
+  });
+  let offHuge = reseal(putU64At(copyOf(good), 44, -1));
+  expectErr(s, "payload offset u64 max", offHuge, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.OutOfBounds(f, _, _) => return f == tensors.FLD_PAYLOAD,
+      _ => return false,
+    }
+  });
+
+  // -- the shape's product against the element count ----------------------
+  let shape3 = reseal(putU32At(copyOf(good), 36, 3));
+  expectErr(s, "product 9 vs count 6", shape3, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.CountMismatch(p, c) => return p == 9 && c == 6,
+      _ => return false,
+    }
+  });
+
+  // -- an element count past i32 ------------------------------------------
+  let countBig = reseal(putU32At(copyOf(good), 32, -1));
+  expectErr(s, "count 0xFFFFFFFF", countBig, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.TooLarge(v) => return v == 4294967295,
+      _ => return false,
+    }
+  });
+
+  // -- a rank above the cap, well-formed ----------------------------------
+  let rank9 = rankNineFile();
+  expectErr(s, "rank 9", rank9, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.RankTooHigh(r) => return r == 9,
+      _ => return false,
+    }
+  });
+
+  // -- the checksum's coverage: header field and payload byte -------------
+  let flipHeader = patch(copyOf(good), 16, 2);
+  expectErr(s, "flipped count field", flipHeader, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Checksum => return true,
+      _ => return false,
+    }
+  });
+  let flipPayload = patch(copyOf(good), 120, 255);
+  expectErr(s, "flipped payload byte", flipPayload, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.Checksum => return true,
+      _ => return false,
+    }
+  });
+
+  // -- the quantization block's own law -----------------------------------
+  let scheme9 = reseal(patch(copyOf(good), 60, 9));
+  expectErr(s, "unknown scheme 9", scheme9, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.UnknownScheme(sc) => return sc == 9,
+      _ => return false,
+    }
+  });
+  let rounding1 = reseal(patch(copyOf(good), 107, 1));
+  expectErr(s, "unknown rounding 1", rounding1, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.UnknownRounding(r) => return r == 1,
+      _ => return false,
+    }
+  });
+  let scaleTag7 = reseal(patch(copyOf(good), 69, 7));
+  expectErr(s, "unknown scale tag 7", scaleTag7, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.UnknownTag(t) => return t == 7,
+      _ => return false,
+    }
+  });
+  let denseWithScale = reseal(patch(copyOf(good), 69, 1));
+  expectErr(s, "dense record with a scale", denseWithScale, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.PayloadMismatch(w, _) => return w == tensors.FLD_SCALE as i64,
+      _ => return false,
+    }
+  });
+  let quantNoScale = reseal(patch(copyOf(good), 60, 1));
+  expectErr(
+    s,
+    "quantized record without a scale",
+    quantNoScale,
+    fn(e: tensors.TensorsErr) -> bool {
+      match e {
+        tensors.TensorsErr.PayloadMismatch(w, g) => return w == tensors.FLD_SCALE as i64 && g == -1,
+        _ => return false,
+      }
+    },
+  );
+  let mut qLen = putU64At(copyOf(good), 52, 48);
+  qLen = patch(qLen, 60, 1);
+  qLen = patch(qLen, 69, 1);
+  qLen = putU32At(qLen, 103, 1);
+  qLen = putU64At(qLen, 71, 112);
+  qLen = putU64At(qLen, 79, 3);
+  let scaleLen3 = reseal(qLen);
+  expectErr(s, "scale length 3 vs count 1", scaleLen3, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.PayloadMismatch(w, g) => return w == 4 && g == 3,
+      _ => return false,
+    }
+  });
+  let mut i4 = putU64At(copyOf(good), 52, 3);
+  i4 = patch(i4, 60, 3);
+  i4 = patch(i4, 65, 3);
+  i4 = patch(i4, 69, 1);
+  i4 = putU32At(i4, 103, 2);
+  i4 = putU64At(i4, 71, 112);
+  i4 = putU64At(i4, 79, 8);
+  let blockOdd = reseal(i4);
+  expectErr(s, "block size 3", blockOdd, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.BadBlock(b) => return b == 3,
+      _ => return false,
+    }
+  });
+
+  // -- names: invalid UTF-8 and duplicates --------------------------------
+  let named = tensors.writeTensorNamed[f64](handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], [2, 3]), "ab").unwrapOr(
+    Bytes.new(),
+  );
+  let badName = reseal(patch(copyOf(named), 32, 255));
+  expectErr(s, "invalid UTF-8 name", badName, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.BadName => return true,
+      _ => return false,
+    }
+  });
+  let mut setB = tensors.setBuilder();
+  let t1 = handleOf[f64]([1.0], [1]);
+  let t2 = handleOf[f64]([2.0], [1]);
+  let _ = tensors.addTensor[f64](setB, "name1", t1);
+  let _ = tensors.addTensor[f64](setB, "name2", t2);
+  let setData = tensors.writeSet(setB);
+  let dupPatch = copyOf(setData);
+  let dup = reseal(patch(dupPatch, findSecondName(setData) + 4, 49));
+  match tensors.readSet(dup) {
+    Ok(_) => s.isTrue("duplicate name must refuse", false),
+    Err(e) => match e {
+      tensors.TensorsErr.DuplicateName(n) => s.isTrue("duplicate names the name", n == "name1"),
+      _ => s.isTrue("duplicate wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+
+  // -- a record kind this reader does not know ----------------------------
+  let unknown = unknownKindFile(7);
+  match tensors.readTensor[f64](unknown) {
+    Ok(_) => s.isTrue("unknown-kind file must refuse readTensor", false),
+    Err(e) => match e {
+      tensors.TensorsErr.UnknownRecord(kd) => s.isTrue("unknown kind names the kind", kd == 7),
+      _ => s.isTrue("unknown kind wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+  match tensors.readSet(unknown) {
+    Ok(set) => s.isTrue("set skips the unknown kind", tensors.setLen(set) == 0),
+    Err(e) => s.isTrue("set refused the unknown kind (${tensors.errMsg(e)})", false),
+  }
+
+  // -- a reader never traps: every single-byte flip, honestly resealed ----
+  let mut i = 0;
+  let mut answers = 0;
+  while i < good.len() {
+    let flipped = reseal(patch(copyOf(good), i, good[i] as i32 + 1 & 0xFF));
+    match tensors.readTensor[f64](flipped) {
+      Ok(_) => {
+        answers += 1;
+      },
+      Err(_) => {
+        answers += 1;
+      },
+    }
+    match tensors.readSet(flipped) {
+      Ok(_) => {
+        answers += 1;
+      },
+      Err(_) => {
+        answers += 1;
+      },
+    }
+    i += 1;
+  }
+  s.isTrue("every flip answers without trapping", answers == good.len() * 2);
+  let mut seed: i64 = 88172645463325252;
+  let mut r = 0;
+  let mut corrupted = 0;
+  while r < 64 {
+    let buf = copyOf(good);
+    let mut hits = 0;
+    while hits < 4 {
+      seed = seed ^ seed << 13;
+      seed = seed ^ seed >> 7;
+      seed = seed ^ seed << 17;
+      let at = ((seed >> 8 & 0x7FFFFFFF) % good.len() as i64) as i32;
+      let vv = (seed >> 40 & 0xFF) as i32;
+      let _ = patch(buf, at, vv);
+      hits += 1;
+    }
+    let sealed = reseal(buf);
+    match tensors.readTensor[f64](sealed) {
+      Ok(_) => {
+        corrupted += 1;
+      },
+      Err(_) => {
+        corrupted += 1;
+      },
+    }
+    r += 1;
+  }
+  s.isTrue("every seeded corruption answers without trapping", corrupted == 64);
+
+  println(s.report());
+  return s.exitCode();
+}
+
+// The name's byte in record 2 of the two-name set: the second record's
+// name sits one byte before the file's tail block. The records' frames are
+// the writer's own; find the second `name2` spelling and overwrite its
+// first byte, making both records read `name1`.
+fn findSecondName(data: Bytes) -> i32 {
+  let n = data.len();
+  let mut i = n - 6;
+  while i >= 20 {
+    if data[i] as i32 == 110 && data[i + 1] as i32 == 97 && data[i + 2] as i32 == 109 &&
+      data[i + 3] as i32 == 101 &&
+      data[i + 4] as i32 == 50 {
+      return i;
+    }
+    i -= 1;
+  }
+  return 20;
+}
+
+// A well-formed rank-9 record: nine dims of 1, count 9, no payload, the
+// quantization block at its scheme-0 law.
+fn rankNineFile() -> Bytes {
+  let mut body = Bytes.new(107, 0byte);
+  body[0] = 0;
+  body[1] = 9;
+  body[2] = 0;
+  let mut i = 0;
+  while i < 9 {
+    body[3 + i * 4] = 1;
+    i += 1;
+  }
+  let mut out = Bytes.new(20 + 9 + 107, 0byte);
+  out[0] = 82;
+  out[1] = 72;
+  out[2] = 79;
+  out[3] = 84;
+  out[4] = 78;
+  out[5] = 83;
+  out[6] = 82;
+  out[7] = 0;
+  out[8] = 1;
+  out[16] = 1;
+  out[20] = 1;
+  out[21] = 107;
+  let mut i = 0;
+  while i < 107 {
+    out[29 + i] = body[i] as i32;
+    i += 1;
+  }
+  return reseal(out);
+}
+
+// A file whose one record carries `kind` with a 4-byte body.
+fn unknownKindFile(kind: i32) -> Bytes {
+  let mut out = Bytes.new(20 + 9 + 4, 0byte);
+  out[0] = 82;
+  out[1] = 72;
+  out[2] = 79;
+  out[3] = 84;
+  out[4] = 78;
+  out[5] = 83;
+  out[6] = 82;
+  out[7] = 0;
+  out[8] = 1;
+  out[16] = 1;
+  out[20] = kind;
+  out[21] = 4;
+  out[29] = 170;
+  out[30] = 186;
+  out[31] = 204;
+  out[32] = 220;
+  return reseal(out);
+}

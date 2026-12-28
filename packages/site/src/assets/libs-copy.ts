@@ -156,6 +156,9 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.ndarray/array":
       "the ndarray package's handle: one struct over the storage slot with an element offset and the inline shape and stride tables, the view names that share the buffer in O(1), the borrowing accessors, the equality and clone rules, and the pin entry point.",
 
+    "lib.tagline.tensors/tensors":
+      "the tensor container: one file format for arrays and quantized weights, owned by this unit and nothing else.",
+
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",
     "lib.tagline.graphics/image/png":
@@ -320,6 +323,9 @@ export const LIBS_COPY: Copy = {
       "ndarray 包的存储槽：类型化错误命名的错误词汇、持有缓冲，以及句柄借以保存其单元的两种情形的存储枚举。",
     "lib.tagline.ndarray/array":
       "ndarray 包的句柄：架在存储槽之上的一个结构体，带元素偏移与内联形状、步长表，以 O(1) 共享缓冲的视图名，借用访问器，相等与克隆规则，以及固定入口。",
+
+    "lib.tagline.tensors/tensors":
+      "张量容器：一种服务于数组与量化权重的文件格式，仅此单元所有。",
 
     "lib.tagline.graphics/image/histogram":
       "the image histograms: the 256-bin gray count and the per-channel RGB count.",

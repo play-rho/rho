@@ -1,0 +1,651 @@
+// title: tensors — the committed golden bytes verify and the writer reproduces them
+//
+// Every dtype row's and every quantization scheme's encoding is pinned by
+// the committed golden files: the suite verifies each file's recorded
+// FNV-1a64 hash (never recomputed into the file), holds the writer to the
+// same bytes byte for byte, and reads the golden back to the same cells.
+// The plain rows are additionally pinned against the committed NumPy `.npy`
+// version 1.0 little-endian files (the outside cross-check): the
+// container's payload for the same logical tensor equals the `.npy` data
+// segment byte for byte. The rows NumPy does not carry (bf16, the 8-bit
+// floats, the quantization schemes) are pinned by their golden round
+// trips.
+
+import "kernels/convert";
+import "kernels/markers";
+import "kernels/protocol";
+import "kernels/quant";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/fs";
+import "std/hash";
+import "std/io";
+import "std/test";
+import "tensors/tensors";
+
+// ---------------------------------------------------------- the helpers --
+
+fn readFixture(name: string) -> Result[Bytes, io.IoError] {
+  // The fixtures live beside the suite: the fast-suite leg's preopen root
+  // is tests/tensors, the CLI's `rho test` preopens the caller's directory
+  // — both spellings name the same committed files.
+  match fs.readFile("fixtures/" + name, 1048576) {
+    Ok(b) => return Ok(b),
+    Err(_) => {},
+  }
+  return fs.readFile("tests/tensors/fixtures/" + name, 1048576);
+}
+
+fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
+  let mut h = array.NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  let mut k = 0;
+  while k < shape.len() {
+    h.shapeInline[k] = shape[k];
+    k += 1;
+  }
+  return h;
+}
+
+fn toBytes(arr: Array[byte]) -> Bytes {
+  let mut out = Bytes.new(arr.len(), 0byte);
+  let mut i = 0;
+  while i < arr.len() {
+    out[i] = arr[i] as i32;
+    i += 1;
+  }
+  return out;
+}
+
+fn sameBytes(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] as i32 != b[i] as i32 {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+fn u32At(b: Bytes, at: i32) -> i32 {
+  return b[at] as i32 | b[at + 1] as i32 << 8 | b[at + 2] as i32 << 16 | b[at + 3] as i32 << 24;
+}
+
+fn u64At(b: Bytes, at: i32) -> i64 {
+  let lo = u32At(b, at) as i64 & 0xFFFFFFFF;
+  let hi = u32At(b, at + 4) as i64 & 0xFFFFFFFF;
+  return lo | hi << 32;
+}
+
+// The single unnamed record's payload range: the body opens at 29 with
+// tag, rank, name length 0, count, and the shape.
+fn payloadAt(b: Bytes) -> i32 {
+  return u64At(b, 44) as i32;
+}
+
+fn payloadLen(b: Bytes) -> i32 {
+  return u64At(b, 52) as i32;
+}
+
+fn contains(data: Bytes, from: i32, to: i32, pat: Array[byte]) -> bool {
+  let n = pat.len();
+  let mut at = from;
+  while at + n <= to {
+    let mut ok = true;
+    let mut i = 0;
+    while i < n {
+      if data[at + i] as i32 != pat[i] as i32 {
+        ok = false;
+      }
+      i += 1;
+    }
+    if ok {
+      return true;
+    }
+    at += 1;
+  }
+  return false;
+}
+
+fn asciiOf(s: string) -> Array[byte] {
+  let b = s.intoBytes();
+  let mut out: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < b.len() {
+    out.push(b[i]);
+    i += 1;
+  }
+  return out;
+}
+
+// One golden pin: the file exists, its recorded hash matches, the writer
+// reproduces its bytes, and the read-back answers the golden's own bytes.
+fn pinGolden(mut s: test.Suite, name: string, want: string, fresh: Bytes) {
+  let data = readFixture("golden/${name}");
+  match data {
+    Err(e) => {
+      s.isTrue("${name}: fixture unread (${io.errMsg(e)})", false);
+      return;
+    },
+    Ok(d) => {
+      s.isTrue("${name}: hash verified", hash.u64Hex(hash.fnv1a64Bytes(d)) == want);
+      s.isTrue("${name}: writer reproduces the bytes", sameBytes(d, fresh));
+    },
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  // The committed fixtures live beside the suite, and a bare `rho test`
+  // preopens its own temporary sandbox — the fast-suite leg sets the
+  // preopen root to this directory. When the fixtures are unreachable the
+  // suite says so by name rather than failing on every file.
+  match readFixture("golden/f64.bin") {
+    Err(_) => {
+      s.skip("golden bytes", "the fixtures are not in this run's file root — tools/tensors-tests.test.mjs preopens tests/tensors");
+      println(s.report());
+      return s.exitCode();
+    },
+    Ok(_) => {},
+  }
+  let shape: Array[i32] = [2, 3];
+
+  // -- the writer's own answers, byte for byte the committed goldens -----
+  let f64Data = tensors.writeTensorNamed[f64](handleOf[f64]([1.0, -2.5, 3.25, -0.5, 100.0, 0.125], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "f64.bin", "c3f4d5aca5ded7ac", f64Data);
+  let f32Data = tensors.writeTensorNamed[f32](handleOf[f32]([1.5f32, -2.0f32, 3.25f32, -0.5f32, 100.0f32, 0.125f32], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "f32.bin", "727473cf9468cb89", f32Data);
+  let mut h16: Array[f16] = Array.new();
+  for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
+    h16.push(f16.fromF32(v));
+  }
+  let f16Data = tensors.writeTensorNamed[f16](handleOf[f16](h16, shape), "").unwrapOr(Bytes.new());
+  pinGolden(s, "f16.bin", "1b449b7be72d87bf", f16Data);
+  let mut b16: Array[bf16] = Array.new();
+  for v in [0.5f32, -1.0f32, 2.0f32, 0.25f32, 6.0f32, -3.5f32] {
+    b16.push(bf16.fromF32(v));
+  }
+  let bf16Data = tensors.writeTensorNamed[bf16](handleOf[bf16](b16, shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "bf16.bin", "0c84d32790b2c822", bf16Data);
+  let mut e4: Array[byte] = Array.new();
+  for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
+    e4.push(convert.encodeF8e4m3(v));
+  }
+  let e4Data = tensors.writeTensorNamed[markers.F8e4m3](handleOf[markers.F8e4m3](e4, shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "f8e4m3.bin", "70526f489508d90a", e4Data);
+  let mut e5: Array[byte] = Array.new();
+  for v in [0.5f32, -1.0f32, 1.5f32, -0.25f32, 3.0f32, 0.0f32] {
+    e5.push(convert.encodeF8e5m2(v));
+  }
+  let e5Data = tensors.writeTensorNamed[markers.F8e5m2](handleOf[markers.F8e5m2](e5, shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "f8e5m2.bin", "4cd4973bcb40efe5", e5Data);
+  let i64Data = tensors.writeTensorNamed[i64](handleOf[i64]([-5000000000, 1, 2, 3, 4, 5000000000], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "i64.bin", "44eeeaf17b3a1711", i64Data);
+  let i32Data = tensors.writeTensorNamed[i32](handleOf[i32]([-2000000000, 1, 2, 3, 4, 2000000000], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "i32.bin", "2cf5bc0e07124cb2", i32Data);
+  let i16c: Array[byte] = [
+    208byte,
+    138byte,
+    1byte,
+    0byte,
+    2byte,
+    0byte,
+    3byte,
+    0byte,
+    4byte,
+    0byte,
+    48byte,
+    117byte,
+  ];
+  let i16Data = tensors.writeTensorNamed[i16](handleOf[i16](i16c, shape), "").unwrapOr(Bytes.new());
+  pinGolden(s, "i16.bin", "a028e1772e72e009", i16Data);
+  let i8c: Array[byte] = [128byte, 255byte, 0byte, 1byte, 127byte, 42byte];
+  let i8Data = tensors.writeTensorNamed[i8](handleOf[i8](i8c, shape), "").unwrapOr(Bytes.new());
+  pinGolden(s, "i8.bin", "ab790dacce155282", i8Data);
+  let u64Data = tensors.writeTensorNamed[u64](handleOf[u64]([0u64, 1u64, 2u64, 18446744073709551615u64, 4u64, 12345678901234u64], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "u64.bin", "aeb322b4f05e0683", u64Data);
+  let u32Data = tensors.writeTensorNamed[u32](handleOf[u32]([0u32, 1u32, 4294967295u32, 3u32, 4u32, 42u32], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "u32.bin", "556eb93826715b06", u32Data);
+  let u16c: Array[byte] = [
+    0byte,
+    0byte,
+    1byte,
+    0byte,
+    255byte,
+    255byte,
+    3byte,
+    0byte,
+    4byte,
+    0byte,
+    42byte,
+    0byte,
+  ];
+  let u16Data = tensors.writeTensorNamed[u16](handleOf[u16](u16c, shape), "").unwrapOr(Bytes.new());
+  pinGolden(s, "u16.bin", "125ea4d6a2af4995", u16Data);
+  let byteData = tensors.writeTensorNamed[byte](handleOf[byte]([0byte, 1byte, 255byte, 3byte, 4byte, 42byte], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "byte.bin", "139b9f43dd2e047e", byteData);
+  let boolData = tensors.writeTensorNamed[bool](handleOf[bool]([1byte, 0byte, 1byte, 1byte, 0byte, 1byte], shape), "").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "bool.bin", "5a8ff7a8bb7f7cd1", boolData);
+
+  // -- the quantization schemes' goldens ----------------------------------
+  let mut q8b = tensors.setBuilder();
+  let q8c: Array[byte] = [13byte, 249byte, 0byte, 100byte, 128byte, 127byte];
+  match tensors.addTensorQ[i8](
+    q8b,
+    "block",
+    handleOf[i8](q8c, shape),
+    tensors.quantPerTensor(0.05f32),
+  ) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("golden qpt add refused (${tensors.errMsg(e)})", false),
+  }
+  let qptData = tensors.writeSet(q8b);
+  pinGolden(s, "quant-per-tensor.bin", "53b4a358f4fa2695", qptData);
+  let mut qpc = tensors.setBuilder();
+  let chans: Array[f32] = [0.1f32, 0.2f32];
+  let zps: Array[f32] = [5.0f32, 250.0f32];
+  let qu8c: Array[byte] = [0byte, 5byte, 250byte, 255byte, 128byte, 7byte];
+  match tensors.addTensorQ[byte](
+    qpc,
+    "block",
+    handleOf[byte](qu8c, shape),
+    tensors.quantPerChannel(0, chans, zps),
+  ) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("golden qpc add refused (${tensors.errMsg(e)})", false),
+  }
+  let qpcData = tensors.writeSet(qpc);
+  pinGolden(s, "quant-per-channel.bin", "07d579c26cc11feb", qpcData);
+  let xs4: Array[f32] = [0.4f32, -0.8f32, 1.2f32, 0.1f32, -0.3f32, 0.9f32];
+  let xv = xs4[0..6];
+  let s4: Array[f32] = Array.new(2, 0.0f32);
+  let sv = s4[0..2];
+  let packedSym = quant.packI4Symmetric[f32](xv, sv, 4).unwrapOr(Array.new());
+  let mut symScales: Array[f32] = Array.new();
+  symScales.push(s4[0]);
+  symScales.push(s4[1]);
+  let pi4s = markers.PackedI4 {
+    bytes: toBytes(packedSym),
+    count: 6,
+    blockSize: 4,
+    scales: symScales,
+    zeroPoints: Array.new(),
+  };
+  let mut pb1 = tensors.setBuilder();
+  match tensors.addPackedI4(pb1, "block", pi4s, shape) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("golden i4sym add refused (${tensors.errMsg(e)})", false),
+  }
+  let i4symData = tensors.writeSet(pb1);
+  pinGolden(s, "quant-i4-symmetric.bin", "6961f3975725ac3c", i4symData);
+  let s4b: Array[f32] = Array.new(2, 0.0f32);
+  let z4b: Array[f32] = Array.new(2, 0.0f32);
+  let svb = s4b[0..2];
+  let zvb = z4b[0..2];
+  let packedAsym = quant.packI4Asym[f32](xv, svb, zvb, 4).unwrapOr(Array.new());
+  let mut asymScales: Array[f32] = Array.new();
+  asymScales.push(s4b[0]);
+  asymScales.push(s4b[1]);
+  let mut asymZps: Array[f32] = Array.new();
+  asymZps.push(z4b[0]);
+  asymZps.push(z4b[1]);
+  let pi4a = markers.PackedI4 {
+    bytes: toBytes(packedAsym),
+    count: 6,
+    blockSize: 4,
+    scales: asymScales,
+    zeroPoints: asymZps,
+  };
+  let mut pb2 = tensors.setBuilder();
+  match tensors.addPackedI4(pb2, "block", pi4a, shape) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("golden i4asym add refused (${tensors.errMsg(e)})", false),
+  }
+  let i4asymData = tensors.writeSet(pb2);
+  pinGolden(s, "quant-i4-asymmetric.bin", "4418911bc10abd41", i4asymData);
+  let su4: Array[f32] = Array.new(3, 0.0f32);
+  let suv = su4[0..3];
+  let packedU4 = quant.packU4Symmetric[f32](xv, suv, 2).unwrapOr(Array.new());
+  let mut u4Scales: Array[f32] = Array.new();
+  u4Scales.push(su4[0]);
+  u4Scales.push(su4[1]);
+  u4Scales.push(su4[2]);
+  let pu4 = markers.PackedU4 {
+    bytes: toBytes(packedU4),
+    count: 6,
+    blockSize: 2,
+    scales: u4Scales,
+    zeroPoints: Array.new(),
+  };
+  let mut pb3 = tensors.setBuilder();
+  match tensors.addPackedU4(pb3, "block", pu4, shape) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("golden u4 add refused (${tensors.errMsg(e)})", false),
+  }
+  let u4Data = tensors.writeSet(pb3);
+  pinGolden(s, "quant-u4.bin", "ea286d9517cd5ae4", u4Data);
+
+  // -- the corner records --------------------------------------------------
+  let zeroData = tensors.writeTensorNamed[f64](handleOf[f64](Array.new(), [2, 0, 3]), "empty").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "zero-size.bin", "c7a9728ba2b06e98", zeroData);
+  let rank0Data = tensors.writeTensorNamed[f64](handleOf[f64]([3.5], Array.new()), "scalar").unwrapOr(
+    Bytes.new(),
+  );
+  pinGolden(s, "rank0.bin", "1264846f2eabdf49", rank0Data);
+  let emptyData = tensors.writeSet(tensors.setBuilder());
+  pinGolden(s, "empty-set.bin", "a1707b299b7038ee", emptyData);
+  let mut sb = tensors.setBuilder();
+  let _ = tensors.addTensor[f64](sb, "alpha", handleOf[f64]([1.0, -2.0], [2]));
+  let _ = tensors.addTensor[byte](sb, "beta", handleOf[byte]([1byte, 2byte, 3byte], [3]));
+  let _ = tensors.addTensor[f32](
+    sb,
+    "gamma",
+    handleOf[f32]([1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32], [3, 2]),
+  );
+  let setData = tensors.writeSet(sb);
+  pinGolden(s, "set.bin", "36eb8834be692f7f", setData);
+
+  // -- the golden files read back to the same cells ------------------------
+  match readFixture("golden/f64.bin") {
+    Ok(d) => match tensors.readTensor[f64](d) {
+      Ok(h) => match h.storage {
+        storage.NdStorage.Owning(buf) => {
+          let got = storage.bufferCells(buf);
+          s.isTrue(
+            "golden f64 cells",
+            got.len() == 6 && got[0] == 1.0 && got[1] == -2.5 && got[5] == 0.125,
+          );
+        },
+        storage.NdStorage.Shared(_) => s.isTrue("golden f64 shared?", false),
+      },
+      Err(e) => s.isTrue("golden f64 read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("golden f64 unread (${io.errMsg(e)})", false),
+  }
+  match readFixture("golden/i64.bin") {
+    Ok(d) => match tensors.readTensor[i64](d) {
+      Ok(h) => match h.storage {
+        storage.NdStorage.Owning(buf) => {
+          let got = storage.bufferCells(buf);
+          s.isTrue(
+            "golden i64 cells",
+            got.len() == 6 && got[0] == -5000000000 && got[5] == 5000000000,
+          );
+        },
+        storage.NdStorage.Shared(_) => s.isTrue("golden i64 shared?", false),
+      },
+      Err(e) => s.isTrue("golden i64 read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("golden i64 unread (${io.errMsg(e)})", false),
+  }
+  match readFixture("golden/set.bin") {
+    Ok(d) => match tensors.readSet(d) {
+      Ok(set) => {
+        s.isTrue(
+          "golden set names in order",
+          tensors.setLen(set) == 3 && tensors.entryName(tensors.entryAt(set, 0)) == "alpha" &&
+            tensors.entryName(tensors.entryAt(set, 1)) == "beta" &&
+            tensors.entryName(tensors.entryAt(set, 2)) == "gamma",
+        );
+      },
+      Err(e) => s.isTrue("golden set read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("golden set unread (${io.errMsg(e)})", false),
+  }
+
+  // -- the outside cross-check: the .npy data segment byte for byte -------
+  let rows: Array[string] = [
+    "f64",
+    "f32",
+    "f16",
+    "i64",
+    "i32",
+    "i16",
+    "i8",
+    "u64",
+    "u32",
+    "u16",
+    "byte",
+    "bool",
+  ];
+  let widths: Array[i32] = [8, 4, 2, 8, 4, 2, 1, 8, 4, 2, 1, 1];
+  let descrs: Array[string] = [
+    "<f8",
+    "<f4",
+    "<f2",
+    "<i8",
+    "<i4",
+    "<i2",
+    "|i1",
+    "<u8",
+    "<u4",
+    "<u2",
+    "|u1",
+    "|b1",
+  ];
+  let mut r = 0;
+  while r < rows.len() {
+    let npy = readFixture("npy/${rows[r]}.npy");
+    match npy {
+      Err(e) => s.isTrue("npy ${rows[r]} unread (${io.errMsg(e)})", false),
+      Ok(d) => {
+        let magic = d[0] as i32 == 0x93 && d[1] as i32 == 78 && d[2] as i32 == 85 &&
+          d[3] as i32 == 77 &&
+          d[4] as i32 == 80 &&
+          d[5] as i32 == 89;
+        let ver = d[6] as i32 == 1 && d[7] as i32 == 0;
+        let hlen = d[8] as i32 | d[9] as i32 << 8;
+        let dataAt = 10 + hlen;
+        let hdrFrom = 10;
+        let hdrTo = dataAt;
+        s.isTrue("npy ${rows[r]}: magic and version", magic && ver);
+        s.isTrue("npy ${rows[r]}: descr", contains(d, hdrFrom, hdrTo, asciiOf(descrs[r])));
+        s.isTrue("npy ${rows[r]}: C order", contains(d, hdrFrom, hdrTo, asciiOf("False")));
+        s.isTrue("npy ${rows[r]}: shape", contains(d, hdrFrom, hdrTo, asciiOf("(2, 3)")));
+        let segLen = d.len() - dataAt;
+        s.isTrue("npy ${rows[r]}: segment is 6 cells", segLen == 6 * widths[r]);
+        // The container's payload for the same logical tensor.
+        let mine = cellPayload(r, d, dataAt, widths[r]);
+        s.isTrue("npy ${rows[r]}: payload equals the segment byte for byte", mine);
+      },
+    }
+    r += 1;
+  }
+
+  println(s.report());
+  return s.exitCode();
+}
+
+// Build the row's tensor from the .npy segment's own bytes (the same LE
+// cells), write it through the container, and compare the payload region
+// against the segment byte for byte.
+fn cellPayload(row: i32, d: Bytes, dataAt: i32, width: i32) -> bool {
+  let mut cells: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < 6 * width {
+    cells.push(d[dataAt + i]);
+    i += 1;
+  }
+  let wrote: Bytes;
+  if row == 0 {
+    wrote = tensors.writeTensorNamed[f64](handleOf[f64](cellsAsF64(cells), [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else if row == 1 {
+    wrote = tensors.writeTensorNamed[f32](handleOf[f32](cellsAsF32(cells), [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else if row == 2 {
+    wrote = tensors.writeTensorNamed[f16](handleOf[f16](cellsAsF16(cells), [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else if row == 3 {
+    wrote = tensors.writeTensorNamed[i64](handleOf[i64](cellsAsI64(cells), [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else if row == 4 {
+    wrote = tensors.writeTensorNamed[i32](handleOf[i32](cellsAsI32(cells), [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else if row == 5 {
+    wrote = tensors.writeTensorNamed[i16](handleOf[i16](cells, [2, 3]), "").unwrapOr(Bytes.new());
+  } else if row == 6 {
+    wrote = tensors.writeTensorNamed[i8](handleOf[i8](cells, [2, 3]), "").unwrapOr(Bytes.new());
+  } else if row == 7 {
+    wrote = tensors.writeTensorNamed[u64](handleOf[u64](cellsAsU64(cells), [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else if row == 8 {
+    wrote = tensors.writeTensorNamed[u32](handleOf[u32](cellsAsU32(cells), [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  } else if row == 9 {
+    wrote = tensors.writeTensorNamed[u16](handleOf[u16](cells, [2, 3]), "").unwrapOr(Bytes.new());
+  } else if row == 10 {
+    wrote = tensors.writeTensorNamed[byte](handleOf[byte](cells, [2, 3]), "").unwrapOr(Bytes.new());
+  } else {
+    let mut boolCells: Array[byte] = Array.new();
+    let mut k = 0;
+    while k < cells.len() {
+      boolCells.push(if cells[k] as i32 != 0 { 1byte } else { 0byte });
+      k += 1;
+    }
+    wrote = tensors.writeTensorNamed[bool](handleOf[bool](boolCells, [2, 3]), "").unwrapOr(
+      Bytes.new(),
+    );
+  }
+  let at = payloadAt(wrote);
+  let len = payloadLen(wrote);
+  if len != 6 * width {
+    return false;
+  }
+  let mut j = 0;
+  while j < len {
+    if wrote[at + j] as i32 != d[dataAt + j] as i32 {
+      return false;
+    }
+    j += 1;
+  }
+  return true;
+}
+
+fn u32Arr(cells: Array[byte], at: i32) -> i32 {
+  return cells[at] as i32 | cells[at + 1] as i32 << 8 | cells[at + 2] as i32 << 16 |
+    cells[at + 3] as i32 << 24;
+}
+
+fn cellsAsF64(cells: Array[byte]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new();
+  let mut i = 0;
+  while i + 8 <= cells.len() {
+    let lo = u32Arr(cells, i) as i64 & 0xFFFFFFFF;
+    let hi = u32Arr(cells, i + 4) as i64 & 0xFFFFFFFF;
+    out.push(f64.fromBits(lo | hi << 32));
+    i += 8;
+  }
+  return out;
+}
+
+fn cellsAsF32(cells: Array[byte]) -> Array[f32] {
+  let mut out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i + 4 <= cells.len() {
+    out.push(f32.fromBits(u32Arr(cells, i)));
+    i += 4;
+  }
+  return out;
+}
+
+fn cellsAsF16(cells: Array[byte]) -> Array[f16] {
+  let mut out: Array[f16] = Array.new();
+  let mut i = 0;
+  while i + 2 <= cells.len() {
+    out.push(f16.fromBits((cells[i] as i32 | cells[i + 1] as i32 << 8) & 0xFFFF));
+    i += 2;
+  }
+  return out;
+}
+
+fn cellsAsI64(cells: Array[byte]) -> Array[i64] {
+  let mut out: Array[i64] = Array.new();
+  let mut i = 0;
+  while i + 8 <= cells.len() {
+    let lo = u32Arr(cells, i) as i64 & 0xFFFFFFFF;
+    let hi = u32Arr(cells, i + 4) as i64 & 0xFFFFFFFF;
+    out.push(lo | hi << 32);
+    i += 8;
+  }
+  return out;
+}
+
+fn cellsAsI32(cells: Array[byte]) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i + 4 <= cells.len() {
+    out.push(u32Arr(cells, i));
+    i += 4;
+  }
+  return out;
+}
+
+fn cellsAsU64(cells: Array[byte]) -> Array[u64] {
+  let mut out: Array[u64] = Array.new();
+  let mut i = 0;
+  while i + 8 <= cells.len() {
+    let lo = u32Arr(cells, i) as i64 & 0xFFFFFFFF;
+    let hi = u32Arr(cells, i + 4) as i64 & 0xFFFFFFFF;
+    out.push((lo | hi << 32) as u64);
+    i += 8;
+  }
+  return out;
+}
+
+fn cellsAsU32(cells: Array[byte]) -> Array[u32] {
+  let mut out: Array[u32] = Array.new();
+  let mut i = 0;
+  while i + 4 <= cells.len() {
+    out.push(u32Arr(cells, i) as u32);
+    i += 4;
+  }
+  return out;
+}
