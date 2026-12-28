@@ -147,6 +147,9 @@ pub trait Cell: Eq {
   const TAG: i32;
   fn load(buf: Array[Self.Store], i: i32) -> Self;
   fn store(mut buf: Array[Self.Store], i: i32, v: Self);
+  /// A zero storage cell of the row — the seed the generic allocating
+  /// kernels pass to `Array.new`; a user row overrides it with its own
+  /// zero cell.
   fn zeroStore() -> Self.Store {
     return unreachable("the cell type does not define a zero storage cell for generic allocation");
   }
@@ -272,10 +275,17 @@ pub trait Dtype: Cell {
   type Compute: Numeric;
   fn loadWindow(w: Slice[Self.Store], i: i32) -> Self.Compute.Vec;
   fn storeWindow(mut w: Slice[Self.Store], i: i32, v: Self.Compute.Vec);
+  /// One scalar cell read as the row's compute value, widened by the
+  /// row's rule (`i` is a cell index; the slice's storage length is in
+  /// store slots). The default casts the store value to the compute
+  /// type; the rows with widening override it.
   fn loadScalar(w: Slice[Self.Store], i: i32) -> Self.Compute {
     return w[i] as Self.Compute;
   }
 
+  /// One scalar cell write from the row's compute value, narrowed by the
+  /// row's store rule; the default casts the value to the store type,
+  /// and the rows with widening override it.
   fn storeScalar(mut w: Slice[Self.Store], i: i32, v: Self.Compute) {
     w[i] = v as Self.Store;
   }
