@@ -15,6 +15,7 @@
 
 import "kernels/convert";
 import "kernels/quant";
+import "kernels/smallint";
 import "kernels/vector";
 import "std/test";
 
@@ -887,10 +888,463 @@ fn convertBlock(mut s: test.Suite) {
   s.isTrue("unpackNibblesInto negative count wrote nothing", byteRun(negW, 0, 5, 0xAA));
 }
 
+// ------------------------------------------------------------- small ints --
+
+// Pack widened cells into the row's byte storage (the test-side twin
+// of the little-endian cell layout, spelled by index so the fresh
+// array stays returnable).
+fn packCells[T: smallint.SmallInt](cells: Array[i32], n: i32) -> Array[byte] {
+  let mut out: Array[byte] = Array.new(n * T.BYTES, 0byte);
+  let mut i = 0;
+  while i < n {
+    let v = cells[i];
+    if T.BYTES == 1 {
+      out[i] = v as byte;
+    } else {
+      out[i * 2] = v as byte;
+      out[i * 2 + 1] = (v >> 8) as byte;
+    }
+    i += 1;
+  }
+  return out;
+}
+
+// Load a packed row's cell back (the reference side of the same law).
+fn loadCell[T: smallint.SmallInt](w: Slice[byte], i: i32) -> i32 {
+  return T.loadSmall(w, i);
+}
+
+// Pack signed 16-bit cells into little-endian byte pairs (the Q15
+// rows' storage shape).
+fn q15Pack(vals: Array[i32], n: i32) -> Array[byte] {
+  let mut out: Array[byte] = Array.new(n * 2, 0byte);
+  let mut i = 0;
+  while i < n {
+    let v = vals[i];
+    out[i * 2] = v as byte;
+    out[i * 2 + 1] = (v >> 8) as byte;
+    i += 1;
+  }
+  return out;
+}
+
+// One SmallInt row through the byte-triple Into family: every twin
+// byte-exact, the wrap and saturate clamps at the row's own bounds
+// spelled through the row's widened loads, the offset window writing
+// through its own base, and the self-alias case riding the family's
+// documented out-may-alias law.
+fn smallRowBlock[T: smallint.SmallInt](mut s: test.Suite, tag: string) {
+  let n = 4;
+  let aCells: Array[i32] = [250, 10, 0, 5];
+  let bCells: Array[i32] = [10, 20, 3, 5];
+  let a = packCells[T](aCells, n);
+  let aw = a[0..n * T.BYTES];
+  let b = packCells[T](bCells, n);
+  let bw = b[0..n * T.BYTES];
+  let width = n * T.BYTES;
+
+  // The three wrapping forms beside their twins.
+  match smallint.addWrap[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..width];
+      let mut out: Array[byte] = Array.new(width + 2, 0xEE);
+      let ow = out[0..width];
+      match smallint.addWrapInto[T](ow, aw, bw) {
+        Ok(_) => {
+          s.isTrue(tag + " addWrapInto cells", bytesEqN(wl, ow, width));
+          s.isTrue(tag + " addWrapInto sentinels", out[width] == 0xEE && out[width + 1] == 0xEE);
+        },
+        Err(_) => s.isTrue(tag + " addWrapInto refused", false),
+      }
+      // The offset window writes through its own base; the guards are
+      // spelled by index reads.
+      let mut big: Array[byte] = Array.new(width + 4, 0x11);
+      let bigW = big[2..width + 2];
+      match smallint.addWrapInto[T](bigW, aw, bw) {
+        Ok(_) => {
+          s.isTrue(tag + " addWrapInto offset cells", bytesEqN(wl, bigW, width));
+          s.isTrue(
+            tag + " addWrapInto offset guards",
+            big[0] == 0x11 && big[1] == 0x11 && big[width + 2] == 0x11 && big[width + 3] == 0x11,
+          );
+        },
+        Err(_) => s.isTrue(tag + " addWrapInto offset refused", false),
+      }
+      // The self-alias case the family's law permits: out is a's own
+      // window, each cell read before its write.
+      let mut work: Array[byte] = Array.new(width, 0xEE);
+      let mut i = 0;
+      while i < width {
+        work[i] = a[i];
+        i += 1;
+      }
+      let workW = work[0..width];
+      match smallint.addWrapInto[T](workW, workW, bw) {
+        Ok(_) => s.isTrue(tag + " addWrapInto out=left", bytesEqN(wl, workW, width)),
+        Err(_) => s.isTrue(tag + " addWrapInto out=left refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " addWrap twin refused", false),
+  }
+  match smallint.subWrap[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..width];
+      let mut out: Array[byte] = Array.new(width, 0xEE);
+      let ow = out[0..width];
+      match smallint.subWrapInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " subWrapInto cells", bytesEqN(wl, ow, width)),
+        Err(_) => s.isTrue(tag + " subWrapInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " subWrap twin refused", false),
+  }
+  match smallint.mulWrap[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..width];
+      let mut out: Array[byte] = Array.new(width, 0xEE);
+      let ow = out[0..width];
+      match smallint.mulWrapInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " mulWrapInto cells", bytesEqN(wl, ow, width)),
+        Err(_) => s.isTrue(tag + " mulWrapInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " mulWrap twin refused", false),
+  }
+
+  // The three saturating forms beside their twins.
+  match smallint.satAdd[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..width];
+      let mut out: Array[byte] = Array.new(width, 0xEE);
+      let ow = out[0..width];
+      match smallint.satAddInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " satAddInto cells", bytesEqN(wl, ow, width)),
+        Err(_) => s.isTrue(tag + " satAddInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " satAdd twin refused", false),
+  }
+  match smallint.satSub[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..width];
+      let mut out: Array[byte] = Array.new(width, 0xEE);
+      let ow = out[0..width];
+      match smallint.satSubInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " satSubInto cells", bytesEqN(wl, ow, width)),
+        Err(_) => s.isTrue(tag + " satSubInto refused", false),
+      }
+      // The saturating self-alias: out is b's own window.
+      let mut work: Array[byte] = Array.new(width, 0xEE);
+      let mut i = 0;
+      while i < width {
+        work[i] = b[i];
+        i += 1;
+      }
+      let workW = work[0..width];
+      match smallint.satSubInto[T](workW, aw, workW) {
+        Ok(_) => s.isTrue(tag + " satSubInto out=right", bytesEqN(wl, workW, width)),
+        Err(_) => s.isTrue(tag + " satSubInto out=right refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " satSub twin refused", false),
+  }
+  match smallint.satMul[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..width];
+      let mut out: Array[byte] = Array.new(width, 0xEE);
+      let ow = out[0..width];
+      match smallint.satMulInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " satMulInto cells", bytesEqN(wl, ow, width)),
+        Err(_) => s.isTrue(tag + " satMulInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " satMul twin refused", false),
+  }
+
+  // The rounding average and the row's own ordering beside their twins.
+  match smallint.avg[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..width];
+      let mut out: Array[byte] = Array.new(width, 0xEE);
+      let ow = out[0..width];
+      match smallint.avgInto[T](ow, aw, bw) {
+        Ok(_) => s.isTrue(tag + " avgInto cells", bytesEqN(wl, ow, width)),
+        Err(_) => s.isTrue(tag + " avgInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " avg twin refused", false),
+  }
+  // The ordering mask is one byte per cell, whatever the row's width.
+  match smallint.lt[T](aw, bw) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0xEE);
+      let ow = out[0..n];
+      match smallint.ltInto[T](ow, aw, bw) {
+        Ok(_) => {
+          s.isTrue(tag + " ltInto cells", bytesEqN(wl, ow, n));
+          s.eq(tag + " ltInto 250<10 under the row's sign", wl[0], ow[0]);
+        },
+        Err(_) => s.isTrue(tag + " ltInto refused", false),
+      }
+      // The mask-form self-alias rides the same-width clause, so it
+      // exists only where the row is one byte wide.
+      if T.BYTES == 1 {
+        let mut work: Array[byte] = Array.new(n, 0xEE);
+        let mut i = 0;
+        while i < n {
+          work[i] = a[i];
+          i += 1;
+        }
+        let workW = work[0..n];
+        match smallint.ltInto[T](workW, workW, bw) {
+          Ok(_) => s.isTrue(tag + " ltInto out=left", bytesEqN(wl, workW, n)),
+          Err(_) => s.isTrue(tag + " ltInto out=left refused", false),
+        }
+      }
+    },
+    Err(_) => s.isTrue(tag + " lt twin refused", false),
+  }
+
+  // The row's own wrap boundary: MAX + 1 wraps to MIN and MIN - 1
+  // wraps to MAX (spelled additively and subtractively — an unsigned
+  // row has no negative cells), the saturating pair clamping instead.
+  let mut upA: Array[i32] = Array.new(2, 0);
+  upA[0] = T.MAX;
+  upA[1] = T.MIN;
+  let upB: Array[i32] = [1, 0];
+  let ua = packCells[T](upA, 2);
+  let uaw = ua[0..2 * T.BYTES];
+  let ub = packCells[T](upB, 2);
+  let ubw = ub[0..2 * T.BYTES];
+  let mut wrapUp: Array[byte] = Array.new(2 * T.BYTES, 0xEE);
+  let wrapUpW = wrapUp[0..2 * T.BYTES];
+  match smallint.addWrapInto[T](wrapUpW, uaw, ubw) {
+    Ok(_) => s.eq(tag + " addWrapInto MAX+1 wraps to MIN", T.MIN, loadCell[T](wrapUpW, 0)),
+    Err(_) => s.isTrue(tag + " addWrapInto high edge refused", false),
+  }
+  let mut satUp: Array[byte] = Array.new(2 * T.BYTES, 0xEE);
+  let satUpW = satUp[0..2 * T.BYTES];
+  match smallint.satAddInto[T](satUpW, uaw, ubw) {
+    Ok(_) => s.eq(tag + " satAddInto MAX+1 clamps to MAX", T.MAX, loadCell[T](satUpW, 0)),
+    Err(_) => s.isTrue(tag + " satAddInto high edge refused", false),
+  }
+  let mut dnA: Array[i32] = Array.new(2, 0);
+  dnA[0] = T.MIN;
+  dnA[1] = T.MAX;
+  let dnB: Array[i32] = [1, 1];
+  let da = packCells[T](dnA, 2);
+  let daw = da[0..2 * T.BYTES];
+  let db = packCells[T](dnB, 2);
+  let dbw = db[0..2 * T.BYTES];
+  let mut wrapDn: Array[byte] = Array.new(2 * T.BYTES, 0xEE);
+  let wrapDnW = wrapDn[0..2 * T.BYTES];
+  match smallint.subWrapInto[T](wrapDnW, daw, dbw) {
+    Ok(_) => s.eq(tag + " subWrapInto MIN-1 wraps to MAX", T.MAX, loadCell[T](wrapDnW, 0)),
+    Err(_) => s.isTrue(tag + " subWrapInto low edge refused", false),
+  }
+  let mut satDn: Array[byte] = Array.new(2 * T.BYTES, 0xEE);
+  let satDnW = satDn[0..2 * T.BYTES];
+  match smallint.satSubInto[T](satDnW, daw, dbw) {
+    Ok(_) => s.eq(tag + " satSubInto MIN-1 clamps to MIN", T.MIN, loadCell[T](satDnW, 0)),
+    Err(_) => s.isTrue(tag + " satSubInto low edge refused", false),
+  }
+
+  // Widen and narrow beside their twins, the narrow clamping just past
+  // the row's bounds.
+  match smallint.widen[T](aw) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut wideOut: Array[i32] = Array.new(n + 1, 0xEE);
+      let wideW = wideOut[0..n];
+      match smallint.widenInto[T](wideW, aw) {
+        Ok(_) => {
+          let mut ok = true;
+          let mut i = 0;
+          while i < n {
+            if wl[i] != wideW[i] {
+              ok = false;
+            }
+            i += 1;
+          }
+          s.isTrue(tag + " widenInto cells", ok);
+          s.eq(tag + " widenInto extra cell keeps its value", 0xEE, wideOut[n]);
+        },
+        Err(_) => s.isTrue(tag + " widenInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " widen twin refused", false),
+  }
+  let narrowSrc: Array[i32] = [T.MAX + 1, T.MIN - 1, 7];
+  let narrowSrcW = narrowSrc[0..3];
+  match smallint.narrowSat[T](narrowSrcW) {
+    Ok(want) => {
+      let wl = want[0..3 * T.BYTES];
+      let mut out: Array[byte] = Array.new(4 * T.BYTES, 0xEE);
+      let ow = out[0..3 * T.BYTES];
+      match smallint.narrowSatInto[T](ow, narrowSrcW) {
+        Ok(_) => {
+          s.isTrue(tag + " narrowSatInto cells", bytesEqN(wl, ow, 3 * T.BYTES));
+          s.eq(tag + " narrowSatInto MAX+1 clamps to MAX", T.MAX, loadCell[T](ow, 0));
+          s.eq(tag + " narrowSatInto MIN-1 clamps to MIN", T.MIN, loadCell[T](ow, 1));
+          s.isTrue(tag + " narrowSatInto extras keep their values", out[3 * T.BYTES] == 0xEE);
+        },
+        Err(_) => s.isTrue(tag + " narrowSatInto refused", false),
+      }
+    },
+    Err(_) => s.isTrue(tag + " narrowSat twin refused", false),
+  }
+}
+
+fn smallintBlock(mut s: test.Suite) {
+  smallRowBlock[byte](s, "u8");
+  smallRowBlock[i8](s, "i8");
+  smallRowBlock[u16](s, "u16");
+  smallRowBlock[i16](s, "i16");
+
+  // The Q15 multiply: the twin's bytes, the self-alias case, the
+  // saturation at both ends of the i16 domain, and the shape and
+  // length refusals by payload.
+  let one: Array[i32] = [16384];
+  let qA = q15Pack(one, 1);
+  let qAW = qA[0..2];
+  let qB = q15Pack(one, 1);
+  let qBW = qB[0..2];
+  match smallint.q15Mul(qAW, qBW) {
+    Ok(want) => {
+      let wl = want[0..2];
+      let mut out: Array[byte] = Array.new(2, 0xEE);
+      let ow = out[0..2];
+      match smallint.q15MulInto(ow, qAW, qBW) {
+        Ok(_) => {
+          s.isTrue("q15MulInto 16384^2>>15", bytesEqN(wl, ow, 2));
+          s.eq("q15MulInto the product cell", 8192, ow.loadI16(0) as i32);
+        },
+        Err(_) => s.isTrue("q15MulInto refused", false),
+      }
+      // The self-alias: out is a's own window.
+      let mut work: Array[byte] = Array.new(2, 0xEE);
+      work[0] = qA[0];
+      work[1] = qA[1];
+      let workW = work[0..2];
+      match smallint.q15MulInto(workW, workW, qBW) {
+        Ok(_) => s.isTrue("q15MulInto out=left", bytesEqN(wl, workW, 2)),
+        Err(_) => s.isTrue("q15MulInto out=left refused", false),
+      }
+    },
+    Err(_) => s.isTrue("q15Mul twin refused", false),
+  }
+  let hi: Array[i32] = [32767];
+  let hiPacked = q15Pack(hi, 1);
+  let hiW = hiPacked[0..2];
+  let lo: Array[i32] = [-32768];
+  let loPacked = q15Pack(lo, 1);
+  let loW = loPacked[0..2];
+  let mut satHi: Array[byte] = Array.new(2, 0xEE);
+  let satHiW = satHi[0..2];
+  match smallint.q15MulInto(satHiW, hiW, hiW) {
+    // (32767^2 + 16384) >> 15 floors to one under the clamp.
+    Ok(_) => s.eq("q15MulInto 32767^2 floors to 32766", 32766, satHiW.loadI16(0) as i32),
+    Err(_) => s.isTrue("q15MulInto sat hi refused", false),
+  }
+  let mut satLow: Array[byte] = Array.new(2, 0xEE);
+  let satLowW = satLow[0..2];
+  match smallint.q15MulInto(satLowW, loW, loW) {
+    // (-32768)^2 rounds past the high clamp and saturates to 32767.
+    Ok(_) => s.eq("q15MulInto MIN^2 saturates to MAX", 32767, satLowW.loadI16(0) as i32),
+    Err(_) => s.isTrue("q15MulInto sat lo refused", false),
+  }
+  let mut mixOut: Array[byte] = Array.new(2, 0xEE);
+  let mixW = mixOut[0..2];
+  match smallint.q15MulInto(mixW, loW, hiW) {
+    // (-32768 * 32767 + 16384) >> 15 floors one above the low clamp.
+    Ok(_) => s.eq("q15MulInto MIN*MAX floors to -32767", -32767, mixW.loadI16(0) as i32),
+    Err(_) => s.isTrue("q15MulInto mix refused", false),
+  }
+  // An odd byte length is a shape refusal; two cell counts asked to
+  // agree is a length refusal; a short out writes nothing.
+  let odd: Array[byte] = [1, 2, 3];
+  let oddW = odd[0..3];
+  match smallint.q15MulInto(oddW, oddW, oddW) {
+    Ok(_) => s.isTrue("q15MulInto odd width answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(0, width, len)) => {
+      s.eq("q15MulInto odd width law", 2, width);
+      s.eq("q15MulInto odd width payload", 3, len);
+    },
+    Err(_) => s.isTrue("q15MulInto odd width wrong variant", false),
+  }
+  let twoCells: Array[byte] = [1, 0, 2, 0];
+  let threeCells: Array[byte] = [1, 0, 2, 0, 3, 0];
+  let twoW = twoCells[0..4];
+  let threeW = threeCells[0..6];
+  match smallint.q15MulInto(twoW, twoW, threeW) {
+    Ok(_) => s.isTrue("q15MulInto mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq("q15MulInto mismatch want", 2, want);
+      s.eq("q15MulInto mismatch got", 3, got);
+    },
+    Err(_) => s.isTrue("q15MulInto mismatch wrong variant", false),
+  }
+  let mut shortOut: Array[byte] = Array.new(1, 0xEE);
+  let shortW = shortOut[0..1];
+  match smallint.q15MulInto(shortW, qAW, qBW) {
+    Ok(_) => s.isTrue("q15MulInto short out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("q15MulInto short out need", 1, need);
+      s.eq("q15MulInto short out have", 0, have);
+    },
+    Err(_) => s.isTrue("q15MulInto short out wrong variant", false),
+  }
+  s.isTrue("q15MulInto short out wrote nothing", shortOut[0] == 0xEE);
+
+  // Refusal representatives for the row-generic forms, matched by
+  // variant and payload, nothing written.
+  let two: Array[byte] = [1, 0, 2, 0];
+  let three: Array[byte] = [1, 0, 2, 0, 3, 0];
+  let twoI8W = two[0..2];
+  let threeI8W = three[0..3];
+  let mut smallOut: Array[byte] = Array.new(1, 0xEE);
+  let smallW = smallOut[0..1];
+  match smallint.addWrapInto[i8](smallW, twoI8W, threeI8W) {
+    Ok(_) => s.isTrue("addWrapInto[i8] mismatch answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq("addWrapInto[i8] mismatch want", 2, want);
+      s.eq("addWrapInto[i8] mismatch got", 3, got);
+    },
+    Err(_) => s.isTrue("addWrapInto[i8] mismatch wrong variant", false),
+  }
+  s.isTrue("addWrapInto[i8] mismatch wrote nothing", smallOut[0] == 0xEE);
+  let mut smallOut2: Array[byte] = Array.new(1, 0xEE);
+  let small2W = smallOut2[0..1];
+  let pair: Array[byte] = [1, 0, 2, 0];
+  let pairW = pair[0..2];
+  match smallint.satAddInto[i8](small2W, pairW, pairW) {
+    Ok(_) => s.isTrue("satAddInto[i8] short out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("satAddInto[i8] short out need", 2, need);
+      s.eq("satAddInto[i8] short out have", 1, have);
+    },
+    Err(_) => s.isTrue("satAddInto[i8] short out wrong variant", false),
+  }
+  s.isTrue("satAddInto[i8] short out wrote nothing", smallOut2[0] == 0xEE);
+  // A packed slice whose byte length does not end on a cell boundary.
+  let oddCell: Array[byte] = [1, 2, 3];
+  let oddCellW = oddCell[0..3];
+  match smallint.widen[u16](oddCellW) {
+    Ok(_) => s.isTrue("widen[u16] odd width answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(0, width, len)) => {
+      s.eq("widen[u16] odd width law", 2, width);
+      s.eq("widen[u16] odd width payload", 3, len);
+    },
+    Err(_) => s.isTrue("widen[u16] odd width wrong variant", false),
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   quantBlock(s);
   convertBlock(s);
+  smallintBlock(s);
   println(s.report());
   s.exitCode()
 }
