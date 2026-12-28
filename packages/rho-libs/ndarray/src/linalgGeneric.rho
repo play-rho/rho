@@ -1143,13 +1143,23 @@ pub fn solve[T: linrow.Row](
 /// the column below the pivot divided once each. The upper triangle is
 /// never read.
 fn cholLower[T: linrow.Row](mut a: Slice[T.Store], n: i32, tol: f64) -> Result[unit, LinErr] {
+  // The conjugated pivot row, spelled once per column into the scratch
+  // row: the update chains read two plain loads (the Hermitian law's
+  // conj sits in the copy, and on the real rows the copy is the
+  // identity — bit for bit the same arithmetic, the same order).
+  let scratch: Array[T.Store] = Array.new(n, T.zeroStore());
+  let sw = scratch[0..n];
   let mut j = 0;
   while j < n {
+    let mut t = 0;
+    while t < j {
+      T.storeScalar(sw, t, T.conj(T.loadScalar(a, j * n + t)));
+      t += 1;
+    }
     let mut r = T.loadScalar(a, j * n + j);
     let mut t = 0;
     while t < j {
-      let l = T.loadScalar(a, j * n + t);
-      r = r - l * T.conj(l);
+      r = r - T.loadScalar(sw, t) * T.loadScalar(a, j * n + t);
       t += 1;
     }
     if !(T.real(r) > tol) {
@@ -1162,7 +1172,7 @@ fn cholLower[T: linrow.Row](mut a: Slice[T.Store], n: i32, tol: f64) -> Result[u
       let mut s = T.loadScalar(a, i * n + j);
       let mut t = 0;
       while t < j {
-        s = s - T.loadScalar(a, i * n + t) * T.conj(T.loadScalar(a, j * n + t));
+        s = s - T.loadScalar(a, i * n + t) * T.loadScalar(sw, t);
         t += 1;
       }
       T.storeScalar(a, i * n + j, s / d);
@@ -1178,13 +1188,22 @@ fn cholLower[T: linrow.Row](mut a: Slice[T.Store], n: i32, tol: f64) -> Result[u
 /// the row to the right of the pivot divided once each. The lower
 /// triangle is never read.
 fn cholUpper[T: linrow.Row](mut a: Slice[T.Store], n: i32, tol: f64) -> Result[unit, LinErr] {
+  // The conjugated pivot column, spelled once per row into the scratch
+  // column: the update chains read two plain loads (the identity
+  // conjugate folds the copy away bit for bit on the real rows).
+  let scratch: Array[T.Store] = Array.new(n, T.zeroStore());
+  let sw = scratch[0..n];
   let mut i = 0;
   while i < n {
+    let mut t = 0;
+    while t < i {
+      T.storeScalar(sw, t, T.conj(T.loadScalar(a, t * n + i)));
+      t += 1;
+    }
     let mut r = T.loadScalar(a, i * n + i);
     let mut t = 0;
     while t < i {
-      let u = T.loadScalar(a, t * n + i);
-      r = r - T.conj(u) * u;
+      r = r - T.loadScalar(sw, t) * T.loadScalar(a, t * n + i);
       t += 1;
     }
     if !(T.real(r) > tol) {
@@ -1197,7 +1216,7 @@ fn cholUpper[T: linrow.Row](mut a: Slice[T.Store], n: i32, tol: f64) -> Result[u
       let mut s = T.loadScalar(a, i * n + j);
       let mut t = 0;
       while t < i {
-        s = s - T.conj(T.loadScalar(a, t * n + i)) * T.loadScalar(a, t * n + j);
+        s = s - T.loadScalar(sw, t) * T.loadScalar(a, t * n + j);
         t += 1;
       }
       T.storeScalar(a, i * n + j, s / d);
