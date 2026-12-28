@@ -80,7 +80,9 @@
  * where the language contract traps.
  */
 
-import { IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
+import { IrFunc, IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
+import { oirFacts } from "./oir/facts.js";
+import type { OirFacts } from "./oir/facts.js";
 import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
 import { walkInstrs } from "./irwalk.js";
 import { parseUnboxedArrayHelper } from "./grouparray.js";
@@ -789,6 +791,10 @@ export function elideBoundsChecks(
   // A user function sharing a helper's name would make a rename redirect the
   // call into user code; such a module simply keeps its checks.
   const userFns = userFnNamesOf(module, analyses);
+  // The facts face: the substrate's independent range derivation cross-checks
+  // every rename (factsRangeVeto below). Lazy per query — a function whose
+  // conversion bails answers undefined, which vetoes nothing.
+  const facts = oirFacts(module, analyses);
   for (const fn of module.funcs) {
     const counts: number[] = [];
     walkInstrs(fn.body, (instr) => {
@@ -890,14 +896,14 @@ export function elideBoundsChecks(
         let rec = recognizeInduction(instr, fr.instrs, pos, inner, counts);
         if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, inner, counts);
         inner.loopInfo = rec;
-        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns, compoundConditions, (slot) => fn.locals[slot]?.heap === true);
+        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns, compoundConditions, (slot) => fn.locals[slot]?.heap === true, facts, fn);
         if (!completed && rec !== undefined) {
           // The interval analysis over the knowledge at the loop. A build law
           // this loop itself matches needs no establishing here: it only
           // describes the length AFTER the loop, and a later loop's
           // knowledgeAt re-derives it while scanning the prefix.
           const knowledge = knowledgeAt(fr, pos);
-          analyzeLoopInterval(instr, rec, inner, counts, userFns, knowledge);
+          analyzeLoopInterval(instr, rec, inner, counts, userFns, knowledge, facts, fn);
         }
         const bodyMap = buildMap(instr.body);
         const condMap = buildMap(instr.condInstrs);
@@ -1130,6 +1136,33 @@ function compoundConditionLaw(
  * is then this loop's law, and the interval analysis must not add to it);
  * false when the loop bounced, handing it to the interval analysis.
  */
+/**
+ * The facts cross-check: the substrate's independent range derivation
+ * vetoes the rename when its answer CONTRADICTS the gate's exact proof —
+ * the containment law. A sound facts interval contains every runtime
+ * value, so its low end can never sit ABOVE the gate's own low end (the
+ * gate's endpoints are exact algebra over attained values: the interval
+ * gate's `idx.lo` and the counting gate's exact init). A numeric facts low
+ * end past the gate's proves the fact unsound, and the rename refuses. The
+ * other direction — a wider or symbolic facts range, a conversion bail —
+ * vetoes nothing: an over-approximation is always sound, so the cross-check
+ * is refuse-only and never costs a rename a correct facts layer cannot
+ * refute, and never adds one the engine's own gates kept. The
+ * planted-wrong-fact mutation test narrows the fact through exactly this
+ * seam and the byte-level effect must name itself.
+ */
+function factsRangeVeto(facts: OirFacts | undefined, fn: IrFunc, site: IrInstr, gateLo: number): boolean {
+  if (facts === undefined) return false;
+  const oir = facts.oirOf(fn, site);
+  if (oir === undefined) return false;
+  const index = oir.operands[1];
+  if (index === undefined) return false;
+  const iv = facts.rangeOf(index);
+  if (iv === undefined) return false;
+  if (iv.lo.atoms.size !== 0) return false; // symbolic: contains any value
+  return iv.lo.const > gateLo;
+}
+
 function analyzeLoop(
   loop: Extract<IrInstr, { k: "while" }>,
   entryList: IrInstr[],
@@ -1139,6 +1172,8 @@ function analyzeLoop(
   userFns: Set<string>,
   compoundConditions: boolean,
   isHeap: (slot: number) => boolean,
+  facts: OirFacts | undefined,
+  fn: IrFunc,
 ): boolean {
   // -- condition shape: `counter < end`, in two spellings the lowerer emits --
   //
@@ -1604,6 +1639,7 @@ function analyzeLoop(
     // positions, a different space than the step paths' anyway).
     if (!inCond && stepPaths.some((sp) => lexLess(sp, path))) continue;
     if (userFns.has(`${instr.func}_unchecked`)) continue;
+    if (factsRangeVeto(facts, fn, instr, Number(init.value))) continue;
     instr.func = `${instr.func}_unchecked`;
     instr.elided = true;
   }
@@ -3210,6 +3246,8 @@ function analyzeLoopInterval(
   counts: number[],
   userFns: Set<string>,
   knowledge: KnowledgeState,
+  facts: OirFacts | undefined,
+  fn: IrFunc,
 ): void {
   // -- condition snapshots: seed the knowledge with the condition block's ----
   //    length reads (law and clauses in the section comment). Each seeding
@@ -3433,6 +3471,7 @@ function analyzeLoopInterval(
       ) {
         continue;
       }
+      if (fIsConst(rec.entryLo) && factsRangeVeto(facts, fn, site.instr, rec.entryLo.const)) continue;
       site.instr.func = unchecked;
       site.instr.elided = true;
       continue;
@@ -3472,6 +3511,7 @@ function analyzeLoopInterval(
     const width = windowWidth ?? 1;
     const slack = Math.max(width, (len.buildStart ?? 0) + width);
     if (diff.const < slack || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
+    if (factsRangeVeto(facts, fn, site.instr, idx.lo.const)) continue;
     site.instr.func = unchecked;
     site.instr.elided = true;
   }

@@ -97,203 +97,18 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import type { AnalysisCache } from "./analyses.js";
+import {
+  allLists,
+  allMentionsAreBorrow,
+  consumesLocal,
+  isControl,
+  mentionsLocal,
+  oirFacts,
+  subListsOf,
+  writesLocal,
+} from "./oir/facts.js";
 
-/** The sub-lists of one control instruction, in execution order. */
-function subListsOf(instr: IrInstr): IrInstr[][] {
-  if (instr.k === "if") return [instr.then, instr.else];
-  if (instr.k === "while") return [instr.condInstrs, instr.body];
-  if (instr.k === "switch") return [...instr.cases.map((c) => c.body), instr.fallback];
-  if (instr.k === "blockScope") return [instr.body];
-  return [];
-}
-
-/**
- * Every list in the function's body, parents before their sub-lists. The
- * explicit frame stack keeps the walk off the JS call stack: lowered match
- * arms nest one `if` per arm, so the recursive form overflows on very
- * large matches (the same law rc-insert and the verifier walk under).
- */
-function allLists(fn: IrFunc): IrInstr[][] {
-  const lists: IrInstr[][] = [fn.body];
-  const frames: IrInstr[][] = [fn.body];
-  while (frames.length > 0) {
-    const list = frames.pop()!;
-    for (const instr of list) {
-      for (const sub of subListsOf(instr)) {
-        lists.push(sub);
-        frames.push(sub);
-      }
-    }
-  }
-  return lists;
-}
-
-/**
- * Whether EVERY mention of `local` in `instr` rides a BORROW position — a
- * position that only reads through the reference without consuming or
- * releasing it. The enumeration mirrors rc-insert's (and the verifier's)
- * use roles exactly; a missing kind here refuses a valid sandwich (cheap),
- * while a wrong one would mis-elide a real transfer (fatal). A single
- * instruction can name a temp twice (`f(t, t)`, `t.f = t`), so the answer
- * is per-instruction, not per-position.
- */
-function allMentionsAreBorrow(instr: IrInstr, local: number): boolean {
-  switch (instr.k) {
-    case "loadField":
-    case "loadPayload":
-    case "enumTag":
-    case "dropField":
-      return instr.local === local;
-    case "storeField":
-      // The base borrows; the stored value is a consumption and may not be
-      // the window's temp.
-      return instr.local === local && instr.src !== local;
-    case "call":
-      // A borrowed receiver call: position 0 borrows, every later argument
-      // consumes. A fully borrowed call borrows every heap argument. Either
-      // way a result write of the temp is not a borrow.
-      if (instr.dst === local) return false;
-      if (instr.borrowRecv === true) {
-        return instr.args[0] === local && !instr.args.slice(1).includes(local);
-      }
-      if (instr.borrowArgs === true) return instr.args.includes(local);
-      return false;
-    default:
-      // `dupReg` deliberately absent: its in-place bump is released by the
-      // slot's own later drop, so a window temp bumped that way cannot move
-      // to the source slot. The shape never occurs for a `dup` temp (the
-      // bump only follows heap field/payload loads), and refusing it costs
-      // nothing.
-      //
-      // `callIndirect` deliberately absent too, borrowRecv included: the
-      // borrowed-env convention passes its callee as a READ, but the
-      // lowering never dups a callee temp (a plain local rides one
-      // `loadLocal.borrow`, a parked call result is read through one more
-      // borrow load — no sandwich exists there), and refusing keeps the
-      // rewrite case set exact: an admitted kind without a rewrite case
-      // would leave the dead temp named after its dup was deleted. A dup
-      // feeding a callIndirect callee would refuse here and the balance
-      // verifier's own callee law would hold the module honest anyway.
-      return false;
-  }
-}
-
-/**
- * Whether `instr` CONSUMES `local` — takes or releases the reference the
- * slot holds. Mirrors rc-insert's consumption sites (and the emitter's
- * slot zeroing that follows them).
- */
-function consumesLocal(instr: IrInstr, local: number): boolean {
-  switch (instr.k) {
-    case "storeLocal":
-      return instr.src === local;
-    case "declareLocal":
-      return instr.init === local;
-    case "storeField":
-      return instr.src === local;
-    case "drop":
-      return instr.local === local;
-    case "dup":
-      return false; // a bump read, not a consumption
-    case "binop":
-      return instr.lhs === local || instr.rhs === local;
-    case "unop":
-    case "convert":
-    case "reinterpret":
-      return instr.src === local;
-    case "simdSplat":
-    case "simdExtractLane":
-      return instr.src === local;
-    case "simdReplaceLane":
-      return instr.src === local || instr.value === local;
-    case "simdBitSelect":
-      return instr.a === local || instr.b === local || instr.mask === local;
-    case "simdShuffle":
-      return instr.a === local || instr.b === local;
-    case "concatN":
-      return instr.pieces.includes(local);
-    case "allocStruct":
-      return instr.fields.some((f) => f.src === local);
-    case "allocEnum":
-    case "enumInit":
-      return instr.payloads.some((p) => p.src === local);
-    case "allocClosure":
-      return instr.captures.some((c) => c.src === local);
-    case "allocDyn":
-      return instr.payload === local;
-    case "groupGet":
-    case "groupSet":
-      return instr.src === local;
-    case "groupInit":
-      return instr.fields.some((f) => f.src === local);
-    case "call":
-      if (instr.borrowArgs === true) return false;
-      for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {
-        if (instr.args[a] === local) return true;
-      }
-      return false;
-    case "callIndirect":
-      // The borrowed-env convention (a fn-value call) reads its callee like
-      // a mut call's borrowed receiver: rc-insert skips the consumption and
-      // the verifier requires a live reference instead, so the callee slot
-      // keeps its reference — a read, not a consumption. Trait-object
-      // dispatch keeps the consumed-box law.
-      if (instr.borrowRecv === true) return instr.args.includes(local);
-      return instr.callee === local || instr.args.includes(local);
-    case "return":
-      return instr.src === local;
-    default:
-      return false;
-  }
-}
-
-/** Whether `instr` WRITES `local` (the slot's value changes). */
-function writesLocal(instr: IrInstr, local: number): boolean {
-  switch (instr.k) {
-    case "storeLocal":
-      return instr.dst === local;
-    case "declareLocal":
-      return instr.local === local;
-    case "loadField":
-    case "loadPayload":
-    case "loadLocal":
-    case "dup":
-    case "binop":
-    case "unop":
-    case "convert":
-    case "reinterpret":
-    case "convertInt":
-    case "concatN":
-    case "allocStruct":
-    case "allocEnum":
-    case "allocClosure":
-    case "allocDyn":
-    case "groupInit":
-    case "groupGet":
-    case "groupSet":
-      return instr.dst === local;
-    case "call":
-    case "callIndirect":
-      return instr.dst === local;
-    default:
-      return false;
-  }
-}
-
-/** Whether the instruction is one the flat-window law refuses outright. */
-function isControl(instr: IrInstr): boolean {
-  return (
-    instr.k === "if" ||
-    instr.k === "while" ||
-    instr.k === "switch" ||
-    instr.k === "blockScope" ||
-    instr.k === "return" ||
-    instr.k === "brk" ||
-    instr.k === "continue" ||
-    instr.k === "leaveBlock" ||
-    instr.k === "unreachable"
-  );
-}
 
 /**
  * One rewrite of a window: every borrow mention of `t` in `list[i+1..j-1]`
@@ -361,72 +176,6 @@ function elideFunc(fn: IrFunc): void {
       // outer window was hiding (nested base/read sandwiches).
       i -= 1;
     }
-  }
-}
-
-/** Whether any operand of the instruction names `local` (borrow or not). */
-function mentionsLocal(instr: IrInstr, local: number): boolean {
-  switch (instr.k) {
-    case "loadField":
-    case "loadPayload":
-    case "enumTag":
-      return instr.local === local || instr.dst === local;
-    case "dropField":
-      return instr.local === local;
-    case "storeField":
-      return instr.local === local || instr.src === local;
-    case "loadLocal":
-    case "storeLocal":
-    case "dup":
-    case "unop":
-    case "convert":
-    case "reinterpret":
-    case "convertInt":
-    case "simdSplat":
-    case "simdExtractLane":
-      return instr.src === local || instr.dst === local;
-    case "declareLocal":
-      return instr.local === local || instr.init === local;
-    case "binop":
-      return instr.lhs === local || instr.rhs === local || instr.dst === local;
-    case "simdReplaceLane":
-      return instr.src === local || instr.value === local || instr.dst === local;
-    case "simdBitSelect":
-      return instr.a === local || instr.b === local || instr.mask === local || instr.dst === local;
-    case "simdShuffle":
-      return instr.a === local || instr.b === local || instr.dst === local;
-    case "dupReg":
-      return instr.reg === local;
-    case "drop":
-      return instr.local === local;
-    case "call":
-      return instr.args.includes(local) || instr.dst === local;
-    case "callIndirect":
-      return instr.callee === local || instr.args.includes(local) || instr.slot === local || instr.dst === local;
-    case "concatN":
-      return instr.pieces.includes(local) || instr.dst === local;
-    case "allocStruct":
-      return instr.dst === local || instr.fields.some((f) => f.src === local);
-    case "allocEnum":
-    case "enumInit":
-      return instr.dst === local || instr.payloads.some((p) => p.src === local);
-    case "allocClosure":
-      return instr.dst === local || instr.captures.some((c) => c.src === local);
-    case "allocDyn":
-      return instr.dst === local || instr.payload === local;
-    case "groupInit":
-      return instr.dst === local || instr.fields.some((f) => f.src === local);
-    case "groupGet":
-    case "groupSet":
-      return instr.src === local || instr.dst === local;
-    case "if":
-    case "while":
-    case "switch":
-      return instr.cond === local;
-    case "return":
-      return instr.src === local;
-    default:
-      return false;
   }
 }
 
@@ -599,75 +348,6 @@ export function elideIndexedElementRetains(module: IrModule): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Whether `instr` mentions `param` ONLY in roles the borrowed ABI can honor:
- * borrow positions (field/payload/tag reads, storeField and dropField bases,
- * borrowed call operands), a dup bump (an owned COPY leaving for a consumer
- * — the copy's own count is what transfers, the slot keeps its reference),
- * or a borrowing loadLocal. Any consuming, writing or dropping role refuses.
- */
-function paramMentionsAreBorrow(instr: IrInstr, param: number): boolean {
-  switch (instr.k) {
-    case "dup":
-      return instr.src === param && instr.dst !== param;
-    case "loadField":
-    case "loadPayload":
-    case "enumTag":
-      return instr.local === param && instr.dst !== param;
-    case "dropField":
-      return instr.local === param;
-    case "storeField":
-      return instr.local === param && instr.src !== param;
-    case "loadLocal":
-      return instr.src === param && instr.borrow === true && instr.dst !== param;
-    case "call":
-      if (instr.dst === param) return false;
-      if (instr.borrowRecv === true) {
-        return instr.args[0] === param && !instr.args.slice(1).includes(param);
-      }
-      if (instr.borrowArgs === true) return instr.args.includes(param);
-      return false;
-    case "callIndirect":
-      // The borrowed-env convention reads its callee; a mut dyn dispatch
-      // reads its box. Either way the operand is a read.
-      if (instr.borrowRecv === true) {
-        return instr.callee === param && !instr.args.includes(param);
-      }
-      return false;
-    default:
-      return false;
-  }
-}
-
-/**
- * The per-callee verdict: whether param 0 is provably read-only in this
- * body. Every release of the parameter (`drop`, wherever the walk materialized
- * it — before each `return` and at the frame end) is one the OWNED ABI added,
- * never user code (rho spells no local drop), so all of them delete together;
- * any other non-borrow mention refuses.
- */
-function readOnlyParam0(fn: IrFunc): { ok: boolean; drops: { list: IrInstr[]; at: number }[] } {
-  const param = fn.params[0];
-  if (param === undefined) return { ok: false, drops: [] };
-  if (param.borrowedRecv === true) return { ok: false, drops: [] };
-  if (!param.heap) return { ok: false, drops: [] };
-  const drops: { list: IrInstr[]; at: number }[] = [];
-  for (const list of allLists(fn)) {
-    for (let i = 0; i < list.length; i++) {
-      const instr = list[i]!;
-      if (instr.k === "drop" && instr.local === param.index) {
-        drops.push({ list, at: i });
-        continue;
-      }
-      if (mentionsLocal(instr, param.index) && !paramMentionsAreBorrow(instr, param.index)) {
-        return { ok: false, drops: [] };
-      }
-    }
-  }
-  if (drops.length === 0) return { ok: false, drops: [] };
-  return { ok: true, drops };
-}
-
-/**
  * The padDefers replays' calls, bucketed by whether a HEAP-typed argument
  * rides position 0 or a position above it. The replays are not in either
  * rewrite's site index (the site walks cover `fn.body`; the pad is the
@@ -715,7 +395,12 @@ function padHeapArgCallees(module: IrModule): { pos0: Set<string>; above0: Set<s
  * disjoint from this one (a dup feeding a consuming call refused their
  * scans — the callee-side half is what was missing).
  */
-export function elideReadOnlyCallRetains(module: IrModule): void {
+export function elideReadOnlyCallRetains(module: IrModule, analyses?: AnalysisCache): void {
+  // The escape summary is the facts layer's now: one classification walk
+  // per function (all positions at once), cached through the pass's
+  // analysis cache; the pass reads the verdict and the ABI's release list
+  // and keeps only the site windows and the deletion machinery.
+  const facts = oirFacts(module, analyses);
   const bodies = module.funcs.filter((f) => f.extern === undefined);
   const listsByFn = new Map<IrFunc, IrInstr[][]>(bodies.map((f) => [f, allLists(f)]));
   // One walk over the whole module indexes every direct call by callee, so
@@ -759,8 +444,14 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
     if (fn.exported === true || fn.name === "main") continue; // the ABI is the module's contract
     if (indirectTargets.has(fn.name)) continue; // entries this pass cannot rewrite
     if (pads.pos0.has(fn.name)) continue; // a replay calls it with a heap receiver
-    const verdict = readOnlyParam0(fn);
-    if (!verdict.ok) continue;
+    const param = fn.params[0];
+    if (param === undefined || param.borrowedRecv === true || !param.heap) continue;
+    // The escape summary: every mention of the parameter's slot rides a
+    // borrow position, a dup bump or the ABI's own release (the facts
+    // layer's classification, with the inner-call flag checks).
+    if (facts.paramBorrowable(fn, 0) !== "never") continue;
+    const drops = facts.paramDropsOf(fn, 0);
+    if (drops.length === 0) continue; // nothing the owned ABI added to delete
     // Every site — the whole module's, the callee's own recursion included —
     // must be convertible: a dup temp over a live source local, the window's
     // laws holding between the ends. With no direct site at all there is
@@ -866,7 +557,7 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
       call.borrowRecv = true;
       planCut(site.list, dupAt);
     }
-    for (const drop of verdict.drops) planCut(drop.list, drop.at);
+    for (const drop of drops) planCut(drop.list, drop.at);
   }
   for (const [list, idxs] of cuts) {
     idxs.sort((a, b) => b - a);
@@ -980,89 +671,9 @@ export function elideReadOnlyCallRetains(module: IrModule): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Whether `instr`'s mention of `param` rides a borrow position whose INNER
- * call the borrowed ABI can actually honor: the receiver rewrite's mention
- * law, plus the flag checks — a `borrowRecv` mention needs the inner
- * callee's own first parameter borrowed, a `borrowArgs` mention needs its
- * every heap parameter borrowed. A module body's flags are read; an extern
- * or a runtime helper is trusted (the host boundary and the `_b`/`_borrow`
- * twins borrow by contract — the same trust the receiver rewrite's
- * unconditional admission already carries, narrowed to checkable bodies).
- */
-function paramMentionAbiChecked(instr: IrInstr, param: number, fnByName: Map<string, IrFunc>): boolean {
-  if (!paramMentionsAreBorrow(instr, param)) return false;
-  if (instr.k !== "call") return true;
-  if (instr.borrowRecv === true && instr.args[0] === param) {
-    const callee = fnByName.get(instr.func);
-    if (callee !== undefined && callee.extern === undefined) {
-      const p0 = callee.params[0];
-      if (p0 === undefined || p0.borrowedRecv !== true) return false;
-    }
-  }
-  if (instr.borrowArgs === true && instr.args.includes(param)) {
-    const callee = fnByName.get(instr.func);
-    if (callee !== undefined && callee.extern === undefined) {
-      for (const p of callee.params) {
-        if (p.heap && p.borrowedRecv !== true) return false;
-      }
-    }
-  }
-  return true;
-}
-
-/**
- * The per-callee verdict for every heap parameter at position >= 1: whether
- * each is provably read-only in this body. Every release of the parameter
- * (`drop`, wherever the walk materialized it) is one the OWNED ABI added,
- * never user code, so all of them delete together; any other non-borrow
- * mention refuses. Position 0's own borrowed state is part of the verdict —
- * the fully-borrowed call ABI skips its consumption too.
- */
-function readOnlyParamsAbove0(
-  fn: IrFunc,
-  fnByName: Map<string, IrFunc>,
-): { ok: boolean; positions: number[]; drops: { list: IrInstr[]; at: number }[] } {
-  const empty = { ok: false as const, positions: [] as number[], drops: [] as { list: IrInstr[]; at: number }[] };
-  const positions: number[] = [];
-  for (let pi = 1; pi < fn.params.length; pi++) {
-    const p = fn.params[pi]!;
-    if (!p.heap || p.borrowedRecv === true) continue;
-    positions.push(pi);
-  }
-  if (positions.length === 0) return empty;
-  const p0 = fn.params[0];
-  if (p0 !== undefined && p0.heap && p0.borrowedRecv !== true) return empty;
-  const dropsByParam = new Map<number, { list: IrInstr[]; at: number }[]>();
-  for (const pi of positions) dropsByParam.set(fn.params[pi]!.index, []);
-  for (const list of allLists(fn)) {
-    for (let i = 0; i < list.length; i++) {
-      const instr = list[i]!;
-      if (instr.k === "drop") {
-        const rec = dropsByParam.get(instr.local);
-        if (rec !== undefined) rec.push({ list, at: i });
-        continue;
-      }
-      for (const pi of positions) {
-        const slot = fn.params[pi]!.index;
-        if (mentionsLocal(instr, slot) && !paramMentionAbiChecked(instr, slot, fnByName)) {
-          return empty;
-        }
-      }
-    }
-  }
-  const drops: { list: IrInstr[]; at: number }[] = [];
-  for (const pi of positions) {
-    const rec = dropsByParam.get(fn.params[pi]!.index)!;
-    if (rec.length === 0) return empty; // nothing the owned ABI added to delete
-    drops.push(...rec);
-  }
-  return { ok: true, positions, drops };
-}
-
-/**
  * Elide the read-only heap parameters above position 0 across the module:
  * for each callee whose every heap parameter (position 0 already borrowed)
- * the escape analysis proves read-only, check every direct call site for
+ * the escape summary proves read-only, check every direct call site for
  * the dup-opened window shape at every converted position; when all of
  * them qualify, every candidate parameter enters `borrowedRecv`, every
  * release the owned ABI added deletes, and each site names the source
@@ -1070,7 +681,11 @@ function readOnlyParamsAbove0(
  * flags never combine). Mutates the module in place; runs right after
  * `elideReadOnlyCallRetains`, whose flags this pass's verdicts read.
  */
-export function elideReadOnlyParamRetains(module: IrModule): void {
+export function elideReadOnlyParamRetains(module: IrModule, analyses?: AnalysisCache): void {
+  // The escape summaries ride the facts layer's classification (one walk
+  // per function, all positions at once); this pass keeps the guards, the
+  // site windows and the deletion machinery.
+  const facts = oirFacts(module, analyses);
   const bodies = module.funcs.filter((f) => f.extern === undefined);
   const listsByFn = new Map<IrFunc, IrInstr[][]>(bodies.map((f) => [f, allLists(f)]));
   // The same module-wide site index the receiver rewrite keeps: a candidate
@@ -1088,7 +703,6 @@ export function elideReadOnlyParamRetains(module: IrModule): void {
       }
     }
   }
-  const fnByName = new Map<string, IrFunc>(module.funcs.map((f) => [f.name, f]));
   const indirectTargets = new Set(module.table ?? []);
   const pads = padHeapArgCallees(module);
   // The rewrite plans accumulate under a scan that never mutates the lists
@@ -1111,8 +725,37 @@ export function elideReadOnlyParamRetains(module: IrModule): void {
     if (pads.above0.has(fn.name) || pads.pos0.has(fn.name)) continue; // replays keep the owned ABI
     const sites = sitesByCallee.get(fn.name) ?? [];
     if (sites.length === 0) continue; // nothing to borrow through
-    const verdict = readOnlyParamsAbove0(fn, fnByName);
-    if (!verdict.ok) continue;
+    // The candidates: every heap parameter above position 0 not already
+    // borrowed; position 0's own borrowed state is part of the law — the
+    // fully-borrowed call ABI skips its consumption too.
+    const positions: number[] = [];
+    for (let pi = 1; pi < fn.params.length; pi++) {
+      const p = fn.params[pi]!;
+      if (!p.heap || p.borrowedRecv === true) continue;
+      positions.push(pi);
+    }
+    if (positions.length === 0) continue;
+    const p0 = fn.params[0];
+    if (p0 !== undefined && p0.heap && p0.borrowedRecv !== true) continue;
+    // The escape summaries: every candidate's mentions ride borrow
+    // positions with the inner-call flag checks, and every candidate has
+    // releases the owned ABI added (the facts layer's classification, one
+    // walk per function for all positions).
+    const drops: { list: IrInstr[]; at: number }[] = [];
+    let readable = true;
+    for (const pi of positions) {
+      if (facts.paramBorrowable(fn, pi) !== "never") {
+        readable = false;
+        break;
+      }
+      const own = facts.paramDropsOf(fn, pi);
+      if (own.length === 0) {
+        readable = false;
+        break;
+      }
+      drops.push(...own);
+    }
+    if (!readable) continue;
     // Every site, every converted position: the dup-opened window law.
     const plan: { site: { caller: IrFunc; list: IrInstr[]; at: number }; marks: { pi: number; src: number; dupAt: number }[] }[] = [];
     let convertible = true;
@@ -1130,7 +773,7 @@ export function elideReadOnlyParamRetains(module: IrModule): void {
         break;
       }
       const marks: { pi: number; src: number; dupAt: number }[] = [];
-      for (const pi of verdict.positions) {
+      for (const pi of positions) {
         if (pi >= call.args.length || call.argConv?.[pi] !== undefined) {
           convertible = false;
           break;
@@ -1191,7 +834,7 @@ export function elideReadOnlyParamRetains(module: IrModule): void {
     // site marks the fully-borrowed call, every release the owned ABI
     // added deletes. The calls mutate in place (no index moves); the dups
     // and drops ride the deferred sweep.
-    for (const pi of verdict.positions) fn.params[pi]!.borrowedRecv = true;
+    for (const pi of positions) fn.params[pi]!.borrowedRecv = true;
     for (const { site, marks } of plan) {
       const call = site.list[site.at] as Extract<IrInstr, { k: "call" }>;
       for (const m of marks) call.args[m.pi] = m.src;
@@ -1199,7 +842,7 @@ export function elideReadOnlyParamRetains(module: IrModule): void {
       call.borrowArgs = true;
       for (const m of marks) planCut(site.list, m.dupAt);
     }
-    for (const drop of verdict.drops) planCut(drop.list, drop.at);
+    for (const drop of drops) planCut(drop.list, drop.at);
   }
   for (const [list, idxs] of cuts) {
     idxs.sort((a, b) => b - a);
