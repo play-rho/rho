@@ -441,7 +441,7 @@ decision above: the optimizer moves whole, and the move is in flight.
 
 ## Status — the flip lane's port slice (2026-12-29)
 
-- **The vectorizer's lane-vectier capability is on the substrate.** The
+- **The vectorizer's per-lane capability is on the substrate.** The
   induction-bound store-free reduction and THE COMPUTED BASE (an offset
   base the body spells inline — `i * n` under `a[i * n + t]`, the
   reduction walks' addressing — admitted as a write-once pure i32 chain
@@ -471,7 +471,7 @@ decision above: the optimizer moves whole, and the move is in flight.
   (stdout-drift 100, ended-drift 8) over 1044 comparisons at every opt
   level and SIMD axis under Node's WebAssembly and wasmtime
   (`lab/results/oir-parity-2026-12-29-flip-port.json`, the same
-  fingerprint as the reverted lane-ssa184b's gate). The isolation
+  fingerprint as the reverted flip attempt's gate). The isolation
   matrix, by stubbing one pass at a time on `examples/arc-dial.rho` and
   `examples/compress.rho` at the `size` level: the full substrate
   pipeline answers wrong (`dial ring covered 0 pixels`,

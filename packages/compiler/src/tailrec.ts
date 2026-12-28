@@ -629,8 +629,9 @@ const MAX_TRANSFORM_INSTRS = 25_000;
  * the N entry wrappers seeds the other N-1 members' slots with zero
  * constants (N x N instructions of output IR), and the selector dispatch is
  * a compare chain one arm per member, an O(N) cost on every hop at run
- * time. Measured on an N-member chain (opt=none, before this bound): the
- * pass's output IR held 168k / 656k / 2.59M instructions at N=400/800/1600
+ * time. An N-member chain drives the shape home (opt=none, before this
+ * bound): the pass's output IR held 168k / 656k / 2.59M instructions at
+ * N=400/800/1600
  * — four times per doubling — and the full compile read 342ms / 1298ms at
  * N=400/800 at opt=speed. Below the bound both costs are small (64 members:
  * at most ~4k seed instructions, at most 64 compares per hop), so the

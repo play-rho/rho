@@ -3082,6 +3082,13 @@
       "note": "GREEN: every comparison agrees (or refuses identically under the named E0300 law), zero census reds, the none level's bytes equal the legacy bytes on both axes"
     },
     {
+      "record": "oir-parity-2026-12-29-cure.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs",
+      "reason": "the differential gate's dated sweep record over the round-trip-cured substrate (the same whole-corpus, every-opt-level, both-SIMD-axis, both-engine sweep as the base record, re-run with --record after the cure) — re-taken by the one command in the runner field; parity is bytes, so the only walls inside are the compile A/B's, load-labeled by the record's machine block",
+      "note": "GREEN: zero divergences over the 1044 comparisons (978 agreeing runs, 18 agreeing traps, 24 identically-refused SIMD builds, 24 unbindable on both engines), zero census reds, the none level's bytes equal the legacy bytes on both axes"
+    },
+    {
       "record": "oirhoist-round1.json",
       "kind": "dated-copy",
       "harness": "lab/oirhoist-ab.mjs",

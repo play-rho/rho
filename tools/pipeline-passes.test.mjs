@@ -1,6 +1,7 @@
 /**
  * The per-pass owner/status table's drift pin (spec/internals/pipeline.md,
- * "The pass registry: owner and status" — item 169's status-table law).
+ * "The pass registry: owner and status" — the registry's published
+ * status-table rules).
  *
  * The pipeline's pass registry (`PIPELINE_PASSES` in
  * packages/compiler/src/pipeline.ts) is the source of truth for what runs;
