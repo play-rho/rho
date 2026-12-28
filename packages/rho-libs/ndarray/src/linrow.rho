@@ -1,0 +1,211 @@
+/// linrow — the linear algebra rows: the one trait whose members carry
+/// the per-row pieces a generic dense linear-algebra body needs, and one
+/// impl per served row of the dtype table. The served rows are the float
+/// rows (`f64`, `f32`) and — beside them, the Hermitian law — the complex
+/// rows (`complex128`, `complex64`); the rows without an impl refuse by
+/// the missing bound, named, the same refusal shape the numeric half
+/// spells over the mask.
+///
+/// THE NAME LAW. The member names avoid every method the rows already
+/// carry (the protocol's `absolute`/`fromF64`/`fromReal`, the complex
+/// structs' `conjugate`/`magnitude`, the builtins' `abs`/`sqrt`): a trait
+/// impl's methods are not overloadable per type, so each name below is
+/// new on every served row.
+///
+/// THE MEMBER LAW. Each member is the row's own law spelled concretely —
+/// the monomorphized calls carry no dispatch. The modulus and the real
+/// part answer `f64`, the decisions' width (the tolerance law's real
+/// product); the eliminations stay in the row's own compute type through
+/// the protocol's arithmetic. The conjugate is the Hermitian law's one
+/// spelling — the identity on the real rows, `re − im·i` on the complex
+/// rows — and the generic bodies that spell it fold it away bit for bit
+/// on the real rows' monomorphizations.
+
+import "kernels/protocol";
+import "std/complex";
+import "std/math";
+
+/// The linear algebra row protocol: the modulus, the real part, the
+/// value built from an `f64`, the conjugate, the round-off unit, the
+/// zero and finite tests, the row-width square root of a real quantity,
+/// and the Householder reflection's beta. One impl per served row.
+pub trait Row: protocol.Dtype {
+  /// The modulus: the real rows' absolute value, the complex rows'
+  /// `sqrt(re² + im²)` in `f64` — the decisions' width.
+  fn mag(v: Self.Compute) -> f64;
+  /// The real part as `f64` (the Hermitian pivots' signed comparison).
+  fn real(v: Self.Compute) -> f64;
+  /// The value built from an `f64`: the wide rows' identity, the narrow
+  /// rows' store-law narrowing, the complex rows' real embedding.
+  fn ofF64(x: f64) -> Self.Compute;
+  /// The conjugate: the identity on the real rows, `re − im·i` on the
+  /// complex rows.
+  fn conj(v: Self.Compute) -> Self.Compute;
+  /// The row's round-off unit: `2^-53` for the wide rows, `2^-24` for
+  /// the narrow rows — the tolerance formula's ε.
+  fn eps() -> f64;
+  /// Whether the value is exactly zero (both parts on the complex rows)
+  /// — the determinant's honest end and the walks' zero skips.
+  fn isZero(v: Self.Compute) -> bool;
+  /// Whether every part is finite — the NotFinite scan's per-cell test.
+  fn finite(v: Self.Compute) -> bool;
+  /// The square root of the row-width real quantity `s` (an exactly
+  /// real `Compute` on the complex rows — the Hermitian pivots), at the
+  /// row's own width.
+  fn sqrtOfReal(s: Self.Compute) -> Self.Compute;
+  /// The Householder reflection's beta: the norm's magnitude at the
+  /// opposite phase — `∓normx` by the leading entry's sign on the real
+  /// rows (the record's spelling), `−x₀/|x₀| · normx` on the complex
+  /// rows (the phase law; a zero leading entry rides the negative real
+  /// norm).
+  fn reflectAlpha(x0: Self.Compute, normx: Self.Compute) -> Self.Compute;
+}
+
+/// The `f64` row: the identity conjugate, the `f64` modulus and square
+/// root, ε = 2^-53.
+impl Row for f64 {
+  fn mag(v: f64) -> f64 {
+    return v.abs();
+  }
+  fn real(v: f64) -> f64 {
+    return v;
+  }
+  fn ofF64(x: f64) -> f64 {
+    return x;
+  }
+  fn conj(v: f64) -> f64 {
+    return v;
+  }
+  fn eps() -> f64 {
+    return 1.1102230246251565e-16;
+  }
+  fn isZero(v: f64) -> bool {
+    return v == 0.0;
+  }
+  fn finite(v: f64) -> bool {
+    return v.isFinite();
+  }
+  fn sqrtOfReal(s: f64) -> f64 {
+    return math.sqrt(s);
+  }
+  fn reflectAlpha(x0: f64, normx: f64) -> f64 {
+    if x0 >= 0.0 {
+      return -normx;
+    }
+    return normx;
+  }
+}
+
+/// The `f32` row: the identity conjugate, the `f32` width's own square
+/// root and absolute value widened for the decisions, ε = 2^-24.
+impl Row for f32 {
+  fn mag(v: f32) -> f64 {
+    return v.abs() as f64;
+  }
+  fn real(v: f32) -> f64 {
+    return v as f64;
+  }
+  fn ofF64(x: f64) -> f32 {
+    return x as f32;
+  }
+  fn conj(v: f32) -> f32 {
+    return v;
+  }
+  fn eps() -> f64 {
+    return 5.9604644775390625e-8;
+  }
+  fn isZero(v: f32) -> bool {
+    return v == 0.0;
+  }
+  fn finite(v: f32) -> bool {
+    return v.isFinite();
+  }
+  fn sqrtOfReal(s: f32) -> f32 {
+    return s.sqrt();
+  }
+  fn reflectAlpha(x0: f32, normx: f32) -> f32 {
+    if x0 >= 0.0 {
+      return -normx;
+    }
+    return normx;
+  }
+}
+
+/// The `complex128` row: the Hermitian law's home row. The modulus is
+/// the scaled hypot (never an intermediate overflow), the conjugate
+/// flips the imaginary part, the pivots' signed comparison reads the
+/// real part of the exactly-real accumulated quantity, and the
+/// reflection's beta carries the leading entry's phase — `−x₀/|x₀| ·
+/// normx`, the phase law that keeps `tau = 2/(vᴴv)` real. ε = 2^-53.
+impl Row for complex.Complex128 {
+  fn mag(v: complex.Complex128) -> f64 {
+    return math.hypot(v.re, v.im);
+  }
+  fn real(v: complex.Complex128) -> f64 {
+    return v.re;
+  }
+  fn ofF64(x: f64) -> complex.Complex128 {
+    return complex.Complex128 { re: x, im: 0.0 };
+  }
+  fn conj(v: complex.Complex128) -> complex.Complex128 {
+    return complex.Complex128 { re: v.re, im: -v.im };
+  }
+  fn eps() -> f64 {
+    return 1.1102230246251565e-16;
+  }
+  fn isZero(v: complex.Complex128) -> bool {
+    return v.re == 0.0 && v.im == 0.0;
+  }
+  fn finite(v: complex.Complex128) -> bool {
+    return v.re.isFinite() && v.im.isFinite();
+  }
+  fn sqrtOfReal(s: complex.Complex128) -> complex.Complex128 {
+    return complex.Complex128 { re: math.sqrt(s.re), im: 0.0 };
+  }
+  fn reflectAlpha(x0: complex.Complex128, normx: complex.Complex128) -> complex.Complex128 {
+    let m = math.hypot(x0.re, x0.im);
+    if m == 0.0 {
+      return complex.Complex128 { re: -math.hypot(normx.re, normx.im), im: 0.0 };
+    }
+    let scale = -math.hypot(normx.re, normx.im) / m;
+    return complex.Complex128 { re: x0.re * scale, im: x0.im * scale };
+  }
+}
+
+/// The `complex64` row: the same Hermitian law at the narrow width —
+/// the decisions still in `f64` (the widened hypot, ε = 2^-24), the
+/// eliminations in the row's own `f32` pairs.
+impl Row for complex.Complex64 {
+  fn mag(v: complex.Complex64) -> f64 {
+    return math.hypot(v.re as f64, v.im as f64);
+  }
+  fn real(v: complex.Complex64) -> f64 {
+    return v.re as f64;
+  }
+  fn ofF64(x: f64) -> complex.Complex64 {
+    return complex.Complex64 { re: x as f32, im: 0.0 };
+  }
+  fn conj(v: complex.Complex64) -> complex.Complex64 {
+    return complex.Complex64 { re: v.re, im: -v.im };
+  }
+  fn eps() -> f64 {
+    return 5.9604644775390625e-8;
+  }
+  fn isZero(v: complex.Complex64) -> bool {
+    return v.re == 0.0 && v.im == 0.0;
+  }
+  fn finite(v: complex.Complex64) -> bool {
+    return v.re.isFinite() && v.im.isFinite();
+  }
+  fn sqrtOfReal(s: complex.Complex64) -> complex.Complex64 {
+    return complex.Complex64 { re: s.re.sqrt(), im: 0.0 };
+  }
+  fn reflectAlpha(x0: complex.Complex64, normx: complex.Complex64) -> complex.Complex64 {
+    let m = math.hypot(x0.re as f64, x0.im as f64);
+    if m == 0.0 {
+      return complex.Complex64 { re: -math.hypot(normx.re as f64, normx.im as f64) as f32, im: 0.0 };
+    }
+    let scale = -math.hypot(normx.re as f64, normx.im as f64) / m;
+    return complex.Complex64 { re: x0.re * (scale as f32), im: x0.im * (scale as f32) };
+  }
+}

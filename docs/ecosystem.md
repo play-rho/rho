@@ -285,22 +285,29 @@ standing 16-bit float round-to-nearest-even rule.
   storage/handle layer is the generic substrate the later numeric work
   builds on.
 - **The factorizations answer objects; the numbers are stated.**
-  `ndarray/linalg` is the numeric layer the substrate was waiting for:
-  `lu` (partial pivoting), `cholesky` and `qr` (Householder) answer
-  reusable factor handles and their `*Into` twins factor the caller's
-  buffer in place, the solvers (`solve`, `solveLower`/`solveUpper`,
-  `choSolve`, `qrSolve`, `lstSq` with the reported rank) ride the
-  handles, and the derived functions (`inv`, `det`, `rank`, `cond`,
-  `matrixPower`, `qrPivot`/`qrPivotSolve`, `isPositiveDefinite`)
-  compose them. Every routine answers `Result` over the one `LinErr`,
-  every rank decision compares a pivot against the stated relative
-  tolerance `‖A‖∞·ε·max(m,n)` (the optional argument replaces it
-  whole), every backward error is bounded as a named multiple of
-  `ε·max(m,n)·‖A‖∞`, a NaN or infinite input refuses `NotFinite`
-  before any write, and above their measured thresholds the blocked
-  arms ride the kernels GEMM (`lab/results/linalg-blocked.json`
-  records the A/B and the per-family floors). Deterministic
-  everything holds here too: one fixed pivot choice (the first
-  largest), one fixed walk order, one bit pattern per input per form
-  under every build and engine.
+  `ndarray/linalgGeneric` is the numeric layer the substrate was
+  waiting for, generic over `NdArray[T: linrow.Row]` and instantiated
+  per served row: the two float rows (`f64`, `f32`) and the two
+  complex rows (`complex128`, `complex64`), the complex rows under the
+  Hermitian law (Cholesky reads `A = L·Lᴴ`, the adjoint notions take
+  the conjugate transpose, the reflection carries the phase, the
+  decisions stay in `f64`; on the real rows the conjugate folds away
+  bit for bit). `lu` (partial pivoting), `cholesky` and `qr`
+  (Householder) answer reusable factor handles and their `*Into`
+  twins factor the caller's buffer in place, the solvers (`solve`,
+  `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq` with the
+  reported rank) ride the handles, and the derived functions (`inv`,
+  `det`, `rank`, `cond`, `matrixPower`, `qrPivot`/`qrPivotSolve`,
+  `isPositiveDefinite`) compose them. Every routine answers `Result`
+  over the one `LinErr`, every rank decision compares a pivot against
+  the stated relative tolerance `‖A‖∞·ε·max(m,n)` (the optional
+  argument replaces it whole), every backward error is bounded as a
+  named multiple of `ε·max(m,n)·‖A‖∞`, a NaN or infinite input
+  refuses `NotFinite` before any write, and above their measured
+  thresholds the blocked arms ride the kernels' generic GEMM
+  (`lab/results/linalg-blocked.json` records the A/B on this surface
+  and the per-family floors). Deterministic everything holds here
+  too: one fixed pivot choice (the first largest), one fixed walk
+  order, one bit pattern per input per form under every build and
+  engine.
 

@@ -1514,3 +1514,4 @@ registry disagree, so the page cannot drift from the probes.
 ## ndarray
 
 - `ndarray/consumer-surface`
+- `ndarray/linalg-generic`
