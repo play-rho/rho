@@ -1588,3 +1588,131 @@ export function replaceUses(oir: OirFunc, v: OirValue, r: OirValue): void {
     if (b.term.k === "return" && b.term.val === v) b.term.val = r;
   }
 }
+
+/** One use record of the incremental index. */
+type OirUseRecord =
+  | { k: "operand"; instr: OirInstr; index: number }
+  | { k: "cond"; block: OirBlock }
+  | { k: "arg"; edge: OirEdge; index: number }
+  | { k: "return"; block: OirBlock }
+  | { k: "spill"; rec: { dst: OirValue; src: OirValue } };
+
+/**
+ * The incremental use index: every use of every value, built in one walk
+ * and kept across rewrites, so commoning a value visits its OWN uses
+ * instead of the whole form. replaceUses above rescans every block per
+ * rewrite — O(sites x body), the quadratic the GVN's per-commons fixup
+ * paid on a wide match (a 20000-arm match with a commoned expression per
+ * arm scanned ~20000 instructions per commoning). The index rewrites the
+ * operand/condition/hand-off positions in place and moves each rewritten
+ * use record onto the replacement value's list; a use record whose
+ * position no longer names the old value (a folded instruction emptied
+ * its operands, a commoned one went dead) is skipped and dropped.
+ */
+export class OirUseIndex {
+  private readonly byValue = new Map<OirValue, OirUseRecord[]>();
+
+  constructor(oir: OirFunc) {
+    const add = (v: OirValue, rec: OirUseRecord): void => {
+      const list = this.byValue.get(v);
+      if (list === undefined) this.byValue.set(v, [rec]);
+      else list.push(rec);
+    };
+    for (const b of oir.blocks) {
+      for (const s of b.instrs) {
+        if (s.dead) continue;
+        for (let i = 0; i < s.operands.length; i++) add(s.operands[i]!, { k: "operand", instr: s, index: i });
+        if (s.dst2 !== undefined) add(s.dst2, { k: "operand", instr: s, index: -1 });
+      }
+      const t = b.term;
+      if (t === null) continue;
+      if (t.k === "branch") {
+        add(t.cond, { k: "cond", block: b });
+        const edges = t.shape === "switch" ? t.edges : [t.t, t.f];
+        for (const edge of edges) {
+          for (let i = 0; i < edge.args.length; i++) add(edge.args[i]!, { k: "arg", edge, index: i });
+        }
+      }
+      if (t.k === "jump") {
+        for (let i = 0; i < t.edge.args.length; i++) add(t.edge.args[i]!, { k: "arg", edge: t.edge, index: i });
+        for (const rec of t.edge.spill ?? []) add(rec.src, { k: "spill", rec });
+      }
+      if (t.k === "return" && t.val !== null) add(t.val, { k: "return", block: b });
+    }
+  }
+
+  /** Replace every use of `v` with `r`, moving the records to `r`'s list. */
+  replace(v: OirValue, r: OirValue): void {
+    if (v === r) return;
+    const uses = this.byValue.get(v);
+    if (uses === undefined) return;
+    this.byValue.delete(v);
+    let into = this.byValue.get(r);
+    for (const u of uses) {
+      let moved = true;
+      switch (u.k) {
+        case "operand": {
+          const s = u.instr;
+          if (s.dead) {
+            moved = false;
+            break;
+          }
+          if (u.index < 0) {
+            if (s.dst2 !== v) {
+              moved = false;
+              break;
+            }
+            s.dst2 = r;
+          } else {
+            if (s.operands[u.index] !== v) {
+              moved = false;
+              break;
+            }
+            s.operands[u.index] = r;
+          }
+          break;
+        }
+        case "cond": {
+          const t = u.block.term;
+          if (t === null || t.k !== "branch" || t.cond !== v) {
+            moved = false;
+            break;
+          }
+          t.cond = r;
+          break;
+        }
+        case "arg": {
+          if (u.edge.args[u.index] !== v) {
+            moved = false;
+            break;
+          }
+          u.edge.args[u.index] = r;
+          break;
+        }
+        case "return": {
+          const t = u.block.term;
+          if (t === null || t.k !== "return" || t.val !== v) {
+            moved = false;
+            break;
+          }
+          t.val = r;
+          break;
+        }
+        case "spill": {
+          if (u.rec.src !== v) {
+            moved = false;
+            break;
+          }
+          u.rec.src = r;
+          break;
+        }
+      }
+      if (!moved) continue;
+      if (into === undefined) {
+        into = [];
+        this.byValue.set(r, into);
+      }
+      into.push(u);
+    }
+  }
+}
