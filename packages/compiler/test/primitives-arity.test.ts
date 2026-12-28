@@ -76,6 +76,7 @@ const RECEIVERS: Record<string, Receiver> = {
   },
   "Option[T]": { decls: `let r = Some(1);`, tname: "Option[i32]" },
   "Result[T, E]": { decls: `let r = Ok(1);`, tname: "Result[i32, i32]" },
+  Range: { decls: `let mut r = 0..3;`, tname: "Range" },
   i32: { decls: `let r: i32 = 5;`, tname: "i32" },
   i64: { decls: `let r: i64 = 5;`, tname: "i64" },
   f32: { decls: `let r: f32 = 5.0;`, tname: "f32" },
@@ -99,6 +100,17 @@ function expectedMethodArity(
   switch (surface) {
     case "Option[T]":
     case "Result[T, E]":
+      return { message: `method '${method}' expects ${want} ${tail}`, code: "E0230" };
+    case "Range":
+      // step/len/rev answer through the range's own dispatch in the bare
+      // voice; the synthesized walk's `next` resolves through the ordinary
+      // mut-method registry and keeps the registry voice.
+      if (method === "next") {
+        return {
+          message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`,
+          code: "E0230",
+        };
+      }
       return { message: `method '${method}' expects ${want} ${tail}`, code: "E0230" };
     case "i32":
     case "i64":

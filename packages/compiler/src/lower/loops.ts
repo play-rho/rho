@@ -280,7 +280,12 @@ return class extends Base {
       // loop-carried, so devirtualization facts die before the body lowers.
       this.killFactsAssignedIn(stmt.body);
       // The field-path binder: the range loop's body binds like a while's.
-      this.bindLoopFieldPaths([iterable.start, iterable.end], stmt.body);
+      // Unset endpoints refuse at the checker, so both are present in every
+      // lowered loop; the filter only keeps the optional type honest.
+      this.bindLoopFieldPaths(
+        [iterable.start, iterable.end].filter((e) => e !== undefined),
+        stmt.body,
+      );
       const ctx: LoopCtx = {
         kind: "forRange",
         cursor,

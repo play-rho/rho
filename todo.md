@@ -51,59 +51,6 @@ Working rules for every item:
 
 ## Language
 
-### 175. Range values and open-ended slices
-
-**Release class.** Blocking.
-
-**Why.** `a..b` and `a..=b` are spellings of `for` iterables and patterns
-only; a slice spells both bounds (`xs[start..end]`), and the open forms
-(`xs[..end]`, `xs[start..]`, `xs[..]`) are pointed syntax errors. A dense
-array cannot offer a row range, a stepped range or a reversed range through
-a bracket without a value to hand to its `get`, and a second range spelling
-(`a[1:3]`) beside `xs[1..3]` would live in the language forever.
-
-**Change.**
-
-- A range becomes a value: `a..b` (end exclusive) and `a..=b` (end
-  inclusive) are ordinary expressions of one inline value type carrying a
-  start, an end and a step; the open forms `..b`, `a..`, `..` and `..=b`
-  leave an endpoint unset. The step is 1 as written; `r.step(n)` answers
-  the same range with step `n` (a negative step walks from the far end) and
-  `r.rev()` the reversed range.
-- The edge laws are settled in the design record (`spec/internals/numeric-surface.md`) and written
-  into the statements reference: how an unset endpoint is encoded; the
-  precedence of `..` among the operators; what `len()` answers for a
-  stepped range; a zero step (refused — a literal step at compile time, a
-  computed one by the invariant trap); a negative step with an unset
-  endpoint; an endpoint that overflows the index type (checked by the
-  index law); an inclusive range with a step (whether the end is included
-  when the step does not divide the span); a reversed range's `len()`.
-- `for x in r` accepts a range value as its iterable; a range pattern keeps
-  its meaning.
-- `xs[a..b]` over an array, a buffer or a slice keeps today's
-  borrowing-slice meaning and gains the open ends as the sugar for `0` and
-  the collection's length; `..=` is refused there as today (a slice's end
-  is exclusive).
-- On a type with `impl Index`, a bracket component that is a range value
-  resolves through the Index impl's overloads: the overload for a range answers
-  what it declares (for the dense array, a view) and states its own failure
-  law. A stepped or inclusive range as a slice of an array or a buffer
-  refuses, naming the collection method that serves.
-
-**Acceptance.** Range programs under `tests/syntax/` compile, format
-idempotently and run: a range value bound and passed, each open form as a
-slice of an array and of a buffer, a stepped and a reversed range, a range
-component of an index list answering a view through an `impl Index`, `for`
-over a range value, and every edge law of the record with its refusal or
-its answer; the results agree on both engines. An IR/allocation pin shows
-a range value is an inline value (no allocation), an open-ended slice of an
-array allocates nothing, and a range component through an `impl Index`
-allocates nothing beyond what the overload itself allocates; the syntax
-index, the formatter round-trip (no comment lost), the tree-sitter grammar,
-the LSP's hover and completion for a range value, the statements reference,
-its site port and `docs/errors.md` are green and updated in the same
-landing.
-
 ### 181. Shared numeric buffers: bulk data resident in the shared memory
 
 **Release class.** Blocking — the shared buffer is a published surface (the
@@ -1069,7 +1016,7 @@ faces — with the following complete 0.1 surface:
   nesting: a literal whose rows differ in length answers the typed error
   before any copy, an empty literal is rank 1 of length 0, and the rank-0
   spelling is the named constructor `scalar`, not a literal.
-- **Indexing and iteration** — through items 174 and 175: integer indexing
+- **Indexing and iteration** — through item 174 and the landed range values: integer indexing
   with negatives read from the far end, multi-axis ranges with a step and
   negative strides, integer-array gather/scatter, boolean-mask selection,
   slice assignment writing through the handle (the binding must be `mut`),
@@ -1797,8 +1744,9 @@ The numeric group's dependencies, as gates:
    numeric surface; 179 with 170's storage conversions; 181 with 170 (its
    mechanism); 183, 188 and 190 after 170 and 171 — 188's second phase after
    its first, 190 after 171's erased handle.
-6. **The array's language surface**: 174, 175, 176 and 177 after the
-   record, beside 170 and 171 — 171's acceptance runs through them.
+6. **The array's language surface**: 174 and 177 after the record, beside
+   170 and 171 — 171's acceptance runs through them; the range values and
+   the operator right-hand types are landed.
 7. **Item 184's last slice flips the default** before 173's full matrix is
    taken: the matrix is measured on the final pipeline or it measures
    nothing that ships.

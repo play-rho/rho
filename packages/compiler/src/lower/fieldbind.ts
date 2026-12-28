@@ -254,8 +254,14 @@ return class extends Base {
           break;
         case "SliceExpr":
           visitExpr(expr.object);
-          visitExpr(expr.start);
-          visitExpr(expr.end);
+          // An open slice bound desugars to 0 or the receiver's length
+          // upstream; there is no user expression to walk for it.
+          if (expr.start !== undefined) {
+            visitExpr(expr.start);
+          }
+          if (expr.end !== undefined) {
+            visitExpr(expr.end);
+          }
           break;
         case "TryExpr":
           visitExpr(expr.expr);
@@ -353,15 +359,26 @@ return class extends Base {
           break;
         case "ForStmt":
           if (stmt.iterable.kind === "range") {
-            visitExpr(stmt.iterable.start);
-            visitExpr(stmt.iterable.end);
+            // The checker refuses unset for-head endpoints (E0207), so both
+            // are present by lowering time; the type stays optional for the
+            // value spellings that refuse earlier.
+            if (stmt.iterable.start !== undefined) {
+              visitExpr(stmt.iterable.start);
+            }
+            if (stmt.iterable.end !== undefined) {
+              visitExpr(stmt.iterable.end);
+            }
           } else {
             visitExpr(stmt.iterable.expr);
           }
           if (stmt.second !== undefined) {
             if (stmt.second.iterable.kind === "range") {
-              visitExpr(stmt.second.iterable.start);
-              visitExpr(stmt.second.iterable.end);
+              if (stmt.second.iterable.start !== undefined) {
+                visitExpr(stmt.second.iterable.start);
+              }
+              if (stmt.second.iterable.end !== undefined) {
+                visitExpr(stmt.second.iterable.end);
+              }
             } else {
               visitExpr(stmt.second.iterable.expr);
             }

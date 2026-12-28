@@ -1475,9 +1475,9 @@ export const RANGE_METHODS: readonly BuiltinMethodSpec[] = [
   },
   {
     name: "next",
-    signature: "fn next(mut self) -> Option[i32]",
+    signature: "fn next() -> Option[i32]",
     documentation:
-      "The iterator pull `for` lowers to: `Some(v)` while the walk continues, `None` when it ends. A range value allocates nothing — the cursor rides the value's own flags word.",
+      "The iterator pull `for` lowers to: `Some(v)` while the walk continues, `None` when it ends. A range value allocates nothing — the cursor rides the value's own flags word. The pull writes through the receiver (the cursor advances), so it answers only a mutable place.",
   },
 ];
 
