@@ -209,32 +209,29 @@ fn like[T: protocol.Cell](a: NdArray[T]) -> NdArray[T] {
 
 /// The handle's cells when they can be reached: the owning case's array,
 /// or the typed refusal for the shared case (a stale span names the
-/// staleness, a live one names the span law). Allocates nothing.
-#[cfg(threads)]
-/// The handle's cells when they can be reached: the owning case's array,
-/// or the typed refusal for the shared case. The numeric half shares
-/// this door; the slice scope law applies at every call.
+/// staleness, a live one names the span law). The numeric half shares
+/// this door; the slice scope law applies at every call. Allocates
+/// nothing. The two builds' arms are the private helper below; the
+/// export stays one name.
 pub fn cellsOf[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
   match a.storage {
     storage.NdStorage.Owning(buf) => return Ok(storage.bufferCells(buf)),
-    storage.NdStorage.Shared(span) => {
-      if !shared.spanLiveWords(storage.spanArena(span), storage.spanGeneration(span)) {
-        return Err(storage.NdError.SpanStale);
-      }
-      return Err(storage.NdError.NotPinnable);
-    },
+    storage.NdStorage.Shared(span) => return sharedCells[T](span),
   }
 }
 
-#[cfg(not(threads))]
-/// The handle's cells when they can be reached: the owning case's array,
-/// or the typed refusal for the shared case. The numeric half shares
-/// this door; the slice scope law applies at every call.
-pub fn cellsOf[T: protocol.Cell](a: NdArray[T]) -> Result[Array[T.Store], storage.NdError] {
-  match a.storage {
-    storage.NdStorage.Owning(buf) => return Ok(storage.bufferCells(buf)),
-    storage.NdStorage.Shared(_) => return Err(storage.NdError.NotPinnable),
+#[cfg(threads)]
+fn sharedCells[T: protocol.Cell](span: storage.NdSpan) -> Result[Array[T.Store], storage.NdError] {
+  if !shared.spanLiveWords(storage.spanArena(span), storage.spanGeneration(span)) {
+    return Err(storage.NdError.SpanStale);
   }
+  return Err(storage.NdError.NotPinnable);
+}
+
+#[cfg(not(threads))]
+fn sharedCells[T: protocol.Cell](span: storage.NdSpan) -> Result[Array[T.Store], storage.NdError] {
+  let _ = span;
+  return Err(storage.NdError.NotPinnable);
 }
 
 /// Whether any axis of the handle stretches: a zero stride on an axis
