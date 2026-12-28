@@ -1683,6 +1683,15 @@ return class extends Base {
     if (typeExpr.name === "TrapKind") {
       return this.ctx.getOrCreateTrapKind();
     }
+    // The compiler-provided `Range` (bare — the four-word value struct takes
+    // no type arguments, so a parameterized spelling fell through to the
+    // not-generic voice above): it materializes on first naming, the
+    // TrapInfo law. No shadow law to keep straight — the name is taken
+    // before any user declaration (a user `struct Range` refuses as the
+    // duplicate it is), so reaching here is always the builtin's spelling.
+    if (typeExpr.name === "Range") {
+      return this.ctx.getOrCreateRange();
+    }
     const message = this.notATypeNameRow(typeExpr.name);
     this.error(
       message,

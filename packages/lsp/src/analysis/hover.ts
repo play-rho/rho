@@ -871,6 +871,21 @@ function hoverFromContext(
     }
     case "fieldAccess": {
       const objType = doc.analysis?.typeOf.get(ctx.object);
+      // The compiler-provided Range's walk methods dominate its same-named
+      // fields: `r.step(2)` is the walk method's site (the record's method
+      // surface), while `r.step` without a call still reads the field. Every
+      // other receiver keeps the field-first law (the slice view's `len`
+      // reads as a plain group member — no runtime call — and hovers as the
+      // field even at a call site).
+      if (
+        objType !== undefined &&
+        objType.kind === "struct" &&
+        objType.def.name === "Range" &&
+        objType.def.value === true
+      ) {
+        const methodHover = methodHoverOf(doc, objType, ctx.field, range);
+        if (methodHover !== null) return methodHover;
+      }
       if (objType !== undefined && objType.kind === "struct") {
         const field = objType.def.fields.find((f) => f.name === ctx.field);
         if (field !== undefined) {

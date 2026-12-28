@@ -1454,6 +1454,33 @@ export const I32_METHODS: readonly BuiltinMethodSpec[] = [
   },
 ];
 
+export const RANGE_METHODS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "step",
+    signature: "fn step(n: i32) -> Range",
+    documentation:
+      "The same range with step `n`: the walk visits `start + k·n` (to the end for an exclusive span, through it when `n` divides an inclusive span). A negative `n` visits the positive twin's indices in descending order. A literal `0` or `i32`'s minimum refuses at compile time; a computed one raises the invariant trap at the walk.",
+  },
+  {
+    name: "rev",
+    signature: "fn rev() -> Range",
+    documentation:
+      "The reversed walk: `step(-1)` on a step-1 range, the reversal of whatever step the range carries otherwise; applying `rev()` twice answers the original walk.",
+  },
+  {
+    name: "len",
+    signature: "fn len() -> i32",
+    documentation:
+      "The visit count: `max(0, ceil((end - start) / step))` for a set exclusive span, `max(0, floor((end - start) / step) + 1)` for an inclusive one, and a reversed or negatively stepped range answers its positive twin's count. A computed unset endpoint or a count that does not fit `i32` raises the invariant trap.",
+  },
+  {
+    name: "next",
+    signature: "fn next(mut self) -> Option[i32]",
+    documentation:
+      "The iterator pull `for` lowers to: `Some(v)` while the walk continues, `None` when it ends. A range value allocates nothing — the cursor rides the value's own flags word.",
+  },
+];
+
 /** A builtin method with its documentation resolved (see `resolveMethodDocs`). */
 export interface ResolvedBuiltinMethod {
   name: string;
@@ -1528,6 +1555,7 @@ export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
   { type: "Weak[T]", typeParams: ["T"], methods: WEAK_METHODS.map(resolveMethodDocs) },
   { type: "Option[T]", typeParams: ["T"], methods: OPTION_METHODS.map(resolveMethodDocs) },
   { type: "Result[T, E]", typeParams: ["T", "E"], methods: RESULT_METHODS.map(resolveMethodDocs) },
+  { type: "Range", typeParams: [], methods: RANGE_METHODS.map(resolveMethodDocs) },
   { type: "i32", typeParams: [], methods: I32_METHODS.map(resolveMethodDocs) },
   { type: "i64", typeParams: [], methods: I64_METHODS.map(resolveMethodDocs) },
   { type: "f32", typeParams: [], methods: F32_METHODS.map(resolveMethodDocs) },

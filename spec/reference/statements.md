@@ -269,6 +269,7 @@ Loosest binds lowest; each row binds tighter than the one above it:
 
 | Level | Operators |
 | --- | --- |
+| 0 | `..`, `..=` (the range seam — see Ranges) |
 | 1 | `\|\|` |
 | 2 | `&&` |
 | 3 | `==`, `!=` |
@@ -279,6 +280,10 @@ Loosest binds lowest; each row binds tighter than the one above it:
 | 8 | `<<`, `>>` |
 | 9 | `+`, `-` |
 | 10 | `*`, `/`, `%` |
+
+Prefix `!` and unary `-` sit above all of them. The range seam (level 0) is the one
+operator looser than `||`: assignment is looser still, so `r = 0..3` assigns the range
+value. The seam's own laws are the Ranges section's.
 
 Prefix `!` and unary `-` sit above all of them. The postfix casts `expr as Type` and
 `expr as? Type` bind tighter than every operator, including unary minus: `-1e21 as i32`
@@ -336,6 +341,67 @@ by zero traps at run time.
   the count itself never widens, so it may be any integer type regardless of the left
   operand, and an integer literal count keeps its own `i32` even next to an `i64`
   left operand.
+
+### Ranges
+
+One spelling, `..` (end exclusive) and `..=` (end inclusive), names one value:
+`0..5`, `0..=5`, and the open forms `..5`, `0..`, `..` and `..=5` whose missing
+endpoint is encoded in the value. `Range` is a compiler-provided value struct of
+four `i32` words — `start`, `end`, `step` and `flags` — resolvable without an
+import, `sizeOf(Range) == 16`, no allocation, riding every value placement a
+`value struct` rides; a user `struct Range` refuses as the duplicate it is. The
+flags word carries the unset-endpoint bits (bit 0 says the start is set, bit 1
+the end); an unset endpoint's word reads as 0 and is ignored until a law below
+gives it a reading. `r.step(n)` answers the same range with step `n`; `r.rev()`
+the reversed walk; `r.len()` the visit count.
+
+- **Precedence.** The seam binds looser than every operator in the table above
+  and tighter than assignment: each endpoint parses at the loosest operator
+  level, so `0..n - 1` is `0..(n - 1)` and `a == b..c == d` parses as
+  `(a == b)..(c == d)` — a type error at the check, never a different grouping.
+- **Unset endpoints.** In a bracket over a sized collection, an unset endpoint
+  resolves to `0` (start) or the collection's length (end) before any walk —
+  `xs[..2]`, `xs[1..]` and `xs[..]` are the closed spellings' sugar. Outside a
+  sized context a range with an unset endpoint has no iteration and no length:
+  the literal spellings (`for x in a..`, `(a..).len()`) refuse at compile time
+  naming the law, and a computed range whose flag says an endpoint is unset
+  raises the invariant trap at the iteration or the `len()` call.
+- **Step zero.** A step of zero is refused: a literal `step(0)` at compile time
+  naming the law, a computed zero by the invariant trap at the walk. The same
+  two voices refuse a step of `i32`'s minimum, whose negation would overflow the
+  reversed walk.
+- **Negative step.** A range with step `s < 0` visits exactly the indices its
+  positive twin `step(-s)` visits, in descending order: the first index is the
+  positive walk's last, each next one `|s|` smaller, down to the positive walk's
+  first. `r.rev()` is `r.step(-1)` on a step-1 range and the reversal of
+  whatever step the range carries otherwise; applying `rev()` twice answers the
+  original walk.
+- **Endpoint overflow.** An endpoint beyond the indexed dimension is the index
+  law's trap in a bracket, naming the endpoint and the length. The iterator
+  computes the next value only when the range's comparison says the walk
+  continues, so no in-range iteration ever computes past the end or overflows:
+  `for i in 0..=2147483647` iterates to the last value and stops.
+- **Inclusive with a step.** An inclusive range with step `s` visits
+  `start + k·s` for every `k` with `start + k·s <= end`; the end itself is
+  visited exactly when `s` divides `end - start` (`(0..=6).step(2)` visits
+  0, 2, 4, 6; `(0..=5).step(2)` visits 0, 2, 4).
+- **`len()`.** `len()` answers the visit count: for a set exclusive span
+  `max(0, ceil((end - start) / step))`, for an inclusive span
+  `max(0, floor((end - start) / step) + 1)`, and a reversed or negatively
+  stepped range answers its positive twin's count. An unset endpoint takes the
+  unset-endpoint law above.
+- **Slice position.** `xs[a..b]` keeps the borrowing-slice meaning and gains
+  the open ends as the sugar for `0` and the collection's length; `..=` is
+  refused there — a slice's end is exclusive. A stepped or inclusive range as a
+  slice of a builtin array, fixed array, buffer or slice refuses, naming the
+  collection method or the dense-array bracket that serves; on a type with
+  `impl Index`, a bracket component that is a range value resolves through the
+  overloads and answers what the overload declares (for the dense array, a
+  view — stepped, reversed and inclusive included).
+- **`for`.** `for x in r` accepts a range value as its iterable — the value
+  walks through the same iterator shape any collection impl serves, allocating
+  nothing — and a range pattern keeps its meaning. A computed range with an
+  unset endpoint takes the unset-endpoint law.
 
 ### Casts: `expr as Type`
 

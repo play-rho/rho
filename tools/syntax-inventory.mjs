@@ -155,6 +155,14 @@ export const SYNTAX_INVENTORY = [
     sections: [],
   },
   {
+    file: "range-values.rho",
+    group: "flow",
+    spellings: ["0..5", "0..=5", "r.step(2)", "r.rev()", "r.len()", "xs[r]"],
+    spec: ["range value", "sizeOf(Range) == 16", "positive twin", "resolvable without an import"],
+    readme: [],
+    sections: ["Ranges"],
+  },
+  {
     file: "for-collections.rho",
     group: "flow",
     spellings: ["for x in xs", "for (k, v) in map"],

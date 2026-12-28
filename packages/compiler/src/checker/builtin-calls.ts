@@ -499,6 +499,10 @@ return class extends Base {
           return registered;
         }
       }
+      // The compiler-provided `Range` materializes on first naming (the
+      // TrapInfo law) — the name is taken before any user declaration, so a
+      // lookup miss here is always the builtin's spelling.
+      if (text === "Range") return this.ctx.getOrCreateRange();
       return undefined;
     };
     if (name === "offsetOf") {

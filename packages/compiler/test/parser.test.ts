@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse, check, compile, formatResult, FnDecl, BinaryExpr, CastExpr, Expr, NamedType, UnaryExpr, ForStmt } from "../src/index.js";
+import { parse, check, compile, formatResult, FnDecl, BinaryExpr, CastExpr, Expr, NamedType, UnaryExpr, ForStmt, RangeExpr, AssignStmt } from "../src/index.js";
 
 describe("parser", () => {
   it("parses structs, enums, functions, control flow, and match", () => {
@@ -96,6 +96,104 @@ describe("parser", () => {
     const gt = andAnd.right as BinaryExpr;
     assert.equal(gt.op, ">");
     assert.equal((gt.left as BinaryExpr).op, "|");
+  });
+
+  it("parses the range seam looser than every operator — endpoints at the loosest level", () => {
+    // 0..n - 1 reads 0..(n - 1): the endpoint parses at the loosest level,
+    // so the subtraction joins the end before the range seam sees it.
+    const src = `fn main() -> i32 {
+  let n = 5;
+  let r = 0..n - 1;
+  0
+}`;
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const fn = module.items[0] as FnDecl;
+    const init = (fn.body.stmts[1] as { init?: RangeExpr }).init;
+    assert.ok(init && init.kind === "RangeExpr", "expected a RangeExpr initializer");
+    assert.equal(init.inclusive, false);
+    assert.equal((init.start as Expr).kind, "IntLitExpr");
+    assert.equal((init.end as BinaryExpr).op, "-");
+    assert.equal((init.end as BinaryExpr).right.kind, "IntLitExpr");
+  });
+
+  it("the range seam sits between '==' on both sides", () => {
+    // a == b..c == d: the seam is the loosest operator, so the endpoints
+    // are the full equality chains on each side.
+    const src = `fn main() -> bool { a == b..c == d }`;
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const fn = module.items[0] as FnDecl;
+    const range = fn.body.tail as RangeExpr;
+    assert.equal(range.kind, "RangeExpr");
+    assert.equal((range.start as BinaryExpr).op, "==");
+    assert.equal((range.end as BinaryExpr).op, "==");
+    assert.equal(((range.start as BinaryExpr).left as Expr).kind, "IdentExpr");
+    assert.equal(((range.end as BinaryExpr).right as Expr).kind, "IdentExpr");
+  });
+
+  it("'||' binds tighter than the range seam on both endpoints", () => {
+    const src = `fn main() -> bool { x || y..z || w }`;
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const fn = module.items[0] as FnDecl;
+    const range = fn.body.tail as RangeExpr;
+    assert.equal(range.kind, "RangeExpr");
+    assert.equal((range.start as BinaryExpr).op, "||");
+    assert.equal((range.end as BinaryExpr).op, "||");
+  });
+
+  it("assignment is looser than the range seam — 'r = 0..3' assigns the range", () => {
+    const src = `fn main() -> i32 {
+  let mut r = 0..2;
+  r = 0..3;
+  r.start
+}`;
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const fn = module.items[0] as FnDecl;
+    const assign = fn.body.stmts[1] as AssignStmt;
+    assert.equal(assign.kind, "AssignStmt");
+    assert.equal((assign.value as RangeExpr).kind, "RangeExpr");
+    assert.equal(((assign.value as RangeExpr).end as Expr).kind, "IntLitExpr");
+  });
+
+  it("'..=' parses as an inclusive range value; '..' stays exclusive", () => {
+    const src = `fn main() -> i32 {
+  let a = 0..=9;
+  let b = 0..9;
+  0
+}`;
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const fn = module.items[0] as FnDecl;
+    const a = (fn.body.stmts[0] as any).init as RangeExpr;
+    const b = (fn.body.stmts[1] as any).init as RangeExpr;
+    assert.equal(a.kind, "RangeExpr");
+    assert.equal(a.inclusive, true);
+    assert.equal(b.kind, "RangeExpr");
+    assert.equal(b.inclusive, false);
+  });
+
+  it("the for-head endpoint parses at the loosest level too", () => {
+    // for i in 0..n - 1 walks to n - 1: the iterable range's end is the
+    // subtraction, not the bare name.
+    const src = `fn main() -> i32 {
+  let n = 5;
+  let mut s = 0;
+  for i in 0..n - 1 {
+    s += i;
+  }
+  s
+}`;
+    const { module, diagnostics } = parse(src);
+    assert.equal(diagnostics.length, 0, JSON.stringify(diagnostics));
+    const fn = module.items[0] as FnDecl;
+    const fors = fn.body.stmts.filter((st): st is ForStmt => st.kind === "ForStmt");
+    assert.equal(fors.length, 1);
+    const range = fors[0]!.iterable.kind === "range" ? fors[0]!.iterable : undefined;
+    assert.ok(range, "expected a range iterable");
+    assert.equal((range.end as BinaryExpr).op, "-");
   });
 
   it("parses every compound assignment operator", () => {

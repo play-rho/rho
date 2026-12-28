@@ -3912,6 +3912,7 @@ class Parser {
       !this.at("RParen") &&
       !this.at("Comma") &&
       !this.at("Semi") &&
+      !this.at("LBrace") &&
       !this.atEof()
     ) {
       end = this.parseExpr(allowStructLit, 1, allowBraceLit, false, true);
@@ -3951,6 +3952,31 @@ class Parser {
   }
 
   private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean, stmtHead = false): Expr {
+    if (this.at("DotDot") || this.at("DotDotEq")) {
+      // The open-start value spelling (`..b`, `..=b`): the unset start rides
+      // the RangeExpr, and the check's unset-endpoint law refuses it wherever
+      // no sized bracket supplies the reading. The pattern grammar is its own
+      // parse (RangePat), so this prefix fires in expression positions only.
+      const opTok = this.advance();
+      let end: Expr | undefined;
+      if (
+        !this.at("RBracket") &&
+        !this.at("RBrace") &&
+        !this.at("RParen") &&
+        !this.at("Comma") &&
+        !this.at("Semi") &&
+        !this.at("LBrace") &&
+        !this.atEof()
+      ) {
+        end = this.parseExpr(allowStructLit, 1, allowBraceLit, false, true);
+      }
+      return {
+        kind: "RangeExpr",
+        ...(end !== undefined ? { end } : {}),
+        inclusive: opTok.kind === "DotDotEq",
+        span: mergeSpans(opTok.span, (end ?? opTok).span),
+      };
+    }
     if (this.at("Comptime")) {
       // The compile-time evaluation prefix: `comptime f(args)`. The operand
       // is the prefix expression that follows — the postfix loop completes
