@@ -2,7 +2,7 @@
 /// math and activation families, the comparison masks, the axis-aware
 /// reductions and statistics, the linear algebra and the sort/search
 /// surface, one implementation for every row of the dtype table. The
-/// module is generic over the landed protocol's `Dtype` row; the mask row
+/// module is generic over the `Dtype` protocol's row; the mask row
 /// (`bool`) carries no compute type, so every name below refuses over it
 /// by the missing bound, named — the structural half in `array.rho`
 /// serves the mask whole.

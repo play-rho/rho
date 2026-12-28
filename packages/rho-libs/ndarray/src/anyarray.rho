@@ -4,7 +4,7 @@
 /// and the byte width each tag names are the kernels' protocol table's
 /// (the same encoding the tensor container writes; the handle implies no
 /// file format of its own). The cells ride the row's own little-endian
-/// byte law — the same encoding `toBytes`/`fromBytes` spell on the typed
+/// byte encoding — the same one `toBytes`/`fromBytes` spell on the typed
 /// half — so `as[T]`'s checked-tag decode is the typed half's own
 /// `fromBytes`: one copy out of the erased buffer into the typed handle's
 /// store (the byte-stored rows' bytes are their own store, packed 1:1).

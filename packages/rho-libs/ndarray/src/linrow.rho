@@ -1,7 +1,8 @@
 /// linrow — the linear algebra rows: the one trait whose members carry
 /// the per-row pieces a generic dense linear-algebra body needs, and one
 /// impl per served row of the dtype table. The served rows are the float
-/// rows (`f64`, `f32`) and — beside them, the Hermitian law — the complex
+/// rows (`f64`, `f32`) and — beside them, the Hermitian convention — the
+/// complex
 /// rows (`complex128`, `complex64`); the rows without an impl refuse by
 /// the missing bound, named, the same refusal shape the numeric half
 /// spells over the mask.
