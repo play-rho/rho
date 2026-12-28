@@ -258,16 +258,23 @@ return class extends Base {
       return;
     }
     const info = this.check.indexSites.get(expr);
-    const obj = this.evalToTemp(expr.object, "idxRecv");
+    // A loop-bound field path (lower/fieldbind.ts): the receiver is the
+    // preheader binding's register — borrowed, read, never dup'd — and the
+    // element call rides it as a borrowed site, exactly the shape the access
+    // through a local binding of the field makes. Nothing evaluates here:
+    // the path walk ran once at the loop's preheader.
+    const boundRecv = this.boundFieldReceiverPath(expr.object);
+    const obj = boundRecv !== undefined ? boundRecv.local : this.evalToTemp(expr.object, "idxRecv");
     const idx = this.evalToTemp(expr.indices[0]!, "idxArg");
     if (info === undefined || obj === undefined || idx === undefined) return;
     const args = [obj.index, idx.index];
+    const borrowRecv = boundRecv !== undefined;
     const call = (
       func: string,
       extra: number[],
       argConv?: (IrArgConv | undefined)[],
       resultConv?: IrArgConv,
-      borrowRecv?: boolean,
+      recvBorrowed?: boolean,
     ): void => {
       const instr: IrInstr =
         dst !== undefined && dst.wasm !== "none"
@@ -279,7 +286,7 @@ return class extends Base {
       if (resultConv !== undefined) {
         (instr as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
       }
-      if (borrowRecv === true) {
+      if (recvBorrowed === true || borrowRecv) {
         (instr as Extract<IrInstr, { k: "call" }>).borrowRecv = true;
       }
       (instr as Extract<IrInstr, { k: "call" }>).span = expr.span;
@@ -784,11 +791,17 @@ return class extends Base {
       return;
     }
     const elem = objType.elem;
-    const obj = this.evalToTemp(target.object, "idxRecv");
+    // A loop-bound field path (lower/fieldbind.ts): the receiver is the
+    // preheader binding's register and every access call rides it borrowed —
+    // the write the local binding's spelling makes, with no retain or
+    // release around the path walk.
+    const boundRecv = this.boundFieldReceiverPath(target.object);
+    const obj = boundRecv !== undefined ? boundRecv.local : this.evalToTemp(target.object, "idxRecv");
     const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (obj === undefined || idx === undefined) return;
     const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
     const trapSpan = target.span;
+    const boundBorrow = boundRecv !== undefined;
 
     if (stmt.op === "=") {
       const value = this.evalToTemp(stmt.value, "idxVal");
@@ -809,6 +822,7 @@ return class extends Base {
         func: `rho_array_set${arrayElemSuffix(elem)}`,
         args: [obj.index, idx.index, value.index, heapFlag.index],
         argConv: [undefined, undefined, this.f32ArgConv(elem)],
+        ...(boundBorrow ? { borrowRecv: true as const } : {}),
         span: trapSpan,
       });
       return;
@@ -871,6 +885,7 @@ return class extends Base {
             k: "call",
             func: `rho_array_set${arrayElemSuffix(elem)}`,
             args: [obj.index, idx.index, result.index, heapFlag.index],
+            ...(boundBorrow ? { borrowRecv: true as const } : {}),
             span: trapSpan,
           });
         }
@@ -889,6 +904,7 @@ return class extends Base {
           func: `rho_array_set${arrayElemSuffix(elem)}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
+          ...(boundBorrow ? { borrowRecv: true as const } : {}),
           span: trapSpan,
         });
         return;
@@ -909,6 +925,7 @@ return class extends Base {
           func: `rho_array_set${arrayElemSuffix(elem)}`,
           args: [obj.index, idx.index, result.index, heapFlag.index],
           argConv: [undefined, undefined, this.f32ArgConv(elem)],
+          ...(boundBorrow ? { borrowRecv: true as const } : {}),
           span: trapSpan,
         });
       }
@@ -943,6 +960,7 @@ return class extends Base {
       func: `rho_array_set${arrayElemSuffix(elem)}`,
       args: [obj.index, idx.index, result.index, heapFlag.index],
       argConv: [undefined, undefined, this.f32ArgConv(elem)],
+      ...(boundBorrow ? { borrowRecv: true as const } : {}),
       span: trapSpan,
     });
   }
@@ -957,10 +975,14 @@ return class extends Base {
    * reference to release: a Bytes element is a bare byte, not a pointer.
    */
   lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
-    const obj = this.evalToTemp(target.object, "idxRecv");
+    // A loop-bound field path (lower/fieldbind.ts): the receiver is the
+    // preheader binding's register, the call rides it borrowed.
+    const boundRecv = this.boundFieldReceiverPath(target.object);
+    const obj = boundRecv !== undefined ? boundRecv.local : this.evalToTemp(target.object, "idxRecv");
     const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (obj === undefined || idx === undefined) return;
     const trapSpan = target.span;
+    const boundBorrow = boundRecv !== undefined;
 
     if (stmt.op === "=") {
       const value = this.evalToTemp(stmt.value, "idxVal");
@@ -969,6 +991,7 @@ return class extends Base {
         k: "call",
         func: "rho_bytes_set",
         args: [obj.index, idx.index, value.index],
+        ...(boundBorrow ? { borrowRecv: true as const } : {}),
         span: trapSpan,
       });
       return;
@@ -1002,6 +1025,7 @@ return class extends Base {
           k: "call",
           func: "rho_bytes_set",
           args: [obj.index, idx.index, result.index],
+          ...(boundBorrow ? { borrowRecv: true as const } : {}),
           span: trapSpan,
         });
         return;
@@ -1026,6 +1050,7 @@ return class extends Base {
       k: "call",
       func: "rho_bytes_set",
       args: [obj.index, idx.index, result.index],
+      ...(boundBorrow ? { borrowRecv: true as const } : {}),
       span: trapSpan,
     });
   }

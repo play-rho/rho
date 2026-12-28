@@ -934,6 +934,16 @@ export interface Lowerer {
   lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
   lowerBytesIndexAssign(stmt: AssignStmt, target: IndexTarget): void;
   sliceReturnBorrowedArgs(sig: FnSignature, skipRecv: boolean): number[] | undefined;
+  // The field-path element-access binder (lower/fieldbind.ts): the loop
+  // preheader's `&place.field` bindings and the access sites' lookups. The
+  // maps key by the chain's identity (root local + hop names), so every
+  // spelling of one path shares one binding.
+  fieldPathBindScopes: Map<string, { local: IrLocal; root: IrLocal }>[];
+  bindLoopFieldPaths(extraExprs: Expr[], block: BlockExpr): void;
+  unbindLoopFieldPaths(): void;
+  boundFieldReceiverPath(recv: Expr): { local: IrLocal; root: IrLocal } | undefined;
+  rootNameOf(recv: Expr): string;
+  fieldPathChainKey(recv: Expr): string | undefined;
   lowerCall(expr: CallExpr, dst: IrLocal | undefined): void;
   lowerStructLit(expr: StructLitExpr, dst: IrLocal | undefined): void;
   evalBorrowedReceiver(expr: Expr): number | undefined;

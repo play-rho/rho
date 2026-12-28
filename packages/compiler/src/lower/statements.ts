@@ -2079,6 +2079,12 @@ return class extends Base {
     // devirtualization facts die before the condition is lowered (a use in the
     // condition must stay indirect when a later iteration may see a new value).
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder (lower/fieldbind.ts): paths the condition and
+    // body index through bind once into the preheader (the instructions this
+    // method emits before the `while` below), and every qualifying access in
+    // the loop lowers against the binding. The scan refuses every path the
+    // loop could move; refused paths keep the ordinary owned lowering.
+    this.bindLoopFieldPaths([stmt.cond], stmt.body);
     const condTemp = this.newTemp(BOOL_TYPE, "cond");
 
     const condInstrs: IrInstr[] = [];
@@ -2102,6 +2108,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -2169,6 +2176,7 @@ return class extends Base {
     this.registerLabelFlags(expr, jumpSites);
 
     const bodyInstrs: IrInstr[] = [];
+    this.bindLoopFieldPaths([], expr.body);
     this.intoList(bodyInstrs, () => {
       this.loopStack.push(ctx);
       this.lowerStmtBlock(expr.body);
@@ -2177,6 +2185,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(expr);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -2196,6 +2205,9 @@ return class extends Base {
     // the top of every iteration: any assignment inside the body is
     // loop-carried (the same law lowerWhile applies).
     this.killFactsAssignedIn(stmt.body);
+    // The field-path binder: same hook as the plain while — the matched
+    // expression and the body are the loop's repeated evaluation.
+    this.bindLoopFieldPaths([stmt.cond], stmt.body);
     const condTemp = this.newTemp(BOOL_TYPE, "cond");
 
     const condInstrs: IrInstr[] = [];
@@ -2258,6 +2270,7 @@ return class extends Base {
     });
 
     this.unregisterLabelFlags(stmt);
+    this.unbindLoopFieldPaths();
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
