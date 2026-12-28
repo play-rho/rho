@@ -111,28 +111,35 @@ export function legalizeOir(func: Pick<IrFunc, "locals" | "params">, oir: OirFun
   // loop's BODY HEAD puts the declare inside the body's frame, so the
   // frame-end drop releases each iteration's value and the re-home
   // (a zero write) precedes the arms' fresh stores. A carrier whose join
-  // is the loop HEADER itself (a true loop-carried value: the enter and
-  // latch edges both store it) keeps the function-entry home — its
-  // lifetime is the function's, exactly the pre-loop binding the legacy
-  // spelling had. Condition-region joins keep it too: the cond re-runs
-  // per iteration, and a zeroing re-home there would break the carry.
+  // is a loop HEADER follows the same containment rule: a top-level
+  // loop's header sits in no enclosing body frame, so the carrier keeps
+  // the function-entry home (the pre-loop binding the legacy spelling
+  // had); a NESTED loop's header sits in the enclosing loop's body frame
+  // (the frame sets include nested loop headers — looptree's body-frame
+  // walk), so its carrier is homed at the enclosing loop's body head: the
+  // source declared the loop variable inside the enclosing iteration's
+  // scope, and without the enclosing per-iteration drop the next
+  // enclosing iteration's enter store overwrites the carried value
+  // unreleased — one leaked string per outer iteration in toDecimalString,
+  // the divergence the differential gate caught. Condition-region joins
+  // keep the outer home: the cond re-runs per iteration, and a zeroing
+  // re-home there would break the carry.
   const tree = loopTreeOf(oir);
-  const headerIds = new Set(tree.loops.map((l) => l.header.id));
   const bodyHomes = new Map<number, IrInstr[]>();
   const entryHomes: IrInstr[] = [];
   for (const v of oir.values) {
     if (v.kind !== "param" || !v.heap) continue;
     const join = v.block;
-    // A loop HEADER's carrier is that loop's own carried value: the enter
-    // and latch edges both store it, its lifetime spans the iterations —
-    // the function-entry home (never an enclosing body frame: the frame's
-    // per-iteration drop would release the value the latch just carried).
-    if (headerIds.has(join.id)) {
-      entryHomes.push({ k: "declareLocal", local: v.slot });
-      continue;
-    }
     // Innermost body frame containing the join (ascending set size — the
     // nesting proxy): the loop whose single iteration the join runs in.
+    // A loop header's carrier follows the same rule: a TOP-LEVEL loop's
+    // header is in no enclosing body frame, so its carrier keeps the
+    // function-entry home (the pre-loop binding the legacy spelling had);
+    // a NESTED loop's header is in the enclosing loop's body frame (the
+    // frame sets carry nested loop headers), so its carrier is homed in
+    // the enclosing iterated frame — the source declared the loop's
+    // variable inside that iteration's scope, and the enclosing frame's
+    // per-iteration drop releases each iteration's carried value.
     let home: OirBlock | undefined;
     for (const [loop, ids] of tree.bodyFrameSets) {
       if (ids.has(join.id)) {
