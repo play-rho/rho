@@ -2248,14 +2248,27 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
  * with the bound module's internal name — the same answer the qualified
  * spelling rewrite produces. Undefined when no imported module owns the
  * name (the fallback paths take over).
+ *
+ * When two or more DIFFERENT imported modules own the bare name the
+ * spelling is ambiguous and no import may win silently: the answer carries
+ * every written binding head that owns the name (sorted, so the diagnosis
+ * reads the same whatever the import order), and the caller reports the
+ * ambiguity naming the qualified spellings as the fix.
  */
-function ownerImportForTrait(name: string, ctx: RewriteContext): string | undefined {
+function ownerImportForTrait(
+  name: string,
+  ctx: RewriteContext,
+): { owner: string } | { ambiguous: string[] } | undefined {
   if (name.includes(".")) return undefined;
+  const owners: { head: string; bound: string }[] = [];
   for (const [head, bound] of ctx.file.imports) {
     const scope = ctx.pubSurfaces.get(bound);
-    if (scope !== undefined && scope.traits.has(name)) return bound;
+    if (scope !== undefined && scope.traits.has(name)) owners.push({ head, bound });
   }
-  return undefined;
+  if (owners.length === 0) return undefined;
+  const distinct = new Set(owners.map((o) => o.bound));
+  if (distinct.size === 1) return { owner: owners[0]!.bound };
+  return { ambiguous: owners.map((o) => o.head).sort() };
 }
 
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
@@ -2288,10 +2301,27 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
         // The bare name of an IMPORTED trait: the owning import's bound
         // prefixes it, exactly as the qualified spelling would — an impl
         // of another module's trait spelled bare registers under the same
-        // merged name the trait's own module spells.
-        const owner = ownerImportForTrait(decl.traitName, ctx);
-        if (owner !== undefined) {
-          decl.traitName = `${owner}.${decl.traitName}`;
+        // merged name the trait's own module spells. Two imported modules
+        // owning the name is ambiguous: name both and the qualified
+        // spelling that picks one, and key the registration under the first
+        // sorted owner so both import orders land the same diagnosis (and
+        // the same downstream facts) instead of whichever import came first.
+        const owned = ownerImportForTrait(decl.traitName, ctx);
+        if (owned !== undefined && "ambiguous" in owned) {
+          const heads = owned.ambiguous;
+          const named = heads.length === 2
+            ? `'${heads[0]!}' and '${heads[1]!}'`
+            : heads.map((h) => `'${h}'`).join(", ");
+          const picks = heads.map((h) => `'${h}.${decl.traitName}'`).join(" or ");
+          errorAt(
+            ctx.diagnostics,
+            `bare trait '${decl.traitName}' is ambiguous: the imported modules ${named} each declare a pub trait '${decl.traitName}' — spell the trait with its module qualifier (${picks}) so the impl names one trait`,
+            decl.traitNameSpan ?? decl.targetType.span,
+            "E0256",
+          );
+          decl.traitName = `${ctx.file.imports.get(heads[0]!)}.${decl.traitName}`;
+        } else if (owned !== undefined) {
+          decl.traitName = `${owned.owner}.${decl.traitName}`;
         } else {
           decl.traitName = rewriteQualifiedHead(decl.traitName, ctx, decl.traitNameSpan ?? decl.targetType.span);
         }
