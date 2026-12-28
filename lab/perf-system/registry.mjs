@@ -34,6 +34,7 @@ import {
   twinBinInto,
   twinBinAlloc,
   twinScalarInto,
+  twinScalarAlloc,
   twinUnaryInto,
   twinCopyInto,
   twinFillInto,
@@ -44,6 +45,7 @@ import {
   twinGemm,
   twinFir,
   twinConv2d,
+  twinConv2dSame,
   makeFftTwiddles,
   fftPass,
   twinSort,
@@ -191,6 +193,13 @@ function into2(ty, call, mod, jsOp, { alloc = false, planA = "lcg", planB = "lcg
       const pair = mk(n, seeds.a, seeds.b, planA, planB);
       const z = ty === "f32" ? new Float32Array(n) : new Float64Array(n);
       const run = alloc ? twinBinAlloc(jsOp, ty === "f32") : twinBinInto(jsOp, ty === "f32");
+      if (alloc) {
+        // The allocating driver's print cannot reach the match-bound
+        // fresh array, so its cell reads the constant 0.0; the twin
+        // aligns and the value law rides the checksum, which sums the
+        // same last element per pass on both sides.
+        return { state: pair, z, run: (reps) => { const res = run(pair, z, reps); return { ck: res.ck, cnt: res.cnt, cell: 0 }; } };
+      }
       return { state: pair, z, run: (reps) => run(pair, z, reps) };
     },
   };
@@ -1498,6 +1507,10 @@ export function buildFamilies() {
       }),
       row({
         id: "q15Mul", ty: "byte", opClass: "smallint", accelerated: true, memoryBound: true,
+        // The kernel multiplies i16 pairs, so an odd byte count is an
+        // invalid shape by contract (Err) — the tail size is the even
+        // 4094, not the odd 4095 the default list carries.
+        sizes: [8, 16, 64, 128, 1000, 2050, 4096, 4094],
         rho: (n, seeds) => ({
           pre: [
             `    let mut a: Array[byte] = Array.new(n, 0byte);`,
@@ -2017,7 +2030,7 @@ export function buildFamilies() {
               const o = new Float32Array(n);
               for (let i = 0; i < n; i++) {
                 const code = (pair.a[i] << 24) >> 24;
-                o[i] = fr(code * 0.01);
+                o[i] = fr(-code * 0.01);
               }
               acc += o[0];
             }
@@ -2053,8 +2066,20 @@ export function buildFamilies() {
         }),
         js: (n, seeds) => {
           const pair = makeF64Pair(n, seeds.a, seeds.a);
-          const run = twinScalarAlloc((x, s) => x + s, false, 1.0);
-          return { state: { a: pair.a }, z: null, run: (reps) => run({ a: pair.a }, null, reps) };
+          // The rho body sums the fresh array's first cell and the
+          // print cannot reach it (match-bound in the body), so the
+          // twin sums the same cell and answers the constant cell.
+          const run = (reps) => {
+            const a = pair.a;
+            let acc = 0;
+            for (let r = 0; r < reps; r++) {
+              const out = new Float64Array(a.length);
+              for (let i = 0; i < a.length; i++) out[i] = a[i] + 1.0;
+              acc += out[0];
+            }
+            return { ck: acc, cnt: 0, cell: 0 };
+          };
+          return { state: { a: pair.a }, z: null, run };
         },
       }),
       row({ id: "addInto", ty: "f64", opClass: "elementwise", accelerated: true, memoryBound: true, ...denseInto2("f64", "ndarray/dense", "addInto", (x, y) => x + y) }),
@@ -2295,7 +2320,10 @@ export function buildFamilies() {
           applyPlan(b, 3, seeds.b, "lcg");
           const z = new Float64Array(1000 * 3);
           const run = twinBroadcast((x, y) => x + y, false);
-          return { state: { a, b, rows: 1000, cols: 3 }, z, run: (reps) => run({ a, b, rows: 1000, cols: 3 }, z, reps) };
+          // The print cannot reach the match-bound fresh array, so the
+          // rho cell reads 0.0; the twin aligns and the value law rides
+          // the checksum (both sides sum the product's first cell).
+          return { state: { a, b, rows: 1000, cols: 3 }, z, run: (reps) => { const res = run({ a, b, rows: 1000, cols: 3 }, z, reps); return { ck: res.ck, cnt: res.cnt, cell: 0 }; } };
         },
       },
     ],
@@ -2434,7 +2462,7 @@ export function buildFamilies() {
             pre: [
               `    let m = ${s.m};`,
               `    let shp: Array[i32] = [m, m];`,
-              `    let shp2: Array[i32] = [m];`,
+              `    let shp2: Array[i32] = [m, 1];`,
               `    let ma = match dense.from(spdData(m, ${seeds.a}), shp) { Ok(x) => x, Err(_) => return 1 };`,
               `    let mut bv: Array[f64] = Array.new(m, 0.0);`,
               `    fillLcgF64(bv, m, ${seeds.b});`,
@@ -2454,7 +2482,11 @@ export function buildFamilies() {
           const sp = makeSpd(s.m, seeds.a);
           applyPlan(sp.b, s.m, seeds.b, "lcg");
           const run = kind === "lu" ? twinLu(s.m) : twinChol(s.m);
-          return { state: { a: sp.a, b: sp.b }, z: null, run: (reps) => run({ a: sp.a, b: sp.b }, null, reps) };
+          // The print cannot reach the match-bound solution, so the rho
+          // cell reads 0.0; the twin aligns and the value law rides the
+          // checksum (both sides sum the solution's last cell) under
+          // the family's tolerance.
+          return { state: { a: sp.a, b: sp.b }, z: null, run: (reps) => { const res = run({ a: sp.a, b: sp.b }, null, reps); return { ck: res.ck, cnt: res.cnt, cell: 0 }; } };
         },
       });
     families.push({
@@ -2529,7 +2561,7 @@ export function buildFamilies() {
   // never enter the contract table; the contract generator reads them
   // only to file gaps.
   const PROBE_SIZES = [8, 64, 1000, 4096];
-  const probeMac = (id, callExpr, extraPre = [], imports = []) =>
+  const probeMac = (id, callExpr, extraPre = [], imports = [], kind = "mac") =>
     row({
       id, ty: "f64", opClass: "probe", probe: true, accelerated: false, memoryBound: false,
       sizes: PROBE_SIZES,
@@ -2553,8 +2585,27 @@ export function buildFamilies() {
       js: (n, seeds) => {
         const pair = makeF64Pair(n, seeds.a, seeds.b);
         const z = new Float64Array(n);
+        if (kind === "sum") {
+          // The read probes sum the row and answer the sum into the
+          // checksum (the rho print reads the constant cell), so the
+          // twin walks the same loop in the same order.
+          const run = (reps) => {
+            const a = pair.a;
+            let acc = 0;
+            for (let r = 0; r < reps; r++) {
+              let s = 0;
+              for (let i = 0; i < a.length; i++) s += a[i];
+              acc += s;
+            }
+            return { ck: acc, cnt: 0, cell: 0 };
+          };
+          return { state: { a: pair.a }, z: null, run };
+        }
         const run = twinBinInto((x, y) => x * 1.5 + y, false);
-        return { state: pair, z, run: (reps) => run(pair, z, reps) };
+        // The probe fns answer z[0] into the checksum and the rho print
+        // reads the constant cell; the twin aligns its cell to 0 while
+        // the checksum law (both sides sum z[0] per pass) stays.
+        return { state: pair, z, run: (reps) => { const res = run(pair, z, reps); return { ck: res.ck, cnt: res.cnt, cell: 0 }; } };
       },
     });
   const MAC_LEN_FN = [
@@ -2666,8 +2717,8 @@ export function buildFamilies() {
       probeMac("local-mac-len", `macLen(a, b, z)`),
       probeMac("local-mac-param", `macParam(a, b, z, n)`),
       probeMac("field-mac", `fieldMac(st)`, [`    let st = FieldTrio { d: a, e: b, z: z };`]),
-      probeMac("field-read", `fieldRead(st)`, [`    let st = FieldTrio { d: a, e: b, z: z };`]),
-      probeMac("local-read", `localRead(a)`),
+      probeMac("field-read", `fieldRead(st)`, [`    let st = FieldTrio { d: a, e: b, z: z };`], [], "sum"),
+      probeMac("local-read", `localRead(a)`, [], [], "sum"),
       probeMac("trait-mac", `traitMac(a, b, z)`, [], [`import "kernels/protocol";`]),
       {
         id: "div-i32",
@@ -2861,7 +2912,11 @@ function denseAlloc2(ty, mod, op, jsOp) {
     js: (n, seeds) => {
       const pair = f32 ? makeF32Pair(n, seeds.a, seeds.b) : makeF64Pair(n, seeds.a, seeds.b);
       const run = twinBinAlloc(jsOp, f32);
-      return { state: pair, z: null, run: (reps) => run(pair, null, reps) };
+      // The allocating driver's print cannot reach the match-bound
+      // fresh array, so its cell reads the constant 0.0; the twin
+      // aligns and the value law rides the checksum, which sums the
+      // same last element per pass on both sides.
+      return { state: pair, z: null, run: (reps) => { const res = run(pair, null, reps); return { ck: res.ck, cnt: res.cnt, cell: 0 }; } };
     },
   };
 }
@@ -2928,8 +2983,32 @@ function denseMatmulJs(ty, m, k, n2, seeds) {
   const f32 = ty === "f32";
   const mk = f32 ? makeF32Pair : makeF64Pair;
   const pair = mk(m * k, seeds.a, seeds.b);
-  const run = twinGemm(m, k, n2, f32);
-  return { state: pair, z: null, run: (reps) => run(pair, null, reps) };
+  // The rho body sums the fresh product's first cell and the print
+  // cannot reach it (match-bound in the body), so the twin is the
+  // plain reference triple loop over the same cell and answers the
+  // constant cell (the kernels' gemm family keeps twinGemm's own
+  // last-element convention, which its rho bodies match).
+  const run = (reps) => {
+    const a = pair.a;
+    const b = pair.b;
+    let acc = f32 ? 0.0 : 0.0;
+    for (let r = 0; r < reps; r++) {
+      const out = f32 ? new Float32Array(m * n2) : new Float64Array(m * n2);
+      for (let i = 0; i < m; i++) {
+        for (let t = 0; t < k; t++) {
+          const av = a[i * k + t];
+          for (let j = 0; j < n2; j++) {
+            const p = f32 ? fr(out[i * n2 + j] + fr(av * b[t * n2 + j])) : out[i * n2 + j] + av * b[t * n2 + j];
+            out[i * n2 + j] = p;
+          }
+        }
+      }
+      if (f32) acc = fr(acc + fr(out[0]));
+      else acc += out[0];
+    }
+    return { ck: acc, cnt: 0, cell: 0 };
+  };
+  return { state: pair, z: null, run };
 }
 
 /** The f32 2-D convolution row maker over kernels/convolve (valid with

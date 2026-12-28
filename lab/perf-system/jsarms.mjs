@@ -260,9 +260,9 @@ export function encodeF16Bits(x) {
   const f = Math.fround(x);
   const bits = float32Bits(f) | 0;
   const sign = (bits >>> 16) & 0x8000;
-  if (Number.isNaN(f)) return (sign >>> 16) | 0x7e00;
+  if (Number.isNaN(f)) return sign | 0x7e00;
   const abs = bits & 0x7fffffff;
-  if (abs === 0) return (sign >>> 16);
+  if (abs === 0) return sign;
   const exp = abs >> 23;
   const man = abs & 0x7fffff;
   let out = 0;
@@ -288,7 +288,7 @@ export function encodeF16Bits(x) {
     if (rem > half || (rem === half && (q & 1) === 1)) qq += 1;
     out = qq;
   }
-  return ((sign >>> 16) | out) & 0xffff;
+  return (sign | out) & 0xffff;
 }
 
 /** bf16 encode, RNE over the dropped 16 bits. */
@@ -296,13 +296,13 @@ export function encodeBf16Bits(x) {
   const f = Math.fround(x);
   const bits = float32Bits(f) | 0;
   const sign = (bits >>> 16) & 0x8000;
-  if (Number.isNaN(f)) return ((sign >>> 16) | 0x7fc0) & 0xffff;
+  if (Number.isNaN(f)) return (sign | 0x7fc0) & 0xffff;
   const abs = bits & 0x7fffffff;
-  if (abs === 0) return (sign >>> 16) & 0xffff;
+  if (abs === 0) return sign & 0xffff;
   let hi = abs >>> 16;
   const lo = abs & 0xffff;
   if (lo > 0x8000 || (lo === 0x8000 && (hi & 1) === 1)) hi += 1;
-  return ((sign >>> 16) | (hi & 0x7fff)) & 0xffff;
+  return (sign | (hi & 0x7fff)) & 0xffff;
 }
 
 export { decodeF16Bits as decodeF16Exact, decodeBf16Bits as decodeBf16Exact, encodeF16Bits as encodeF16Exact, encodeBf16Bits as encodeBf16Exact };

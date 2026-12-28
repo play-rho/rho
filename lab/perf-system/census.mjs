@@ -48,6 +48,7 @@
  */
 
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -79,6 +80,13 @@ const WARMUPS = Number(args.values.warmups);
 const WASMTIME_ROUNDS = Number(args.values.wasmtimeRounds);
 const SMOKE = args.values.smoke;
 const OUT = resolve(args.values.out);
+// The byte cache: the same generated source under the same build
+// compiles to the same module by construction (the driver generator is
+// deterministic in the registry), so the wasmtime phase reuses the V8
+// phase's bytes and the census pays each family's compile once.
+// Declared before the early-exit modes, whose compileSource calls
+// reach it.
+const wasmCache = new Map();
 const loadStart = osMod.loadavg();
 
 const compiler = await import(pathToFileURL(join(REPO, "packages/compiler/dist/src/index.js")).href);
@@ -93,6 +101,8 @@ const { familyDriverSource, parseDriverStdout } = await import(pathToFileURL(joi
 const timing = await import(pathToFileURL(join(LAB, "timing.mjs")).href);
 const contract = await import(pathToFileURL(join(LAB, "contract.mjs")).href);
 const hostbound = await import(pathToFileURL(join(LAB, "hostbound.mjs")).href);
+
+const compileScope = [{ dir: "/perf-system", dependencies: repoDependencyTable() }];
 
 function log(msg) {
   process.stdout.write(`${msg}\n`);
@@ -153,9 +163,12 @@ if (args.values.wasmtimeOnly) {
   const families = buildFamilies().filter((f) => !f.probeFamily && rec.families[f.id]);
   log(`wasmtime phase for ${families.length} families (${version})`);
   const wtCal = [];
+  // The standalone phase parses its own ops filter (the shared one is
+  // declared further down, after the early-exit blocks).
+  const wtOpFilter = args.values.ops ? args.values.ops.split(",").map((s) => s.trim()) : null;
   for (const family of families) {
-    const genOn = familyDriverSource(family, null, { opFilter });
-    const genOff = familyDriverSource(family, { features: [] }, { opFilter });
+    const genOn = familyDriverSource(family, null, { opFilter: wtOpFilter });
+    const genOff = familyDriverSource(family, { features: [] }, { opFilter: wtOpFilter });
     if (!genOn || !genOff) continue;
     const onWasm = compileSource(genOn.source, `${family.id}-on`, null);
     const offWasm = compileSource(genOff.source, `${family.id}-off`, { features: [] });
@@ -235,12 +248,13 @@ function calibration() {
   return calibrationReading();
 }
 
-const compileScope = [{ dir: "/perf-system", dependencies: repoDependencyTable() }];
 // The byte cache: the same generated source under the same build
 // compiles to the same module by construction (the driver generator is
 // deterministic in the registry), so the wasmtime phase reuses the V8
 // phase's bytes and the census pays each family's compile once.
-const wasmCache = new Map();
+// Declared before the early-exit modes, whose compileSource calls
+// reach it.
+
 function compileSource(source, tag, build) {
   const cacheKey = `${tag}|${build ? JSON.stringify(build) : "default"}`;
   const hit = wasmCache.get(cacheKey);
@@ -323,6 +337,10 @@ function buildJsSetup(family, opFilter, sizeFilter) {
           entry.lastValues = res;
           return res;
         },
+        // Twins whose body mutates persistent state name a reset; the
+        // timing loop calls it outside the timed span so the counting
+        // basis matches the rho pass (which re-fills at every main()).
+        reset: setup.reset,
         lastValues: null,
       };
       map.set(`${family.id}.${op.id}@n${size}`, entry);
@@ -513,6 +531,19 @@ if (args.values.plant) {
 if (!SMOKE) {
   log(`census: host boundary leg (copy vs zero-copy view)`);
   record.hostBoundary = await hostbound.measure({ compiler, log });
+  // The boundary stands alone as its own record too: the copy door and
+  // the zero-copy view door per byte, with the law beside them.
+  writeFileSync(
+    join(OUT, "perf-hostbound.json"),
+    `${JSON.stringify({
+      record: "perf-hostbound",
+      date: new Date().toISOString().slice(0, 10),
+      module: record.hostBoundary.module,
+      law: record.hostBoundary.law,
+      sizes: record.hostBoundary.sizes,
+    }, null, 2)}\n`,
+  );
+  log(`wrote ${join(OUT, "perf-hostbound.json")}`);
 } else {
   record.hostBoundary = { skipped: "smoke mode" };
 }

@@ -1,0 +1,6375 @@
+{
+  "table": "perf-contract — the per-operation contract generated from perf-census.json",
+  "generatedFrom": "lab/results/perf-census.json",
+  "rule": "the group's rule, spec/internals/numeric-surface.md section 18: floors 1 and 2 are the promise floors and hold the cut; the others are worked to and reported",
+  "floors": {
+    "parity": {
+      "bar": 1.1,
+      "baseline": "the JS TypedArray twin of the same work (whole call, allocation included), V8, same rounds",
+      "promise": true
+    },
+    "gain": {
+      "bar": 2.5,
+      "copyBar": 1.5,
+      "baseline": "the kernel's SIMD-off twin; the memory copy per byte for the memory-bound band",
+      "promise": true
+    },
+    "reference": {
+      "bar": 1.5,
+      "baseline": "the Rust-wasm reference (compute-heavy rows)",
+      "promise": false,
+      "status": "reference pending — a later wave"
+    },
+    "smallArray": {
+      "multiples": {
+        "elementwise": 3,
+        "reduction": 3,
+        "mask": 3,
+        "broadcast": 3,
+        "bytes": 3,
+        "smallint": 3,
+        "conversion": 3,
+        "complex": 3,
+        "matmul": 2,
+        "convolution": 2,
+        "fft": 2,
+        "sort": 3,
+        "linalg": 2,
+        "quant": 3,
+        "structural": 3
+      },
+      "baseline": "the probes' local-binding plain loop at the smallest harness size",
+      "promise": false
+    },
+    "mixedFraction": {
+      "f16bf16": 0.75,
+      "promise": false,
+      "status": "the int8/int16/f8 GEMM rows have no kernel this wave"
+    },
+    "conversion": {
+      "off": 2,
+      "on": 1.5,
+      "baseline": "the byte-window copy per byte",
+      "promise": false
+    }
+  },
+  "gapRule": "every compiler gap lands under the rows it affects, generated from the probes' measured taxes; a promise row that misses with no gap filed is itself a finding",
+  "rows": [
+    {
+      "family": "kernels-vector-f64",
+      "op": "add",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.5506615391406705,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 4.428015613275067,
+          "verdict": "pass (gain); wasmtime 5.07x"
+        },
+        "smallArray": {
+          "verdict": "miss (39.23x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.702208,
+        "on": 0.158583,
+        "js": 1.275207999991835,
+        "wasmtimeOff": 0.828667,
+        "wasmtimeOn": 0.163541
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "mul",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.09941566660177159,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 4.37579661567078,
+          "verdict": "pass (gain); wasmtime 5.09x"
+        },
+        "smallArray": {
+          "verdict": "miss (45.50x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.701042,
+        "on": 0.160209,
+        "js": 7.051624999992782,
+        "wasmtimeOff": 0.83125,
+        "wasmtimeOn": 0.16325
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "div",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.09618796593027833,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 4.1483104212860304,
+          "verdict": "pass (gain); wasmtime 5.09x"
+        },
+        "smallArray": {
+          "verdict": "miss (45.77x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.701583,
+        "on": 0.169125,
+        "js": 7.293875000003027,
+        "wasmtimeOff": 0.830417,
+        "wasmtimeOn": 0.163209
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "scale",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.6509800210298567,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.0920869435921006,
+          "verdict": "pass (copy floor, 0.39x per byte); wasmtime 5.16x"
+        },
+        "smallArray": {
+          "verdict": "miss (38.19x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.309541,
+        "on": 0.147958,
+        "js": 0.47550000000046566,
+        "wasmtimeOff": 0.723125,
+        "wasmtimeOn": 0.14025
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "addScalar",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.031285976207723123,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.467083142803346,
+          "verdict": "pass (copy floor, 0.39x per byte); wasmtime 3.48x"
+        },
+        "smallArray": {
+          "verdict": "miss (53.47x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.366875,
+        "on": 0.148708,
+        "js": 11.726500000004307,
+        "wasmtimeOff": 0.488208,
+        "wasmtimeOn": 0.140167
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "axpy",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.481071872223872,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.698255285826155,
+          "verdict": "pass (copy floor, 0.42x per byte); wasmtime 1.96x"
+        },
+        "smallArray": {
+          "verdict": "miss (33.65x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.271084,
+        "on": 0.159625,
+        "js": 0.5635000000038417,
+        "wasmtimeOff": 0.320917,
+        "wasmtimeOn": 0.164083
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "copy",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 3.877342440825799,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 3.2880304509943184e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.0404451514713275,
+          "verdict": "pass (copy floor, 0.38x per byte); wasmtime 3.84x"
+        },
+        "smallArray": {
+          "verdict": "miss (48.53x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.296291,
+        "on": 0.145209,
+        "js": 0.07641600001079496,
+        "wasmtimeOff": 0.557292,
+        "wasmtimeOn": 0.144958
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "fill",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7736747405118546,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.8377424657534247,
+          "verdict": "pass (copy floor, 0.36x per byte); wasmtime 1.96x"
+        },
+        "smallArray": {
+          "verdict": "miss (5.93x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.251541,
+        "on": 0.136875,
+        "js": 0.3251249999884749,
+        "wasmtimeOff": 0.237916,
+        "wasmtimeOn": 0.12125
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "sqrt",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 3980.4586280889935,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.006656772851562499,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 5.167043160599418,
+          "verdict": "pass (gain); wasmtime 1.08x"
+        },
+        "smallArray": {
+          "verdict": "miss (6907.97x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 136.330708,
+        "on": 26.384666,
+        "js": 0.0342499999969732,
+        "wasmtimeOff": 42.539125,
+        "wasmtimeOn": 39.491916
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "exp",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.47564089748533517,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.8763370598845376,
+          "verdict": "miss (gain 0.88x); wasmtime 1.05x"
+        },
+        "smallArray": {
+          "verdict": "miss (89.35x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 5.510042,
+        "on": 6.287583,
+        "js": 11.58445799999754,
+        "wasmtimeOff": 5.824667,
+        "wasmtimeOn": 5.563875
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "min",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.529980364532266,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.248293690415943,
+          "verdict": "miss (gain 2.25x); wasmtime 2.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (5.72x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.493125,
+        "on": 0.219333,
+        "js": 0.9304589999956079,
+        "wasmtimeOff": 0.446667,
+        "wasmtimeOn": 0.22375
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "sum",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.8354687621303745,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0643202046882156,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (8.83x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.527459,
+        "on": 0.495583,
+        "js": 0.6313329999975394,
+        "wasmtimeOff": 0.542666,
+        "wasmtimeOn": 0.525042
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "dot",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 20.10597988278771,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00003543830677379261,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 51.64558094101398,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (37.25x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 31.934167,
+        "on": 0.618333,
+        "js": 1.588292000000365,
+        "wasmtimeOff": 0.647084,
+        "wasmtimeOn": 1.226625
+      }
+    },
+    {
+      "family": "kernels-vector-f64",
+      "op": "map-neg",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.05003170474765094,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.005047508256365,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (104.20x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.257459,
+        "on": 0.256166,
+        "js": 5.145917000001646,
+        "wasmtimeOff": 0.319958,
+        "wasmtimeOn": 0.318417
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "add",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.04369733325045194,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.38103129657228,
+          "verdict": "pass (gain); wasmtime 8.15x"
+        },
+        "smallArray": {
+          "verdict": "miss (40.40x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.702959,
+        "on": 0.083875,
+        "js": 16.086999999999534,
+        "wasmtimeOff": 0.869708,
+        "wasmtimeOn": 0.106709
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "mul",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.034336616017545736,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.05994820143885,
+          "verdict": "pass (gain); wasmtime 8.37x"
+        },
+        "smallArray": {
+          "verdict": "miss (46.73x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.700208,
+        "on": 0.086875,
+        "js": 20.39245800000208,
+        "wasmtimeOff": 0.86875,
+        "wasmtimeOn": 0.103791
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "div",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.03578405710127665,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.02631428211385,
+          "verdict": "pass (gain); wasmtime 8.21x"
+        },
+        "smallArray": {
+          "verdict": "miss (47.97x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.700625,
+        "on": 0.087291,
+        "js": 19.579249999995227,
+        "wasmtimeOff": 0.869167,
+        "wasmtimeOn": 0.105875
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "scale",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.5367079186529632,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 3.8559384209806384,
+          "verdict": "pass (gain); wasmtime 8.29x"
+        },
+        "smallArray": {
+          "verdict": "miss (38.51x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.310083,
+        "on": 0.080417,
+        "js": 0.5777499999967404,
+        "wasmtimeOff": 0.76775,
+        "wasmtimeOn": 0.092667
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "axpy",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.44763336013433663,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 3.1901931649331345,
+          "verdict": "pass (gain); wasmtime 3.20x"
+        },
+        "smallArray": {
+          "verdict": "miss (34.62x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.268375,
+        "on": 0.084125,
+        "js": 0.5995419999962905,
+        "wasmtimeOff": 0.318875,
+        "wasmtimeOn": 0.099708
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "copy",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 8.674731117678327,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 3.983010031960227e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 4.727817587860266,
+          "verdict": "pass (gain); wasmtime 7.74x"
+        },
+        "smallArray": {
+          "verdict": "miss (37.37x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.358917,
+        "on": 0.075916,
+        "js": 0.04137500000069849,
+        "wasmtimeOff": 0.716125,
+        "wasmtimeOn": 0.0925
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "sqrt",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 146.15361779109682,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00094230546875,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.2855252867005342,
+          "verdict": "miss (copy floor, 175.90x per byte); wasmtime 1.07x"
+        },
+        "smallArray": {
+          "verdict": "miss (6831.46x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 19.298416,
+        "on": 67.589166,
+        "js": 0.1320419999974547,
+        "wasmtimeOff": 35.533542,
+        "wasmtimeOn": 33.115834
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "exp",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7199939736148853,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.45762340312261457,
+          "verdict": "miss (gain 0.46x); wasmtime 1.21x"
+        },
+        "smallArray": {
+          "verdict": "miss (94.07x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 6.542375,
+        "on": 14.296417,
+        "js": 9.086708000002545,
+        "wasmtimeOff": 6.527042,
+        "wasmtimeOn": 5.383042
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "sum",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.2416079289588917,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.783626936158297,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (3.31x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.498125,
+        "on": 0.635666,
+        "js": 2.061708000008366,
+        "wasmtimeOff": 0.51,
+        "wasmtimeOn": 0.5255
+      }
+    },
+    {
+      "family": "kernels-vectorf32",
+      "op": "dot",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.2970422437778474,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (47.75x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.618417,
+        "on": 0.618417,
+        "js": 2.0819160000100965,
+        "wasmtimeOff": 0.646708,
+        "wasmtimeOn": 1.226917
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "add",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.2079333755057688,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 7.899891246448864e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.770497862431776,
+          "verdict": "pass (gain); wasmtime 3.06x"
+        },
+        "smallArray": {
+          "verdict": "miss (34.40x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.711875,
+        "on": 0.081167,
+        "js": 0.5893330000108108,
+        "wasmtimeOff": 0.714208,
+        "wasmtimeOn": 0.23325
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "mul",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.2029293089922157,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 7.893876509232955e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.732512460409044,
+          "verdict": "pass (gain); wasmtime 4.91x"
+        },
+        "smallArray": {
+          "verdict": "miss (40.30x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.711333,
+        "on": 0.081458,
+        "js": 0.5913339999970049,
+        "wasmtimeOff": 0.714292,
+        "wasmtimeOn": 0.145583
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "copy",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 8.589774534536627,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 3.4752974076704545e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 4.006370974963859,
+          "verdict": "pass (gain); wasmtime 5.43x"
+        },
+        "smallArray": {
+          "verdict": "miss (31.89x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.313166,
+        "on": 0.078167,
+        "js": 0.036458000002312474,
+        "wasmtimeOff": 0.481959,
+        "wasmtimeOn": 0.088792
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "addScalar",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.9734693877446945,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 6.338870431893688,
+          "verdict": "pass (gain); wasmtime 5.02x"
+        },
+        "smallArray": {
+          "verdict": "miss (31.55x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.477,
+        "on": 0.07525,
+        "js": 0.4900000000052387,
+        "wasmtimeOff": 0.480042,
+        "wasmtimeOn": 0.095666
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "divScalar",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7466797723896569,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.7702552411203542,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (32.79x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.360833,
+        "on": 0.468459,
+        "js": 0.4832499999902211,
+        "wasmtimeOff": 0.939209,
+        "wasmtimeOn": 0.939167
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "min",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.6436655450081283,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.5468190476190475,
+          "verdict": "pass (gain); wasmtime 4.30x"
+        },
+        "smallArray": {
+          "verdict": "miss (6.29x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.267416,
+        "on": 0.105,
+        "js": 0.4154580000031274,
+        "wasmtimeOff": 0.470333,
+        "wasmtimeOn": 0.1095
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "countEq",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.5009679796160774,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.650063657278149,
+          "verdict": "pass (gain); wasmtime 7.35x"
+        },
+        "smallArray": {
+          "verdict": "miss (6.06x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.237292,
+        "on": 0.089542,
+        "js": 0.473666999998386,
+        "wasmtimeOff": 0.466917,
+        "wasmtimeOn": 0.0635
+      }
+    },
+    {
+      "family": "kernels-intvector",
+      "op": "sum",
+      "dtype": "i32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7485058532867527,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9989628586780405,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (3.38x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.239834,
+        "on": 0.240083,
+        "js": 0.32041700000991113,
+        "wasmtimeOff": 0.242375,
+        "wasmtimeOn": 0.236459
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "sum",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.6552613889434008,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9998961896664228,
+          "verdict": "miss (gain 1.00x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (57.56x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.404542,
+        "on": 0.404584,
+        "js": 0.6173750000016298,
+        "wasmtimeOff": 0.635333,
+        "wasmtimeOn": 0.638209
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "sumSequential",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.9848005636416814,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.002330840323029,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (54.49x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.591291,
+        "on": 0.589916,
+        "js": 0.6004169999796432,
+        "wasmtimeOff": 0.58375,
+        "wasmtimeOn": 0.583417
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "product",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.5008788348380512,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0021725759409534,
+          "verdict": "miss (gain 1.00x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (54.64x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.404084,
+        "on": 0.403208,
+        "js": 0.8067499999888241,
+        "wasmtimeOff": 0.633959,
+        "wasmtimeOn": 0.632208
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "mean",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7284186915972385,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0006664764621969,
+          "verdict": "miss (gain 1.00x); wasmtime 1.16x"
+        },
+        "smallArray": {
+          "verdict": "miss (55.10x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.438417,
+        "on": 0.438125,
+        "js": 0.6018749999930151,
+        "wasmtimeOff": 0.723917,
+        "wasmtimeOn": 0.625917
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "norm2",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.2386805982839173,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 8.386785333806819e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9952813851103535,
+          "verdict": "miss (gain 1.00x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (880.89x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.75575,
+        "on": 0.759333,
+        "js": 0.6101249999774154,
+        "wasmtimeOff": 0.982041,
+        "wasmtimeOn": 0.982708
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "argmin",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.5161693436641221,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 8.064963600852272e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9987398081814897,
+          "verdict": "miss (gain 1.00x); wasmtime 0.77x"
+        },
+        "smallArray": {
+          "verdict": "miss (54.48x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.72675,
+        "on": 0.727667,
+        "js": 0.4793329999956768,
+        "wasmtimeOff": 0.730917,
+        "wasmtimeOn": 0.955416
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "count",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7456887006689299,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0565680594719304,
+          "verdict": "miss (gain 1.06x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (52.29x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.515209,
+        "on": 0.487625,
+        "js": 0.6909169999998994,
+        "wasmtimeOff": 0.714292,
+        "wasmtimeOn": 0.717291
+      }
+    },
+    {
+      "family": "kernels-reduce-f64",
+      "op": "dot",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.5851502613878499,
+          "verdict": "miss",
+          "gap": {
+            "tag": "integer division walk",
+            "evidence": {
+              "tag": "integer division walk",
+              "probe": "div-i32",
+              "rowPerCell": 0.0000010849920099431819,
+              "probePerCell": 0.0000013855901544744318,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 6.028608842329546e-7,
+              "rowExcess": 3.0226273970170464e-7,
+              "note": "the row's hot walk pays the checked integer division"
+            },
+            "note": "the row's hot walk pays the checked integer division",
+            "also": [
+              "field-path access"
+            ]
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.003935823385958,
+          "verdict": "miss (gain 1.00x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (57.71x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.977708,
+        "on": 0.973875,
+        "js": 0.6167919999861624,
+        "wasmtimeOff": 0.980542,
+        "wasmtimeOn": 0.983459
+      }
+    },
+    {
+      "family": "kernels-mask-f64",
+      "op": "eq",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "mask",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.149412176727529,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 0.0000010344071821732955,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9971480256014446,
+          "verdict": "miss (copy floor, 2.43x per byte); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (51.58x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.932125,
+        "on": 0.934791,
+        "js": 0.8109579999872949,
+        "wasmtimeOff": 1.20575,
+        "wasmtimeOn": 1.209334
+      }
+    },
+    {
+      "family": "kernels-mask-f64",
+      "op": "lt",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "mask",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.5631410856983596,
+          "verdict": "miss",
+          "gap": {
+            "tag": "integer division walk",
+            "evidence": {
+              "tag": "integer division walk",
+              "probe": "div-i32",
+              "rowPerCell": 0.0000015648115678267045,
+              "probePerCell": 0.0000013855901544744318,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 6.028608842329546e-7,
+              "rowExcess": 7.820822975852273e-7,
+              "note": "the row's hot walk pays the checked integer division"
+            },
+            "note": "the row's hot walk pays the checked integer division",
+            "also": [
+              "field-path access"
+            ]
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9475835689272708,
+          "verdict": "miss (copy floor, 3.87x per byte); wasmtime 1.01x"
+        },
+        "smallArray": {
+          "verdict": "miss (53.22x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.410083,
+        "on": 1.488083,
+        "js": 0.9020829999935813,
+        "wasmtimeOff": 1.384709,
+        "wasmtimeOn": 1.377375
+      }
+    },
+    {
+      "family": "kernels-mask-f64",
+      "op": "select",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "mask",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.910879041085685,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0022976710498528,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (54.29x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.381083,
+        "on": 1.377917,
+        "js": 1.516208999993978,
+        "wasmtimeOff": 1.4995,
+        "wasmtimeOn": 1.492166
+      }
+    },
+    {
+      "family": "kernels-mask-f64",
+      "op": "countMask",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "mask",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7807027063274372,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0059222039800098,
+          "verdict": "miss (gain 1.01x); wasmtime 1.01x"
+        },
+        "smallArray": {
+          "verdict": "pass (1.82x <= 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.446042,
+        "on": 0.443416,
+        "js": 0.5713339999783784,
+        "wasmtimeOff": 0.728666,
+        "wasmtimeOn": 0.718542
+      }
+    },
+    {
+      "family": "kernels-broadcast-f64",
+      "op": "add",
+      "dtype": "f64",
+      "sizes": [
+        64,
+        4096,
+        16384,
+        3000
+      ],
+      "bulk": 16384,
+      "class": "broadcast",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.6422944554969496,
+          "verdict": "miss",
+          "gap": {
+            "tag": "integer division walk",
+            "evidence": {
+              "tag": "integer division walk",
+              "probe": "div-i32",
+              "rowPerCell": 0.0000011456248779296875,
+              "probePerCell": 0.0000013855901544744318,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 6.028608842329546e-7,
+              "rowExcess": 3.6289560768821025e-7,
+              "note": "the row's hot walk pays the checked integer division"
+            },
+            "note": "the row's hot walk pays the checked integer division",
+            "also": [
+              "field-path access"
+            ]
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.8705394167777842,
+          "verdict": "miss (copy floor, 7.01x per byte at the copy's nearest measured size n=4096); wasmtime 0.92x"
+        },
+        "smallArray": {
+          "verdict": "miss (283.35x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 9.384959,
+        "on": 10.780625,
+        "js": 5.714540999993915,
+        "wasmtimeOff": 10.619583,
+        "wasmtimeOn": 11.484125
+      }
+    },
+    {
+      "family": "kernels-broadcast-f64",
+      "op": "mul",
+      "dtype": "f64",
+      "sizes": [
+        64,
+        4096,
+        16384,
+        3000
+      ],
+      "bulk": 16384,
+      "class": "broadcast",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.16749962070837382,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.000341966276241,
+          "verdict": "miss (copy floor, 6.10x per byte at the copy's nearest measured size n=4096); wasmtime 0.93x"
+        },
+        "smallArray": {
+          "verdict": "miss (284.50x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 9.38425,
+        "on": 9.381042,
+        "js": 56.02550000001793,
+        "wasmtimeOff": 10.098708,
+        "wasmtimeOn": 10.888292
+      }
+    },
+    {
+      "family": "kernels-bytes",
+      "op": "fill",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "bytes",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.3730179226286259,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9848181818181819,
+          "verdict": "pass (copy floor, 0.06x per byte); wasmtime 1.02x"
+        },
+        "smallArray": {
+          "verdict": "miss (23.51x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.021666,
+        "on": 0.022,
+        "js": 0.058082999999896856,
+        "wasmtimeOff": 0.023583,
+        "wasmtimeOn": 0.023167
+      }
+    },
+    {
+      "family": "kernels-bytes",
+      "op": "copy",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "bytes",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 37.66657104701093,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 4.3714155717329547e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 15.835859296482411,
+          "verdict": "pass (gain); wasmtime 19.49x"
+        },
+        "smallArray": {
+          "verdict": "miss (25.99x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.393917,
+        "on": 0.024875,
+        "js": 0.010457999999744061,
+        "wasmtimeOff": 0.864209,
+        "wasmtimeOn": 0.044333
+      }
+    },
+    {
+      "family": "kernels-bytes",
+      "op": "add",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "bytes",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.7202255240019806,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 0.0000010286265980113635,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 32.194644159633214,
+          "verdict": "pass (gain); wasmtime 26.94x"
+        },
+        "smallArray": {
+          "verdict": "miss (38.30x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.926916,
+        "on": 0.028791,
+        "js": 0.5388339999999516,
+        "wasmtimeOff": 1.160667,
+        "wasmtimeOn": 0.043084
+      }
+    },
+    {
+      "family": "kernels-bytes",
+      "op": "pack",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "bytes",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 3.8457729442458928,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000004140449662642045,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 94.75662222222222,
+          "verdict": "pass (gain); wasmtime 67.29x"
+        },
+        "smallArray": {
+          "verdict": "miss (57.38x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 3.731042,
+        "on": 0.039375,
+        "js": 0.9701669999999467,
+        "wasmtimeOff": 3.423459,
+        "wasmtimeOn": 0.050875
+      }
+    },
+    {
+      "family": "kernels-smallint-byte",
+      "op": "addWrap",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "smallint",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.6007797107896744,
+          "verdict": "miss",
+          "gap": {
+            "tag": "integer division walk",
+            "evidence": {
+              "tag": "integer division walk",
+              "probe": "div-i32",
+              "rowPerCell": 0.000001231661709872159,
+              "probePerCell": 0.0000013855901544744318,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 6.028608842329546e-7,
+              "rowExcess": 4.4893243963068177e-7,
+              "note": "the row's hot walk pays the checked integer division"
+            },
+            "note": "the row's hot walk pays the checked integer division",
+            "also": [
+              "field-path access"
+            ]
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0007141034530327,
+          "verdict": "miss (copy floor, 2.89x per byte); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (102.95x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.109875,
+        "on": 1.109083,
+        "js": 0.6933339999995951,
+        "wasmtimeOff": 1.326958,
+        "wasmtimeOn": 1.328375
+      }
+    },
+    {
+      "family": "kernels-smallint-byte",
+      "op": "satAdd",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "smallint",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.860889563047219,
+          "verdict": "miss",
+          "gap": {
+            "tag": "integer division walk",
+            "evidence": {
+              "tag": "integer division walk",
+              "probe": "div-i32",
+              "rowPerCell": 0.0000018147782759232954,
+              "probePerCell": 0.0000013855901544744318,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 6.028608842329546e-7,
+              "rowExcess": 0.0000010320490056818181,
+              "note": "the row's hot walk pays the checked integer division"
+            },
+            "note": "the row's hot walk pays the checked integer division",
+            "also": []
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9889627620973594,
+          "verdict": "miss (copy floor, 4.30x per byte); wasmtime 0.97x"
+        },
+        "smallArray": {
+          "verdict": "miss (105.50x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.635333,
+        "on": 1.653584,
+        "js": 0.878791000000092,
+        "wasmtimeOff": 1.679292,
+        "wasmtimeOn": 1.734209
+      }
+    },
+    {
+      "family": "kernels-smallint-byte",
+      "op": "widen",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "smallint",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.0689602286889601,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0014967580221241,
+          "verdict": "pass (copy floor, 1.30x per byte); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (43.38x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.501833,
+        "on": 0.501083,
+        "js": 0.46945899999991525,
+        "wasmtimeOff": 0.638125,
+        "wasmtimeOn": 0.637333
+      }
+    },
+    {
+      "family": "kernels-smallint-byte",
+      "op": "q15Mul",
+      "dtype": "byte",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4094
+      ],
+      "bulk": 4096,
+      "class": "smallint",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.3853513341137906,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 8.098721590909091e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9994302993119769,
+          "verdict": "miss (copy floor, 1.90x per byte); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (28.38x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.729792,
+        "on": 0.730208,
+        "js": 0.5267919999996593,
+        "wasmtimeOff": 0.772791,
+        "wasmtimeOn": 0.776625
+      }
+    },
+    {
+      "family": "kernels-convert",
+      "op": "f16ToF32",
+      "dtype": "f16/bf16/f8",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "conversion",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.15463549394261517,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.5443662470175268,
+          "verdict": "miss (copy floor, 1.95x per byte); wasmtime 1.70x"
+        },
+        "smallArray": {
+          "verdict": "miss (32.19x > 3x)"
+        },
+        "conversion": {
+          "verdict": "off 15.50x (<= 2x), on 10.04x (<= 1.5x)"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.156667,
+        "on": 0.748959,
+        "js": 7.479957999999897,
+        "wasmtimeOff": 1.178917,
+        "wasmtimeOn": 0.691791
+      }
+    },
+    {
+      "family": "kernels-convert",
+      "op": "f32ToF16",
+      "dtype": "f16/bf16/f8",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "conversion",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.19801154535581272,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.7081454754876673,
+          "verdict": "miss (copy floor, 2.56x per byte); wasmtime 1.67x"
+        },
+        "smallArray": {
+          "verdict": "miss (37.86x > 3x)"
+        },
+        "conversion": {
+          "verdict": "off 22.50x (<= 2x), on 13.17x (<= 1.5x)"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.67875,
+        "on": 0.982791,
+        "js": 8.478041000000303,
+        "wasmtimeOff": 1.597291,
+        "wasmtimeOn": 0.956917
+      }
+    },
+    {
+      "family": "kernels-convert",
+      "op": "bf16ToF32",
+      "dtype": "f16/bf16/f8",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "conversion",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.18951882188915062,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.8237021459285045,
+          "verdict": "miss (copy floor, 1.55x per byte); wasmtime 1.96x"
+        },
+        "smallArray": {
+          "verdict": "miss (33.86x > 3x)"
+        },
+        "conversion": {
+          "verdict": "off 14.57x (<= 2x), on 7.99x (<= 1.5x)"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.087459,
+        "on": 0.596292,
+        "js": 5.738000000000284,
+        "wasmtimeOff": 1.072291,
+        "wasmtimeOn": 0.546791
+      }
+    },
+    {
+      "family": "kernels-convert",
+      "op": "f32ToBf16",
+      "dtype": "f16/bf16/f8",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "conversion",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.1292005327053225,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.5024956813299077,
+          "verdict": "miss (copy floor, 1.61x per byte); wasmtime 1.92x"
+        },
+        "smallArray": {
+          "verdict": "miss (33.58x > 3x)"
+        },
+        "conversion": {
+          "verdict": "off 12.44x (<= 2x), on 8.28x (<= 1.5x)"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.928042,
+        "on": 0.617667,
+        "js": 7.182958000000326,
+        "wasmtimeOff": 1.160541,
+        "wasmtimeOn": 0.604625
+      }
+    },
+    {
+      "family": "kernels-convert",
+      "op": "f8e4m3ToF32",
+      "dtype": "f16/bf16/f8",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "conversion",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.2395600705867559,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.249644832065318,
+          "verdict": "miss (copy floor, 1.75x per byte); wasmtime 3.81x"
+        },
+        "smallArray": {
+          "verdict": "miss (36.66x > 3x)"
+        },
+        "conversion": {
+          "verdict": "off 20.31x (<= 2x), on 9.03x (<= 1.5x)"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.515417,
+        "on": 0.673625,
+        "js": 6.325832999999875,
+        "wasmtimeOff": 2.405,
+        "wasmtimeOn": 0.631458
+      }
+    },
+    {
+      "family": "kernels-cmath-c128",
+      "op": "mulC128",
+      "dtype": "complex128",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096
+      ],
+      "bulk": 4096,
+      "class": "complex",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.6914448507877871,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.5666299954200289,
+          "verdict": "miss (gain 0.57x); wasmtime 0.49x"
+        },
+        "smallArray": {
+          "verdict": "miss (48.59x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.320083,
+        "on": 2.329709,
+        "js": 1.909166000001278,
+        "wasmtimeOff": 2.642667,
+        "wasmtimeOn": 5.362625
+      }
+    },
+    {
+      "family": "kernels-cmath-c128",
+      "op": "macC128",
+      "dtype": "complex128",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096
+      ],
+      "bulk": 4096,
+      "class": "complex",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.0638811545778173,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.6315338026234554,
+          "verdict": "miss (gain 0.63x); wasmtime 0.53x"
+        },
+        "smallArray": {
+          "verdict": "miss (63.62x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.894417,
+        "on": 2.999708,
+        "js": 1.780666000002384,
+        "wasmtimeOff": 3.638875,
+        "wasmtimeOn": 6.904459
+      }
+    },
+    {
+      "family": "kernels-cmath-c128",
+      "op": "magnitudeC128",
+      "dtype": "complex128",
+      "sizes": [
+        8,
+        64,
+        1000,
+        4096
+      ],
+      "bulk": 4096,
+      "class": "complex",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 2161.390891330862,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.0016724946910511363,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 45.69338973198916,
+          "verdict": "pass (gain); wasmtime 80.28x"
+        },
+        "smallArray": {
+          "verdict": "miss (12355.19x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1507.118416,
+        "on": 32.983292,
+        "js": 0.6972909999967669,
+        "wasmtimeOff": 2077.0865,
+        "wasmtimeOn": 25.872708
+      }
+    },
+    {
+      "family": "kernels-conv-f32",
+      "op": "fir-32x4096",
+      "dtype": "f32",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "convolution",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.1834835853928476,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00005385233154296875,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.5066853877738536,
+          "verdict": "miss (gain 0.51x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (281807.72x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 4.411583,
+        "on": 8.70675,
+        "js": 3.727624999999989,
+        "wasmtimeOff": 5.149208,
+        "wasmtimeOn": 5.150375
+      }
+    },
+    {
+      "family": "kernels-conv-f32",
+      "op": "conv2dValid-64x64x3x3",
+      "dtype": "f32",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "convolution",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.4915480353352453,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000017951456705729165,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.028899679628381,
+          "verdict": "miss (gain 1.03x); wasmtime 1.03x"
+        },
+        "smallArray": {
+          "verdict": "miss (93939.46x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 4.41175,
+        "on": 4.287833,
+        "js": 2.9578330000001642,
+        "wasmtimeOff": 4.989292,
+        "wasmtimeOn": 4.841125
+      }
+    },
+    {
+      "family": "kernels-conv-f32",
+      "op": "conv2dValid-128x128x3x3",
+      "dtype": "f32",
+      "sizes": [
+        16384
+      ],
+      "bulk": 16384,
+      "class": "convolution",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.5178915682857084,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00001859792073567708,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.040769353556565,
+          "verdict": "miss (gain 1.04x); wasmtime 1.03x"
+        },
+        "smallArray": {
+          "verdict": "miss (389289.56x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 4.570625,
+        "on": 4.391583,
+        "js": 3.0111669999998867,
+        "wasmtimeOff": 5.126209,
+        "wasmtimeOn": 4.967917
+      }
+    },
+    {
+      "family": "kernels-conv-f32",
+      "op": "conv2dSame-64x64x5x5",
+      "dtype": "f32",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "convolution",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7583436114875101,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.999193918418547,
+          "verdict": "miss (gain 1.00x); wasmtime 1.10x"
+        },
+        "smallArray": {
+          "verdict": "miss (263954.87x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 8.264208,
+        "on": 8.270875,
+        "js": 10.897709000000077,
+        "wasmtimeOff": 10.477666,
+        "wasmtimeOn": 9.484542
+      }
+    },
+    {
+      "family": "kernels-gemm",
+      "op": "matmul-f64-64",
+      "dtype": "f64/f32",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.409179918976789,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00007218492024739582,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.516307087287009,
+          "verdict": "pass (gain); wasmtime 9.83x"
+        },
+        "smallArray": {
+          "verdict": "miss (377741.63x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 8.870083,
+        "on": 1.041541,
+        "js": 6.294500000000426,
+        "wasmtimeOff": 9.078917,
+        "wasmtimeOn": 0.923375
+      }
+    },
+    {
+      "family": "kernels-gemm",
+      "op": "matmul-f64-128",
+      "dtype": "f64/f32",
+      "sizes": [
+        16384
+      ],
+      "bulk": 16384,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.3576773951111838,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00013782437133789063,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.192393577750327,
+          "verdict": "pass (gain); wasmtime 9.72x"
+        },
+        "smallArray": {
+          "verdict": "miss (2884924.05x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 9.032458,
+        "on": 1.102542,
+        "js": 6.652874999999767,
+        "wasmtimeOff": 9.585417,
+        "wasmtimeOn": 0.986458
+      }
+    },
+    {
+      "family": "kernels-gemm",
+      "op": "matmul-f64-ns",
+      "dtype": "f64/f32",
+      "sizes": [
+        6240
+      ],
+      "bulk": 6240,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.5352956878050106,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000019786992521367522,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 6.825785265904565,
+          "verdict": "pass (gain); wasmtime 7.21x"
+        },
+        "smallArray": {
+          "verdict": "miss (157743.98x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 7.40825,
+        "on": 1.085333,
+        "js": 4.82529199999999,
+        "wasmtimeOff": 7.553083,
+        "wasmtimeOn": 1.047625
+      }
+    },
+    {
+      "family": "kernels-gemm",
+      "op": "matmulF32-64",
+      "dtype": "f64/f32",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.6367300436781259,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 16.880681818181817,
+          "verdict": "pass (gain); wasmtime 18.31x"
+        },
+        "smallArray": {
+          "verdict": "miss (379569.30x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 8.913,
+        "on": 0.528,
+        "js": 13.998082999999951,
+        "wasmtimeOff": 9.066208,
+        "wasmtimeOn": 0.495125
+      }
+    },
+    {
+      "family": "kernels-gemm",
+      "op": "matmulF32-128",
+      "dtype": "f64/f32",
+      "sizes": [
+        16384
+      ],
+      "bulk": 16384,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.5261796847635694,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 16.39555798090041,
+          "verdict": "pass (gain); wasmtime 17.05x"
+        },
+        "smallArray": {
+          "verdict": "miss (2878855.55x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 9.013458,
+        "on": 0.54975,
+        "js": 17.13000000000011,
+        "wasmtimeOff": 9.458625,
+        "wasmtimeOn": 0.554709
+      }
+    },
+    {
+      "family": "kernels-gemm",
+      "op": "matmulF32-rem",
+      "dtype": "f64/f32",
+      "sizes": [
+        4095
+      ],
+      "bulk": 4095,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.7570334219215366,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 3.6299590976774647,
+          "verdict": "pass (gain); wasmtime 3.48x"
+        },
+        "smallArray": {
+          "verdict": "miss (50039.03x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 4.700042,
+        "on": 1.294792,
+        "js": 6.2085000000001855,
+        "wasmtimeOff": 4.682708,
+        "wasmtimeOn": 1.346541
+      }
+    },
+    {
+      "family": "kernels-gemm",
+      "op": "plain-loop-f64-64",
+      "dtype": "f64/f32",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "matmul",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.4255589370127216,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9959265480031838,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (113656.79x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 2.668875,
+        "on": 2.679791,
+        "js": 6.271458000000166,
+        "wasmtimeOff": 2.577791,
+        "wasmtimeOn": 2.553625
+      }
+    },
+    {
+      "family": "kernels-mixed",
+      "op": "gemmF16-64",
+      "dtype": "f16/bf16",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "mixed-gemm",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.28858210937756545,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.5955087599787245,
+          "verdict": "miss (gain 1.60x); wasmtime 1.63x"
+        },
+        "smallArray": {
+          "verdict": "miss (932799.11x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "miss (26.001x > 0.75x of the same-shape f32 kernel)"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 21.903875,
+        "on": 13.728458,
+        "js": 75.90170799999987,
+        "wasmtimeOff": 23.341125,
+        "wasmtimeOn": 14.35375
+      }
+    },
+    {
+      "family": "kernels-mixed",
+      "op": "gemmBf16-64",
+      "dtype": "f16/bf16",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "mixed-gemm",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.052082770999587594,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.5233177821010307,
+          "verdict": "miss (gain 0.52x); wasmtime 0.70x"
+        },
+        "smallArray": {
+          "verdict": "miss (228603.56x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "miss (19.427x > 0.75x of the same-shape f32 kernel)"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 5.368041,
+        "on": 10.257708,
+        "js": 103.06750000000011,
+        "wasmtimeOff": 7.463625,
+        "wasmtimeOn": 10.611792
+      }
+    },
+    {
+      "family": "kernels-quant",
+      "op": "quantI8",
+      "dtype": "f32/i8",
+      "sizes": [
+        1000,
+        4096
+      ],
+      "bulk": 4096,
+      "class": "quant",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.26632784646894353,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9975693894606362,
+          "verdict": "miss (gain 1.00x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (2121.17x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.316625,
+        "on": 1.319833,
+        "js": 4.943624999999884,
+        "wasmtimeOff": 1.441834,
+        "wasmtimeOn": 1.445208
+      }
+    },
+    {
+      "family": "kernels-quant",
+      "op": "dequantI8",
+      "dtype": "f32/i8",
+      "sizes": [
+        1000,
+        4096
+      ],
+      "bulk": 4096,
+      "class": "quant",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.2239521203834267,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 9.928855202414773e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0002336500838458,
+          "verdict": "miss (gain 1.00x); wasmtime 0.99x"
+        },
+        "smallArray": {
+          "verdict": "miss (1418.57x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.894709,
+        "on": 0.8945,
+        "js": 0.7309999999997672,
+        "wasmtimeOff": 1.017958,
+        "wasmtimeOn": 1.031958
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "add",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.0651577335623879,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.153644319676152,
+          "verdict": "pass (copy floor, 1.26x per byte); wasmtime 2.15x"
+        },
+        "smallArray": {
+          "verdict": "miss (162.47x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.044875,
+        "on": 0.485166,
+        "js": 0.9809580000001006,
+        "wasmtimeOff": 1.082625,
+        "wasmtimeOn": 0.502708
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "mul",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.14773623410613904,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.029294935451837,
+          "verdict": "pass (copy floor, 1.31x per byte); wasmtime 2.15x"
+        },
+        "smallArray": {
+          "verdict": "miss (167.90x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.02175,
+        "on": 0.5035,
+        "js": 6.916042000000743,
+        "wasmtimeOff": 1.084458,
+        "wasmtimeOn": 0.505083
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "addScalar",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.8487037516182085,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.2602458836443469,
+          "verdict": "pass (copy floor, 1.19x per byte); wasmtime 1.23x"
+        },
+        "smallArray": {
+          "verdict": "miss (124.13x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.574042,
+        "on": 0.4555,
+        "js": 0.6763749999990978,
+        "wasmtimeOff": 0.578292,
+        "wasmtimeOn": 0.470709
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "addInto",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.1914910105353316,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 7.848566228693183e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 4.388305298231027,
+          "verdict": "pass (gain); wasmtime 3.99x"
+        },
+        "smallArray": {
+          "verdict": "miss (80.90x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.70725,
+        "on": 0.161167,
+        "js": 0.5935840000020107,
+        "wasmtimeOff": 0.7325,
+        "wasmtimeOn": 0.1835
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "mulAddInto",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 2.133294944954837,
+          "verdict": "miss",
+          "gap": {
+            "tag": "integer division walk",
+            "evidence": {
+              "tag": "integer division walk",
+              "probe": "div-i32",
+              "rowPerCell": 0.000001628067294034091,
+              "probePerCell": 0.0000013855901544744318,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 6.028608842329546e-7,
+              "rowExcess": 8.453380237926138e-7,
+              "note": "the row's hot walk pays the checked integer division"
+            },
+            "note": "the row's hot walk pays the checked integer division",
+            "also": []
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0618224665005869,
+          "verdict": "miss (copy floor, 3.60x per byte); wasmtime 1.02x"
+        },
+        "smallArray": {
+          "verdict": "miss (61.70x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.467084,
+        "on": 1.381666,
+        "js": 0.6877079999976559,
+        "wasmtimeOff": 1.499334,
+        "wasmtimeOn": 1.470542
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "scaleInPlace",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.8635733561654322,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.764567109810839,
+          "verdict": "pass (copy floor, 0.36x per byte); wasmtime 1.68x"
+        },
+        "smallArray": {
+          "verdict": "miss (33.91x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.246083,
+        "on": 0.139458,
+        "js": 0.28495900000052643,
+        "wasmtimeOff": 0.25325,
+        "wasmtimeOn": 0.150459
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "sum",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.8230690010280899,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9916459536080426,
+          "verdict": "miss (gain 0.99x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (5.98x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.4995,
+        "on": 0.503708,
+        "js": 0.6068750000013097,
+        "wasmtimeOff": 0.526833,
+        "wasmtimeOn": 0.524959
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "dot",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.9550420094846999,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9972421574369102,
+          "verdict": "miss (gain 1.00x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (60.74x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.602791,
+        "on": 0.604458,
+        "js": 0.6311669999995502,
+        "wasmtimeOff": 0.595458,
+        "wasmtimeOn": 0.593916
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "min",
+      "dtype": "f64",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.5383566774568233,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.0507654892877825,
+          "verdict": "miss (gain 2.05x); wasmtime 1.99x"
+        },
+        "smallArray": {
+          "verdict": "miss (8.28x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.442709,
+        "on": 0.215875,
+        "js": 0.82233400000041,
+        "wasmtimeOff": 0.44725,
+        "wasmtimeOn": 0.225042
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "transpose-64",
+      "dtype": "f64",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "structural",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 4.790076812630811,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00000385734033203125,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0129506555660315,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (20185.35x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 7.899833,
+        "on": 7.798833,
+        "js": 1.6492079999989073,
+        "wasmtimeOff": 8.003833,
+        "wasmtimeOn": 8.447333
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "matmul-64",
+      "dtype": "f64",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.6181174522346004,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.158153133325612,
+          "verdict": "pass (gain); wasmtime 9.23x"
+        },
+        "smallArray": {
+          "verdict": "miss (374913.24x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 8.803667,
+        "on": 1.079125,
+        "js": 14.242709000001923,
+        "wasmtimeOff": 9.174917,
+        "wasmtimeOn": 0.9945
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "matmul-128",
+      "dtype": "f64",
+      "sizes": [
+        16384
+      ],
+      "bulk": 16384,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.5824033333872197,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 8.030694132056565,
+          "verdict": "pass (gain); wasmtime 9.34x"
+        },
+        "smallArray": {
+          "verdict": "miss (2879494.34x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 9.015458,
+        "on": 1.122625,
+        "js": 15.479749999998603,
+        "wasmtimeOff": 9.721459,
+        "wasmtimeOn": 1.040833
+      }
+    },
+    {
+      "family": "ndarray-dense-f64",
+      "op": "addBroadcast-1000x3",
+      "dtype": "f64",
+      "sizes": [
+        3000
+      ],
+      "bulk": 3000,
+      "class": "broadcast",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 7.593440383945209,
+          "verdict": "miss",
+          "gap": {
+            "tag": "per-call trait dispatch",
+            "evidence": {
+              "tag": "per-call trait dispatch",
+              "probe": "trait-mac",
+              "rowPerCell": 0.000009229194,
+              "probePerCell": 0.000008768301669034091,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 0.000007985572398792614,
+              "rowExcess": 0.000008446464729758523,
+              "note": "the row's hot walk pays a per-element call through a monomorphized trait method with the array as an argument (T.load(buf, i) shape)"
+            },
+            "note": "the row's hot walk pays a per-element call through a monomorphized trait method with the array as an argument (T.load(buf, i) shape)",
+            "also": []
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0082541310712285,
+          "verdict": "miss (copy floor, 22.66x per byte at the copy's nearest measured size n=2050); wasmtime 0.99x"
+        },
+        "smallArray": {
+          "verdict": "miss (35373.13x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 13.843791,
+        "on": 13.730458,
+        "js": 1.8231250000026193,
+        "wasmtimeOff": 18.262834,
+        "wasmtimeOn": 18.374791
+      }
+    },
+    {
+      "family": "ndarray-densef32-f32",
+      "op": "add",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.4897034003921004,
+          "verdict": "miss",
+          "gap": {
+            "tag": "integer division walk",
+            "evidence": {
+              "tag": "integer division walk",
+              "probe": "div-i32",
+              "rowPerCell": 0.0000011607310901988635,
+              "probePerCell": 0.0000013855901544744318,
+              "localPerCell": 7.827292702414773e-7,
+              "taxExcess": 6.028608842329546e-7,
+              "rowExcess": 3.7800181995738626e-7,
+              "note": "the row's hot walk pays the checked integer division"
+            },
+            "note": "the row's hot walk pays the checked integer division",
+            "also": [
+              "field-path access"
+            ]
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 2.6053983231122557,
+          "verdict": "pass (gain); wasmtime 2.37x"
+        },
+        "smallArray": {
+          "verdict": "miss (168.34x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 1.045958,
+        "on": 0.401458,
+        "js": 0.7021249999997963,
+        "wasmtimeOff": 1.018625,
+        "wasmtimeOn": 0.429375
+      }
+    },
+    {
+      "family": "ndarray-densef32-f32",
+      "op": "addInto",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "elementwise",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": true,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.2180956592505454,
+          "verdict": "miss",
+          "gap": {
+            "tag": "codegen",
+            "evidence": {
+              "rowPerCell": 7.855968128551137e-7,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "the row sits at the plain in-driver loop's floor (within the 35% match band of the local-binding mac loop); the excess over JS is wasm-scalar vs TurboFan codegen, not a compiler tax"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 7.687814254531238,
+          "verdict": "pass (gain); wasmtime 5.82x"
+        },
+        "smallArray": {
+          "verdict": "miss (76.98x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.707917,
+        "on": 0.092083,
+        "js": 0.5811670000002778,
+        "wasmtimeOff": 0.725833,
+        "wasmtimeOn": 0.124708
+      }
+    },
+    {
+      "family": "ndarray-densef32-f32",
+      "op": "sum",
+      "dtype": "f32",
+      "sizes": [
+        8,
+        16,
+        64,
+        128,
+        1000,
+        2050,
+        4096,
+        4095
+      ],
+      "bulk": 4096,
+      "class": "reduction",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.24369261215068283,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0008356026859517,
+          "verdict": "miss (gain 1.00x); wasmtime 0.98x"
+        },
+        "smallArray": {
+          "verdict": "miss (5.21x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 0.499458,
+        "on": 0.499041,
+        "js": 2.0495410000003176,
+        "wasmtimeOff": 0.516791,
+        "wasmtimeOn": 0.52625
+      }
+    },
+    {
+      "family": "ndarray-densef32-f32",
+      "op": "matmul-64",
+      "dtype": "f32",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.26394752675389455,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 15.076900639658847,
+          "verdict": "pass (gain); wasmtime 16.27x"
+        },
+        "smallArray": {
+          "verdict": "miss (376410.82x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 8.838833,
+        "on": 0.58625,
+        "js": 33.48708400000032,
+        "wasmtimeOff": 9.056375,
+        "wasmtimeOn": 0.55675
+      }
+    },
+    {
+      "family": "ndarray-densef32-f32",
+      "op": "matmul-128",
+      "dtype": "f32",
+      "sizes": [
+        16384
+      ],
+      "bulk": 16384,
+      "class": "matmul",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 0.41880266682357636,
+          "verdict": "pass",
+          "gap": null
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 15.644582575999335,
+          "verdict": "pass (gain); wasmtime 17.30x"
+        },
+        "smallArray": {
+          "verdict": "miss (2881077.90x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 9.020416,
+        "on": 0.576584,
+        "js": 21.538582999997743,
+        "wasmtimeOff": 9.535541,
+        "wasmtimeOn": 0.551209
+      }
+    },
+    {
+      "family": "ndarray-fft",
+      "op": "transformC128-64",
+      "dtype": "complex128",
+      "sizes": [
+        64
+      ],
+      "bulk": 64,
+      "class": "fft",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 4.657444669281516,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00004295703125,
+              "localMacPerCell": 8.64501953125e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0216699570317036,
+          "verdict": "miss (gain 1.02x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (3180.15x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 5.4985,
+        "on": 5.381875,
+        "js": 1.1805830000012065,
+        "wasmtimeOff": 11.381875,
+        "wasmtimeOn": 11.414
+      }
+    },
+    {
+      "family": "ndarray-fft",
+      "op": "transformC128-1024",
+      "dtype": "complex128",
+      "sizes": [
+        1024
+      ],
+      "bulk": 1024,
+      "class": "fft",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 4.688159208408706,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.0000545235205078125,
+              "localMacPerCell": 7.862966666666668e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0340630771590051,
+          "verdict": "miss (gain 1.03x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (71006.39x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 11.166417,
+        "on": 10.798584,
+        "js": 2.381833999999799,
+        "wasmtimeOff": 24.456209,
+        "wasmtimeOn": 24.463875
+      }
+    },
+    {
+      "family": "ndarray-fft",
+      "op": "transformC128-4096",
+      "dtype": "complex128",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "fft",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 4.596959100940995,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00006190287272135417,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9847826299446031,
+          "verdict": "miss (gain 0.98x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (323935.97x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 15.21325,
+        "on": 15.448333,
+        "js": 3.3094160000000556,
+        "wasmtimeOff": 33.800125,
+        "wasmtimeOn": 33.774791
+      }
+    },
+    {
+      "family": "ndarray-fft",
+      "op": "transformC128-16384",
+      "dtype": "complex128",
+      "sizes": [
+        16384
+      ],
+      "bulk": 16384,
+      "class": "fft",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 4.005830192995264,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00006966451009114584,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9487085356477409,
+          "verdict": "miss (gain 0.95x); wasmtime 1.00x"
+        },
+        "smallArray": {
+          "verdict": "miss (1458209.60x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 17.12075,
+        "on": 18.046375,
+        "js": 4.273958000001585,
+        "wasmtimeOff": 38.431459,
+        "wasmtimeOn": 38.365292
+      }
+    },
+    {
+      "family": "ndarray-linalg-f64",
+      "op": "lu-solve-64",
+      "dtype": "f64",
+      "sizes": [
+        4096,
+        16384
+      ],
+      "bulk": 16384,
+      "class": "linalg",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.718046812425181,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00005230246988932292,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.4172976435810158,
+          "verdict": "miss (gain 1.42x); wasmtime 1.32x"
+        },
+        "smallArray": {
+          "verdict": "miss (146678.73x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 5.141542,
+        "on": 3.627708,
+        "js": 2.992666999999983,
+        "wasmtimeOff": 6.817792,
+        "wasmtimeOn": 5.154791
+      }
+    },
+    {
+      "family": "ndarray-linalg-f64",
+      "op": "lu-solve-128",
+      "dtype": "f64",
+      "sizes": [
+        4096,
+        16384
+      ],
+      "bulk": 16384,
+      "class": "linalg",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.7447674398844077,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000052221089680989584,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.4261986110131026,
+          "verdict": "miss (gain 1.43x); wasmtime 1.37x"
+        },
+        "smallArray": {
+          "verdict": "miss (146080.73x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 5.133542,
+        "on": 3.599458,
+        "js": 2.942250000000058,
+        "wasmtimeOff": 6.956291,
+        "wasmtimeOn": 5.08725
+      }
+    },
+    {
+      "family": "ndarray-linalg-f64",
+      "op": "cholesky-solve-64",
+      "dtype": "f64",
+      "sizes": [
+        4096,
+        16384
+      ],
+      "bulk": 16384,
+      "class": "linalg",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.9391259985983988,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000035185913085937497,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.5652088919056508,
+          "verdict": "miss (gain 1.57x); wasmtime 1.83x"
+        },
+        "smallArray": {
+          "verdict": "miss (82345.42x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 3.458916,
+        "on": 2.209875,
+        "js": 1.7837500000000546,
+        "wasmtimeOff": 3.942917,
+        "wasmtimeOn": 2.156375
+      }
+    },
+    {
+      "family": "ndarray-linalg-f64",
+      "op": "cholesky-solve-128",
+      "dtype": "f64",
+      "sizes": [
+        4096,
+        16384
+      ],
+      "bulk": 16384,
+      "class": "linalg",
+      "declared": {
+        "accelerated": true,
+        "memoryBound": false,
+        "allocating": false
+      },
+      "promise": true,
+      "promiseGain": true,
+      "computeHeavy": true,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 1.9078856511531594,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000035133361816406246,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.5879310344827586,
+          "verdict": "miss (gain 1.59x); wasmtime 1.81x"
+        },
+        "smallArray": {
+          "verdict": "miss (78014.08x > 2x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record"
+      },
+      "ms": {
+        "off": 3.45375,
+        "on": 2.175,
+        "js": 1.8102499999999964,
+        "wasmtimeOff": 3.9005,
+        "wasmtimeOn": 2.151208
+      }
+    },
+    {
+      "family": "ndarray-sort-f64",
+      "op": "sort-64",
+      "dtype": "f64",
+      "sizes": [
+        64
+      ],
+      "bulk": 64,
+      "class": "sort",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 2.9119674587664974,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000032561523437500004,
+              "localMacPerCell": 8.64501953125e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 1.0147939012417417,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (2410.56x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 16.6715,
+        "on": 16.428459,
+        "js": 5.725166999998692,
+        "wasmtimeOff": 26.605208,
+        "wasmtimeOn": 26.501458
+      }
+    },
+    {
+      "family": "ndarray-sort-f64",
+      "op": "sort-1000",
+      "dtype": "f64",
+      "sizes": [
+        1000
+      ],
+      "bulk": 1000,
+      "class": "sort",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 15.242652462472114,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.00022909847222222224,
+              "localMacPerCell": 7.862966666666668e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9787723190082498,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (291363.91x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 206.188625,
+        "on": 210.660458,
+        "js": 13.527082999999038,
+        "wasmtimeOff": 305.0955,
+        "wasmtimeOn": 304.297833
+      }
+    },
+    {
+      "family": "ndarray-sort-f64",
+      "op": "sort-4096",
+      "dtype": "f64",
+      "sizes": [
+        4096
+      ],
+      "bulk": 4096,
+      "class": "sort",
+      "declared": {
+        "accelerated": false,
+        "memoryBound": false,
+        "allocating": true
+      },
+      "promise": true,
+      "promiseGain": false,
+      "computeHeavy": false,
+      "verdicts": {
+        "parity": {
+          "bar": 1.1,
+          "value": 36.26314400073043,
+          "verdict": "miss",
+          "gap": {
+            "tag": "unattributed",
+            "evidence": {
+              "rowPerCell": 0.000881566318581321,
+              "localMacPerCell": 7.827292702414773e-7
+            },
+            "note": "no measured tax's excess matches the row's; this finding needs its own probe"
+          }
+        },
+        "gain": {
+          "bar": 2.5,
+          "value": 0.9545960350290223,
+          "verdict": "n/a (not declared Accelerated)"
+        },
+        "smallArray": {
+          "verdict": "miss (4613211.46x > 3x)"
+        },
+        "conversion": {
+          "verdict": "n/a"
+        },
+        "mixed": {
+          "verdict": "n/a"
+        },
+        "reference": "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)"
+      },
+      "ms": {
+        "off": 794.397041,
+        "on": 832.181375,
+        "js": 21.906458000001294,
+        "wasmtimeOff": 1208.087958,
+        "wasmtimeOn": 1204.768458
+      }
+    }
+  ],
+  "findings": [
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-vector-f64/sqrt at n=4096 reads 3980.459x",
+      "row": "kernels-vector-f64/sqrt",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-vector-f64/exp at n=4096 — miss (gain 0.88x); wasmtime 1.05x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-vector-f64/exp",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-vector-f64/min at n=4096 — miss (gain 2.25x); wasmtime 2.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-vector-f64/min",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-vector-f64/dot at n=4096 reads 20.106x",
+      "row": "kernels-vector-f64/dot",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-vectorf32/sqrt at n=4096 reads 146.154x",
+      "row": "kernels-vectorf32/sqrt",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-vectorf32/sqrt at n=4096 — miss (copy floor, 175.90x per byte); wasmtime 1.07x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-vectorf32/sqrt",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-vectorf32/exp at n=4096 — miss (gain 0.46x); wasmtime 1.21x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-vectorf32/exp",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-reduce-f64/sum at n=4096 — miss (gain 1.00x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-reduce-f64/sum",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-reduce-f64/product at n=4096 — miss (gain 1.00x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-reduce-f64/product",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-reduce-f64/mean at n=4096 — miss (gain 1.00x); wasmtime 1.16x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-reduce-f64/mean",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-reduce-f64/norm2 at n=4096 — miss (gain 1.00x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-reduce-f64/norm2",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-reduce-f64/argmin at n=4096 — miss (gain 1.00x); wasmtime 0.77x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-reduce-f64/argmin",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-reduce-f64/count at n=4096 — miss (gain 1.06x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-reduce-f64/count",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-reduce-f64/dot at n=4096 — miss (gain 1.00x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-reduce-f64/dot",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-mask-f64/eq at n=4096 — miss (copy floor, 2.43x per byte); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-mask-f64/eq",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-mask-f64/lt at n=4096 — miss (copy floor, 3.87x per byte); wasmtime 1.01x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-mask-f64/lt",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-mask-f64/countMask at n=4096 — miss (gain 1.01x); wasmtime 1.01x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-mask-f64/countMask",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-broadcast-f64/add at n=16384 — miss (copy floor, 7.01x per byte at the copy's nearest measured size n=4096); wasmtime 0.92x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-broadcast-f64/add",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-broadcast-f64/mul at n=16384 — miss (copy floor, 6.10x per byte at the copy's nearest measured size n=4096); wasmtime 0.93x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-broadcast-f64/mul",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-bytes/pack at n=4096 reads 3.846x",
+      "row": "kernels-bytes/pack",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-smallint-byte/addWrap at n=4096 — miss (copy floor, 2.89x per byte); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-smallint-byte/addWrap",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-smallint-byte/satAdd at n=4096 — miss (copy floor, 4.30x per byte); wasmtime 0.97x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-smallint-byte/satAdd",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-smallint-byte/q15Mul at n=4096 — miss (copy floor, 1.90x per byte); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-smallint-byte/q15Mul",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-convert/f16ToF32 at n=4096 — miss (copy floor, 1.95x per byte); wasmtime 1.70x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-convert/f16ToF32",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-convert/f32ToF16 at n=4096 — miss (copy floor, 2.56x per byte); wasmtime 1.67x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-convert/f32ToF16",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-convert/bf16ToF32 at n=4096 — miss (copy floor, 1.55x per byte); wasmtime 1.96x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-convert/bf16ToF32",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-convert/f32ToBf16 at n=4096 — miss (copy floor, 1.61x per byte); wasmtime 1.92x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-convert/f32ToBf16",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-convert/f8e4m3ToF32 at n=4096 — miss (copy floor, 1.75x per byte); wasmtime 3.81x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-convert/f8e4m3ToF32",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-cmath-c128/mulC128 at n=4096 — miss (gain 0.57x); wasmtime 0.49x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-cmath-c128/mulC128",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-cmath-c128/macC128 at n=4096 — miss (gain 0.63x); wasmtime 0.53x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-cmath-c128/macC128",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-cmath-c128/magnitudeC128 at n=4096 reads 2161.391x",
+      "row": "kernels-cmath-c128/magnitudeC128",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-conv-f32/fir-32x4096 at n=4096 reads 1.183x",
+      "row": "kernels-conv-f32/fir-32x4096",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-conv-f32/fir-32x4096 at n=4096 — miss (gain 0.51x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-conv-f32/fir-32x4096",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-conv-f32/conv2dValid-64x64x3x3 at n=4096 reads 1.492x",
+      "row": "kernels-conv-f32/conv2dValid-64x64x3x3",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-conv-f32/conv2dValid-64x64x3x3 at n=4096 — miss (gain 1.03x); wasmtime 1.03x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-conv-f32/conv2dValid-64x64x3x3",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-conv-f32/conv2dValid-128x128x3x3 at n=16384 reads 1.518x",
+      "row": "kernels-conv-f32/conv2dValid-128x128x3x3",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-conv-f32/conv2dValid-128x128x3x3 at n=16384 — miss (gain 1.04x); wasmtime 1.03x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-conv-f32/conv2dValid-128x128x3x3",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-conv-f32/conv2dSame-64x64x5x5 at n=4096 — miss (gain 1.00x); wasmtime 1.10x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-conv-f32/conv2dSame-64x64x5x5",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-gemm/matmul-f64-64 at n=4096 reads 1.409x",
+      "row": "kernels-gemm/matmul-f64-64",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-gemm/matmul-f64-128 at n=16384 reads 1.358x",
+      "row": "kernels-gemm/matmul-f64-128",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: kernels-gemm/matmul-f64-ns at n=6240 reads 1.535x",
+      "row": "kernels-gemm/matmul-f64-ns",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-mixed/gemmF16-64 at n=4096 — miss (gain 1.60x); wasmtime 1.63x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-mixed/gemmF16-64",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-mixed/gemmBf16-64 at n=4096 — miss (gain 0.52x); wasmtime 0.70x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-mixed/gemmBf16-64",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-quant/quantI8 at n=4096 — miss (gain 1.00x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-quant/quantI8",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: kernels-quant/dequantI8 at n=4096 — miss (gain 1.00x); wasmtime 0.99x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "kernels-quant/dequantI8",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-dense-f64/mulAddInto at n=4096 — miss (copy floor, 3.60x per byte); wasmtime 1.02x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-dense-f64/mulAddInto",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-dense-f64/sum at n=4096 — miss (gain 0.99x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-dense-f64/sum",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-dense-f64/dot at n=4096 — miss (gain 1.00x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-dense-f64/dot",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-dense-f64/min at n=4096 — miss (gain 2.05x); wasmtime 1.99x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-dense-f64/min",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-dense-f64/transpose-64 at n=4096 reads 4.790x",
+      "row": "ndarray-dense-f64/transpose-64",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-dense-f64/addBroadcast-1000x3 at n=3000 — miss (copy floor, 22.66x per byte at the copy's nearest measured size n=2050); wasmtime 0.99x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-dense-f64/addBroadcast-1000x3",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-densef32-f32/sum at n=4096 — miss (gain 1.00x); wasmtime 0.98x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-densef32-f32/sum",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-fft/transformC128-64 at n=64 reads 4.657x",
+      "row": "ndarray-fft/transformC128-64",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-fft/transformC128-64 at n=64 — miss (gain 1.02x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-fft/transformC128-64",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-fft/transformC128-1024 at n=1024 reads 4.688x",
+      "row": "ndarray-fft/transformC128-1024",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-fft/transformC128-1024 at n=1024 — miss (gain 1.03x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-fft/transformC128-1024",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-fft/transformC128-4096 at n=4096 reads 4.597x",
+      "row": "ndarray-fft/transformC128-4096",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-fft/transformC128-4096 at n=4096 — miss (gain 0.98x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-fft/transformC128-4096",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-fft/transformC128-16384 at n=16384 reads 4.006x",
+      "row": "ndarray-fft/transformC128-16384",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-fft/transformC128-16384 at n=16384 — miss (gain 0.95x); wasmtime 1.00x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-fft/transformC128-16384",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-linalg-f64/lu-solve-64 at n=16384 reads 1.718x",
+      "row": "ndarray-linalg-f64/lu-solve-64",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-linalg-f64/lu-solve-64 at n=16384 — miss (gain 1.42x); wasmtime 1.32x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-linalg-f64/lu-solve-64",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-linalg-f64/lu-solve-128 at n=16384 reads 1.745x",
+      "row": "ndarray-linalg-f64/lu-solve-128",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-linalg-f64/lu-solve-128 at n=16384 — miss (gain 1.43x); wasmtime 1.37x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-linalg-f64/lu-solve-128",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-linalg-f64/cholesky-solve-64 at n=16384 reads 1.939x",
+      "row": "ndarray-linalg-f64/cholesky-solve-64",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-linalg-f64/cholesky-solve-64 at n=16384 — miss (gain 1.57x); wasmtime 1.83x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-linalg-f64/cholesky-solve-64",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-linalg-f64/cholesky-solve-128 at n=16384 reads 1.908x",
+      "row": "ndarray-linalg-f64/cholesky-solve-128",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "acceleration promise miss: ndarray-linalg-f64/cholesky-solve-128 at n=16384 — miss (gain 1.59x); wasmtime 1.81x (an operation that meets neither half of floor 2 is not advertised as accelerated)",
+      "row": "ndarray-linalg-f64/cholesky-solve-128",
+      "severity": "promise row miss"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-sort-f64/sort-64 at n=64 reads 2.912x",
+      "row": "ndarray-sort-f64/sort-64",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-sort-f64/sort-1000 at n=1000 reads 15.243x",
+      "row": "ndarray-sort-f64/sort-1000",
+      "severity": "promise row unexplained"
+    },
+    {
+      "finding": "promise-parity miss without a filed gap: ndarray-sort-f64/sort-4096 at n=4096 reads 36.263x",
+      "row": "ndarray-sort-f64/sort-4096",
+      "severity": "promise row unexplained"
+    }
+  ],
+  "plant": null
+}

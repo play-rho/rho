@@ -58,7 +58,7 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
   let dir = null;
   let censusRecord = null;
 
-  it("the smoke leg runs two tiny kernels end to end and the records hold the schema", (t) => {
+  it("the smoke leg runs two tiny kernels end to end and the records hold the schema", { timeout: 280000 }, (t) => {
     dir = mkdtempSync(join(tmpdir(), "perfsystem-smoke-"));
     const res = runCensus(["--smoke", "--out", dir]);
     const out = res.stdout ?? "";
@@ -89,9 +89,9 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
         assert.ok(row.verdicts.parity.gap || contract.findings.some((f) => f.row?.includes(row.op)), "a parity miss carries its gap or a finding");
       }
     }
-  }).timeout(280000);
+  });
 
-  it("the committed-table drift check passes on the fresh record and fails on a perturbed table", () => {
+  it("the committed-table drift check passes on the fresh record and fails on a perturbed table", { timeout: 120000 }, () => {
     // The check against the fresh table (regenerate == committed).
     const okCheck = spawnSync(process.execPath, [CENSUS, "--check", join(dir, "perf-census.json")], {
       encoding: "utf8",
@@ -111,7 +111,7 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
     // The regeneration determinism: the contract regenerated from the
     // record byte-matches the record's own table.
     void contractMd;
-  }).timeout(120000);
+  });
 
   it("the contract table regenerates byte-identical from the record (the drift guard's mechanics)", async () => {
     const contractMod = await import(pathToFileURL(join(REPO, "lab/perf-system/contract.mjs")).href);
@@ -146,7 +146,7 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
     assert.ok(gen1.contract.rows.length >= 2, "the synthetic record yields contract rows");
   });
 
-  it("the drift guard fails when the table disagrees with the record", (t) => {
+  it("the drift guard fails when the table disagrees with the record", { timeout: 120000 }, (t) => {
     if (dir === null) {
       t.skip("the smoke census skipped on the machine's gates, so there is no fresh table to perturb");
       return;
@@ -161,9 +161,9 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
     const res = runCensus(["--check", censusPath]);
     assert.equal(res.status, 1, "the drift check fails against a mismatching table");
     rmSync(dir, { recursive: true, force: true });
-  }).timeout(120000);
+  });
 
-  it("a planted scalar regression reads red in the contract while the unplanted rows stand", (t) => {
+  it("a planted scalar regression reads red in the contract while the unplanted rows stand", { timeout: 280000 }, (t) => {
     dir = mkdtempSync(join(tmpdir(), "perfsystem-plant-"));
     const res = runCensus(["--smoke", "--out", dir, "--plant", "kernels-vector-f64.add"]);
     if (res.status === 3) {
@@ -180,5 +180,5 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
     assert.ok(planted.length >= 1, "the planted row reads red");
     assert.ok(planted.every((r) => r.family === "kernels-vector-f64" && r.op === "add"), "the plant landed on the named row");
     rmSync(dir, { recursive: true, force: true });
-  }).timeout(280000);
+  });
 });
