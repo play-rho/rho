@@ -611,3 +611,134 @@ describe("project imports: an ambiguous bare imported trait (the E0256 cure)", (
     assert.equal(result.result.ok, true, JSON.stringify(result.result.diagnostics));
   });
 });
+
+describe("project imports: a dependency impl's associated bindings", () => {
+  // The merge prefixes a dependency module's own names (Tok -> tok.Tok), and
+  // an impl block's associated bindings are type and value positions of
+  // their own: `type Item = Tok;` and a const binding's initializer must
+  // ride the same rewrite the impl header and the methods take, or the
+  // merged checker reads a bare name it does not know ("unknown type 'Tok'")
+  // while the same module as the project's entry compiles clean.
+  const TOK_LIB = [
+    "pub enum Tok { A, B }",
+    "pub struct Tokenizer { pos: i32 }",
+    "",
+    "pub trait Iterator {",
+    "  type Item;",
+    "  fn next(mut self) -> Option[Self.Item];",
+    "}",
+    "",
+    "impl Iterator for Tokenizer {",
+    "  type Item = Tok;",
+    "  fn next(mut self) -> Option[Tok] {",
+    "    if self.pos >= 2 {",
+    "      return None;",
+    "    }",
+    "    let v = self.pos;",
+    "    self.pos = self.pos + 1;",
+    "    if v == 0 {",
+    "      return Some(Tok.A);",
+    "    }",
+  "    return Some(Tok.B);",
+  "  }",
+  "}",
+  "",
+    "pub fn fresh() -> Tokenizer {",
+    "  return Tokenizer { pos: 0 };",
+    "}",
+  ].join("\n");
+  const TOK_MAIN = [
+    'import "lib/tok";',
+    "",
+    "fn main() -> i32 {",
+    "  let mut total = 0;",
+    "  let mut t = tok.fresh();",
+    "  for item in t {",
+    "    match item {",
+    "      tok.Tok.A => { total += 1; }",
+    "      tok.Tok.B => { total += 10; }",
+    "    }",
+    "  }",
+    "  return total;",
+    "}",
+  ].join("\n");
+  const TOK_SCOPES: ProjectScope[] = [
+    { dir: "/proj", dependencies: [{ name: "lib", root: "/proj/vendor/lib" }] },
+    { dir: "/proj/vendor/lib", dependencies: [] },
+  ];
+
+  it("a dependency impl binding a module-level enum compiles and drives for", async () => {
+    const { value, live } = await runProject(
+      TOK_MAIN,
+      { "/proj/src/main.rho": TOK_MAIN, "/proj/vendor/lib/tok.rho": TOK_LIB },
+      TOK_SCOPES,
+    );
+    assert.equal(value, 11, "the loop pulls A then B: 1 + 10");
+    assert.equal(live, 0);
+  });
+
+  it("the same module as the project's entry compiles the impl unchanged", () => {
+    const project = compileProject(TOK_LIB, {
+      path: "/proj/src/lib.rho",
+      resolve: files({ "/proj/src/lib.rho": TOK_LIB }),
+      scopes: [{ dir: "/proj/src", dependencies: [] }],
+    });
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+  });
+
+  it("a const binding's initializer reads the module's own constants", async () => {
+    const lib = [
+      "pub const LIMIT: i32 = 7;",
+      "pub struct Box2[T] { head: T }",
+      "pub struct Slot[T] { v: T }",
+      "",
+      "pub trait View {",
+      "  type Item;",
+      "  const CAP: i32;",
+      "}",
+      "",
+      "impl[T] View for Box2[T] {",
+      "  type Item = Slot[T];",
+      "  const CAP: i32 = LIMIT;",
+      "}",
+      "",
+      "pub fn make[T](v: T) -> Box2[T] {",
+      "  return Box2[T] { head: v };",
+      "}",
+    ].join("\n");
+    const main = [
+      'import "lib/box";',
+      "",
+      "fn capOf[V: box.View](x: V) -> i32 {",
+      "  return V.CAP;",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let b = box.make(3);",
+      "  return capOf(b);",
+      "}",
+    ].join("\n");
+    const { value, live } = await runProject(
+      main,
+      { "/proj/src/main.rho": main, "/proj/vendor/lib/box.rho": lib },
+      [
+        { dir: "/proj", dependencies: [{ name: "lib", root: "/proj/vendor/lib" }] },
+        { dir: "/proj/vendor/lib", dependencies: [] },
+      ],
+    );
+    assert.equal(value, 7, "the projection folds the binding's initializer");
+    assert.equal(live, 0);
+  });
+
+  it("a binding naming a type the module does not declare still refuses", () => {
+    const lib = TOK_LIB.replace("type Item = Tok;", "type Item = NotAType;");
+    expectProjectError(
+      TOK_MAIN,
+      { "/proj/src/main.rho": TOK_MAIN, "/proj/vendor/lib/tok.rho": lib },
+      TOK_SCOPES,
+      "unknown type 'NotAType'",
+      "/proj/src/main.rho",
+      "E0207",
+    );
+  });
+});

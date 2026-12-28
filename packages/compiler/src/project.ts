@@ -2330,6 +2330,21 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
       decl.traitName = rewriteQualifiedHead(decl.traitName, ctx, decl.traitNameSpan ?? decl.targetType.span);
     }
   }
+  // The associated bindings are type and value positions of their own: a
+  // bound type reads like any annotation (this module's types gain the
+  // prefix), and a const binding's initializer is a constant expression the
+  // merged checker folds — a bare constant or fn reference gains the module
+  // prefix like any top-level value position. Unrewritten, a dependency
+  // module's `type Item = Tok;` keeps the bare name the merged module does
+  // not know ("unknown type 'Tok'" at the binding) while the same impl as
+  // the entry compiles clean.
+  for (const binding of decl.assocTypes ?? []) {
+    rewriteTypeExpr(binding.type, ctx);
+  }
+  for (const binding of decl.assocConsts ?? []) {
+    rewriteTypeExpr(binding.type, ctx);
+    rewriteExpr(binding.init, ctx, new Set<string>());
+  }
   for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
 }
 
