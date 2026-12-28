@@ -418,6 +418,18 @@ function mergeSlotState(a: SlotState | undefined, b: SlotState | undefined): Slo
   // loop would look unresolved at the function's exit.
   if (absent(a) && b === "borrowed") return "borrowed";
   if (a === "borrowed" && absent(b)) return "borrowed";
+  // Two no-knowledge states hold the same thing — no reference — and their
+  // join carries no drop obligation. The inlined-callee shape needs this
+  // spelled: a `?` carrier (or any let-bound match result) is declared
+  // before its discrimination, and an inlined region's earlier early-exit
+  // landing recorded the slot while it did not exist yet, so the region's
+  // exit folded (absent, uninit) — absent meaning "predates the slot's
+  // declare", uninit meaning "declared, never assigned". Reading that pair
+  // as "present on one path only" minted a false `maybe` that survived to
+  // the function's exit and refused the program (E0900) although neither
+  // path holds a reference. The owned-versus-no-knowledge pairs keep the
+  // fall-through "maybe": there one path really does hold a reference.
+  if (absent(a) && absent(b)) return "uninit";
   if (a === undefined || b === undefined) return "maybe"; // present on one path only
   // A borrowed parameter cannot be written (assignment to `self` is refused),
   // so both paths of a join see it borrowed; "borrowed" merging with anything
