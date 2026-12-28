@@ -54,7 +54,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { writerOf, walkInstrs, scalarKind, collectWrites } from "./irwalk.js";
+import { applyListEdits, writerOf, walkInstrs, scalarKind, collectWrites, type ListEdit } from "./irwalk.js";
 
 /** Element-get base names the body's calls may have. */
 const GET_BASES: ReadonlySet<string> = new Set([
@@ -566,12 +566,21 @@ function rewriteFunc(fn: IrFunc): void {
     }
   }
 
-  // Apply back-to-front so the recorded positions stay valid.
+  // Apply back-to-front so the recorded positions stay valid; collect each
+  // job's edit in original indices and compact each list once instead of
+  // paying a splice shift per job.
   jobs.sort((x, y) => y.at - x.at);
+  const listEdits = new Map<IrInstr[], ListEdit[]>();
+  const editAt = (list: IrInstr[], edit: ListEdit): void => {
+    const edits = listEdits.get(list);
+    if (edits === undefined) listEdits.set(list, [edit]);
+    else edits.push(edit);
+  };
   for (const job of jobs) {
     const replacement = job.rewrite();
-    job.list.splice(job.at, 1, ...replacement);
+    editAt(job.list, { pos: job.at, deleteCount: 1, insert: replacement });
   }
+  for (const [list, edits] of listEdits) applyListEdits(list, edits);
 }
 
 /**

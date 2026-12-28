@@ -81,6 +81,7 @@
  */
 
 import { IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
+import { isSlice } from "./types.js";
 import { userFnNamesOf, type AnalysisCache } from "./analyses.js";
 import { walkInstrs } from "./irwalk.js";
 import { parseUnboxedArrayHelper } from "./grouparray.js";
@@ -574,7 +575,7 @@ function copyEdgeOf(instr: IrInstr, allowStore: boolean): number | undefined {
  * wide-match temp pool (`lower/match.ts`'s MATCH_TEMP_POOL_MIN_ARMS): past
  * 256 arms the per-arm operand copies (`evalToTemp`'s recv/barg slots) ride
  * REUSED slots, so the copy is a multi-write local and the write-once chase
- * (`trace` / `aliasTracesTo` / `resolveLocal`) refuses it at its entry — the
+ * (`trace` / `findRoot` / `resolveLocal`) refuses it at its entry — the
  * whole loop's elision dies exactly at the pool gate. The copy itself is
  * still provable, because the write that feeds the use dominates it:
  *
@@ -657,7 +658,7 @@ function argTracesTo(
 
 /**
  * `findRoot`, seeing through one pooled operand copy at the site (the alias
- * flavor: `storeLocal` edges follow, `aliasTracesTo`'s own law). Same
+ * flavor: `storeLocal` edges follow, `findRoot`'s own law). Same
  * discipline split as `argTracesTo`.
  */
 function argFindRoot(
@@ -692,12 +693,27 @@ function resolveEntry(
   return dominatingCopySource(arg, ownList, ownPos, chain, false);
 }
 
+/**
+ * Per-list writer-map cache. The pass builds a map for every instruction list
+ * it frames and scans, and the interval analysis walks the same lists from
+ * several callers; rebuilding the map per probe was a quadratic component of
+ * the prefix rescans. The list is the key; the recorded length guards the one
+ * mutation this pass performs on a list — deleteSliceRuns splices check-group
+ * runs out (length strictly shrinks), which rebuilds the map on the next
+ * request. Renames mutate an instruction's func/elided fields only, never the
+ * writer identity the map records.
+ */
+const buildMapCache = new WeakMap<IrInstr[], { length: number; map: Frame["map"] }>();
+
 function buildMap(instrs: IrInstr[]): Frame["map"] {
+  const cached = buildMapCache.get(instrs);
+  if (cached !== undefined && cached.length === instrs.length) return cached.map;
   const map = new Map<number, { pos: number; instr: IrInstr }>();
   for (let pos = 0; pos < instrs.length; pos++) {
     const dst = writerOf(instrs[pos]!);
     if (dst !== undefined) map.set(dst, { pos, instr: instrs[pos]! });
   }
+  buildMapCache.set(instrs, { length: instrs.length, map });
   return map;
 }
 
@@ -825,9 +841,26 @@ export function elideBoundsChecks(
   const userFns = userFnNamesOf(module, analyses);
   for (const fn of module.funcs) {
     const counts: number[] = [];
+    // Length knowledge can only come from a length read, a collection
+    // allocation, or a slice view (whose len word is a groupGet on a
+    // slice-typed binding). A function carrying none of those has no law for
+    // the interval analysis to prove: skip the whole knowledge block instead
+    // of walking every loop's prefix for a state that can never seed a lens.
+    let hasLengthKnowledge = fn.locals.some((local) => isSlice(local.type));
     walkInstrs(fn.body, (instr) => {
       const dst = writerOf(instr);
       if (dst !== undefined) counts[dst] = (counts[dst] ?? 0) + 1;
+      if (!hasLengthKnowledge && instr.k === "call") {
+        const func = baseName(instr.func);
+        if (
+          func === "rho_array_len" ||
+          func === "rho_bytes_len" ||
+          func.startsWith("rho_array_new") ||
+          func.startsWith("rho_bytes_new")
+        ) {
+          hasLengthKnowledge = true;
+        }
+      }
     });
 
     /**
@@ -840,11 +873,16 @@ export function elideBoundsChecks(
      * the pass renames `call` instructions in place — so a frame carries only
      * control state and the visibility chains, and a finished frame just pops.
      *
-     * Receiver-length knowledge is NOT carried on frames: it is recomputed on
-     * demand at the loops that consume it (knowledgeAt below), by scanning
-     * the frame chain's prefixes once. Eager per-instruction updates would
-     * rescan every nested subtree at every nesting level of a lowered match —
-     * quadratic in the arm count that the iterative walk exists to survive.
+     * Receiver-length knowledge is carried incrementally per frame: a frame
+     * keeps the state after its own prefix up to knowledgeCursor, inheriting
+     * a clone of its parent's state at spawnPos on first use. Each list's
+     * prefix is scanned once — advancing across new instructions as queries
+     * move forward — instead of rescanning 0..pos at every loop, and a child
+     * frame stays state-free until a loop inside it actually needs knowledge,
+     * so a deeply nested lowered match with no consuming loop pays nothing
+     * for the walk (the quadratic the old per-frame rescan was written to
+     * avoid). The state is lazy for the same reason: a frame only advances
+     * when a query reaches it, and ancestor prefixes are caught up on demand.
      */
     interface WalkFrame {
       /** The instruction list this frame is walking. */
@@ -861,6 +899,10 @@ export function elideBoundsChecks(
       parentFrame: WalkFrame | undefined;
       /** This frame's spawn position in the parent's list. */
       spawnPos: number;
+      /** Cached knowledge after this list's prefix up to knowledgeCursor. */
+      knowledge?: KnowledgeState;
+      /** Next top-level index in this list not yet applied to knowledge. */
+      knowledgeCursor?: number;
     }
 
     /**
@@ -868,25 +910,35 @@ export function elideBoundsChecks(
      * every enclosing list's prefix up to this frame's spawn, then this
      * list's own prefix up to `pos`. The scan recognizes build laws in the
      * prefixes, so a later loop inherits the earlier loop's law exactly when
-     * nothing in between killed it.
+     * nothing in between killed it. Each frame advances its prefix scan from
+     * its cursor to the requested end, so every instruction's effect is
+     * applied once per frame state instead of replaying the whole prefix at
+     * every loop.
      */
     const knowledgeAt = (fr: WalkFrame, pos: number): KnowledgeState => {
-      // The innermost region runs to `pos`; every enclosing region runs to
-      // the position where the region below it spawned.
-      const regions: { frame: WalkFrame; end: number }[] = [];
-      let frame: WalkFrame | undefined = fr;
-      let end = pos;
-      while (frame !== undefined) {
-        regions.push({ frame, end });
-        end = frame.spawnPos;
-        frame = frame.parentFrame;
+      // Collect the frame chain innermost-first, then walk it outermost-first:
+      // each ancestor advances to the spawn position of the frame below it,
+      // and a newly initialized child clones its parent's state at that point.
+      const chain: WalkFrame[] = [];
+      for (let frame: WalkFrame | undefined = fr; frame !== undefined; frame = frame.parentFrame) chain.push(frame);
+      for (let idx = chain.length - 1; idx >= 0; idx--) {
+        const frame = chain[idx]!;
+        const end = idx > 0 ? chain[idx - 1]!.spawnPos : pos;
+        if (frame.knowledge === undefined) {
+          const parent = idx + 1 < chain.length ? chain[idx + 1]!.knowledge : undefined;
+          frame.knowledge =
+            parent === undefined
+              ? { lens: new Map(), mutated: new Set(), roots: new Set() }
+              : { lens: new Map(parent.lens), mutated: new Set(parent.mutated), roots: new Set(parent.roots) };
+          frame.knowledgeCursor = 0;
+        }
+        const from = frame.knowledgeCursor ?? 0;
+        if (from < end) {
+          scanPrefix(frame.instrs, from, end, frame.knowledge, counts, frame.chain, frame.traceTop);
+          frame.knowledgeCursor = end;
+        }
       }
-      const state: KnowledgeState = { lens: new Map(), mutated: new Set(), roots: new Set() };
-      for (let i = regions.length - 1; i >= 0; i--) {
-        const region = regions[i]!;
-        scanPrefix(region.frame.instrs, region.end, state, counts, region.frame.chain, region.frame.traceTop);
-      }
-      return state;
+      return fr.knowledge!;
     };
 
     /**
@@ -925,13 +977,20 @@ export function elideBoundsChecks(
         if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, inner, counts);
         inner.loopInfo = rec;
         const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns, compoundConditions, (slot) => fn.locals[slot]?.heap === true);
-        if (!completed && rec !== undefined) {
+        if (!completed && rec !== undefined && hasLengthKnowledge) {
           // The interval analysis over the knowledge at the loop. A build law
           // this loop itself matches needs no establishing here: it only
           // describes the length AFTER the loop, and a later loop's
-          // knowledgeAt re-derives it while scanning the prefix.
+          // knowledgeAt re-derives it while scanning the prefix. The frame's
+          // cached prefix state is cloned only for lens — the one map
+          // analyzeLoopInterval seeds condition snapshots into; mutated and
+          // roots are read-only.
           const knowledge = knowledgeAt(fr, pos);
-          analyzeLoopInterval(instr, rec, inner, counts, userFns, knowledge);
+          analyzeLoopInterval(instr, rec, inner, counts, userFns, {
+            lens: new Map(knowledge.lens),
+            mutated: knowledge.mutated,
+            roots: knowledge.roots,
+          });
         }
         const bodyMap = buildMap(instr.body);
         const condMap = buildMap(instr.condInstrs);
@@ -2764,8 +2823,8 @@ interface KnowledgeState {
 }
 
 /**
- * Does `local`'s value flow (through plain copies) from `target`? The alias
- * chaser behind findRoot. The counting proof's `trace` follows only
+ * Find the root slot `local`'s value flows from, through plain copies. The
+ * copy chaser: the counting proof's `trace` follows only
  * loadLocal/declareLocal edges because there the receiver is always the
  * directly-declared local; here a receiver also travels through the argument
  * plumbing the inliner leaves behind — `storeLocal` into the callee's
@@ -2775,42 +2834,31 @@ interface KnowledgeState {
  * over the function and is never traced through; such an alias is cut off
  * at the copy itself (applyEffect's store case). `dup` never appears on
  * this pass's inputs: rc-insert, its only producer, runs after elision.
+ *
+ * The chain is followed once from the site's local, testing membership at
+ * each step — the former per-root scan walked the chain from every root in
+ * `state.roots`, paying O(R × chain) on every receiver probe. A write-once
+ * local traces to at most one origin, so the answer does not depend on the
+ * order in which the roots were discovered.
  */
-function aliasTracesTo(local: number, target: number, ctx: TraceCtx): boolean {
+function findRoot(local: number, roots: Set<number>, ctx: TraceCtx): number | undefined {
+  if (roots.size === 0) return undefined;
   let node = local;
   for (let steps = 0; steps <= ctx.counts.length + 1; steps++) {
-    if (node === target) {
-      return true;
-    }
+    if (roots.has(node)) return node;
     let producer: IrInstr | undefined;
     for (let f = ctx.top; f !== undefined; f = f.parent) {
       const hit = f.map.get(node);
       if (hit === undefined) continue;
-      if (hit.pos >= f.limit) {
-        return false;
-      }
+      if (hit.pos >= f.limit) return undefined;
       producer = hit.instr;
       break;
     }
-    if (producer === undefined || (ctx.counts[node] ?? 0) !== 1) {
-      return false;
-    }
+    if (producer === undefined || (ctx.counts[node] ?? 0) !== 1) return undefined;
     if (producer.k === "loadLocal") node = producer.src;
     else if (producer.k === "declareLocal" && producer.init !== undefined) node = producer.init;
     else if (producer.k === "storeLocal") node = producer.src;
-    else {
-      return false;
-    }
-  }
-  return false;
-}
-
-/** Find the root slot `local`'s value flows from, through plain copies. */
-function findRoot(local: number, roots: Set<number>, ctx: TraceCtx): number | undefined {
-  // A write-once local traces to at most one origin, so the answer does not
-  // depend on the iteration order.
-  for (const root of roots) {
-    if (aliasTracesTo(local, root, ctx)) return root;
+    else return undefined;
   }
   return undefined;
 }
@@ -2941,12 +2989,8 @@ function applyEffect(
         // it, stay untouched.
         const src = instr.k === "storeLocal" ? instr.src : instr.init;
         if (src !== undefined) {
-          for (const root of state.roots) {
-            if (aliasTracesTo(src, root, ctx)) {
-              state.lens.delete(root);
-              break;
-            }
-          }
+          const root = findRoot(src, state.roots, ctx);
+          if (root !== undefined) state.lens.delete(root);
         }
       }
       return;
@@ -2957,24 +3001,24 @@ function applyEffect(
 }
 
 /**
- * Advance `state` across the prefix `instrs[0..end)` of one instruction
- * list — the stretch of straight-line execution that ran before whatever
- * the caller is about to do (analyze a loop, establish a build law). Every
- * instruction's knowledge effect is applied, descending into the nested
- * control flow of the prefix conservatively (both branches of an `if`, the
- * condition and body of a nested `while` — whichever of them actually runs,
- * the effect is a conservative over-approximation). A top-level `while` of
- * the prefix that matches the build law establishes its receiver's length,
- * which is exactly the fact a LATER loop consumes.
+ * Advance `state` across `instrs[start..end)` — the stretch of straight-line
+ * execution that ran before whatever the caller is about to do (analyze a
+ * loop, establish a build law), with `start` the frame's already-applied
+ * prefix cursor. Every instruction's knowledge effect is applied, descending
+ * into the nested control flow of the prefix conservatively (both branches of
+ * an `if`, the condition and body of a nested `while` — whichever of them
+ * actually runs, the effect is a conservative over-approximation). A
+ * top-level `while` of the prefix that matches the build law establishes its
+ * receiver's length, which is exactly the fact a LATER loop consumes.
  *
  * `chainBase` is the scanned list's real visibility chain (for build-law
  * recognition of the prefix's own loops), `traceTopBase` its all-visible
- * producer chain. Prefix scans are the only work the knowledge machinery
- * does — they run on demand, at the loops that consume knowledge, so a
- * function whose loops never bounce the counting-loop proof pays nothing.
+ * producer chain. Prefix scans run on demand, at the loops that consume
+ * knowledge, and the frame cursor feeds each instruction to the state once.
  */
 function scanPrefix(
   instrs: IrInstr[],
+  start: number,
   end: number,
   state: KnowledgeState,
   counts: number[],
@@ -2990,7 +3034,7 @@ function scanPrefix(
     chain: Frame | undefined;
   }
   const stack: ScanFrame[] = [
-    { instrs, i: 0, end, top: true, traceTop: { map: buildMap(instrs), limit: Infinity, parent: traceTopBase }, chain: chainBase },
+    { instrs, i: start, end, top: true, traceTop: { map: buildMap(instrs), limit: Infinity, parent: traceTopBase }, chain: chainBase },
   ];
   while (stack.length > 0) {
     const fr = stack[stack.length - 1]!;

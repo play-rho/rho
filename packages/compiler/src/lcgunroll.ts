@@ -105,7 +105,7 @@
  */
 
 import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
-import { writerOf, walkInstrs } from "./irwalk.js";
+import { applyListEdits, writerOf, walkInstrs, type ListEdit } from "./irwalk.js";
 
 /** Element-store base names the single call may have. */
 const STORE_BASES: ReadonlySet<string> = new Set([
@@ -303,7 +303,7 @@ function rewriteFunc(fn: IrFunc): void {
   type Job = { list: IrInstr[]; at: number; rewrite: () => IrInstr[] };
   const jobs: Job[] = [];
 
-  walkInstrs(fn.body, (instr, list) => {
+  walkInstrs(fn.body, (instr, list, loopPos) => {
     if (instr.k !== "while") return;
     const loop = instr;
 
@@ -329,7 +329,6 @@ function rewriteFunc(fn: IrFunc): void {
 
     // -- the counter: init an exact numeric constant, step exactly +1. -------
     let start: number | undefined;
-    const loopPos = list.indexOf(loop);
     for (let p = loopPos - 1; p >= 0; p--) {
       const ins = list[p]!;
       if (writerOf(ins) !== k) continue;
@@ -558,12 +557,21 @@ function rewriteFunc(fn: IrFunc): void {
     jobs.push({ list, at: loopPos, rewrite: () => buildGrouped(loop, start, n, k, s, a, cAdd, body, stepAt, storePos, renamePlan, newLocal, fn.locals) });
   });
 
-  // Apply back-to-front so the recorded positions stay valid.
+  // Apply back-to-front so the recorded positions stay valid; collect each
+  // job's edit in original indices and compact each list once instead of
+  // paying a splice shift per job.
   jobs.sort((x, y) => y.at - x.at);
+  const listEdits = new Map<IrInstr[], ListEdit[]>();
+  const editAt = (list: IrInstr[], edit: ListEdit): void => {
+    const edits = listEdits.get(list);
+    if (edits === undefined) listEdits.set(list, [edit]);
+    else edits.push(edit);
+  };
   for (const job of jobs) {
     const replacement = job.rewrite();
-    job.list.splice(job.at, 1, ...replacement);
+    editAt(job.list, { pos: job.at, deleteCount: 1, insert: replacement });
   }
+  for (const [list, edits] of listEdits) applyListEdits(list, edits);
 }
 
 /**

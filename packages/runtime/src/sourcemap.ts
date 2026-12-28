@@ -27,6 +27,11 @@ export interface WasmStackFrameTable {
   frames: Array<{ offset: number; source: number; line: number; column: number } | [number, number, number, number]>;
 }
 
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** ASCII-code -> base64 digit (0..63), -1 for any non-VLQ character. */
+const B64_DECODE = new Int8Array(128).fill(-1);
+for (let i = 0; i < B64.length; i++) B64_DECODE[B64.charCodeAt(i)] = i;
+
 /**
  * Decode a Source Map v3 JSON (the wasm dialect the compiler emits) into the
  * flat frame table `translateWasmStack` consumes. The mappings string is one
@@ -44,13 +49,13 @@ export function parseWasmSourceMap(json: string): WasmStackFrameTable {
   let srcLine = 0;
   let srcCol = 0;
   let i = 0;
-  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   const decode = (): number => {
     let result = 0;
     let shift = 0;
     let cont = true;
     while (cont) {
-      const d = B64.indexOf(s[i++]!);
+      const code = s.charCodeAt(i++);
+      const d = code < 128 ? B64_DECODE[code]! : -1;
       if (d < 0) throw new Error("the source map's mappings carry a non-VLQ character");
       cont = (d & 32) !== 0;
       result += (d & 31) * Math.pow(2, shift);

@@ -1042,6 +1042,22 @@ export function planFunc(fn: IrFunc): FnPlan {
   // would consume the inlined bytes wrongly). The
   // claim also takes the producer out of the pair walk below via `skipInstr`:
   // an instruction that never emits can never defer its set.
+  // Call argument positions are mapped once per call reader: a call carrying
+  // several const-at-use arguments would otherwise rescan its argument list
+  // for every inlined constant.
+  const callArgPositions = new WeakMap<IrInstr, Map<number, number>>();
+  const argPositionOf = (call: Extract<IrInstr, { k: "call" }>, local: number): number => {
+    let positions = callArgPositions.get(call);
+    if (positions === undefined) {
+      positions = new Map();
+      for (let i = 0; i < call.args.length; i++) {
+        const arg = call.args[i]!;
+        if (!positions.has(arg)) positions.set(arg, i);
+      }
+      callArgPositions.set(call, positions);
+    }
+    return positions.get(local) ?? -1;
+  };
   for (const instrs of lists) {
     for (const producer of instrs) {
       if (producer.k !== "const") continue;
@@ -1108,7 +1124,7 @@ export function planFunc(fn: IrFunc): FnPlan {
           ok = reader.src !== undefined && !isGroup(reader.src) && wasmOfHas(reader.src);
           break;
         case "call": {
-          const argAt = reader.args.indexOf(dst);
+          const argAt = argPositionOf(reader, dst);
           if (argAt < 0 || reader.argConv?.[argAt] !== undefined || isGroup(dst) || !wasmOfHas(dst)) break;
           // A checked element site reads its receiver and index through the
           // bounds check first; a push reads its value in two branches —

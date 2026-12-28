@@ -59,6 +59,8 @@ function name(out: number[], text: string): void {
 }
 
 const bridgeCache = new Map<string, WebAssembly.Module>();
+/** Bound the signature cache: evict the oldest entry when a new shape lands past the cap. */
+const BRIDGE_CACHE_CAP = 256;
 
 /**
  * The bridge module for one signature: imports
@@ -121,6 +123,10 @@ function bridgeModule(params: BridgeValType[], results: BridgeValType[]): WebAss
     section(out, CODE_SECTION, p);
   }
   const mod = new WebAssembly.Module(new Uint8Array(out));
+  if (bridgeCache.size >= BRIDGE_CACHE_CAP) {
+    const oldest = bridgeCache.keys().next();
+    if (!oldest.done) bridgeCache.delete(oldest.value);
+  }
   bridgeCache.set(key, mod);
   return mod;
 }

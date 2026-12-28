@@ -73,6 +73,7 @@
  */
 
 import { IrInstr, IrModule } from "./ir.js";
+import { applyListEdits, type ListEdit } from "./irwalk.js";
 
 /** Byte offset of the funcref-table slot inside a closure object (see ir.ts's allocClosure). */
 const CLOSURE_FN_SLOT_OFFSET = 12;
@@ -580,8 +581,8 @@ class Walker {
       list.push(site.slotDefIndex);
     }
     for (const [list, indices] of deletions) {
-      indices.sort((a, b) => b - a);
-      for (const index of indices) list.splice(index, 1);
+      const edits: ListEdit[] = indices.map((pos) => ({ pos, deleteCount: 1 }));
+      applyListEdits(list, edits);
     }
   }
 }
