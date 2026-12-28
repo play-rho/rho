@@ -556,3 +556,93 @@ decision above: the optimizer moves whole, and the move is in flight.
   (`lab/results/oir-parity-2026-12-29-cure.json`). The sweep's green run
   is the flip's acceptance line; the flip itself (the default, the
   legacy deletions, `optPipeline`) stays the flip lane's next slice.
+
+## Status — the flip slice (2026-12-29)
+
+- **The flip landed: one pipeline.** The default build runs the
+  substrate's seven loop-pass drivers (`oir-constprop`, `oir-bounds`,
+  `oir-lcgunroll`, `oir-vectorize`, `oir-unroll`, `oir-hoist`,
+  `oir-strength`) with no engine gate anywhere; the seven legacy pass
+  files are deleted from `src/`, each surviving as its driver's
+  per-function bail treatment under `oir/mir*.ts` (the MIR treatment a
+  converted-function law never double-runs). `CompileOptions.optPipeline`
+  and its override-bag entry and `"oir"` value are gone from the surface
+  — they were never a CLI flag, a manifest key or an environment
+  variable, and the pins refuse each spelling
+  (`packages/compiler/test/oir-flip.test.ts`,
+  `packages/cli/test/cli-negative.test.mjs`'s flip describe). The
+  per-pass table regenerates from the source with its drift leg
+  (`tools/pipeline-passes.test.mjs`, `spec/internals/pipeline.md`).
+- **The differential gate rides the RECORDED legacy-oracle face.** With
+  the legacy pass files gone there is no live second engine to compile
+  against, so the gate's comparison target is the baseline the pre-flip
+  green sweep recorded (`lab/results/oir-baseline-2026-12-29.json`:
+  stdout/stderr digests, exit status, trap shape, `__rho_live_objects`,
+  module hashes, the wasmtime leg where it ran — both engines agreed on
+  every row, so the row is either engine's face). The post-flip gate
+  (`tools/oir-parity.mjs --vs-baseline`) holds every observable output
+  of the whole corpus at every opt level on both SIMD axes to those
+  digests; the none level's module hash is pinned exactly (no optimizing
+  pass runs there on either side of the record). `--opt none` remains
+  the live scalar oracle it always was; the optimizing levels' behavior
+  is held to the recorded face. The pre-flip green sweep ran 1044
+  comparisons with 0 divergences and 0 census reds (the cure slice's
+  record, `lab/results/oir-parity-2026-12-29-cure.json`); the flip's own
+  sweep and its verdicts live in the dated record beside the baseline.
+- **The compile-time margin.** The quiet-window A/B joins the flipped
+  tree's compile walls against the pre-flip green sweep's LEGACY walls
+  per (label, SIMD axis); the margin and the per-program worst are named
+  in the flip sweep's record (`compile_ab`), read off the recorded load
+  window. The loaded first sweep's 1.559x does not count — its loadavg
+  ran 54 to 12 across the legs and the record says so.
+- **The three-tax line holds through the moved passes.** Item 169's
+  shapes re-measured on the flipped tree against the pre-flip tree
+  (best-of-5, minimum across interleaved rounds, 65536-element f32
+  loops): the field-path access 1.02x, the parameter-bound loop 1.04x,
+  the length-bound loop 1.03x — within the run-to-run noise. The
+  trait-method shape's probe did not reproduce the reference program's
+  spelling and is unmeasured here; the inliner and devirtualizer are not
+  moved passes.
+- **The capability accounting is a named residue, not a claim.** The
+  legacy pass suites' IR-fingerprint pins (~32 across
+  `bounds`/`constprop`/`hoist`/`strength`/`unroll`/`lcgunroll`) name
+  shapes the substrate proves differently or does not yet prove. They
+  fail IDENTICALLY on master's oir engine (37 of the 179 fingerprint
+  tests, measured by inverting the engine gates on a throwaway copy of
+  master's build and running the same files) — the port slices gated
+  these suites on the legacy engine and the differential gate (behavior)
+  never reads IR shapes, so the residue predates the flip and the flip
+  only surfaces it as the default suite's reds. The named classes: the
+  snapshotted-length `while` bound (`let n = a.len(); while i < n`),
+  `Bytes` write renames, compound conditions (`&&`/`||` spines over
+  reads), the build-law voiding edges (a foreign call, an alias parked in
+  a multi-write local, a second build loop), affine-offset details; the
+  downstream strength/unroll misses ride these (the register claims
+  sites the bounds pass did not elide). The measured run-cost of the
+  biggest named miss: the snapshot-bound loop answers ~1.28x the legacy
+  pipeline's at best-of-interleaved-rounds (the len-bound and
+  param-bound shapes hold at ~1.03-1.04x). Where the substrate refuses a
+  site legacy refused, its proof runs the other way — the substrate
+  renames sites legacy kept (the pop-gap shape) — and the compiled
+  program still traps exactly as the checked spelling does (the
+  differential held this over the corpus); whether the emit seam or the
+  facts law is the load-bearing guard there is open with the residue.
+- **The conversion's memory law is the flip's load-bearing red.** The
+  substrate holds a function's form, MIR body and legalized output
+  together through its pass: compiling the soak shape (the 20000-arm
+  match in a counting loop) SIGABRTs at 4.5 GiB after 53 s on the
+  flipped default against legacy's 460 MiB in 1.8 s, and the
+  `strength.test.js` file dies the same way in sequence (4.7 GiB) where
+  each of its tests passes isolated in under 50 ms — the accumulation
+  versus per-function-size split is unmeasured and is the gate's to
+  chase. Until the conversion's memory law lands, the soak leg
+  (`pnpm test:soak`) and the strength file cannot go green on the
+  flipped default.
+- **Item 184 stays open on its own acceptance lines.** The gate line,
+  the census line, the surface pins and the per-pass table hold; the
+  full-suite line fails on the fingerprint residue and the memory law,
+  and the compile-margin line waits on the quiet window's record. The
+  residue's cure is substrate work (the facts layer lifting the legacy
+  matcher's remaining shapes, or the honest re-pointing of the
+  fingerprint pins with the deltas this section names), and the memory
+  law is the conversion's own slice.

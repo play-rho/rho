@@ -674,9 +674,12 @@ describe("the flip's removed surface (the optimizer's engine configuration)", ()
     inScratch((dir) => {
       writeFileSync(join(dir, "main.rho"), OK_MAIN);
       const refused = rho("build", join(dir, "main.rho"), "-o", join(dir, "out.wasm"), "--opt-pipeline", "oir");
-      assert.equal(refused.status, 1);
-      assert.match(refused.stderr, /unknown|unexpected/i);
-      assert.doesNotMatch(refused.stderr, /pipeline/i);
+      assert.equal(refused.status, 2, refused.stderr);
+      assert.match(refused.stderr, /unknown flag '--opt-pipeline'/);
+      // The error must quote the offending flag (it does) but offer no
+      // pipeline switch among the accepted ones.
+      const accepted = refused.stderr.split("\n").find((line) => line.includes("accepted flags:")) ?? "";
+      assert.doesNotMatch(accepted, /pipeline/i, "the accepted flags never name an engine switch");
       const help = rho("--help");
       assert.equal(help.status, 0);
       assert.doesNotMatch(help.stdout, /pipeline/i, "the help text never names an engine switch");

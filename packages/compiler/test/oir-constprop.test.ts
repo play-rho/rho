@@ -172,11 +172,11 @@ describe("oir-constprop: the configuration law", () => {
     const ir = loweredOf(STRAIGHT_SOURCE);
     assert.throws(
       () =>
-        runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+        runPassPipeline(ir, pipelineConfigOf({ opt: "none" }), undefined, undefined, {
           only: ["oir-constprop"],
         }),
       /are not in the resolved pipeline/,
-      "the OIR step is stood down at legacy — selecting it names the error",
+      "the fold step stands down at none — selecting it there names the error",
     );
   });
 });
@@ -233,11 +233,10 @@ describe("oir-constprop: the single-pass drives", () => {
   });
 
   it("the converted loop module answers identically and takes the loop passes' rewrites", async () => {
-    // The loops convert, so the downstream loop passes fire on the
-    // legalized spelling — the module's bytes differ from the legacy
-    // build's (the loop passes' rewrites are the difference), and the
-    // program answers identically through the real engine.
-    const reference = compile(LOOP_SOURCE, { opt: "speed" });
+    // The loops convert, so the optimizing build's bytes differ from the
+    // none-level oracle's (the loop passes' rewrites are the difference),
+    // and the program answers identically through the real engine.
+    const reference = compile(LOOP_SOURCE, { opt: "none" });
     assert.equal(reference.ok, true);
     const oir = compile(LOOP_SOURCE, { opt: "speed" });
     assert.equal(oir.ok, true);
@@ -1017,7 +1016,7 @@ fn main() -> i32 {
   });
 });
 
-describe("oir-constprop: a constant-zero divisor through the oir engine", () => {
+describe("oir-constprop: a constant-zero divisor through the fold step", () => {
   // The fold table is deliberately the conservative subset: division,
   // remainder and the shifts are not in it, so a division keeps its
   // instruction and its check under the oir engine — the trap law. This
@@ -1044,29 +1043,24 @@ describe("oir-constprop: a constant-zero divisor through the oir engine", () => 
     assert.ok(divs[0]!.span !== undefined, "the division's span — the trap record's site — stayed");
   });
 
-  it("both engines leave the same trap record for the constant-zero divisor", async () => {
-    const records: { kind: number; index: number; length: number; offset: number }[] = [];
-    // The engine axis left with the flip (one pipeline); the pin keeps
-    // compiling the divisor shape through the step it always rode.
-    for (const opts of [{ opt: "speed" as const }]) {
-      const result = compile(DIV_SOURCE, opts);
-      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-      const instance = await instantiateRho(result.wasm!.slice(), () => {});
-      assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
-      const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
-      records.push({
-        kind: view.getUint32(TRAP_RECORD_ADDR, true),
-        index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
-        length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
-        offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
-      });
-    }
-    const [legacy, oir] = records;
-    assert.deepEqual(oir, legacy, "the oir engine's trap record is the legacy engine's");
-    assert.equal(legacy!.kind, TRAP_KIND_DIV_FAULT);
-    assert.equal(legacy!.index, 0, "the divisor's bits");
-    assert.equal(legacy!.length, 42, "the dividend's bits");
-    assert.ok(legacy!.offset > 0, "the division site's offset");
+  it("the trap record names the divisor's and dividend's bits", async () => {
+    // One pipeline since the flip: the pin compiles the divisor shape the
+    // way the program always runs and reads the record's fields.
+    const result = compile(DIV_SOURCE, { opt: "speed" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    const record = {
+      kind: view.getUint32(TRAP_RECORD_ADDR, true),
+      index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+      length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+      offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+    };
+    assert.equal(record.kind, TRAP_KIND_DIV_FAULT);
+    assert.equal(record.index, 0, "the divisor's bits");
+    assert.equal(record.length, 42, "the dividend's bits");
+    assert.ok(record.offset > 0, "the division site's offset");
   });
 });
 
