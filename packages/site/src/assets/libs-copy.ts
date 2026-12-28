@@ -122,7 +122,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/markers":
       "the numeric stack's marker types: the two 8-bit float rows (`F8e4m3`, `F8e5m2`) and the two packed 4-bit weight blocks (`PackedI4`, `PackedU4`).",
     "lib.tagline.kernels/convert":
-      "the storage-dtype conversions: the 8-bit float codecs (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the half-float and bfloat buffers to and from `f32`, the 8-bit float buffers to and from `f32`, and the 4-bit nibble pack and unpack.",
+      "the storage-dtype conversions: the 8-bit float codecs (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the lane arms for the stored-only float rows (`f16`, `bf16`, `f8e4m3`, `f8e5m2` — a stored lane group to `F32x4` and back), the half-float and bfloat buffers to and from `f32`, the 8-bit float buffers to and from `f32`, and the 4-bit nibble pack and unpack.",
     "lib.tagline.kernels/ops":
       "the generic one-dimensional kernels over the dtype protocol: the row dispatch helpers every other unit shares (the storage stride, the per-row comparisons, min/max and value functions), fill and copy, scale and axpy, the elementwise arithmetic family with its scalar-operand forms, and the unary/math family over `Slice[T.Store]` inputs and preallocated `*Into` outputs.",
     "lib.tagline.kernels/reduce":
@@ -296,7 +296,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/markers":
       "数值栈的标记类型：两个 8 位浮点行（`F8e4m3`、`F8e5m2`）与两个打包的 4 位权重块（`PackedI4`、`PackedU4`）。",
     "lib.tagline.kernels/convert":
-      "存储类型转换：8 位浮点编解码器、f16/bf16/f8 与 f32 之间的缓冲转换，以及 4 位半字节的打包与解包。",
+      "存储类型转换：8 位浮点编解码器、仅存储浮点行（f16、bf16、f8e4m3、f8e5m2 — 一个存储 lane 组与 `F32x4` 互转）的 lane 通路、f16/bf16/f8 与 f32 之间的缓冲转换，以及 4 位半字节的打包与解包。",
     "lib.tagline.kernels/ops":
       "泛型一维内核：填充/复制、缩放/axpy、逐元素算术与标量形式、一元数学函数、激活函数、最小值/最大值与截断。",
     "lib.tagline.kernels/reduce":

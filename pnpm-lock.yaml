@@ -197,6 +197,9 @@ importers:
       '@rho-libs/kernels':
         specifier: workspace:^
         version: link:../kernels
+      '@rho-libs/ndarray':
+        specifier: workspace:^
+        version: link:../ndarray
 
   packages/rho-libs/binary:
     dependencies:

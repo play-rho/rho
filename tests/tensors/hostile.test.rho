@@ -188,6 +188,34 @@ fn main() -> i32 {
       _ => return false,
     }
   });
+  // The erased-handle door names the tag the same way — a tag outside the
+  // Dtype rows is the typed refusal at the any door too.
+  match tensors.readAnyTensor(reseal(patch(copyOf(good), 29, 20))) {
+    Ok(_) => s.isTrue("any door must refuse tag 20", false),
+    Err(e) => match e {
+      tensors.TensorsErr.UnknownTag(t) => s.isTrue("any door names tag 20", t == 20),
+      _ => s.isTrue("any door tag wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+
+  // -- a dense payload length disagreeing with the cells names both -------
+  // The payload must carry exactly the element count times the row's cell
+  // width: the law is answered at validation, before any allocation sized
+  // by the file's own numbers, for every reader.
+  let lenShort = reseal(putU64At(copyOf(good), 52, 40));
+  expectErr(s, "dense payload 40 vs 48", lenShort, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.PayloadMismatch(w, g) => return w == 48 && g == 40,
+      _ => return false,
+    }
+  });
+  let lenLong = reseal(putU64At(copyOf(good), 52, 44));
+  expectErr(s, "dense payload 44 vs 48", lenLong, fn(e: tensors.TensorsErr) -> bool {
+    match e {
+      tensors.TensorsErr.PayloadMismatch(w, g) => return w == 48 && g == 44,
+      _ => return false,
+    }
+  });
 
   // -- offsets and lengths that leave the file ----------------------------
   let offBig = reseal(putU64At(copyOf(good), 44, 200));
@@ -403,9 +431,17 @@ fn main() -> i32 {
         answers += 1;
       },
     }
+    match tensors.readAnyTensor(flipped) {
+      Ok(_) => {
+        answers += 1;
+      },
+      Err(_) => {
+        answers += 1;
+      },
+    }
     i += 1;
   }
-  s.isTrue("every flip answers without trapping", answers == good.len() * 2);
+  s.isTrue("every flip answers without trapping", answers == good.len() * 3);
   let mut seed: i64 = 88172645463325252;
   let mut r = 0;
   let mut corrupted = 0;
@@ -430,9 +466,17 @@ fn main() -> i32 {
         corrupted += 1;
       },
     }
+    match tensors.readAnyTensor(sealed) {
+      Ok(_) => {
+        corrupted += 1;
+      },
+      Err(_) => {
+        corrupted += 1;
+      },
+    }
     r += 1;
   }
-  s.isTrue("every seeded corruption answers without trapping", corrupted == 64);
+  s.isTrue("every seeded corruption answers without trapping", corrupted == 128);
 
   println(s.report());
   return s.exitCode();

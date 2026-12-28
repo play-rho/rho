@@ -18,6 +18,7 @@ import "kernels/protocol";
 import "kernels/quant";
 import "ndarray/array";
 import "ndarray/storage";
+import "std/complex";
 import "std/fs";
 import "std/io";
 import "std/test";
@@ -266,6 +267,48 @@ fn main() -> i32 {
       Err(_) => s.isTrue("f64 weird read refused", false),
     },
     Err(_) => s.isTrue("f64 weird write refused", false),
+  }
+
+  // -- the complex rows: bit for bit, NaN payload included ---------------
+  let z128: Array[complex.Complex128] = [
+    complex.Complex128 { re: 1.0, im: -1.0 },
+    complex.Complex128 { re: -2.5, im: 0.5 },
+    complex.Complex128 { re: 3.25, im: -0.125 },
+    complex.Complex128 { re: -0.5, im: 2.0 },
+    complex.Complex128 { re: 100.0, im: -100.0 },
+    complex.Complex128 { re: 0.125, im: 0.25 },
+  ];
+  roundTrips[complex.Complex128](s, "complex128", handleOf[complex.Complex128](z128, shape), z128);
+  let z64: Array[complex.Complex64] = [
+    complex.Complex64 { re: 1.5f32, im: -1.5f32 },
+    complex.Complex64 { re: -2.0f32, im: 0.5f32 },
+    complex.Complex64 { re: 3.25f32, im: -0.125f32 },
+    complex.Complex64 { re: -0.5f32, im: 2.0f32 },
+    complex.Complex64 { re: 100.0f32, im: -100.0f32 },
+    complex.Complex64 { re: 0.125f32, im: 0.25f32 },
+  ];
+  roundTrips[complex.Complex64](s, "complex64", handleOf[complex.Complex64](z64, shape), z64);
+  let nanF: f64 = f64.fromBits(nanBits);
+  let weirdZ: Array[complex.Complex128] = [
+    complex.Complex128 { re: nanF, im: f64.fromBits(negBits) },
+    complex.Complex128 { re: 1.0, im: -1.0 },
+    complex.Complex128 { re: 2.0, im: -2.0 },
+    complex.Complex128 { re: 3.0, im: -3.0 },
+    complex.Complex128 { re: 4.0, im: -4.0 },
+    complex.Complex128 { re: 5.0, im: -5.0 },
+  ];
+  match tensors.writeTensor[complex.Complex128](handleOf[complex.Complex128](weirdZ, shape)) {
+    Ok(data) => match tensors.readTensor[complex.Complex128](data) {
+      Ok(h) => {
+        let got = cellsBytes(h);
+        let kept = got[0].re.toBits() == nanBits && got[0].im.toBits() == negBits &&
+          got[1].re == 1.0 &&
+          got[1].im == -1.0;
+        s.isTrue("complex128 NaN and -0.0 keep their bits", kept);
+      },
+      Err(_) => s.isTrue("complex128 weird read refused", false),
+    },
+    Err(_) => s.isTrue("complex128 weird write refused", false),
   }
 
   // -- the quantization schemes round-trip blocks and scales --------------
