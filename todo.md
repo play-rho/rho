@@ -388,8 +388,8 @@ the axis/empty/NaN/overflow/tie rules are pinned against references; generic
 tests instantiate user ndarray code for every row; the erased handle
 converts by its checked tag, copies nothing on a match and refuses a wrong
 tag; `for` iterates every iterator type; the random constructors reproduce a
-buffer from a seed; the nested-literal constructor reads its rank; item
-170's reduction-order pin holds for every float reduction and axis; the
+buffer from a seed; the nested-literal constructor reads its rank; the landed kernels library's
+reduction-order pin holds for every float reduction and axis; the
 borrowing accessors hand a loop's kernels the right windows; memory pin
 holds per row; performance records show no miss against the declared floors
 for elementwise, broadcast, reductions, slicing/transpose, matmul and sort
@@ -638,8 +638,8 @@ linear system, a least-squares fit, a determinant, an inverse, a
 positive-definite factorization. Each is a place where a hand-written
 elimination is slower and wrong more often than a library routine, and a
 dense numeric library that leaves them to the user is not production
-terrain. The pieces exist: a blocked factorization is built from item
-170's GEMM and its panel operations.
+terrain. The pieces exist: a blocked factorization is built from the landed kernels
+library's GEMM and its panel operations.
 
 **Change.** One unit beside the dense array (its name the record fixes),
 over the float rows (`f64`, `f32`) and the complex rows (item 183):
