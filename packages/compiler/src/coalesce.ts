@@ -455,7 +455,13 @@ function coalesceFunc(fn: IrFunc): void {
     return a < at.length && at[a]! < hi;
   };
 
+  // Folded copies leave their lists in one compaction per list at the end;
+  // a forward scan skips the dead copies exactly as it skipped the removed
+  // positions before, and the backward order keeps every recorded index
+  // stable until the list is rewritten.
+  const dead = new Set<IrInstr>();
   for (const list of lists) {
+    let removed = 0;
     for (let i = list.length - 1; i >= 0; i--) {
       const copy = list[i]!;
       if (copy.k !== "loadLocal") continue;
@@ -496,6 +502,7 @@ function coalesceFunc(fn: IrFunc): void {
         }
         const instr = fr.instrs[fr.idx]!;
         fr.idx++;
+        if (dead.has(instr)) continue;
         const w = writerOf(instr);
         if (w === s) {
           // The source is rewritten past this point: reads beyond it must
@@ -537,9 +544,18 @@ function coalesceFunc(fn: IrFunc): void {
       // what the veto saw after them. Partially folded: the copy stays —
       // the original spelling for the readers it could not prove.
       if (renamed === totalReads) {
-        list.splice(i, 1);
+        dead.add(copy);
+        removed++;
         reads[s] = (reads[s] ?? 0) - 1; // the copy's own read of s left with it
       }
+    }
+    if (removed > 0) {
+      let w = 0;
+      for (let r = 0; r < list.length; r++) {
+        const ins = list[r]!;
+        if (!dead.has(ins)) list[w++] = ins;
+      }
+      list.length = w;
     }
   }
 }

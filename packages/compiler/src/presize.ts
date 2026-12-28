@@ -104,7 +104,7 @@
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
 import { writeFactsOf, type AnalysisCache } from "./analyses.js";
-import { collectWrites, walkInstrs, writerOf } from "./irwalk.js";
+import { applyListEdits, collectWrites, walkInstrs, writerOf, type ListEdit } from "./irwalk.js";
 import { isSlice } from "./types.js";
 
 /** Allocation call -> the preallocating constructor that replaces it. */
@@ -269,12 +269,10 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
   };
   const jobs: Job[] = [];
 
-  walkInstrs(fn.body, (instr, list) => {
+  walkInstrs(fn.body, (instr, list, allocPos) => {
     if (instr.k !== "call") return;
     const capNew = CAP_NEW_OF.get(instr.func);
     if (capNew === undefined || instr.dst === undefined) return;
-    const allocPos = list.indexOf(instr);
-    if (allocPos < 0) return;
     const stride = STRIDE_OF_CAP.get(capNew)!;
 
     // -- walk forward: the receiver's declare, the counter's init, the while.
@@ -368,7 +366,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     // The counter is written exactly twice — its init in the span and its
     // step in the body. More span writes to it are a second init (not the
     // canonical shape).
-    const counterSpanWrites = [...spanWrites.keys()].filter((w) => w === counter).length;
+    const counterSpanWrites = spanWrites.has(counter) ? 1 : 0;
     if (counterSpanWrites !== 1) return;
     const initWrite = spanWrites.get(counter)!;
     let initChase = -1;
@@ -399,11 +397,14 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     //    step (+1), every value non-heap. Nesting or control flow of any kind
     //    refuses the rewrite (an iteration must never be skipped or doubled).
     let push: Extract<IrInstr, { k: "call" }> | undefined;
+    let pushPos = -1;
     let stepWrites = 0;
-    for (const b of loop.body) {
+    for (let bIdx = 0; bIdx < loop.body.length; bIdx++) {
+      const b = loop.body[bIdx]!;
       if (b.k === "call") {
         if (push !== undefined) return; // two calls: not the one-push shape
         push = b;
+        pushPos = bIdx;
         continue;
       }
       if (b.k === "storeLocal" && b.dst === counter) {
@@ -476,21 +477,28 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       nSlice,
       counter,
       loop,
-      pushPos: loop.body.indexOf(push),
+      pushPos,
       push,
     });
   });
 
-  // Apply per list from the back, so the recorded positions stay valid.
-  // Jobs never overlap: a fill region's span refuses every nested list shape,
-  // and jobs in different lists splice different arrays.
-  jobs.sort((a, b) => (a.list === b.list ? b.allocPos - a.allocPos : 0));
+  // Collect each job's edits in original indices, then compact each touched
+  // list once. Jobs never overlap: a fill region's span refuses every nested
+  // list shape, and jobs in different lists edit different arrays.
+  jobs.sort((a, b) => (a.list === b.list ? a.allocPos - b.allocPos : 0));
+  const listEdits = new Map<IrInstr[], ListEdit[]>();
+  const editAt = (list: IrInstr[], edit: ListEdit): void => {
+    const edits = listEdits.get(list);
+    if (edits === undefined) listEdits.set(list, [edit]);
+    else edits.push(edit);
+  };
   for (const job of jobs) {
     // The slice-len spelling materializes the view's word once, right before
     // the allocation (the cond re-reads it per iteration; the root's
     // stability law proved every read agrees) — the constructor's capacity
     // argument is that hoisted read.
     let bound = job.nLocal;
+    let allocInsert: IrInstr[] = [];
     if (job.nSlice >= 0) {
       const lenTemp = fn.locals.length;
       fn.locals.push({
@@ -502,21 +510,20 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         isParam: false,
         isTemp: true,
       });
-      job.list.splice(job.allocPos, 0, { k: "groupGet", dst: lenTemp, src: job.nSlice, member: 2, wasm: "i32" });
+      allocInsert.push({ k: "groupGet", dst: lenTemp, src: job.nSlice, member: 2, wasm: "i32" });
       bound = lenTemp;
-      job.allocPos += 1;
-      job.whilePos += 1;
     }
     // The allocation takes the bound as its capacity argument; the tag rides
     // first exactly like the plain constructor's. The rewritten call carries
     // none of the original's optional call decorations.
     const alloc = job.list[job.allocPos] as Extract<IrInstr, { k: "call" }>;
-    job.list[job.allocPos] = {
+    allocInsert.push({
       k: "call",
       ...(alloc.dst !== undefined ? { dst: alloc.dst } : {}),
       func: job.capNew,
       args: job.wantsTag ? [job.tagLocal!, bound] : [bound],
-    };
+    });
+    editAt(job.list, { pos: job.allocPos, deleteCount: 1, insert: allocInsert });
 
     // Each push becomes the bounds-proven element store at the counter's
     // index; the call shape (receiver temp feeding the store) is the one
@@ -556,32 +563,41 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       isParam: false,
       isTemp: true,
     });
-    job.loop.body.splice(
-      job.pushPos,
-      0,
-      { k: "const", dst: flagTemp, wasm: "i32", value: 0 },
-      { k: "loadLocal", dst: idxTemp, src: job.counter, wasm: "i32" },
-    );
-    job.loop.body[job.pushPos + 2] = {
-      k: "call",
-      func: setFunc,
-      args: isBytes
-        ? [job.push.args[0]!, idxTemp, job.push.args[1]!]
-        : [job.push.args[0]!, idxTemp, job.push.args[1]!, flagTemp],
-      ...(valConv !== undefined ? { argConv: [undefined, undefined, valConv] } : {}),
-      elided: true, // the index is proven in bounds by the loop shape
-    };
+    editAt(job.loop.body, {
+      pos: job.pushPos,
+      deleteCount: 1,
+      insert: [
+        { k: "const", dst: flagTemp, wasm: "i32", value: 0 },
+        { k: "loadLocal", dst: idxTemp, src: job.counter, wasm: "i32" },
+        {
+          k: "call",
+          func: setFunc,
+          args: isBytes
+            ? [job.push.args[0]!, idxTemp, job.push.args[1]!]
+            : [job.push.args[0]!, idxTemp, job.push.args[1]!, flagTemp],
+          ...(valConv !== undefined ? { argConv: [undefined, undefined, valConv] } : {}),
+          elided: true, // the index is proven in bounds by the loop shape
+        },
+      ],
+    });
 
     // The length word once, right after the loop, from the counter's final
     // value: the canonical shape exits with i == max(0, n), the length the
     // pushes would have left. storeField does not consume its source, so the
     // counter stays readable.
-    job.list.splice(job.whilePos + 1, 0, {
-      k: "storeField",
-      local: job.recv,
-      offset: 12,
-      wasm: "i32",
-      src: job.counter,
+    editAt(job.list, {
+      pos: job.whilePos + 1,
+      deleteCount: 0,
+      insert: [
+        {
+          k: "storeField",
+          local: job.recv,
+          offset: 12,
+          wasm: "i32",
+          src: job.counter,
+        },
+      ],
     });
   }
+  for (const [list, edits] of listEdits) applyListEdits(list, edits);
 }
