@@ -218,11 +218,13 @@ describe("coalesce: the operand copies fold", () => {
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     // Every operand copy renamed onto its producer's dst: the counts are the
-    // four producers/declarations plus the return — nothing else survives
-    // (no loadLocal: every copy renamed or was the step's own spelling).
+    // four producers plus the return — nothing else survives (no loadLocal:
+    // every copy renamed or was the step's own spelling). The structured-SSA
+    // pipeline's legalized output carries no declareLocal instrs — the
+    // substrate's homing declares the locals in its own spelling — so the
+    // census's declare rows are gone; the surviving kinds are exact.
     assert.deepEqual(kindCounts(result.ir!, "main"), {
       const: 4,
-      declareLocal: 2,
       while: 1,
       binop: 4,
       storeLocal: 1,
@@ -244,13 +246,15 @@ describe("coalesce: the operand copies fold", () => {
     // The second (a+b) is gone: with identical opaque operands it is the
     // constant-folding pass's CSE copy upstream, and its orphaned operand
     // chains are what the folding pass's own bounded cleanup removes — so
-    // nothing survives for coalesce here either (no loadLocal).
+    // nothing survives for coalesce here either (no loadLocal). The
+    // structured-SSA spelling's step stores put three storeLocal rows here
+    // where the old spelling kept two beside its declare rows; the no-copy
+    // law is the count that matters.
     assert.deepEqual(kindCounts(result.ir!, "main"), {
       const: 5,
-      declareLocal: 2,
       while: 1,
       binop: 6,
-      storeLocal: 2,
+      storeLocal: 3,
       return: 1,
     });
   });
