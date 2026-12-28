@@ -1,0 +1,3231 @@
+/// ops — the generic one-dimensional kernels over the dtype protocol:
+/// the row dispatch helpers every other unit shares (the storage stride,
+/// the per-row comparisons, min/max and value functions), fill and copy,
+/// scale and axpy, the elementwise arithmetic family with its
+/// scalar-operand forms, and the unary/math family over `Slice[T.Store]`
+/// inputs and preallocated `*Into` outputs.
+///
+/// THE INTERFACE. Every kernel is generic over the row `T: Dtype`. Inputs
+/// are borrowed `Slice[T.Store]` windows and every `*Into` form writes a
+/// caller slice of the same row's storage type without allocating; the
+/// allocating twin is a thin layer over it. A byte-stored row hands
+/// `Slice[byte]` whose length is the cell count times the row's storage
+/// stride (`cellStride`: two for the 16-bit byte-stored rows, one for
+/// every other row). A slice whose storage length does not end on a cell
+/// boundary answers `KerErr.ShapeMismatch(0, stride, len)`.
+///
+/// THE SHAPE LAW. Two inputs asked to agree answer
+/// `KerErr.LengthMismatch(want, got)` in cells; an output with less room
+/// than the operation needs answers `KerErr.BufferTooSmall(need, have)`
+/// in cells; an output longer than needed keeps its extra cells' values.
+/// Every refusal is answered before the first write. A negative count
+/// answers `KerErr.NegativeDim(count)`.
+///
+/// THE ALIASING LAW. The elementwise, scale, axpy and unary cores read
+/// each output cell's inputs before writing that cell, so `out` may be
+/// the same window as any input (an in-place operation is defined and
+/// exact). `copyInto` is exact when `out` is the same window as `src`
+/// (the identity copy); a partial shift overlap between two windows of
+/// one buffer is the caller's arrangement — copy through a temporary
+/// instead. `fillInto` writes every cell of `out` and has no input.
+///
+/// THE ARITHMETIC AND ROUNDING RULES. Integer arithmetic wraps at the
+/// compute width and the store narrows by the row's store law (the
+/// wrapping truncation for the integer rows; the float rounding law for
+/// the float rows). Integer division and remainder run a divisor scan
+/// before any write: a zero divisor, or the signed minimum divided by
+/// `-1`, answers `KerErr.DivZero(cell)` (`-1` for the scalar form) and
+/// the trapping operator is never reached. Float division is IEEE
+/// (`+Inf`, `-Inf`, `NaN` and signed zero follow the language's law); the
+/// float remainder is `std/math`'s `fmod`. The scalar and the SIMD
+/// windows compute the same per-cell expression in the same order, so
+/// every answer is one fixed bit pattern under every build.
+///
+/// THE MATH FAMILY. `sqrt`, `exp`, `ln`, `log2`, `log10`, `pow`,
+/// `round`, `tanh` and `sigmoid` call `std/math`'s scalar routines (the
+/// f32 rows promote exactly to f64, call the f64 routine and demote —
+/// the same seam `std/mathsimd` transcribes); `floor` and `ceil` call
+/// the language's float builtins; `abs`, `min`, `max` and `clip` use the
+/// row's own ordering and NaN rules. The float rows are the contract;
+/// an integer row casts through `f64` and back by the row's cast law
+/// (where the operation names no integer meaning).
+///
+/// THE CLASSES. Every function states its class in its doc:
+/// **Accelerated** names the `#[cfg(simd)]` window arm beside the
+/// `#[cfg(not(simd))]` scalar loop (the build's features list picks the
+/// arm and both answer the same bits); **Scalar** names the reason.
+///
+/// # Example
+///
+/// ```rho
+/// import "kernels/ops";
+///
+/// fn main() -> i32 {
+///   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0];
+///   let b: Array[f32] = [10.0, 20.0, 30.0, 40.0];
+///   let mut out: Array[f32] = Array.new(4, 0.0);
+///   match ops.addInto(out[0..4], a[0..4], b[0..4]) {
+///     Ok(_) => println("${out[0]} ${out[3]}"),
+///     Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `11.0 44.0`.
+
+import "protocol";
+import "std/math";
+import "vector";
+
+// ---------------------------------------------------------- row helpers --
+
+/// The storage slots one cell occupies: two for the 16-bit byte-stored
+/// rows (`i16`, `u16`), one for every other row (the element-stored rows'
+/// slice length counts cells, the one-byte rows' counts bytes too). The
+/// tag match folds to one constant per instantiation.
+///
+/// # Performance
+///
+/// - **Scalar** — a constant folded per instantiation.
+///
+/// # Returns
+///
+/// - the storage slots per cell for the row
+///
+/// # Panics
+///
+/// - never
+pub fn cellStride[T: protocol.Dtype]() -> i32 {
+  match T.TAG {
+    8 => {
+      return 2;
+    },
+    12 => {
+      return 2;
+    },
+    _ => {
+      return 1;
+    },
+  }
+}
+
+/// Whether the row computes in a floating type (tags 0..5: `f64`, `f32`,
+/// `f16`, `bf16`, `f8e4m3`, `f8e5m2`). Folds to one boolean per
+/// instantiation.
+///
+/// # Performance
+///
+/// - **Scalar** — a constant folded per instantiation.
+///
+/// # Returns
+///
+/// - `true` for the float compute rows
+///
+/// # Panics
+///
+/// - never
+pub fn isFloatRow[T: protocol.Dtype]() -> bool {
+  match T.TAG {
+    0 => {
+      return true;
+    },
+    1 => {
+      return true;
+    },
+    2 => {
+      return true;
+    },
+    3 => {
+      return true;
+    },
+    4 => {
+      return true;
+    },
+    5 => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+
+/// The row's `a < b`, exact in the compute type: float rows follow IEEE
+/// (a NaN operand answers false), the narrow integer rows compare the
+/// widened values in `i32`, and the wide unsigned rows compare unsigned.
+/// The tag match folds to one compare per instantiation.
+///
+/// # Performance
+///
+/// - **Scalar** — one compare; folds into the caller at monomorphization.
+///
+/// # Params
+///
+/// - a: left value
+/// - b: right value
+///
+/// # Returns
+///
+/// - whether `a < b`
+///
+/// # Panics
+///
+/// - never
+pub fn lessT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
+  match T.TAG {
+    0 => {
+      return a as f64 < b as f64;
+    },
+    1 => {
+      return a as f32 < b as f32;
+    },
+    2 => {
+      return a as f32 < b as f32;
+    },
+    3 => {
+      return a as f32 < b as f32;
+    },
+    4 => {
+      return a as f32 < b as f32;
+    },
+    5 => {
+      return a as f32 < b as f32;
+    },
+    6 => {
+      return a as i64 < b as i64;
+    },
+    10 => {
+      return a as u64 < b as u64;
+    },
+    11 => {
+      return a as u32 < b as u32;
+    },
+    _ => {
+      return a as i32 < b as i32;
+    },
+  }
+}
+
+/// The row's `a <= b` — the exact compute-type ordering, IEEE on the
+/// float rows (a NaN operand answers false).
+///
+/// # Performance
+///
+/// - **Scalar** — one compare; folds into the caller at monomorphization.
+///
+/// # Params
+///
+/// - a: left value
+/// - b: right value
+///
+/// # Returns
+///
+/// - whether `a <= b`
+///
+/// # Panics
+///
+/// - never
+pub fn leT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
+  match T.TAG {
+    0 => {
+      return a as f64 <= b as f64;
+    },
+    1 => {
+      return a as f32 <= b as f32;
+    },
+    2 => {
+      return a as f32 <= b as f32;
+    },
+    3 => {
+      return a as f32 <= b as f32;
+    },
+    4 => {
+      return a as f32 <= b as f32;
+    },
+    5 => {
+      return a as f32 <= b as f32;
+    },
+    6 => {
+      return a as i64 <= b as i64;
+    },
+    10 => {
+      return a as u64 <= b as u64;
+    },
+    11 => {
+      return a as u32 <= b as u32;
+    },
+    _ => {
+      return a as i32 <= b as i32;
+    },
+  }
+}
+
+/// The row's `a > b` — the exact compute-type ordering, IEEE on the
+/// float rows (a NaN operand answers false).
+///
+/// # Performance
+///
+/// - **Scalar** — one compare; folds into the caller at monomorphization.
+///
+/// # Params
+///
+/// - a: left value
+/// - b: right value
+///
+/// # Returns
+///
+/// - whether `a > b`
+///
+/// # Panics
+///
+/// - never
+pub fn greaterT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
+  match T.TAG {
+    0 => {
+      return a as f64 > b as f64;
+    },
+    1 => {
+      return a as f32 > b as f32;
+    },
+    2 => {
+      return a as f32 > b as f32;
+    },
+    3 => {
+      return a as f32 > b as f32;
+    },
+    4 => {
+      return a as f32 > b as f32;
+    },
+    5 => {
+      return a as f32 > b as f32;
+    },
+    6 => {
+      return a as i64 > b as i64;
+    },
+    10 => {
+      return a as u64 > b as u64;
+    },
+    11 => {
+      return a as u32 > b as u32;
+    },
+    _ => {
+      return a as i32 > b as i32;
+    },
+  }
+}
+
+/// The row's `a >= b` — the exact compute-type ordering, IEEE on the
+/// float rows (a NaN operand answers false).
+///
+/// # Performance
+///
+/// - **Scalar** — one compare; folds into the caller at monomorphization.
+///
+/// # Params
+///
+/// - a: left value
+/// - b: right value
+///
+/// # Returns
+///
+/// - whether `a >= b`
+///
+/// # Panics
+///
+/// - never
+pub fn geT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
+  match T.TAG {
+    0 => {
+      return a as f64 >= b as f64;
+    },
+    1 => {
+      return a as f32 >= b as f32;
+    },
+    2 => {
+      return a as f32 >= b as f32;
+    },
+    3 => {
+      return a as f32 >= b as f32;
+    },
+    4 => {
+      return a as f32 >= b as f32;
+    },
+    5 => {
+      return a as f32 >= b as f32;
+    },
+    6 => {
+      return a as i64 >= b as i64;
+    },
+    10 => {
+      return a as u64 >= b as u64;
+    },
+    11 => {
+      return a as u32 >= b as u32;
+    },
+    _ => {
+      return a as i32 >= b as i32;
+    },
+  }
+}
+
+/// The row's `a == b`, exact in the compute type: IEEE equality on the
+/// float rows (a NaN never equals, itself included) and the widened
+/// integer comparison on the integer rows.
+///
+/// # Performance
+///
+/// - **Scalar** — one compare; folds into the caller at monomorphization.
+///
+/// # Params
+///
+/// - a: left value
+/// - b: right value
+///
+/// # Returns
+///
+/// - whether `a == b`
+///
+/// # Panics
+///
+/// - never
+pub fn eqT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
+  match T.TAG {
+    0 => {
+      return a as f64 == b as f64;
+    },
+    1 => {
+      return a as f32 == b as f32;
+    },
+    2 => {
+      return a as f32 == b as f32;
+    },
+    3 => {
+      return a as f32 == b as f32;
+    },
+    4 => {
+      return a as f32 == b as f32;
+    },
+    5 => {
+      return a as f32 == b as f32;
+    },
+    6 => {
+      return a as i64 == b as i64;
+    },
+    10 => {
+      return a as u64 == b as u64;
+    },
+    11 => {
+      return a as u32 == b as u32;
+    },
+    _ => {
+      return a as i32 == b as i32;
+    },
+  }
+}
+
+/// The row's minimum with its NaN rule: the float rows answer the
+/// builtin min selection (a NaN on either side answers NaN,
+/// `min(+0, -0) = -0`), the integer rows answer the smaller value.
+///
+/// # Performance
+///
+/// - **Scalar** — the row-dispatched selection; folds into the caller.
+///
+/// # Params
+///
+/// - a: left value
+/// - b: right value
+///
+/// # Returns
+///
+/// - the smaller of the two under the row's rule
+///
+/// # Panics
+///
+/// - never
+pub fn minT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> T.Compute {
+  match T.TAG {
+    0 => {
+      return a as f64.min(b as f64) as T.Compute;
+    },
+    1 => {
+      return a as f32.min(b as f32) as T.Compute;
+    },
+    2 => {
+      return a as f32.min(b as f32) as T.Compute;
+    },
+    3 => {
+      return a as f32.min(b as f32) as T.Compute;
+    },
+    4 => {
+      return a as f32.min(b as f32) as T.Compute;
+    },
+    5 => {
+      return a as f32.min(b as f32) as T.Compute;
+    },
+    _ => {
+      if lessT[T](a, b) {
+        return a;
+      }
+      return b;
+    },
+  }
+}
+
+/// The row's maximum with its NaN rule: the float rows answer the
+/// builtin max selection (a NaN on either side answers NaN,
+/// `max(+0, -0) = +0`), the integer rows answer the larger value.
+///
+/// # Performance
+///
+/// - **Scalar** — the row-dispatched selection; folds into the caller.
+///
+/// # Params
+///
+/// - a: left value
+/// - b: right value
+///
+/// # Returns
+///
+/// - the larger of the two under the row's rule
+///
+/// # Panics
+///
+/// - never
+pub fn maxT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> T.Compute {
+  match T.TAG {
+    0 => {
+      return a as f64.max(b as f64) as T.Compute;
+    },
+    1 => {
+      return a as f32.max(b as f32) as T.Compute;
+    },
+    2 => {
+      return a as f32.max(b as f32) as T.Compute;
+    },
+    3 => {
+      return a as f32.max(b as f32) as T.Compute;
+    },
+    4 => {
+      return a as f32.max(b as f32) as T.Compute;
+    },
+    5 => {
+      return a as f32.max(b as f32) as T.Compute;
+    },
+    _ => {
+      if lessT[T](b, a) {
+        return a;
+      }
+      return b;
+    },
+  }
+}
+
+/// The row's absolute value: the float rows clear the sign bit (so
+/// `abs(-0.0) = +0.0` and a NaN's sign clears), the signed integer rows
+/// negate the negative values (the minimum wraps to itself, two's
+/// complement), the unsigned rows answer the value.
+///
+/// # Performance
+///
+/// - **Scalar** — the row-dispatched selection; folds into the caller.
+///
+/// # Params
+///
+/// - v: the value
+///
+/// # Returns
+///
+/// - the absolute value under the row's rule
+///
+/// # Panics
+///
+/// - never
+pub fn absT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  match T.TAG {
+    0 => {
+      return v as f64.abs() as T.Compute;
+    },
+    1 => {
+      return v as f32.abs() as T.Compute;
+    },
+    2 => {
+      return v as f32.abs() as T.Compute;
+    },
+    3 => {
+      return v as f32.abs() as T.Compute;
+    },
+    4 => {
+      return v as f32.abs() as T.Compute;
+    },
+    5 => {
+      return v as f32.abs() as T.Compute;
+    },
+    6 => {
+      let x = v as i64;
+      if x < 0 {
+        return (0i64 - x) as T.Compute;
+      }
+      return x as T.Compute;
+    },
+    10 => {
+      return v;
+    },
+    11 => {
+      return v;
+    },
+    _ => {
+      let x = v as i32;
+      if x < 0 {
+        return (0i32 - x) as T.Compute;
+      }
+      return x as T.Compute;
+    },
+  }
+}
+
+/// Whether the row is one of the signed integer rows whose compute
+/// division can overflow (`i64` and `i32`): the scan guard for the
+/// minimum-divided-by-`-1` corner.
+///
+/// # Performance
+///
+/// - **Scalar** — a constant folded per instantiation.
+///
+/// # Returns
+///
+/// - `true` for the `i64` and `i32` rows
+///
+/// # Panics
+///
+/// - never
+fn isWideSignedRow[T: protocol.Dtype]() -> bool {
+  match T.TAG {
+    6 => {
+      return true;
+    },
+    7 => {
+      return true;
+    },
+    _ => {
+      return false;
+    },
+  }
+}
+
+/// Whether `a / b` would trap or overflow on the row: the zero divisor on
+/// every integer row, the signed minimum over `-1` on `i64`/`i32`.
+fn divBadT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> bool {
+  match T.TAG {
+    6 => {
+      let x = a as i64;
+      let y = b as i64;
+      return y == 0 || x == -9223372036854775807i64 - 1 && y == -1;
+    },
+    7 => {
+      let x = a as i32;
+      let y = b as i32;
+      return y == 0 || x == -2147483647 - 1 && y == -1;
+    },
+    _ => {
+      return b as f64 == 0.0;
+    },
+  }
+}
+
+/// The row's remainder: the float rows call `std/math`'s `fmod`; the
+/// integer rows answer the truncated remainder `a - (a / b) * b`, and the
+/// signed minimum over `-1` answers zero without reaching the division.
+fn remValueT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> T.Compute {
+  if isFloatRow[T]() {
+    return math.fmod(a as f64, b as f64) as T.Compute;
+  }
+  match T.TAG {
+    6 => {
+      let x = a as i64;
+      let y = b as i64;
+      if x == -9223372036854775807i64 - 1 && y == -1 {
+        return T.Compute.zero();
+      }
+    },
+    7 => {
+      let x = a as i32;
+      let y = b as i32;
+      if x == -2147483647 - 1 && y == -1 {
+        return T.Compute.zero();
+      }
+    },
+    _ => {},
+  }
+  return a - a / b * b;
+}
+
+// -------------------------------------------------------- shape guards --
+
+/// The cell count of a unary input, refusing a slice that does not end on
+/// a cell boundary.
+fn unaryCells[T: protocol.Dtype](a: Slice[T.Store]) -> Result[i32, vector.KerErr] {
+  let sp = cellStride[T]();
+  if a.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, a.len()));
+  }
+  return Ok(a.len() / sp);
+}
+
+/// The cell count of a unary `*Into` pair, refusing the malformed input
+/// and an output without room before any write.
+fn unaryIntoShape[T: protocol.Dtype](
+  out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[i32, vector.KerErr] {
+  let sp = cellStride[T]();
+  if a.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, a.len()));
+  }
+  let n = a.len() / sp;
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / sp));
+  }
+  return Ok(n);
+}
+
+/// The cell count of a binary input pair: the two inputs must agree, and
+/// neither may end off a cell boundary.
+fn binCells[T: protocol.Dtype](a: Slice[T.Store], b: Slice[T.Store]) -> Result[i32, vector.KerErr] {
+  let sp = cellStride[T]();
+  if a.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, a.len()));
+  }
+  if b.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, b.len()));
+  }
+  let na = a.len() / sp;
+  let nb = b.len() / sp;
+  if na != nb {
+    return Err(vector.KerErr.LengthMismatch(na, nb));
+  }
+  return Ok(na);
+}
+
+/// The cell count of a binary `*Into` triple, refusing the malformed or
+/// disagreeing inputs and an output without room before any write.
+fn binIntoShape[T: protocol.Dtype](
+  out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[i32, vector.KerErr] {
+  let sp = cellStride[T]();
+  if a.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, a.len()));
+  }
+  if b.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, b.len()));
+  }
+  let na = a.len() / sp;
+  let nb = b.len() / sp;
+  if na != nb {
+    return Err(vector.KerErr.LengthMismatch(na, nb));
+  }
+  if out.len() < na * sp {
+    return Err(vector.KerErr.BufferTooSmall(na, out.len() / sp));
+  }
+  return Ok(na);
+}
+
+// ---------------------------------------------------------------- fill --
+
+#[cfg(simd)]
+fn fillCoreT[T: protocol.Dtype](mut out: Slice[T.Store], v: T.Compute) -> unit {
+  let sp = cellStride[T]();
+  let n = out.len() / sp;
+  let sv = T.Compute.splat(v);
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, sv);
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, v);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn fillCoreT[T: protocol.Dtype](mut out: Slice[T.Store], v: T.Compute) -> unit {
+  let sp = cellStride[T]();
+  let n = out.len() / sp;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, v);
+    i += 1;
+  }
+}
+
+/// Write `v` into every cell of `out`. Whole-slice, exact, cannot fail; allocates nothing. A trailing partial cell is ignored: the slice's whole cells are written.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window, whole
+///
+/// # Returns
+///
+/// - the unit value `()`
+///
+/// # Panics
+///
+/// - never
+pub fn fillInto[T: protocol.Dtype](mut out: Slice[T.Store], v: T.Compute) -> unit {
+  fillCoreT[T](out, v);
+}
+
+/// A fresh storage array of `n` cells filled with `v` (`n` negative answers `NegativeDim`).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build. The allocating layer of `fillInto`.
+///
+/// # Params
+///
+/// - n: the cell count
+/// - v: the value written to every cell
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of `n` cells' storage, or `Err(KerErr.NegativeDim(n))`
+///
+/// # Panics
+///
+/// - never
+pub fn fill[T: protocol.Dtype](n: i32, v: T.Compute) -> Result[Array[T.Store], vector.KerErr] {
+  if n < 0 {
+    return Err(vector.KerErr.NegativeDim(n));
+  }
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    fillCoreT[T](out[0..n * sp], v);
+  }
+  return Ok(out);
+}
+
+/// Copy the storage cells of `src` into `out`: the raw store copy (the row's slots moved unchanged, so NaN payloads stay bit-exact). Writes the input's storage; an output with extra cells keeps them. Allocates nothing.
+///
+/// # Performance
+///
+/// - **Scalar** — the raw storage copy is one element loop over the row's store slots; the compiler's bulk-copy lowering answers it, and a conversion window would not keep the stored bits exact for NaN payloads.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - src: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed input length, or `Err(KerErr.BufferTooSmall(need, have))` in cells when `out` is shorter
+///
+/// # Panics
+///
+/// - never
+pub fn copyInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  src: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let sp = cellStride[T]();
+  if src.len() % sp != 0 {
+    return Err(vector.KerErr.ShapeMismatch(0, sp, src.len()));
+  }
+  let n = src.len() / sp;
+  if out.len() < n * sp {
+    return Err(vector.KerErr.BufferTooSmall(n, out.len() / sp));
+  }
+  let m = n * sp;
+  let mut k = 0;
+  while k + 4 <= m {
+    out.setUnchecked(k, src.getUnchecked(k));
+    out.setUnchecked(k + 1, src.getUnchecked(k + 1));
+    out.setUnchecked(k + 2, src.getUnchecked(k + 2));
+    out.setUnchecked(k + 3, src.getUnchecked(k + 3));
+    k += 4;
+  }
+  while k < m {
+    out.setUnchecked(k, src.getUnchecked(k));
+    k += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh storage array holding the raw store slots of `src`, copied once. Always copies; allocates the output array and nothing else.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `copyInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - src: the input storage window, read only
+///
+/// # Returns
+///
+/// - a fresh `Array[T.Store]` of `src.len()` storage slots
+///
+/// # Panics
+///
+/// - never
+pub fn copy[T: protocol.Dtype](src: Slice[T.Store]) -> Array[T.Store] {
+  let m = src.len();
+  let mut out: Array[T.Store] = Array.new(m, T.zeroStore());
+  {
+    let mut dst = out[0..m];
+    let mut k = 0;
+    while k + 4 <= m {
+      dst.setUnchecked(k, src.getUnchecked(k));
+      dst.setUnchecked(k + 1, src.getUnchecked(k + 1));
+      dst.setUnchecked(k + 2, src.getUnchecked(k + 2));
+      dst.setUnchecked(k + 3, src.getUnchecked(k + 3));
+      k += 4;
+    }
+    while k < m {
+      dst.setUnchecked(k, src.getUnchecked(k));
+      k += 1;
+    }
+  }
+  return out;
+}
+
+#[cfg(simd)]
+fn addCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, T.loadWindow(a, i) + T.loadWindow(b, i));
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) + T.loadScalar(b, i));
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn addCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) + T.loadScalar(b, i));
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] add b[i]`: the row's addition in the compute type, the result stored by the row's store rule. Allocates nothing; `out` may be the same window as `a` or `b` (each cell is read before it is written).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree in cells, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed length
+///
+/// # Panics
+///
+/// - never
+pub fn addInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  addCoreT[T](out, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the elementwise addition of `a` and `b` (`out[i] = a[i] add b[i]`).
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `addInto`, whose window arm it rides.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cell count, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree
+///
+/// # Panics
+///
+/// - never
+pub fn add[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match addInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+#[cfg(simd)]
+fn subCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, T.loadWindow(a, i) - T.loadWindow(b, i));
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) - T.loadScalar(b, i));
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn subCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) - T.loadScalar(b, i));
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] sub b[i]`: the row's subtraction in the compute type, the result stored by the row's store rule. Allocates nothing; `out` may be the same window as `a` or `b` (each cell is read before it is written).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree in cells, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed length
+///
+/// # Panics
+///
+/// - never
+pub fn subInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  subCoreT[T](out, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the elementwise subtraction of `a` and `b` (`out[i] = a[i] sub b[i]`).
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `subInto`, whose window arm it rides.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cell count, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree
+///
+/// # Panics
+///
+/// - never
+pub fn sub[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match subInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+#[cfg(simd)]
+fn mulCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, T.loadWindow(a, i) * T.loadWindow(b, i));
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) * T.loadScalar(b, i));
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn mulCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) * T.loadScalar(b, i));
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] mul b[i]`: the row's multiplication in the compute type, the result stored by the row's store rule. Allocates nothing; `out` may be the same window as `a` or `b` (each cell is read before it is written).
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree in cells, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed length
+///
+/// # Panics
+///
+/// - never
+pub fn mulInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  mulCoreT[T](out, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the elementwise multiplication of `a` and `b` (`out[i] = a[i] mul b[i]`).
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `mulInto`, whose window arm it rides.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cell count, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree
+///
+/// # Panics
+///
+/// - never
+pub fn mul[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match mulInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+fn divCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) / T.loadScalar(b, i));
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] div b[i]`: the row's division in the compute type, the result stored by the row's store rule. Allocates nothing; `out` may be the same window as `a` or `b` (each cell is read before it is written).
+///
+/// # Performance
+///
+/// - **Scalar** — the wasm lane set has no integer division; one scalar arm serves every row (the float rows divide by the same scalar operator). The divisor scan runs in the wrapper before this core writes anything.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree in cells, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed length, or `Err(KerErr.DivZero(cell))` for the first zero divisor (or the signed minimum over `-1` on `i32`/`i64`), answered before any write
+///
+/// # Panics
+///
+/// - never
+pub fn divInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  if !isFloatRow[T]() {
+    let mut i = 0;
+    while i < n {
+      if divBadT[T](T.loadScalar(a, i), T.loadScalar(b, i)) {
+        return Err(vector.KerErr.DivZero(i));
+      }
+      i += 1;
+    }
+  }
+  divCoreT[T](out, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the elementwise division of `a` and `b` (`out[i] = a[i] div b[i]`).
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `divInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cell count, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree, or `Err(KerErr.DivZero(cell))` for the first zero divisor (nothing allocated on a refusal)
+///
+/// # Panics
+///
+/// - never
+pub fn div[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match divInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+fn remCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, remValueT[T](T.loadScalar(a, i), T.loadScalar(b, i)));
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] rem b[i]`: the row's remainder in the compute type, the result stored by the row's store rule. Allocates nothing; `out` may be the same window as `a` or `b` (each cell is read before it is written).
+///
+/// # Performance
+///
+/// - **Scalar** — the remainder has no lane instruction for any row (the float rows call std/math's fmod and the integer rows the truncated remainder); the scalar arm serves every row.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree in cells, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed length, or `Err(KerErr.DivZero(cell))` for the first zero divisor, answered before any write
+///
+/// # Panics
+///
+/// - never
+pub fn remInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  if !isFloatRow[T]() {
+    let mut i = 0;
+    while i < n {
+      if T.loadScalar(b, i) as f64 == 0.0 {
+        return Err(vector.KerErr.DivZero(i));
+      }
+      i += 1;
+    }
+  }
+  remCoreT[T](out, a, b, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the elementwise remainder of `a` and `b` (`out[i] = a[i] rem b[i]`).
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `remInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cell count, `Err(KerErr.LengthMismatch(want, got))` when the inputs disagree, or `Err(KerErr.DivZero(cell))` for the first zero divisor
+///
+/// # Panics
+///
+/// - never
+pub fn rem[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match remInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+#[cfg(simd)]
+fn addScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let sv = T.Compute.splat(s);
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, T.loadWindow(a, i) + sv);
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) + s);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn addScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) + s);
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] add s`: the row's addition with a compute-typed scalar right operand. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+/// - s: the right operand of every cell's add
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed input length
+///
+/// # Panics
+///
+/// - never
+pub fn addScalarInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  addScalarCoreT[T](out, a, s, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the scalar-operand addition `a[i] add s`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `addScalarInto`.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn addScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match addScalarInto[T](out[0..n * sp], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+#[cfg(simd)]
+fn subScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let sv = T.Compute.splat(s);
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, T.loadWindow(a, i) - sv);
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) - s);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn subScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) - s);
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] sub s`: the row's subtraction with a compute-typed scalar right operand. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+/// - s: the right operand of every cell's sub
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed input length
+///
+/// # Panics
+///
+/// - never
+pub fn subScalarInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  subScalarCoreT[T](out, a, s, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the scalar-operand subtraction `a[i] sub s`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `subScalarInto`.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn subScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match subScalarInto[T](out[0..n * sp], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+#[cfg(simd)]
+fn mulScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let sv = T.Compute.splat(s);
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, T.loadWindow(a, i) * sv);
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) * s);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn mulScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) * s);
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] mul s`: the row's multiplication with a compute-typed scalar right operand. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+/// - s: the right operand of every cell's mul
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed input length
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalarInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  mulScalarCoreT[T](out, a, s, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the scalar-operand multiplication `a[i] mul s`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `mulScalarInto`.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn mulScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match mulScalarInto[T](out[0..n * sp], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+fn divScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(a, i) / s);
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] div s`: the row's division with a compute-typed scalar right operand. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the wasm lane set has no integer division; one scalar arm serves every row. The scalar divisor is checked before any write.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+/// - s: the right operand of every cell's div
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed input length, or `Err(KerErr.DivZero(cell))` for a zero scalar divisor (`-1`) or the signed minimum over `-1` (the cell index)
+///
+/// # Panics
+///
+/// - never
+pub fn divScalarInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  if !isFloatRow[T]() {
+    if s as f64 == 0.0 {
+      return Err(vector.KerErr.DivZero(-1));
+    }
+    if isWideSignedRow[T]() {
+      let mut i = 0;
+      while i < n {
+        if divBadT[T](T.loadScalar(a, i), s) {
+          return Err(vector.KerErr.DivZero(i));
+        }
+        i += 1;
+      }
+    }
+  }
+  divScalarCoreT[T](out, a, s, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the scalar-operand division `a[i] div s`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `divScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells, or `Err(KerErr.DivZero(-1))` for a zero scalar divisor
+///
+/// # Panics
+///
+/// - never
+pub fn divScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match divScalarInto[T](out[0..n * sp], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+fn remScalarCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, remValueT[T](T.loadScalar(a, i), s));
+    i += 1;
+  }
+}
+
+/// Elementwise `out[i] = a[i] rem s`: the row's remainder with a compute-typed scalar right operand. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the remainder has no lane instruction for any row; the scalar arm serves every row. The scalar divisor is checked before any write.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+/// - s: the right operand of every cell's rem
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))` when `out` is short, `Err(KerErr.ShapeMismatch(0, stride, len))` for a malformed input length, or `Err(KerErr.DivZero(-1))` for a zero scalar divisor
+///
+/// # Panics
+///
+/// - never
+pub fn remScalarInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  if !isFloatRow[T]() {
+    if s as f64 == 0.0 {
+      return Err(vector.KerErr.DivZero(-1));
+    }
+  }
+  remScalarCoreT[T](out, a, s, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the scalar-operand remainder `a[i] rem s`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `remScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - s: the scalar right operand
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells, or `Err(KerErr.DivZero(-1))` for a zero scalar divisor
+///
+/// # Panics
+///
+/// - never
+pub fn remScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match remScalarInto[T](out[0..n * sp], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+#[cfg(simd)]
+fn scaleCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  src: Slice[T.Store],
+  k: T.Compute,
+  n: i32,
+) -> unit {
+  let kv = T.Compute.splat(k);
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, T.loadWindow(src, i) * kv);
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(src, i) * k);
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn scaleCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  src: Slice[T.Store],
+  k: T.Compute,
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, T.loadScalar(src, i) * k);
+    i += 1;
+  }
+}
+
+/// Multiply every cell by the scalar `k`: `out[i] = src[i] * k` in the compute type, stored by the row's store rule. Allocates nothing; `out` may be the same window as `src`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - src: the input storage window, read only
+/// - k: the scalar multiplier
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn scaleInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  src: Slice[T.Store],
+  k: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, src)?;
+  scaleCoreT[T](out, src, k, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding `src * k` cell by cell.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `scaleInto`.
+///
+/// # Params
+///
+/// - src: the input storage window, read only
+/// - k: the scalar multiplier
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn scale[T: protocol.Dtype](
+  src: Slice[T.Store],
+  k: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](src)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match scaleInto[T](out[0..n * sp], src, k) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+#[cfg(simd)]
+fn axpyCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  alpha: T.Compute,
+  x: Slice[T.Store],
+  y: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let av = T.Compute.splat(alpha);
+  let mut i = 0;
+  while i + T.Compute.LANES <= n {
+    T.storeWindow(out, i, av * T.loadWindow(x, i) + T.loadWindow(y, i));
+    i += T.Compute.LANES;
+  }
+  while i < n {
+    T.storeScalar(out, i, alpha * T.loadScalar(x, i) + T.loadScalar(y, i));
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn axpyCoreT[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  alpha: T.Compute,
+  x: Slice[T.Store],
+  y: Slice[T.Store],
+  n: i32,
+) -> unit {
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, alpha * T.loadScalar(x, i) + T.loadScalar(y, i));
+    i += 1;
+  }
+}
+
+/// `out[i] = alpha * x[i] + y[i]` in the compute type, stored by the row's store rule — one multiply then one add per cell, the exact scalar order in both arms. Allocates nothing; `out` may be the same window as `x` or `y`.
+///
+/// # Performance
+///
+/// - **Accelerated** — the default build walks `T.Compute.LANES`-wide windows through the row's window forms (the scalar tail for the last cells); a `features = []` build answers with the scalar loop alone. The cells are identical under every build.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - alpha: the scalar multiplier
+/// - x: the scaled input, read only
+/// - y: the added input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn axpyInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  alpha: T.Compute,
+  x: Slice[T.Store],
+  y: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, x, y)?;
+  axpyCoreT[T](out, alpha, x, y, n);
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding `alpha * x + y` cell by cell; `x` and `y` are read only.
+///
+/// # Performance
+///
+/// - **Accelerated** — the allocating layer of `axpyInto`.
+///
+/// # Params
+///
+/// - alpha: the scalar multiplier
+/// - x: the scaled input, read only
+/// - y: the added input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn axpy[T: protocol.Dtype](
+  alpha: T.Compute,
+  x: Slice[T.Store],
+  y: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](x, y)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match axpyInto[T](out[0..n * sp], alpha, x, y) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+// ------------------------------------------------------ value helpers --
+
+fn negValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  match T.TAG {
+    10 => {
+      return (0u64 - v as u64) as T.Compute;
+    },
+    11 => {
+      return (0u32 - v as u32) as T.Compute;
+    },
+    _ => {
+      return -v;
+    },
+  }
+}
+
+fn sqrtValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.sqrt(v as f64) as T.Compute;
+}
+
+fn expValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.exp(v as f64) as T.Compute;
+}
+
+fn lnValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.ln(v as f64) as T.Compute;
+}
+
+fn log2ValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.log2(v as f64) as T.Compute;
+}
+
+fn log10ValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.log10(v as f64) as T.Compute;
+}
+
+fn floorValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  if isFloatRow[T]() {
+    return v as f64.floor() as T.Compute;
+  }
+  return v;
+}
+
+fn ceilValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  if isFloatRow[T]() {
+    return v as f64.ceil() as T.Compute;
+  }
+  return v;
+}
+
+fn roundValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  if isFloatRow[T]() {
+    return math.round(v as f64) as T.Compute;
+  }
+  return v;
+}
+
+fn reluValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  let z = T.Compute.zero();
+  if greaterT[T](v, z) {
+    return v;
+  }
+  return z;
+}
+
+fn sigmoidValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.sigmoid(v as f64) as T.Compute;
+}
+
+fn tanhValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.tanh(v as f64) as T.Compute;
+}
+
+fn powValueT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> T.Compute {
+  return math.pow(a as f64, b as f64) as T.Compute;
+}
+
+fn clipValueT[T: protocol.Dtype](v: T.Compute, lo: T.Compute, hi: T.Compute) -> T.Compute {
+  if lessT[T](v, lo) {
+    return lo;
+  }
+  if greaterT[T](v, hi) {
+    return hi;
+  }
+  return v;
+}
+
+// -------------------------------------------------------- unary kernels --
+
+/// Elementwise negation: `out[i] = -a[i]` (the float rows flip the sign bit exactly, NaN included; the signed integers negate in two's complement; the unsigned rows wrap modulo the width). Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the float rows' sign flip is the scalar unary negation and the integer rows' two's-complement negate has no wasm lane instruction; one scalar arm serves every row.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn negInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, negValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the neg of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `negInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn neg[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match negInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise absolute value under the row's rule: the float rows clear the sign bit, the signed integer rows negate the negative cells (the minimum wraps to itself), the unsigned rows answer the value. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's sign rule dispatches per row in the scalar value helper; the lane sign bit and the integer conditional negate are not one generic lane operation.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn absInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, absT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the abs of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `absInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn abs[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match absInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise square root through `std/math`'s scalar routine (IEEE: a negative finite cell is NaN, `sqrt(-0.0) = -0.0`). Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family and a generic cross-family call is not spelled.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn sqrtInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, sqrtValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the sqrt of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `sqrtInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn sqrt[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match sqrtInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise exponential through `std/math`'s scalar routine (the float rows promote to f64, call the routine and demote; overflow answers an infinity, underflow zero). Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn expInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, expValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the exp of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `expInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn exp[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match expInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise natural logarithm through `std/math`'s scalar routine (a negative cell is NaN, `ln(0.0) = -Inf`). Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn lnInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, lnValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the ln of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `lnInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn ln[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match lnInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise base-2 logarithm through `std/math`'s scalar routine. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn log2Into[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, log2ValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the log2 of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `log2Into`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn log2[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match log2Into[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise base-10 logarithm through `std/math`'s scalar routine. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn log10Into[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, log10ValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the log10 of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `log10Into`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn log10[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match log10Into[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise floor on the float rows (toward negative infinity, signed zeros kept); an integer row answers the value unchanged. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the float rows call the scalar floor primitive and an integer row is the identity; the lane transcription is not spelled for the generic row.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn floorInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, floorValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the floor of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `floorInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn floor[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match floorInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise ceiling on the float rows (toward positive infinity, signed zeros kept); an integer row answers the value unchanged. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the float rows call the scalar ceil primitive and an integer row is the identity.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn ceilInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, ceilValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the ceil of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `ceilInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn ceil[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match ceilInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise rounding on the float rows through `std/math`'s `round` (nearest whole number, exact halves going away from zero); an integer row answers the value unchanged. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the float rows call `std/math`'s scalar round and an integer row is the identity.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn roundInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, roundValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the round of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `roundInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn round[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match roundInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise rectified linear unit: the cell when it is strictly greater than the row's zero, the zero otherwise (so a NaN cell answers zero and `relu(-0.0) = +0.0`). Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the strict `>` selection is the scalar comparison chain; the wasm lane min/max instructions carry a different NaN rule.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn reluInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, reluValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the relu of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `reluInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn relu[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match reluInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise logistic function through `std/math`'s `sigmoid`. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn sigmoidInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, sigmoidValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the sigmoid of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `sigmoidInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn sigmoid[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match sigmoidInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise hyperbolic tangent through `std/math`'s `tanh`. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn tanhInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, tanhValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the tanh of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `tanhInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn tanh[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match tanhInto[T](out[0..n * sp], a) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise power `out[i] = pow(a[i], b[i])` through `std/math`'s `pow` (the scalar routine on the promoted f64 values, the row's cast back; `0^0 = 1`, the IEEE zero-and-infinity table rides along). Allocates nothing; `out` may be the same window as `a` or `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the base input, read only
+/// - b: the exponent input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn powInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, powValueT[T](T.loadScalar(a, i), T.loadScalar(b, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding `pow(a, b)` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `powInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the base input, read only
+/// - b: the exponent input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn pow[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match powInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise `out[i] = pow(a[i], s)` through `std/math`'s `pow`. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the lane transcription lives in `std/mathsimd` per float family.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the base input, read only
+/// - s: the shared exponent
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn powScalarInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, powValueT[T](T.loadScalar(a, i), s));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding `pow(a, s)` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `powScalarInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the base input, read only
+/// - s: the shared exponent
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn powScalar[T: protocol.Dtype](
+  a: Slice[T.Store],
+  s: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match powScalarInto[T](out[0..n * sp], a, s) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise minimum of `a` and `b` under the row's rule: the float rows use the builtin NaN-propagating selection (a NaN on either side answers NaN and `min(+0, -0) = -0`), the integer rows the exact ordering. Allocates nothing; `out` may be the same window as `a` or `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's NaN and signed-zero selection is the scalar value helper; the wasm lane min/max instructions carry a different NaN rule.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn minInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, minT[T](T.loadScalar(a, i), T.loadScalar(b, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the elementwise minimum of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `minInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn min[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match minInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise maximum of `a` and `b` under the row's rule: the float rows use the builtin NaN-propagating selection (a NaN on either side answers NaN and `max(+0, -0) = +0`), the integer rows the exact ordering. Allocates nothing; `out` may be the same window as `a` or `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the row's NaN and signed-zero selection is the scalar value helper; the wasm lane min/max instructions carry a different NaN rule.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn maxInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = binIntoShape[T](out, a, b)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, maxT[T](T.loadScalar(a, i), T.loadScalar(b, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the elementwise maximum of `a` and `b`.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `maxInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the left input, read only
+/// - b: the right input, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the shared cells, or `Err(KerErr.LengthMismatch(want, got))`
+///
+/// # Panics
+///
+/// - never
+pub fn max[T: protocol.Dtype](
+  a: Slice[T.Store],
+  b: Slice[T.Store],
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = binCells[T](a, b)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match maxInto[T](out[0..n * sp], a, b) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}
+
+/// Elementwise clamp into `[lo, hi]`: a cell below `lo` answers `lo`, one above `hi` answers `hi`, everything else (NaN included, since both comparisons are false) answers the cell. `lo > hi` is caller-defined by the two comparisons in written order. Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the two scalar comparisons dispatch per row through the value helper; the lane min/max instructions carry a different NaN rule.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+/// - lo: the lower bound
+/// - hi: the upper bound
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn clipInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+  lo: T.Compute,
+  hi: T.Compute,
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, clipValueT[T](T.loadScalar(a, i), lo, hi));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding `a` clamped into `[lo, hi]` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `clipInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+/// - lo: the lower bound
+/// - hi: the upper bound
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn clip[T: protocol.Dtype](
+  a: Slice[T.Store],
+  lo: T.Compute,
+  hi: T.Compute,
+) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    match clipInto[T](out[0..n * sp], a, lo, hi) {
+      Ok(_) => {},
+      Err(e) => return Err(e),
+    }
+  }
+  return Ok(out);
+}

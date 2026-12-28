@@ -115,6 +115,18 @@ pub enum KerErr {
   /// A gemm dimension is negative — a caller bug, the payload the
   /// offending dimension. Nothing was written.
   NegativeDim(i32),
+  /// Shapes, strides or flags disagree: `(axis, mine, yours)` — the axis
+  /// index at which the two operands disagree, then the two lengths (the
+  /// scalar flag form carries the two values in the same slots). Nothing
+  /// was written.
+  ShapeMismatch(i32, i32, i32),
+  /// A reduction or statistic was asked over an axis with no cells.
+  /// Nothing was written.
+  EmptyAxis,
+  /// A quantization block size broke its law (zero, negative, odd, past
+  /// the element count or not dividing it): the payload is the offending
+  /// block size. Nothing was written.
+  BadBlock(i32),
   /// The shared arena had no room: the allocation the caller asked for
   /// does not fit the arena's remaining data area, or the arena's
   /// hand-out counter reached its wrap point and refuses every further
@@ -135,6 +147,9 @@ pub fn errMsg(e: KerErr) -> string {
     KerErr.BufferTooSmall(_, _) => "output too small",
     KerErr.DivZero(_) => "division by zero",
     KerErr.NegativeDim(_) => "negative dimension",
+    KerErr.ShapeMismatch(_, _, _) => "shape mismatch",
+    KerErr.EmptyAxis => "empty axis",
+    KerErr.BadBlock(_) => "bad block size",
     KerErr.ArenaFull => "arena full",
     KerErr.SpanStale => "span stale",
   }
