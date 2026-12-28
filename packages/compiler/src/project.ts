@@ -307,22 +307,6 @@ export interface ProjectOptions {
    */
   traitLeafInlineOpt?: boolean;
   /**
-   * Internal configuration of the pass manager (default "legacy"): the
-   * optimizer ADR's gated-migration engine
-   * (spec/internals/optimization-ir.md, decision 4). "oir" swaps the
-   * constprop step for the structured-SSA constant-propagation/GVN
-   * rewrite (src/oir/) — per function the conversion can model, the
-   * legalized SSA body replaces the original; a function it bails on
-   * takes the MIR pass's own treatment, so exactly one constprop path
-   * touches any one function. "legacy" is the byte-identity baseline
-   * and stays the default until the differential gate clears. This is
-   * NOT a public flag: the CLI and the docs never name it, the option
-   * exists so the flip is a configuration change, not a code event, and
-   * the differential gate (tools/oir-parity) and the lab A/B harness are
-   * its drivers. `--opt none` is unaffected at every spelling — the
-   * scalar oracle both engines are debugged against.
-   */
-  /**
    * Internal switch for the interprocedural devirtualization pass (default
    * on): the callee whose provable arguments the caller-side facts carry is
    * specialized per argument set and the clone's dispatches rewrite direct
