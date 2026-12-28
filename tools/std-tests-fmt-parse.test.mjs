@@ -827,13 +827,24 @@ const MATH_ULP_BOUNDS = {
   // rounding of expm1's Taylor sum (sinh/tanh) and one final rounding in
   // cosh's 0.5*t + 0.5/t shape. fmod is exact by construction.
   sinh: 2, cosh: 2, tanh: 2, expm1: 2, fmod: 0,
+  // The mathsimd arm's scalar additions (2026-12): log1p's two-part sum
+  // rides ln (bound 1, exact on the small rows the sum exists for),
+  // cbrt is correctly rounded by its Markstein correction — bound 1
+  // because the HOST's own cbrt can miss the correctly rounded value by
+  // one ulp (V8 at -5.8672618865966796e52), and the committed mathsimd
+  // tables, not the host, are the accuracy authority (bound 0 there) —
+  // and hypot's exact scaling keeps the final sqrt single-rounded (the
+  // rare 1-ulp row rides the reference, not the host).
+  log1p: 1, cbrt: 1, hypot: 1,
 };
 
 gatedDescribe("std/math", () => {
   it("prints the IEEE specials exactly as the host would spell them", async () => {
     const out = await driverLines("math_edge.rho");
     const expected = [
-      "nan", "nan", "nan", "nan", // sqrt/ln/log10/log2 of negatives
+      "nan", // sqrt(-1): the domain law
+      "inf", // sqrt(inf): the guard that also ends the rescale recursion
+      "nan", "nan", "nan", // ln/log10/log2 of negatives
       "nan", "nan", "nan", "nan", // asin/acos past 1, atan2 NaN, NaN*s
       "-inf", "-inf", // ln(±0)
       "inf", "0.0", // exp overflow / underflow
@@ -1038,6 +1049,44 @@ gatedDescribe("std/math", () => {
     for (const [x, y] of gridFM) {
       src += `  println(math.fmod(${x}, ${y}));\n`;
       expected.push(["fmod", `${x} ${y}`, +x % +y]);
+    }
+    // log1p: the small rows the two-part sum exists for (subnormal
+    // through 1e-8, where ln(1+x) would cancel), the -1 cliff, and the
+    // wide positive/negative range.
+    const gridL1 = [];
+    for (let i = 0; i < 30; i++) gridL1.push(lit((rnd() * 0.9 + 0.1) * Math.pow(10, Math.floor(rnd() * 24) - 20)));
+    for (let i = 0; i < 30; i++) gridL1.push(lit(-(rnd() * 0.9 + 0.1) * Math.pow(10, Math.floor(rnd() * 24) - 20)));
+    for (let i = 0; i < 30; i++) gridL1.push(lit(rnd() * 1e18));
+    for (let i = 0; i < 30; i++) gridL1.push(lit(-0.9999999999 + rnd() * 1e-9));
+    gridL1.push("5.0e-324", "-5.0e-324", "-1.0", "-0.9999999999999999", "1.0e-10", "-1.0e-10");
+    for (const v of gridL1) {
+      src += `  println(math.log1p(${v}));\n`;
+      expected.push(["log1p", v, Math.log1p(+v)]);
+    }
+    // cbrt: every binade both signs, the signed corners, the exact cubes.
+    const gridCB = [];
+    for (let i = 0; i < 60; i++) gridCB.push(lit((rnd() * 2 - 1) * Math.pow(10, Math.floor(rnd() * 616) - 308)));
+    gridCB.push("8.0", "-8.0", "27.0", "-27.0", "0.001", "1.0e300", "1.0e-300", "-0.0", "0.0");
+    for (const v of gridCB) {
+      src += `  println(math.cbrt(${v}));\n`;
+      expected.push(["cbrt", v, Math.cbrt(+v)]);
+    }
+    // hypot: the scaled shape across binades, the zero and inf corners.
+    const gridHY = [];
+    for (let i = 0; i < 50; i++) {
+      gridHY.push([lit((rnd() * 2 - 1) * Math.pow(10, Math.floor(rnd() * 616) - 308)), lit((rnd() * 2 - 1) * Math.pow(10, Math.floor(rnd() * 616) - 308))]);
+    }
+    for (let i = 0; i < 20; i++) {
+      const a = (0.1 + rnd() * 9.9) * Math.pow(10, Math.floor(rnd() * 600) - 300);
+      gridHY.push([lit(a), lit(a * (rnd() * 2 - 1))]);
+    }
+    gridHY.push(
+      ["3.0", "4.0"], ["5.0e-324", "5.0e-324"], ["0.0", "0.0"], ["-0.0", "3.0"],
+      ["1.0e308", "1.0e308"], ["1.0e300", "1.0e300"], ["-3.0", "-4.0"],
+    );
+    for (const [x, y] of gridHY) {
+      src += `  println(math.hypot(${x}, ${y}));\n`;
+      expected.push(["hypot", `${x} ${y}`, Math.hypot(+x, +y)]);
     }
     src += "  0\n}";
 

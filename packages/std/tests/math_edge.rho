@@ -9,6 +9,7 @@ import "std/math";
 fn main() -> i32 {
   // Domain errors -> NaN.
   println(math.sqrt(-1.0));
+  println(math.sqrt(1.0 / 0.0));
   println(math.ln(-1.0));
   println(math.log10(-2.5));
   println(math.log2(-2.5));

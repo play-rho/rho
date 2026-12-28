@@ -160,6 +160,7 @@ const STD_UNITS = [
   "json",
   "log",
   "math",
+  "mathsimd",
   "memory",
   "net",
   "omap",

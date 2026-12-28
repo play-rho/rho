@@ -1,0 +1,318 @@
+{
+  "contracts": {
+    "acos": {
+      "domain": "[-1, 1]",
+      "special": "acos(1) = +0, acos(-1) = pi, acos(0) = pi/2, |x| > 1 = NaN",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "asin": {
+      "domain": "[-1, 1]",
+      "special": "asin(+-0) = +-0, asin(+-1) = +-pi/2, |x| > 1 = NaN",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "atan": {
+      "domain": "all f64",
+      "special": "atan(+-0) = +-0, atan(+-inf) = +-pi/2",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "atan2": {
+      "domain": "all (y, x) pairs",
+      "special": "full IEEE zero/infinity table: atan2(+-0, -0) = +-pi, atan2(+-0, +0) = +-0, either argument infinite picks the quadrant constants",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "cbrt": {
+      "domain": "all f64",
+      "special": "cbrt(+-0) = +-0, cbrt(+-inf) = +-inf (odd)",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 0
+    },
+    "cos": {
+      "domain": "all f64 (validated range |x| <= 32pi, as sin)",
+      "special": "cos(+-0) = 1, cos(+-inf) = NaN",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "cosh": {
+      "domain": "all f64",
+      "special": "cosh(+-0) = 1, cosh(+-inf) = +inf",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "erf": {
+      "domain": "all f64",
+      "special": "erf(+-0) = +-0, erf(+-inf) = +-1 (exact +-1 for |x| >= 6), odd",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "exp": {
+      "domain": "all f64",
+      "special": "exp(+-0) = 1, exp(+inf) = +inf, exp(-inf) = +0; underflow to +0 below ~-745.13, overflow to +inf above ~709.78",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "expm1": {
+      "domain": "all f64",
+      "special": "expm1(+-0) = +-0, expm1(+inf) = +inf, expm1(-inf) = -1",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 2
+    },
+    "hypot": {
+      "domain": "all (a, b) pairs",
+      "special": "hypot(+-inf, anything) = +inf (even against a NaN), hypot(x, NaN) = NaN, hypot(+-0, +-0) = +0",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "ln": {
+      "domain": "x > 0",
+      "special": "ln(+-0) = -inf, ln(x < 0) = NaN, ln(1) = +0, ln(+inf) = +inf",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "log10": {
+      "domain": "x > 0",
+      "special": "same specials as ln: log10(+-0) = -inf, log10(x < 0) = NaN, log10(+inf) = +inf",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 2
+    },
+    "log1p": {
+      "domain": "x >= -1",
+      "special": "log1p(+-0) = +-0, log1p(-1) = -inf, log1p(x < -1) = NaN, log1p(+inf) = +inf",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "log2": {
+      "domain": "x > 0",
+      "special": "same specials as ln: log2(+-0) = -inf, log2(x < 0) = NaN, log2(+inf) = +inf",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 3
+    },
+    "pow": {
+      "domain": "all (x, y) pairs per the IEEE table (x < 0 with non-integer y = NaN)",
+      "special": "full IEEE 754 pow special-case table (zeros, ones, negatives, infinities)",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 624
+    },
+    "sigmoid": {
+      "domain": "all f64",
+      "special": "sigmoid(+-0) = 0.5, sigmoid(+inf) = 1, sigmoid(-inf) = +0 (the t/(1+t) branch keeps the subnormal tail down to x = -745)",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 2
+    },
+    "sin": {
+      "domain": "all f64 (validated range |x| <= 32pi; beyond it the formula is unchanged and accuracy degrades through the n-rounding)",
+      "special": "sin(+-0) = +-0, sin(+-inf) = NaN",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "sinh": {
+      "domain": "all f64",
+      "special": "sinh(+-0) = +-0, sinh(+-inf) = +-inf",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 2
+    },
+    "sqrt": {
+      "domain": "x >= 0",
+      "special": "sqrt(+-0) = +-0, sqrt(+inf) = +inf, sqrt(x < 0) = NaN",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 0
+    },
+    "tan": {
+      "domain": "all f64 (validated range |x| <= 32pi, as sin; near the pi/2 asymptotes the ulp count grows with tan's magnitude, the absolute error staying below ~3e-12 in range)",
+      "special": "tan(+-0) = +-0, tan(+-inf) = NaN",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 1
+    },
+    "tanh": {
+      "domain": "all f64",
+      "special": "tanh(+-0) = +-0, tanh(+-inf) = +-1 (exact +-1 past 22)",
+      "ulp_f32_max": 0,
+      "ulp_f64_max": 2
+    }
+  },
+  "evaluator": "Python 3 stdlib decimal, working precision 220 digits; pi via Machin's formula; trig and inverses via reduction + Taylor built on the same decimal arithmetic; binary64/binary32 results correctly rounded (binary32 directly from the decimal value, never through binary64)",
+  "generator": "lab/mathsimd-refgen.py",
+  "law": "committed data, generated once; the suite verifies the hashes and never regenerates",
+  "quick": false,
+  "tables": {
+    "acos_f32.txt": {
+      "rows": 426,
+      "sha256": "b03a4185d76d406db5563a1d0eb9466713442fcc2742bde620b8073a7b8e1c34"
+    },
+    "acos_f64.txt": {
+      "rows": 642,
+      "sha256": "e8d7102862d086018910852a4e53a5096cd533f24b755ff84a41f0501e5c1959"
+    },
+    "asin_f32.txt": {
+      "rows": 427,
+      "sha256": "a9e3d7063c4891a963ab5c9866fbdfa11094acd81516800863dd775cd1c954a6"
+    },
+    "asin_f64.txt": {
+      "rows": 643,
+      "sha256": "9cb4c59c8175038123657246c1d8f4b0caea93d9beacb98443cd582630113442"
+    },
+    "atan2_f32.txt": {
+      "rows": 424,
+      "sha256": "6789bffc3a384968cba5cfcb3dc37368a12ea3bb31eb46e82edd3092905d134d"
+    },
+    "atan2_f64.txt": {
+      "rows": 585,
+      "sha256": "7d4db9f8845618fec0fcd41ed172ec971f73e50a71ff5bd85f61605ac86ea0a9"
+    },
+    "atan_f32.txt": {
+      "rows": 425,
+      "sha256": "c77a3a62c0beb83a6652abf9e3b182922aaba3520abe1a6313a24f9a352a843d"
+    },
+    "atan_f64.txt": {
+      "rows": 855,
+      "sha256": "2193b9e5272aa6834223d499643fc007121bb40b7f857fe8c462e268ffd9f10e"
+    },
+    "cbrt_f32.txt": {
+      "rows": 37,
+      "sha256": "28e2ccb698134b2f993faa9837d4d5dc181234487aef6f82afdee29ab3ff9016"
+    },
+    "cbrt_f64.txt": {
+      "rows": 1395,
+      "sha256": "70236df760ccf032b834f3cb794c548d1d0748c53ebf251ae542aaa68a1be0b3"
+    },
+    "cos_f32.txt": {
+      "rows": 845,
+      "sha256": "374c4fd6d99e0cd37fe9fec1edefc02ef029b6c099d8cb4e8883e835b76e1d66"
+    },
+    "cos_f64.txt": {
+      "rows": 1098,
+      "sha256": "e27e63e6ec842d6785745c178e1f96d8aa215c036d98cb8571acdf8633e98605"
+    },
+    "cosh_f32.txt": {
+      "rows": 640,
+      "sha256": "86e150974cef2e673e999ce9078e115f8735ec534c89ca65efa4ad3f08ddef82"
+    },
+    "cosh_f64.txt": {
+      "rows": 642,
+      "sha256": "7befbf4dcb87fbfdf88edf31d9eaa819a974768fd0832b8b32a663193efc43a3"
+    },
+    "erf_f32.txt": {
+      "rows": 425,
+      "sha256": "627dda8fa464c729f6beab146e55222697224964aa0f0ea75268fab2f9fb7b86"
+    },
+    "erf_f64.txt": {
+      "rows": 1026,
+      "sha256": "e6b3f9f0e4d07c80e9630c3ac06d20e62db51a7989238b12902aa0947969718b"
+    },
+    "exp_f32.txt": {
+      "rows": 285,
+      "sha256": "df8519c340487deb1dbd2ccbd9a0d166cfe14955c8c3d8b065f5afae63fabe1c"
+    },
+    "exp_f64.txt": {
+      "rows": 686,
+      "sha256": "b000264399128589c6959c32ede2c9c4f31d4dc140c23c7983d80b3df384f01a"
+    },
+    "expm1_f32.txt": {
+      "rows": 425,
+      "sha256": "f24dafeb2df14670949617776b6e053ad048ef4b38e7eb95759df99a948a2ace"
+    },
+    "expm1_f64.txt": {
+      "rows": 694,
+      "sha256": "9e7ce200e7222a98cca08eb54c7fcc67e02834c233a37a0a90fd386afcd08ba0"
+    },
+    "hypot_f32.txt": {
+      "rows": 424,
+      "sha256": "ce848b201818fe61eac0dc894703cb6a771653b82ff3559ece6dcfcbda505fc4"
+    },
+    "hypot_f64.txt": {
+      "rows": 652,
+      "sha256": "2f57bc4091b2a06299ef245b58fad657ecc481372a1285b074d62c893d2c44d2"
+    },
+    "ln_f32.txt": {
+      "rows": 66,
+      "sha256": "70ceead1bb9c18534b3580ad5734d19812b86661e5c007fa5f3c1b262a266d8d"
+    },
+    "ln_f64.txt": {
+      "rows": 699,
+      "sha256": "694c434984b7358e36859f6ec8e0db76f479b238ca717126b2fa4e91ab30f395"
+    },
+    "log10_f32.txt": {
+      "rows": 66,
+      "sha256": "988f2ffa005bfa1f1e62e07f9293b6c60c78479ab436345c05a2b080c8e8dd49"
+    },
+    "log10_f64.txt": {
+      "rows": 699,
+      "sha256": "4d5003dab0aa9d50e90c653830dfc9eb65db34e42f05066a9c9f6424e7f83c02"
+    },
+    "log1p_f32.txt": {
+      "rows": 286,
+      "sha256": "73444f666767be7d61a0903caa287aef4989f112bbde3d2cc42c3876603f4493"
+    },
+    "log1p_f64.txt": {
+      "rows": 750,
+      "sha256": "6b4bb1681f3a1ff6d7d34f16097f240bc1f5c5cd89b51117b72eb239d1fa80a6"
+    },
+    "log2_f32.txt": {
+      "rows": 66,
+      "sha256": "406024a6db648d166ec7a7f1e39704937dd046ec4d1abd97453ee172fa21052b"
+    },
+    "log2_f64.txt": {
+      "rows": 699,
+      "sha256": "59f29a8784111945d36dd11c5239a706e42a5e62137cda35310ebd69113f464c"
+    },
+    "pow_f32.txt": {
+      "rows": 266,
+      "sha256": "12ea024714fd359d4de911d81dc21212485ebec128c9dd54e4c37f553adefe6a"
+    },
+    "pow_f64.txt": {
+      "rows": 767,
+      "sha256": "2a334c03b4cce1f83fc4a20062559ff8bc94955b597508a1f86a68c295806f0d"
+    },
+    "sigmoid_f32.txt": {
+      "rows": 425,
+      "sha256": "a7da190d773618896efa00302b9c398368ed8df7b2e52983c01a5a439ff32b33"
+    },
+    "sigmoid_f64.txt": {
+      "rows": 801,
+      "sha256": "92696a698363425938c8bf2343f2b7cc2ccda4ce6d23fe6a473d1541ef288b3e"
+    },
+    "sin_f32.txt": {
+      "rows": 845,
+      "sha256": "23912ac9e333fea77103064cdf11c757b61aa57acc44324b51ab53c681b36fc9"
+    },
+    "sin_f64.txt": {
+      "rows": 1098,
+      "sha256": "89c2e6af86291029204558f221eb02e26d763fd880f89a6356ee795b5a88b4a0"
+    },
+    "sinh_f32.txt": {
+      "rows": 640,
+      "sha256": "de62031b69a3cc88f701dc57d3d126474869caa12062a6e039d3552e8d31838c"
+    },
+    "sinh_f64.txt": {
+      "rows": 642,
+      "sha256": "e83cabd21eea43ab695dce26f18d1b67dca5256de483c3be0b1ecae050a6c4c7"
+    },
+    "sqrt_f32.txt": {
+      "rows": 67,
+      "sha256": "570c2fed84d1b6cfa5618953deed9add64c8c9ca6af7319d82685407efb82754"
+    },
+    "sqrt_f64.txt": {
+      "rows": 645,
+      "sha256": "2a0d32a688037c143def90e77bfdbfe9510effbaeac5302b8c87a9eef63a6ced"
+    },
+    "tan_f32.txt": {
+      "rows": 845,
+      "sha256": "2ca47a27361e806e2251bf7a97fdee1219d4c264d975f8b6424d87221b9a32d2"
+    },
+    "tan_f64.txt": {
+      "rows": 1098,
+      "sha256": "e8034e8a7c8b3afe7d048d5d2bda67bd3c36a16c8af95238737600cbdeb63dfa"
+    },
+    "tanh_f32.txt": {
+      "rows": 425,
+      "sha256": "0c3aeb2b92853670ef2a10ce8b9051ea3537414d602e6b141540159112ecfe8f"
+    },
+    "tanh_f64.txt": {
+      "rows": 533,
+      "sha256": "d1a989adec1f6faa0b41a466eb3c591bd14e38721a570df9feeb3298653ab663"
+    }
+  }
+}

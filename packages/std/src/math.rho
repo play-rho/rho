@@ -28,9 +28,23 @@
 /// - exp, ln, log10, log2, sin, cos, tan, asin, acos, atan, atan2 are
 ///   faithful ports of the msun/fdlibm implementations, special cases
 ///   included (NaN, ±inf, signed zeros, subnormal inputs). The argument
-///   reduction for sin/cos/tan uses a two-part Cody-Waite split of pi/2
-///   whose two chunks add back EXACTLY to the pi/2 double, with a tail
-///   correction passed to the kernels.
+///   reduction for sin/cos/tan uses four Cody-Waite chunks of pi/2 (the
+///   third split Dekker-style so its product stays exact, the fourth
+///   carrying the reconstruction's own residual, derived at 90 digits
+///   outside the tree), with a tail correction passed to the kernels.
+/// - log1p, cbrt, hypot, erf, sigmoid complete the float set. log1p runs
+///   the unit's own ln on an EXACT two-part sum (the Knuth remainder of
+///   1 + x rides alongside, so no bit of a small x is lost); cbrt seeds a
+///   Newton iteration from a fitted cubic and closes with one exact
+///   Markstein-style residual (the same twoProduct sqrt uses); hypot
+///   scales by an exact power of two, squares, and calls sqrt; erf and
+///   sigmoid are this module's own algorithms (erf: three polynomial
+///   branches whose coefficients the reference generator fitted and
+///   verified; sigmoid: the exp composition on the branch that keeps
+///   subnormal accuracy). Their error bounds are declared per function
+///   below and enforced against the committed reference tables under
+///   tests/fixtures/mathsimd (arbitrary-precision decimal evaluator
+///   outside the tree; the suite verifies the hashes, never regenerates).
 /// - sqrt is Newton's iteration to a fixed point plus one Markstein
 ///   correction with an EXACT residual (Dekker two-product), which is the
 ///   correctly rounded result; inputs near the overflow boundary are
@@ -38,8 +52,11 @@
 ///   (both cases are handled explicitly).
 /// - pow(x, y) follows IEEE 754's special-case table, then uses exact
 ///   binary exponentiation for integer y, and exp(y * ln(x)) otherwise —
-///   the composite path is a few ulps off correctly rounded, and the
-///   bound is stated below.
+///   the composite path's error grows with |y * ln(x)| (one rounding of
+///   the product perturbs the result relatively by that product), so it
+///   is a few ulps near the unit region and can reach hundreds of ulps
+///   once |y * ln(x)| passes a few hundred; the committed manifest rows
+///   the bound.
 ///
 /// VALIDATED DOMAIN (stated honestly, enforced over seeded grids against
 /// the host libm with an ulp metric):
@@ -59,13 +76,17 @@
 ///   error stays below ~3e-12 in the validated range.
 /// - asin, acos, atan, atan2: bit-identical to the host on the tested grids.
 /// - pow: integer exponents within 3 ulp (binary exponentiation, one
-///   rounding per multiply); the exp(y*ln x) composite path likewise.
-///   Bit-exactness with the host pow is NOT claimed (its algorithm differs).
-/// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and the
-///   three-chunk Cody-Waite constant carries the true pi/2 to ~1e-32, so
+///   rounding per multiply); the exp(y*ln x) composite path is a few ulps
+///   near the unit region and grows with |y*ln x| beyond it (hundreds of
+///   ulps measured at |y*ln x| ~ 670). Bit-exactness with the host pow is
+///   NOT claimed (its algorithm differs).
+/// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and each
+///   chunk product and subtraction in the four-chunk Cody-Waite split is
+///   exact (the tail recovers each stage's rounding — see reduce), so
 ///   accuracy degrades ONLY through the n-rounding: arguments whose
-///   x*2/pi lies within ~1e-12 of a half-integer can reduce with n off by
-///   one. Beyond ~12874 the claim is unchanged formula, degraded accuracy.
+///   x*2/pi lies within ~1e-12 of a half-integer can reduce with n off
+///   by one. The validated range is [-32pi, 32pi]; beyond it the formula
+///   is unchanged and accuracy degrades.
 ///
 /// Every function is deterministic and pure; no global state exists (rho
 /// has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
@@ -324,8 +345,72 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
 /// # Example
 ///
 /// Prints `1.4142135623730951` — correctly rounded.
+// The exact-neighbor finish: r is a Newton fixed point within one ulp of
+// the root; decide between r and its neighbor toward the root by their
+// EXACT residuals (twoProduct keeps c*c - x exact on both sides), an
+// exact tie rounding to even. Returns (answer, the answer's residual,
+// whether the decision tied).
+fn sqrtFinish(x: f64, r: f64) -> (f64, f64, bool) {
+  let sq = twoProduct(r, r);
+  let resid = sq.0 - x + sq.1;
+  if resid == 0.0 {
+    return (r, 0.0, false);
+  }
+  // The neighbor's step: the binade's own spacing, except below an exact
+  // power of two, where the ulp is the LOWER binade's spacing — half the
+  // step the binade's own exponent names (the DBL_MAX/4 row sits exactly
+  // there: its root is 2^511 minus a hair, and a plain 2^459 step would
+  // jump straight over the true neighbor 2^511-2^458).
+  let e = ilogbAbs(r);
+  let step = if resid > 0.0 {
+    let down = if r == pow2(e) {
+      pow2(e - 53)
+    } else {
+      pow2(e - 52)
+    };
+    r - down
+  } else {
+    r + pow2(e - 52)
+  };
+  let sq2 = twoProduct(step, step);
+  let resid2 = sq2.0 - x + sq2.1;
+  let mag = if resid < 0.0 {
+    0.0 - resid
+  } else {
+    resid
+  };
+  let mag2 = if resid2 < 0.0 {
+    0.0 - resid2
+  } else {
+    resid2
+  };
+  if mag2 < mag {
+    return (step, resid2, false);
+  }
+  if mag2 > mag {
+    return (r, resid, false);
+  }
+  if (loBits(step) & 1) == 0 {
+    return (step, resid2, true);
+  }
+  (r, resid, true)
+}
+
+/// sqrt(x) with IEEE special cases. Newton's iteration is run to a fixed
+/// point (each pass halves the relative error; a fixed point is within one
+/// ulp), then the exact-neighbor finish: twoProduct keeps r*r - x exact on
+/// both candidates and the smaller residual wins, ties to even — the
+/// correctly rounded answer by construction, which is what the lane arm's
+/// f64x2.sqrt instruction answers bit for bit.
+///
+/// # Example
+///
+/// Prints `1.4142135623730951` — correctly rounded.
 pub fn sqrt(x: f64) -> f64 {
   if x != x {
+    return x;
+  }
+  if x == 1.0 / 0.0 {
     return x;
   }
   if x < 0.0 {
@@ -341,11 +426,65 @@ pub fn sqrt(x: f64) -> f64 {
   if x == 1.0 {
     return 1.0;
   }
-  // Near the top of the range the Markstein residual r*r - x would
-  // overflow (r*r rounds to inf at r > ~1.3e154): scale x down by 4
-  // (exact) and scale the answer back up by 2 (exact).
+  // Subnormal x: the finish's residual r*r - x underflows below the min
+  // normal, so its exact comparison would run on zeros — scale x UP by
+  // 2^108 (exact: a subnormal's significand survives into the normal
+  // range), walk, and scale the answer back by 2^-54 (both exact powers
+  // of two, and sqrt(2^108) = 2^54, so the walk's answer is the
+  // correctly rounded root of the original).
+  if x < 2.2250738585072014e-308 {
+    let xs = x * pow2(108);
+    let ei = ilogbAbs(xs);
+    let mut ri = pow2(ei / 2);
+    let mut passes = 0;
+    let mut prev = 0.0;
+    while ri != prev && passes < 8 {
+      prev = ri;
+      ri = (ri + xs / ri) * 0.5;
+      passes += 1;
+    }
+    let done = sqrtFinish(xs, ri);
+    return done.0 * pow2(-54);
+  }
+  // Near the top of the range the residual r*r - x would overflow (r*r
+  // rounds to inf past ~1.3e154): run the whole walk on x/4 (an exact
+  // scaling), then scale the DECISION back. The outer candidates are the
+  // doubled inner pair and every outer residual is exactly 4x its inner
+  // twin, so the comparison carries untouched; the one case the doubling
+  // changes is the even tie — a bit shift moves the significand's low
+  // bit — so a tie re-decides at the OUTER scale between the two doubled
+  // candidates (whose residual magnitudes stay equal).
   if x > 4.494232837157965e307 {
-    return sqrt(x * 0.25) * 2.0;
+    let xs = x * 0.25;
+    let ei = ilogbAbs(xs);
+    let mut ri = pow2(ei / 2);
+    let mut passes = 0;
+    let mut prev = 0.0;
+    while ri != prev && passes < 8 {
+      prev = ri;
+      ri = (ri + xs / ri) * 0.5;
+      passes += 1;
+    }
+    let done = sqrtFinish(xs, ri);
+    let c = done.0 * 2.0;
+    if !done.2 {
+      return c;
+    }
+    let eo = ilogbAbs(c);
+    let other = if done.1 > 0.0 {
+      let t = c - pow2(eo - 52);
+      if t == c {
+        c - pow2(eo - 53)
+      } else {
+        t
+      }
+    } else {
+      c + pow2(eo - 52)
+    };
+    if (loBits(other) & 1) == 0 {
+      return other;
+    }
+    return c;
   }
   let e = ilogbAbs(x);
   let mut r = pow2(e / 2);
@@ -359,16 +498,14 @@ pub fn sqrt(x: f64) -> f64 {
     r = (r + x / r) * 0.5;
     passes += 1;
   }
-  // Markstein correction with the exact residual — EXACT only while r*r
-  // is a normal number: a subnormal product is quantized to 2^-1074, the
-  // two-product can no longer recover the lost bits, and the "correction"
-  // would move r by hundreds of ulps. Below ~2^-484 the Newton fixed point
-  // is already correctly rounded (verified on the subnormal grid), so the
-  // correction is simply skipped there.
-  if r > 1.3999999999999999e-146 {
-    let sq = twoProduct(r, r);
-    let resid = sq.0 - x + sq.1;
-    return r - resid / (2.0 * r);
+  // The exact-neighbor correction runs on every normal x: a subnormal
+  // product would quantize twoProduct's parts (the residual loses its
+  // exactness below the subnormal boundary), so there the Newton fixed
+  // point stands alone — verified correctly rounded on the subnormal grid
+  // and the committed tables.
+  if x >= 2.2250738585072014e-308 {
+    let done = sqrtFinish(x, r);
+    return done.0;
   }
   r
 }
@@ -640,11 +777,12 @@ pub fn log10(x: f64) -> f64 {
 // pow(+/-0, -odd) = +/-inf, pow(0, y>0) = 0, pow(1, y) = 1, pow(x, 0) = 1,
 // pow(negative x, non-integer y) = NaN, infinities per the table. Integer
 // exponents go through exact binary exponentiation; everything else
-// through exp(y * ln x) — the composite path carries a few ulp of
-// rounding, unlike the host libm's pow.
+// through exp(y * ln x) — the composite path's error grows with
+// |y * ln(x)| (one rounding of the product perturbs the result
+// relatively by that product), unlike the host libm's reduced log2.
 /// x^y with the IEEE 754 special-case laws (zeros, ones, negatives, the
 /// infinity table). Integer exponents go through exact binary
-/// exponentiation; the composite path carries a few ulp of rounding.
+/// exponentiation; the composite path's error grows with |y * ln(x)|.
 ///
 /// # Example
 ///
@@ -660,7 +798,7 @@ pub fn log10(x: f64) -> f64 {
 /// }
 /// ```
 ///
-/// Prints `1024` and `0.00390625`.
+/// Prints `1024.0` and `0.00390625`.
 pub fn pow(x: f64, y: f64) -> f64 {
   if x != x || y != y {
     return 0.0 / 0.0;
@@ -859,10 +997,15 @@ fn tanKernel(x0: f64, y0: f64, iy: i32) -> f64 {
 
 // Reduce x to r + tail in [-pi/4, pi/4] times 2, with n = round(x*2/pi):
 // x = n*pi/2 + (r + tail). C1 + C2 reconstruct the pi/2 double EXACTLY,
-// and the third chunk PIO2LO (pi/2's real distance below its double form)
-// is folded in too, so the reduced argument carries the TRUE pi/2 to
-// ~1e-32: n*C1 is exact (13 trailing zero bits, |n| <= 8191), n*C2 is
-// exact (11-bit mantissa), and both subtractions are exact by Sterbenz.
+// the third chunk PIO2LO (pi/2's real distance below its double form) is
+// split Dekker-style into A + B so n*A stays an exact product, and the
+// fourth chunk C4 (pi/2 minus the first three, derived outside the tree
+// at 90 digits) carries the reconstruction's own residual: n*C1 is exact
+// (13 trailing zero bits, |n| <= 8191), n*C2 is exact (11-bit mantissa),
+// n*C3A is exact (25-bit significand), each subtraction is exact by
+// Sterbenz, and the recovered tail keeps the reduced argument true to a
+// fraction of an ulp even at n = 64 — near-zero answers like
+// sin(91.1...) = 1.24e-18 land within an ulp.
 // Returns (n, r, tail).
 // Validated domain: |x| <= 32pi (see the module header) — beyond it the
 // error grows only through the n = round(x*2/pi) multiply, which can pick
@@ -880,10 +1023,25 @@ fn reduce(x: f64) -> (i32, f64, f64) {
     nf = -floorF(-y + 0.5);
   }
   let n = nf as i32;
+  // Four Cody-Waite chunks. PIO2LO (pi/2's distance below its double
+  // form) is split Dekker-style into PIO2LO_A + PIO2LO_B so nf*PIO2LO_A
+  // is an EXACT product (a 25-bit significand leaves room for the 7-bit
+  // n) — a rounded nf*C3 product would smear ~2e-31 into the reduced
+  // argument, ~1000 ulps of sin's 1.24e-18 near-zero rows. C4 = pi/2 -
+  // (C1 + C2 + PIO2LO), derived at 90 digits outside the tree, carries
+  // the reconstruction's own residual: n*C4 stays below 2^-105 and n *
+  // (the residual beyond C4's double) below 2^-147. Each subtraction is
+  // exact by Sterbenz, and the tail recovers every stage's rounding, so
+  // r + tail is the true reduced argument to a fraction of an ulp even at
+  // n = 64.
   let r1 = x - nf * 1.57079632679415226448;
   let r2 = r1 - nf * 7.44293515708704944700e-13;
-  let r = r2 - nf * 6.12323399573676603587e-17;
-  let tail = r2 - r - nf * 6.12323399573676603587e-17;
+  let r3 = r2 - nf * 6.123233932053594e-17;
+  let r4 = r3 - nf * 6.368317178484799e-25;
+  let r = r4 - nf * -1.4973849048591698e-33;
+  let tail = (r2 - r3 - nf * 6.123233932053594e-17) +
+    (r3 - r4 - nf * 6.368317178484799e-25) +
+    (r4 - r - nf * -1.4973849048591698e-33);
   (n, r, tail)
 }
 
@@ -1453,6 +1611,375 @@ pub fn tanh(x: f64) -> f64 {
   }
   let t = expm1(2.0 * x);
   t / (t + 2.0)
+}
+
+// -------------------------------------------------- the natural log1p --
+
+/// ln(1 + x) without the cancellation: the sum 1 + x is carried as an
+/// EXACT two-part pair (the Knuth remainder of the rounded sum rides
+/// alongside), the unit's own ln runs on the high part, and the low part
+/// enters as the t - t^2/2 correction. log1p(±0) = ±0, log1p(-1) = -inf,
+/// log1p(x < -1) = NaN, log1p(inf) = inf. Validated bound: within 1 ulp
+/// of the correctly rounded reference on the committed table
+/// (tests/fixtures/mathsimd), the small-argument rows landing exact.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // 1e-10 would cancel to nothing through ln(1.0 + 1e-10); the
+///   // two-part sum keeps every bit.
+///   println(math.log1p(1e-10));
+///   0
+/// }
+/// ```
+///
+/// Prints `9.999999999500001e-11`.
+pub fn log1p(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x == 1.0 / 0.0 {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  let uhi = 1.0 + x;
+  if uhi == 0.0 {
+    return -1.0 / 0.0;
+  }
+  if uhi < 0.0 {
+    return 0.0 / 0.0;
+  }
+  let ulo = (1.0 - uhi) + x;
+  let t = ulo / uhi;
+  ln(uhi) + (t - t * t * 0.5)
+}
+
+// ------------------------------------------------------------- cbrt --
+
+/// The cube root, odd in the signed-zero and infinity laws: cbrt(±0) = ±0,
+/// cbrt(±inf) = ±inf, cbrt(-x) = -cbrt(x). The argument reduces exactly by
+/// 2^(3q) (an exact power-of-two division) to m in [1, 4), a fitted cubic
+/// seeds Newton's iteration (y = (2y + m/y^2)/3, four fixed passes), and
+/// one Markstein-style correction with the EXACT residual y^3 - m (the
+/// same twoProduct sqrt uses) lands the double. The result scales back by
+/// 2^q — exact, single rounding even into the subnormal range, though
+/// cbrt of a subnormal is itself normal (2^-358 and up). Validated bound:
+/// correctly rounded — 0 ulps on the committed table — and generator
+/// sweeps over every exponent binade agree.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   println(math.cbrt(27.0));
+///   println(math.cbrt(-8.0));
+///   0
+/// }
+/// ```
+///
+/// Prints `3.0` and `-2.0`.
+pub fn cbrt(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x == 1.0 / 0.0 || x == -1.0 / 0.0 {
+    return x;
+  }
+  let neg = x < 0.0;
+  let ax = absF(x);
+  let e = ilogbAbs(ax);
+  let q = divFloor(e, 3) as i32;
+  let r = e - 3 * q;
+  let m = ax / pow2(3 * q);
+  let s0 = 0.6243289131304022;
+  let s1 = 0.4505317981450656;
+  let s2 = -0.08005917438240372;
+  let s3 = 0.006920853857043784;
+  let mut y = s0 + m * (s1 + m * (s2 + m * s3));
+  y = (2.0 * y + m / (y * y)) / 3.0;
+  y = (2.0 * y + m / (y * y)) / 3.0;
+  y = (2.0 * y + m / (y * y)) / 3.0;
+  y = (2.0 * y + m / (y * y)) / 3.0;
+  let sq = twoProduct(y, y);
+  let cu = twoProduct(sq.0, y);
+  let resid = (cu.0 - m) + (cu.1 + y * sq.1);
+  let dy = resid / (3.0 * (y * y));
+  y = y - dy;
+  let out = y * pow2(q);
+  if neg {
+    -out
+  } else {
+    out
+  }
+}
+
+// ------------------------------------------------------------- hypot --
+
+/// sqrt(a^2 + b^2) without overflow or underflow anywhere on finite
+/// inputs: both operands scale by an exact power of two (2^e with e the
+/// binary exponent of the larger magnitude), the squares and the sum run
+/// inside [1, 8), and sqrt scales back — the final multiply is exact,
+/// single rounding even into the subnormal range. hypot(±inf, anything)
+/// = +inf (the IEEE table's own answer even against a NaN), hypot(x, NaN)
+/// = NaN, hypot(±0, ±0) = +0. Validated bound: within 1 ulp of the
+/// correctly rounded reference on the committed table.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   println(math.hypot(3.0, 4.0));
+///   println(math.hypot(1e300, 1e300));
+///   0
+/// }
+/// ```
+///
+/// Prints `5.0` and `1.4142135623730952e+300`.
+pub fn hypot(a: f64, b: f64) -> f64 {
+  if a.isNaN() || b.isNaN() {
+    if a.isInfinite() || b.isInfinite() {
+      return 1.0 / 0.0;
+    }
+    return 0.0 / 0.0;
+  }
+  if a.isInfinite() || b.isInfinite() {
+    return 1.0 / 0.0;
+  }
+  let mut ax = absF(a);
+  let mut bx = absF(b);
+  if ax < bx {
+    let t = ax;
+    ax = bx;
+    bx = t;
+  }
+  if ax == 0.0 {
+    return 0.0;
+  }
+  let e = ilogbAbs(ax);
+  let sca = pow2(e);
+  let ax1 = ax / sca;
+  let bx1 = bx / sca;
+  sqrt(ax1 * ax1 + bx1 * bx1) * sca
+}
+
+// --------------------------------------------------------------- erf --
+
+/// The error function, odd in the signed-zero law: erf(±0) = ±0,
+/// erf(±inf) = ±1, erf(-x) = -erf(x), erf(NaN) = NaN. Three branches on
+/// |x|, each a least-squares polynomial the reference generator fitted
+/// and verified at high precision (the coefficients below are generated
+/// data, lab/mathsimd-refgen.py; a planted edit fails the committed
+/// tables' tests):
+/// - |x| < 0.84375: erf(x) = x + x*PA(s), s = x^2;
+/// - 0.84375 <= |x| < 1.25: 1 - erfc(x), erfc(x) = PB0 + u*PB(u),
+///   u = x - 1.046875;
+/// - 1.25 <= |x| < 6: 1 - exp(-x^2)*(PC0 + u*PC(u)),
+///   u = (x - 3.625)*PC_SCALE (the scale keeps the polynomial argument in
+///   [-1, 1], so the binary64 Horner cannot cancel);
+/// - |x| >= 6: exactly ±1 (erfc(6) sits below half an ulp of 1).
+/// Validated bound: within 1 ulp of the correctly rounded reference on
+/// the committed table and on generator sweeps over all three seams.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   println(math.erf(1.0));
+///   println(math.erf(-0.5));
+///   0
+/// }
+/// ```
+///
+/// Prints `0.8427007929497149` and `-0.5204998778130465`.
+pub fn erf(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x == 1.0 / 0.0 {
+    return 1.0;
+  }
+  if x == -1.0 / 0.0 {
+    return -1.0;
+  }
+  if x == 0.0 {
+    // erf is odd: erf(-0) is -0 (the IEEE signed-zero law).
+    return x;
+  }
+  let neg = x < 0.0;
+  let ax = absF(x);
+  let mag = erfAbs(ax);
+  if neg {
+    -mag
+  } else {
+    mag
+  }
+}
+
+// erf on a NON-NEGATIVE finite |x| (the sign application lives in erf).
+fn erfAbs(ax: f64) -> f64 {
+  if ax >= 6.0 {
+    return 1.0;
+  }
+  if ax < 0.84375 {
+    let s = ax * ax;
+    let p0 = 0.12837916709551256;
+    let p1 = -0.37612638903183404;
+    let p2 = 0.11283791670935492;
+    let p3 = -0.026866170640812204;
+    let p4 = 0.005223977576672805;
+    let p5 = -0.000854832380661366;
+    let p6 = 0.00012055200434026305;
+    let p7 = -1.4922131300466866e-5;
+    let p8 = 1.6401745712192974e-6;
+    let p9 = -1.5715227128760057e-7;
+    let p10 = 1.072872329759789e-8;
+    let p = p10;
+    let p = p9 + s * p;
+    let p = p8 + s * p;
+    let p = p7 + s * p;
+    let p = p6 + s * p;
+    let p = p5 + s * p;
+    let p = p4 + s * p;
+    let p = p3 + s * p;
+    let p = p2 + s * p;
+    let p = p1 + s * p;
+    let p = p0 + s * p;
+    return ax + ax * p;
+  }
+  if ax < 1.25 {
+    let u = ax - 1.046875;
+    let q0 = -0.37713011140328795;
+    let q1 = 0.39480808537531764;
+    let q2 = -0.1498331057838954;
+    let q3 = -0.05317442881666749;
+    let q4 = 0.06721672384011339;
+    let q5 = -0.009275988181487659;
+    let q6 = -0.013229471469603049;
+    let q7 = 0.005450107960377848;
+    let q8 = 0.0013046735944067802;
+    let q9 = -0.0012418983985860894;
+    let q10 = 1.8941152353262886e-5;
+    let q11 = 0.0001815633946768682;
+    let q = q11;
+    let q = q10 + u * q;
+    let q = q9 + u * q;
+    let q = q8 + u * q;
+    let q = q7 + u * q;
+    let q = q6 + u * q;
+    let q = q5 + u * q;
+    let q = q4 + u * q;
+    let q = q3 + u * q;
+    let q = q2 + u * q;
+    let q = q1 + u * q;
+    let q = q0 + u * q;
+    let erfc = 0.13873857453792443 + u * q;
+    return 1.0 - erfc;
+  }
+  let u = (ax - 3.625) * 0.42105263157894735;
+    let c0 = -0.09209936299801684;
+    let c1 = 0.05481001252037127;
+    let c2 = -0.03174534524538333;
+    let c3 = 0.017927572575684957;
+    let c4 = -0.009887357154078272;
+    let c5 = 0.0053329161775211254;
+    let c6 = -0.0028165138859189147;
+    let c7 = 0.0014581391572577916;
+    let c8 = -0.0007407186032281968;
+    let c9 = 0.00036953727869249017;
+    let c10 = -0.00018120283607411827;
+    let c11 = 8.740189427580575e-5;
+    let c12 = -4.1492023370574236e-5;
+    let c13 = 1.937918358485084e-5;
+    let c14 = -8.926270738575121e-6;
+    let c15 = 4.097223917506072e-6;
+    let c16 = -1.8387574762071468e-6;
+    let c17 = 7.502966910945888e-7;
+    let c18 = -3.2463550981002045e-7;
+    let c19 = 2.017032048261252e-7;
+    let c20 = -8.774230710348426e-8;
+    let c21 = -1.9069196296637193e-9;
+    let c22 = 1.446990846103079e-9;
+    let c23 = 1.3547898137986197e-8;
+    let c24 = -5.62080024725144e-9;
+    let pc = c24;
+    let pc = c23 + u * pc;
+    let pc = c22 + u * pc;
+    let pc = c21 + u * pc;
+    let pc = c20 + u * pc;
+    let pc = c19 + u * pc;
+    let pc = c18 + u * pc;
+    let pc = c17 + u * pc;
+    let pc = c16 + u * pc;
+    let pc = c15 + u * pc;
+    let pc = c14 + u * pc;
+    let pc = c13 + u * pc;
+    let pc = c12 + u * pc;
+    let pc = c11 + u * pc;
+    let pc = c10 + u * pc;
+    let pc = c9 + u * pc;
+    let pc = c8 + u * pc;
+    let pc = c7 + u * pc;
+    let pc = c6 + u * pc;
+    let pc = c5 + u * pc;
+    let pc = c4 + u * pc;
+    let pc = c3 + u * pc;
+    let pc = c2 + u * pc;
+    let pc = c1 + u * pc;
+    let pc = c0 + u * pc;
+    let bracket = 0.15028972247426936 + u * pc;
+    1.0 - exp(-(ax * ax)) * bracket
+}
+
+// ----------------------------------------------------------- sigmoid --
+
+/// 1/(1 + e^-x), computed on the branch that keeps subnormal accuracy:
+/// x < 0 runs t/(1+t) with t = exp(x) (so sigmoid answers the true
+/// subnormal value all the way down to x = -745, where the naive
+/// 1/(1 + exp(-x)) spelling would overflow exp first and lose the
+/// gradual underflow), x >= 0 runs 1/(1 + exp(-x)). sigmoid(±0) = 0.5,
+/// sigmoid(inf) = 1, sigmoid(-inf) = 0, sigmoid(NaN) = NaN. Validated
+/// bound: within 2 ulp of the correctly rounded reference on the
+/// committed table.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   println(math.sigmoid(0.0));
+///   println(math.sigmoid(-34.0));
+///   0
+/// }
+/// ```
+///
+/// Prints `0.5` and `1.71390843154201e-15`.
+pub fn sigmoid(x: f64) -> f64 {
+  if x != x {
+    // NaN in, the same NaN bits out: the negation in the positive branch
+    // would flip the payload's sign through the host's NaN propagation,
+    // and an arithmetic NaN's bits are the engine's own choice.
+    return x;
+  }
+  if x < 0.0 {
+    let t = exp(x);
+    return t / (1.0 + t);
+  }
+  1.0 / (1.0 + exp(-x))
 }
 
 // ------------------------------------------------------- float remainder --

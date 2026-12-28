@@ -763,10 +763,13 @@ describe("built website", () => {
     // a std unit's per-item doc examples join, leave or re-render (the SIMD
     // demote moved std/simd's presented surface to the lane-typed families
     // and its raw mnemonic tier behind std/simd/raw, so the unit's per-item
-    // example fences went 101 → 80).
+    // example fences went 101 → 80; std/math's five scalar additions
+    // (log1p, cbrt, hypot, erf, sigmoid) carried their own example fences,
+    // 80 → 85; the range-values row raised it 80 → 81 on the other side of
+    // the same window, so the merge stands at 86).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 81, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 86, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1001,16 +1004,19 @@ describe("built website", () => {
     // cards left the page (the registry-render conversion: six payloads ×
     // the page's two routes). The kernels package's bytes and conv modules
     // joining moved every total by their own shape: the ?std= doors stand
-    // at 89 (41 std units + 48 importable library modules — each new module
-    // page carries one door), the multi-file arrivals at 92 (each ?std= door
-    // one synthesized main.rho plus the unit's own file; the demo cards ride
-    // single-file), and the clone and ext-methods showcases joined as two
-    // single-file ?code= arrivals, the unique total at 622; season-scan and
+    // at 90 (42 std units + 48 importable library modules — each new module
+    // page carries one door; std/mathsimd joining moved the units 41 → 42),
+    // the multi-file arrivals at 93 (each ?std= door one synthesized
+    // main.rho plus the unit's own file; the demo cards ride single-file),
+    // and the clone and ext-methods showcases joined as two single-file
+    // ?code= arrivals, the unique total at 622; season-scan and
     // inline-particles joined the gallery as two more single-file ?code=
-    // arrivals, the unique total at 624.
-    assert.equal(stdPayloads, 91, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 631, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 94, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // arrivals, the unique total at 624; the mathsimd unit page joined on
+    // top (its door, panel and cross-links: doors 91 → 92, unique 631 → 643,
+    // multi-file 94 → 95).
+    assert.equal(stdPayloads, 92, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 643, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 95, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3005,11 +3011,15 @@ describe("built website", () => {
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here. Measures 8.24.
     assert.ok(gzipKb("std") < 19, "std grew past its budget");
-    // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
-    // one entry per unit — tagline and meta — and every /std/<unit> page
-    // registers it beside STD_UNIT_COPY. It moves when a unit joins or a
-    // tagline grows. Measures 0.79.
-    assert.ok(gzipKb("std-unit-copy") < 2, "std-unit-copy grew past its budget");
+    // The std units' copy layers: BOTH std-unit-copy chunks (the chrome
+    // strings and the generated STD_UNIT_PAGES_COPY — one tagline and
+    // meta entry per unit), summed, because vite's hash tie-break decides
+    // which one the shortest-suffix pick lands on. They move when a unit
+    // joins or a tagline grows. Measure ~7.5 together.
+    const stdUnitCopyKb = readdirSync(assets)
+      .filter((name) => name.startsWith("std-unit-copy") && name.endsWith(".js"))
+      .reduce((sum, name) => sum + gzipSync(readFileSync(join(assets, name))).length / 1024, 0);
+    assert.ok(stdUnitCopyKb < 16, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
     // signatures and `///` doc comments, law docs included) plus the
@@ -3791,7 +3801,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 42, "one card per std unit");
+      assert.equal(cards.length, 43, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3805,7 +3815,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 42, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 43, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3954,11 +3964,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 42 units ship (std/future and the library trap entry among
-      // them), so 43 sections render with builtins.
+      // tables. 43 units ship (std/future, the library trap entry and
+      // std/mathsimd among them), so 44 sections render with builtins.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        43,
+        44,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -4005,10 +4015,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // One unit-page link per unit section — @play-rho/std's 42 units,
+      // One unit-page link per unit section — @play-rho/std's 43 units,
       // the same population the section-count pin above counts (builtins
       // ships none).
-      assert.equal(sourceLinks.length, 42, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 43, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",

@@ -156,7 +156,10 @@ fn main() -> i32 {
             <h3>math</h3>
             <p data-i18n-html="std.try.math">
               Floating-point functions written in rho with no wasm intrinsics — faithful fdlibm
-              ports, validated against the host libm by seeded grid tests.
+              ports, validated against the host libm by seeded grid tests. Carries log1p, cbrt,
+              hypot, erf and sigmoid, plus the <code>mathsimd</code> lane arm: the same algorithms
+              on F32x4/F64x2 lanes, bit-identical to the scalar answers by committed
+              correctly-rounded reference sweeps.
             </p>
           </div>
           <div class="guide-cards">
