@@ -3285,9 +3285,12 @@ fn matvec[T: protocol.Dtype](
   };
   let aInfo = matrixWindow[T](a, ac);
   // The a-window's storage at function scope: the strided corner's
-  // materialized copy must outlive the slice the GEMM walks (a
-  // block-local root dies with its block, and the slice would read
-  // freed cells).
+  // materialized copy must outlive the slice the GEMM walks. The natural
+  // spelling — materializing inside the else arm and slicing it out of the
+  // arm — is the compile-time refusal now (E0221, the slice-value escape
+  // law: the view roots at the arm's own binding, and the arm ends when the
+  // if/else value is produced), so the storage declares here and both arms
+  // view it at this scope.
   let aCells: Array[T.Store] = if aInfo.transA >= 0 {
     ac
   } else {
