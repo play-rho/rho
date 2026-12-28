@@ -200,6 +200,13 @@ export async function fetchStdUnit(
   into: Map<string, string>,
   fromPkg?: string,
 ): Promise<void> {
+  // The compiler's reserved `core/raw` spelling needs no fetch (the
+  // compiler's project build carries it; see planStdImports's exemption).
+  // The check precedes the tier walk: a bare `import "core/raw"` reached
+  // through a package tier (kernels/shared's) would otherwise compute
+  // `<pkg>/core/raw.rho` as its file name — a file no package ships —
+  // and 404 the page's selftest.
+  if (unit === "core/raw") return;
   // The package tier the fetch walks under: a @rho-libs module's own bare
   // siblings join its package's directory, a std unit's join the std root
   // (a std unit reached THROUGH a library module resets the tier), a bare
@@ -207,9 +214,6 @@ export async function fetchStdUnit(
   const ownPkg = /^std\//.test(unit) ? undefined : (libPackageOf(unit) ?? fromPkg);
   const fileName =
     stdUnitFileName(unit) ?? (ownPkg !== undefined ? `${ownPkg}/${unit}.rho` : stdSiblingFileName(unit));
-  // The compiler's reserved `core/raw` spelling needs no fetch (the
-  // compiler's project build carries it; see planStdImports's exemption).
-  if (fileName === undefined && unit === "core/raw") return;
   if (fileName === undefined) {
     throw new StdFetchError(
       "notStd",
