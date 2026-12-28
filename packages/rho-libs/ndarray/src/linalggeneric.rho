@@ -296,12 +296,19 @@ fn windowCopy[T: linrow.Row](a: array.NdArray[T]) -> Result[Array[T.Store], LinE
 /// side. A handle the caller built over shared storage reads through
 /// the same door; the failure class cannot reach a caller here (the
 /// factorizations build owning handles), so the arm names the scan
-/// refusal.
+/// refusal. A strided factor window — `*Into` on a strided view, or a
+/// strided triangle handed to the triangular solves — materializes
+/// through its strides: the substitution walks read the handle's
+/// logical row-major cells, never the backing buffer's raw order.
 fn factorCells[T: linrow.Row](h: array.NdArray[T]) -> Result[Array[T.Store], LinErr] {
-  return match array.cellsOf(h) {
-    Ok(c) => Ok(c),
-    Err(_) => Err(LinErr.NotFinite),
-  };
+  if array.isContiguous(h) {
+    return match array.cellsOf(h) {
+      Ok(c) => Ok(c),
+      Err(_) => Err(LinErr.NotFinite),
+    };
+  }
+  let work = windowCopy[T](h)?;
+  return Ok(work);
 }
 
 /// The dead arm the gates above every GEMM call refuse: the windows are

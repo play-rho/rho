@@ -234,6 +234,74 @@ fn lcgC(mut cells: Array[complex.Complex128], count: i32) -> unit {
   }
 }
 
+// A second LCG stream, seed-offset so two fills never agree.
+fn lcgC2(mut cells: Array[complex.Complex128], count: i32) -> unit {
+  let mut st: i32 = 91;
+  let mut i = 0;
+  while i < count {
+    st = st * 1103515245 + 12345;
+    let re = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    st = st * 1103515245 + 12345;
+    let im = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    cells[i] = c128(re, im);
+    i += 1;
+  }
+}
+
+// The record's scaled residual law at the complex width, spelled on an
+// m×n flat and its answer: every |A·x − b| modulus against
+// `100·ε·max(m, n)·(||A||∞·||x||∞ + ||b||∞)` — the README's bound with
+// the ∞-norms standing in for the operand-and-solution relative form.
+fn residualOkC(
+  mut s: test.Suite,
+  label: string,
+  a: Array[complex.Complex128],
+  m: i32,
+  n: i32,
+  x: Array[complex.Complex128],
+  k: i32,
+  b: Array[complex.Complex128],
+  eps: f64,
+) {
+  let big = if m > n { m } else { n };
+  let mut worst = 0.0;
+  let mut ci = 0;
+  while ci < k {
+    let mut ri = 0;
+    while ri < m {
+      let mut r = c128(0.0, 0.0);
+      let mut j = 0;
+      while j < n {
+        let p = a[ri * n + j];
+        let xv = x[j * k + ci];
+        r = c128(r.re + p.re * xv.re - p.im * xv.im, r.im + p.re * xv.im + p.im * xv.re);
+        j += 1;
+      }
+      let d = zabsC(subC(r, b[ri * k + ci]));
+      if d > worst {
+        worst = d;
+      }
+      ri += 1;
+    }
+    ci += 1;
+  }
+  let scale = infNormC(a, m, n) * infNormC(x, n, k) + infNormC(b, m, k);
+  let bound = 100.0 * eps * big as f64 * scale;
+  s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound || scale == 0.0);
+}
+
+// The Complex64 cells widened to Complex128 — the residual measure
+// reads the answers in f64, so the bound names the row's own ε.
+fn widenC64(a: Array[complex.Complex64]) -> Array[complex.Complex128] {
+  let mut out: Array[complex.Complex128] = Array.new(a.len(), c128(0.0, 0.0));
+  let mut i = 0;
+  while i < a.len() {
+    out[i] = c128(a[i].re as f64, a[i].im as f64);
+    i += 1;
+  }
+  return out;
+}
+
 // ----------------------------------------------------------------- main --
 
 fn main() -> i32 {
@@ -574,6 +642,153 @@ fn main() -> i32 {
     Err(e) => s.isTrue("c128 qrPivot for solve refused: ${linalggeneric.errText(e)}", false),
   }
 
+  // --- The random-system residual law at the complex width: the
+  // Hermitian Cholesky, the tall QR and least squares, and the inverse,
+  // each on fixed-LCG systems with known solutions, each held to the
+  // scaled residual bound within a stated multiple of the round-off
+  // unit per dimension.
+
+  // The 48 Hermitian leg (below the family's 128 floor, the unblocked
+  // walk): the SPD fill M·Mᴴ + n·I, b = A·x for a complex LCG x, the
+  // factor's solve held to the bound.
+  let cn48 = 48;
+  let mut base48: Array[complex.Complex128] = Array.new(cn48 * cn48, c128(0.0, 0.0));
+  lcgC(base48, cn48 * cn48);
+  let mut spd48 = mulHHem(base48, cn48);
+  let mut i48 = 0;
+  while i48 < cn48 {
+    spd48[i48 * cn48 + i48] = c128(
+      spd48[i48 * cn48 + i48].re + cn48 as f64,
+      spd48[i48 * cn48 + i48].im,
+    );
+    i48 += 1;
+  }
+  let mut xTrue48: Array[complex.Complex128] = Array.new(cn48, c128(0.0, 0.0));
+  lcgC2(xTrue48, cn48);
+  let b48 = matvecC(spd48, xTrue48, cn48, cn48);
+  match linalggeneric.cholesky(mC(spd48, cn48, cn48), linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, mC(b48, cn48, 1)) {
+      Ok(x) => residualOkC(s, "c128 choSolve 48 residual", spd48, cn48, cn48, flatC(x), 1, b48, 1.1102230246251565e-16),
+      Err(e) => s.isTrue("c128 choSolve 48 refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c128 cholesky 48 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The random tall QR: qrSolve lands on the known solution's residual
+  // and lstSq reports the full rank with the same answer.
+  let qmC = 48;
+  let qnC = 24;
+  let mut aqC: Array[complex.Complex128] = Array.new(qmC * qnC, c128(0.0, 0.0));
+  lcgC(aqC, qmC * qnC);
+  let mut xqC: Array[complex.Complex128] = Array.new(qnC, c128(0.0, 0.0));
+  lcgC2(xqC, qnC);
+  let bqC = matvecC(aqC, xqC, qmC, qnC);
+  match linalggeneric.qr(mC(aqC, qmC, qnC)) {
+    Ok(f) => {
+      s.eq("c128 qr 48x24 full rank", qnC, f.rank);
+      match linalggeneric.qrSolve(f, mC(bqC, qmC, 1)) {
+        Ok(x) => residualOkC(s, "c128 qrSolve 48x24 residual", aqC, qmC, qnC, flatC(x), 1, bqC, 1.1102230246251565e-16),
+        Err(e) => s.isTrue("c128 qrSolve random refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 qr 48x24 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.lstSq(mC(aqC, qmC, qnC), mC(bqC, qmC, 1)) {
+    Ok(sol) => {
+      s.eq("c128 lstSq 48x24 rank", qnC, sol.rank);
+      residualOkC(
+        s,
+        "c128 lstSq 48x24 residual",
+        aqC,
+        qmC,
+        qnC,
+        flatC(sol.x),
+        1,
+        bqC,
+        1.1102230246251565e-16,
+      );
+    },
+    Err(e) => s.isTrue("c128 lstSq random refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The inverse's scaled identity residual at the complex width:
+  // A·A⁻¹ − I within 100·ε·n·||A||∞·||A⁻¹||∞.
+  let in24 = 24;
+  let mut ai24: Array[complex.Complex128] = Array.new(in24 * in24, c128(0.0, 0.0));
+  lcgC(ai24, in24 * in24);
+  let mut i24 = 0;
+  while i24 < in24 {
+    ai24[i24 * in24 + i24] = c128(
+      ai24[i24 * in24 + i24].re + in24 as f64,
+      ai24[i24 * in24 + i24].im,
+    );
+    i24 += 1;
+  }
+  match linalggeneric.inv(mC(ai24, in24, in24)) {
+    Ok(aInv) => {
+      let aif = flatC(aInv);
+      let prod = mulC(ai24, in24, in24, aif, in24);
+      let mut worst = 0.0;
+      let mut i = 0;
+      while i < in24 * in24 {
+        let want = if i % (in24 + 1) == 0 { c128(1.0, 0.0) } else { c128(0.0, 0.0) };
+        let d = zabsC(subC(prod[i], want));
+        if d > worst {
+          worst = d;
+        }
+        i += 1;
+      }
+      let anorm = infNormC(ai24, in24, in24);
+      let ainorm = infNormC(aif, in24, in24);
+      let bound = 100.0 * 1.1102230246251565e-16 * in24 as f64 * anorm * ainorm;
+      s.isTrue("c128 inv identity residual (worst ${worst} <= ${bound})", worst <= bound);
+    },
+    Err(e) => s.isTrue("c128 inv random refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The storage model's strided corner at the complex width: luInto
+  // through the transpose view — the view spells Aᵀ (of the Hermitian
+  // [[4, 2+2i],[2−2i, 6]] the conjugate, every elimination still
+  // exact), the packed factors land through the strides, and the
+  // shared-buffer factor solves its own matrix exactly.
+  let luC2 = mC([c128(4.0, 0.0), c128(2.0, 2.0), c128(2.0, -2.0), c128(6.0, 0.0)], 2, 2);
+  let luC2v = array.transpose(luC2);
+  match linalggeneric.luInto(luC2v) {
+    Ok(f) => {
+      let mut ok = true;
+      // Aᵀ = [[4, 2−2i],[2+2i, 6]]: the multiplier (2+2i)/4 = 0.5+0.5i
+      // rides below, U = [[4, 2−2i],[0, 4]] — and the source's cell
+      // (i, j) reads the factor's (j, i), the write through the view's
+      // strides.
+      match array.get(luC2, [0, 1]) {
+        Ok(c) => {
+          if !(c.re == 0.5 && c.im == 0.5) {
+            ok = false;
+          }
+        },
+        Err(_) => {
+          ok = false;
+        },
+      }
+      match array.get(luC2, [1, 0]) {
+        Ok(c) => {
+          if !(c.re == 2.0 && c.im == -2.0) {
+            ok = false;
+          }
+        },
+        Err(_) => {
+          ok = false;
+        },
+      }
+      s.isTrue("c128 luInto writes the strided window", ok);
+      match linalggeneric.luSolve(f, mC([c128(6.0, -2.0), c128(8.0, 2.0)], 2, 1)) {
+        Ok(x) => cellsNearC(s, "c128 strided luSolve exact", x, [c128(1.0, 0.0), c128(1.0, 0.0)], 0.0),
+        Err(e) => s.isTrue("c128 strided luSolve refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 strided luInto refused: ${linalggeneric.errText(e)}", false),
+  }
+
   // --- The blocked legs: the 128 Hermitian Cholesky and the 128 LU
   // solve ride the kernels' complex GEMM and hold the residual to the
   // tolerance law's multiple of the round-off unit per dimension.
@@ -722,6 +937,49 @@ fn main() -> i32 {
   ) {
     Ok(r) => s.eq("c64 rank deficient 1", 1, r),
     Err(e) => s.isTrue("c64 rank refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The random Hermitian leg at the narrow width (16): the cells
+  // narrowed from the wide SPD fill through the store law, the solve's
+  // residual measured in the widened f64 against the row's own ε.
+  let n16 = 16;
+  let mut wide16: Array[complex.Complex128] = Array.new(n16 * n16, c128(0.0, 0.0));
+  {
+    let mut base: Array[complex.Complex128] = Array.new(n16 * n16, c128(0.0, 0.0));
+    lcgC(base, n16 * n16);
+    wide16 = mulHHem(base, n16);
+    let mut i = 0;
+    while i < n16 {
+      wide16[i * n16 + i] = c128(wide16[i * n16 + i].re + n16 as f64, wide16[i * n16 + i].im);
+      i += 1;
+    }
+  }
+  let mut spd64cells: Array[complex.Complex64] = Array.new(
+    n16 * n16,
+    complex.Complex64 { re: 0.0, im: 0.0 },
+  );
+  let mut i = 0;
+  while i < n16 * n16 {
+    spd64cells[i] = complex.Complex64 { re: wide16[i].re as f32, im: wide16[i].im as f32 };
+    i += 1;
+  }
+  let mut xT16: Array[complex.Complex128] = Array.new(n16, c128(0.0, 0.0));
+  lcgC2(xT16, n16);
+  let bWide16 = matvecC(wide16, xT16, n16, n16);
+  let mut b64cells: Array[complex.Complex64] = Array.new(
+    n16,
+    complex.Complex64 { re: 0.0, im: 0.0 },
+  );
+  i = 0;
+  while i < n16 {
+    b64cells[i] = complex.Complex64 { re: bWide16[i].re as f32, im: bWide16[i].im as f32 };
+    i += 1;
+  }
+  match linalggeneric.cholesky(mC64(spd64cells, n16, n16), linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, mC64(b64cells, n16, 1)) {
+      Ok(x) => residualOkC(s, "c64 choSolve 16 residual", widenC64(spd64cells), n16, n16, widenC64(flatC64(x)), 1, widenC64(b64cells), 5.9604644775390625e-8),
+      Err(e) => s.isTrue("c64 choSolve 16 refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("c64 cholesky 16 refused: ${linalggeneric.errText(e)}", false),
   }
 
   println(s.report());

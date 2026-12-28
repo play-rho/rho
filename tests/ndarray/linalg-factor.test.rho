@@ -172,6 +172,169 @@ fn gradNorm(a: Array[f64], m: i32, n: i32, x: Array[f64], b: Array[f64]) -> f64 
   return worst;
 }
 
+// ---------------------------------------------------------------- random --
+
+// The deterministic i32 LCG fill in [0, 1) with a diagonal boost — every
+// arm and engine generates the same cells from the same seed (the wrap
+// law makes the chain a pure function of the seed).
+fn lcgFill(mut cells: Array[f64], n: i32, diag: f64) -> unit {
+  let mut st: i32 = 42;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
+      j += 1;
+    }
+    cells[i * n + i] = cells[i * n + i] + diag;
+    i += 1;
+  }
+}
+
+// The rectangular LCG fill over an m×n flat, its own stream.
+fn lcgFillRect(mut cells: Array[f64], m: i32, n: i32) -> unit {
+  let mut st: i32 = 7;
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
+// The LCG vector fill in [0, 1), its own stream.
+fn lcgVec(mut cells: Array[f64], n: i32) -> unit {
+  let mut st: i32 = 99;
+  let mut i = 0;
+  while i < n {
+    st = st * 1103515245 + 12345;
+    cells[i] = (st & 2147483647) as f64 / 2147483648.0;
+    i += 1;
+  }
+}
+
+// ||A||∞ — the largest absolute row sum of an m×n flat.
+fn normInfFlat(data: Array[f64], m: i32, n: i32) -> f64 {
+  let mut best = 0.0;
+  let mut i = 0;
+  while i < m {
+    let mut row = 0.0;
+    let mut j = 0;
+    while j < n {
+      row += data[i * n + j].abs();
+      j += 1;
+    }
+    best = best.max(row);
+    i += 1;
+  }
+  best
+}
+
+// The record's scaled residual law over a solver's answer, spelled on
+// flats: every |A·X − B| cell against `100·ε·max(m, n)·(||A||∞·||X||∞ +
+// ||B||∞)` — the README's stated test bound with the ∞-norms standing in
+// for the operand-and-solution relative form. The products ride the f64
+// chain at every width (the f32 answers widen for the measure), so the
+// bound names the row's own ε without a second rounding story.
+fn residualOkFlat(
+  mut s: test.Suite,
+  label: string,
+  a: Array[f64],
+  m: i32,
+  n: i32,
+  x: Array[f64],
+  k: i32,
+  b: Array[f64],
+  eps: f64,
+) {
+  let big = if m > n { m } else { n };
+  let mut worst = 0.0;
+  let mut ci = 0;
+  while ci < k {
+    let mut ri = 0;
+    while ri < m {
+      let mut r = 0.0;
+      let mut j = 0;
+      while j < n {
+        r += a[ri * n + j] * x[j * k + ci];
+        j += 1;
+      }
+      let d = (r - b[ri * k + ci]).abs();
+      if d > worst {
+        worst = d;
+      }
+      ri += 1;
+    }
+    ci += 1;
+  }
+  let scale = normInfFlat(a, m, n) * normInfFlat(x, n, k) + normInfFlat(b, m, k);
+  let bound = 100.0 * eps * big as f64 * scale;
+  s.isTrue("${label} (worst ${worst} <= ${bound})", worst <= bound || scale == 0.0);
+}
+
+// The Hermitian positive-definite fill: M·Mᵀ + n·I over an LCG matrix —
+// every pivot away from zero, the condition modest.
+fn spdFromLCG(n: i32) -> Array[f64] {
+  let mut m: Array[f64] = Array.new(n * n, 0.0);
+  lcgFill(m, n, 0.0);
+  let mut mt: Array[f64] = Array.new(n * n, 0.0);
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      mt[j * n + i] = m[i * n + j];
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut sym = mulRect(m, n, n, mt, n);
+  let mut t = 0;
+  while t < n {
+    sym[t * n + t] = sym[t * n + t] + n as f64;
+    t += 1;
+  }
+  return sym;
+}
+
+// The LCG triangular fill: the named triangle random in [0, 1) with a
+// diagonal boost, the strict other triangle exact zero.
+fn triFromLCG(n: i32, lower: bool) -> Array[f64] {
+  let mut t: Array[f64] = Array.new(n * n, 0.0);
+  let mut st: i32 = 17;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      let keep = if lower { j <= i } else { j >= i };
+      if keep {
+        t[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
+      }
+      j += 1;
+    }
+    t[i * n + i] = t[i * n + i] + n as f64;
+    i += 1;
+  }
+  return t;
+}
+
+// The f32 cells widened to f64 — the residual measure reads the answers
+// in f64, so the bound names the row's own ε without a second walk.
+fn widen32(a: Array[f32]) -> Array[f64] {
+  let mut out: Array[f64] = Array.new(a.len(), 0.0);
+  let mut i = 0;
+  while i < a.len() {
+    out[i] = a[i] as f64;
+    i += 1;
+  }
+  return out;
+}
+
 // ----------------------------------------------------------------- main --
 
 fn main() -> i32 {
@@ -619,6 +782,283 @@ fn main() -> i32 {
     Err(e) => s.isTrue("Wilkinson det refused: ${linalggeneric.errText(e)}", false),
   }
 
+  // ------------------------------------------ random-system residuals --
+
+  // The reference tests' random-system law: every solver held to the
+  // scaled residual `||A·x − b||∞ ≤ 100·ε·max(m, n)·(||A||∞·||x||∞ +
+  // ||b||∞)` on fixed-LCG systems with known solutions — the Cholesky
+  // and QR families, the triangular solves, lstSq and inv, at sizes on
+  // both sides of the blocked floors.
+
+  // The 96 Cholesky leg (below the family's 128 floor, the unblocked
+  // walk): the SPD fill, b = A·ones by the local product, the factor's
+  // solve held to the bound; the positive-definite test agrees with the
+  // factorization on the same fill.
+  let n96 = 96;
+  let spd96 = spdFromLCG(n96);
+  let ones96: Array[f64] = Array.new(n96, 1.0);
+  let b96 = mulRect(spd96, n96, n96, ones96, 1);
+  match linalggeneric.cholesky(m64(spd96, n96, n96), linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, m64(b96, n96, 1)) {
+      Ok(x) => residualOkFlat(s, "cholesky 96 solve residual", spd96, n96, n96, flat64(x), 1, b96, 1.1102230246251565e-16),
+      Err(e) => s.isTrue("cholesky 96 solve refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("cholesky 96 refused: ${linalggeneric.errText(e)}", false),
+  }
+  s.isTrue(
+    "isPositiveDefinite true on the random SPD",
+    linalggeneric.isPositiveDefinite(m64(spd96, n96, n96)),
+  );
+
+  // The 128 leg rides the family's measured blocked floor: the same
+  // reconstruction law through the GEMM-backed trailing update.
+  let n128 = 128;
+  let spd128 = spdFromLCG(n128);
+  let ones128: Array[f64] = Array.new(n128, 1.0);
+  let b128 = mulRect(spd128, n128, n128, ones128, 1);
+  match linalggeneric.cholesky(m64(spd128, n128, n128), linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, m64(b128, n128, 1)) {
+      Ok(x) => residualOkFlat(s, "cholesky 128 blocked residual", spd128, n128, n128, flat64(x), 1, b128, 1.1102230246251565e-16),
+      Err(e) => s.isTrue("cholesky 128 blocked refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("cholesky 128 build refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The triangular solves over random 48 systems: b = T·x for an LCG x,
+  // the substitution's scaled residual; the planted zero triangle stays
+  // unread (the walk reads its named triangle alone).
+  let n48 = 48;
+  let low48 = triFromLCG(n48, true);
+  let up48 = triFromLCG(n48, false);
+  let mut x48: Array[f64] = Array.new(n48, 0.0);
+  lcgVec(x48, n48);
+  let bl48 = mulRect(low48, n48, n48, x48, 1);
+  let bu48 = mulRect(up48, n48, n48, x48, 1);
+  match linalggeneric.solveLower(m64(low48, n48, n48), m64(bl48, n48, 1)) {
+    Ok(x) => residualOkFlat(s, "solveLower 48 residual", low48, n48, n48, flat64(x), 1, bl48, 1.1102230246251565e-16),
+    Err(e) => s.isTrue("solveLower 48 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.solveUpper(m64(up48, n48, n48), m64(bu48, n48, 1)) {
+    Ok(x) => residualOkFlat(s, "solveUpper 48 residual", up48, n48, n48, flat64(x), 1, bu48, 1.1102230246251565e-16),
+    Err(e) => s.isTrue("solveUpper 48 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The random tall QR: Q·R reproduces A, QᵀQ = I, and qrSolve lands on
+  // the known solution's residual — all within the record's bounds.
+  let qm = 64;
+  let qn = 48;
+  let mut aq: Array[f64] = Array.new(qm * qn, 0.0);
+  lcgFillRect(aq, qm, qn);
+  let mut xq: Array[f64] = Array.new(qn, 0.0);
+  lcgVec(xq, qn);
+  let bq = mulRect(aq, qm, qn, xq, 1);
+  match linalggeneric.qr(m64(aq, qm, qn)) {
+    Ok(f) => {
+      s.eq("qr 64x48 full rank", qn, f.rank);
+      match linalggeneric.qrQ(f) {
+        Ok(q) => match linalggeneric.qrR(f) {
+          Ok(r) => {
+            let qf = flat64(q);
+            let rf = flat64(r);
+            let prod = mulRect(qf, qm, qn, rf, qn);
+            let mut worst = 0.0;
+            let mut i = 0;
+            while i < qm * qn {
+              let d = (prod[i] - aq[i]).abs();
+              if d > worst {
+                worst = d;
+              }
+              i += 1;
+            }
+            let bound = 100.0 * 1.1102230246251565e-16 * qm as f64 * normInfFlat(aq, qm, qn);
+            s.isTrue("Q·R reproduces the random A (worst ${worst} <= ${bound})", worst <= bound);
+            let mut qt: Array[f64] = Array.new(qn * qm, 0.0);
+            let mut it = 0;
+            while it < qm {
+              let mut jt = 0;
+              while jt < qn {
+                qt[jt * qm + it] = qf[it * qn + jt];
+                jt += 1;
+              }
+              it += 1;
+            }
+            let qtq = mulRect(qt, qn, qm, qf, qn);
+            let mut worstI = 0.0;
+            let mut i2 = 0;
+            while i2 < qn * qn {
+              let want = if i2 % (qn + 1) == 0 { 1.0 } else { 0.0 };
+              let d = (qtq[i2] - want).abs();
+              if d > worstI {
+                worstI = d;
+              }
+              i2 += 1;
+            }
+            s.isTrue("QᵀQ = I on the random A (worst ${worstI} <= ${bound})", worstI <= bound);
+          },
+          Err(e) => s.isTrue("qrR random refused: ${linalggeneric.errText(e)}", false),
+        },
+        Err(e) => s.isTrue("qrQ random refused: ${linalggeneric.errText(e)}", false),
+      }
+      match linalggeneric.qrSolve(f, m64(bq, qm, 1)) {
+        Ok(x) => residualOkFlat(s, "qrSolve 64x48 residual", aq, qm, qn, flat64(x), 1, bq, 1.1102230246251565e-16),
+        Err(e) => s.isTrue("qrSolve random refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("qr 64x48 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The random least squares: a 96×32 full-column-rank system with the
+  // consistent right-hand side recovers its solution (the rank
+  // reported 32) and holds the fit residual.
+  let lm = 96;
+  let ln = 32;
+  let mut al: Array[f64] = Array.new(lm * ln, 0.0);
+  lcgFillRect(al, lm, ln);
+  let mut xl: Array[f64] = Array.new(ln, 0.0);
+  lcgVec(xl, ln);
+  let bl = mulRect(al, lm, ln, xl, 1);
+  match linalggeneric.lstSq(m64(al, lm, ln), m64(bl, lm, 1)) {
+    Ok(sol) => {
+      s.eq("lstSq 96x32 rank", ln, sol.rank);
+      residualOkFlat(
+        s,
+        "lstSq 96x32 residual",
+        al,
+        lm,
+        ln,
+        flat64(sol.x),
+        1,
+        bl,
+        1.1102230246251565e-16,
+      );
+    },
+    Err(e) => s.isTrue("lstSq random refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The inverse's scaled identity residual: A·A⁻¹ − I within
+  // `100·ε·n·||A||∞·||A⁻¹||∞` — the self-scaling bound the backward law
+  // names.
+  let mut a48: Array[f64] = Array.new(n48 * n48, 0.0);
+  lcgFill(a48, n48, n48 as f64);
+  match linalggeneric.inv(m64(a48, n48, n48)) {
+    Ok(ai) => {
+      let aif = flat64(ai);
+      let prod = mulRect(a48, n48, n48, aif, n48);
+      let mut worst = 0.0;
+      let mut i = 0;
+      while i < n48 * n48 {
+        let want = if i % (n48 + 1) == 0 { 1.0 } else { 0.0 };
+        let d = (prod[i] - want).abs();
+        if d > worst {
+          worst = d;
+        }
+        i += 1;
+      }
+      let bound = 100.0 * 1.1102230246251565e-16 * n48 as f64 * normInfFlat(a48, n48, n48) *
+        normInfFlat(aif, n48, n48);
+      s.isTrue("inv identity residual (worst ${worst} <= ${bound})", worst <= bound);
+    },
+    Err(e) => s.isTrue("inv random refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The storage model's strided corner: choleskyInto through a
+  // transpose view factors a copy and writes the factor back through
+  // the window's strides — the source's cells read the factor at the
+  // stride map, and the shared-buffer factor solves exactly. A = L·Lᵀ
+  // for the dyadic L, so the walk recovers L bit for bit.
+  let a4 = m64(
+    [4.0, 2.0, 1.0, 0.0, 2.0, 5.0, 2.5, 0.5, 1.0, 2.5, 5.25, 1.25, 0.0, 0.5, 1.25, 4.3125],
+    4,
+    4,
+  );
+  let v4 = array.transpose(a4);
+  let wantL: Array[f64] = [
+    2.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    2.0,
+    0.0,
+    0.0,
+    0.5,
+    1.0,
+    2.0,
+    0.0,
+    0.0,
+    0.25,
+    0.5,
+    2.0,
+  ];
+  match linalggeneric.choleskyInto(v4, linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      let mut ok = true;
+      let mut i = 0;
+      while i < 4 {
+        let mut j = 0;
+        while j < 4 {
+          // The source's cell (i, j) sits at the flat slot the view's
+          // (j, i) maps to — the factor writes through the strides, so
+          // the backing buffer reads the factor transposed.
+          match array.get(a4, [i, j]) {
+            Ok(c) => {
+              if c != wantL[j * 4 + i] {
+                ok = false;
+              }
+            },
+            Err(_) => {
+              ok = false;
+            },
+          }
+          j += 1;
+        }
+        i += 1;
+      }
+      s.isTrue("choleskyInto writes the strided window", ok);
+      match linalggeneric.choSolve(f, m64([7.0, 10.0, 10.0, 6.0625], 4, 1)) {
+        Ok(x) => cellsNear(s, "strided choSolve exact", x, [1.0, 1.0, 1.0, 1.0], 0.0),
+        Err(e) => s.isTrue("strided choSolve refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("strided choleskyInto refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The rebuild doors read the strided-backed compact form through its
+  // strides too: qrInto on the transpose view of the exact column
+  // [3, 4] — the 1x2 row the view spells — whose one reflection takes
+  // the row to [-3, -4] exactly.
+  let q4 = m64([3.0, 4.0], 2, 1);
+  let q4v = array.transpose(q4);
+  match linalggeneric.qrInto(q4v) {
+    Ok(f) => match linalggeneric.qrR(f) {
+      Ok(r) => cellsNear(s, "strided qrR exact", r, [-3.0, -4.0], 0.0),
+      Err(e) => s.isTrue("strided qrR refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("strided qrInto refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // A broadcast window refuses before any write — the Into forms'
+  // ShapeMismatch(0, 1, 0), variant-matched on the factorization doors.
+  match array.broadcastTo(m64([2.0, 3.0], 1, 2), [2, 2]) {
+    Ok(bv) => {
+      match linalggeneric.choleskyInto(bv, linalggeneric.Uplo.Lower) {
+        Ok(_) => s.isTrue("broadcast choleskyInto must refuse", false),
+        Err(e) => match e {
+          linalggeneric.LinErr.ShapeMismatch(0, 1, 0) => s.isTrue("broadcast choleskyInto names (0, 1, 0)", true),
+          _ => s.isTrue("broadcast choleskyInto names (0, 1, 0), got ${linalggeneric.errText(e)}", false),
+        },
+      }
+      match linalggeneric.qrInto(bv) {
+        Ok(_) => s.isTrue("broadcast qrInto must refuse", false),
+        Err(e) => match e {
+          linalggeneric.LinErr.ShapeMismatch(0, 1, 0) => s.isTrue("broadcast qrInto names (0, 1, 0)", true),
+          _ => s.isTrue("broadcast qrInto names (0, 1, 0), got ${linalggeneric.errText(e)}", false),
+        },
+      }
+    },
+    Err(_) => s.isTrue("broadcast view built", false),
+  }
+
   // ------------------------------------------------------ the f32 row --
 
   let spd2c = m32([4.0f32, 2.0f32, 2.0f32, 5.0f32], 2, 2);
@@ -736,6 +1176,120 @@ fn main() -> i32 {
       Err(e) => s.isTrue("f32 H4 choSolve refused: ${linalggeneric.errText(e)}", false),
     },
     Err(e) => s.isTrue("f32 H4 cholesky refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The f32 mirrors of the random battery: the same fixed-LCG systems
+  // narrowed through the store law, the residual measure riding the
+  // widened f64 products against the row's own ε (the eliminations stay
+  // in the row's width; only the measure widens).
+  let e32 = 5.9604644775390625e-8;
+  let n48f = 48;
+  let mut spd48f: Array[f32] = Array.new(n48f * n48f, 0.0f32);
+  {
+    let wide = spdFromLCG(n48f);
+    let mut i = 0;
+    while i < n48f * n48f {
+      spd48f[i] = wide[i] as f32;
+      i += 1;
+    }
+  }
+  let ones48f: Array[f32] = Array.new(n48f, 1.0f32);
+  let b48f = mulRect32(spd48f, n48f, n48f, ones48f, 1);
+  match linalggeneric.cholesky(m32(spd48f, n48f, n48f), linalggeneric.Uplo.Lower) {
+    Ok(f) => match linalggeneric.choSolve(f, m32(b48f, n48f, 1)) {
+      Ok(x) => residualOkFlat(s, "f32 cholesky 48 residual", widen32(spd48f), n48f, n48f, widen32(flat32(x)), 1, widen32(b48f), e32),
+      Err(e) => s.isTrue("f32 cholesky 48 refused: ${linalggeneric.errText(e)}", false),
+    },
+    Err(e) => s.isTrue("f32 cholesky 48 build refused: ${linalggeneric.errText(e)}", false),
+  }
+  let mut low24: Array[f32] = Array.new(24 * 24, 0.0f32);
+  {
+    let wide = triFromLCG(24, true);
+    let mut i = 0;
+    while i < 24 * 24 {
+      low24[i] = wide[i] as f32;
+      i += 1;
+    }
+  }
+  let mut x24f: Array[f32] = Array.new(24, 0.0f32);
+  {
+    let mut st: i32 = 31;
+    let mut i = 0;
+    while i < 24 {
+      st = st * 1103515245 + 12345;
+      x24f[i] = (st & 2147483647) as f32 / 2147483648.0;
+      i += 1;
+    }
+  }
+  let b24f = mulRect32(low24, 24, 24, x24f, 1);
+  match linalggeneric.solveLower(m32(low24, 24, 24), m32(b24f, 24, 1)) {
+    Ok(x) => residualOkFlat(s, "f32 solveLower 24 residual", widen32(low24), 24, 24, widen32(flat32(x)), 1, widen32(b24f), e32),
+    Err(e) => s.isTrue("f32 solveLower 24 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let lm32 = 48;
+  let ln32 = 16;
+  let mut al32: Array[f32] = Array.new(lm32 * ln32, 0.0f32);
+  {
+    let mut st: i32 = 23;
+    let mut i = 0;
+    while i < lm32 {
+      let mut j = 0;
+      while j < ln32 {
+        st = st * 1103515245 + 12345;
+        al32[i * ln32 + j] = (st & 2147483647) as f32 / 2147483648.0;
+        j += 1;
+      }
+      i += 1;
+    }
+  }
+  let mut xl32: Array[f32] = Array.new(ln32, 0.0f32);
+  {
+    let mut st: i32 = 77;
+    let mut i = 0;
+    while i < ln32 {
+      st = st * 1103515245 + 12345;
+      xl32[i] = (st & 2147483647) as f32 / 2147483648.0;
+      i += 1;
+    }
+  }
+  let bl32 = mulRect32(al32, lm32, ln32, xl32, 1);
+  match linalggeneric.lstSq(m32(al32, lm32, ln32), m32(bl32, lm32, 1)) {
+    Ok(sol) => {
+      s.eq("f32 lstSq 48x16 rank", ln32, sol.rank);
+      residualOkFlat(
+        s,
+        "f32 lstSq 48x16 residual",
+        widen32(al32),
+        lm32,
+        ln32,
+        widen32(flat32(sol.x)),
+        1,
+        widen32(bl32),
+        e32,
+      );
+    },
+    Err(e) => s.isTrue("f32 lstSq random refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.inv(m32(spd48f, n48f, n48f)) {
+    Ok(ai) => {
+      let aif32 = flat32(ai);
+      let prod = mulRect32(spd48f, n48f, n48f, aif32, n48f);
+      let mut worst = 0.0f32;
+      let mut i = 0;
+      while i < n48f * n48f {
+        let want = if i % (n48f + 1) == 0 { 1.0f32 } else { 0.0f32 };
+        let d = (prod[i] - want).abs();
+        if d > worst {
+          worst = d;
+        }
+        i += 1;
+      }
+      let anorm = normInfFlat(widen32(spd48f), n48f, n48f);
+      let ainorm = normInfFlat(widen32(aif32), n48f, n48f);
+      let bound = 100.0 * e32 * n48f as f64 * anorm * ainorm;
+      s.isTrue("f32 inv identity residual (worst ${worst} <= ${bound})", worst as f64 <= bound);
+    },
+    Err(e) => s.isTrue("f32 inv random refused: ${linalggeneric.errText(e)}", false),
   }
 
   println(s.report());

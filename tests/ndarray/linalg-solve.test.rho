@@ -491,6 +491,89 @@ fn main() -> i32 {
     Err(e) => s.isTrue("blocked 96 in-place refused: ${linalggeneric.errText(e)}", false),
   }
 
+  // The plain random system at 96 (below the floor, the unblocked
+  // walk): b = A·x_true for an LCG x, the scaled residual bound.
+  let mut mid96: Array[f64] = Array.new(96 * 96, 0.0);
+  lcgFill(mid96, 96, 8.0);
+  let mut xTrue96: Array[f64] = Array.new(96, 0.0);
+  {
+    let mut st: i32 = 5;
+    let mut i = 0;
+    while i < 96 {
+      st = st * 1103515245 + 12345;
+      xTrue96[i] = (st & 2147483647) as f64 / 2147483648.0;
+      i += 1;
+    }
+  }
+  let mut b96: Array[f64] = Array.new(96, 0.0);
+  {
+    let mut i = 0;
+    while i < 96 {
+      let mut r = 0.0;
+      let mut j = 0;
+      while j < 96 {
+        r += mid96[i * 96 + j] * xTrue96[j];
+        j += 1;
+      }
+      b96[i] = r;
+      i += 1;
+    }
+  }
+  match linalggeneric.solve(m64(mid96, 96, 96), m64(b96, 96, 1)) {
+    Ok(x) => residualOk(s, "unblocked 96 solve", m64(mid96, 96, 96), x, m64(b96, 96, 1), 1.1102230246251565e-16),
+    Err(e) => s.isTrue("unblocked 96 solve refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The storage model's strided corner for luInto: the transpose view
+  // of the exact-factor 3x3 — the packed factors land in the source's
+  // cells through the stride map (the buffer reads them transposed),
+  // and the shared-buffer factor solves exactly.
+  let lu3 = m64([4.0, 2.0, 2.0, 2.0, 2.0, 1.0, 2.0, 1.0, 3.0], 3, 3);
+  let lu3v = array.transpose(lu3);
+  let wantLU: Array[f64] = [4.0, 2.0, 2.0, 0.5, 1.0, 0.0, 0.5, 0.0, 2.0];
+  match linalggeneric.luInto(lu3v) {
+    Ok(f) => {
+      let mut ok = true;
+      let mut i = 0;
+      while i < 3 {
+        let mut j = 0;
+        while j < 3 {
+          match array.get(lu3, [i, j]) {
+            Ok(c) => {
+              if c != wantLU[j * 3 + i] {
+                ok = false;
+              }
+            },
+            Err(_) => {
+              ok = false;
+            },
+          }
+          j += 1;
+        }
+        i += 1;
+      }
+      s.isTrue("luInto writes the strided window", ok);
+      match linalggeneric.luSolve(f, m64([8.0, 5.0, 6.0], 3, 1)) {
+        Ok(x) => cellsAre(s, "strided luSolve exact", x, [1.0, 1.0, 1.0]),
+        Err(e) => s.isTrue("strided luSolve refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("strided luInto refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // A broadcast window refuses before any write — the Into form's
+  // ShapeMismatch(0, 1, 0), variant-matched.
+  match array.broadcastTo(m64([2.0, 3.0], 1, 2), [2, 2]) {
+    Ok(bv) => match linalggeneric.luInto(bv) {
+      Ok(_) => s.isTrue("broadcast luInto must refuse", false),
+      Err(e) => match e {
+        linalggeneric.LinErr.ShapeMismatch(0, 1, 0) => s.isTrue("broadcast luInto names (0, 1, 0)", true),
+        _ => s.isTrue("broadcast luInto names (0, 1, 0), got ${linalggeneric.errText(e)}", false),
+      },
+    },
+    Err(_) => s.isTrue("broadcast view built", false),
+  }
+
   // ------------------------------------------------------ the f32 row --
 
   // The same battery mirrored at f32: exact bits, the shared-buffer
