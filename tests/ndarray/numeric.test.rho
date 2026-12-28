@@ -788,6 +788,44 @@ fn main() -> i32 {
   };
   s.eq("i16 erased bytes", 4, anyarray.toBytes(e16w).len());
 
+  // The scalar-callback zip: the pair walk answers the callback per cell,
+  // and over a strided view it reads the VIEW's elements through the root
+  // slice (the old defect sliced the cells array inside the loop; the
+  // cure roots `bcw` beside `acw`, so zmix[0, 1] is 2 + transposed[0, 1]
+  // = 32, never the buffer's flat cell 20).
+  let zl = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let zr = build([10.0, 20.0, 30.0, 40.0], [2, 2]);
+  let zsum = match numeric.zipMap(zl, zr, fn(x, y) => x + y) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("zipMap sum", 22.0, zsum[0, 1]);
+  s.eq("zipMap sum corner", 44.0, zsum[1, 1]);
+  let zmix = match numeric.zipMap(zl, array.transpose(zr), fn(x, y) => x + y) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("zipMap strided", 32.0, zmix[0, 1]);
+  s.eq("zipMap strided corner", 44.0, zmix[1, 1]);
+
+  // The identity alias: `eye` spells the square form through the typed
+  // call — ones on the diagonal, zeros off it, at the f64 row beside the
+  // i32 row's own compute type.
+  let ident = match numeric.eye[f64](3) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("eye cells", 9, array.len(ident));
+  s.eq("eye diag", 1.0, ident[0, 0]);
+  s.eq("eye diag far", 1.0, ident[2, 2]);
+  s.eq("eye off", 0.0, ident[1, 2]);
+  let identI = match numeric.eye[i32](2) {
+    Ok(v) => v,
+    Err(_) => return 1,
+  };
+  s.eq("eye i32 diag", 1, identI[1, 1]);
+  s.eq("eye i32 off", 0, identI[0, 1]);
+
   println(s.report());
   return s.exitCode();
 }
