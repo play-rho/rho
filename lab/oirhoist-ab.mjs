@@ -84,10 +84,13 @@ function compileModule(file, engine) {
 /** The hoist annotations one pipeline's compiled IR carries, counted. */
 function annotationCensus(file, engine) {
   const source = readFileSync(file, "utf8");
-  const r = compile(source, {
+  const r = compileProject(source, {
+    path: file,
+    scopes: [{ dir: dirname(file), dependencies: repoDependencyTable() }],
+    resolve: diskResolver(),
     ...(engine === "oir" ? { optPipeline: "oir" } : {}),
   });
-  if (!r.ok) return { sites: -1 };
+  if (!r.result.ok) return { sites: -1 };
   let sites = 0;
   const walk = (instrs) => {
     for (const instr of instrs) {
@@ -106,8 +109,8 @@ function annotationCensus(file, engine) {
       }
     }
   };
-  if (r.ir !== undefined) {
-    for (const f of r.ir.funcs) walk(f.body);
+  if (r.result.ir !== undefined) {
+    for (const f of r.result.ir.funcs) walk(f.body);
   }
   return { sites };
 }
