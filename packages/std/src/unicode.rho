@@ -16307,11 +16307,9 @@ fn canonicalOrder(cc: Ranges, cps: Array[i32]) -> Array[i32] {
   for cp in cps {
     out.push(cp);
   }
-  let mut i = 1;
-  while i < out.len() {
+  for i in 1..out.len() {
     let ccv = rangesAt(cc, out[i]);
     if ccv == 0 {
-      i += 1;
       continue;
     }
     let mut j = i;
@@ -16325,7 +16323,6 @@ fn canonicalOrder(cc: Ranges, cps: Array[i32]) -> Array[i32] {
       out[j - 1] = swap;
       j -= 1;
     }
-    i += 1;
   }
   out
 }
@@ -16603,7 +16600,7 @@ pub fn graphemes(s: string) -> Array[string] {
   let cs = s.chars();
   // One root view over the characters; every cluster's window re-slices
   // it per iteration (a loop body may not slice the owning array again).
-  let all = cs[0..cs.len()];
+  let all = cs[..];
   let mut out: Array[string] = Array.new();
   for k in 0..starts.len() {
     let end = if k + 1 < starts.len() {

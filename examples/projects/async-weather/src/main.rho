@@ -74,11 +74,9 @@ pub fn advisoryFor(high: i32) -> string {
 // The rho-side story: the same table the host awaits, printed.
 fn main() {
   let rows = forecast(4);
-  let mut i = 0;
-  while i < rows.len() {
+  for i in 0..rows.len() {
     let d = rows.get(i);
     println("day ${i}: high ${d.high} low ${d.low} ${d.sky}");
-    i += 1;
   }
   println("advisory keyed by the rain day's high: ${advisory(rows.get(2).high)}");
 }

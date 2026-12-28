@@ -138,12 +138,10 @@ fn secName(src: Bytes, plan: ini.IniPlan, s: i32) -> string {
 
 fn lookup(src: Bytes, plan: ini.IniPlan, s: i32, want: Bytes) -> Bytes {
   let items = plan.secItems[s];
-  let mut k = 0;
-  while k < items.len() {
+  for k in 0..items.len() {
     if ini.keyBytes(src, plan, s, k) == want {
       return ini.valueBytes(src, plan, s, k);
     }
-    k += 1;
   }
   "".intoBytes()
 }
@@ -157,10 +155,8 @@ fn iniRun() -> (i32, string) {
     Err(e) => return (-1, "rejected at line ${e.line}, column ${e.col}: ${e.msg}"),
   };
   let mut names = secName(src, plan, 0);
-  let mut s = 1;
-  while s < plan.secItems.len() {
+  for s in 1..plan.secItems.len() {
     names += ", ${secName(src, plan, s)}";
-    s += 1;
   }
   let mut out = "sections: ${names}";
   let Some(t) = string.fromBytes(lookup(src, plan, 1, "timeout".intoBytes())) else { return (-1, out); };

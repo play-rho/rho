@@ -81,10 +81,8 @@ fn main() {
     while k < SECTORS {
       if sums.get(k) > LIMIT {
         let mut win = tape[k * SECTOR..(k + 1) * SECTOR];
-        let mut p = 0;
-        while p < win.len() {
+        for p in 0..win.len() {
           win[p] = QUIET;
-          p += 1;
         }
         repainted += 1;
       }
@@ -110,10 +108,8 @@ fn main() {
   let mut tailSum = 0;
   {
     let grown = buf[0..buf.len()];
-    let mut p = N - 4;
-    while p < grown.len() {
+    for p in N - 4..grown.len() {
       tailSum += grown[p];
-      p += 1;
     }
   }
 

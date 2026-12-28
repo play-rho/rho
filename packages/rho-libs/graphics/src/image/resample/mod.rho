@@ -501,12 +501,10 @@ fn resizeLanczosAxis(img: Image, w2: i32, h2: i32, horizontal: bool) -> Image {
     // The exact-1.0 renormalization: the drift lands on the strongest
     // tap, keeping the sum exactly 1.0 (the constant-image law's anchor).
     let mut peak = 0;
-    let mut pk = 1;
-    while pk < ws.len() {
+    for pk in 1..ws.len() {
       if ws[pk] > ws[peak] {
         peak = pk;
       }
-      pk += 1;
     }
     let drift = 1.0 - sum;
     ws.set(peak, ws[peak] + drift);

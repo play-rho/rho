@@ -80,8 +80,7 @@ fn sineTone() -> (i32, string) {
   match wav.read(data) {
     Ok(d) => {
       let mut peak = 0;
-      let mut k = 0;
-      while k < d.samples.len() {
+      for k in 0..d.samples.len() {
         let mut v = d.samples[k] >> 16;
         if v < 0 {
           v = 0 - v;
@@ -89,7 +88,6 @@ fn sineTone() -> (i32, string) {
         if v > peak {
           peak = v;
         }
-        k += 1;
       }
       out += "\ndecoded: ${d.frameCount()} frames, ${d.bits}-bit mono";
       out += "\npeak amplitude: ${peak} of 32768";
