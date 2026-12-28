@@ -62,8 +62,7 @@ fn main() -> Result[i32, AppErr] {
   let count = plan.recordCount();
   let mut stations: Set[string] = Set.new();
   let mut rows: Array[Record] = Array.new();
-  let mut r = 1;
-  while r < count {
+  for r in 1..count {
     let text = string.fromBytes(csv.fieldBytes(src, plan, r, 2)).unwrapOr("?");
     let f = parse.parseF64(text)?;
     let text = string.fromBytes(csv.fieldBytes(src, plan, r, 2)).unwrapOr("?");
@@ -77,7 +76,6 @@ fn main() -> Result[i32, AppErr] {
       stations.add(name);
     }
     rows.push(row);
-    r += 1;
   }
   let text = rows.toJson().serializeText();
   println("rows  : ${count - 1} records, ${stations.len()} stations");

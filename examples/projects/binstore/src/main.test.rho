@@ -25,13 +25,11 @@ fn ledger() -> Bytes {
 // One id lookup over the ledger view — the entry's lookup(), verbatim.
 fn lookup(all: Slice[byte], want: i32) -> string {
   let records = all.len() / 8;
-  let mut r = 0;
-  while r < records {
+  for r in 0..records {
     let rec = all[r * 8..r * 8 + 8];
     if record.idAt(rec) == want {
       return "qty ${record.qtyAt(rec)}, weight ${record.weightAt(rec)}";
     }
-    r += 1;
   }
   "absent"
 }
@@ -51,8 +49,7 @@ fn lines() -> string {
   let mut totalQty = 0;
   let mut heaviest = 0;
   let mut heavyWeight = 0;
-  let mut r = 0;
-  while r < records {
+  for r in 0..records {
     let rec = all[r * 8..r * 8 + 8];
     let id = record.idAt(rec);
     let qty = record.qtyAt(rec);
@@ -64,7 +61,6 @@ fn lines() -> string {
       heavyWeight = weight;
       heaviest = id;
     }
-    r += 1;
   }
   out += "\ntotals: qty ${totalQty}, weight ${reportWeight} (store walk ${storeWeight})";
   out += "\nheaviest: ${heaviest} at ${heavyWeight}";
@@ -79,14 +75,12 @@ fn heaviestId() -> i32 {
   let all = buf[0..buf.len()];
   let mut heaviest = 0;
   let mut heavyWeight = 0;
-  let mut r = 0;
-  while r < 6 {
+  for r in 0..6 {
     let weight = record.weightAt(all[r * 8..r * 8 + 8]);
     if weight > heavyWeight {
       heavyWeight = weight;
       heaviest = record.idAt(all[r * 8..r * 8 + 8]);
     }
-    r += 1;
   }
   heaviest
 }
@@ -122,10 +116,8 @@ fn main() -> i32 {
 
   // The report's own walk — per-record views — answers the same total.
   let mut reportWeight = 0i64;
-  let mut r = 0;
-  while r < 6 {
+  for r in 0..6 {
     reportWeight += record.weightAt(all[r * 8..r * 8 + 8]);
-    r += 1;
   }
   s.eq("the per-record views total the same 3820", 3820, reportWeight);
 

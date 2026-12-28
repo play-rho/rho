@@ -75,8 +75,7 @@ fn main() -> Result[i32, string] {
   pos = cp.1;
 
   let mut records = "";
-  let mut r = 0;
-  while r < count {
+  for r in 0..count {
     let lp = buf.readU16BE(pos).mapErr(bioMap)?;
     let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMap)?;
     let payload = string.fromBytes(bp.0);
@@ -87,7 +86,6 @@ fn main() -> Result[i32, string] {
       records += s;
     }
     pos = bp.1;
-    r += 1;
   }
   println("records: ${records}");
 

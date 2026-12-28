@@ -98,17 +98,15 @@ fn main() {
 
   println("pos name       pts");
   let top = 4;
-  let mut i = 0;
-  while i < top {
+  for i in 0..top {
     let r = ranked[i];
     println("${fmt.i32(i + 1, posCol)} ${fmt.str(r.name, nameCol)} ${fmt.i32(r.pts, ptsCol)}");
-    i += 1;
   }
 
   // The first tie in the table, printed as the law kept it: the earlier
   // roster entry stays ahead.
   let mut tie = "";
-  i = 1;
+  let mut i = 1;
   while i < top && tie == "" {
     let a = ranked[i - 1];
     let b = ranked[i];

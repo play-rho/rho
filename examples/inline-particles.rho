@@ -78,11 +78,9 @@ fn main() {
 
   let steps = 60;
   let dt = 0.05;
-  let mut k = 0;
-  while k < steps {
+  for _ in 0..steps {
     attract(pts, dt);
     drift(pts, dt);
-    k += 1;
   }
 
   let (px, py) = momentum(pts);

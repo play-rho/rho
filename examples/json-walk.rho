@@ -50,15 +50,13 @@ fn main() -> Result[i32, string] {
   // sender wrote them — v, retry, zone, readings went in; readings,
   // retry, v, zone come out. Serialization is therefore canonical.
   let mut keys = "";
-  let mut i = 0;
-  while i < doc.memberCount() {
+  for i in 0..doc.memberCount() {
     if let Some(m) = doc.memberAt(i) {
       if i > 0 {
         keys += ", ";
       }
       keys += text(m.key);
     }
-    i += 1;
   }
   println("keys come back sorted: ${keys}");
 

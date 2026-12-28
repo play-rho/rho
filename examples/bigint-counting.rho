@@ -14,10 +14,8 @@ import "std/bigint";
 // loop would silently wrap and this one keeps counting.
 fn factorial(n: i32) -> Array[i64] {
   let mut acc = bigint.fromI64(1);
-  let mut k = 2;
-  while k <= n {
+  for k in 2..=n {
     acc = acc.mul(bigint.fromI64(k));
-    k += 1;
   }
   acc
 }

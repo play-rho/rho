@@ -12,10 +12,8 @@ fn main() {
   // The source: a horizontal gradient with a 4x4 checker overlay, so both
   // the smooth and the sharp-edge case ride through the pipeline.
   let mut img = image.newImage(32, 16);
-  let mut y = 0;
-  while y < 16 {
-    let mut x = 0;
-    while x < 32 {
+  for y in 0..16 {
+    for x in 0..32 {
       let at = (y * 32 + x) * 3;
       let checker = if (x / 4 + y / 4) % 2 == 0 {
         0
@@ -25,9 +23,7 @@ fn main() {
       img.pixels[at] = x * 8 + checker;
       img.pixels[at + 1] = y * 16 + checker;
       img.pixels[at + 2] = 128 + checker;
-      x += 1;
     }
-    y += 1;
   }
   println("source  : ${img.width}x${img.height}, ${img.pixels.len()} bytes");
 
