@@ -2930,3 +2930,426 @@ describe("generic slice-returning callees inside generic bodies (the pending-dra
     );
   });
 });
+
+describe("slices: the value-channel escape law (E0221)", () => {
+  // The law: a slice value carried out of the block that owns its root — an
+  // if/else join, an `if let` join, a match join, a bare block expression's
+  // value, or a loop's break value — must root at bindings of the receiving
+  // scope or shallower. The view holds no reference of its own: the block's
+  // own bindings die when the expression ends, and the value borrowed
+  // outward would read freed cells (the ndarray lane's matvec read a
+  // materialized copy's buffer after the arm that owned it ended). Every
+  // refusal names the owning block, the escaping root binding and the borrow
+  // law; every twin keeps the slice's use inside the owner's block or roots
+  // the value at storage declared outside it.
+
+  it("the ndarray shape refuses: an if/else arm hands a block-local's slice to a fn-scope let", () => {
+    const errs = errorsOf(`
+      fn pick(flag: bool) -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(7);
+        keep.push(8);
+        let w: Slice[i32] = if flag {
+          let mut storage: Array[i32] = Array.new();
+          storage.push(10);
+          storage.push(20);
+          storage.push(30);
+          storage[0..3]
+        } else {
+          keep[0..2]
+        };
+        let mut total = 0;
+        let mut i = 0;
+        while i < w.len() {
+          total += w[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn main() -> i32 {
+        pick(true)
+      }
+    `);
+    const hit = errs.find(
+      (e) => e.code === "E0221" && e.message.includes("cannot carry this slice value out of its block"),
+    );
+    assert.ok(hit !== undefined, `expected the escape refusal, got: ${JSON.stringify(errs)}`);
+    assert.ok(hit.message.includes("'storage'"), `the refusal names the escaping root: ${hit.message}`);
+    assert.ok(hit.message.includes("if/else"), `the refusal names the owning block: ${hit.message}`);
+    assert.ok(
+      hit.message.includes("a slice borrows the owner's buffer, and the borrow may not outlive the owner's scope"),
+      `the refusal states the borrow law: ${hit.message}`,
+    );
+  });
+
+  it("the same shape through a call argument refuses: the owner dies before the callee runs", () => {
+    expectE0216(
+      "fn take(v: Slice[i32]) -> i32 { return v.len(); }\n" +
+        "fn pick(flag: bool) -> i32 {\n" +
+        "  return take(if flag {\n" +
+        "    let mut storage: Array[i32] = Array.new();\n" +
+        "    storage.push(1);\n" +
+        "    storage[0..1]\n" +
+        "  } else {\n" +
+        "    let mut keep: Array[i32] = Array.new();\n" +
+        "    keep.push(2);\n" +
+        "    keep[0..1]\n" +
+        "  });\n" +
+        "}\n" +
+        "fn main() -> i32 { pick(true) }",
+      "cannot carry this slice value out of its block",
+    );
+  });
+
+  it("a match arm's payload view refuses: the arm's binding dies when the match ends", () => {
+    const errs = errorsOf(`
+      fn fresh() -> Array[i32] {
+        let mut v: Array[i32] = Array.new();
+        v.push(10);
+        v.push(20);
+        return v;
+      }
+      fn pick() -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(1);
+        keep.push(2);
+        let source: Result[Array[i32], i32] = Ok(fresh());
+        let w: Slice[i32] = match source {
+          Ok(v) => v[0..2],
+          Err(_) => keep[0..2],
+        };
+        return w.len();
+      }
+      fn main() -> i32 {
+        pick()
+      }
+    `);
+    const hit = errs.find(
+      (e) => e.code === "E0221" && e.message.includes("cannot carry this slice value out of its block"),
+    );
+    assert.ok(hit !== undefined, `expected the escape refusal, got: ${JSON.stringify(errs)}`);
+    assert.ok(hit.message.includes("'v'"), `the refusal names the arm's root: ${hit.message}`);
+    assert.ok(hit.message.includes("match"), `the refusal names the match: ${hit.message}`);
+  });
+
+  it("an if let arm's payload view refuses the same way", () => {
+    expectE0216(
+      "fn fresh() -> Array[i32] {\n" +
+        "  let mut v: Array[i32] = Array.new();\n" +
+        "  v.push(10);\n" +
+        "  return v;\n" +
+        "}\n" +
+        "fn pick() -> i32 {\n" +
+        "  let source: Result[Array[i32], i32] = Ok(fresh());\n" +
+        "  let mut keep: Array[i32] = Array.new();\n" +
+        "  keep.push(1);\n" +
+        "  keep.push(2);\n" +
+        "  let w: Slice[i32] = if let Ok(v) = source {\n" +
+        "    v[0..1]\n" +
+        "  } else {\n" +
+        "    keep[0..2]\n" +
+        "  };\n" +
+        "  return w.len();\n" +
+        "}\n" +
+        "fn main() -> i32 { pick() }",
+      "cannot carry this slice value out of its block",
+    );
+  });
+
+  it("a bare block expression's value rooted at a block-local refuses", () => {
+    expectE0216(
+      "fn pick() -> i32 {\n" +
+        "  let w: Slice[i32] = {\n" +
+        "    let mut storage: Array[i32] = Array.new();\n" +
+        "    storage.push(4);\n" +
+        "    storage[0..1]\n" +
+        "  };\n" +
+        "  return w.len();\n" +
+        "}\n" +
+        "fn main() -> i32 { pick() }",
+      "cannot carry this slice value out of its block",
+    );
+  });
+
+  it("a loop's break value rooted at the body's local refuses", () => {
+    const errs = errorsOf(`
+      fn pick() -> i32 {
+        let w: Slice[i32] = loop {
+          let mut storage: Array[i32] = Array.new();
+          storage.push(9);
+          break storage[0..1];
+        };
+        return w.len();
+      }
+      fn main() -> i32 {
+        pick()
+      }
+    `);
+    const hit = errs.find(
+      (e) => e.code === "E0221" && e.message.includes("cannot hand this slice value out of the loop"),
+    );
+    assert.ok(hit !== undefined, `expected the break-value refusal, got: ${JSON.stringify(errs)}`);
+    assert.ok(hit.message.includes("'storage'"), `the refusal names the body's root: ${hit.message}`);
+  });
+
+  it("a diverging arm skips its chain: the surviving arm's deep root still refuses", () => {
+    // The else arm returns, so the if's value is the then arm's — whose
+    // slice roots at the then block's own local. The join law reads the
+    // surviving arm's chain alone.
+    expectE0216(
+      "fn pick(flag: bool) -> i32 {\n" +
+        "  let w: Slice[i32] = if flag {\n" +
+        "    let mut storage: Array[i32] = Array.new();\n" +
+        "    storage.push(1);\n" +
+        "    storage[0..1]\n" +
+        "  } else {\n" +
+        "    return 0;\n" +
+        "  };\n" +
+        "  return w.len();\n" +
+        "}\n" +
+        "fn main() -> i32 { pick(true) }",
+      "cannot carry this slice value out of its block",
+    );
+  });
+
+  it("within-block use keeps compiling and runs clean: the view never leaves its owner's block", async () => {
+    // The ndarray cure's shape: the materialized copy stays in the block
+    // that owns it, the GEMM-shaped call borrows the view INSIDE that block.
+    const r = await run(`
+      fn take(v: Slice[i32]) -> i32 {
+        let mut total = 0;
+        let mut i = 0;
+        while i < v.len() {
+          total += v[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn pick(flag: bool) -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(7);
+        keep.push(8);
+        keep.push(9);
+        return if flag {
+          let mut storage: Array[i32] = Array.new();
+          storage.push(10);
+          storage.push(20);
+          storage.push(30);
+          take(storage[0..3])
+        } else {
+          take(keep[0..2])
+        };
+      }
+      fn main() -> i32 {
+        print(pick(true));
+        print(pick(false));
+        0
+      }
+    `);
+    assert.equal(r.stdout, "6015");
+    assert.equal(r.ret, 0);
+    assert.equal(r.liveObjects, 0);
+  });
+
+  it("an if/else value rooted at fn storage on both arms keeps compiling and runs clean", async () => {
+    // matvec's hoisted spelling: the materialized storage binds at function
+    // scope, the strided corner arms both view THAT — the value crossing the
+    // join roots at the receiving scope.
+    const r = await run(`
+      fn take(v: Slice[i32]) -> i32 {
+        let mut total = 0;
+        let mut i = 0;
+        while i < v.len() {
+          total += v[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn pick(flag: bool) -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(10);
+        keep.push(20);
+        keep.push(30);
+        let w: Slice[i32] = if flag {
+          keep[0..3]
+        } else {
+          keep[1..3]
+        };
+        return take(w);
+      }
+      fn main() -> i32 {
+        print(pick(true));
+        print(pick(false));
+        0
+      }
+    `);
+    assert.equal(r.stdout, "6050");
+    assert.equal(r.ret, 0);
+    assert.equal(r.liveObjects, 0);
+  });
+
+  it("a match value rooted at fn storage on every arm keeps compiling and runs clean", async () => {
+    const r = await run(`
+      fn take(v: Slice[i32]) -> i32 {
+        let mut total = 0;
+        let mut i = 0;
+        while i < v.len() {
+          total += v[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn pick(which: i32) -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(1);
+        keep.push(2);
+        keep.push(3);
+        let w: Slice[i32] = match which {
+          0 => keep[0..1],
+          _ => keep[1..3],
+        };
+        return take(w);
+      }
+      fn main() -> i32 {
+        print(pick(0));
+        print(pick(1));
+        0
+      }
+    `);
+    assert.equal(r.stdout, "15");
+    assert.equal(r.ret, 0);
+    assert.equal(r.liveObjects, 0);
+  });
+
+  it("a loop break handing out a fn-scope re-slice keeps compiling and runs clean", async () => {
+    const r = await run(`
+      fn take(v: Slice[i32]) -> i32 {
+        let mut total = 0;
+        let mut i = 0;
+        while i < v.len() {
+          total += v[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn pick() -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(5);
+        keep.push(6);
+        let root = keep[0..2];
+        let w: Slice[i32] = loop {
+          break root[1..2];
+        };
+        return take(w);
+      }
+      fn main() -> i32 {
+        print(pick());
+        0
+      }
+    `);
+    assert.equal(r.stdout, "6");
+    assert.equal(r.ret, 0);
+    assert.equal(r.liveObjects, 0);
+  });
+
+  it("a block expression viewing fn storage keeps compiling and runs clean", async () => {
+    const r = await run(`
+      fn take(v: Slice[i32]) -> i32 {
+        let mut total = 0;
+        let mut i = 0;
+        while i < v.len() {
+          total += v[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn pick() -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(3);
+        keep.push(4);
+        let total = {
+          let w = keep[0..2];
+          take(w)
+        };
+        return total;
+      }
+      fn main() -> i32 {
+        print(pick());
+        0
+      }
+    `);
+    assert.equal(r.stdout, "7");
+    assert.equal(r.ret, 0);
+    assert.equal(r.liveObjects, 0);
+  });
+
+  it("an if/else value over fn PARAMETER views keeps compiling: the caller owns the region", async () => {
+    // The parameter is the free crossing — both arms rooted at parameters
+    // resolve shallow against the join.
+    const r = await run(`
+      fn take(v: Slice[i32]) -> i32 {
+        let mut total = 0;
+        let mut i = 0;
+        while i < v.len() {
+          total += v[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn pick(a: Slice[i32], b: Slice[i32], flag: bool) -> i32 {
+        let w: Slice[i32] = if flag {
+          a[0..2]
+        } else {
+          b[0..2]
+        };
+        return take(w);
+      }
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(10);
+        xs.push(20);
+        xs.push(30);
+        let mut ys: Array[i32] = Array.new();
+        ys.push(1);
+        ys.push(2);
+        let ra = xs[0..3];
+        let rb = ys[0..2];
+        print(pick(ra, rb, true));
+        print(pick(ra, rb, false));
+        0
+      }
+    `);
+    assert.equal(r.stdout, "303");
+    assert.equal(r.ret, 0);
+    assert.equal(r.liveObjects, 0);
+  });
+
+  it("a diverging arm is honest: the surviving shallow arm keeps compiling", async () => {
+    // The then arm returns; the else arm's view roots at fn storage — the
+    // join's value is the else arm's and it resolves shallow. (The reverse
+    // arm order — the deep arm surviving — refuses; pinned above.)
+    const { ret } = await run(`
+      fn pick(flag: bool) -> i32 {
+        let mut keep: Array[i32] = Array.new();
+        keep.push(8);
+        keep.push(9);
+        let w: Slice[i32] = if flag {
+          return 0;
+        } else {
+          keep[0..2]
+        };
+        let mut total = 0;
+        let mut i = 0;
+        while i < w.len() {
+          total += w[i];
+          i += 1;
+        }
+        return total;
+      }
+      fn main() -> i32 {
+        pick(false)
+      }
+    `);
+    assert.equal(ret, 17);
+  });
+});

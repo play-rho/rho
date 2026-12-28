@@ -302,7 +302,12 @@ return class extends Base {
         return this.checkSetLitExpr(expr, expected);
 
       case "BlockExpr":
-        return this.checkBlock(expr, expected);
+        // The block's value crossing its braces: a slice-typed value rooted
+        // at a block-local binding escapes the block (E0221, the
+        // slice-value escape law). The branch blocks inside if/else check
+        // through checkBlock directly and are policed at their own join,
+        // never here.
+        return this.refuseSliceValueEscape(expr, this.checkBlock(expr, expected), expr.span, "block");
 
       case "IfExpr":
         return this.checkIfExpr(expr, expected);
