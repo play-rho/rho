@@ -400,7 +400,8 @@ return class extends Base {
       const flag = entry.cont;
       this.emitIfFlagSet(flag, () => {
         this.emitFlagClear(flag);
-        if (ctx.kind !== "while") this.emitForStep(ctx);
+        if (ctx.asyncBackEdge !== undefined) ctx.asyncBackEdge();
+        else if (ctx.kind !== "while") this.emitForStep(ctx);
         this.emit({ k: "continue" });
       });
     }

@@ -233,7 +233,11 @@ return class extends Base {
     this.emitDefersForJump(targetCtx);
     const plain = !this.labeledJumpCrosses(stmt, ctx, target);
     if (plain) {
-      if (ctx !== undefined && ctx.kind !== "while") {
+      if (ctx?.asyncBackEdge !== undefined) {
+        // An async loop's back-edge: reset the state word (and step the
+        // async for's cursor) exactly as the natural loop bottom does.
+        ctx.asyncBackEdge();
+      } else if (ctx !== undefined && ctx.kind !== "while") {
         this.emitForStep(ctx);
       }
       this.emit({ k: "continue" });

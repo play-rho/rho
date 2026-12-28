@@ -146,6 +146,40 @@ describe("the synthesized ToJson/FromJson impls", () => {
     );
   });
 
+  it("a top-level Bytes decode reads the Str payload, never the tree itself", async () => {
+    await runMain(
+      `
+      import "std/json";
+
+      fn main() -> i32 {
+        let ok = json.parseAs[Bytes]("\\"ab\\"".intoBytes());
+        match ok {
+          Ok(b) => {
+            if b.len() != 2 { return 1; }
+            if b != "ab".intoBytes() { return 2; }
+          }
+          Err(_) => { return 3; }
+        }
+        let empty = json.parseAs[Bytes]("\\"\\"".intoBytes());
+        match empty {
+          Ok(b) => { if b.len() != 0 { return 4; } }
+          Err(_) => { return 5; }
+        }
+        match json.parseAs[Bytes]("5".intoBytes()) {
+          Ok(_) => { return 6; }
+          Err(e) => {
+            if e.msg != "expected a string" { return 7; }
+            if e.pos != -1 { return 8; }
+          }
+        }
+        0
+      }
+    `,
+      0,
+      "",
+    );
+  });
+
   it("the enum shapes are pinned: bare string, tag plus values", async () => {
     await runMain(
       `

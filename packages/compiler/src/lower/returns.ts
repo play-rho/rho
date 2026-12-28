@@ -30,6 +30,15 @@ export function WithReturns<TBase extends LowererCtor>(Base: TBase) {
 return class extends Base {
 
   lowerReturn(stmt: ReturnStmt): void {
+    // An async fn's `return` is the state machine's completion exit, even
+    // when it sits inside plain control flow (a nested `if`/`while`/`match`
+    // without an await of its own lowers through this ordinary path): the
+    // step must deliver the value through the frame and mark itself DONE,
+    // not return from the synthesized step body with a stale state.
+    if (this.asyncPlan !== undefined) {
+      this.walkAsyncReturn(stmt);
+      return;
+    }
     const ret = this.currentSig?.returnType ?? { kind: "prim" as const, name: "unit" as const, wasm: "none" as const, heap: false };
     if (stmt.value === undefined) {
       this.emitDefersAll();

@@ -2737,6 +2737,65 @@ describe("slices: element-kind corners", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("slice write and compound on group elements keep the borrowed owner alive", async () => {
+    const src = `
+      value struct V { a: i32, b: i32 }
+      impl Add for V {
+        fn add(self, other: V) -> V { V { a: self.a + other.a, b: self.b + other.b } }
+      }
+      enum E { A, B(i32) }
+      fn main() -> i32 {
+        // Value-struct elements: the write must not free the array behind
+        // the view (the corruption answered 20 and read the free-list link
+        // as the second element's first word).
+        let vs: Array[V] = [V { a: 1, b: 2 }, V { a: 3, b: 4 }];
+        let mut v = vs[0..2];
+        v[0] = V { a: 10, b: 20 };
+        let r = v[0];
+        if r.a * 100 + r.b != 1020 { return 1; }
+        let r1 = v[1];
+        if r1.a != 3 || r1.b != 4 { return 2; }
+        v[1] += V { a: 1, b: 1 };
+        let r2 = v[1];
+        if r2.a != 4 || r2.b != 5 { return 3; }
+        v.setUnchecked(0, V { a: 7, b: 8 });
+        let ru = v.getUnchecked(0);
+        if ru.a != 7 || ru.b != 8 { return 4; }
+
+        // Inline-enum elements.
+        let es: Array[E] = [E.A, E.B(5)];
+        let mut e = es[0..2];
+        e[0] = E.B(9);
+        let x0 = match e[0] { E.A => 0, E.B(n) => n };
+        if x0 != 9 { return 5; }
+        let x1 = match e[1] { E.A => 100, E.B(n) => n };
+        if x1 != 5 { return 6; }
+        e[1] = E.A;
+        let x2 = match e[1] { E.A => 100, E.B(n) => n };
+        if x2 != 100 { return 7; }
+        e.setUnchecked(0, E.B(11));
+        let x3 = match e.getUnchecked(0) { E.A => 0, E.B(n) => n };
+        if x3 != 11 { return 8; }
+
+        // Fixed-array elements.
+        let fs: Array[[i32; 2]] = [[1, 2], [3, 4]];
+        let mut f = fs[0..2];
+        f[0] = [10, 20];
+        let p0 = f[0];
+        if p0.0 * 100 + p0.1 != 1020 { return 9; }
+        let p1 = f[1];
+        if p1.0 != 3 || p1.1 != 4 { return 10; }
+        f.setUnchecked(1, [5, 6]);
+        let pu = f.getUnchecked(1);
+        if pu.0 * 10 + pu.1 != 56 { return 11; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+
   it("slice reads and slice-of-slice walk group elements", async () => {
     const src = `
       value struct V { a: i32, b: i32 }
