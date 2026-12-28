@@ -1297,7 +1297,7 @@ pub fn axpyShared[T: protocol.Cell + protocol.Real](
   if !shared.spanLiveWords(storage.spanArena(y), storage.spanGeneration(y)) {
     return Err(storage.NdError.SpanStale);
   }
-  let want = (n as i64) * (T.WIDTH as i64);
+  let want = n as i64 * T.WIDTH as i64;
   let xLen = storage.spanLen(x) as i64;
   let yLen = storage.spanLen(y) as i64;
   if want > xLen || want > yLen {
@@ -1313,7 +1313,7 @@ pub fn axpyShared[T: protocol.Cell + protocol.Real](
   // spans spell. Intersecting ranges copy the read side first — one
   // fresh buffer, the allocation the counter observes — and the walk
   // reads the copy.
-  let intersects = xBase < yBase + (want as i32) && yBase < xBase + (want as i32);
+  let intersects = xBase < yBase + want as i32 && yBase < xBase + want as i32;
   if intersects {
     // The read side's copy: ONE fresh buffer, the allocation the counter
     // observes, filled before the first write lands (the serialization
