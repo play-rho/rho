@@ -92,11 +92,11 @@ the record, the design section's mechanism, whole:
   and the ordering law: plain accesses to disjoint ranges need no atomic;
   publish-then-flag through the sequential-consistent atomics is exact; no
   heap object ever crosses.
-- **The handle's shared case.** The storage type item 167 names gains its
-  implemented shared case: a handle over a shared buffer is constructed,
+- **The handle's shared case.** The storage type the landed storage
+  model names gains its implemented shared case: a handle over a shared buffer is constructed,
   read and written like any other, and its lifetime is the arena's law. Two
   spans of one arena are different buffers whose ranges may intersect: for
-  them item 167's overlap law reads "the same buffer" as "intersecting
+  them the landed storage model's overlap law reads "the same buffer" as "intersecting
   address ranges" (a kernel whose input and output spans intersect copies
   the read side first by its stated contract). A range-parallel split gives
   one output range to exactly one worker, whatever its inputs.
@@ -105,7 +105,7 @@ the record, the design section's mechanism, whole:
   implied: the host writes a span only while no worker runs on it, and reads
   what a worker published only after the publish-then-flag hand-off; any
   other host access while workers run is a data race, and the documentation
-  names it as one. `pin` is not offered over a shared handle (item 167): the
+  names it as one. `pin` is not offered over a shared handle (the landed storage model): the
   host reaches a shared span directly.
 - **Arena reuse.** A span returned to the arena and handed out again ends
   every view, window and host view cut over it before: the arena counts
@@ -380,345 +380,10 @@ high-level dense array, its storage/compute separation, the generic dtype
 layer, the kernel and math libraries and the scalar baseline are judged
 together. Two decisions shape the group. The dtypes the machine does not
 compute in — the narrow integers, the 16-bit and 8-bit floats, the 4-bit
-formats — live as bytes (items 168 and 178). The compiler work is decided by
+formats — live as bytes (the landed protocol and the typed byte loads). The compiler work is decided by
 measurement (item 169) and built on the structured-SSA substrate, which the
 optimizer moves onto whole in this release (item 184, blocking — an
 architecture defect under the rule above).
-
-### 167. Shared numeric storage and owning views
-
-**Release class.** Blocking.
-
-**Why.** Every ndarray window, row, column, transpose and broadcast copies
-cells, and every view-shaped operation is therefore O(cells) plus an
-allocation. The stated reason is that a slice cannot be stored in a struct
-— true of the borrowing `Slice[T]`, which is three words under a scope law.
-An owning handle needs no slice: a struct is a reference-counted object, a
-field of array type holds an owning reference, assignment retains and
-`clone()` deep-copies, and the cells of a numeric `Array[T]` are already
-unboxed. Without the storage and alias model the high-level library cannot
-deliver slice/transpose/broadcast ergonomics or the copy-free fast paths
-the kernels need.
-
-**Change.** Land the substrate as library types on the existing memory
-model — no new heap type and no new ABI record.
-
-- **One handle type.** `NdArray[T]` is a struct holding its buffer through
-  a storage reference plus `offset`, `shape` and `strides` in elements. A
-  view is another handle sharing the buffer: assignment retains, and
-  `x.clone()` answers an independent copy of the same shape (the language's
-  clone law, unchanged). There is no separate read-only or writable view
-  type: writability is the binding's — `let` reads, `let mut` writes, the
-  one mutability law — so a read-only parameter is `v: NdArray[T]` and a
-  writable one `mut v: NdArray[T]`. Uniqueness of a buffer's owner is not
-  statically knowable in a reference-counted language and is not required.
-- **The storage slot.** The buffer is held through a library storage type
-  with two cases the design record names from the start — an owning heap
-  buffer and a non-owning span of the shared memory (item 181). Both cases
-  are 0.1.0's surface (item 181 is blocking); the owning case lands first,
-  and the shared case arrives as an implementation, not as a surface change.
-  No field of the handle is documented as surface: the buffer is reached
-  through methods, since the language's visibility is the item's (`pub`),
-  not the field's.
-- **Alias law: write-through.** A write through any handle over a buffer is
-  visible through every other handle over it — the documented
-  mutable-collection aliasing law arrays keep today. Copy-on-write is not
-  offered. Aliasing is never absent — two handles, or a handle and a
-  slice, may name one buffer — and neither the library nor the compiler
-  assumes otherwise (the facts a pass may use are item 169's).
-- **The overlap law.** Two operands of one operation that hold the same
-  buffer are legal when the operation is the same-index elementwise form
-  (defined cell by cell). For every other form — different strides, a
-  reduction into an operand, a transposed view serving an output — the
-  library copies the read side first. Operands over different heap buffers
-  never overlap: a heap buffer belongs to one storage object. Shared spans
-  of one arena are the exception, under item 181's law.
-- **The callback law.** No library path resizes, moves or frees the buffer
-  of a live handle (the buffer law), so a closure an operation runs cannot
-  invalidate the operation's windows. An operation that runs a caller's
-  closure validates its windows before its loop and, after every return from
-  the closure and before the next unchecked access, re-reads the buffer's
-  data address and length anyway — the kernel's own defense, one comparison
-  — and a mismatch raises the invariant trap (std/trap's raise) naming the
-  operation. A named kernel runs no caller code between validating its
-  windows and walking them unchecked.
-- **Buffer law.** A handle's buffer is owned by the handles over it and by
-  nothing else. The library allocates it, never resizes or moves it, and no
-  door hands the buffer object outside: construction from an array or a byte
-  buffer copies once (`from`, `fromBytes`) and so does export (`toBytes`),
-  so no alias outside the handles can grow, free or move it. A handle
-  indexes through the buffer object. Those copies are the price of the two
-  laws below — a borrowing window and a pinned host view are valid for as
-  long as their root lives, with nothing to check.
-- **The pin door.** `pin` answers a typed-array view over the handle's
-  buffer for a host that must hold it across calls; the host owns the handle
-  until the paired release. Nothing can resize, move or free that buffer
-  (the buffer law), so the view is valid for as long as the host holds the
-  handle, in a module whose linear memory cannot detach it — `fixed-memory`,
-  or a shared memory (whose growth hands out a new buffer object and leaves
-  every existing view live at its length); in another build `pin` answers
-  the typed error naming the build flag. `pin` is offered over a heap buffer
-  only: the host reaches a shared span directly (item 181), and over a
-  shared handle `pin` answers the typed error naming that law. The record
-  the record fixes the door's name.
-- **Layout.** Row-major canonical order; positive, zero (broadcast) and
-  negative (reversal) strides; overflow-checked offset/stride arithmetic; an
-  `isContiguous` predicate. View creation is O(1) in cells: no cell buffer
-  is allocated or copied. Shape and strides are inline in the handle for
-  rank 8 and below — two `[i32; 8]` fields and the rank — so a view costs
-  one allocation, the handle, and nothing else; a buffer of a higher rank
-  keeps its full shape and stride arrays in the storage slot every view of
-  it shares, and a view of it allocates no metadata either.
-- **Borrowing accessors.** Beside the owning views the handle answers
-  borrowing windows under the slice scope law: `asSlice()` (the whole
-  contiguous buffer), `rowSlice(i)` (one contiguous row) and
-  `windowSlice(start, len)` answer a `Slice[T]` and allocate nothing — the
-  door for a loop that hands rows to kernels. They are airtight because of
-  the buffer law: the window's root binding keeps the buffer alive, and
-  nothing outside the handles can change the buffer's address or length
-  while the window lives. They are offered over a heap buffer only; over a
-  shared handle they answer the typed error, because workers may write the
-  span under item 181's law and the threads arms (item 189) are its door.
-  The scope law's one-root-view rule applies as it does today: one accessor
-  call on a binding in a straight-line scope, and a loop body is a scope per
-  iteration.
-- **A zero-stride output.** A view with a zero stride (a broadcast view) is
-  readable and its single cell is writable through one element assignment.
-  An operation that would write many cells through a zero stride — an
-  elementwise write, a reduction into it, a slice assignment, a compound
-  form — answers the typed error in its function form and raises the
-  invariant trap in its operator form, because its result would depend on
-  the order of the writes; a constant `fill` is the one bulk write allowed,
-  since every repeated cell receives the same value.
-- **Equality.** `==` on handles is a hand-written impl: equal rank and
-  shape, then every cell equal by the element's own `==` (a NaN never
-  equals, the IEEE law). Offsets and strides take no part, and no private
-  field of the handle or its storage does — a pinned and an unpinned handle
-  over equal cells are equal. The comparison walks the cells and is
-  documented as O(cells); `sameBuffer` and `allClose` are named functions.
-  No ordering is written for a handle, so `<` refuses as it does today.
-- **Views and copies by name.** A view name returns a view and a copy name
-  copies; nothing copies behind a view name. The current `window`, `row`,
-  `col`, `transpose`, `broadcastTo` and `reshape` spellings are unpublished
-  and are assigned by the design record (`spec/internals/numeric-surface.md`) under that law.
-- **Kernels borrow.** A contiguous window hands a borrowing `Slice[T]` to a
-  kernel through the field-path slice law; two windows of one buffer in one
-  call go through one root slice and a re-slice, as that law spells. A
-  byte-stored row hands `Slice[byte]` and the kernel reads it through item
-  178's typed loads.
-- **Bytes in and out.** `fromBytes` and `toBytes` copy once each, as the
-  buffer law says: a buffer's bytes cross between a handle and the rest of
-  rho by one copy, and cross the host boundary without one only as a view. A
-  buffer is still bytes at every host boundary and in every file, whatever
-  its dtype (item 171).
-- **Ownership and `Weak`.** A handle keeps its buffer alive by its own
-  strong reference, and that is the whole ownership story: a view needs no
-  weak link for liveness and no origin link for safety, and none is offered
-  in 0.1.0 (a `base` link is a non-goal, item 171's list). `Weak` is never
-  part of the storage model. Where the library keeps a memo keyed by a
-  buffer's identity, the key is guarded by a `Weak` so that a dead buffer's
-  address cannot be mistaken for a live one, and that guard is tested by
-  the upgrade-after-drop law.
-- **Host boundary.** A view never crosses as a detached handle: a buffer
-  crosses as bytes or as the typed array its storage type already names,
-  copied by default and zero-copy under `[web.views]` under the view-life
-  view-life law — an ordinary view ends at the next call into the module,
-  and the pin door is the host's long-lived view; an imported array or
-  buffer is copied by `from`/`fromBytes` or read through a view for the
-  call's duration. A host view is a view: the host reads and writes the
-  cells through it and can never grow, free or move the buffer.
-- **Threading.** By the threads design law a heap object never crosses a
-  thread: a handle, its buffer and every alias of it live in one thread's
-  heap and no other thread can reach them. Cross-thread numeric data is
-  item 181's shared buffers, under their own law.
-
-**Acceptance.** An IR/allocation pin proves slice, row, column, transpose,
-reverse and broadcast view creation copies zero cells and allocates no new
-cell buffer, exactly one object up to rank 8 (the handle) and no metadata at
-any rank (a rank-5 view's shape and strides live in the storage slot);
-parent and view share one buffer; dropping the parent leaves the view
-readable and leak-free; dropping every view frees the buffer; handles
-survive as struct fields, container elements, closure captures and return
-values across modules. Write-through tests pin the alias law, including
-in-place reversal, broadcast stride zero and negative-stride corners. The
-overlap law is tested (same-buffer elementwise exact; same-buffer other
-forms copy, observed by allocation count; different buffers never copy). The
-zero-stride law is tested (a read and a one-element write through a
-broadcast view are defined; every bulk write through one answers the typed
-error in its function form and the invariant trap in its operator form; a
-constant fill is allowed). The equality law is tested (equal cells with
-different offsets and strides are equal; a NaN-bearing handle equals
-nothing, itself included; a pinned and an unpinned handle over equal cells
-are equal; `<` on handles is refused). The buffer law is pinned by address:
-across the whole operation matrix no operation changes the data address or
-the length of a live handle's buffer, and `from`, `fromBytes` and `toBytes`
-each copy exactly once (allocation count). The borrowing accessors are
-tested (each allocates nothing — an allocation pin — and hands a kernel the
-right cells; a window taken before an operation is valid after it; a loop
-calling one per iteration compiles and runs; a second call on one binding in
-one straight-line scope is refused under the slice law; over a shared handle
-each answers the typed error). The callback law is tested (the kernel's
-re-validation after a closure's return is exercised by a planted mismatch
-and raises the invariant trap). The storage type's two cases compile and the
-shared case refuses with the typed error. The pin door is tested: a pinned
-view stays valid across calls and across allocation churn; `pin` copies
-nothing (allocation count); in a build that can detach the view, and over a
-shared handle, `pin` answers the typed error. A `Weak`-guarded memo, where
-one exists, drops its entry when the buffer dies while the handle it was
-keyed from stays valid. `features=[]` and SIMD builds produce identical
-cells; no RC leak, double-free or dangling buffer occurs in the
-allocation/balance checks. The design record names the one-handle
-decision, the buffer law and its two copies, the alias, overlap, callback
-and zero-stride laws, the equality law, the `Weak` decision, the view/copy
-and borrowing accessor names, the pin door, the inline-metadata rank and the
-storage type's two cases.
-
-### 168. The numeric protocol: `Cell`, `Numeric`, `Integer`, `Real` and `Dtype`
-
-**Release class.** Blocking.
-
-**Why.** `kernels` has separate f64/f32/i32 implementations and no i64 or
-small-integer kernels; ndarray duplicates four complete dtype faces. Every
-new dtype or operator multiplies source, tests and drift risk, and generic
-rho code cannot express `mean[T: Float]`. The language already carries
-what a protocol needs — a user trait implemented for a primitive and used
-through a bound, the predefined operator traits as a primitive's
-supertraits with the operators admitted in the bounded body, an associated
-type bound to a lane family, operators on projection-typed values inside a
-generic body — but no numeric protocol uses any of it. One checker law
-shapes the names: two user traits declaring one method for one type refuse
-(E0230), and the predefined operator traits' method spellings on a
-primitive are the compiler's own.
-
-**Change.**
-
-- **`Numeric`** is a supertrait union of the operator traits — `Add`, `Sub`,
-  `Mul`, `Div`, `Neg` — and declares only members no operator and no builtin
-  method spells: the identities (`zero`, `one`), the accumulator (`type
-  Acc`, `widen`, `truncate`), the component type (`type Real`, `fromReal`)
-  and the lane family (`type Vec`, the window width as an associated const,
-  and the lane operations — splat, the lane arithmetic, load, store, the
-  horizontal sum — named beside no operator trait's method). Every declared
-  member takes no receiver and is called through the type parameter (item
-  186): `T.zero()`, `T.widen(x)`, `T.splat(x)`. A generic body bounded by
-  `Numeric` writes `+ - * /` and unary `-` directly (the operators are
-  admitted through the supertraits) and calls the members only for what no
-  operator spells. One impl per compute type: `f64`, `f32`, `i32`, `i64`,
-  `u32`, `u64` and the complex types (item 183).
-- **`Real`** is `Numeric` with `Cmp` as a further supertrait and adds what
-  ordering makes sense of: the per-type `minimum` and `maximum` (the NaN
-  law stated), `abs` answering `Self`, and the conversions to and from
-  `f64`. The real compute types implement `Real`; the complex types
-  implement `Numeric` and nothing ordered.
-- **`Integer`** is `Real` with `Rem` and the bitwise and shift traits
-  (`BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr`) as further supertraits, and
-  declares only what no operator spells: the checked division and remainder
-  (`divChecked` and `remChecked`, answering a `Result` for the zero
-  divisor), the saturating `saturatingAdd`, `saturatingSub` and
-  `saturatingMul` as default bodies in the accumulator, and the saturating
-  conversion from `f64`, all without a receiver. The six integer
-  compute types implement it; the checked and saturating families of item
-  170 are written against it, never per width.
-- **`Cell`** is the cell protocol — one impl per storable row, `bool`
-  included, with `Eq` as a supertrait (item 167's equality law compares
-  cells by it): `type Store` (the cell type), the cell width and a tag
-  naming the row as associated consts, and the element-indexed scalar
-  `load`/`store` over the buffer. Its members take no receiver:
-  `T.load(buffer, i)`. A user type becomes a dense-array element type by its
-  own `impl Cell for T`.
-- **`Dtype`** is the storage-and-compute protocol: `Cell` with `type
-  Compute` (a type with `Numeric`) and the window forms that read a window
-  of cells into the compute lane type and write it back, without a receiver
-  like every protocol member. Storage and compute are the same type for the
-  plain dtypes and differ for the stored-only ones.
-- **The handle's two classes** rest on the bounded impl block: `NdArray[T: Cell]` carries
-  the structural surface, and its numeric methods and operators live in
-  impl blocks bounded `[T: Dtype]`. No handle carries a value of its
-  dtype parameter: the protocol is reached through the type.
-- **Method names** are disjoint among the user traits one type implements;
-  no protocol member reuses an operator trait's method name or a builtin
-  method's (`min`, `max`, `abs`, `sqrt` stay the primitives' own). The
-  names are fixed in the design record (`spec/internals/numeric-surface.md`) and are never renamed
-  after publication. Every member a later release adds lands as a default
-  method body, so a user impl written against 0.1.0 keeps compiling.
-- **No specialization.** Per-dtype impls plus monomorphization are the
-  specialization: integer versus float, lane family and accumulator width
-  are decided by which impl was instantiated, never by overlapping impls
-  (the coherence law is unchanged).
-- **The dtype table.** Storage is bytes for what the machine does not
-  compute in; every row but the last is a `Dtype` impl naming its storage,
-  its compute type and its lane family, and the last is the one row that
-  stores without computing:
-  - `f64`, `f32`, `i32`, `i64`, `u32`, `u64` — storage is the compute type;
-    lanes `F64x2`, `F32x4`, `I32x4`, `I64x2`. `u32` rides `I32x4` with the
-    unsigned lane operations for ordering and min/max, division a named
-    `Scalar` row (wasm has no lane division). `u64` rides `I64x2`, where
-    wasm has no multiply, min/max or comparison: add, subtract and the loads
-    are lane operations and the rest are `Scalar` rows or an emulated lane
-    sequence, by measurement (item 170's law).
-  - `i8`, `byte` (the unsigned 8-bit dtype; the language has no `u8` type),
-    `i16`, `u16` — storage is bytes (`Array[byte]` or `Bytes`, the typed loads'
-    typed loads and stores), compute `i32`, lanes `I8x16`/`I16x8` widened to
-    `I32x4`; the dtype parameter is the scalar type and its `Store` is the
-    byte.
-  - `f16`, `bf16` — storage their existing storage-only scalar types (packed
-    cells), compute `f32`.
-  - `f8e4m3`, `f8e5m2` — library dtypes with no scalar type: storage bytes,
-    compute `f32`, the decode and encode kernels of item 179; the dtype
-    parameter is a marker type (the phantom parameter).
-  - the 4-bit formats — not dense-array rows: `@rho-libs/kernels` owns them as
-    packed weight blocks (`PackedI4`, `PackedU4` — the packed bytes, the
-    element count and the per-block scales) with quantize, dequantize,
-    unpack and the int4 GEMM as their only operations (item 170).
-  - `complex64`, `complex128` — item 183: storage the interleaved value
-    struct, an explicit lane mapping of two elements per `F32x4` and one per
-    `F64x2`, the lane methods written through the lane shuffle operations,
-    so the row has window forms like every other.
-  - `bool` is a `Cell` row and not a `Dtype` row: a mask has no compute type.
-    A mask is `NdArray[bool]`; its cells are bytes (0 or 1), one per cell,
-    through `impl Cell for bool` whose `Store` is the byte, and the kernels
-    that produce it (the comparisons) and consume it (selection and
-    counting) run over `I8x16` windows of those bytes. `Array[bool]` keeps
-    its word-wide layout and the numeric stack does not use it for storage;
-    a mask crosses the host boundary as its bytes.
-- **Accumulator law**, stated per row, with the bound each width is exact
-  for carried in the operation's contract row and tested at its edge:
-  `i8`/`byte` dot products accumulate in `i32`; every integer sum, every
-  `i16`/`u16` reduction and every `u32`/`i32` reduction accumulates in
-  `i64` (`u16` overflows an `i32` chain at 32,769 elements and `i16` at
-  65,539); `i64`/`u64` wrap by the language's law; every float accumulates
-  in its own width unless the operation names a wider one. Elementwise
-  integer arithmetic wraps by the language's law; saturation is a named
-  kernel, never the operator.
-- **Generic user code** such as a sum and a mean generic over `[T: Dtype]`
-  compile and run for every `Dtype` row of the table, and the structural
-  functions for the mask row.
-
-**Acceptance.** One generic source implements the arithmetic, reductions and
-GEMM for every compute dtype and the integer kernels for the small-integer
-rows; IR review shows no per-element indirect or trait dispatch and no
-boxing once item 169's cures are in the tree; generic and concrete spellings
-produce byte-identical results; integer overflow, division by zero and the
-float NaN/−0/rounding contracts have per-type tests; `Integer`'s checked
-division and remainder and the saturating operations have edge tests per
-width (the extrema, the zero divisor, the mixed-sign product); the mask
-row's cells are pinned at one byte each and its kernels agree with the
-scalar reference; the complex rows instantiate the generic window forms
-through their mapping; a user type's own `impl Cell for T` gives it the
-structural surface and no numeric one; no handle carries a value of its
-dtype parameter (a layout pin); a new dtype is added by its impls and its
-lane mapping without editing any kernel; the existing concrete APIs compile
-with unchanged results; a diagnostic for a missing bound names the trait and
-the candidate types; every row instantiates the generic test set.
-Compiler-suite pins hold the language facts the protocol rests on: a user
-trait implemented for a primitive and used through a bound; the predefined
-operator traits as a primitive's supertraits with `+ - *` and the ordering
-operators admitted in a body bounded by the union alone; an associated type
-bound to a lane family; operators on projection-typed values; the refusal of
-two user traits declaring one method name for one type; and a pin per
-compute type that the protocol's member names collide with no operator trait
-method and no builtin method; and a receiverless member called through a
-bounded parameter.
 
 ### 169. The compiler makes abstraction free: three measured taxes and the census
 
@@ -779,7 +444,7 @@ structured-SSA substrate the cures are built on is item 184's.
   waits for item 184's analysis it reads, and item 184's slices 1 and 2 are
   the first of its slices to land. Each cure lands with its own A/B record
   under `lab/results/` and the reference run's shape as a pinned test.
-- **What a pass may assume.** Aliasing is never absent (item 167): no pass
+- **What a pass may assume.** Aliasing is never absent (the landed storage model): no pass
   assumes that two parameters, two handles or a handle and a slice name
   different storage, and no `noalias` exists. A pass may use two facts only:
   a callee summary — this function writes nothing through this parameter,
@@ -855,7 +520,7 @@ around missing primitives in ndarray, and consumers cannot move hot code to
 kernels when the primitive is absent.
 
 **Change.** Complete kernels as the shared low-level library over the dtype
-protocol (item 168), with borrowed inputs, explicit output buffers and an
+protocol (the landed protocol), with borrowed inputs, explicit output buffers and an
 internal accelerated implementation for every advertised accelerated
 operation:
 
@@ -864,11 +529,11 @@ operation:
   hands `Slice[byte]`) and `*Into` outputs that accept local contiguous
   views without copying cells; allocating convenience wrappers as thin
   layers over the `*Into` cores. Every operation states its aliasing and
-  overlap law under item 167's laws. A kernel binds its arrays to locals
+  overlap law under the landed storage model's laws. A kernel binds its arrays to locals
   before its loops and shapes its loops for the bounds law until item 169's
   cures are in the tree.
 - **The inner loop dispatches on a constant.** A kernel generic over `[T:
-  Dtype]` selects its cell code by `T`'s const tag (item 168's `Cell`
+  Dtype]` selects its cell code by `T`'s const tag (the landed protocol's `Cell`
   member), so after monomorphization every branch on the row is folded and
   no per-element call depends on an inlining budget. A per-element call of a
   protocol member appears inside a kernel's hot loop only where item 169's
@@ -984,11 +649,11 @@ expectation; withholding it while kernels/audio/nn move ahead leaves the
 high-level numeric story unfinished. The 0.1 surface must be a bounded,
 complete, well-defined core rather than a bag of samples.
 
-**Change.** Rebuild ndarray as one generic `NdArray[T]` on item 167's
-handle and item 168's protocol — one implementation in place of four copied
+**Change.** Rebuild ndarray as one generic `NdArray[T]` on the landed storage
+handle and the landed protocol — one implementation in place of four copied
 faces — with the following complete 0.1 surface:
 
-- **Two operation classes on one handle.** `NdArray[T: Cell]` (item 168)
+- **Two operation classes on one handle.** `NdArray[T: Cell]` (the landed protocol)
   carries the structural operations — views, reshape, transpose, indexing,
   iteration, copy, concatenation, stacking, and sorting by the element's own
   ordering where the element has one — for every `Cell` row: every row of
@@ -1007,10 +672,10 @@ faces — with the following complete 0.1 surface:
   so a seed reproduces a buffer; `fromBytes` (a byte buffer, a row and a
   shape) and `toBytes`; `shape`/`rank`/`len`/`dim`/`strides`/`isContiguous`;
   `reshape` (a view when contiguous, otherwise a copy spelled as such),
-  `ravel`/`flatten`, `toArray`, `copy`, equality and ordering as item 167's
+  `ravel`/`flatten`, `toArray`, `copy`, equality and ordering as the landed storage model's
   law states them (a hand-written `==`, `<` refused), display, and `astype`
   to every other row (the conversion kernels). `from`, `fromBytes`,
-  `toArray` and `toBytes` copy once each (item 167's buffer law); for a
+  `toArray` and `toBytes` copy once each (the landed storage model's buffer law); for a
   byte-stored row `from` takes the element type's word-wide array and packs
   it, and `toArray` unpacks. A nested literal's rank is read from its
   nesting: a literal whose rows differ in length answers the typed error
@@ -1021,7 +686,7 @@ faces — with the following complete 0.1 surface:
   negative strides, integer-array gather/scatter, boolean-mask selection,
   slice assignment writing through the handle (the binding must be `mut`),
   and iteration by `for` over the iterator types the language admits (`iter`,
-  `rows`, `axisIter(axis)`, `windows`) and by item 167's borrowing accessors
+  `rows`, `axisIter(axis)`, `windows`) and by the landed storage model's borrowing accessors
   for a loop that hands windows to kernels. An index form traps out of range
   by the index law; every other shape, dtype and domain error is a typed
   `NdError`, and the typed index path is `tryGet`/`getOr`. The accessors
@@ -1031,9 +696,9 @@ faces — with the following complete 0.1 surface:
   broadcasting (scalar/row/column fast paths), fused axpy/mulAdd and
   Into/in-place forms, the unary math and the float activations of item 170,
   comparisons returning boolean masks, logical all/any/where/select (a mask
-  is `NdArray[bool]`, item 168's `Cell` row: byte cells, selection and
+  is `NdArray[bool]`, the landed protocol's `Cell` row: byte cells, selection and
   counting over its bytes); `map`/`zipMap` remain scalar-callback
-  conveniences under item 167's callback law, never the named accelerated
+  conveniences under the landed storage model's callback law, never the named accelerated
   path. Operators follow the Rhs law: array–array and array–scalar `+ - * / %`,
   unary `-` and the compound forms are infallible after validation and trap
   on a shape mismatch broadcasting cannot resolve (the trap record the entry
@@ -1050,7 +715,7 @@ faces — with the following complete 0.1 surface:
   per operation; float reductions follow item 170's blocked fixed order (one
   answer for a length and its values in every build and at every worker
   count) with the sequential spellings beside them; the accumulator law of
-  item 168 per row. `dot`, `norm`/`norm1`/`normInf`, `outer`, `trace`.
+  the landed protocol per row. `dot`, `norm`/`norm1`/`normInf`, `outer`, `trace`.
 - **Shape and linear algebra** — concat/stack (axis-aware), `split`/
   `arraySplit` (views between the cuts), tile/repeat, flip/roll, transpose
   with explicit axes, squeeze/expandDims, swap axes, broadcastTo; dense
@@ -1267,7 +932,7 @@ record (`spec/internals/numeric-surface.md`).
 **Why.** `f16`/`bf16` convert through software lowered inline — the scalar
 path, and a four-lane path the compiler expands for its own purposes — and
 the all-pattern round trip is pinned for the scalar spelling; the 8-bit
-floats are library dtypes decoded from bytes (item 168) with no conversion
+floats are library dtypes decoded from bytes (the landed protocol) with no conversion
 at all yet. A buffer converted lane by lane needs a lane-parallel form in
 every case, and its rounding law must be the scalar's bit for bit, or a
 stored buffer would change value by the path it took. The cost of these
@@ -1298,7 +963,7 @@ call these and no private conversion.
 **Release class.** Blocking.
 
 **Why.** The dtype table names complex64 and complex128 as compute types
-(item 168) and nothing implements them: no kernel family holds a complex
+(the landed protocol) and nothing implements them: no kernel family holds a complex
 multiply, no FFT is in the numeric stack (the audio library carries a
 private one), and a dense array without complex arithmetic and the FFT
 leaves signal and image work outside the stack. Complex numbers are also
@@ -1397,8 +1062,8 @@ over the float rows (`f64`, `f32`) and the complex rows (item 183):
 - **Forms** — each answers a `Result` with a typed error (`Singular`,
   `NotPositiveDefinite`, `RankDeficient`, `ShapeMismatch`, beside the
   dense array's); each factorization answers an object reused for many
-  right-hand sides; `*Into` forms factor a buffer in place under item
-  167's alias laws.
+  right-hand sides; `*Into` forms factor a buffer in place under the landed storage
+  model's alias laws.
 - **Blocked algorithms** on item 170's GEMM — LU and Cholesky blocked
   right-looking, QR blocked — with the small panels through the unblocked
   forms; the complex rows through item 183's kernels.
@@ -1419,7 +1084,7 @@ random systems checked by the residual relative to the norms of the operand
 and the solution, within a stated multiple of the round-off unit per
 dimension), the typed-refusal tests (singular, indefinite, rank-deficient,
 shape mismatch), pivoting-growth and ill-conditioned cases, both float
-widths and the complex rows; the in-place forms pass item 167's alias and
+widths and the complex rows; the in-place forms pass the landed storage model's alias and
 overlap tests; results are bit-identical on both engines and in both builds
 where the algorithm is deterministic; measured against a JS reference
 implementation and the Rust-wasm reference under item 173's compute-heavy
@@ -1475,11 +1140,11 @@ is the most frozen surface a release has, since files written by 0.1.0 are
 read by every later version. Its floors follow the group's rule.
 
 **Why.** The group can quantize (item 170's family, the 4-bit blocks of
-item 168) and can move a buffer as bytes (`toBytes`, the erased handle of
+the landed protocol) and can move a buffer as bytes (`toBytes`, the erased handle of
 item 171), and nothing owns the last step: a quantized model's weights
 written to a file and read back. No header, no dtype tag encoding, no
 carrier for a scale, a zero point or a block size exists anywhere, and
-every consumer would invent its own — the drift item 168's one-protocol
+every consumer would invent its own — the drift the landed protocol's one-protocol
 law exists to prevent. The tree has the doors (`std/fs`'s `readFile` and
 `writeFile` over `Bytes`) and no format. The owner named this chain —
 quantize, export, generate a file — as work the language must serve.
@@ -1689,11 +1354,11 @@ The numeric group's dependencies, as gates:
    shared-memory section is validated by item 181's probe (gate 1) before
    the record is accepted.
 3. **Two substrates in parallel**: the language substrate of the protocol
-   (186 and 187, then 178, then 168), and the optimizer's — item
+   (186 and 187, then 178, then the landed protocol), and the optimizer's — item
    184, its slices 1 and 2 (loops, then the effect, alias and range facts)
    first, because item 169's cures read them and no cure may add a legacy
    recognizer.
-4. **The storage model**: 167 with 168, before 170, 171, 179 and 183; 171's
+4. **The storage model**: the landed storage model and protocol open 170, 171, 179 and 183; 171's
    numeric surface and 176's operators wait on 185.
 5. **The libraries**: 170's math families rest on the landed math library; 170 before 171's
    numeric surface; 179 with 170's storage conversions; 181 with 170 (its
