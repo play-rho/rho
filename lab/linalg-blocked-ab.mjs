@@ -7,7 +7,7 @@
  *
  * The arms are the SAME package source with the one tuning number the
  * unit spells for the harness: the unblocked arm re-spells
- * `linalgBlockTuning` (the block width) in src/linalgGeneric.rho to 0 —
+ * `linalgBlockTuning` (the block width) in src/linalggeneric.rho to 0 —
  * every operand rides the unblocked walk through the same public
  * surface — and the blocked arm is the tree as landed (the measured
  * threshold and width). Each arm compiles a generated driver through
@@ -99,7 +99,7 @@ function makeVariant(dir, unblocked) {
     },
   });
   if (unblocked) {
-    const path = join(dir, "src", "linalgGeneric.rho");
+    const path = join(dir, "src", "linalggeneric.rho");
     const src = readFileSync(path, "utf8");
     if (!TUNING_WIDTH.test(src)) {
       throw new Error("the linalg tuning numbers moved — re-point lab/linalg-blocked-ab.mjs");
@@ -161,7 +161,7 @@ function driverSource(n, passes, mode) {
       Ok(v) => v,
       Err(_) => return 1,
     };
-    let f = match linalgGeneric.choleskyInto(w, linalgGeneric.Uplo.Lower) {
+    let f = match linalggeneric.choleskyInto(w, linalggeneric.Uplo.Lower) {
       Ok(v) => v,
       Err(_) => return 2,
     };`
@@ -170,7 +170,7 @@ function driverSource(n, passes, mode) {
       Ok(v) => v,
       Err(_) => return 1,
     };
-    let f = match linalgGeneric.qrInto(w) {
+    let f = match linalggeneric.qrInto(w) {
       Ok(v) => v,
       Err(_) => return 2,
     };`
@@ -178,21 +178,21 @@ function driverSource(n, passes, mode) {
       Ok(v) => v,
       Err(_) => return 1,
     };
-    let f = match linalgGeneric.luInto(w) {
+    let f = match linalggeneric.luInto(w) {
       Ok(v) => v,
       Err(_) => return 2,
     };`;
   const solveCall = mode === "chol"
-    ? `    let x = match linalgGeneric.choSolve(f, onesNd) {
+    ? `    let x = match linalggeneric.choSolve(f, onesNd) {
       Ok(v) => v,
       Err(_) => return 3,
     };`
     : mode === "qr"
-    ? `    let x = match linalgGeneric.qrSolve(f, bNd) {
+    ? `    let x = match linalggeneric.qrSolve(f, bNd) {
       Ok(v) => v,
       Err(_) => return 3,
     };`
-    : `    let x = match linalgGeneric.luSolve(f, bNd) {
+    : `    let x = match linalggeneric.luSolve(f, bNd) {
       Ok(v) => v,
       Err(_) => return 3,
     };`;
@@ -226,11 +226,11 @@ function driverSource(n, passes, mode) {
     }`
     : mode === "qr"
     ? `    if p == 0 {
-      let q = match linalgGeneric.qrQ(f) {
+      let q = match linalggeneric.qrQ(f) {
         Ok(v) => v,
         Err(_) => return 1,
       };
-      let r = match linalgGeneric.qrR(f) {
+      let r = match linalggeneric.qrR(f) {
         Ok(v) => v,
         Err(_) => return 1,
       };
@@ -314,7 +314,7 @@ function driverSource(n, passes, mode) {
     }`;
   return `import "kernels/matmul" as mmK;
 import "ndarray/array";
-import "ndarray/linalgGeneric";
+import "ndarray/linalggeneric";
 
 fn lcgFill(mut cells: Array[f64], dim: i32) -> unit {
   let mut st: i32 = 42;
@@ -764,7 +764,7 @@ async function main() {
     },
     load_note: `1-minute load average ${loadStart[0].toFixed(2)} at the run's start; only within-record ratios are claims, every absolute wall is provisional under its load`,
     method:
-      "lab/linalg-blocked-ab.mjs — the generic linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemmInto over NdArray[T], the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning in src/linalgGeneric.rho re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr, each through the kernels' GEMM so the walls measure the factorizations), then passes of factorization + one solve through the generic surface, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win. The LU threshold reproduces the landed floor (128); the QR win shows from 128 to 256 across runs (the 128 row rides the noise boundary) and the landed QR floor is the conservative 256. The Cholesky comparison sits inside the run's noise band at the swept sizes on this build (the two arms share the scalar-reduction walks whose rate dominates both walls; the GEMM update itself is not the bottleneck), so its threshold row answers null and the landed chol floor rides on the earlier face's record, named for re-measure when the walks' vector tier reaches these reduction chains — the earlier face's own record (the pre-169adopt compiler's vector tier) is not reproducible under this compiler, the old module's walk re-measured at the same sizes answers the same band as the generic one.",
+      "lab/linalg-blocked-ab.mjs — the generic linalg unit's blocked factorizations (LU, Cholesky, QR: the GEMM-backed trailing updates through kernels' gemmInto over NdArray[T], the shared block-width law, width 64, per-family floors: LU and Cholesky from 128, QR from 256) against their own unblocked forms (the same package source with the harness's tuning number linalgBlockTuning in src/linalggeneric.rho re-spelled to 0). One driver per (mode, arm, size): the fixed LCG fill, the pass-0 in-driver accuracy law (the scaled solve residual for lu, the L·Lᵀ and Q·R reconstruction bounds for chol and qr, each through the kernels' GEMM so the walls measure the factorizations), then passes of factorization + one solve through the generic surface, one checksum line (the xor of the answer's sampled bits). V8: one instance per arm held across the timed calls, min-of-3 interleaved rounds with a calibrationReading() between rounds, the per-pass wall. wasmtime: the same module at passes and at one pass, the spawn compile in both walls, per-pass = (wall(passes) - wall(1)) / (passes-1). Laws before the ratios: the in-driver accuracy law on every arm at every size; each arm's checksum line byte-identical under V8 and wasmtime (deterministic per arm; the two arms differ from each other only where the GEMM's rounded block sum replaces the step-by-step chain — documented, not pinned); the lu unblocked arm bit-identical to the in-script JS reference twin of the walk. A mode's threshold row names the smallest size where the blocked arm's per-pass wall beats its own unblocked form beyond the run's noise (ratio under 0.95) and every larger size keeps the win. The LU threshold reproduces the landed floor (128); the QR win shows from 128 to 256 across runs (the 128 row rides the noise boundary) and the landed QR floor is the conservative 256. The Cholesky comparison sits inside the run's noise band at the swept sizes on this build (the two arms share the scalar-reduction walks whose rate dominates both walls; the GEMM update itself is not the bottleneck), so its threshold row answers null and the landed chol floor rides on the earlier face's record, named for re-measure when the walks' vector tier reaches these reduction chains — the earlier face's own record (the pre-169adopt compiler's vector tier) is not reproducible under this compiler, the old module's walk re-measured at the same sizes answers the same band as the generic one.",
     sizes: SIZES.map((s) => s.n),
     passesPerSize: Object.fromEntries(SIZES.map((s) => [s.n, s.passes])),
     thresholds,

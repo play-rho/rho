@@ -74,6 +74,7 @@ unit named beside it. Every path named below is a file in the tree.
 | `kernels/convolve` | `tests/kernels/surface.test.rho` | — |
 | `kernels/quant` | `tests/kernels/surface.test.rho` | — |
 | `kernels/mixed` | `tests/kernels/surface.test.rho` | — |
+| `kernels/cmath` | `tests/kernels/cmath.test.rho` | — |
 | `ndarray/core` | `tests/ndarray/core.test.rho` (through the dense faces) | — |
 | `ndarray/dense` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
 | `ndarray/densef32` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
@@ -81,5 +82,9 @@ unit named beside it. Every path named below is a file in the tree.
 | `ndarray/densei64` | `tests/ndarray/broadcast.test.rho`, `tests/ndarray/core.test.rho`, `tests/ndarray/errors.test.rho`, `tests/ndarray/into.test.rho`, `tests/ndarray/linalg.test.rho`, `tests/ndarray/ops.test.rho`, `tests/ndarray/reduce.test.rho`, `tests/ndarray/views.test.rho` | — |
 | `ndarray/storage` | `tests/ndarray/handle.test.rho` | — |
 | `ndarray/array` | `tests/ndarray/handle.test.rho` | — |
-| `ndarray/linalg` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho` | — |
+| `ndarray/numeric` | `tests/ndarray/numeric.test.rho`, `tests/ndarray/complex.test.rho` | — |
+| `ndarray/anyarray` | `tests/ndarray/anyarray.test.rho`, `tests/ndarray/numeric.test.rho` | — |
+| `ndarray/fft` | `tests/ndarray/fft.test.rho` | — |
+| `ndarray/linrow` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-complex.test.rho` | — |
+| `ndarray/linalggeneric` | `tests/ndarray/linalg-solve.test.rho`, `tests/ndarray/linalg-factor.test.rho`, `tests/ndarray/linalg-derived.test.rho`, `tests/ndarray/linalg-complex.test.rho` | — |
 | `tensors/tensors` | `tests/tensors/doors.test.rho`, `tests/tensors/hostile.test.rho`, `tests/tensors/versions.test.rho` | — |

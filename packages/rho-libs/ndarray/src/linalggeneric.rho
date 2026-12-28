@@ -1,4 +1,4 @@
-/// linalgGeneric — dense linear algebra over the generic `NdArray[T]`
+/// linalggeneric — dense linear algebra over the generic `NdArray[T]`
 /// handle, one implementation instantiated per served row of the dtype
 /// table: the float rows (`f64`, `f32`) and — beside them, the Hermitian
 /// law — the complex rows (`complex128`, `complex64`). The surface is the

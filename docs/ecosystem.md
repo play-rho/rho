@@ -285,14 +285,15 @@ standing 16-bit float round-to-nearest-even rule.
   storage/handle layer is the generic substrate the later numeric work
   builds on.
 - **The factorizations answer objects; the numbers are stated.**
-  `ndarray/linalgGeneric` is the numeric layer the substrate was
+  `ndarray/linalggeneric` is the numeric layer the substrate was
   waiting for, generic over `NdArray[T: linrow.Row]` and instantiated
   per served row: the two float rows (`f64`, `f32`) and the two
   complex rows (`complex128`, `complex64`), the complex rows under the
-  Hermitian law (Cholesky reads `A = L·Lᴴ`, the adjoint notions take
-  the conjugate transpose, the reflection carries the phase, the
-  decisions stay in `f64`; on the real rows the conjugate folds away
-  bit for bit). `lu` (partial pivoting), `cholesky` and `qr`
+  Hermitian convention (Cholesky reads `A = L·Lᴴ`, the adjoint notions
+  take the conjugate transpose, the reflection carries the phase of
+  the leading entry, the decisions stay in `f64`; on the real rows the
+  conjugate folds away bit for bit). `lu` (partial pivoting),
+  `cholesky` and `qr`
   (Householder) answer reusable factor handles and their `*Into`
   twins factor the caller's buffer in place, the solvers (`solve`,
   `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq` with the

@@ -121,7 +121,7 @@ fn main() -> i32 {
 }
 `, "", 7600137],
   ["ndarray/linalg-generic", "STDDEP " + `import "ndarray/array";
-import "ndarray/linalgGeneric";
+import "ndarray/linalggeneric";
 import "std/complex";
 
 // The generic linalg surface through a real consumer: the solve of the
@@ -140,7 +140,7 @@ fn main() -> i32 {
     Ok(v) => v,
     Err(_) => return 2,
   };
-  let x = match linalgGeneric.solve(a, b) {
+  let x = match linalggeneric.solve(a, b) {
     Ok(v) => v,
     Err(_) => return 3,
   };
@@ -150,7 +150,7 @@ fn main() -> i32 {
   };
   let x0 = xf[0];
   let x1 = xf[1];
-  let d = match linalgGeneric.det(a) {
+  let d = match linalggeneric.det(a) {
     Ok(v) => v,
     Err(_) => return 6,
   };
@@ -160,7 +160,7 @@ fn main() -> i32 {
     Ok(v) => v,
     Err(_) => return 7,
   };
-  let f = match linalgGeneric.cholesky(spd, linalgGeneric.Uplo.Lower) {
+  let f = match linalggeneric.cholesky(spd, linalggeneric.Uplo.Lower) {
     Ok(v) => v,
     Err(_) => return 8,
   };
@@ -174,7 +174,7 @@ fn main() -> i32 {
     Ok(v) => v,
     Err(_) => return 10,
   };
-  let cx = match linalgGeneric.choSolve(f, bb) {
+  let cx = match linalggeneric.choSolve(f, bb) {
     Ok(v) => v,
     Err(_) => return 11,
   };
@@ -189,7 +189,7 @@ fn main() -> i32 {
     Ok(v) => v,
     Err(_) => return 14,
   };
-  let qf = match linalgGeneric.qr(qra) {
+  let qf = match linalggeneric.qr(qra) {
     Ok(v) => v,
     Err(_) => return 15,
   };
@@ -205,7 +205,7 @@ fn main() -> i32 {
     Ok(v) => v,
     Err(_) => return 18,
   };
-  let ai = match linalgGeneric.inv(unit) {
+  let ai = match linalggeneric.inv(unit) {
     Ok(v) => v,
     Err(_) => return 19,
   };
@@ -215,7 +215,7 @@ fn main() -> i32 {
   };
   let i00 = af[0];
   let i01 = af[1];
-  let rk = match linalgGeneric.rank(a) {
+  let rk = match linalggeneric.rank(a) {
     Ok(v) => v,
     Err(_) => return 22,
   };

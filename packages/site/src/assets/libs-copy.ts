@@ -122,7 +122,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/markers":
       "the numeric stack's marker types: the two 8-bit float rows (`F8e4m3`, `F8e5m2`) and the two packed 4-bit weight blocks (`PackedI4`, `PackedU4`).",
     "lib.tagline.kernels/convert":
-      "the storage-dtype conversions: the 8-bit float codecs (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the lane arms for the stored-only float rows (`f16`, `bf16`, `f8e4m3`, `f8e5m2` — a stored lane group to `F32x4` and back), the half-float and bfloat buffers to and from `f32`, the 8-bit float buffers to and from `f32`, and the 4-bit nibble pack and unpack.",
+      "the storage-dtype conversions: the 8-bit float codecs (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the SIMD lane arms for the stored-only float rows (`f16`, `bf16`, `f8e4m3`, `f8e5m2` — a stored lane group to `F32x4` and back), the half-float and bfloat buffers to and from `f32`, the 8-bit float buffers to and from `f32`, and the 4-bit nibble pack and unpack.",
     "lib.tagline.kernels/ops":
       "the generic one-dimensional kernels over the dtype protocol: the row dispatch helpers every other unit shares (the storage stride, the per-row comparisons, min/max and value functions), fill and copy, scale and axpy, the elementwise arithmetic family with its scalar-operand forms, and the unary/math family over `Slice[T.Store]` inputs and preallocated `*Into` outputs.",
     "lib.tagline.kernels/reduce":
@@ -142,7 +142,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/mixed":
       "the mixed-precision matrix multiply and convolution over the narrow storage formats: `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i8` and `i16` storage with the wider accumulator and the input format stored back.",
     "lib.tagline.kernels/cmath":
-      "the complex rows' dedicated kernels over `Array[Complex128]` and `Array[Complex64]`: conjugate, the real scale, the four-product multiply, the multiply-accumulate, and the magnitude/phase pair.",
+      "the complex rows' dedicated kernels over `Array[Complex128]` and `Array[Complex64]`: conjugate, the real scale, the four-product multiply, the multiply-accumulate, and the magnitude/angle pair.",
     "lib.tagline.ndarray/fft":
       "the mixed-radix FFT: forward and inverse, complex and real, over the plain arrays the dense array's package serves (`Array[Complex128]`, `Array[Complex64]`, `Array[f64]`, `Array[f32]`), the numeric surface record's FFT contracts carried whole.",
     "lib.tagline.ndarray/core":
@@ -159,8 +159,14 @@ export const LIBS_COPY: Copy = {
       "the ndarray package's storage slot: the error vocabulary the typed errors name, the owning buffer, and the two-case storage enum the handle holds its cells through.",
     "lib.tagline.ndarray/array":
       "the ndarray package's handle: one struct over the storage slot with an element offset and the inline shape and stride tables, the view names that share the buffer in O(1), the borrowing accessors, the equality and clone rules, and the pin entry point.",
-    "lib.tagline.ndarray/linalg":
-      "dense linear algebra beside the dense array, over the float rows (`dense`'s f64 and `densef32`'s f32), written in rho.",
+    "lib.tagline.ndarray/numeric":
+      "the ndarray package's numeric half: arithmetic, the unary math and activation families, the comparison masks, the axis-aware reductions and statistics, the linear algebra and the sort/search surface, one implementation for every row of the dtype table. The module is generic over the landed protocol's `Dtype` row; the mask row (`bool`) carries no compute type, so every name below refuses over it by the missing bound, named — the structural half in `array.rho` serves the mask whole.",
+    "lib.tagline.ndarray/anyarray":
+      "the erased handle: one byte buffer with a shape and a dtype tag and no type parameter, for data whose dtype is known only at run time (a file's header, a host's message). The name, the tag encoding and the byte width each tag names are the kernels' protocol table's (the same encoding the tensor container writes; the handle implies no file format of its own). The cells ride the row's own little-endian byte law — the same encoding `toBytes`/`fromBytes` spell on the typed half — so `as[T]`'s checked-tag decode is the typed half's own `fromBytes`: one copy out of the erased buffer into the typed handle's",
+    "lib.tagline.ndarray/linrow":
+      "the linear algebra rows: the one trait whose members carry the per-row pieces a generic dense linear-algebra body needs, and one impl per served row of the dtype table. The served rows are the float rows (`f64`, `f32`) and — beside them, the Hermitian law — the complex rows (`complex128`, `complex64`); the rows without an impl refuse by the missing bound, named, the same refusal shape the numeric half spells over the mask.",
+    "lib.tagline.ndarray/linalggeneric":
+      "dense linear algebra over the generic `NdArray[T]` handle, one implementation instantiated per served row of the dtype table: the float rows (`f64`, `f32`) and — beside them, the Hermitian law — the complex rows (`complex128`, `complex64`). The surface is the record's: the factorizations answer objects reused for many right-hand sides (`lu`, `cholesky`, `qr`, `qrPivot`), the solvers and functions ride them (`luSolve`, `solve`, `choSolve`, `qrSolve`, the triangular solves, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`), and the `*Into` forms factor a buffer in place",
 
     "lib.tagline.tensors/tensors":
       "the tensor container: one file format for arrays and quantized weights, owned by this unit and nothing else.",
@@ -296,7 +302,7 @@ export const LIBS_COPY: Copy = {
     "lib.tagline.kernels/markers":
       "数值栈的标记类型：两个 8 位浮点行（`F8e4m3`、`F8e5m2`）与两个打包的 4 位权重块（`PackedI4`、`PackedU4`）。",
     "lib.tagline.kernels/convert":
-      "存储类型转换：8 位浮点编解码器、仅存储浮点行（f16、bf16、f8e4m3、f8e5m2 — 一个存储 lane 组与 `F32x4` 互转）的 lane 通路、f16/bf16/f8 与 f32 之间的缓冲转换，以及 4 位半字节的打包与解包。",
+      "存储类型转换：8 位浮点编解码器、仅存储浮点行（f16、bf16、f8e4m3、f8e5m2 — 一个存储 lane 组与 `F32x4` 互转）的 SIMD lane 通路、f16/bf16/f8 与 f32 之间的缓冲转换，以及 4 位半字节的打包与解包。",
     "lib.tagline.kernels/ops":
       "泛型一维内核：填充/复制、缩放/axpy、逐元素算术与标量形式、一元数学函数、激活函数、最小值/最大值与截断。",
     "lib.tagline.kernels/reduce":
@@ -333,8 +339,14 @@ export const LIBS_COPY: Copy = {
       "ndarray 包的存储槽：类型化错误命名的错误词汇、持有缓冲，以及句柄借以保存其单元的两种情形的存储枚举。",
     "lib.tagline.ndarray/array":
       "ndarray 包的句柄：架在存储槽之上的一个结构体，带元素偏移与内联形状、步长表，以 O(1) 共享缓冲的视图名，借用访问器，相等与克隆规则，以及固定入口。",
-    "lib.tagline.ndarray/linalg":
-      "稠密数组旁的稠密线性代数，架在浮点两行（`dense` 的 f64 与 `densef32` 的 f32）之上用 rho 写成。",
+    "lib.tagline.ndarray/numeric":
+      "ndarray 包的数值半面：算术、一元数学与激活函数族、比较掩码、感知轴的归约与统计、线性代数与排序/搜索表面，dtype 表的每一行各一份实现。模块以协议的 `Dtype` 行界定；掩码行（`bool`）不带计算类型，下面的每个名字都以缺失界定、指名道姓地拒绝——`array.rho` 中的结构半面完整服务掩码。",
+    "lib.tagline.ndarray/anyarray":
+      "擦除句柄：一个字节缓冲、一个形状与一个 dtype 标签，无类型参数，服务于运行时才知道 dtype 的数据（文件的头部、宿主的消息）。名字、标签编码与各标签命名的字节宽度皆承自 kernels 的协议表（张量容器写下的同一编码；句柄自身不意味着任何文件格式）。单元走各行自己的小端字节法则——与类型半面 `toBytes`/`fromBytes` 拼写的同一编码——因此 `as[T]` 的按标签检查解码就是类型半面自己的 `fromBytes`：从擦除缓冲到类型句柄的一次拷贝。",
+    "lib.tagline.ndarray/linrow":
+      "线性代数行：一个特征，其成员携带泛型稠密线性代数主体所需的各行片段，dtype 表的每个被服务行各一个 impl。被服务的行是浮点两行（`f64`、`f32`）与——并肩的，厄米特法则——复数两行（`complex128`、`complex64`）；没有 impl 的行以缺失界定、指名道姓地拒绝，与数值半面在掩码上拼写的拒绝形状相同。",
+    "lib.tagline.ndarray/linalggeneric":
+      "泛型 `NdArray[T]` 句柄之上的稠密线性代数，dtype 表的每个被服务行各实例化一份实现：浮点两行（`f64`、`f32`）与——并肩的，厄米特法则——复数两行（`complex128`、`complex64`）。表面是记录的：分解回答可复用于多个右端项的对象（`lu`、`cholesky`、`qr`、`qrPivot`），求解器与函数骑在其上（`luSolve`、`solve`、`choSolve`、`qrSolve`、三角求解、`lstSq`、`inv`、`det`、`rank`、`cond`、`matrixPower`、`isPositiveDefinite`），`*Into` 形态就地分解缓冲。",
 
     "lib.tagline.tensors/tensors":
       "张量容器：一种服务于数组与量化权重的文件格式，仅此单元所有。",

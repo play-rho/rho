@@ -1,12 +1,12 @@
 # @rho-libs/ndarray
 
 The dense row-major ndarray for rho: one generic handle, `NdArray[T]`,
-over the landed storage slot — every row of the kernels' dtype table
+over the storage slot — every row of the kernels' dtype table
 (`f64`, `f32`, `f16`, `bf16`, `f8e4m3`, `f8e5m2`, `i64`, `i32`, `i16`,
 `i8`, `u64`, `u32`, `u16`, `byte`) plus the mask row `bool`, a user cell
 type joining by its own `impl Cell for T` — with the structural surface
 (`fromElements`/`from`/`zeros`/`filled`/`scalar`, the bounds-checked
-`get`/`set` doors, the typed `tryGet`/`getOr` reads, the O(1) views
+`get`/`set` pair, the typed `tryGet`/`getOr` reads, the O(1) views
 `transpose`/`reshape`/`row`/`col`/`window`/`slice`/`sliceRanges`,
 `take`/`put`, the `iter`/`rows`/`axisIter`/`windows` iterators, `toBytes`
 and `fromBytes`) for every cell row, and the numeric surface —
@@ -35,7 +35,7 @@ allocate their cells and their handle and no metadata object at any
 rank; every Into twin writes the caller's buffer whole. Pure rho; no
 host, no unsafe surface, no vector types in any signature.
 
-Beside them the `ndarray/linalgGeneric` module is the dense linear algebra, generic over `NdArray[T]`: the LU, Cholesky and Householder QR factorizations answering reusable factor handles with their in-place `*Into` forms, the solvers and least squares riding them, and the derived functions — inverse, determinant, rank, the condition estimate, the matrix power and the pivoted rank-revealing QR — over the two float rows and the two complex rows (the complex rows under the Hermitian law).
+Beside them the `ndarray/linalggeneric` module is the dense linear algebra, generic over `NdArray[T]`: the LU, Cholesky and Householder QR factorizations answering reusable factor handles with their in-place `*Into` forms, the solvers and least squares riding them, and the derived functions — inverse, determinant, rank, the condition estimate, the matrix power and the pivoted rank-revealing QR — over the two float rows and the two complex rows (the complex rows under the Hermitian convention).
 
 In a rho project, add the package by name: `rho add` records the route the
 imports spell in the manifest's `[dependencies]` and installs the package
@@ -160,7 +160,7 @@ repository's
 | module | rows | surface |
 | --- | --- | --- |
 | `ndarray/storage` | all `Cell` rows | the error vocabulary (`NdError`), the owning buffer (`NdBuffer`) and the two-case storage enum (`NdStorage`) |
-| `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: the structural surface — construction, the bounds-checked doors, the typed reads, the O(1) views, slicing, gather/scatter, the iterators, the bytes doors, the `Show` display — over the storage slot |
+| `ndarray/array` | all `Cell` rows | the generic `NdArray[T: Cell]` handle: the structural surface — construction, the bounds-checked accesses, the typed reads, the O(1) views, slicing, gather/scatter, the iterators, the byte conversions, the `Show` display — over the storage slot |
 | `ndarray/numeric` | all `Dtype` rows | the numeric surface — the constructors, `astype`, the elementwise family with broadcasting and the no-temporary `*Into` twins, the unary math, the masks, the reductions and axis reductions, the statistics, sort/search, `matmul` — as free functions and the operator impls, bounded `[T: Dtype]` |
 | `ndarray/anyarray` | all `Dtype` rows | the erased `AnyArray`: bytes + shape + tag, the checked `asArray[T]`, the dtype-free names and views |
 | `ndarray/core` | — | the previous generation's shared shape spine (the per-width faces below still ride it) |
@@ -168,7 +168,7 @@ repository's
 | `ndarray/densef32` | `f32` | the same at f32 precision |
 | `ndarray/densei32` | `i32` | the same, exact integers |
 | `ndarray/densei64` | `i64` | the same, exact wide integers |
-| `ndarray/linalgGeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian law |
+| `ndarray/linalggeneric` | `f64` + `f32` + `complex128` + `complex64` | the dense factorizations and solvers over `NdArray[T: linrow.Row]`: `lu`/`cholesky`/`qr`/`qrPivot` handles with their `*Into` in-place forms, `solve`, `solveLower`/`solveUpper`, `choSolve`, `qrSolve`, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`, `isPositiveDefinite`, all `Result`-typed over `LinErr`; the complex rows under the Hermitian convention |
 | `ndarray/array` | all `Cell` rows | the single `NdArray[T: Cell]` handle over the storage slot, its O(1) views, the borrowing accessors, the pin entry point, equality and clone |
 | `ndarray/fft` | `complex128` / `complex64` / `f64` / `f32` | the mixed-radix FFT: forward and inverse, complex and real, radix 2, 3 and 5, plans and twiddle tables built once per length, the per-worker plan cache, unsupported lengths answered by `NdError.UnsupportedLength` |
 
@@ -530,18 +530,19 @@ the Into walk held to a rank-shaped cost — the tools leg's IR walker
 pins every `*BroadcastInto` form and every broadcast core to the same
 zero-real-allocation contract the rest of the family carries.
 
-## Dense linear algebra (`ndarray/linalgGeneric`)
+## Dense linear algebra (`ndarray/linalggeneric`)
 
-The `linalgGeneric` module is the factorization-and-solver layer over
+The `linalggeneric` module is the factorization-and-solver layer over
 `NdArray[T]`, every routine bounded `[T: linrow.Row]` — the served
 rows are the two float rows (`f64`, `f32`) and the two complex rows
 (`complex128`, `complex64`), one implementation instantiated per row.
-The complex rows ride the Hermitian law: Cholesky reads Hermitian
+The complex rows ride the Hermitian convention: Cholesky reads Hermitian
 positive definite (`L` lower with `A = L · Lᴴ`), every symmetric or
 adjoint notion takes the conjugate transpose, the Householder
-reflection carries the leading entry's phase (`−x₀/|x₀| · normx`, the
-law that keeps `tau` real), the norms and pivots weigh the modulus,
-and the decisions stay in `f64` (`cond` answers `f64` at every row);
+reflection carries the phase of the leading entry (`−x₀/|x₀| · normx`,
+the choice that keeps `tau` real), the norms and pivots weigh the
+modulus, and the decisions stay in `f64` (`cond` answers `f64` at every
+row);
 on the real rows the conjugate is the identity and the same bodies
 fold it away bit for bit. The factorizations
 answer reusable objects: `lu` (partial pivoting, the permutation as a
@@ -606,16 +607,16 @@ update rides the kernels package's generic GEMM (`gemmInto[T]`, the
 complex rows included). The thresholds are measured, not guessed —
 `lab/results/linalg-blocked.json` records the blocked-vs-unblocked A/B
 per family on this surface (the harness re-spells the one tuning
-number `linalgBlockTuning` in `src/linalgGeneric.rho` to 0 for its
+number `linalgBlockTuning` in `src/linalggeneric.rho` to 0 for its
 unblocked arm): the LU floor sits at its measured threshold (n = 128;
 block width 64; below the floor a routine is the unblocked walk
-itself), the QR win shows from n = 128 to 256 across runs — the 128
-row rides the noise boundary — and the landed QR floor is the
-conservative 256. The Cholesky A/B's two arms share the
+itself), the QR win shows from n = 128 to 256 across runs — the
+n = 128 point rides the noise boundary — and the recorded QR floor is
+the conservative 256. The Cholesky A/B's two arms share the
 scalar-reduction walks whose rate dominates both walls on this build —
 the GEMM update itself is not the bottleneck — so the measured
 comparison sits inside the run's noise band and the chol floor keeps
-its landed 128 from the earlier face's record, named for re-measure
+its recorded 128 from the earlier face's record, named for re-measure
 when the walks' vector tier reaches these reduction chains. Both forms are deterministic — one fixed
 bit pattern per input under every build and engine; where the GEMM's
 rounded block sum replaces the step-by-step chain the two forms differ
@@ -623,7 +624,7 @@ in the last bits, a documented per-form rounding, named in the record.
 
 ```rho
 import "ndarray/array";
-import "ndarray/linalgGeneric";
+import "ndarray/linalggeneric";
 
 fn main() -> i32 {
   let a = match array.fromElements[f64]([2.0, 1.0, 1.0, 3.0], [2, 2]) {
@@ -634,13 +635,13 @@ fn main() -> i32 {
     Ok(x) => x,
     Err(_) => return 1,
   };
-  match linalgGeneric.solve(a, b) {
+  match linalggeneric.solve(a, b) {
     Ok(x) => println("${x}"),
-    Err(e) => println("refused: ${linalgGeneric.errText(e)}"),
+    Err(e) => println("refused: ${linalggeneric.errText(e)}"),
   }
-  match linalgGeneric.det(a) {
+  match linalggeneric.det(a) {
     Ok(d) => println("${d}"),
-    Err(e) => println("refused: ${linalgGeneric.errText(e)}"),
+    Err(e) => println("refused: ${linalggeneric.errText(e)}"),
   }
   0
 }
@@ -655,8 +656,8 @@ pin the whole surface.
 The tests compile and run the whole surface (`tests/ndarray/
 linalg-*.test.rho`): the exact small systems bit for bit at both float
 widths and at the complex width (the Hermitian dyadic factor, the
-compact form's phase-law beta, the `Qᴴ·Q = I` reconstruction, the
-blocked legs' residuals against the tolerance law), the `P·A = L·U`
+compact form's beta, the `Qᴴ·Q = I` reconstruction, the
+blocked legs' residuals against the stated tolerances), the `P·A = L·U`
 and `Q·R` reconstructions, every typed refusal
 matched by variant and payload with the partial-state guarantee, the forced
 pivot swap and the growth-2 system, the Hilbert systems against the

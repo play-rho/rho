@@ -45,7 +45,8 @@ export function libRoot(pkg) {
  * Everything depends on std (the manifests declare it); graphics adds
  * binary and the kernels its byte-window stages share (graphics' png
  * row pair and YUV byte stages ride kernels/bytes); audio,
- * nn and ndarray add the kernels their FIR, reductions and copies share.
+ * nn and ndarray add the kernels their FIR, reductions and copies share,
+ * and audio routes its spectral transforms through ndarray's fft unit.
  */
 export const LIBRARIES = [
   { pkg: "collections", modules: ["deque", "pqueue", "bitset", "lru"], depends: [] },
@@ -56,14 +57,12 @@ export const LIBRARIES = [
   { pkg: "ini", modules: ["ini"], depends: [] },
   { pkg: "xml", modules: ["xml"], depends: [] },
   { pkg: "graphics", modules: ["image", "geom", "linalg", "color", "font", "svg", "design", "hyphen", "tex", "pdf", "mesh"], depends: ["binary", "kernels"] },
-  { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: ["kernels"] },
+  { pkg: "audio", modules: ["audio", "dsp", "wav", "video", "blocks"], depends: ["kernels", "ndarray"] },
   { pkg: "web", modules: ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"], depends: [] },
   { pkg: "nn", modules: ["nn"], depends: ["kernels"] },
-  { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed"], depends: [] },
-  { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "linalg"], depends: ["kernels"] },
-  { pkg: "tensors", modules: ["tensors"], depends: ["kernels", "ndarray"] },
   { pkg: "kernels", modules: ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed", "cmath"], depends: [] },
-  { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "fft"], depends: ["kernels"] },
+  { pkg: "ndarray", modules: ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "numeric", "anyarray", "fft", "linrow", "linalggeneric"], depends: ["kernels"] },
+  { pkg: "tensors", modules: ["tensors"], depends: ["kernels", "ndarray"] },
 ];
 
 /**
