@@ -10,15 +10,20 @@
 // function of the seed), folds the answer's sampled mantissa bits into
 // one xor — the blocked A/B record's checksum shape — and pins the
 // literal, so any change in the arithmetic's bit pattern reds here
-// instead of drifting silently. The families sweep every factorization
-// and solver beside the tolerance decisions (rank reports and the
-// singular refusal ride beside the answers) at sizes on both sides of
-// the blocked floors: the 32 legs ride the unblocked walks, the 128 LU
-// and Cholesky legs and the 256 QR leg ride the GEMM-backed trailing
-// updates.
+// instead of drifting silently. The families sweep every served row —
+// the f64 battery, the f32 battery (the 128 LU solve and Cholesky and
+// the 256 QR riding the blocked walks, the small pivoted-QR, rank and
+// lstSq legs beside), the wide complex row (the 128 LU solve and
+// Cholesky through the kernels' complex GEMM, the 256 QR beside) and
+// the narrow complex row at 32 — beside the tolerance decisions (rank
+// reports and the singular refusal ride beside the answers) at sizes
+// on both sides of the blocked floors: the 32 legs ride the unblocked
+// walks, the 128 LU and Cholesky legs and the 256 QR legs ride the
+// GEMM-backed trailing updates.
 
 import "ndarray/array";
 import "ndarray/linalggeneric";
+import "std/complex";
 import "std/test";
 
 // ---------------------------------------------------------------- helpers --
@@ -154,6 +159,280 @@ fn matvec(a: Array[f64], x: Array[f64], m: i32, n: i32) -> Array[f64] {
       j += 1;
     }
     out[i] = r;
+    i += 1;
+  }
+  return out;
+}
+
+// ------------------------------------------------- narrow and complex rows --
+// The same checksum law at the f32 and the complex rows: the fills stay
+// pure functions of their seeds (the f32 and complex64 cells narrow the
+// f64 LCG draw through the store law, so no rounding the seeds do not
+// name), and the folds read the row's own IEEE bits — the f32 cells'
+// i32 bit patterns and the complex cells' re/im pairs, both widened
+// into the one i64 xor. The helpers answer at the top level, before main
+// runs — the fixed-memory envelope covers their cells with the families'
+// own.
+
+fn m32(data: Array[f32], m: i32, n: i32) -> array.NdArray[f32] {
+  match array.fromElements[f32](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => m32([0.0f32], 1, 1),
+  }
+}
+
+fn flat32(a: array.NdArray[f32]) -> Array[f32] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0f32],
+  }
+}
+
+// The sampled-bit fold at the narrow width: every eighth cell's f32 bit
+// pattern, widened, xored into the one accumulator.
+fn fold32(a: Array[f32]) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < a.len() {
+    acc = acc ^ a[i].toBits() as i64;
+    i += 8;
+  }
+  return acc;
+}
+
+// The square LCG fill at the f32 row (seed 43, its own stream): the
+// draw happens in f64 — the narrowing is the store law's, not the
+// generator's — then lands as f32.
+fn lcgFill32(mut cells: Array[f32], n: i32, diag: f32) -> unit {
+  let mut st: i32 = 43;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = ((st & 2147483647) as f64 / 2147483648.0) as f32;
+      j += 1;
+    }
+    cells[i * n + i] = cells[i * n + i] + diag;
+    i += 1;
+  }
+}
+
+// The rectangular LCG fill at the f32 row (seed 8, its own stream).
+fn lcgFillRect32(mut cells: Array[f32], m: i32, n: i32) -> unit {
+  let mut st: i32 = 8;
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = ((st & 2147483647) as f64 / 2147483648.0) as f32;
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
+// The f32 vector fill (seed 11, its own stream).
+fn lcgVec32(mut cells: Array[f32], n: i32) -> unit {
+  let mut st: i32 = 11;
+  let mut i = 0;
+  while i < n {
+    st = st * 1103515245 + 12345;
+    cells[i] = ((st & 2147483647) as f64 / 2147483648.0) as f32;
+    i += 1;
+  }
+}
+
+// The row-major product of an m×n f32 flat with a length-n vector, the
+// chain at the row's own width (the module's elimination width — the
+// parity claim's operand).
+fn matvec32(a: Array[f32], x: Array[f32], m: i32, n: i32) -> Array[f32] {
+  let mut out: Array[f32] = Array.new(m, 0.0f32);
+  let mut i = 0;
+  while i < m {
+    let mut r = 0.0f32;
+    let mut j = 0;
+    while j < n {
+      r += a[i * n + j] * x[j];
+      j += 1;
+    }
+    out[i] = r;
+    i += 1;
+  }
+  return out;
+}
+
+// The Hermitian positive-definite fill narrowed to f32: the f64
+// M·Mᵀ + n·I product's cells narrowed through the store law — the
+// factorization's input is a pure function of the seed at every row.
+fn spdFromLCG32(n: i32) -> Array[f32] {
+  let wide = spdFromLCG(n);
+  let mut out: Array[f32] = Array.new(n * n, 0.0f32);
+  let mut i = 0;
+  while i < n * n {
+    out[i] = wide[i] as f32;
+    i += 1;
+  }
+  return out;
+}
+
+// The wide complex row's helpers.
+fn c128(re: f64, im: f64) -> complex.Complex128 {
+  return complex.Complex128 { re: re, im: im };
+}
+
+fn mC(data: Array[complex.Complex128], m: i32, n: i32) -> array.NdArray[complex.Complex128] {
+  match array.fromElements[complex.Complex128](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => mC([c128(0.0, 0.0)], 1, 1),
+  }
+}
+
+fn flatC(a: array.NdArray[complex.Complex128]) -> Array[complex.Complex128] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [c128(0.0, 0.0)],
+  }
+}
+
+fn c64(re: f32, im: f32) -> complex.Complex64 {
+  return complex.Complex64 { re: re, im: im };
+}
+
+fn mC64(data: Array[complex.Complex64], m: i32, n: i32) -> array.NdArray[complex.Complex64] {
+  match array.fromElements[complex.Complex64](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => mC64([c64(0.0, 0.0)], 1, 1),
+  }
+}
+
+fn flatC64(a: array.NdArray[complex.Complex64]) -> Array[complex.Complex64] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [c64(0.0, 0.0)],
+  }
+}
+
+// The sampled-bit fold at the wide complex row: every eighth cell's re
+// and im bit patterns, both xored into the one accumulator.
+fn foldC128(a: Array[complex.Complex128]) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < a.len() {
+    acc = acc ^ a[i].re.toBits() ^ a[i].im.toBits();
+    i += 8;
+  }
+  return acc;
+}
+
+// The same fold at the narrow complex row: the f32 part bits, widened.
+fn foldC64(a: Array[complex.Complex64]) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < a.len() {
+    acc = acc ^ a[i].re.toBits() as i64 ^ a[i].im.toBits() as i64;
+    i += 8;
+  }
+  return acc;
+}
+
+// The square complex LCG fill (seed 57): re and im drawn from one
+// stream, alternating, both in [-0.5, 0.5).
+fn lcgCFill(mut cells: Array[complex.Complex128], count: i32) -> unit {
+  let mut st: i32 = 57;
+  let mut i = 0;
+  while i < count {
+    st = st * 1103515245 + 12345;
+    let re = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    st = st * 1103515245 + 12345;
+    let im = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    cells[i] = c128(re, im);
+    i += 1;
+  }
+}
+
+// The square complex64 LCG fill (seed 71): the draws narrow through the
+// store law into the narrow row's parts.
+fn lcgC64Fill(mut cells: Array[complex.Complex64], count: i32) -> unit {
+  let mut st: i32 = 71;
+  let mut i = 0;
+  while i < count {
+    st = st * 1103515245 + 12345;
+    let re = ((st & 2147483647) as f64 / 2147483648.0 - 0.5) as f32;
+    st = st * 1103515245 + 12345;
+    let im = ((st & 2147483647) as f64 / 2147483648.0 - 0.5) as f32;
+    cells[i] = c64(re, im);
+    i += 1;
+  }
+}
+
+// The row-major product of an m×n complex flat with a length-n vector,
+// the chains plain f64 pairs (the walk's own multiply-add order).
+fn matvecC(
+  a: Array[complex.Complex128],
+  x: Array[complex.Complex128],
+  m: i32,
+  n: i32,
+) -> Array[complex.Complex128] {
+  let mut out: Array[complex.Complex128] = Array.new(m, c128(0.0, 0.0));
+  let mut i = 0;
+  while i < m {
+    let mut r = c128(0.0, 0.0);
+    let mut j = 0;
+    while j < n {
+      let p = a[i * n + j];
+      let xv = x[j];
+      r = c128(r.re + p.re * xv.re - p.im * xv.im, r.im + p.re * xv.im + p.im * xv.re);
+      j += 1;
+    }
+    out[i] = r;
+    i += 1;
+  }
+  return out;
+}
+
+// The Hermitian positive-definite fill at the wide complex row:
+// M·Mᴴ + n·I over the LCG complex matrix, every product chain the
+// walk's own order — the upper triangle computed independently (the
+// factorization reads one triangle, so the two never have to agree).
+fn spdHermitianFromLCG(n: i32) -> Array[complex.Complex128] {
+  let mut m: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
+  lcgCFill(m, n * n);
+  let mut sym: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
+  let mut r = 0;
+  while r < n {
+    let mut c = 0;
+    while c < n {
+      let mut acc = c128(0.0, 0.0);
+      let mut t = 0;
+      while t < n {
+        let p = m[r * n + t];
+        let q = m[c * n + t];
+        acc = c128(acc.re + p.re * q.re + p.im * q.im, acc.im + p.im * q.re - p.re * q.im);
+        t += 1;
+      }
+      sym[r * n + c] = acc;
+      c += 1;
+    }
+    r += 1;
+  }
+  let mut d = 0;
+  while d < n {
+    sym[d * n + d] = c128(sym[d * n + d].re + n as f64, sym[d * n + d].im);
+    d += 1;
+  }
+  return sym;
+}
+
+// The narrow complex row's Hermitian SPD fill: the wide product's cells
+// narrowed through the store law.
+fn spdHermitianFromLCG64(n: i32) -> Array[complex.Complex64] {
+  let wide = spdHermitianFromLCG(n);
+  let mut out: Array[complex.Complex64] = Array.new(n * n, c64(0.0, 0.0));
+  let mut i = 0;
+  while i < n * n {
+    out[i] = c64(wide[i].re as f32, wide[i].im as f32);
     i += 1;
   }
   return out;
@@ -306,6 +585,157 @@ fn main() -> i32 {
       s.eq("qr256 compact bits", 9107442582279877290i64, fold(flat64(f.qr)));
     },
     Err(e) => s.isTrue("qr256 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // ------------------------------------------- the narrow and complex rows --
+
+  // The checksum law is row-uniform: the same families instantiate the
+  // same generic bodies at every served row, so each row pins its own
+  // bit pattern under the same seeds' shape. Each family lives in its
+  // own block — one row's flats read as one group, the sources at the
+  // block's own width. The fixed-memory envelope (the ndarray leg's
+  // initialPages) names the measured need of the whole file: the
+  // build's allocation law never reuses freed cells, so the envelope
+  // covers the suites' total allocation volume, re-measured when a
+  // family grows it.
+  {
+    // The f32 row: the 128 LU solve and the 128 Cholesky ride the
+    // blocked walks (the floors are widths', not rows'), the 256 QR the
+    // GEMM-backed trailing update.
+    let n = 128;
+    let mut a: Array[f32] = Array.new(n * n, 0.0f32);
+    lcgFill32(a, n, n as f32);
+    let ones: Array[f32] = Array.new(n, 1.0f32);
+    let b = matvec32(a, ones, n, n);
+    match linalggeneric.solve(m32(a, n, n), m32(b, n, 1)) {
+      Ok(x) => s.eq("f32 lu128 solve bits", 16777214i64, fold32(flat32(x))),
+      Err(e) => s.isTrue("f32 lu128 refused: ${linalggeneric.errText(e)}", false),
+    }
+    let spd = spdFromLCG32(n);
+    match linalggeneric.cholesky(m32(spd, n, n), linalggeneric.Uplo.Lower) {
+      Ok(f) => s.eq("f32 chol128 bits", -2088167072i64, fold32(flat32(f.t))),
+      Err(e) => s.isTrue("f32 chol128 refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+  {
+    let n = 256;
+    let mut a: Array[f32] = Array.new(n * n, 0.0f32);
+    lcgFill32(a, n, n as f32);
+    match linalggeneric.qr(m32(a, n, n)) {
+      Ok(f) => {
+        s.eq("f32 qr256 rank", n, f.rank);
+        s.eq("f32 qr256 compact bits", -2035238744i64, fold32(flat32(f.qr)));
+      },
+      Err(e) => s.isTrue("f32 qr256 refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+  {
+    // The f32 row's small unblocked legs: the pivoted QR's rank reveals
+    // on an exactly zero trailing column, the lstSq basic solution.
+    let pm = 40;
+    let pn = 28;
+    let mut ap: Array[f32] = Array.new(pm * pn, 0.0f32);
+    lcgFillRect32(ap, pm, pn);
+    let mut j = 0;
+    while j < pm {
+      ap[j * pn + (pn - 1)] = 0.0;
+      j += 1;
+    }
+    match linalggeneric.qrPivot(m32(ap, pm, pn)) {
+      Ok(f) => {
+        s.eq("f32 qrp40 rank", pn - 1, f.rank);
+        s.eq("f32 qrp40 compact bits", 110145111i64, fold32(flat32(f.qr)));
+        s.eq("f32 qrp40 piv bits", 28, foldPiv(f.piv));
+      },
+      Err(e) => s.isTrue("f32 qrp40 refused: ${linalggeneric.errText(e)}", false),
+    }
+    match linalggeneric.rank(m32(ap, pm, pn)) {
+      Ok(r) => s.eq("f32 rank40 deficient", pn - 1, r),
+      Err(e) => s.isTrue("f32 rank40 refused: ${linalggeneric.errText(e)}", false),
+    }
+    let lm = 64;
+    let ln = 20;
+    let mut al: Array[f32] = Array.new(lm * ln, 0.0f32);
+    lcgFillRect32(al, lm, ln);
+    let mut xl: Array[f32] = Array.new(ln, 0.0f32);
+    lcgVec32(xl, ln);
+    let bl = matvec32(al, xl, lm, ln);
+    match linalggeneric.lstSq(m32(al, lm, ln), m32(bl, lm, 1)) {
+      Ok(sol) => {
+        s.eq("f32 ls64 rank", ln, sol.rank);
+        s.eq("f32 ls64 bits", 1058169992i64, fold32(flat32(sol.x)));
+      },
+      Err(e) => s.isTrue("f32 ls64 refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+  {
+    // The wide complex row: the 128 LU solve and the 128 Cholesky ride
+    // the kernels' complex GEMM trailing updates, the 256 QR the same
+    // GEMM-backed QR — the Hermitian fills from the seeds alone.
+    let n = 128;
+    let mut a: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
+    lcgCFill(a, n * n);
+    let mut i = 0;
+    while i < n {
+      a[i * n + i] = c128(a[i * n + i].re + n as f64, a[i * n + i].im);
+      i += 1;
+    }
+    let ones: Array[complex.Complex128] = Array.new(n, c128(1.0, 0.0));
+    let b = matvecC(a, ones, n, n);
+    match linalggeneric.solve(mC(a, n, n), mC(b, n, 1)) {
+      Ok(x) => s.eq("c128 lu128 solve bits", -9159570286099622222i64, foldC128(flatC(x))),
+      Err(e) => s.isTrue("c128 lu128 refused: ${linalggeneric.errText(e)}", false),
+    }
+    let spd = spdHermitianFromLCG(n);
+    match linalggeneric.cholesky(mC(spd, n, n), linalggeneric.Uplo.Lower) {
+      Ok(f) => s.eq("c128 chol128 bits", 102060794985969601i64, foldC128(flatC(f.t))),
+      Err(e) => s.isTrue("c128 chol128 refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+  {
+    let n = 256;
+    let mut a: Array[complex.Complex128] = Array.new(n * n, c128(0.0, 0.0));
+    lcgCFill(a, n * n);
+    let mut i = 0;
+    while i < n {
+      a[i * n + i] = c128(a[i * n + i].re + n as f64, a[i * n + i].im);
+      i += 1;
+    }
+    match linalggeneric.qr(mC(a, n, n)) {
+      Ok(f) => {
+        s.eq("c128 qr256 rank", n, f.rank);
+        s.eq("c128 qr256 compact bits", 132927046456948352i64, foldC128(flatC(f.qr)));
+      },
+      Err(e) => s.isTrue("c128 qr256 refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+  {
+    // The narrow complex row at 32: the unblocked walks' bit patterns,
+    // the Hermitian law's narrow instantiation.
+    let n = 32;
+    let mut a: Array[complex.Complex64] = Array.new(n * n, c64(0.0, 0.0));
+    lcgC64Fill(a, n * n);
+    let mut i = 0;
+    while i < n {
+      a[i * n + i] = c64(a[i * n + i].re + n as f32, a[i * n + i].im);
+      i += 1;
+    }
+    match linalggeneric.lu(mC64(a, n, n)) {
+      Ok(f) => s.eq("c64 lu32 bits", 157591319i64, foldC64(flatC64(f.lu))),
+      Err(e) => s.isTrue("c64 lu32 refused: ${linalggeneric.errText(e)}", false),
+    }
+    let spd = spdHermitianFromLCG64(n);
+    match linalggeneric.cholesky(mC64(spd, n, n), linalggeneric.Uplo.Lower) {
+      Ok(f) => s.eq("c64 chol32 bits", -2100913396i64, foldC64(flatC64(f.t))),
+      Err(e) => s.isTrue("c64 chol32 refused: ${linalggeneric.errText(e)}", false),
+    }
+    match linalggeneric.qr(mC64(a, n, n)) {
+      Ok(f) => {
+        s.eq("c64 qr32 rank", n, f.rank);
+        s.eq("c64 qr32 compact bits", 139700626i64, foldC64(flatC64(f.qr)));
+      },
+      Err(e) => s.isTrue("c64 qr32 refused: ${linalggeneric.errText(e)}", false),
+    }
   }
 
   println(s.report());

@@ -722,13 +722,18 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
 describe("ndarray test suites under the other builds", () => {
   const variants = [
     ["features: []", { features: [] }],
-    // The fixed-memory envelope: 96 pages (6 MiB) — the complex rows'
-    // Hermitian fills at the 128 blocked floor (four 256 KiB complex
-    // flats live across the Cholesky and LU legs) and the linalg engines
-    // driver's 256 QR (a 512 KiB flat beside its work copies) set the
-    // floor; the law pinned is "fixed" (no growth), not a tightness
-    // contest, so the envelope names the numeric suites' peak.
-    ["the fixed-memory build", { fixedMemory: true, initialPages: 96 }],
+    // The fixed-memory envelope: 320 pages (20 MiB) — the linalg engines
+    // driver's row families set the floor: the wide complex row's 256 QR
+    // (two 1 MiB complex flats through the walk's materialized copy),
+    // its 128 LU solve and Cholesky and the f32 row's 128/256 legs (the
+    // blocked floors are widths', not rows'). The build's allocation law
+    // never reuses freed cells — the envelope covers a suite's total
+    // allocation volume, not its live peak — and the extended engines
+    // driver measured 208 pages minimum under it (probed 2026-12-29);
+    // named at the envelope's 1.5x convention. The law pinned is "fixed"
+    // (no growth), not a tightness contest, so the envelope names the
+    // numeric suites' measured need.
+    ["the fixed-memory build", { fixedMemory: true, initialPages: 320 }],
     ["the threads build", { features: ["threads"] }],
   ];
 

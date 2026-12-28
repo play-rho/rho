@@ -789,6 +789,155 @@ fn main() -> i32 {
     Err(e) => s.isTrue("c128 strided luInto refused: ${linalggeneric.errText(e)}", false),
   }
 
+  // The in-place forms at the complex width share the caller's buffer —
+  // the same alias law the f64 battery pins, instantiated at the rows
+  // where the conjugate is not the identity. The Hermitian SPD's dyadic
+  // factor lands exactly, the observer handle reads it, and the shared
+  // factor solves its own matrix.
+  let spdInto = mC([c128(4.0, 0.0), c128(2.0, 2.0), c128(2.0, -2.0), c128(6.0, 0.0)], 2, 2);
+  match linalggeneric.cholesky(spdInto, linalggeneric.Uplo.Lower) {
+    Ok(fcopy) => {
+      let want = flatC(fcopy.t);
+      let mut inplace = mC([c128(4.0, 0.0), c128(2.0, 2.0), c128(2.0, -2.0), c128(6.0, 0.0)], 2, 2);
+      let observer = inplace;
+      match linalggeneric.choleskyInto(inplace, linalggeneric.Uplo.Lower) {
+        Ok(f) => {
+          let obs = flatC(observer);
+          let mut same = obs.len() == want.len();
+          let mut k = 0;
+          while same && k < obs.len() {
+            if !(obs[k].re == want[k].re && obs[k].im == want[k].im) {
+              same = false;
+            }
+            k += 1;
+          }
+          s.isTrue("c128 choleskyInto factors the shared buffer", same);
+          match linalggeneric.choSolve(f, mC([c128(8.0, 8.0), c128(16.0, 0.0)], 2, 1)) {
+            Ok(x) => cellsNearC(s, "c128 shared choSolve exact", x, [c128(1.0, 1.0), c128(2.0, 0.0)], 0.0),
+            Err(e) => s.isTrue("c128 shared choSolve refused: ${linalggeneric.errText(e)}", false),
+          }
+        },
+        Err(e) => s.isTrue("c128 choleskyInto refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 cholesky for the Into law refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The strided corner at the complex width: choleskyInto through a
+  // transpose view of the real symmetric dyadic — the factor writes
+  // through the view's strides, the backing buffer reads L transposed.
+  let sym4 = mC(
+    [
+      c128(4.0, 0.0),
+      c128(2.0, 0.0),
+      c128(1.0, 0.0),
+      c128(0.0, 0.0),
+      c128(2.0, 0.0),
+      c128(5.0, 0.0),
+      c128(2.5, 0.0),
+      c128(0.5, 0.0),
+      c128(1.0, 0.0),
+      c128(2.5, 0.0),
+      c128(5.25, 0.0),
+      c128(1.25, 0.0),
+      c128(0.0, 0.0),
+      c128(0.5, 0.0),
+      c128(1.25, 0.0),
+      c128(4.3125, 0.0),
+    ],
+    4,
+    4,
+  );
+  let sym4v = array.transpose(sym4);
+  let wantL64: Array[complex.Complex128] = [
+    c128(2.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(1.0, 0.0),
+    c128(2.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.5, 0.0),
+    c128(1.0, 0.0),
+    c128(2.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.0, 0.0),
+    c128(0.25, 0.0),
+    c128(0.5, 0.0),
+    c128(2.0, 0.0),
+  ];
+  match linalggeneric.choleskyInto(sym4v, linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      let mut ok = true;
+      let mut i = 0;
+      while i < 4 {
+        let mut j = 0;
+        while j < 4 {
+          match array.tryGet2(sym4, i, j) {
+            Some(c) => {
+              if !(c.re == wantL64[j * 4 + i].re && c.im == wantL64[j * 4 + i].im) {
+                ok = false;
+              }
+            },
+            None => {
+              ok = false;
+            },
+          }
+          j += 1;
+        }
+        i += 1;
+      }
+      s.isTrue("c128 choleskyInto writes the strided window", ok);
+      match linalggeneric.choSolve(
+        f,
+        mC([c128(7.0, 0.0), c128(10.0, 0.0), c128(10.0, 0.0), c128(6.0625, 0.0)], 4, 1),
+      ) {
+        Ok(x) => cellsNearC(s, "c128 strided choSolve exact", x, [c128(1.0, 0.0), c128(1.0, 0.0), c128(1.0, 0.0), c128(1.0, 0.0)], 0.0),
+        Err(e) => s.isTrue("c128 strided choSolve refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("c128 strided choleskyInto refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // qrInto shares the buffer at the complex width too: the in-place
+  // compact form's cells and tau answer the copying form's bit for bit.
+  {
+    let qcol = mC([c128(3.0, 0.0), c128(0.0, 4.0)], 2, 1);
+    match linalggeneric.qr(qcol) {
+      Ok(fcopy) => {
+        let wantQr = flatC(fcopy.qr);
+        let mut qin = mC([c128(3.0, 0.0), c128(0.0, 4.0)], 2, 1);
+        let qobs = qin;
+        match linalggeneric.qrInto(qin) {
+          Ok(f) => {
+            let obs = flatC(qobs);
+            let mut same = obs.len() == wantQr.len();
+            let mut k = 0;
+            while same && k < obs.len() {
+              if !(obs[k].re == wantQr[k].re && obs[k].im == wantQr[k].im) {
+                same = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c128 qrInto factors the shared buffer", same);
+            let mut tauSame = f.tau.len() == fcopy.tau.len();
+            k = 0;
+            while tauSame && k < f.tau.len() {
+              if !(f.tau[k].re == fcopy.tau[k].re && f.tau[k].im == fcopy.tau[k].im) {
+                tauSame = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c128 qrInto tau matches the copying form", tauSame);
+          },
+          Err(e) => s.isTrue("c128 qrInto refused: ${linalggeneric.errText(e)}", false),
+        }
+      },
+      Err(e) => s.isTrue("c128 qr for the Into law refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+
   // --- The blocked legs: the 128 Hermitian Cholesky and the 128 LU
   // solve ride the kernels' complex GEMM and hold the residual to the
   // tolerance law's multiple of the round-off unit per dimension.
@@ -980,6 +1129,102 @@ fn main() -> i32 {
       Err(e) => s.isTrue("c64 choSolve 16 refused: ${linalggeneric.errText(e)}", false),
     },
     Err(e) => s.isTrue("c64 cholesky 16 refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The in-place forms at the narrow complex row: the shared-buffer
+  // factor answers the copying form's bits and solves its own matrix.
+  {
+    let spd2 = mC64(
+      [
+        complex.Complex64 { re: 4.0, im: 0.0 },
+        complex.Complex64 { re: 2.0, im: 2.0 },
+        complex.Complex64 { re: 2.0, im: -2.0 },
+        complex.Complex64 { re: 6.0, im: 0.0 },
+      ],
+      2,
+      2,
+    );
+    match linalggeneric.cholesky(spd2, linalggeneric.Uplo.Lower) {
+      Ok(fcopy) => {
+        let want = flatC64(fcopy.t);
+        let mut inplace = mC64(
+          [
+            complex.Complex64 { re: 4.0, im: 0.0 },
+            complex.Complex64 { re: 2.0, im: 2.0 },
+            complex.Complex64 { re: 2.0, im: -2.0 },
+            complex.Complex64 { re: 6.0, im: 0.0 },
+          ],
+          2,
+          2,
+        );
+        let observer = inplace;
+        match linalggeneric.choleskyInto(inplace, linalggeneric.Uplo.Lower) {
+          Ok(f) => {
+            let obs = flatC64(observer);
+            let mut same = obs.len() == want.len();
+            let mut k = 0;
+            while same && k < obs.len() {
+              if !(obs[k].re == want[k].re && obs[k].im == want[k].im) {
+                same = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c64 choleskyInto factors the shared buffer", same);
+            match linalggeneric.choSolve(
+              f,
+              mC64(
+                [complex.Complex64 { re: 8.0, im: 8.0 }, complex.Complex64 { re: 16.0, im: 0.0 }],
+                2,
+                1,
+              ),
+            ) {
+              Ok(x) => cellsNearC64(s, "c64 shared choSolve exact", x, [complex.Complex64 { re: 1.0, im: 1.0 }, complex.Complex64 { re: 2.0, im: 0.0 }], 0.0),
+              Err(e) => s.isTrue("c64 shared choSolve refused: ${linalggeneric.errText(e)}", false),
+            }
+          },
+          Err(e) => s.isTrue("c64 choleskyInto refused: ${linalggeneric.errText(e)}", false),
+        }
+      },
+      Err(e) => s.isTrue("c64 cholesky for the Into law refused: ${linalggeneric.errText(e)}", false),
+    }
+    match linalggeneric.qr(
+      mC64([complex.Complex64 { re: 3.0, im: 0.0 }, complex.Complex64 { re: 0.0, im: 4.0 }], 2, 1),
+    ) {
+      Ok(fcopy) => {
+        let wantQr = flatC64(fcopy.qr);
+        let mut qin = mC64(
+          [complex.Complex64 { re: 3.0, im: 0.0 }, complex.Complex64 { re: 0.0, im: 4.0 }],
+          2,
+          1,
+        );
+        let qobs = qin;
+        match linalggeneric.qrInto(qin) {
+          Ok(f) => {
+            let obs = flatC64(qobs);
+            let mut same = obs.len() == wantQr.len();
+            let mut k = 0;
+            while same && k < obs.len() {
+              if !(obs[k].re == wantQr[k].re && obs[k].im == wantQr[k].im) {
+                same = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c64 qrInto factors the shared buffer", same);
+            let mut tauSame = f.tau.len() == fcopy.tau.len();
+            k = 0;
+            while tauSame && k < f.tau.len() {
+              if !(f.tau[k].re == fcopy.tau[k].re && f.tau[k].im == fcopy.tau[k].im) {
+                tauSame = false;
+              }
+              k += 1;
+            }
+            s.isTrue("c64 qrInto tau matches the copying form", tauSame);
+          },
+          Err(e) => s.isTrue("c64 qrInto refused: ${linalggeneric.errText(e)}", false),
+        }
+      },
+      Err(e) => s.isTrue("c64 qr for the Into law refused: ${linalggeneric.errText(e)}", false),
+    }
   }
 
   println(s.report());
