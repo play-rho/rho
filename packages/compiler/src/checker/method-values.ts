@@ -2,7 +2,7 @@
 
 import { Expr, FieldExpr, IdentExpr, RECOVERY_NAME } from "../ast.js";
 import { Span } from "../span.js";
-import { FnSignature, RhoType, isHeap, isInlineEnum, isSlice, isValueStruct, isVecValue, typeName } from "../types.js";
+import { FnSignature, RhoType, fieldAt, isHeap, isInlineEnum, isSlice, isValueStruct, isVecValue, typeName } from "../types.js";
 import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { BUILTIN_METHOD_NAMES, SLICE_METHOD_NAMES } from "./surfaces.js";
@@ -71,7 +71,7 @@ return class extends Base {
     if (objectType.kind === "struct" && objectType.def.view !== undefined) {
       const elem = objectType.def.view.elem;
       if (elem.kind !== "struct") return { kind: "error" };
-      const field = elem.def.fields.find((f) => f.name === expr.field);
+      const field = fieldAt(elem.def, expr.field);
       if (field === undefined) {
         this.error(
           `a '${typeName(objectType)}' view exposes the '${typeName(elem)}' fields only${elem.def.fields.length > 0 ? ` (its fields are ${elem.def.fields.map((f) => `'${f.name}'`).join(", ")})` : ""} — the view's own words are the representation, never surface`,
@@ -87,7 +87,7 @@ return class extends Base {
     // non-numeric name on a tuple is always a user error.
     if (objectType.kind === "struct" && objectType.def.isTuple) {
       const def = objectType.def;
-      const field = def.fields.find((f) => f.name === expr.field);
+      const field = fieldAt(def, expr.field);
       if (field === undefined) {
         if (/^\d+$/.test(expr.field)) {
           this.error(
@@ -164,7 +164,7 @@ return class extends Base {
       );
       return { kind: "error" };
     }
-    const field = objectType.def.fields.find((f) => f.name === expr.field);
+    const field = fieldAt(objectType.def, expr.field);
     if (field === undefined) {
       let sig = this.methods.get(typeName(objectType))?.get(expr.field);
       if (sig === undefined) {

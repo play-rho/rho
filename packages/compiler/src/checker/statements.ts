@@ -44,6 +44,7 @@ import { Span } from "../span.js";
 import {
   FIX_INDEX_SWITCH_MAX,
   FnSignature,
+  fieldAt,
   RhoType,
   FieldLayout,
   StructDef,
@@ -608,9 +609,9 @@ return class extends Base {
         // A packed-struct view: the elem's fields are the place chain's
         // types (a write `v.f = e` lands in the borrowed region).
         if (objType.def.view !== undefined && objType.def.view.elem.kind === "struct") {
-          return objType.def.view.elem.def.fields.find((f) => f.name === expr.field)?.type;
+          return fieldAt(objType.def.view.elem.def, expr.field)?.type;
         }
-        return objType.def.fields.find((f) => f.name === expr.field)?.type;
+        return fieldAt(objType.def, expr.field)?.type;
       }
       return undefined;
     }
@@ -798,7 +799,7 @@ return class extends Base {
       const step = steps[k]!;
       if (step.kind === "FieldExpr") {
         if (addressed.kind !== "struct") return false;
-        const field = addressed.def.fields.find((f) => f.name === step.field);
+        const field = fieldAt(addressed.def, step.field);
         if (field === undefined) return false;
         // Every chain step is an intermediate descent: a heap-typed one
         // reaches shared storage (the write's own field may be the twin's
@@ -1729,8 +1730,8 @@ return class extends Base {
     // (the write lands in the borrowed region at the packed offset).
     const fieldType =
       objectType.def.view !== undefined && objectType.def.view.elem.kind === "struct"
-        ? objectType.def.view.elem.def.fields.find((f) => f.name === fieldTarget.field)?.type
-        : objectType.def.fields.find((f) => f.name === fieldTarget.field)?.type;
+        ? fieldAt(objectType.def.view.elem.def, fieldTarget.field)?.type
+        : fieldAt(objectType.def, fieldTarget.field)?.type;
     if (fieldType === undefined) {
       this.error(
         `struct '${objectType.def.name}' has no field '${fieldTarget.field}'${this.didYouMean(fieldTarget.field, objectType.def.fields.map((f) => f.name))}`,

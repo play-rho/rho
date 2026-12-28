@@ -31,6 +31,7 @@ import {
   StructType,
   ValueStructMember,
   WasmVal,
+  fieldAt,
   groupTypeMembers,
   isFixArray,
   isGroupType,
@@ -289,7 +290,7 @@ return class extends Base {
       if (step.kind === "FieldExpr") {
         const objType = this.typeOf(step.object);
         if (objType.kind !== "struct" || objType.def.value === true) return undefined;
-        const field = objType.def.fields.find((f) => f.name === step.field);
+        const field = fieldAt(objType.def, step.field);
         if (field === undefined || field.size === 0) return undefined;
         const temp = this.newTemp(field.type, "mutRecvStep");
         this.emit({
@@ -451,7 +452,7 @@ return class extends Base {
       // object — no pointer step to borrow; the value-struct machinery
       // resolves those chains.
       if (objType.def.value === true) return undefined;
-      const field = objType.def.fields.find((f) => f.name === expr.field);
+      const field = fieldAt(objType.def, expr.field);
       if (field === undefined || field.size === 0 || !field.heap) return undefined;
       const temp = this.newTemp(field.type, "elemPlaceStep");
       this.emit({

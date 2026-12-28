@@ -37,6 +37,7 @@ import {
   StructType,
   TYPE_TAG_OFFSET,
   WasmVal,
+  fieldAt,
   groupTypeMembers,
   isFixArray,
   isHeap,
@@ -536,7 +537,7 @@ return class extends Base {
       if (viewTemp === undefined) return undefined;
       return { kind: "viewField", viewTemp, elem, start: span.start, count: span.count };
     }
-    const field = objType.def.fields.find((f) => f.name === target.field);
+    const field = fieldAt(objType.def, target.field);
     if (field === undefined) return undefined;
     // An unboxed-struct element's field place rides FIRST: the chain may
     // address the element's own fields or descend into an inline value-struct
@@ -684,7 +685,7 @@ return class extends Base {
         continue;
       }
       if (addressed.kind !== "struct") return undefined;
-      const field = addressed.def.fields.find((f) => f.name === step.field);
+      const field = fieldAt(addressed.def, step.field);
       if (field === undefined || field.size === 0) return undefined;
       // A heap-typed field keeps boxed semantics: only the TARGET field may
       // be one (the whole-field write releases the old word); a deeper chain
@@ -992,7 +993,7 @@ return class extends Base {
           offDelta += members[span.start]!.offset;
           slotBytes = members[span.start]!.size;
           memberDelta += span.start;
-          addressed = def.fields.find((f) => f.name === step.field)!.type;
+          addressed = fieldAt(def, step.field)!.type;
         } else {
           if (!isFixArray(addressed)) return undefined;
           const innerFa = addressed.def.fixArray!;
@@ -1418,7 +1419,7 @@ return class extends Base {
     if (expr.kind !== "FieldExpr") return undefined;
     const objType = this.typeOf(expr.object);
     if (objType.kind !== "struct") return undefined;
-    const field = objType.def.fields.find((f) => f.name === expr.field);
+    const field = fieldAt(objType.def, expr.field);
     if (field === undefined) return undefined;
     if (isValueStruct(objType)) {
       // Another group step: recurse; this field's first member sits at the

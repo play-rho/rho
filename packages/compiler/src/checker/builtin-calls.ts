@@ -20,7 +20,7 @@ import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.
 import type { CheckerCtor } from "./core.js";
 import { staticStringLiteral } from "./diverges.js";
 import { unescapeStringLiteral } from "../lexer.js";
-import { valueStructFieldSpan } from "../types.js";
+import { structFieldIndex, valueStructFieldSpan } from "../types.js";
 import { ATOMIC_PRIMITIVES, RAW_PRIMITIVES } from "./naming-lints.js";
 import { BuiltinCallInfo } from "./records.js";
 import { SIMD_FAMILY_CONVERSIONS, SIMD_FAMILY_SPLATS, isSimdFamilyHead, simdFamilyHeadOf } from "./surfaces.js";
@@ -565,7 +565,7 @@ return class extends Base {
       return undefined;
     }
     const fields = t.def.fields;
-    const fieldIndex = fields.findIndex((f) => f.name === fieldName);
+    const fieldIndex = structFieldIndex(t.def, fieldName);
     if (fieldIndex === -1) {
       const known = fields.map((f) => `'${f.name}'`).join(", ");
       this.error(

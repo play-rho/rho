@@ -242,6 +242,15 @@ export interface StructDef {
    * field list never changes after layout, so the memo never goes stale.
    */
   byName?: Map<string, number>;
+  /**
+   * Lazy byte-offset -> field memo over `fields`, built on first lookup by
+   * `fieldAtOffset`. The RC passes ask which field a `storeField` targets
+   * from the instruction's offset alone; the memo turns that per-store linear
+   * scan into an O(1) lookup on wide structs. First-occurrence semantics
+   * match `fields.find(f => f.offset === offset)`. The field list never
+   * changes after layout, so the memo never goes stale.
+   */
+  byOffset?: Map<number, FieldLayout>;
 }
 
 /** Storage of one payload slot inside an enum variant. */
@@ -321,6 +330,15 @@ export interface EnumDef {
   typeArgs?: RhoType[];
   /** The constant arguments of the instantiation — see StructDef.constArgs. */
   constArgs?: (ConstArgValue | undefined)[];
+  /**
+   * Lazy variant-name -> variant-index memo over `variants`, built on first
+   * lookup by `enumVariantIndex`. Variant patterns and constructors resolve
+   * by name; the memo turns the per-resolution linear scan into an O(1)
+   * lookup, so a match or constructor set over every variant is linear
+   * instead of quadratic. The variant list never changes after layout, so
+   * the memo never goes stale.
+   */
+  variantByName?: Map<string, number>;
 }
 
 /**
@@ -1646,6 +1664,57 @@ export function structFieldIndex(def: StructDef, name: string): number {
       if (!byName.has(fieldName)) byName.set(fieldName, i);
     }
     def.byName = byName;
+  }
+  const index = byName.get(name);
+  return index === undefined ? -1 : index;
+}
+
+/**
+ * The first field named `name` in `def.fields`, or undefined when absent —
+ * the memoized form of `def.fields.find(f => f.name === name)` that every
+ * by-name field lookup outside struct literals routes through. Backed by
+ * `structFieldIndex`'s lazy `byName` memo, so a read/write over a wide struct
+ * is O(1) per access instead of a linear scan per field expression.
+ */
+export function fieldAt(def: StructDef, name: string): FieldLayout | undefined {
+  const index = structFieldIndex(def, name);
+  return index === -1 ? undefined : def.fields[index];
+}
+
+/**
+ * The first field at byte offset `offset` in `def.fields`, or undefined when
+ * absent — the memoized form of `def.fields.find(f => f.offset === offset)`
+ * behind the RC passes' per-store field question. Backed by the def's lazy
+ * `byOffset` memo: O(F) once, O(1) afterwards, so a store into a wide struct
+ * costs O(1) instead of a linear scan.
+ */
+export function fieldAtOffset(def: StructDef, offset: number): FieldLayout | undefined {
+  let byOffset = def.byOffset;
+  if (byOffset === undefined) {
+    byOffset = new Map<number, FieldLayout>();
+    for (const field of def.fields) {
+      if (!byOffset.has(field.offset)) byOffset.set(field.offset, field);
+    }
+    def.byOffset = byOffset;
+  }
+  return byOffset.get(offset);
+}
+
+/**
+ * Index of the first variant named `name` in `def.variants`, or -1 when
+ * absent — the same first-occurrence semantics as scanning with `findIndex`,
+ * backed by the def's lazy `variantByName` memo: O(V) once, O(1) afterwards,
+ * so a full-variant match or constructor set is linear instead of quadratic.
+ */
+export function enumVariantIndex(def: EnumDef, name: string): number {
+  let byName = def.variantByName;
+  if (byName === undefined) {
+    byName = new Map<string, number>();
+    for (let i = 0; i < def.variants.length; i++) {
+      const variantName = def.variants[i]!.name;
+      if (!byName.has(variantName)) byName.set(variantName, i);
+    }
+    def.variantByName = byName;
   }
   const index = byName.get(name);
   return index === undefined ? -1 : index;

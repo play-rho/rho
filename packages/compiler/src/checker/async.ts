@@ -24,7 +24,7 @@ import {
   TryExpr,
 } from "../ast.js";
 import { Span } from "../span.js";
-import { RhoType, StructDef, StructType, layoutStructFields, typeName } from "../types.js";
+import { RhoType, StructDef, StructType, fieldAt, layoutStructFields, typeName } from "../types.js";
 import type { CheckerCtor } from "./core.js";
 
 /** One await site of an async fn, in walk order (site k = index k-1). */
@@ -486,7 +486,7 @@ return class extends Base {
   /** The delivered type of a future operand: the frame's result field. */
   futureDeliveredType(frameType: RhoType): RhoType {
     const def = (frameType as StructType).def;
-    const field = def.fields.find((f) => f.name === "__result");
+    const field = fieldAt(def, "__result");
     return field !== undefined ? field.type : this.ctx.unit;
   }
 

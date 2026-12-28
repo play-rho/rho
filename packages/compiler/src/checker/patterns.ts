@@ -31,6 +31,7 @@ import { Span } from "../span.js";
 import {
   EnumType,
   RhoType,
+  enumVariantIndex,
   isFixArray,
   isHeap,
   isSlice,
@@ -43,6 +44,7 @@ import type { CheckerCtor } from "./core.js";
 import {
   ExhaustBudget,
   UnreachableState,
+  bucketVariantCoverage,
   coversWholeType,
   foldCoverer,
   isMatchableScrutinee,
@@ -50,7 +52,6 @@ import {
   matrixCovers,
   orBindings,
   unreachableByEarlier,
-  variantJointlyCovered,
   witnessText,
 } from "./coverage.js";
 import { exprDiverges } from "./diverges.js";
@@ -287,10 +288,24 @@ return class extends Base {
       const def = scrutineeType.def;
       const missing: string[] = [];
       const budget: ExhaustBudget = { left: 20000 };
-      def.variants.forEach((variant, index) => {
-        const fullyCovered = variantJointlyCovered(covering, index, def, budget);
-        if (!fullyCovered) missing.push(variant.name);
-      });
+      const buckets = bucketVariantCoverage(covering, def);
+      if (!buckets.total) {
+        for (let index = 0; index < def.variants.length; index++) {
+          const variant = def.variants[index]!;
+          const rows = buckets.rows[index]!;
+          let fullyCovered: boolean;
+          if (rows.length === 0) {
+            fullyCovered = false;
+          } else if (variant.payloads.length === 0) {
+            // A payloadless variant's payload matrix is empty, so any
+            // covering row (even the empty row) covers it.
+            fullyCovered = true;
+          } else {
+            fullyCovered = matrixCovers(rows, [...variant.payloads], budget) === true;
+          }
+          if (!fullyCovered) missing.push(variant.name);
+        }
+      }
       if (missing.length > 0) {
         this.error(
           this.exhaustiveMessage(
@@ -981,7 +996,7 @@ return class extends Base {
       // imported module's enum must be matched through qualified patterns.
       const directIdx =
         this.variantVisibleInModule(def)
-          ? def.variants.findIndex((v) => v.name === pattern.name)
+          ? enumVariantIndex(def, pattern.name)
           : -1;
       if (directIdx !== -1) {
         const variant = def.variants[directIdx]!;
@@ -1179,7 +1194,7 @@ return class extends Base {
         targetDef = named.def;
       }
     }
-    const index = targetDef.variants.findIndex((v) => v.name === pattern.variantName);
+    const index = enumVariantIndex(targetDef, pattern.variantName);
     if (index === -1) {
       this.error(
         this.noVariantMessage(targetDef.name, pattern.variantName, targetDef.variants),

@@ -715,6 +715,65 @@ export function variantJointlyCovered(
 }
 
 /**
+ * The per-variant coverage rows of a match's covering arms: one row list per
+ * variant index (already padded to the variant's payload arity — the exact
+ * rows `specializeVariant` produces with an empty tail), plus `total` when
+ * any covering arm is a `_`/binding — directly or under an `or`/`at` — which
+ * covers every variant at once. Built in one walk over the arms, so the
+ * exhaustiveness question no longer re-walks and re-allocates every arm for
+ * every variant (O(variants * arms) -> O(variants + arms)).
+ */
+export interface VariantCoverageBuckets {
+  total: boolean;
+  rows: MatrixRow[][];
+}
+
+/** Add the rows one covering pattern contributes to its variant's bucket;
+ * answers true when the pattern covers every variant (a `_`/binding, possibly
+ * inside an `or`/`at`). */
+function bucketVariantRows(info: PatternInfo, def: EnumDef, rows: MatrixRow[][]): boolean {
+  switch (info.kind) {
+    case "wildcard":
+    case "bind":
+      return true;
+    case "at":
+      return bucketVariantRows(info.inner, def, rows);
+    case "or":
+      for (const alt of info.alts) {
+        if (bucketVariantRows(alt, def, rows)) return true;
+      }
+      return false;
+    case "variant": {
+      if (info.def !== def) return false;
+      const payloads = def.variants[info.variantIndex]!.payloads;
+      rows[info.variantIndex]!.push(
+        payloads.map((_payload, slot) => info.fields[slot] ?? ({ kind: "wildcard" } as PatternInfo)),
+      );
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Bucket covering patterns by the variant they match, in arm order:
+ * `total` when any pattern (through `or`/`at`) is a wildcard or binding,
+ * otherwise `rows[index]` holds the specialized rows for variant `index`.
+ */
+export function bucketVariantCoverage(patterns: PatternInfo[], def: EnumDef): VariantCoverageBuckets {
+  const rows: MatrixRow[][] = def.variants.map(() => []);
+  let total = false;
+  for (const p of patterns) {
+    if (bucketVariantRows(p, def, rows)) {
+      total = true;
+      break;
+    }
+  }
+  return { total, rows };
+}
+
+/**
  * The printed shape of a witness entry: `_`, a bool literal, a variant with
  * its payload shapes, a tuple's parenthesized elements, a fixed array's
  * bracketed elements, or a struct with its field shapes. Names only what

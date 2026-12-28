@@ -38,6 +38,7 @@ import {
   FnSignature,
   PrimType,
   RhoType,
+  enumVariantIndex,
   isFormattable,
   isHeap,
   isVecValue,
@@ -1259,7 +1260,7 @@ return class extends Base {
           expected.def.genericBase === enumName
         ) {
           const def = expected.def;
-          const index = def.variants.findIndex((v) => v.name === variantName);
+          const index = enumVariantIndex(def, variantName);
           if (index === -1) {
             this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
             return undefined;
@@ -1283,7 +1284,7 @@ return class extends Base {
         expected.def.genericBase === enumName
       ) {
         const def = expected.def;
-        const index = def.variants.findIndex((v) => v.name === variantName);
+        const index = enumVariantIndex(def, variantName);
         if (index === -1) {
           this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
           return undefined;
@@ -1301,7 +1302,7 @@ return class extends Base {
           enumName === "Option"
             ? this.ctx.getOrCreateOption(this.ctx.i32).def
             : this.ctx.getOrCreateResult(this.ctx.i32, this.ctx.i32).def;
-        const index = def.variants.findIndex((v) => v.name === variantName);
+        const index = enumVariantIndex(def, variantName);
         if (index === -1) {
           this.error(this.noVariantMessage(enumName, variantName, def.variants), span);
           return undefined;
@@ -1315,7 +1316,7 @@ return class extends Base {
       // the argument, never a function of what the site annotated.
       if (enumName === "TrapKind") {
         const def = this.ctx.getOrCreateTrapKind().def;
-        const index = def.variants.findIndex((v) => v.name === variantName);
+        const index = enumVariantIndex(def, variantName);
         if (index === -1) {
           this.error(this.noVariantMessage(enumName, variantName, def.variants), span);
           return undefined;
@@ -1336,7 +1337,7 @@ return class extends Base {
       );
       return undefined;
     }
-    const index = type.def.variants.findIndex((v) => v.name === variantName);
+    const index = enumVariantIndex(type.def, variantName);
     if (index === -1) {
       this.error(this.noVariantMessage(enumName, variantName, type.def.variants), span);
       return undefined;

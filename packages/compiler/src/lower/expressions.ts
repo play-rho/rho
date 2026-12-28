@@ -19,6 +19,7 @@ import {
 import {
   RhoType,
   WasmVal,
+  fieldAt,
   groupTypeMembers,
   isGroupType,
   isHeap,
@@ -351,7 +352,7 @@ return class extends Base {
         if (isPackedView(objType) && objType.def.view !== undefined) {
           const elem = objType.def.view.elem;
           if (elem.kind !== "struct") return;
-          const field2 = elem.def.fields.find((f) => f.name === expr.field);
+          const field2 = fieldAt(elem.def, expr.field);
           if (field2 === undefined) return;
           const viewT = this.evalToTemp(expr.object, "viewVal");
           if (viewT === undefined) return;
@@ -389,7 +390,7 @@ return class extends Base {
         // groupGet copies them, no memory access, no RC traffic. A nested
         // group field (`p.a`) fills the destination group member slot by
         // slot, with the destination's own index in `dstMember`.
-        const field = objType.def.fields.find((f) => f.name === expr.field);
+        const field = fieldAt(objType.def, expr.field);
         if (field === undefined || field.size === 0) return;
         if (isValueStruct(objType)) {
           const objTemp = this.evalToTemp(expr.object, "fieldBase");
@@ -637,7 +638,7 @@ return class extends Base {
     const info = unboxedArrayElem(arrType.elem);
     if (info === undefined) return false;
     const elem = arrType.elem;
-    const field = elem.def.fields.find((f) => f.name === expr.field);
+    const field = fieldAt(elem.def, expr.field);
     if (field === undefined) return false;
     const span = valueStructFieldSpan(elem.def, field.name);
     if (span === undefined || span.count === 0) return false;
