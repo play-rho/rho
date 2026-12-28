@@ -256,9 +256,27 @@ export function generate(record) {
         }
       }
 
-      // Floor 3: the Rust-wasm band (compute-heavy rows, pending).
+      // Floor 3: the Rust-wasm band (compute-heavy rows). A record that
+      // carries the prebuilt lab/rust phase's readings judges the row's
+      // whole call against its reference arm at the 1.5x bar (the
+      // release gate's existing law value); without them the row stays
+      // reference pending — the band is never claimed where the record
+      // has no measured reference.
       let referenceNote = "judged against JS TypedArray and the plain-loop twin only (no like-for-like Rust reference for this path — the record says so)";
-      if (isComputeHeavy) referenceNote = "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record";
+      let referenceValue = null;
+      let referenceVerdict = null;
+      let rustMs;
+      if (isComputeHeavy) {
+        const rustReading = fam.rust?.mins?.[bulkId];
+        if (rustReading && Number.isFinite(rustReading.ms) && Number.isFinite(offMs) && offMs > 0) {
+          rustMs = rustReading.ms;
+          referenceValue = offMs / rustReading.ms;
+          referenceVerdict = referenceValue <= 1.5 ? "pass" : "miss";
+          referenceNote = `${referenceValue.toFixed(3)}x ${referenceVerdict} against the 1.5x bar (the SIMD-off arm over the prebuilt lab/rust reference)`;
+        } else {
+          referenceNote = "reference pending — the Rust-wasm band (floor 3) is a later wave; this row carries no Rust reference this record";
+        }
+      }
 
       // Floor 6: the storage conversions (no promise).
       let conversionVerdict = "n/a";
@@ -328,8 +346,9 @@ export function generate(record) {
           conversion: { verdict: conversionVerdict },
           mixed: { verdict: mixedVerdict },
           reference: referenceNote,
+          ...(referenceValue !== null ? { referenceBar: 1.5, referenceValue, referenceVerdict } : {}),
         },
-        ms: { off: offMs, on: onMs, js: jsMs, wasmtimeOff: wt?.off, wasmtimeOn: wt?.on },
+        ms: { off: offMs, on: onMs, js: jsMs, wasmtimeOff: wt?.off, wasmtimeOn: wt?.on, ...(rustMs !== undefined ? { rust: rustMs } : {}) },
       });
     }
   }
@@ -437,7 +456,13 @@ function renderMarkdown(contract) {
     if (r.verdicts.smallArray.verdict !== "n/a") other.push(`small: ${r.verdicts.smallArray.verdict}`);
     if (r.verdicts.conversion.verdict !== "n/a") other.push(`conv: ${r.verdicts.conversion.verdict}`);
     if (r.verdicts.mixed.verdict !== "n/a") other.push(`mixed: ${r.verdicts.mixed.verdict}`);
-    const verdict = r.computeHeavy ? "reference pending (Rust band)" : r.verdicts.parity.verdict === "pass" && (!r.declared.accelerated || r.verdicts.gain.verdict.startsWith("pass")) ? "promise rows met" : "see columns";
+    const verdict = r.computeHeavy
+      ? r.verdicts.referenceValue !== undefined
+        ? `${r.verdicts.referenceValue.toFixed(3)}x ${r.verdicts.referenceVerdict} (rust band)`
+        : "reference pending (Rust band)"
+      : r.verdicts.parity.verdict === "pass" && (!r.declared.accelerated || r.verdicts.gain.verdict.startsWith("pass"))
+        ? "promise rows met"
+        : "see columns";
     lines.push(`| ${r.family} | ${r.op} | ${r.dtype} | ${r.class} | ${r.bulk} | ${parity} | ${gain} | ${gainWT} | ${r.verdicts.smallArray.verdict === "n/a" ? "n/a" : r.verdicts.smallArray.verdict} | ${other.join("; ") || "n/a"} | ${verdict} |`);
   }
   lines.push("");

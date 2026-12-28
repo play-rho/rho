@@ -1,0 +1,120 @@
+{
+  "record": "perf-rustref — the compute-heavy band's Rust-wasm reference: kernels built, verified, and wired; no contract verdict stamped",
+  "date": "2026-12-29",
+  "scope": "item 173's compute-heavy band (GEMM, convolution, the quantized and mixed-precision GEMM, the FFT, the dense factorizations and solves): the Rust-wasm reference arms the contract's floor 3 judges against. This record names the toolchain, the crate state, the exactness law, and the verification; it does NOT measure rho and does NOT stamp any verdict — every contract row still reads `reference pending` in the committed perf-census record until the post-flip matrix wave times the band.",
+  "toolchain": {
+    "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+    "cargo": "cargo 1.92.0 (344c4567c 2025-10-21)",
+    "targetsInstalled": ["aarch64-apple-darwin", "wasm32-unknown-unknown", "wasm32-wasip1", "wasm32-wasip2", "x86_64-pc-windows-msvc"],
+    "notes": "the existing lab/rust recipe builds wasm32-unknown-unknown (not wasip1); every cargo command ran under the memory-bounded runner (memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 900), alone"
+  },
+  "crate": {
+    "path": "lab/rust",
+    "name": "lab_kernels 0.1.0 (edition 2021, crate-type cdylib, std only — no crates.io dependencies, Cargo.lock unchanged in content: one package, no deps)",
+    "cargoLockSha256": "00f0acaae01ead3177eceb3f586d0220e48962c7173eac85d73412ec5bc7b55b",
+    "sources": {
+      "lib.rs": "b1e0691bcaafce97d4c7c077822f75c07a5492d9f2d45c12b0994471fbe231fd",
+      "perfref.rs (the new reference kernels + their known-answer tests)": "402e3f512e0c5b802e479ebcc1216f652d3acc619d5ebae3258dcb08d4bbb67d"
+    },
+    "build": "cargo build --release --offline --target wasm32-unknown-unknown (profile.release opt-level = 3, the Cargo.toml's committed profile; no LTO, no flags beyond the recipe)",
+    "prebuilt": {
+      "path": "lab/rust/prebuilt/lab-kernels.wasm",
+      "bytes": 51082,
+      "sha256": "546597c67dd94c153a548a573315c5b4b1b543ad66a17d34d88b6fe57147b3f5",
+      "convention": "the prebuilt module is the git-tracked copy the tests fall back to (lab/rust/.gitignore excludes target/ and negates the prebuilt file); refreshed from this build"
+    },
+    "instantiation": "empty import object ({}), same as before; the new exports add no imports"
+  },
+  "exactnessLaw": {
+    "statement": "Each Rust kernel's float evaluation order is its own: sequential IEEE-754 operations in source order — no reassociation (LLVM may not reassociate FP without fast-math), no fused multiply-add (Rust never contracts implicitly; wasm32-unknown-unknown emits separate f32.mul/f32.add), f64 for the wide accumulations, f32 at the stores the census law names. This is the baseline's own exactness law, deliberately NOT bit-slaved to the rho line — the reference is a correctness-and-speed yardstick.",
+    "perFamily": {
+      "gemm f64/f32": "i-k-j walk with a zeroed output per rep: the per-cell accumulation order is the plain p-loop's (0 + t0 + t1 + ... in ascending k), so the checksums are expected bit-identical to the census line; pinned by a bit-equality test against an independently spelled naive triple loop (f64) and a 2e-4-absolute tolerance test against a wide f64 reference (f32, the k·eps accumulated-rounding room).",
+      "fir / conv2d valid+same f32": "wide f64 accumulation over the taps in ascending order with one round-to-f32 at the store, exactly the census row's law; bit-identical expected and pinned bit-for-bit against a naive walk over LCG inputs.",
+      "mixed-precision GEMM f16/bf16": "decode, f32 multiply-accumulate per step (no fusion), RNE encode at the store; the codecs are bit-for-bit transcriptions of the compiler's inline lowering (packages/compiler/src/lower/halffloat.ts). Bit-identical expected.",
+      "FFT complex128": "iterative radix-2 Cooley-Tukey; the twiddle tables come from Rust's libm cos/sin, which may differ from V8's Math.cos/sin by an ulp — the one deliberate numeric difference, covered by the row's tolerance (the census fft rows already ride the tolerance, never bit identity). The LCG fill re-seeds from the row's seed every rep, the census row's own counting basis.",
+      "LU (partial pivot) / Cholesky / QR f64": "the census twins' operation order spelled in Rust (pivot on strict >, back substitution in reverse row order); IEEE divide and sqrt are exactly rounded, so bit-identical expected. QR is Householder without column pivoting over a tall panel — no census row this wave; carried for the band's factorization/solve rows (item 188's surface)."
+    }
+  },
+  "kernels": [
+    { "export": "rk_gemm_f64", "work": "row-major dense GEMM, f64, i-k-j walk, z caller-provided", "rows": ["kernels-gemm.matmul-f64-64", "kernels-gemm.matmul-f64-128", "kernels-gemm.matmul-f64-ns", "kernels-gemm.plain-loop-f64-64", "ndarray matmul f64 rows"] },
+    { "export": "rk_gemm_f32", "work": "row-major dense GEMM, f32 storage and f32 accumulation per step", "rows": ["kernels-gemm.matmulF32-64", "kernels-gemm.matmulF32-128", "kernels-gemm.matmulF32-rem", "ndarray matmul f32 rows"] },
+    { "export": "rk_fir_f32", "work": "full FIR convolution, nt taps x ns samples, wide f64 accumulation", "rows": ["kernels-conv-f32.fir-32x4096"] },
+    { "export": "rk_conv2d_valid_f32", "work": "valid 2-D convolution, wide f64 accumulation", "rows": ["kernels-conv-f32.conv2dValid-64x64x3x3", "kernels-conv-f32.conv2dValid-128x128x3x3"] },
+    { "export": "rk_conv2d_same_f32", "work": "same-mode 2-D convolution (out-of-image taps contribute nothing)", "rows": ["kernels-conv-f32.conv2dSame-64x64x5x5"] },
+    { "export": "rk_gemm_f16 / rk_gemm_bf16", "work": "mixed-precision GEMM over u16 pattern buffers, f32 MAC per step, RNE store", "rows": ["kernels-mixed.gemmF16-64", "kernels-mixed.gemmBf16-64"] },
+    { "export": "rk_fft_twiddles / rk_fft_c128", "work": "plan construction (twiddles + bit-reversal, outside the window) and the in-place transform with the LCG fill inside the window per rep", "rows": ["ndarray-fft.transformC128-64/1024/4096/16384"] },
+    { "export": "rk_lu_solve_f64", "work": "LU with partial pivoting + forward/back substitution, per-rep restore inside the window", "rows": ["ndarray linalg lu-solve rows (m keyed by cells: 4096 -> 64, 16384 -> 128)"] },
+    { "export": "rk_chol_solve_f64", "work": "Cholesky L·Lᵀ + forward/back solve over a fixed SPD matrix", "rows": ["ndarray linalg cholesky-solve rows"] },
+    { "export": "rk_qr_solve_f64", "work": "Householder QR (tall, no column pivoting) + triangular least-squares solve", "rows": ["(no census row this wave — carried for the band's item-188 rows)"] },
+    { "export": "rk_reset / rk_alloc / rk_arena_ptr / rk_result_ptr", "work": "the 16 MiB bump arena the harness allocates input/output buffers from (16-byte aligned, offsets relative to rk_arena_ptr) and the two-word result block (checksum, last cell)" }
+  ],
+  "knownAnswerChecks": {
+    "runner": "cargo test (native, debug profile) — 19 tests, all passing, every cargo command bounded and alone",
+    "tolerances": {
+      "gemm f64 hand cases (2x2 and 2x3x4 integer matrices)": "exact equality (integers are exact in f64)",
+      "gemm f64 order pin (64^3 LCG vs an independently spelled naive triple loop)": "bit-equal (the walk IS the naive order)",
+      "gemm f32 hand case": "exact (small integers exact in f32)",
+      "gemm f32 64^3 LCG vs a wide f64 reference": "worst |z - ref| <= 2e-4 absolute (the k=64 f32 accumulated-rounding room; the measured worst sits near 1.5e-4; per-cell relative alone is the wrong yardstick under cancellation)",
+      "fir / conv2d hand cases": "exact (integer inputs exact in f32), full output arrays asserted",
+      "conv LCG order pin (16x16 same-mode vs naive walk)": "bit-equal",
+      "f16 codec pins": "decode/encode boundary values exact (1.0, 0.5, 2^-14, 2^-24, 65504, overflow to infinity, negative zero, NaN); decode∘encode is the identity over every non-NaN pattern",
+      "bf16 codec pins": "1.0, -0.0, the RNE tie laws (lo < 0x8000 down, tie with even hi stays, tie with odd hi up), overflow to infinity; identity over every non-NaN pattern",
+      "mixed GEMM hand case (values exact in f16/bf16, products/sums exact in f32)": "exact product arrays and checksums, cell pinned 0",
+      "fft impulse (n=8)": "|re - 1| <= 1e-12, im = 0",
+      "fft known DFT ([1,2,3,4] at n=4)": "|X[k] - hand value| <= 1e-9 (the twiddle ulp room)",
+      "fft Parseval (n=1024 LCG)": "sum|x|^2 vs sum|X|^2/n within 1e-10 relative",
+      "fft arm checksum (2 reps)": "matches the re-seeded per-rep bin-0 sum within 1e-6 relative",
+      "LU hand cases (integer solves, one pivot-forcing)": "|x - hand| <= 1e-12",
+      "LU residual (LCG SPD 64 and 128)": "||Ax - b||_inf <= 1e-8 * ||b||_inf",
+      "Cholesky hand case (L and x hand-factored)": "|L - hand| <= 1e-12, |x - hand| <= 1e-12",
+      "Cholesky residual (LCG SPD 128)": "||L·Lᵀ - A||_inf <= 1e-10 * ||A||_inf and ||Ax - b||_inf <= 1e-8 * ||b||_inf",
+      "QR hand case (3x2 rank-2 least squares)": "|x - [1,1]| <= 1e-12, R upper-triangular, |R00·R11| = sqrt(3) within 1e-12 (AᵀA = RᵀR)",
+      "QR residual (square SPD 64)": "||Ax - b||_inf <= 1e-8 * ||b||_inf",
+      "arena": "16-byte alignment, -1 on exhaustion, recovery after reset"
+    }
+  },
+  "verification": {
+    "statement": "Every mapped arm was verified END TO END against its JS twin through the real harness path (node lab/perf-system/rustarms.mjs, the same fill helpers, seeds, and rep counts the census rows ride): 29 readings over the 7 compute-heavy families, 29 OK, 0 fail, 0 absent. The gemm, convolution, mixed-precision, and linalg checksums verified BIT-IDENTICAL to the JS twins; the FFT rows verified within the house 1e-6 relative law.",
+    "law": "verifyJs's house law: |a - b| <= max(1e-6, |b| * 1e-6) on ck and cell; the prebuilt module's sha256 rides the harness's load record",
+    "coverage": {
+      "kernels-conv-f32": 4,
+      "kernels-gemm": 7,
+      "kernels-mixed": 2,
+      "ndarray-numeric-f64 (matmul)": 2,
+      "ndarray-numeric-f32 (matmul)": 2,
+      "ndarray-fft": 4,
+      "ndarray-linalggeneric-f64": 8
+    }
+  },
+  "wiring": {
+    "rustarms": "lab/perf-system/rustarms.mjs — the loader (reads the prebuilt, answers the arena/view/result plumbing and the sha256), the per-row arm table (keyed by family id, with aliases for the committed record's pre-consolidation ids ndarray-dense-f64 / ndarray-densef32-f32 / ndarray-linalg-f64), the row verifier (verifyRow, the 1e-6 law), and the calibrated interleaved min-of-rounds timer (measureRow, the census's V8 law: warm-up passes, min-of-rounds, one calibrationReading between rounds, a round past the 1.8 burst bar poisoned and retried).",
+    "censusFlags": "node lab/perf-system/census.mjs --rustRef runs the phase inside a full census; --rustOnly <record.json> measures ONLY the rust arms against a committed record (the rho readings stay exactly as committed) and regenerates the contract; --rustWasm <path> points at a non-default module; the phase verifies every mapped row's checksum against its JS twin BEFORE timing and throws on a divergence (a bug, never a rounding story).",
+    "contractRendering": "a record that carries the phase's readings judges each compute-heavy row's SIMD-off arm against its rust arm at the 1.5x bar (verdicts.reference names the ratio and pass/miss; ms carries the rust reading); a record without them renders `reference pending` BYTE-IDENTICAL to before (pinned: the generator's output over the committed perf-census.json is unchanged by this wiring).",
+    "testLeg": "tools/perfsystem.test.mjs gains the rust-reference leg: the standalone verify must read fail=0 over every mapped row."
+  },
+  "findings": [
+    {
+      "finding": "lab/perf-system/jsarms.mjs's encodeF16Bits spelled the f16 subnormal band's rounding cut as 125 - exp against the compiler's inline law (packages/compiler/src/lower/halffloat.ts spells s = 126 - exp, the generalized RNE trick) — an off-by-one that doubled every f16 subnormal on re-encode. It hid inside the census value law's 1e-6 relative tolerance (subnormal codes contribute ~1e-9 of the bit-pattern checksums). Fixed this wave in the twin (and mirrored in the Rust reference, which follows the compiler's law); the compiler itself was always right; the committed census record's convert-row js checksums predate the fix by a hair inside that same tolerance and were not touched.",
+      "severity": "harness twin transcription bug, corrected",
+      "rows": ["kernels-convert f32ToF16's JS twin values; no wired row's checksum law affected"]
+    },
+    {
+      "finding": "tools/perfsystem.test.mjs's smoke leg fails to compile the ndarray-numeric-f32 family at this tree's master tip (e01398672) WITHOUT this lane's changes — verified by stashing: 'complex.Complex128 does not implement protocol.Cell' against array.NdArray/storage.NdStorage, the ndarray generic face's complex support drifted against the compiler's protocol bounds in the merge wave. Pre-existing; the census-smoke surface belongs to the matrix lane's re-take, not this lane.",
+      "severity": "pre-existing red on the touched test file, reported not fixed"
+    },
+    {
+      "finding": "The committed perf-census record's family ids (ndarray-dense-f64, ndarray-densef32-f32, ndarray-linalg-f64) predate the registry's consolidated ids (ndarray-numeric-f64, ndarray-numeric-f32, ndarray-linalggeneric-f64) — the pre-existing drift the census --check already reports at master tip. The rust phase keys its per-config readings by the ids the record itself carries (its configs' cfgIds), so a --rustOnly pass over the committed record leaves the renamed families' rows reference pending; the post-flip matrix re-take writes both under the current ids and aligns them exactly. The arm table answers under both spellings.",
+      "severity": "pre-existing record drift, named for the matrix lane"
+    },
+    {
+      "finding": "The census's compute-heavy class set (matmul, convolution, fft, linalg, mixed-gemm) carries no quantized-GEMM row: kernels/quant's surface this wave is elementwise quantize/dequantize (memory-bound, judged against JS and the copy floor per the record's own per-row statement), and no rho quantized-GEMM kernel exists to reference. The band's 'quantized GEMM' clause therefore has no like-for-like row this wave — the record says so per row, as the contract's rule requires.",
+      "severity": "scope note for the matrix lane"
+    }
+  ],
+  "remainsForTheMatrixLane": [
+    "time the band: --rustRef inside the post-flip full census (or --rustOnly against the re-taken record) — 29 readings, minutes",
+    "read the floor-3 verdicts the contract then renders per row (the 1.5x bar is the release gate's existing law value); no verdict is stamped here and the committed record is untouched",
+    "add census rows for the carried surfaces if the band's scope grows (QR/solve rows for item 188's linalg face; a quantized GEMM if kernels ships one)",
+    "re-take the byte-identity-sensitive fixtures the fix to jsarms' f16 codec could not touch (none this wave: the committed record was not regenerated)"
+  ]
+}

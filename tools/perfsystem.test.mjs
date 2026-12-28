@@ -57,7 +57,6 @@ function assertCensusSchema(record) {
 describe("perfsystem: the census harness's smoke leg and the contract drift guard", () => {
   let dir = null;
   let censusRecord = null;
-
   it("the smoke leg runs two tiny kernels end to end and the records hold the schema", { timeout: 280000 }, (t) => {
     dir = mkdtempSync(join(tmpdir(), "perfsystem-smoke-"));
     const res = runCensus(["--smoke", "--out", dir]);
@@ -180,6 +179,27 @@ describe("perfsystem: the census harness's smoke leg and the contract drift guar
     assert.ok(planted.length >= 1, "the planted row reads red");
     assert.ok(planted.every((r) => r.family === "kernels-vector-f64" && r.op === "add"), "the plant landed on the named row");
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("the Rust reference arms verify against the JS twins over the whole compute-heavy band", { timeout: 120000 }, () => {
+    // The prebuilt lab/rust module's every mapped arm runs once at its
+    // row's real rep count against the JS twin; the verify prints one
+    // line per row and a RUST-REF tally that must read fail=0 (bit
+    // identity expected on every family but the FFT, whose twiddles
+    // ride the 1e-6 relative tolerance law).
+    const res = spawnSync(process.execPath, [join(REPO, "lab/perf-system/rustarms.mjs")], {
+      encoding: "utf8",
+      timeout: 100000,
+      cwd: REPO,
+    });
+    assert.equal(res.status, 0, `the rust reference verify exited ${res.status}: ${res.stdout}\n${res.stderr}`);
+    const tally = /RUST-REF verify rows=(\d+) ok=(\d+) fail=(\d+) absent=(\d+)/.exec(res.stdout);
+    assert.ok(tally, "the verify prints its RUST-REF tally");
+    const [_, rows, ok, fail] = tally;
+    assert.equal(fail, "0", `every mapped arm agrees (fail=${fail})`);
+    assert.ok(Number(rows) >= 25, `the band's readings are all present (rows=${rows})`);
+    assert.equal(Number(rows), Number(ok), "no row reports a verify failure");
+    assert.ok(res.stdout.includes("sha256"), "the verify names the module hash");
   });
 });
 
