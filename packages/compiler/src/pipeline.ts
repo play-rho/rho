@@ -53,6 +53,7 @@ import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { presizeComputedFills } from "./presize.js";
 import { propagateConstants } from "./constprop.js";
 import { oirConstprop } from "./oir/constprop.js";
+import { oirBoundsElision } from "./oir/bounds.js";
 import { insertRc, verifyRcBalance, type RcVerifyResult } from "./rc.js";
 import {
   elideBorrowSandwiches,
@@ -455,10 +456,48 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // Bounds elision runs before rc-insert: the shapes it matches are the
     // lowerer's, and rc-insert treats the renamed `*_unchecked` calls like
     // any other element access when picking borrowed variants. The compound
-    // switch feeds the counting law's condition match (bounds.ts).
-    included: (config) => levelRunsOptimizing(config),
+    // switch feeds the counting law's condition match (bounds.ts). The OIR
+    // engine (`optPipeline: "oir"`) stands this pass down wholesale — the
+    // oir-bounds descriptor below takes the slot and runs the legacy
+    // treatment itself for the functions its conversion bails on, so
+    // exactly one bounds path ever touches a function.
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline !== "oir",
     run: (ctx) => {
       elideBoundsChecks(ctx.module, ctx.config.boundsCompoundOpt, ctx.analyses);
+    },
+  },
+  {
+    name: "oir-bounds",
+    phase: "pre-insert",
+    dialect: "pre-insert",
+    consumes: ["bounds-facts", "oir-facts"],
+    // The optimizer ADR's migration step 3 (spec/internals/
+    // optimization-ir.md, decision 4): bounds and range elision over the
+    // structured-SSA form. The facts layer's one query interface supplies
+    // every proof — the intervals, the induction records, the length
+    // receivers, the callee summaries, the alias answers — and the pass
+    // adds no recognizer of its own: the counting proof, the one-time
+    // loop prelude (the per-element tax, the first-trapping-site law
+    // preserved record for record), the dominating-condition route, the
+    // fixed arrays' static lengths and the slice views' check-group
+    // deletions all compose those queries. Per function: the face's own
+    // substrate (facts.formOf, whose decline reason the driver reads
+    // instead of ever constructing a refused form) -> prove and rewrite
+    // on the form -> legalizeOir; a
+    // function the conversion bails on takes the legacy bounds pass's own
+    // per-function treatment inside this step (the `only` set) — the
+    // ADR's all-or-nothing law, exactly one bounds path per function.
+    // Registered directly after the bounds step so the stable phase sort
+    // lands it in exactly the slot it replaces; the default configuration
+    // ("legacy") never includes it.
+    included: (config) => levelRunsOptimizing(config) && config.optPipeline === "oir",
+    run: (ctx) => {
+      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsCompoundOpt);
+      ctx.remark(
+        `oir-bounds: ${result.renamed} renamed, ${result.sliceChecksDeleted} slice checks deleted, ` +
+          `${result.fixChecksDropped} fixed checks dropped, ${result.preludes} prelude(s); ` +
+          `${result.oirFuncs} converted, ${result.bailedFuncs} bailed to the legacy pass`,
+      );
     },
   },
   {

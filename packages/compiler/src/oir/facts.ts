@@ -450,6 +450,28 @@ export interface FactsForm {
   const: number;
 }
 
+/**
+ * The loop-carried induction record: the derivation behind a header
+ * argument's counting-loop range, exposed so the elision proofs compose the
+ * PRE-STEP cap (the values the induction holds inside the body, before the
+ * latch's step) instead of rangeOf's post-step over-interval. `offset` is
+ * the affine offset the condition's induction side carries (`lhs = v +
+ * offset`), so the body values satisfy `v <_s bound - offset` ascending
+ * strict, and the mirrors for the other three shapes.
+ */
+export interface FactsInduction {
+  loop: OirLoop;
+  /** The argument's position in the header's carried list. */
+  index: number;
+  /** The condition's bound side (the operand compared against). */
+  bound: OirValue;
+  offset: number;
+  ascending: boolean;
+  strict: boolean;
+  /** The uniform latch step (its sign agrees with `ascending`). */
+  step: number;
+}
+
 /** An interval with symbolic endpoints; `undefined` = unknown. */
 export interface FactsInterval {
   lo: FactsForm;
@@ -554,6 +576,21 @@ export interface OirFacts {
   /** The value's interval; undefined when nothing derives it. */
   rangeOf(v: OirValue): FactsInterval | undefined;
   /**
+   * The counting-loop induction record behind a header argument (the
+   * derivation `rangeOf` composes its carried intervals from): undefined
+   * when the value is not a stepped, condition-bounded carrier.
+   */
+  inductionOf(v: OirValue): FactsInduction | undefined;
+  /**
+   * The receiver a length-read value reads: the `rho_array_len` /
+   * `rho_bytes_len` call's receiver operand, or — for a `Slice[T]` view's
+   * len word — the `groupGet` of member 2's row value. A member-2 read of a
+   * USER value-struct would masquerade, but it cannot fire: a tie names the
+   * same value an element access reads its cells through, and no access
+   * call walks a user struct's row.
+   */
+  lenRecvOf(v: OirValue): OirValue | undefined;
+  /**
    * Whether a dominating condition proves `v < len(recv)` (or the
    * inclusive spelling against len - 1): the idom chain's conditions walk.
    */
@@ -564,6 +601,11 @@ export interface OirFacts {
   loopOf(header: OirBlock): OirLoop | undefined;
   /** The substrate form of `fn`; undefined when the conversion bails. */
   formOf(fn: IrFunc): OirFunc | undefined;
+  /** Why the face declines this function's substrate: `"substrate-cap"`
+   * (the size gate answered before any construction), the construction's
+   * own bail reason, or undefined when the substrate builds. The decline
+   * is already cached — asking never constructs. */
+  formDeclineOf(fn: IrFunc): string | undefined;
   /** The OIR instruction wrapping `raw` in `fn`'s form (the identity
    * bridge: the construction keeps every raw by reference, so a MIR
    * pass's own instruction object finds its OIR value graph directly).
@@ -622,6 +664,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return n;
   };
 
+  const declines = new Map<IrFunc, string>();
   const cachedSubstrate = (fn: IrFunc): FnSubstrate | undefined => {
     if (analyses !== undefined) {
       return analyses.forFn(fn, "oir-facts-substrate", () => buildSubstrate(fn));
@@ -647,6 +690,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     if (fn.extern !== undefined) return undefined;
     if (countBodyInstrs(fn) > SUBSTRATE_INSTR_CAP) {
       rawIndexBuilt.add(fn); // the cap is the answer: do not re-walk per query
+      declines.set(fn, "substrate-cap");
       return undefined;
     }
     let form: OirFunc;
@@ -655,6 +699,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     } catch (err) {
       if (!(err instanceof OirBail)) throw err; // a real bug is never a bail
       rawIndexBuilt.add(fn);
+      declines.set(fn, err.reason);
       return undefined; // the all-or-nothing bail: the facts answer undefined
     }
     const byRaw = new Map<IrInstr, OirInstr>();
@@ -934,11 +979,11 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (raw.op === "add") {
         if (fa !== undefined && fb !== undefined) return { coef: fa.coef + fb.coef, offset: fa.offset + fb.offset };
         if (fa !== undefined) {
-          const k = numericValue(sub, b);
+          const k = numericValue(sub, b, depth + 1);
           return k !== undefined ? { coef: fa.coef, offset: fa.offset + k } : undefined;
         }
         if (fb !== undefined) {
-          const k = numericValue(sub, a);
+          const k = numericValue(sub, a, depth + 1);
           return k !== undefined ? { coef: fb.coef, offset: fb.offset + k } : undefined;
         }
         return undefined;
@@ -946,7 +991,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (raw.op === "sub") {
         if (fa !== undefined && fb !== undefined) return { coef: fa.coef - fb.coef, offset: fa.offset - fb.offset };
         if (fa !== undefined) {
-          const k = numericValue(sub, b);
+          const k = numericValue(sub, b, depth + 1);
           return k !== undefined ? { coef: fa.coef, offset: fa.offset - k } : undefined;
         }
         return undefined;
@@ -955,7 +1000,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
         if (fa !== undefined && fb !== undefined) return undefined;
         const side = fa !== undefined ? fa : fb;
         const other = fa !== undefined ? b : a;
-        const k = numericValue(sub, other);
+        const k = numericValue(sub, other, depth + 1);
         if (side === undefined || k === undefined) return undefined;
         return { coef: side.coef * k, offset: side.offset * k };
       }
@@ -963,12 +1008,20 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return undefined;
   };
 
-  /** The loop-carried value's interval: the condition bounds it, the latch
-   * steps it, the enter edge seeds it — the counting-loop derivation over
-   * the substrate's own structure, for both condition spellings (the
-   * operand layer's identity makes the loads invisible either way) and for
-   * the loop rewrites' affine spellings (the group counter's guard). */
-  const rangeOfCarried = (sub: FnSubstrate, v: OirValue, depth: number): FactsInterval | undefined => {
+  /** The counting-loop induction record: the condition bounds the carried
+   * value (directly or through the rewrites' affine spelling, coefficient 1
+   * only) and every latch hands the same step. The shape detection
+   * `rangeOfCarried` composes its interval from, exposed once so the
+   * elision proofs read the PRE-STEP cap instead of re-deriving the loop
+   * shape per site. */
+  const inductionRecordOf = (sub: FnSubstrate, v: OirValue, depth: number): FactsInduction | undefined => {
+    // The depth bound is the mutual recursion's only terminator: the
+    // affine chase below can reach a value whose interval derivation
+    // re-enters this very record (numericValue -> rangeOfValue ->
+    // rangeOfCarried -> here), and every lap must budget less than the
+    // last. Depth 0 is the face's own ask; the carried-interval
+    // derivation re-enters at its own depth.
+    if (depth > 8) return undefined;
     const loop = sub.tree.loopOf(v.block);
     if (loop === undefined) return undefined;
     const term = loop.branch.term;
@@ -983,8 +1036,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     if (lhs === undefined || rhs === undefined) return undefined;
     // The induction side: the carried value, directly or through the
     // rewrites' affine spelling (coefficient 1 only).
-    const lhsAffine = affineOf(sub, lhs, v, 0);
-    const rhsAffine = affineOf(sub, rhs, v, 0);
+    const lhsAffine = affineOf(sub, lhs, v, depth);
+    const rhsAffine = affineOf(sub, rhs, v, depth);
     let ascending: boolean;
     let bound: OirValue;
     let offset = 0;
@@ -1008,7 +1061,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     for (const latch of loop.latchEdges) {
       const arg = latch.args[idx];
       if (arg === undefined) return undefined;
-      const aff = affineOf(sub, arg, v, 0);
+      const aff = affineOf(sub, arg, v, depth);
       if (aff === undefined || aff.coef !== 1) return undefined;
       const s = aff.offset;
       if (s === 0) return undefined;
@@ -1018,7 +1071,18 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       step = s;
     }
     if (step === undefined) return undefined;
-    // The seed: the enter edge's hand-off.
+    return { loop, index: idx, bound, offset, ascending, strict: cmp.op === "lt" || cmp.op === "gt", step };
+  };
+
+  /** The loop-carried value's interval: the condition bounds it, the latch
+   * steps it, the enter edge seeds it — the counting-loop derivation over
+   * the substrate's own structure, for both condition spellings (the
+   * operand layer's identity makes the loads invisible either way) and for
+   * the loop rewrites' affine spellings (the group counter's guard). */
+  const rangeOfCarried = (sub: FnSubstrate, v: OirValue, depth: number): FactsInterval | undefined => {
+    const rec = inductionRecordOf(sub, v, depth);
+    if (rec === undefined) return undefined;
+    const { loop, index: idx, bound, offset, ascending, strict, step } = rec;
     const enterArg = loop.enterEdge.args[idx];
     if (enterArg === undefined) return undefined;
     const seed = rangeOfValue(sub, enterArg, depth + 1);
@@ -1032,7 +1096,6 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     // bottom, one step below it post-step. Where the bound's range is
     // unknown the i32 limits stand in — a sound over-approximation, never
     // a false violation.
-    const strict = cmp.op === "lt" || cmp.op === "gt";
     const capStep = fConst(Math.abs(step));
     const offForm = fConst(offset);
     if (ascending) {
@@ -1054,8 +1117,8 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
   };
 
   /** The exact numeric value of a constant-producing value. */
-  const numericValue = (sub: FnSubstrate, v: OirValue): number | undefined => {
-    const iv = rangeOfValue(sub, v, 0);
+  const numericValue = (sub: FnSubstrate, v: OirValue, depth: number): number | undefined => {
+    const iv = rangeOfValue(sub, v, depth);
     if (iv === undefined) return undefined;
     return fNumeric(iv.lo) !== undefined && iv.lo.const === iv.hi.const ? iv.lo.const : undefined;
   };
@@ -1069,12 +1132,23 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     // (`_b`, `_borrow`).
     if (v.kind !== "instr") return undefined;
     const def = v.instr;
-    if (def === undefined || def.raw.k !== "call") return undefined;
-    let name = def.raw.func;
-    if (name.endsWith("_borrow")) name = name.slice(0, -"_borrow".length);
-    if (name.endsWith("_b")) name = name.slice(0, -"_b".length);
-    if (name !== "rho_array_len" && name !== "rho_bytes_len") return undefined;
-    return def.operands[0];
+    if (def === undefined) return undefined;
+    if (def.raw.k === "call") {
+      let name = def.raw.func;
+      if (name.endsWith("_borrow")) name = name.slice(0, -"_borrow".length);
+      if (name.endsWith("_b")) name = name.slice(0, -"_b".length);
+      if (name !== "rho_array_len" && name !== "rho_bytes_len") return undefined;
+      return def.operands[0];
+    }
+    // A `Slice[T]` view's len word: the `groupGet` of member 2 over the
+    // view's three-word row. A member-2 read of a user value-struct
+    // masquerades here, but a tie built on it cannot fire: the tie names
+    // the same value an element access walks its cells through, and no
+    // access call reads a user struct's row.
+    if (def.raw.k === "groupGet" && def.raw.member === 2 && def.raw.wasm === "i32") {
+      return def.operands[0];
+    }
+    return undefined;
   };
 
   const boundedByLenOf = (sub: FnSubstrate, v: OirValue, recv: OirValue): boolean => {
@@ -1118,7 +1192,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
             lenVal !== undefined &&
             one !== undefined &&
             lenOfValue(sub, lenVal) === recv &&
-            numericValue(sub, one) === 1
+            numericValue(sub, one, 0) === 1
           ) {
             return true;
           }
@@ -1210,7 +1284,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
    * An exact constant rides as coefficient 0. */
   const linearCoefOf = (sub: FnSubstrate, loop: OirLoop, v: OirValue, depth: number): number | undefined => {
     if (depth > 8) return undefined;
-    if (numericValue(sub, v) !== undefined) return 0; // an exact constant
+    if (numericValue(sub, v, depth) !== undefined) return 0; // an exact constant
     if (v.kind === "param") {
       // The loop's own carried value: coefficient 1 when this is the
       // induction (a stepped value), undefined for other carriers (the
@@ -1243,7 +1317,7 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
         if (ca === undefined || cb === undefined) return undefined;
         if (ca !== 0 && cb !== 0) return undefined; // ind * ind: not linear
         const constSide = ca === 0 ? a : b;
-        const k = numericValue(sub, constSide);
+        const k = numericValue(sub, constSide, depth + 1);
         if (k === undefined) return undefined;
         return (ca !== 0 ? ca : cb) * k;
       }
@@ -1265,7 +1339,10 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (bin.op !== "add" && bin.op !== "sub") return undefined;
       const other = def.operands[0] === v ? def.operands[1] : def.operands[1] === v ? def.operands[0] : undefined;
       if (other === undefined) return undefined;
-      const c = numericValue(sub, other);
+      // A fresh budget: the operand is a plain binop arm, not the carried
+      // value, so this ask cannot re-enter the record (the cycle's guard
+      // lives in the record itself).
+      const c = numericValue(sub, other, 0);
       if (c === undefined) return undefined;
       const s = bin.op === "add" ? c : -c;
       if (step !== undefined && step !== s) return undefined;
@@ -1416,6 +1493,16 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (sub === undefined) return undefined;
       return rangeOfValue(sub, v, 0);
     },
+    inductionOf(v) {
+      const sub = blocks.get(v.block);
+      if (sub === undefined) return undefined;
+      return inductionRecordOf(sub, v, 0);
+    },
+    lenRecvOf(v) {
+      const sub = blocks.get(v.block);
+      if (sub === undefined) return undefined;
+      return lenOfValue(sub, v);
+    },
     boundedByLen(v, recv) {
       const planted = corruption.boundedByLen?.();
       if (planted !== undefined) return planted;
@@ -1435,6 +1522,10 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     },
     formOf(fn) {
       return cachedSubstrate(fn)?.form;
+    },
+    formDeclineOf(fn) {
+      if (cachedSubstrate(fn) !== undefined) return undefined;
+      return declines.get(fn);
     },
     oirOf(fn, raw) {
       // Build the substrate on first ask: the raw index fills lazily.
