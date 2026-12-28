@@ -2345,3 +2345,106 @@ describe("checker: genmethods module — per-call-site monomorphization and the 
     await runLawMain(satisfied, 2);
   });
 });
+
+describe("checker: the divergence walk reads a block's tail (the dogfood wt3 cure)", () => {
+  // containsReturn and containsBreak walked a block's STATEMENTS only, and
+  // a trailing `if` is the block's TAIL, not an ExprStmt — so a body whose
+  // returns all sit in trailing positions (the returning if-without-else
+  // that ends a `while true`'s body, the same if ending a nested for's
+  // body) read as return-free and refused E0207 "must return", while the
+  // hand-while twin — whose return sat mid-body beside a following
+  // statement — compiled. io.rho's scanPull kept its hand loop for exactly
+  // this.
+  const SCAN = (inner: string) => `struct R { pos: i32 }
+impl R {
+  fn unread(self) -> i32 { return 4 - self.pos; }
+  fn byteAt(self, i: i32) -> i32 { return i; }
+  fn pullMore(mut self) -> bool { self.pos = self.pos + 4; return false; }
+  fn scanPull(mut self, want: i32) -> Option[i32] {
+    while true {
+      let total = self.unread();
+${inner}
+      if !self.pullMore() {
+        return None;
+      }
+    }
+  }
+}
+fn main() -> i32 {
+  let mut r = R { pos: 0 };
+  match r.scanPull(2) {
+    Some(v) => { return v; }
+    None => { return 99; }
+  }
+}`;
+
+  it("the range-for twin compiles: the returns sit in trailing ifs", async () => {
+    await runLawMain(
+      SCAN(`      for k in 0..total {
+        if self.byteAt(self.pos + k) == want {
+          return Some(self.pos + k);
+        }
+      }`),
+      2,
+    );
+  });
+
+  it("the hand-while twin still compiles beside a following statement", async () => {
+    await runLawMain(
+      SCAN(`      let mut k = 0;
+      while k < total {
+        if self.byteAt(self.pos + k) == want {
+          return Some(self.pos + k);
+        }
+        k += 1;
+      }`),
+      2,
+    );
+  });
+
+  it("a while-true body that can genuinely fall off still refuses", () => {
+    // The tail walk finds REAL returns, not the shape: a while-true whose
+    // body never returns and never breaks leaves the non-unit function
+    // falling off its end, and the refusal holds (the checker never reads
+    // a `while` header as proven divergence).
+    const res = check(`fn f() -> i32 {
+  while true {
+    let x = 1;
+  }
+}
+fn main() -> i32 { 0 }`);
+    assert.equal(res.ok, false, "expected the must-return refusal");
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("function 'f' must return a value of type 'i32'")),
+      JSON.stringify(res.diagnostics),
+    );
+  });
+
+  it("a loop whose only break is a trailing if is not proven divergence", async () => {
+    // The conservative containsBreak scan joins the tail walk: a `loop`
+    // whose only exit is a trailing-if break CAN fall out, so the loop is
+    // never read as proven divergence. The bare-break form answers its
+    // break join (unit), and the non-unit body refuses on the block's own
+    // tail law; the valued form's break value IS the loop's value, the
+    // loop is the body's tail, and the function answers it.
+    const res = check(`fn b() -> bool { return false; }
+fn f() -> i32 {
+  loop {
+    if b() { break; }
+  }
+}
+fn main() -> i32 { 0 }`);
+    assert.equal(res.ok, false, "expected the body-type refusal");
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("expected 'i32', found 'unit'")),
+      JSON.stringify(res.diagnostics),
+    );
+    await runLawMain(`fn b() -> bool { return true; }
+fn f() -> i32 {
+  loop {
+    if b() { break 5; }
+  }
+}
+fn main() -> i32 { f() }`, 5);
+  });
+});
