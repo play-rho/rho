@@ -1248,12 +1248,19 @@ fn cholBlockedLower[T: linrow.Row](a: Slice[T.Store], n: i32, tol: f64, nb: i32)
       }
       i += 1;
     }
-    // ---- The strip below the block: row by row, `x` solves
-    // L11 · x = A21[i]ᵀ and the row takes xᵀ.
+    // ---- The strip below the block: row by row, the Hermitian law —
+    // `L21[i] = conj(L11⁻¹ · conj(A21[i]))`: the row rides the same
+    // forward substitution conjugated in and conjugated out (the
+    // identity conjugate folds both away bit for bit on the real rows).
     if tEnd < n {
       let mut i2 = tEnd;
       while i2 < n {
         let mut t = 0;
+        while t < kk {
+          T.storeScalar(a, i2 * n + (k + t), T.conj(T.loadScalar(a, i2 * n + (k + t))));
+          t += 1;
+        }
+        t = 0;
         while t < kk {
           let mut s = T.loadScalar(a, i2 * n + (k + t));
           let mut u = 0;
@@ -1262,6 +1269,11 @@ fn cholBlockedLower[T: linrow.Row](a: Slice[T.Store], n: i32, tol: f64, nb: i32)
             u += 1;
           }
           T.storeScalar(a, i2 * n + (k + t), s / T.loadScalar(bw, t * kk + t));
+          t += 1;
+        }
+        t = 0;
+        while t < kk {
+          T.storeScalar(a, i2 * n + (k + t), T.conj(T.loadScalar(a, i2 * n + (k + t))));
           t += 1;
         }
         i2 += 1;
