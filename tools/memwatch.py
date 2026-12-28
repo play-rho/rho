@@ -137,6 +137,29 @@ def _proc_status_footprint(status: str) -> int | None:
     return 0 if state in ("Z", "X", "x") else None
 
 
+def _status_read_answer(read, pid: int) -> int | None:
+    """Turn one /proc/<pid>/status read into the sampler's answer contract.
+
+    The read races the process's exit: FileNotFoundError answers ENOENT and
+    ProcessLookupError answers ESRCH, and both mean only that the pid is
+    gone between the pid listing and the read — a vanished process is not
+    an unmeasurable one (CI run 52189785041: the watch daemon died on the
+    ESRCH its footprint read never expected, taking the coordination suite
+    with it). A text that does not parse is a task caught mid-exit. All
+    three answer None. Any other OSError means the host stopped letting us
+    look, which stays SamplerError so `run` can fail closed on it. A pure
+    function of the read's outcome, so the law is pinned on every host.
+    """
+    try:
+        return _proc_status_footprint(read())
+    except (FileNotFoundError, ProcessLookupError):
+        return None  # the pid is gone — ENOENT or ESRCH
+    except (ValueError, IndexError):
+        return None  # a kernel thread or a just-exited race
+    except OSError as exc:
+        raise SamplerError(f"cannot read /proc/{pid}/status: {exc}") from exc
+
+
 if sys.platform == "darwin":
 
     class _RusageV4(ctypes.Structure):
@@ -258,7 +281,7 @@ else:
         def children(self, pid: int) -> list[int]:
             try:
                 text = Path(f"/proc/{pid}/task/{pid}/children").read_text().strip()
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 return []  # the process is gone
             except OSError as exc:
                 raise SamplerError(f"cannot list children of {pid}: {exc}") from exc
@@ -268,14 +291,7 @@ else:
             # Zero is a real answer (a readable task with an empty footprint
             # — a zombie between exit and reap), not a missing one; only
             # None means the sampler could not see the pid.
-            try:
-                return _proc_status_footprint(Path(f"/proc/{pid}/status").read_text())
-            except FileNotFoundError:
-                return None  # the process is gone
-            except (ValueError, IndexError):
-                return None  # a kernel thread or a just-exited race
-            except OSError as exc:
-                raise SamplerError(f"cannot read /proc/{pid}/status: {exc}") from exc
+            return _status_read_answer(lambda: Path(f"/proc/{pid}/status").read_text(), pid)
 
         def path(self, pid: int) -> str | None:
             try:
@@ -946,13 +962,24 @@ def watch(args) -> int:
                 return EXIT_WATCHER
             time.sleep(interval)
             continue
-        broken_sweeps = 0
         footprints: dict[int, int] = {}
         eligible: dict[int, dict] = {}
+        probed = 0
+        unreadable = 0
         for pid in pids:
             if pid in protected:
                 continue
-            used = sampler.footprint(pid)
+            probed += 1
+            try:
+                used = sampler.footprint(pid)
+            except SamplerError:
+                # One pid the host would not show this sweep is not prey
+                # this sweep; the next interval re-probes it. Only when
+                # every probe failed is the daemon blind, and that is the
+                # broken-sweep path below — a safety net that cannot see
+                # the machine must say so, not spin.
+                unreadable += 1
+                continue
             if not used:
                 continue
             footprints[pid] = used
@@ -967,6 +994,21 @@ def watch(args) -> int:
             except OSError:
                 continue
             eligible[pid] = {"bytes": used, "pgid": pgid, "exe": exe, "cwd": cwd}
+        if probed and unreadable == probed:
+            # The same patience the pid-listing path applies: 100 blind
+            # sweeps, then the named exit.
+            broken_sweeps += 1
+            if broken_sweeps >= 100:
+                log(
+                    f"cannot observe any process ({unreadable} unreadable of {probed});"
+                    f" stopping -> exit {EXIT_WATCHER}",
+                    always=True,
+                )
+                return EXIT_WATCHER
+            time.sleep(interval)
+            continue
+        # At least one probe answered: the machine is visible again.
+        broken_sweeps = 0
         unmet = {pid: seen for pid, seen in unmet.items() if pid in eligible}
         if eligible:
             # Registered runs are held to their own budgets: map every pid
