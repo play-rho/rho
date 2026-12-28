@@ -1142,6 +1142,69 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     }
   });
 
+  it("no handle carries a value of its dtype parameter (the layout pin at two rows)", async () => {
+    const { compileProject } = await import("../packages/compiler/dist/src/index.js");
+    const driver = [
+      'import "ndarray/array";',
+      "",
+      "fn main() -> i32 {",
+      "  let a = match array.from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]) { Ok(v) => v, Err(_) => return 1 };",
+      "  let b = match array.from[i32]([1, 2, 3, 4], [2, 2]) { Ok(v) => v, Err(_) => return 2 };",
+      "  let x = array.get(a, [0, 1]);",
+      "  let y = array.get(b, [0, 1]);",
+      "  match x { Ok(v) => { let _ = v; }, Err(_) => return 3 }",
+      "  match y { Ok(v) => { let _ = v; }, Err(_) => return 4 }",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const compiled = compileProject(driver, {
+      path: "handle-layout-driver.rho",
+      resolve: resolveImport,
+      scopes: [{ dir: TESTS_DIR.replace(/[/\\]+$/, ""), dependencies: repoDependencyTable() }],
+      dependencyUnits: ["main"],
+      ...(SUITE_UNIT_FEATURES !== undefined ? { unitFeatures: SUITE_UNIT_FEATURES } : {}),
+    });
+    assert.equal(compiled.result.ok, true, `the layout driver compiles: ${compiled.result.diagnostics.map((d) => d.message).join("; ")}`);
+    const ir = compiled.result.ir;
+    const row = (name) => {
+      const s = ir.structs.find((d) => d.name === name);
+      assert.ok(s !== undefined, `the struct '${name}' is lowered`);
+      return s;
+    };
+    const fieldShapes = (s) =>
+      s.fields.map((f) => ({
+        name: f.name,
+        offset: f.offset,
+        size: f.size,
+        kind: f.type.kind,
+        prim: f.type.kind === "prim" ? f.type.name : undefined,
+      }));
+    const h64 = row("array.NdArray[f64]");
+    const h32 = row("array.NdArray[i32]");
+    // The handle's fields are the record's five, at identical offsets and
+    // sizes across the two rows: the dtype parameter never appears as a
+    // field value (a carried f64 vs i32 would change the layout).
+    assert.deepEqual(fieldShapes(h64), fieldShapes(h32), "the handle layout must not vary with its dtype row");
+    assert.deepEqual(
+      h64.fields.map((f) => f.name),
+      ["storage", "offset", "rank", "shapeInline", "stridesInline"],
+      "the handle carries the record's five fields and no dtype value",
+    );
+    assert.equal(h64.size, h32.size, "one handle size for every row");
+    assert.ok(
+      !h64.fields.some((f) => f.type.kind === "prim" && f.type.name === "f64"),
+      "no handle field is the f64 row's value type",
+    );
+    const b64 = row("storage.NdBuffer[f64]");
+    const b32 = row("storage.NdBuffer[i32]");
+    assert.deepEqual(
+      b64.fields.map((f) => f.name),
+      ["cells", "serial"],
+      "the owning buffer carries the cell array and the serial, nothing else",
+    );
+    assert.deepEqual(fieldShapes(b64).filter((f) => f.name === "serial"), fieldShapes(b32).filter((f) => f.name === "serial"));
+  });
+
   it("the borrowing doors' scope law refuses the second root and the temporary buffer", async () => {
     const { compileProject } = await import("../packages/compiler/dist/src/index.js");
     const compile = (lines) =>
