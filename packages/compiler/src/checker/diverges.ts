@@ -58,7 +58,12 @@ export function containsBreak(block: BlockExpr): boolean {
     if (stmt.kind === "ForStmt" && containsBreak(stmt.body)) return true;
     if (stmt.kind === "ExprStmt" && exprContainsBreak(stmt.expr)) return true;
   }
-  return false;
+  // The block's tail expression is a statement position the same way: a
+  // `loop` whose only `break` sits in a trailing `if` (or a chain of them)
+  // CAN fall out — the conservative divergence proof must not read it as
+  // an infinite loop, or the must-return law stays silent while control
+  // walks off the function's end when the break fires.
+  return block.tail !== undefined && exprContainsBreak(block.tail);
 }
 
 function exprContainsBreak(expr: Expr): boolean {
@@ -141,7 +146,14 @@ export function containsReturn(block: BlockExpr): boolean {
     if (stmt.kind === "ForStmt" && containsReturn(stmt.body)) return true;
     if (stmt.kind === "ExprStmt" && exprContainsReturn(stmt.expr)) return true;
   }
-  return false;
+  // The tail expression joins the walk the statements ride: a body whose
+  // only returns sit in TRAILING positions — the returning if-without-else
+  // that ends a `while true`'s body, the same if that ends a nested for's
+  // body — never reach the statement scan (a block's trailing `if` is its
+  // tail, not an ExprStmt), so the must-return gate read such a body as
+  // return-free and refused E0207 while the hand-while twin, whose return
+  // sat mid-body beside a following statement, compiled.
+  return block.tail !== undefined && exprContainsReturn(block.tail);
 }
 
 export function exprContainsReturn(expr: Expr): boolean {

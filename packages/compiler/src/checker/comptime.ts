@@ -492,6 +492,20 @@ class ComptimeEngine {
         }
         return;
       }
+      // A range-method header rides here as an expr iterable: the header
+      // spelled `(a..b).rev()`, `(a..=b).step(k)`, a chain of the two, or a
+      // parenthesized plain range. The runtime lowers these through the
+      // Range walk (checker/range.ts's Range__next carries the walk law);
+      // the evaluator peels the method layers, reads the bounds, and
+      // iterates the walk's exact visit order instead of aborting on the
+      // RangeExpr the header carries. A chain whose base is not a range
+      // literal peels to `undefined` and iterates as a sequence below —
+      // nothing evaluated unless the base is the range.
+      const header = this.rangeHeaderOf(stmt.iterable.expr);
+      if (header !== undefined) {
+        this.execRangeHeader(stmt, header, env);
+        return;
+      }
       const seq = this.evalExpr(stmt.iterable.expr, env);
       const elems = this.sequenceElemsOf(seq, stmt.iterable.expr.span);
       for (let i = 0; i < elems.length; i++) {
@@ -510,6 +524,125 @@ class ComptimeEngine {
       }
     } finally {
       this.loopStack.pop();
+    }
+  }
+
+  /**
+   * One range-method header, peeled: the base range's bounds as written, the
+   * inclusive flag, and the method layers in written order (outermost
+   * first). `undefined` when the shape is not a range-literal header — a
+   * receiver that is not a `RangeExpr` after peeling `rev()`/`step(k)`
+   * layers, an argument count the methods never take, or any other method
+   * name. The peel evaluates nothing: the step arguments stay expressions
+   * until the walk reads them, in the runtime's own evaluation order (the
+   * bounds first, then each layer's argument as the layer applies).
+   */
+  private rangeHeaderOf(
+    expr: Expr,
+  ): { start: Expr; end: Expr; inclusive: boolean; layers: ({ kind: "rev" } | { kind: "step"; arg: Expr })[] } | undefined {
+    const layers: ({ kind: "rev" } | { kind: "step"; arg: Expr })[] = [];
+    let cur = expr;
+    for (;;) {
+      if (cur.kind !== "CallExpr") break;
+      const callee = cur.callee;
+      if (callee.kind !== "FieldExpr") return undefined;
+      if (callee.field === "rev") {
+        if (cur.args.length !== 0) return undefined;
+        layers.push({ kind: "rev" });
+        cur = callee.object;
+        continue;
+      }
+      if (callee.field === "step") {
+        if (cur.args.length !== 1) return undefined;
+        layers.push({ kind: "step", arg: cur.args[0]! });
+        cur = callee.object;
+        continue;
+      }
+      return undefined;
+    }
+    if (cur.kind !== "RangeExpr") return undefined;
+    if (cur.start === undefined || cur.end === undefined) return undefined;
+    return { start: cur.start, end: cur.end, inclusive: cur.inclusive, layers };
+  }
+
+  /**
+   * The walk itself, mirroring checker/range.ts's Range__next exactly: an
+   * ascending walk visits `start + k·s` for every `k` staying in bounds; a
+   * descending walk visits exactly the indices the ascending twin
+   * `step(-s)` visits, in descending order, floored at the original start
+   * (always visited). The composition law is the runtime's: `step(n)` sets
+   * the step to `n`, `rev()` negates it, in written order. The literal
+   * `step(0)`/`step(i32-min)` spellings already refused at the method
+   * call's check; a computed one reaches the walk, where the runtime
+   * raises the walk's invariant trap — the compile-time walk refuses
+   * naming the same law instead.
+   */
+  private execRangeHeader(
+    stmt: ForStmt,
+    header: { start: Expr; end: Expr; inclusive: boolean; layers: ({ kind: "rev" } | { kind: "step"; arg: Expr })[] },
+    env: Env,
+  ): void {
+    const lo = this.intOf(this.evalExpr(header.start, env), header.start.span);
+    const hi = this.intOf(this.evalExpr(header.end, env), header.end.span);
+    // The layers applied in EVALUATION order — the peel collected them
+    // outermost first, and the receiver chain evaluates innermost first, so
+    // the composition walks the list reversed: `(0..8).step(3).rev()` sets
+    // the step then negates it (descending), `.rev().step(3)` negates the
+    // step-1 range then sets the step (ascending).
+    let step = 1n;
+    for (let i = header.layers.length - 1; i >= 0; i--) {
+      const layer = header.layers[i]!;
+      if (layer.kind === "rev") {
+        step = -step;
+        continue;
+      }
+      const n = this.intOf(this.evalExpr(layer.arg, env), layer.arg.span);
+      if (n === 0n) {
+        throw new ComptimeAbort(
+          "a computed step of zero in a range header — the walk would never move (the design record's step law): the runtime raises the walk's invariant trap, and the compile-time walk refuses instead",
+          layer.arg.span,
+        );
+      }
+      if (n === -2147483648n) {
+        throw new ComptimeAbort(
+          "a computed step of -2147483648 in a range header — its negation would overflow the reversed walk (the design record's step law): the runtime raises the walk's invariant trap, and the compile-time walk refuses instead",
+          layer.arg.span,
+        );
+      }
+      step = n;
+    }
+    const varType = this.c.forVarTypes.get(stmt) ?? I32;
+    // One body turn: false when the body broke this loop, true to keep
+    // walking (a `continue` rides the same answer); every other signal
+    // propagates to its own loop.
+    const runBody = (v: bigint): boolean => {
+      const inner: Env = { vars: new Map(), parent: env };
+      inner.vars.set(stmt.name, { value: this.normTo(varType, v), mutable: stmt.mutVars === true });
+      try {
+        this.execBlock(stmt.body, inner);
+      } catch (e) {
+        if (e instanceof BreakSignal && e.label === stmt.label) return false;
+        if (e instanceof ContinueSignal && e.label === stmt.label) return true;
+        throw e;
+      }
+      return true;
+    };
+    if (step > 0n) {
+      for (let v = lo; header.inclusive ? v <= hi : v < hi; v += step) {
+        if (!runBody(v)) return;
+      }
+      return;
+    }
+    // Descending: the twin `step(-s)` visits lo + k·t while in bounds; the
+    // descent starts at the last such index and floors at lo. The twin's
+    // empty law is the runtime's: exclusive walks answer nothing from
+    // lo >= hi, inclusive walks from lo > hi.
+    const t = -step;
+    if (header.inclusive ? lo > hi : lo >= hi) return;
+    const span = hi - lo;
+    const k = header.inclusive ? span / t : (span - 1n) / t;
+    for (let v = lo + k * t; v >= lo; v -= t) {
+      if (!runBody(v)) return;
     }
   }
 
