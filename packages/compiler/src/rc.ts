@@ -1661,7 +1661,17 @@ class RcInserter {
             // A mut call's receiver step: the destination holds a non-owning
             // copy of the field's pointer — the reference belongs to the
             // caller's field slot, not to this frame. Rewrite to the scalar
-            // shape (no dupReg) and leave both slots' ownership untouched.
+            // shape (no dupReg) and leave the owner slot's ownership
+            // untouched. The destination records "borrowed" for as long as
+            // the temp lives (the same law the borrowed loadLocal spells):
+            // a later read of the temp feeding a collection builtin — the
+            // loop passes' re-spelled receiver reads over the field-path
+            // binder's preheader binding (lower/fieldbind.ts) — then rides
+            // the borrowed twin instead of dup + owned call, exactly the
+            // shape the access through a local binding of the field makes.
+            if (this.isHeapSlot(instr.dst)) {
+              state.set(instr.dst, "borrowed");
+            }
             out.push({ ...instr, heap: false });
             break;
           }
