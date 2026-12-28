@@ -79,8 +79,8 @@ dependency (`binary`), and `nn` adds the kernels its exact-order sum shares
 | `@rho-libs/graphics` | The image and geometry kit: PNG/PPM and the RGBA toolkit, 2D geometry, 3D linear algebra, color spaces, fonts, the SVG subset, the design compositor, hyphenation, the TeX typesetting kernel, the PDF writer. | std, binary | `image`, `geom`, `linalg`, `color`, `font`, `svg`, `design`, `hyphen`, `tex`, `pdf`, `mesh` |
 | `@rho-libs/audio` | The audio and video kit: DSP primitives (FFT, filters, windows), the host audio graph surface, the WAV reader/writer, y4m video frames. | std | `audio`, `dsp`, `wav`, `video`, `blocks` |
 | `@rho-libs/web` | The host web surfaces through the extern groups: `rho_canvas`, `rho_webaudio`, `rho_serial`, `rho_midi` (the recorded device session, the SMF reader/writer beside it), `rho_webgl`, `rho_webcodecs`, `rho_webgpu` — each supplied by the host (a built-in recording in `rho run`, the site's real surfaces, or `--extern`), each with its replay contract. | std | `canvas`, `webaudio`, `serial`, `midi`, `webgl`, `webcodecs`, `webgpu` |
-| `@rho-libs/kernels` | The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays — explicit SIMD window arms under `#[cfg(simd)]` beside scalar fallbacks, per-operation performance classes (Accelerated / Scalar+reason) in the API docs, allocation-free `*Into` cores, typed shape errors. | std | `vector`, `vectorf32`, `intvector`, `gemm` |
-| `@rho-libs/ndarray` | The dense row-major ndarray over f64/f32/i32/i64: shape-checked construction from flat arrays, bounds-checked `get`/`set` with the one typed shape error, contiguous `reshape`/`flatten`, `toArray`/`clone`, value equality and a nested display, the elementwise family with its no-temporary Into forms, the scalar reductions, `dot`/`matmul` and the norms, the transposing copy, and the windows and broadcasting — `window`/`row`/`col` reads answering their own documented copies, the NumPy-shaped broadcast join with `broadcastTo` and the zips plus their no-temporary Into twins — the f64/f32/i32 arithmetic rides the kernels package's widened cores, i64 and the walks the kernels do not ship are ordinary loops the vectorizer handles. | std, kernels | `dense`, `densef32`, `densei32`, `densei64` |
+| `@rho-libs/kernels` | The numeric kernels: fill/copy, map/zipMap, scale/axpy, elementwise add/sub/mul/div with scalar forms, exact reductions, dot and row-major dense matmul over contiguous arrays — explicit SIMD window arms under `#[cfg(simd)]` beside scalar fallbacks, per-operation performance classes (Accelerated / Scalar+reason) in the API docs, allocation-free `*Into` cores, typed shape errors; the byte-string window kernels; the shared numeric buffers; and the numeric protocol (`Cell`, `Numeric`, `Integer`, `Real`, `Dtype`) with one impl per dtype row plus the marker types (`F8e4m3`, `F8e5m2`, `PackedI4`, `PackedU4`). | std | `vector`, `vectorf32`, `intvector`, `bytes`, `gemm`, `conv`, `shared`, `protocol`, `markers` |
+| `@rho-libs/ndarray` | The dense row-major ndarray over f64/f32/i32/i64: shape-checked construction from flat arrays, bounds-checked `get`/`set` with the one typed shape error, contiguous `reshape`/`flatten`, `toArray`/`clone`, value equality and a nested display, the elementwise family with its no-temporary Into forms, the scalar reductions, `dot`/`matmul` and the norms, the transposing copy, and the windows and broadcasting — `window`/`row`/`col` reads answering their own documented copies, the NumPy-shaped broadcast join with `broadcastTo` and the zips plus their no-temporary Into twins — the f64/f32/i32 arithmetic rides the kernels package's widened cores, i64 and the walks the kernels do not ship are ordinary loops the vectorizer handles; beside the four faces, the shared storage slot and the `NdArray[T: Cell]` owning handle with O(1) views, borrowing accessors and the pin door. | std, kernels | `core`, `dense`, `densef32`, `densei32`, `densei64`, `storage`, `array` |
 | `@rho-libs/nn` | The neural-network kit: dense layers with ReLU/softmax, the training half (gradients, backward passes, optimizers), the SIMD-accelerated matmul. | std, kernels | `nn` |
 
 `tools/packages.test.mjs` holds both tables against the disk set-equality
@@ -161,6 +161,21 @@ Per operation the contract is:
   `intvector`'s `sum`/`dot` accumulate in i64, so realistic inputs never
   wrap at all.
 
+**The numeric protocol.** `kernels/protocol` carries the design record's
+protocol section (`spec/internals/numeric-surface.md` section 11): the
+five traits `Cell`, `Numeric`, `Integer`, `Real` and `Dtype`, their
+receiverless members and associated types, the checked division's
+`DivErr`, and one impl per row of the dtype table — the plain rows store
+and compute in themselves, the narrow rows and the stored-only float rows
+store bytes and compute through their widening, the marker rows
+(`kernels/markers`) store bytes and compute in `f32`, and `bool` is a
+`Cell` row with no compute type. Per-dtype impls plus monomorphization
+are the specialization: a bounded body's operators lower to plain
+operations, and a match on `T.TAG` folds to one arm per instantiation.
+The protocol compiles under both the `simd` tier and its absence — the
+lane-family members carry a gated arm and a trap arm under
+`#[cfg(not(simd))]`, while the scalar laws stay identical.
+
 ## The ndarray design
 
 - **One canonical order.** Row-major, the layout kernels' gemm spells: the
@@ -239,4 +254,17 @@ Per operation the contract is:
   the package has no `std/simd` import and no `#[cfg(simd)]` branch: the
   kernels own the widening, so only speed moves between builds, never a
   shape, an error or a value.
+- **The shared storage substrate and the owning handle.** Beside the four
+  dense faces, `ndarray/storage` and `ndarray/array` land the design
+  record's storage model (sections 4–9 and 17): one handle struct over a
+  two-case storage slot (an owning heap buffer or a shared span) with an
+  element offset, a rank and inline shape and stride tables for rank 8
+  and below — a view allocates exactly the handle and copies no cells —
+  alias write-through, the buffer law, value equality, the borrowing
+  accessors under the slice scope law, and the pin door selected by the
+  build's memory flags (`fixed-memory` or the shared-memory build selects
+  the answering arm; a growing-memory build answers `NotPinnable`). The
+  four dense faces keep their own surface and tests unchanged; the
+  storage/handle layer is the generic substrate the later numeric work
+  builds on.
 

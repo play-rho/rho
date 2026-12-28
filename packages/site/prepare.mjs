@@ -218,8 +218,8 @@ const LIB_PKG = new Map([
   ["audio", ["audio", "dsp", "wav", "video", "blocks"]],
   ["web", ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
-  ["kernels", ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared"]],
-  ["ndarray", ["core", "dense", "densef32", "densei32", "densei64"]],
+  ["kernels", ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers"]],
+  ["ndarray", ["core", "dense", "densef32", "densei32", "densei64", "storage", "array"]],
 ]);
 // The deferred list: the host APIs and codec shapes the first release
 // did not take, recorded on the library pages with the reason — a deferred
@@ -4065,13 +4065,21 @@ function libModuleDocs() {
   const docs = new Map();
   for (const [pkg, mods] of LIB_PKG) {
     const pkgRoot = join(REPO, "packages", "rho-libs", pkg, "src");
+    const pkgManifestPath = join(REPO, "packages", "rho-libs", pkg, "rho.toml");
+    const declaredFeatures = existsSync(pkgManifestPath)
+      ? loadManifest(pkgManifestPath).features.map((feature) => feature.name)
+      : undefined;
     for (const mod of mods) {
       const route = `${pkg}/${mod}`;
       const files = libUnitFiles(pkg, mod);
       const directory = isDirectoryUnit(mod, pkgRoot);
       const pathLabel = directory ? `${route}/` : `${route}.rho`;
       const source = unitCompositeText(pkgRoot, mod);
-      const doc = generateApiDoc(source, { name: mod, path: pathLabel });
+      const doc = generateApiDoc(source, {
+        name: mod,
+        path: pathLabel,
+        ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
+      });
       if (doc.diagnostics.length > 0) {
         throw new Error(
           `${pathLabel} does not parse, so the library pages cannot document it:\n${doc.diagnostics
@@ -4129,6 +4137,7 @@ function libModuleDocs() {
         const subDoc = generateApiDoc(subSource, {
           name: sub,
           path: `${subRoute}/`,
+          ...(declaredFeatures !== undefined ? { declaredFeatures } : {}),
         });
         if (subDoc.diagnostics.length > 0) {
           throw new Error(
@@ -4161,15 +4170,10 @@ function libModuleDocs() {
     }
   }
   // The doc cross-reference table resolves a page's own bare names and the
-  // other modules' qualified ones; the stems are the keys, so two modules
-  // of the tree may not share a stem (a collision would ground one of them
-  // on the wrong page).
-  const stems = new Set();
-  for (const info of docs.values()) {
-    if (stems.has(info.stem))
-      throw new Error(`two library modules share the stem '${info.stem}'`);
-    stems.add(info.stem);
-  }
+  // other modules' qualified ones; the stems are the keys. Two packages may
+  // both ship a module of one stem (binary/protocol and kernels/protocol):
+  // writeLibsPages resolves a stem inside the page's own package first and
+  // leaves a foreign duplicate unlinked rather than grounding it wrongly.
   console.log(
     `  lib api docs: ${docs.size} modules through rho doc in ${Math.round(performance.now() - started)} ms`,
   );
@@ -4533,7 +4537,30 @@ function deferredSectionHtml(entries) {
   );
 }
 
-function writeLibsPages(libDocs, linkTable, stemRoute) {
+function writeLibsPages(libDocs) {
+  // A stem two packages both ship (binary/protocol and kernels/protocol) is
+  // ambiguous across the tree: a module page resolves a stem inside its own
+  // package first and omits a foreign duplicate rather than grounding it on
+  // the wrong page.
+  const stemCounts = new Map();
+  for (const info of libDocs.values()) {
+    stemCounts.set(info.stem, (stemCounts.get(info.stem) ?? 0) + 1);
+  }
+  const linksByPkg = new Map();
+  const linksFor = (pkg) => {
+    let links = linksByPkg.get(pkg);
+    if (links === undefined) {
+      const entries = [...libDocs].filter(
+        ([, info]) => stemCounts.get(info.stem) === 1 || info.pkg === pkg,
+      );
+      links = {
+        table: buildDocLinkTable(entries.map(([, info]) => [info.stem, info.doc])),
+        stemRoute: new Map(entries.map(([route, info]) => [info.stem, route])),
+      };
+      linksByPkg.set(pkg, links);
+    }
+    return links;
+  };
   // Each package's page list: the modules in the catalog's order, each
   // followed by its own sub-modules (sorted) — the sibling order the
   // module pages' prev/next links walk.
@@ -4753,9 +4780,10 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
         const info = libDocs.get(route);
         const dataRel = `libs-api/${route}.json`;
         mkdirSync(dirname(join(apiDir, route)), { recursive: true });
+        const links = linksFor(pkg);
         writeFileSync(
           join(apiDir, route + ".json"),
-          `${JSON.stringify({ mainClass: "", body: libUnitBodyHtml(info, linkTable, stemRoute, pkgPages.get(pkg)).body })}\n`,
+          `${JSON.stringify({ mainClass: "", body: libUnitBodyHtml(info, links.table, links.stemRoute, pkgPages.get(pkg)).body })}\n`,
         );
         const title = `${route} — the rho extension libraries`;
         const zhTagline = LIBS_COPY.zh[`lib.tagline.${route}`];
@@ -4882,13 +4910,7 @@ function writeLibsPages(libDocs, linkTable, stemRoute) {
 /* The libraries' pages (the block above the style guide's): the tree
    documented once, the pages written from it. */
 const libDocs = libModuleDocs();
-const libLinkTable = buildDocLinkTable(
-  [...libDocs].map(([route, info]) => [info.stem, info.doc]),
-);
-const libStemRoute = new Map(
-  [...libDocs].map(([route, info]) => [info.stem, route]),
-);
-writeLibsPages(libDocs, libLinkTable, libStemRoute);
+writeLibsPages(libDocs);
 
 /* The style guide page (/docs/spec/style): spec/style.md rendered into the
    page's body, headed by the same page-head shape the other docs pages

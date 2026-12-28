@@ -1007,10 +1007,15 @@ describe("built website", () => {
     // single-file), and the clone and ext-methods showcases joined as two
     // single-file ?code= arrivals, the unique total at 622; season-scan and
     // inline-particles joined the gallery as two more single-file ?code=
-    // arrivals, the unique total at 624.
-    assert.equal(stdPayloads, 91, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 631, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 94, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // arrivals, the unique total at 624. The kernels protocol and markers
+    // modules and the ndarray storage and array modules joined: the ?std=
+    // doors stand at 95 (41 std units + 54 importable library modules), the
+    // multi-file arrivals at 98 (one synthesized main.rho plus the unit's
+    // own file per door), and their three module-doc example fences joined
+    // the single-file ?code= arrivals, the unique total at 638.
+    assert.equal(stdPayloads, 95, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 638, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 98, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3105,7 +3110,7 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 57, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 61, "every library module carries its own route chunk");
     assert.ok(
       libChunkTotal < 2300,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,

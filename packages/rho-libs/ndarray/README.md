@@ -77,6 +77,8 @@ repository's
 | `ndarray/densef32` | `f32` | the same set at f32 precision |
 | `ndarray/densei32` | `i32` | the same set, exact integers |
 | `ndarray/densei64` | `i64` | the same set, exact wide integers |
+| `ndarray/storage` | all `Cell` rows | the error vocabulary (`NdError`), the owning buffer (`NdBuffer`) and the two-case storage enum (`NdStorage`) |
+| `ndarray/array` | all `Cell` rows | the single `NdArray[T: Cell]` handle over the storage slot, its O(1) views, the borrowing accessors, the pin door, equality and clone |
 
 Each module carries the same surface: `from`/`zeros`/`filled` constructors,
 the `NdArray` struct with `shape`/`rank`/`len`/`dim`/`get`/`set`/
@@ -111,6 +113,18 @@ arithmetic (`joinedCells`, `reversedShape`), the row-major walks
 and the cell half-reads (`cellsEq`, `showFrom`) — written over shapes
 and generic cells, with the refusals carried in its own `ShapeErr` that
 each face maps onto its `NdErr` variant for variant at the boundary.
+
+Beside the four element faces, `ndarray/storage` and `ndarray/array` are
+the shared storage substrate and the owning handle of the numeric design
+record (`spec/internals/numeric-surface.md`, sections 4–9 and 17): one
+handle struct over a two-case storage slot with inline shape and stride
+tables for rank 8 and below, O(1) views sharing the buffer with
+write-through aliasing, the buffer law's two copies, value equality
+(rank, shape and cells; NaN unequal), the borrowing accessors under the
+slice scope law, and the pin door whose arm is selected by the build's
+memory flags (`fixed-memory` / shared memory — `#[cfg(fixed-memory)]`,
+never a project feature). The handle's structural surface is bounded by
+`Cell`, so the storage layer needs no arithmetic protocol.
 The generic walks monomorphize per width: the body a face instantiates
 is the per-type body the package has always run, so the layout, the
 walk order and the allocation shape of every documented path are
