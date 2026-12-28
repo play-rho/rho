@@ -115,6 +115,8 @@
 
 import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
 import { groupTypeMembers, WasmVal } from "./types.js";
+import { writerOf } from "./irwalk.js";
+import { mentionsLocal } from "./oir/facts.js";
 
 /**
  * Maximum mapped body size of an inlinable callee (instructions, counted
@@ -361,28 +363,35 @@ function cyclicNames(names: string[], edges: Map<string, string[]>): Set<string>
 /**
  * The parameter kinds the borrowed-env convention carries: a hoisted closure
  * body's `$env` (the fn type itself) and a dyn thunk's box (the dyn type).
- * A user `mut self` method's borrowed receiver is a STRUCT-typed parameter —
- * rcborrow's read-only-call rewrite judges those call sites whole, so they
- * keep their calls and this pass never admits them.
  */
 const ENV_KINDS: ReadonlySet<string> = new Set(["fn", "dyn"]);
 
 /** One call site's checks, independent of the caller's budgets. */
 function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): boolean {
-  // A borrowed receiver is only picked by rc-insert, after inlining — except
-  // the borrowed-env pair the devirtualization rewrites emit: a fn-value
-  // call passes the callee object as a READ (`borrowRecv`) to a hoisted body
-  // whose `$env` parameter is itself `borrowedRecv` (and a mut trait-object
-  // dispatch the same pair on the dyn thunk's box). The pair inlines: the
-  // env binding maps to a borrowed `loadLocal` read (see paramBindings), the
-  // shape rc-insert already balances alive-at-exit. The env KIND is the
-  // gate — a struct-typed borrowed receiver is a user mut method's, whose
-  // sites rcborrow owns; a borrowRecv site without a borrowed fn/dyn first
-  // parameter is a shape the lowerer never produces, refused like any other
-  // borrowed receiver.
+  // A borrowed receiver is a call site whose first operand the caller passes
+  // as a READ (`borrowRecv`): the devirtualized env pair, the lowering's
+  // `mut self` method calls and the read-only-call rewrite alike. A callee
+  // whose first parameter carries the same borrowed ABI (`borrowedRecv`)
+  // inlines — the binding maps it to a borrowed `loadLocal` read (see
+  // paramBindings), the shape rc-insert already balances alive-at-exit, no
+  // reference moves on either side. Two callee shapes are admitted:
+  //  - the borrowed-env pair the devirtualization rewrites emit (a fn-value
+  //    call's `$env`, a mut trait-object dispatch's dyn box); and
+  //  - a monomorphized trait leaf WITH ARRAY ARGUMENTS (`d.load(x, i)` —
+  //    the protocol methods): its array parameters ride the read-only ABI
+  //    the call site already names, so the call folds into the caller's
+  //    loop as direct accesses. Inherent methods and non-array trait methods
+  //    keep their calls: the call-site machinery (the receiver-window law,
+  //    escape promotion, the iterator pulls' shape) reads those sites.
+  // A borrowRecv site whose callee parameter is not borrowed is a shape the
+  // lowerer never produces and stays refused like any other borrowed site.
   if (call.borrowRecv === true) {
     const recv = callee.params[0];
-    if (recv?.borrowedRecv !== true || !ENV_KINDS.has(recv.type.kind)) return false;
+    if (recv?.borrowedRecv !== true) return false;
+    const envPair = ENV_KINDS.has(recv.type.kind);
+    const traitLeaf =
+      callee.traitMethod === true && callee.params.some((p, i) => i > 0 && p.type.kind === "array");
+    if (!envPair && !traitLeaf) return false;
   }
   if (call.argConv !== undefined && call.argConv.some((c) => c !== undefined)) return false;
   if (call.resultConv !== undefined) return false;
@@ -422,11 +431,27 @@ class BodyMapper {
   private readonly early: boolean;
   private readonly calleeLocals: IrLocal[];
 
-  constructor(callee: IrFunc, locals: IrLocal[], carrier: number | undefined, early: boolean) {
+  private readonly paramSubst: Map<number, number>;
+
+  constructor(
+    callee: IrFunc,
+    locals: IrLocal[],
+    carrier: number | undefined,
+    early: boolean,
+    paramSubst?: Map<number, number>,
+  ) {
     this.carrier = carrier;
     this.early = early;
     this.calleeLocals = callee.locals;
+    this.paramSubst = paramSubst ?? new Map();
     for (const local of callee.locals) {
+      const subst = this.paramSubst.get(local.index);
+      if (subst !== undefined) {
+        // A flat-substituted parameter names the caller's own slot: no fresh
+        // frame slot exists for it.
+        this.map.set(local.index, subst);
+        continue;
+      }
       const fresh: IrLocal = {
         index: locals.length,
         ...(local.name !== undefined ? { name: local.name } : {}),
@@ -458,6 +483,12 @@ class BodyMapper {
     for (const param of callee.params) {
       if (param.wasm === "none") continue;
       const src = call.args[argIndex]!;
+      if (this.paramSubst.has(param.index)) {
+        // The parameter was substituted by a caller slot (the flat leaf
+        // path): no binding store exists.
+        argIndex++;
+        continue;
+      }
       if (param.borrowedRecv === true) {
         bindings.push({
           k: "loadLocal",
@@ -515,6 +546,12 @@ class BodyMapper {
     // indexes, not IR locals — the spread keeps them untouched.
     groupGet: ["dst", "src"],
     groupSet: ["dst", "src"],
+    // The packed-member accesses through a dynamic address local (a view's
+    // or an unboxed element's flagged word): the address and the value slot
+    // remap, the offset/width immediates ride untouched.
+    loadPacked: ["dst", "addr"],
+    storePacked: ["addr", "src"],
+    closureKeepAlive: ["src"],
   };
 
   mapList(list: IrInstr[]): IrInstr[] {
@@ -664,6 +701,179 @@ class BodyMapper {
   }
 }
 
+/** The runtime receiver helpers whose borrowed twin rc-insert's
+ * borrowed-receiver selection rewrites from a borrowed source slot: the
+ * array/bytes get/set/len family (the element accesses a leaf's array
+ * parameters flow into). */
+function flatBorrowReceiver(func: string): boolean {
+  return /^rho_(array|bytes)_(get|set|len)/.test(func);
+}
+
+/** Every mention of `slot` anywhere in the caller's body. */
+function mentionsInBody(fn: IrFunc, slot: number): number {
+  let n = 0;
+  const stack: IrInstr[][] = [fn.body];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (mentionsLocal(instr, slot)) n++;
+      for (const sub of kids(instr)) stack.push(sub);
+    }
+  }
+  return n;
+}
+
+/**
+ * The flat leaf inline — a callee whose parameters can name the caller's own
+ * slots directly, with no frame and no blockScope:
+ *
+ *   let f(x: Array[T], i: i32) -> T { x[i] }   at the site  f(a, k)
+ *
+ * becomes the caller's own `loadLocal tmp <- a; ... rho_array_get(tmp, k)`
+ * with no binding store, no fresh parameter slot and no region. The
+ * eligibility is the read-only parameter leaf:
+ *  - no control flow and no early returns (a straight-line body);
+ *  - no non-parameter heap-typed local (so no frame-end drops need a scope
+ *    region: every param names a caller slot and every other local is a
+ *    scalar);
+ *  - no parameter slot is written (reassigned or declared into) and no heap
+ *    parameter is mentioned outside a `loadLocal` whose temp feeds only the
+ *    receiver (arg 0) of an array/bytes access helper;
+ *  - every heap argument is a write-once temp loaded from a heap local by a
+ *    single `loadLocal` with exactly two mentions (its producer and this
+ *    call): the producer is rewritten to a borrowed read (`borrow: true`)
+ *    and the parameter maps to that temp — rc-insert then rewrites the
+ *    helper calls to their borrowed twins on the borrowed temp with no
+ *    retain/release traffic at all;
+ *  - a scalar result's destination is a scalar caller slot.
+ *
+ * Anything else answers undefined and the ordinary blockScope inline runs;
+ * conservatism only keeps the frame.
+ */
+function buildFlatSiteBody(
+  caller: IrFunc,
+  call: Extract<IrInstr, { k: "call" }>,
+  callee: IrFunc,
+  site: { list: IrInstr[]; at: number; out: IrInstr[] },
+): IrInstr[] | undefined {
+  // Only the monomorphized trait leaf takes the flat substitution: its
+  // parameters were admitted to the borrowed ABI at the site, and the
+  // protocol methods (d.load(x, i) / d.store(...)) are the shape the call
+  // folding targets. Ordinary function and inherent-method sites keep the
+  // blockScope region (their frame drops, early returns and call-site pins
+  // ride it).
+  if (callee.traitMethod !== true) return undefined;
+  if (callee.wasmRet !== "none" && callee.wasmRet !== "f32" && callee.wasmRet !== "f64" && callee.wasmRet !== "i32" && callee.wasmRet !== "i64") {
+    return undefined;
+  }
+  const paramByIndex = new Map<number, IrLocal>();
+  for (const p of callee.params) paramByIndex.set(p.index, p);
+  // The heap parameters: only loadLocal reads, feeding only a borrow-receiver
+  // helper's receiver slot. The load's destination is the ONE kind of
+  // non-parameter heap-typed local the flat path admits: it is a read alias
+  // of the borrowed parameter, never an owned allocation (rc-insert's
+  // receiver selection deletes the load and names the borrowed source
+  // directly, so the slot never joins a frame's drop set).
+  const paramLoadOf = new Map<number, Extract<IrInstr, { k: "loadLocal" }>>();
+  for (const instr of callee.body) {
+    if (instr.k === "loadLocal" && instr.src !== instr.dst && paramByIndex.get(instr.src)?.heap === true) {
+      if (paramLoadOf.has(instr.dst)) return undefined;
+      paramLoadOf.set(instr.dst, instr);
+    }
+  }
+  for (const local of callee.locals) {
+    if (paramByIndex.has(local.index)) continue;
+    if (local.heap === true && !paramLoadOf.has(local.index)) return undefined; // a fresh heap local would need frame drops
+  }
+  for (const instr of callee.body) {
+    switch (instr.k) {
+      case "if":
+      case "while":
+      case "switch":
+      case "blockScope":
+      case "brk":
+      case "continue":
+      case "leaveBlock":
+      case "unreachable":
+        return undefined; // not straight-line: the blockScope region carries the exits
+      case "drop":
+        if (paramByIndex.has(instr.local)) return undefined;
+        break;
+      default:
+        break;
+    }
+    const w = writerOf(instr);
+    if (w !== undefined && paramByIndex.has(w)) return undefined; // a written parameter cannot alias a caller slot
+    if (w !== undefined && paramLoadOf.has(w) && paramLoadOf.get(w) !== instr) return undefined; // a second write of a load alias
+  }
+  for (const instr of callee.body) {
+    // Every heap-parameter mention must be that parameter's single-load read.
+    for (const p of callee.params) {
+      if (p.heap !== true) continue;
+      if (!mentionsLocal(instr, p.index)) continue;
+      if (instr.k !== "loadLocal" || instr.src !== p.index || instr.dst === p.index) return undefined;
+    }
+    // Every mention of a load alias must be the receiver (arg 0) of an
+    // array/bytes access helper call — and nothing else.
+    for (const t of paramLoadOf.keys()) {
+      if (instr === paramLoadOf.get(t)) continue;
+      if (!mentionsLocal(instr, t)) continue;
+      if (instr.k !== "call" || instr.args.length < 1 || instr.args[0] !== t) return undefined;
+      if (instr.args.indexOf(t) !== 0) return undefined;
+      if (!flatBorrowReceiver(instr.func)) return undefined;
+      if (instr.args.slice(1).some((a) => paramLoadOf.has(a))) return undefined;
+    }
+  }
+  // A scalar return's source is never a heap value (all heap locals are
+  // params, and a param return would be a heap return).
+  for (const instr of callee.body) {
+    if (instr.k === "return" && instr.src !== undefined) {
+      if (callee.locals[instr.src]?.heap === true) return undefined;
+    }
+  }
+  // The parameter substitution map and the heap-argument producer rewrites.
+  const subst = new Map<number, number>();
+  const produced: { pred: IrInstr; out: number }[] = [];
+  let argIndex = 0;
+  for (const param of callee.params) {
+    if (param.wasm === "none") continue;
+    const arg = call.args[argIndex]!;
+    argIndex++;
+    subst.set(param.index, arg);
+    if (param.heap !== true) continue;
+    if (caller.locals[arg]?.heap !== true) return undefined;
+    if (mentionsInBody(caller, arg) !== 2) return undefined;
+    let prodIdx = -1;
+    for (let k = site.at - 1; k >= 0; k--) {
+      if (writerOf(site.list[k]!) === arg) {
+        prodIdx = k;
+        break;
+      }
+    }
+    if (prodIdx < 0) return undefined;
+    const prod = site.list[prodIdx]!;
+    if (prod.k !== "loadLocal" || prod.dst !== arg || prod.src === arg) return undefined;
+    if (caller.locals[prod.src]?.heap !== true) return undefined;
+    if (prod.borrow === true) continue; // already a borrowed read: nothing to rewrite
+    const outIdx = site.out.lastIndexOf(prod);
+    if (outIdx < 0) return undefined;
+    produced.push({ pred: prod, out: outIdx });
+  }
+  if (call.dst !== undefined && caller.locals[call.dst]?.heap === true) return undefined;
+  // Rewrite the heap argument producers to borrowed reads: the substituted
+  // parameter's uses then read a borrowed slot, and rc-insert's receiver
+  // selection moves the borrow onto the helper calls.
+  for (const { pred, out: outIdx } of produced) {
+    site.out[outIdx] = { ...(pred as Extract<IrInstr, { k: "loadLocal" }>), borrow: true };
+  }
+  const mapper = new BodyMapper(callee, caller.locals, call.dst, false, subst);
+  const body = mapper.mapList(callee.body);
+  // The scalar result carrier is the call's own destination local (already a
+  // caller slot); no declareLocal is emitted for it — a declaration would
+  // make the slot multi-write and hide its single producer from the scalar
+  // copy chase, and scalar slots carry no frame-end drop to home.
+  return body;
+}
+
 /**
  * Build the instruction list that replaces one call site. Every site is a
  * `blockScope` region: rc-insert homes the mapped body's locals in the
@@ -686,7 +896,12 @@ function buildSiteBody(
   call: Extract<IrInstr, { k: "call" }>,
   callee: IrFunc,
   early: boolean,
+  site?: { list: IrInstr[]; at: number; out: IrInstr[] },
 ): IrInstr[] {
+  if (site !== undefined) {
+    const flat = buildFlatSiteBody(caller, call, callee, site);
+    if (flat !== undefined) return flat;
+  }
   const carrier = call.dst;
   const mapper = new BodyMapper(callee, caller.locals, carrier, early);
   const bindings = mapper.paramBindings(call, callee);
@@ -707,6 +922,7 @@ function buildSiteBody(
   }
   return [...pre, { k: "blockScope", body: [...bindings, ...body] }];
 }
+
 
 /** One fixpoint iteration's rewrite context. */
 interface RewriteCtx {
@@ -892,7 +1108,7 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
         }
         const early = ctx.earlyBy.get(instr.func)!;
         const localsMark = caller.locals.length;
-        const site = buildSiteBody(caller, instr, callee, early);
+        const site = buildSiteBody(caller, instr, callee, early, { list: instrs, at: i, out });
         const size = instrCount(site);
         const cap = ctx.caps.get(caller.name) ?? Infinity;
         if (ctx.budget.remaining >= size && (ctx.currentSizes.get(caller.name) ?? 0) + size <= cap) {

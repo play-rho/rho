@@ -1287,6 +1287,16 @@ export interface IrFunc {
    * so the epilogue keeps one.
    */
   noInline?: boolean;
+  /**
+   * True on a trait impl method (the signature's `traitName` is set): the
+   * function is one trait's concrete implementation. The inliner reads it to
+   * admit a monomorphized trait leaf with array arguments — the protocol
+   * method shape (`d.load(x, i)`) — at its borrowed-receiver sites: the
+   * leaf's parameters ride the read-only/borrowed ABI the caller's call site
+   * already names, so the call inlines into the caller's loop with zero RC
+   * traffic. Inherent methods keep the call-site machinery (the window law,
+   * escape promotion). */
+  traitMethod?: boolean;
 }
 
 export interface StringPoolEntry {

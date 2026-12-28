@@ -1698,7 +1698,11 @@ class RcInserter {
             const target = this.findBorrowTarget(instrs, i, instr.dst, instr.src);
             if (target !== -1) {
               const srcState = state.get(instr.src) ?? "uninit";
-              if (srcState === "owned" || srcState === "maybe") {
+              // A borrowed source slot holds a live non-owning reference (a
+              // mut receiver's borrowed read, an inlined leaf's borrowed
+              // argument): the helper's borrowed twin only reads it, and
+              // the owner's reference pins the object for the whole call.
+              if (srcState === "owned" || srcState === "maybe" || srcState === "borrowed") {
                 const callInstr = instrs[target] as Extract<IrInstr, { k: "call" }>;
                 instrs[target] = {
                   ...callInstr,

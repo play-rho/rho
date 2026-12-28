@@ -530,6 +530,12 @@ function trace(
       node = instr.src;
     } else if (instr?.k === "declareLocal" && instr.init !== undefined) {
       node = instr.init;
+    } else if (instr?.k === "storeLocal") {
+      // A write-once storeLocal (the inliner's parameter bindings, and any
+      // one-assignment local) holds its source's value: the same copy edge
+      // loadLocal/declareLocal name. The write-count gate above already
+      // refused a rebound slot.
+      node = instr.src;
     } else {
       return { node, producer };
     }
@@ -852,6 +858,9 @@ export function elideBoundsChecks(
     // slice-typed binding). A function carrying none of those has no law for
     // the interval analysis to prove: skip the whole knowledge block instead
     // of walking every loop's prefix for a state that can never seed a lens.
+    // The fill constructors (`Array.new(n, v)` / `Bytes.new(n, v)` and their
+    // bulk-fill twins) carry a length fact too — the allocated collection's
+    // length IS their count argument.
     let hasLengthKnowledge = fn.locals.some((local) => isSlice(local.type));
     walkInstrs(fn.body, (instr) => {
       const dst = writerOf(instr);
@@ -862,7 +871,10 @@ export function elideBoundsChecks(
           func === "rho_array_len" ||
           func === "rho_bytes_len" ||
           func.startsWith("rho_array_new") ||
-          func.startsWith("rho_bytes_new")
+          func.startsWith("rho_bytes_new") ||
+          func.startsWith("rho_array_fill_val") ||
+          func.startsWith("__rho_array_fill_new") ||
+          func === "__rho_bytes_fill_new"
         ) {
           hasLengthKnowledge = true;
         }
@@ -934,8 +946,24 @@ export function elideBoundsChecks(
           const parent = idx + 1 < chain.length ? chain[idx + 1]!.knowledge : undefined;
           frame.knowledge =
             parent === undefined
-              ? { lens: new Map(), mutated: new Set(), roots: new Set() }
-              : { lens: new Map(parent.lens), mutated: new Set(parent.mutated), roots: new Set(parent.roots) };
+              ? {
+                  lens: new Map(),
+                  mutated: new Set(),
+                  roots: new Set(),
+                  fresh: new Set(),
+                  epoch: 0,
+                  lenReads: new Map(),
+                  latestLen: new Map(),
+                }
+              : {
+                  lens: new Map(parent.lens),
+                  mutated: new Set(parent.mutated),
+                  roots: new Set(parent.roots),
+                  fresh: new Set(parent.fresh),
+                  epoch: parent.epoch,
+                  lenReads: new Map(parent.lenReads),
+                  latestLen: new Map(parent.latestLen),
+                };
           frame.knowledgeCursor = 0;
         }
         const from = frame.knowledgeCursor ?? 0;
@@ -982,20 +1010,36 @@ export function elideBoundsChecks(
         let rec = recognizeInduction(instr, fr.instrs, pos, inner, counts);
         if (rec === undefined) rec = recognizeZip(instr, fr.instrs, pos, inner, counts);
         inner.loopInfo = rec;
-        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns, compoundConditions, (slot) => fn.locals[slot]?.heap === true, facts, fn);
+        const completed = analyzeLoop(
+          instr,
+          fr.instrs,
+          pos,
+          inner,
+          counts,
+          userFns,
+          compoundConditions,
+          (slot) => fn.locals[slot]?.heap === true,
+          facts,
+          fn,
+          () => knowledgeAt(fr, pos),
+        );
         if (!completed && rec !== undefined && hasLengthKnowledge) {
           // The interval analysis over the knowledge at the loop. A build law
           // this loop itself matches needs no establishing here: it only
           // describes the length AFTER the loop, and a later loop's
           // knowledgeAt re-derives it while scanning the prefix. The frame's
-          // cached prefix state is cloned only for lens — the one map
-          // analyzeLoopInterval seeds condition snapshots into; mutated and
-          // roots are read-only.
+          // cached prefix state is cloned for lens — the one map
+          // analyzeLoopInterval seeds condition snapshots and bound-derived
+          // length facts into; mutated, roots and fresh are read-only here.
           const knowledge = knowledgeAt(fr, pos);
           analyzeLoopInterval(instr, rec, inner, counts, userFns, {
             lens: new Map(knowledge.lens),
             mutated: knowledge.mutated,
             roots: knowledge.roots,
+            fresh: knowledge.fresh,
+            epoch: knowledge.epoch,
+            lenReads: knowledge.lenReads,
+            latestLen: knowledge.latestLen,
           }, facts, fn);
         }
         const bodyMap = buildMap(instr.body);
@@ -1267,6 +1311,7 @@ function analyzeLoop(
   isHeap: (slot: number) => boolean,
   facts: OirFacts | undefined,
   fn: IrFunc,
+  guardedLens?: () => KnowledgeState,
 ): boolean {
   // -- condition shape: `counter < end`, in two spellings the lowerer emits --
   //
@@ -1534,14 +1579,11 @@ function analyzeLoop(
         // argument could be X's object through any chain this pass does not
         // track — an element of X's own array among them).
         if (SAFE_CALLS.has(instr.func)) {
-          // The receiver gate sees through the pooled operand copy (the
-          // wide-match pool reuses the recv slot across arms, multi-write).
-          if (
-            rootInBody &&
-            argTracesTo(instr.args[0]!, x, ctx, fr.instrs, pos, fr.top) &&
-            elidable(instr.func) &&
-            instr.args.length >= 2
-          ) {
+          // The receiver gate sees through the pooled operand copy the
+          // wide-match pool reuses across arms; a site on a receiver the
+          // bound does not measure is collected too — the rename phase
+          // admits it only when the guard length law proves `len(Y) >= end`.
+          if (rootInBody && elidable(instr.func) && instr.args.length >= 2) {
             sites.push({ instr, top: fr.top, list: fr.instrs, path: pathOf(fr, pos), inCond: inCondition });
           }
         } else if (instr.args === undefined || instr.args.every((a) => !isHeap(a))) {
@@ -1714,13 +1756,35 @@ function analyzeLoop(
     return true;
   }
 
+  // The guard length law's bound form: the loop's `end` value, as the atom
+  // of the length slot it traces to. A dominating early-return guard proved
+  // `len(Y) >= end` for a receiver Y the bound does not measure; a site on Y
+  // whose index is the bare counter (and pre-step) is then in range by the
+  // same strict comparison that bounds the counter. The facts come from the
+  // prefix scanner's guard law (knowledgeAt is lazy — it runs only when a
+  // site on a non-X receiver asks).
+  const endForm = fAtom(endTrace.node);
+  let guardedState: KnowledgeState | undefined;
+  const guardProves = (arg: number, ctx: TraceCtx, list: IrInstr[], ownPos: number, top: Frame): boolean => {
+    if (guardedLens === undefined) return false;
+    guardedState ??= guardedLens();
+    const root = argFindRoot(arg, guardedState.roots, ctx, list, ownPos, top);
+    if (root === undefined) return false;
+    const lens = guardedState.lens.get(root);
+    if (lens === undefined) return false;
+    const slack = fSub(normalizeLenForm(lens.form, guardedState), normalizeLenForm(endForm, guardedState));
+    return fIsConst(slack) && slack.const >= 0;
+  };
+
   for (const { instr, top, list, path, inCond } of sites) {
     const ctx: TraceCtx = { counts, top };
     // The receiver and index gates see through the pooled operand copy the
     // wide-match pool puts in the arm's dispatch block (one dominating
     // loadLocal right before the call; multi-write across arms).
     const ownPos = path[path.length - 1]!;
-    if (!argTracesTo(instr.args[0]!, x, ctx, list, ownPos, top)) continue;
+    if (!argTracesTo(instr.args[0]!, x, ctx, list, ownPos, top)) {
+      if (!guardProves(instr.args[0]!, ctx, list, ownPos, top)) continue;
+    }
     if (!argTracesTo(instr.args[1]!, counter, ctx, list, ownPos, top)) continue;
     // The pre-step gate: a site a step write may have executed before
     // observes counter values up to `end` (the last iteration's post-step
@@ -2005,6 +2069,35 @@ function fSub(a: Form, b: Form): Form {
   return fAdd(a, fNeg(b));
 }
 
+/**
+ * Rewrite a form's heap length-read atoms to their receiver's canonical
+ * read slot: within one epoch (no call or rebind since the reads) every
+ * `len(...)` read of one receiver names the same runtime value, so the
+ * atoms are interchangeable and the interval gate's subtraction can cancel
+ * a guard's read against the bound's later read. A read from an earlier
+ * epoch is left as its own atom (a length change may sit between).
+ */
+function normalizeLenForm(f: Form, state: KnowledgeState): Form {
+  if (state.lenReads.size === 0 || f.atoms.size === 0) return f;
+  let changed = false;
+  const atoms = new Map<number, number>();
+  for (const [slot, coef] of f.atoms) {
+    let key = slot;
+    const info = state.lenReads.get(slot);
+    if (info !== undefined && info.epoch === state.epoch) {
+      const latest = state.latestLen.get(info.root);
+      if (latest !== undefined) {
+        key = latest;
+        if (key !== slot) changed = true;
+      }
+    }
+    const nv = (atoms.get(key) ?? 0) + coef;
+    if (nv === 0) atoms.delete(key);
+    else atoms.set(key, nv);
+  }
+  return changed ? { atoms, const: f.const } : f;
+}
+
 /** Scale a form by an integer constant, refusing coefficients past the headroom. */
 function fScale(a: Form, c: number): Form | undefined {
   if (!Number.isInteger(c) || Math.abs(c) >= FORM_COEF_LIMIT) return undefined;
@@ -2258,6 +2351,11 @@ function resolveLocal(local: number, ctx: ResolveCtx, depth: number): Interval |
     case "loadField":
     case "loadPayload":
       return atomInterval(local);
+    case "groupGet":
+      // A value-group word read (a slice view's len/start/owner word, a
+      // value struct's member): a plain read of a fixed i32 word, opaque to
+      // the algebra like a loadField word. Non-i32 members refuse.
+      return prod.wasm === "i32" ? atomInterval(local) : undefined;
     case "call":
       // A nested call in the index keeps its check — except the length call
       // whose result the snapshot law names (its slot IS the length value).
@@ -2890,7 +2988,11 @@ const LENGTH_CHANGING: ReadonlySet<string> = new Set([
 
 /** Knowledge of one receiver's length, valid from its establishment point. */
 interface LengthKnowledge {
-  /** The length equals this form's value exactly. */
+  /** The length equals this form's value (the snapshot and build laws), or
+   * is proved at least this form's value (the guard law: a dominating
+   * early-return guard's fall-through holds `len(Y) >= form`). Every gate
+   * only leans on `length >= form` holding as a true runtime fact, so the
+   * weaker reading is sound wherever the exact one is. */
   form: Form;
   /** For build-law knowledge: the build loop's numeric start (undefined = snapshot). */
   buildStart: number | undefined;
@@ -2902,8 +3004,27 @@ interface KnowledgeState {
   lens: Map<number, LengthKnowledge>;
   /** Roots whose length changed since their allocation (build-law veto). */
   mutated: Set<number>;
-  /** Every root slot ever seen (fresh `array_new`/`bytes_new` results). */
+  /** Every receiver root slot the knowledge tracks an identity for (fresh
+   * `array_new`/`bytes_new` results and the roots a length read or guard
+   * observed): the keys a later copy chain resolves to. */
   roots: Set<number>;
+  /** The roots among `roots` that are allocation-fresh (a `array_new` /
+   * `bytes_new` result): only these may establish a build loop's length
+   * (a push loop on a parameter extends an existing buffer and proves
+   * nothing about its final length). */
+  fresh: Set<number>;
+  /** Length-normalization epoch: bumped on any call a receiver may alias
+   * into or any rebind of a tracked root — the operations that can change a
+   * collection's length. Two length reads of one receiver in the same epoch
+   * name the same runtime value, so their atoms normalize to the latest
+   * read's slot (the gate composes the bound against it). */
+  epoch: number;
+  /** A heap len-call result slot -> the receiver root it measured and the
+   * epoch of the read. */
+  lenReads: Map<number, { root: number; epoch: number }>;
+  /** Receiver root -> the latest len-call result slot read in the current
+   * epoch: the canonical atom the receiver's length facts normalize to. */
+  latestLen: Map<number, number>;
 }
 
 /**
@@ -2962,6 +3083,66 @@ function killRoot(state: KnowledgeState, root: number): void {
 }
 
 /**
+ * Drop every length fact about an OBSERVED root (one that is not
+ * allocation-fresh: a parameter or a call-result slot whose identity the
+ * copy chase cannot tell apart from an alias another parameter holds). A
+ * call the pass does not classify as length-preserving can shrink an
+ * aliased observed receiver's length (a push/pop/take through another
+ * parameter), so after one no guard- or read-derived length fact about an
+ * observed root survives. Fresh allocation roots keep the exact identity
+ * their copy chain proves, so they are killed only when the call names them.
+ */
+function killObserved(state: KnowledgeState): void {
+  for (const key of [...state.lens.keys()]) {
+    if (!state.fresh.has(key)) state.lens.delete(key);
+  }
+}
+
+/**
+ * The stable identity slot of a receiver for the length laws: the local a
+ * write-once copy chain (loadLocal/declareLocal/storeLocal, the same edges
+ * `findRoot` follows) settles on. A node already keyed in `state.roots`
+ * stops the walk; a slot with no producer (a parameter or a frozen local)
+ * or a single-write slot whose producer is not a plain copy (a constructor
+ * or call result slot) becomes a root of its own. A multi-write slot
+ * refuses: several writes mean several values over the function.
+ */
+function observeRoot(local: number, state: KnowledgeState, ctx: TraceCtx): number | undefined {
+  let node = local;
+  for (let steps = 0; steps <= ctx.counts.length + 1; steps++) {
+    if (state.roots.has(node)) return node;
+    let producer: IrInstr | undefined;
+    for (let f: Frame | undefined = ctx.top; f !== undefined; f = f.parent) {
+      const hit = f.map.get(node);
+      if (hit === undefined) continue;
+      if (hit.pos >= f.limit) return undefined;
+      producer = hit.instr;
+      break;
+    }
+    if (producer === undefined) {
+      state.roots.add(node);
+      return node;
+    }
+    if ((ctx.counts[node] ?? 0) !== 1) return undefined;
+    if (producer.k === "loadLocal") {
+      node = producer.src;
+      continue;
+    }
+    if (producer.k === "declareLocal" && producer.init !== undefined) {
+      node = producer.init;
+      continue;
+    }
+    if (producer.k === "storeLocal") {
+      node = producer.src;
+      continue;
+    }
+    state.roots.add(node);
+    return node;
+  }
+  return undefined;
+}
+
+/**
  * One instruction's effect on the receiver-length knowledge. The rules
  * mirror the counting loop's exclusiveness scan, generalized to a set of
  * tracked receivers: length-preserving calls (get/set) keep the knowledge,
@@ -2982,38 +3163,81 @@ function applyEffect(
       if (exempt !== undefined && instr === exempt.call) return;
       const func = baseName(instr.func);
       // The width-suffixed array news (`8`/`8f`/`1`) allocate the same
-      // fresh-root shape; the suffix only changes the slot stride.
-      if ((func === "rho_array_new" || func.startsWith("rho_array_new") || func === "rho_bytes_new") && instr.dst !== undefined) {
+      // fresh-root shape; the suffix only changes the slot stride. The
+      // fill-value constructors and the bulk-fill new allocate fresh
+      // objects too (the same fresh-root law).
+      if (
+        (func === "rho_array_new" ||
+          func.startsWith("rho_array_new") ||
+          func.startsWith("rho_array_fill_val") ||
+          func.startsWith("__rho_array_fill_new") ||
+          func === "rho_bytes_new" ||
+          func.startsWith("rho_bytes_new") ||
+          func === "__rho_bytes_fill_new") &&
+        instr.dst !== undefined
+      ) {
         state.roots.add(instr.dst);
+        state.fresh.add(instr.dst);
+        // The fill constructors allocate a fresh collection whose length
+        // IS the count argument (`Array.new(n, v)` / `Bytes.new(n, v)`,
+        // and the bulk-fill twins): `rho_array_fill_val*(tag, value, n)`
+        // and `__rho_array_fill_new*(tag, value, n)` carry the count last,
+        // `__rho_bytes_fill_new(value, n)` at position 1. An exact count
+        // form seeds the constructor's length knowledge, so a later loop
+        // indexing the fresh collection by the same bound closes in the
+        // rename gate. `rho_array_new`/`rho_bytes_new` make an EMPTY
+        // collection (length 0, no count argument).
+        const countArg =
+          func.startsWith("rho_array_fill_val") || func.startsWith("__rho_array_fill_new")
+            ? instr.args[2]
+            : func === "__rho_bytes_fill_new"
+              ? instr.args[1]
+              : undefined;
+        if (countArg !== undefined && ctx.top !== undefined) {
+          const iv = resolveLocal(countArg, { counts: ctx.counts, top: ctx.top, producers: ctx.top, sitePos: -1 }, 0);
+          if (iv !== undefined && fExact(iv.lo, iv.hi) && fBoundsOk(iv.lo)) {
+            state.lens.set(instr.dst, { form: iv.lo, buildStart: undefined });
+          }
+        }
         return;
       }
       if (func === "rho_array_len" || func === "rho_bytes_len") {
-        const root = findRoot(instr.args[0]!, state.roots, ctx);
+        const root = observeRoot(instr.args[0]!, state, ctx);
         if (root !== undefined && instr.dst !== undefined) {
           state.lens.set(root, { form: fAtom(instr.dst), buildStart: undefined });
+          state.lenReads.set(instr.dst, { root, epoch: state.epoch });
+          state.latestLen.set(root, instr.dst);
         }
         return;
       }
       if (LENGTH_CHANGING.has(func)) {
+        state.epoch++;
         const root = findRoot(instr.args[0]!, state.roots, ctx);
         if (root !== undefined) killRoot(state, root);
+        killObserved(state);
         return;
       }
       if (SAFE_CALLS.has(func)) return; // element reads/writes keep the length
       // Any other call could reach a tracked receiver through an alias this
       // pass does not track (a user function, a dispatched closure, a
-      // mutation behind a helper). Drop every receiver it takes.
+      // mutation behind a helper). Drop every receiver it takes, and every
+      // observed-root fact (another parameter may alias the receiver); the
+      // epoch bump retires the length-read atoms from before the call.
+      state.epoch++;
       for (const arg of instr.args) {
         const root = findRoot(arg, state.roots, ctx);
         if (root !== undefined) killRoot(state, root);
       }
+      killObserved(state);
       return;
     }
     case "callIndirect": {
+      state.epoch++;
       for (const arg of [instr.callee, instr.slot, ...instr.args]) {
         const root = findRoot(arg, state.roots, ctx);
         if (root !== undefined) killRoot(state, root);
       }
+      killObserved(state);
       return;
     }
     case "allocClosure": {
@@ -3062,6 +3286,7 @@ function applyEffect(
       // the knowledge AND the root identity (later accesses through the slot
       // must never resolve to the old object's length).
       if (state.roots.has(dst)) {
+        state.epoch++;
         killRoot(state, dst);
         state.roots.delete(dst);
       } else if ((ctx.counts[dst] ?? 0) > 1) {
@@ -3084,6 +3309,148 @@ function applyEffect(
   }
 }
 
+/** Whether a guard arm exits the function on every path: a flat list (no
+ * nested control) whose last instruction is `return` or `unreachable`. */
+function guardExitsFlat(arm: IrInstr[]): boolean {
+  if (arm.length === 0) return false;
+  for (let i = 0; i < arm.length - 1; i++) {
+    const ins = arm[i]!;
+    if (ins.k === "if" || ins.k === "while" || ins.k === "switch" || ins.k === "blockScope") return false;
+  }
+  const last = arm[arm.length - 1]!;
+  return last.k === "return" || last.k === "unreachable";
+}
+
+/**
+ * The receiver root of a slot whose value is a heap length read: chase
+ * write-once copies to a `rho_array_len`/`rho_bytes_len` call and trace its
+ * argument. Undefined for every other origin (a slice len word is not a
+ * call; the bound seed reads those from the loop's own form atoms).
+ */
+function lenReadRootOf(slot: number, ctx: TraceCtx): number | undefined {
+  const top = ctx.top;
+  if (top === undefined) return undefined;
+  let node = slot;
+  for (let steps = 0; steps <= ctx.counts.length + 1; steps++) {
+    if ((ctx.counts[node] ?? 0) > 1) return undefined;
+    const p = producerOf(node, top);
+    if (p === undefined) return undefined;
+    if (p.k === "loadLocal") {
+      node = p.src;
+      continue;
+    }
+    if (p.k === "declareLocal") {
+      if (p.init === undefined) return undefined;
+      node = p.init;
+      continue;
+    }
+    if (p.k === "storeLocal") {
+      node = p.src;
+      continue;
+    }
+    if (p.k === "call" && (p.func === "rho_array_len" || p.func === "rho_bytes_len") && p.args.length === 1) {
+      return trace(p.args[0]!, ctx, undefined, undefined).node;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/** The exact-or-conservative form of a slot's value at a guard, through the
+ * write-once copy chain (the lower interval endpoint is a sound lower bound
+ * when the interval is not exact). */
+function boundFormOf(slot: number, ctx: TraceCtx, top: Frame): Form | undefined {
+  const iv = resolveLocal(slot, { counts: ctx.counts, top, producers: top, sitePos: -1 }, 0);
+  if (iv === undefined) return undefined;
+  const f = iv.lo;
+  if (!fBoundsOk(f)) return undefined;
+  return f;
+}
+
+/**
+ * The length fact a dominating early-return guard establishes on the
+ * fall-through path: the guard is `if cond { exit } else {}` (or the mirror
+ * with the exit arm in `else`), cond is one i32 comparison between a heap
+ * length read and a bound value, and the fall-through's truth polarity turns
+ * that comparison into `len(Y) >= boundForm` (or `len(Y) >= boundForm + 1`
+ * under the strict comparisons). Returns the receiver root and the lower
+ * bound form; refusal returns undefined (no fact, no risk).
+ */
+function guardLengthFact(
+  ins: Extract<IrInstr, { k: "if" }>,
+  fr: { instrs: IrInstr[]; traceTop: Frame },
+  pos: number,
+  counts: number[],
+): { root: number; form: Form } | undefined {
+  const thenExits = guardExitsFlat(ins.then);
+  const elseExits = guardExitsFlat(ins.else);
+  if (thenExits === elseExits) return undefined; // neither arm exits, or both do
+  // Reaching the instruction after the guard means the condition held when
+  // the `else` arm exits, and failed when the `then` arm exits.
+  const want = !thenExits;
+  const cond = ins.cond;
+  if ((counts[cond] ?? 0) !== 1) return undefined;
+  const hit = fr.traceTop.map.get(cond);
+  if (hit === undefined || hit.pos >= pos) return undefined;
+  const p = hit.instr;
+  if (p.k !== "binop" || p.wasm !== "i32") return undefined;
+  const op = p.op;
+  const ctx: TraceCtx = { counts, top: fr.traceTop };
+  // One direction: the side that is at least the other side plus one.
+  let big: "lhs" | "rhs";
+  let plusOne = false;
+  if (op === "lt") {
+    if (want) {
+      big = "rhs";
+      plusOne = true;
+    } else big = "lhs";
+  } else if (op === "le") {
+    if (want) big = "rhs";
+    else {
+      big = "lhs";
+      plusOne = true;
+    }
+  } else if (op === "gt") {
+    if (want) {
+      big = "lhs";
+      plusOne = true;
+    } else big = "rhs";
+  } else if (op === "ge") {
+    if (want) big = "lhs";
+    else {
+      big = "rhs";
+      plusOne = true;
+    }
+  } else if (op === "ne" || op === "eq") {
+    // Equality holds on the fall-through only for `eq` when the else arm
+    // exits and for `ne` when the then arm exits; either way both sides
+    // equal the other.
+    const equal = op === "eq" ? want : !want;
+    if (!equal) return undefined;
+    // Try both sides as the length read.
+    const lhsRoot = lenReadRootOf(p.lhs, ctx);
+    const rhsRoot = lenReadRootOf(p.rhs, ctx);
+    if (lhsRoot !== undefined) {
+      const f = boundFormOf(p.rhs, ctx, fr.traceTop);
+      if (f !== undefined) return { root: lhsRoot, form: f };
+    }
+    if (rhsRoot !== undefined) {
+      const f = boundFormOf(p.lhs, ctx, fr.traceTop);
+      if (f !== undefined) return { root: rhsRoot, form: f };
+    }
+    return undefined;
+  } else return undefined;
+  const bigSlot = big === "lhs" ? p.lhs : p.rhs;
+  const smallSlot = big === "lhs" ? p.rhs : p.lhs;
+  const root = lenReadRootOf(bigSlot, ctx);
+  if (root === undefined) return undefined;
+  const bound = boundFormOf(smallSlot, ctx, fr.traceTop);
+  if (bound === undefined) return undefined;
+  const form = plusOne ? fAdd(bound, fConst(1)) : bound;
+  if (!fBoundsOk(form)) return undefined;
+  return { root, form };
+}
+
 /**
  * Advance `state` across `instrs[start..end)` — the stretch of straight-line
  * execution that ran before whatever the caller is about to do (analyze a
@@ -3093,7 +3460,10 @@ function applyEffect(
  * an `if`, the condition and body of a nested `while` — whichever of them
  * actually runs, the effect is a conservative over-approximation). A
  * top-level `while` of the prefix that matches the build law establishes its
- * receiver's length, which is exactly the fact a LATER loop consumes.
+ * receiver's length, which is exactly the fact a LATER loop consumes. A
+ * top-level early-return guard whose fall-through goes on (the wrapper's
+ * `if len(Y) < n { return Err }`) establishes the guard length fact
+ * `len(Y) >= boundForm` for the code after it.
  *
  * `chainBase` is the scanned list's real visibility chain (for build-law
  * recognition of the prefix's own loops), `traceTopBase` its all-visible
@@ -3145,11 +3515,36 @@ function scanPrefix(
       continue;
     }
     applyEffect(instr, state, { counts, top: fr.traceTop }, undefined);
+    if (fr.top && instr.k === "if") {
+      // The guard length law: an early-return guard's fall-through proves
+      // `len(Y) >= form` for the code after it. Seed the fact now, before the
+      // arm scans below: an arm that could mutate the receiver (a call, a
+      // rebind) then kills it through applyEffect exactly like any other
+      // length fact.
+      const fact = guardLengthFact(instr, fr, pos, counts);
+      if (fact !== undefined) {
+        state.roots.add(fact.root);
+        state.lens.set(fact.root, { form: fact.form, buildStart: undefined });
+      }
+    }
     if (instr.k === "if") {
-      stack.push(
-        { instrs: instr.else, i: 0, end: instr.else.length, top: false, traceTop: { map: buildMap(instr.else), limit: Infinity, parent: fr.traceTop }, chain: undefined },
-        { instrs: instr.then, i: 0, end: instr.then.length, top: false, traceTop: { map: buildMap(instr.then), limit: Infinity, parent: fr.traceTop }, chain: undefined },
-      );
+      const thenExits = fr.top && guardExitsFlat(instr.then);
+      const elseExits = fr.top && guardExitsFlat(instr.else);
+      if (thenExits !== elseExits) {
+        // An early-return guard: only the fall-through arm can reach the code
+        // after it, so the exit arm's effects (its error construction, a
+        // length read it spells to fill the refused count) can never affect
+        // the continuing path and must not overwrite the fall-through facts.
+        const fall = thenExits ? instr.else : instr.then;
+        if (fall.length > 0) {
+          stack.push({ instrs: fall, i: 0, end: fall.length, top: false, traceTop: { map: buildMap(fall), limit: Infinity, parent: fr.traceTop }, chain: undefined });
+        }
+      } else {
+        stack.push(
+          { instrs: instr.else, i: 0, end: instr.else.length, top: false, traceTop: { map: buildMap(instr.else), limit: Infinity, parent: fr.traceTop }, chain: undefined },
+          { instrs: instr.then, i: 0, end: instr.then.length, top: false, traceTop: { map: buildMap(instr.then), limit: Infinity, parent: fr.traceTop }, chain: undefined },
+        );
+      }
     } else if (instr.k === "while") {
       stack.push(
         { instrs: instr.body, i: 0, end: instr.body.length, top: false, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, chain: undefined },
@@ -3296,7 +3691,7 @@ function tryEstablishBuild(
   if (extra || push === undefined || !LENGTH_CHANGING.has(push.instr.func)) return undefined;
   // The push's receiver must trace to a root that is still allocation-fresh.
   const root = findRoot(push.instr.args[0]!, state.roots, { counts, top: push.traceTop });
-  if (root === undefined || state.mutated.has(root))  return undefined;
+  if (root === undefined || !state.fresh.has(root) || state.mutated.has(root)) return undefined;
   // The bound must be an exact value, and the build start a numeric constant
   // (the rename gate's slack s + 1 is numeric in s).
   if (!fIsConst(rec.startForm) || Math.abs(rec.startForm.const) >= FORM_CONST_LIMIT) return undefined;
@@ -3317,6 +3712,58 @@ function tryEstablishBuild(
  * the section comment; every gate that cannot be made exact keeps the
  * check.
  */
+/**
+ * Seed the receiver-length knowledge from the loop's own bound form: the
+ * bound's symbolic atoms may name a slice view's len word (copied through
+ * the inliner's parameter bindings), and the view is not in the knowledge
+ * map otherwise. Each atom whose write-once producer is a `groupGet` of a
+ * slice-typed view's member-2 word seeds that view's exact length form
+ * (the atom itself): the rename gate then folds `len - index-high` to a
+ * numeric slack against the induction's own bound form, and the view joins
+ * `sliceRoots` so its check groups are deletion candidates. Heap `len`
+ * reads are the prefix scanner's job (the snapshot and guard laws): their
+ * stability across mutations is tracked there, and a seed here could not
+ * tell a `len` read from before a shrink from one after it. A slice view's
+ * words are a value struct the body walk refuses to rebind, so the atom's
+ * value IS the view's length at every body point.
+ */
+function seedBoundLengths(
+  rec: InductionInfo,
+  fn: IrFunc,
+  counts: number[],
+  entryTop: Frame,
+  knowledge: KnowledgeState,
+  sliceRoots: Set<number>,
+): void {
+  const atoms = new Set<number>();
+  for (const k of rec.boundLo.atoms.keys()) atoms.add(k);
+  for (const k of rec.boundHi.atoms.keys()) atoms.add(k);
+  if (atoms.size === 0) return;
+  const producers = new Map<number, IrInstr>();
+  const dup = new Set<number>();
+  walkInstrs(fn.body, (ins) => {
+    if (ins.k === "groupGet" && ins.dst !== undefined && atoms.has(ins.dst)) {
+      if (producers.has(ins.dst)) dup.add(ins.dst);
+      else producers.set(ins.dst, ins);
+    }
+  });
+  for (const slot of atoms) {
+    if (dup.has(slot)) continue;
+    const prod = producers.get(slot);
+    if (prod === undefined || prod.k !== "groupGet" || prod.member !== 2 || prod.wasm !== "i32") continue;
+    // Group shapes are not writerOf-tracked: their result slots carry count
+    // 0, and the unique-producer scan above is their write-once law.
+    if ((counts[slot] ?? 0) !== 0) continue;
+    const root = trace(prod.src, { counts, top: entryTop }, undefined, undefined).node;
+    const local = fn.locals[root];
+    if (local === undefined || !isSlice(local.type)) continue;
+    if ((counts[root] ?? 0) > 1) continue;
+    knowledge.roots.add(root);
+    knowledge.lens.set(root, { form: fAtom(slot), buildStart: undefined });
+    sliceRoots.add(root);
+  }
+}
+
 function analyzeLoopInterval(
   loop: Extract<IrInstr, { k: "while" }>,
   rec: InductionInfo,
@@ -3346,6 +3793,11 @@ function analyzeLoopInterval(
     knowledge.lens.set(cl.recv, { form: fAtom(cl.lenDst), buildStart: undefined });
     if (cl.slice) sliceRoots.add(cl.recv);
   }
+  // The bound's own length reads seed the same knowledge — the bound may
+  // name a receiver length the condition or guard did not (a slice view's
+  // len word copied through the inliner's bindings, a `let n = a.len()`
+  // bind before the loop).
+  seedBoundLengths(rec, fn, counts, entryTop, knowledge, sliceRoots);
   if (knowledge.lens.size === 0) return; // no receiver length law anywhere: nothing to prove
 
   // -- body walk: collect sites; reject the loop on anything the safety rules
@@ -3472,6 +3924,12 @@ function analyzeLoopInterval(
         const m = matchSliceCheckGroup(fr.instrs, pos, fr.map);
         if (m !== undefined) {
           sliceSites.push({ list: fr.instrs, start: pos, end: m.end, idx: m.idx, root: recvNode, chain: fr.chain, traceTop: fr.traceTop, pos, map: fr.map });
+          // The matched group is the check itself (a length word read, pure
+          // compares, the trap branch): skip its interior so the walk does
+          // not read the trap call as a foreign call and refuse the loop.
+          // The gate below deletes the whole run when the range proves; a
+          // refused run stays in place untouched.
+          fr.i = Math.max(fr.i, m.end + 1);
         }
       }
     }
@@ -3584,7 +4042,7 @@ function analyzeLoopInterval(
     // window raises the bar to the window's width: the whole window must fit
     // under the length at every body point (`idx.hi + width <= len`), so the
     // slack grows by width - 1.
-    const diff = fSub(len.form, idx.hi);
+    const diff = fSub(normalizeLenForm(len.form, knowledge), normalizeLenForm(idx.hi, knowledge));
     if (!fIsConst(diff)) continue;
     const width = windowWidth ?? 1;
     const slack = Math.max(width, (len.buildStart ?? 0) + width);

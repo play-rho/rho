@@ -11,7 +11,7 @@
     "cpus": 12,
     "cpu": "Apple M4 Pro"
   },
-  "loadAverageAtStart": "5.83 11.45 10.66",
+  "loadAverageAtStart": "10.91 9.83 10.30",
   "method": "lab/numerics/reference.mjs — the three abstraction-tax shapes, re-taken on both engines under the unified harness: (1) the field-path tax (an element access through a struct field path in the loop against a local binding of the array, read-write and read-only), (2) the monomorphized-trait-call tax (a per-element call through a trait method with array arguments against direct access, the arrays bound to locals), (3) the parameter-bound tax (a loop bounded by a parameter against the same loop bounded by y.len()). Every shape carries its JS TypedArray twin, so the record also places each shape against the parity baseline. The arms ride the same rounds in one process (V8) or the same clocked-spawn protocol (wasmtime); the checksums are byte-identical across the arms per leg. The record is the A/B baseline every later compiler cure is judged by",
   "laws": {
     "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
@@ -93,36 +93,36 @@
       "v8": {
         "checksum": "ck=73652246675456",
         "minMs": {
-          "fieldpath": 10.1188,
-          "local": 10.1027,
-          "js": 8.5536
+          "fieldpath": 10.0321,
+          "local": 10.0861,
+          "js": 8.6661
         },
         "rounds": [
           {
             "ms": {
-              "local": 10.113917000000015,
-              "js": 8.553625000000011,
-              "fieldpath": 10.138042000000041
+              "local": 10.135375000000067,
+              "js": 8.666124999999965,
+              "fieldpath": 10.24433299999987
             },
-            "cal": 0.993,
+            "cal": 0.995,
             "counted": true
           },
           {
             "ms": {
-              "js": 8.78029099999992,
-              "fieldpath": 10.130125000000021,
-              "local": 10.133500000000026
+              "js": 8.807209000000057,
+              "fieldpath": 10.03212499999995,
+              "local": 10.086125000000038
             },
-            "cal": 0.973,
+            "cal": 0.992,
             "counted": true
           },
           {
             "ms": {
-              "fieldpath": 10.118832999999995,
-              "local": 10.102708000000007,
-              "js": 8.777167000000077
+              "fieldpath": 10.140041999999994,
+              "local": 10.300417000000152,
+              "js": 8.817041999999901
             },
-            "cal": 0.991,
+            "cal": 0.997,
             "counted": true
           }
         ],
@@ -130,17 +130,17 @@
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 0.993,
+            "ratio": 0.995,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 0.973,
+            "ratio": 0.992,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 0.991,
+            "ratio": 0.997,
             "verdict": "healthy",
             "counted": true
           }
@@ -149,21 +149,21 @@
       "wasmtime": {
         "checksum": "ck=74196633780224",
         "minMs": {
-          "fieldpath": 26.527,
-          "local": 26.409
+          "fieldpath": 26.697,
+          "local": 26.541
         },
         "rounds": [
           {
             "ms": {
-              "fieldpath": 26.527167,
-              "local": 26.739167
+              "fieldpath": 27.169083,
+              "local": 26.697209
             },
             "counted": true
           },
           {
             "ms": {
-              "local": 26.408584,
-              "fieldpath": 26.576958
+              "local": 26.541,
+              "fieldpath": 26.697416
             },
             "counted": true
           }
@@ -178,36 +178,36 @@
       "v8": {
         "checksum": "ck=1201668096",
         "minMs": {
-          "fieldpath": 8.1358,
-          "local": 7.99,
-          "js": 29.2283
+          "fieldpath": 8.1248,
+          "local": 7.9787,
+          "js": 30.0097
         },
         "rounds": [
           {
             "ms": {
-              "local": 7.99004200000013,
-              "js": 29.86633299999994,
-              "fieldpath": 8.313540999999987
+              "local": 8.277999999999793,
+              "js": 30.1436249999997,
+              "fieldpath": 8.124834000000192
             },
-            "cal": 0.989,
+            "cal": 1.029,
             "counted": true
           },
           {
             "ms": {
-              "js": 29.22829200000001,
-              "fieldpath": 8.258000000000038,
-              "local": 8.01974999999993
+              "js": 30.009667000000263,
+              "fieldpath": 8.369416999999885,
+              "local": 7.978666999999859
             },
-            "cal": 0.994,
+            "cal": 1.033,
             "counted": true
           },
           {
             "ms": {
-              "fieldpath": 8.135833000000048,
-              "local": 8.108042000000069,
-              "js": 29.89279099999999
+              "fieldpath": 8.28958300000022,
+              "local": 8.276000000000295,
+              "js": 30.29858299999978
             },
-            "cal": 0.989,
+            "cal": 1.035,
             "counted": true
           }
         ],
@@ -215,17 +215,17 @@
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 0.989,
+            "ratio": 1.029,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 0.994,
+            "ratio": 1.033,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 0.989,
+            "ratio": 1.035,
             "verdict": "healthy",
             "counted": true
           }
@@ -234,21 +234,21 @@
       "wasmtime": {
         "checksum": "ck=1201668096",
         "minMs": {
-          "fieldpath": 14.884,
-          "local": 14.984
+          "fieldpath": 14.886,
+          "local": 14.97
         },
         "rounds": [
           {
             "ms": {
-              "fieldpath": 14.884083,
-              "local": 15.118333
+              "fieldpath": 15.122625,
+              "local": 14.969542
             },
             "counted": true
           },
           {
             "ms": {
-              "local": 14.984458,
-              "fieldpath": 15.053375
+              "local": 15.007875,
+              "fieldpath": 14.885959
             },
             "counted": true
           }
@@ -263,36 +263,36 @@
       "v8": {
         "checksum": "ck=73652246675456",
         "minMs": {
-          "trait": 52.7376,
-          "direct": 10.0276,
-          "js": 8.694
+          "trait": 1.7935,
+          "direct": 1.7895,
+          "js": 9.5228
         },
         "rounds": [
           {
             "ms": {
-              "direct": 10.027624999999716,
-              "js": 8.694041000000198,
-              "trait": 53.970458999999664
+              "direct": 1.7894999999998618,
+              "js": 11.298792000000049,
+              "trait": 1.89325000000008
             },
-            "cal": 1.056,
+            "cal": 1.037,
             "counted": true
           },
           {
             "ms": {
-              "js": 8.780959000000166,
-              "trait": 53.391791999999896,
-              "direct": 10.112958000000162
+              "js": 9.52279099999987,
+              "trait": 1.793500000000222,
+              "direct": 1.8061670000001868
             },
-            "cal": 1.044,
+            "cal": 1.028,
             "counted": true
           },
           {
             "ms": {
-              "trait": 52.73762499999975,
-              "direct": 10.136209000000235,
-              "js": 8.77599999999984
+              "trait": 1.8221250000001419,
+              "direct": 1.8335830000000897,
+              "js": 118.00225
             },
-            "cal": 1.046,
+            "cal": 1.021,
             "counted": true
           }
         ],
@@ -300,17 +300,17 @@
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 1.056,
+            "ratio": 1.037,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 1.044,
+            "ratio": 1.028,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 1.046,
+            "ratio": 1.021,
             "verdict": "healthy",
             "counted": true
           }
@@ -319,21 +319,21 @@
       "wasmtime": {
         "checksum": "ck=74196633780224",
         "minMs": {
-          "trait": 296.646,
-          "direct": 26.441
+          "trait": 10.538,
+          "direct": 7.86
         },
         "rounds": [
           {
             "ms": {
-              "trait": 296.645709,
-              "direct": 26.441333
+              "trait": 10.542708,
+              "direct": 7.926375
             },
             "counted": true
           },
           {
             "ms": {
-              "direct": 26.627333,
-              "trait": 297.154792
+              "direct": 7.860459,
+              "trait": 10.537708
             },
             "counted": true
           }
@@ -348,36 +348,36 @@
       "v8": {
         "checksum": "ck=73652246675456",
         "minMs": {
-          "param": 9.8846,
-          "len": 1.792,
-          "js": 8.6804
+          "param": 1.8646,
+          "len": 1.8361,
+          "js": 8.6881
         },
         "rounds": [
           {
             "ms": {
-              "len": 1.8280410000006668,
-              "js": 8.680374999999913,
-              "param": 9.884624999999687
+              "len": 1.8467920000002778,
+              "js": 8.688125000000582,
+              "param": 1.9050000000006548
             },
-            "cal": 1.044,
+            "cal": 1.034,
             "counted": true
           },
           {
             "ms": {
-              "js": 8.764415999999983,
-              "param": 10.148708000000624,
-              "len": 1.8456670000005033
+              "js": 8.927167000000736,
+              "param": 1.931166999999732,
+              "len": 1.8360840000004828
             },
-            "cal": 1.023,
+            "cal": 1.05,
             "counted": true
           },
           {
             "ms": {
-              "param": 10.056416999999783,
-              "len": 1.7920409999996991,
-              "js": 8.709917000000132
+              "param": 1.864582999999584,
+              "len": 1.911457999999584,
+              "js": 8.941749999999956
             },
-            "cal": 1.036,
+            "cal": 1.054,
             "counted": true
           }
         ],
@@ -385,17 +385,17 @@
         "attempts": 3,
         "calibrationRatios": [
           {
-            "ratio": 1.044,
+            "ratio": 1.034,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 1.023,
+            "ratio": 1.05,
             "verdict": "healthy",
             "counted": true
           },
           {
-            "ratio": 1.036,
+            "ratio": 1.054,
             "verdict": "healthy",
             "counted": true
           }
@@ -404,21 +404,21 @@
       "wasmtime": {
         "checksum": "ck=74196633780224",
         "minMs": {
-          "param": 26.634,
-          "len": 13.291
+          "param": 7.917,
+          "len": 13.337
         },
         "rounds": [
           {
             "ms": {
-              "param": 26.6345,
-              "len": 13.29075
+              "param": 7.916792,
+              "len": 13.337292
             },
             "counted": true
           },
           {
             "ms": {
-              "len": 13.423958,
-              "param": 26.709541
+              "len": 13.420375,
+              "param": 8.044
             },
             "counted": true
           }
@@ -428,9 +428,9 @@
     }
   },
   "taxes": {
-    "fieldPathReadWrite": 1.0016,
-    "fieldPathReadOnly": 1.0182,
-    "monoTraitCall": 5.2592,
-    "paramBound": 5.516
+    "fieldPathReadWrite": 0.9946,
+    "fieldPathReadOnly": 1.0183,
+    "monoTraitCall": 1.0022,
+    "paramBound": 1.0155
   }
 }

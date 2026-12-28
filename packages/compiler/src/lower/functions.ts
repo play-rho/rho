@@ -236,6 +236,9 @@ return class extends Base {
     // calls: the epilogue sits on main's trap path, where the printer's
     // splice cannot be proven balanced (see IrFunc.noInline).
     if (sig.name === this.check.mainErrShow) fn.noInline = true;
+    // A trait impl method carries its trait's mark for the inliner's
+    // monomorphized-leaf admission.
+    if (sig.traitName !== undefined) fn.traitMethod = true;
     return fn;
   }
 

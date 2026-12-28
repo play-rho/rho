@@ -442,7 +442,11 @@ fn main() -> i32 { 0 }`;
     assert.equal(rem.reason, "offset alignment");
   });
 
-  it("a parameter bound with an exact-index site keeps the length law", () => {
+  it("a parameter bound with an exact-index site fires under the min-bound conjuncts", () => {
+    // The bound is only a trip count: each receiver's window range comes
+    // from its own widened conjunct (`j + 2 <= len(Y)`), read once in the
+    // prelude and ANDed into the main condition; the tail keeps the
+    // original checked loop.
     const src = `fn probe(mut out: Array[f64], a: Array[f64], n: i32) -> bool {
   let mut j = 0;
   while j < n {
@@ -453,8 +457,14 @@ fn main() -> i32 { 0 }`;
 }
 fn main() -> i32 { 0 }`;
     const rem = remarkFor(remarksOf(src), "probe");
-    assert.equal(rem.vectorized, false);
-    assert.equal(rem.reason, "bound is not a length");
+    assert.equal(rem.vectorized, true, `the parameter-bound exact loop fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 2);
+    const r = compileOk(src);
+    // Two receivers (out, a): one prelude len read and one widened
+    // conjunct each.
+    assert.equal(lenCallsInFn(r.ir!, "probe"), 2, "one prelude len read per receiver");
+    assert.equal(andsInFn(r.ir!, "probe"), 2, "two widened conjuncts");
+    assert.ok(simdNames(r.ir!).length > 0);
   });
 });
 

@@ -26,8 +26,15 @@ import type { VectorizeRemark } from "../src/index.js";
  *   length), and the REDUCTION (the horizontal add the lane vocabulary
  *   lacks: four lane extracts chained onto the accumulator in the exact
  *   scalar order);
- * - the refusals: a parameter bound with an exact-index site (no len call,
- *   no length law), a constant-bound loop, a shifted or multiplied index
+ * - the parameter bound: a loop bounded by a stable scalar local rather
+ *   than a length read (a parameter, a hoisted constant or product) fires
+ *   when every receiver's window range is carried by its own min-bound
+ *   conjunct (`i + step <= len(Y)`, preluded once and ANDed into the main
+ *   condition) — exact-index sites included; the scalar tail keeps the
+ *   original loop with its own check profile, so a trip a conjunct cuts
+ *   short hands the whole rest to the tail's checked accesses;
+ * - the refusals: a multi-write bound local (no single producer), a
+ *   constant-bound loop, a shifted or multiplied index
  *   (not a base+counter offset), integer division, a byte add
  *   (8-bit wrap is not the lane's 32-bit wrap), nested control or any
  *   non-recognized call in the body, a RAW push in the scanned stretch (a
@@ -158,6 +165,26 @@ async function runUntilTrap(source: string): Promise<string[]> {
 }
 
 /** The remarks of a reported compile, keyed by the function they name. */
+/** Every `and` binop in one function (the conjunct chain's glue). */
+function andsInFn(ir: IrModule, fnName: string): number {
+  let n = 0;
+  const walk = (instrs: IrInstr[]): void => {
+    for (const ins of instrs) {
+      if (ins.k === "binop" && ins.op === "and" && ins.wasm === "i32") n += 1;
+      else if (ins.k === "if") {
+        walk(ins.then);
+        walk(ins.else);
+      } else if (ins.k === "while") {
+        walk(ins.condInstrs);
+        walk(ins.body);
+      } else if (ins.k === "blockScope") walk(ins.body);
+    }
+  };
+  const f = ir.funcs.find((fn) => fn.name === fnName);
+  if (f !== undefined) walk(f.body);
+  return n;
+}
+
 function remarksOf(source: string, opts?: Parameters<typeof compile>[1]): VectorizeRemark[] {
   const r = compileOk(source, { ...(opts ?? {}), vectorizeReport: true });
   assert.ok(r.vectorizeReport, "the reported compile carries the report");
@@ -501,10 +528,25 @@ fn main() -> i32 { 0 }`);
 // -- the refusals -------------------------------------------------------------
 
 describe("vec: the refusals", () => {
-  it("a parameter bound has no length law: the zip over a plain count stays scalar", () => {
-    // The bound must be a receiver's len call — a parameter count proves no
-    // window in range, whatever proves the receivers. (With a len bound the
-    // same zip fires under the min-bound law below.)
+  it("a parameter bound fires under the min-bound law (the zip over a plain count widens)", () => {
+    // The trip count is a parameter: every receiver's window range is its
+    // own min-bound conjunct (`j + 4 <= len(Y)`), preluded once per receiver
+    // and ANDed into the main condition; the tail is the original checked
+    // loop, so a trip that stops short traps exactly where the scalar does.
+    const rem = remarkFor(
+      remarksOf(`fn add(mut a: Array[f32], mut b: Array[f32], mut c: Array[f32], n: i32) -> i32 {
+  let mut j = 0;
+  while j < n {
+    c.set(j, a.get(j) + b.get(j));
+    j += 1;
+  }
+  0
+}
+fn main() -> i32 { 0 }`),
+      "add",
+    );
+    assert.equal(rem.vectorized, true, `the parameter-bound zip fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 4);
     const r = compileOk(`fn add(mut a: Array[f32], mut b: Array[f32], mut c: Array[f32], n: i32) -> i32 {
   let mut j = 0;
   while j < n {
@@ -514,7 +556,11 @@ describe("vec: the refusals", () => {
   0
 }
 fn main() -> i32 { 0 }`);
-    assert.equal(simdNames(r.ir!).length, 0);
+    assert.ok(simdNames(r.ir!).length > 0, "the widened main loop carries the SIMD window calls");
+    // Three receivers -> three prelude len reads and three conjuncts.
+    const lenReads = callNames(r.ir!).filter((n) => /^rho_array_len(_unchecked)?(_b)?$/.test(n)).length;
+    assert.equal(lenReads, 3, "one prelude len read per receiver");
+    assert.equal(andsInFn(r.ir!, "add"), 3, "three widened conjuncts chained onto the bound");
   });
 
   it("a conditional push keeps the scanned stretch's raw push (the staying refusal)", () => {
@@ -542,8 +588,11 @@ fn main() -> i32 { 0 }`);
     assert.equal(whileCount(r.ir!), 2);
   });
 
-  it("a constant-bound loop has no length law", () => {
-    const r = compileOk(`fn main() -> i32 {
+  it("a constant-bound memory loop fires under the min-bound conjuncts", () => {
+    // The constant is only a trip count: every receiver takes its own
+    // `j + 4 <= len(Y)` conjunct (the prelude reads the lengths once), and
+    // the tail is the original checked loop.
+    const src = `fn main() -> i32 {
   let mut a: Array[f32] = Array.new(1024, 0.0);
   let mut j = 0;
   while j < 1024 {
@@ -551,8 +600,13 @@ fn main() -> i32 { 0 }`);
     j += 1;
   }
   0
-}`);
-    assert.equal(simdNames(r.ir!).length, 0);
+}`;
+    const rem = remarkFor(remarksOf(src), "main");
+    assert.equal(rem.vectorized, true, `the constant-bound memory loop fires: ${JSON.stringify(rem)}`);
+    assert.equal(rem.width, 4);
+    const r = compileOk(src);
+    assert.ok(simdNames(r.ir!).length > 0);
+    assert.equal(andsInFn(r.ir!, "main"), 1, "one receiver -> one widened conjunct");
   });
 
   it("a shifted index refuses (no second induction — the subtraction spelling is not an offset base)", () => {
@@ -570,17 +624,20 @@ fn main() -> i32 { 0 }`);
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
-  it("integer division refuses (no per-lane trap exists)", () => {
-    const r = compileOk(`fn main() -> i32 {
-  let mut a: Array[i32] = Array.new(1024, 0);
+  it("integer division by a runtime divisor refuses (no per-lane trap exists)", () => {
+    // A constant divisor is strength-reduced to shifts before this pass (the
+    // exact wrap law holds); a runtime divisor keeps the scalar trap law and
+    // refuses — the lane vocabulary has no per-lane trap twin.
+    const r = compileOk(`fn divLoop(mut a: Array[i32], d: i32) -> i32 {
   let n = a.len();
   let mut j = 0;
   while j < n {
-    a.set(j, a.get(j) / 2);
+    a.set(j, a.get(j) / d);
     j += 1;
   }
   0
-}`);
+}
+fn main() -> i32 { 0 }`);
     assert.equal(simdNames(r.ir!).length, 0);
   });
 
@@ -617,7 +674,14 @@ fn main() -> i32 { 0 }`);
   });
 
   it("a user call in the body refuses", () => {
-    const r = compileOk(`fn half(x: f32) -> f32 { x / 2.0 }
+    // The callee's body is over the inline budget, so the loop body really
+    // carries a call at this pass's position.
+    const pad = Array.from({ length: 16 }, (_, k) => `  y = y + ${k + 1}.0;`).join("\n");
+    const r = compileOk(`fn half(x: f32) -> f32 {
+  let mut y = x;
+${pad}
+  y / 2.0
+}
 fn main() -> i32 {
   let mut a: Array[f32] = Array.new(1024, 0.0);
   let n = a.len();
@@ -649,7 +713,12 @@ fn main() -> i32 {
   });
 
   it("a user call in the scanned stretch refuses", () => {
-    const r = compileOk(`fn noise(x: i32) -> i32 { x * 3 }
+    const pad = Array.from({ length: 16 }, (_, k) => `  y = y + ${k + 1};`).join("\n");
+    const r = compileOk(`fn noise(x: i32) -> i32 {
+  let mut y = x;
+${pad}
+  y
+}
 fn main() -> i32 {
   let mut a: Array[f32] = Array.new(64, 0.0);
   let t = noise(5);
@@ -1753,13 +1822,6 @@ fn mapAll(a: Array[i32], mut out: Array[i32]) -> i32 {
 }
 fn main() -> i32 { 0 }`;
 
-const paramBoundKernel = `fn axpy(a: Array[f32], mut out: Array[f32], n: i32, s: f32) -> i32 {
-  let mut i = 0;
-  while i < n { out[i] = a[i] * s; i += 1; }
-  0
-}
-fn main() -> i32 { 0 }`;
-
 const getSawSetKernel = `fn bump(mut a: Array[i32]) -> i32 {
   let n = a.len();
   let mut i = 0;
@@ -1829,7 +1891,18 @@ describe("vec: the report names the decisions", () => {
   });
 
   it("a refused loop names its reason", () => {
-    assert.equal(remarkFor(remarksOf(paramBoundKernel), "axpy").reason, "bound is not a length");
+    // A parameter bound fires; a MULTI-WRITE bound local has no single
+    // producer, so no length fact can name its value and the length law
+    // refuses.
+    const reboundBound = `fn axpy(a: Array[f32], mut out: Array[f32], n: i32, s: f32) -> i32 {
+  let mut m = 0;
+  m = n;
+  let mut i = 0;
+  while i < m { out[i] = a[i] * s; i += 1; }
+  0
+}
+fn main() -> i32 { 0 }`;
+    assert.equal(remarkFor(remarksOf(reboundBound), "axpy").reason, "bound is not a length");
     assert.equal(remarkFor(remarksOf(intDivKernel), "divBy").reason, "integer division");
     assert.equal(remarkFor(remarksOf(userCallKernel), "mapAll").reason, "unsupported call");
     assert.equal(remarkFor(remarksOf(shiftKernel), "shl").reason, "shift count");
