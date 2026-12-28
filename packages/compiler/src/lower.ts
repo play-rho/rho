@@ -194,6 +194,12 @@ export function lowerModule(
     /** The division-by-constant strength reduction's switch (default on). */
     strengthDivRem?: boolean;
     /**
+     * The field-path element-access binding's switch (default on;
+     * lower/fieldbind.ts). The off value is the field-path tax's A/B baseline's
+     * side of its record — one compiler, both sides.
+     */
+    fieldPathBind?: boolean;
+    /**
      * The source-map build's mode (`EmitOptions.sourcemap`): stamps every
      * statement boundary with the emitter's zero-code `smStmt` marker, so
      * the map carries the statement lines. No byte changes anywhere — the
@@ -250,6 +256,7 @@ export function lowerModule(
           ...(opts?.sourcemap !== undefined ? { sourcemap: opts.sourcemap } : {}),
           ...(opts?.poolBase !== undefined ? { poolBase: opts.poolBase } : {}),
           ...(opts?.strengthDivRem !== undefined ? { strengthDivRem: opts.strengthDivRem } : {}),
+          ...(opts?.fieldPathBind !== undefined ? { fieldPathBind: opts.fieldPathBind } : {}),
           ...(opts?.panic === true ? { panic: true } : {}),
           // The baked strings spell this option's value (the display
           // identity): the session marks the units whose recorded strings
@@ -281,6 +288,10 @@ export function lowerModule(
     // off value is the lab A/B harness's side of the i64-division record —
     // one compiler, both sides).
     opts?.strengthDivRem !== false,
+    // The field-path element-access binding's switch (default on; the off
+    // value is the field-path tax's A/B baseline's side of its record — one
+    // compiler, both sides).
+    opts?.fieldPathBind !== false,
     // The source-map build's statement markers (`EmitOptions.sourcemap`):
     // the zero-code boundary stamps the emitter maps. No byte changes — the
     // lowering carries the statement spans, the emitter collects them.

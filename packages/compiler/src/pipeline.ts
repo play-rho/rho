@@ -130,6 +130,22 @@ interface PipelineConfig {
   /** The interprocedural devirtualization pass's switch (default on). */
   devirtInterOpt: boolean;
   /**
+   * The field-path element-access binding's switch (default on): the
+   * loop-preheader binder (lower/fieldbind.ts) that gives `y.data[i]` the
+   * lowering of the local-binding spelling. The off value exists for the
+   * field-path tax's A/B records (lab/taxes-ab.mjs), so both sides of the
+   * field-path tax ride one compiler.
+   */
+  fieldPathBindOpt: boolean;
+  /**
+   * The monomorphized trait leaf's flat inline's switch (default on):
+   * inline.ts's borrowed-ABI admission and no-frame substitution for
+   * `d.load(a, i)`-shaped trait impl methods. The off value exists for
+   * the trait-call tax's A/B records (lab/taxes-ab.mjs), so both sides
+   * of the tax ride one compiler.
+   */
+  traitLeafInlineOpt: boolean;
+  /**
    * The feature tiers the build carries (features.ts): the prerequisite
    * names a descriptor's `requires` names ("simd" among them). An included
    * pass with an unsatisfied prerequisite is a configuration error — the
@@ -338,7 +354,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // function).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
+      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt);
     },
   },
   {
@@ -381,7 +397,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     included: (config) => levelRunsOptimizing(config) && config.devirtInterOpt,
     run: (ctx) => {
       devirtualizeAcrossCalls(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
-      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1);
+      inlineFunctions(ctx.module, ctx.config.level === "size" ? 0.5 : 1, ctx.config.traitLeafInlineOpt);
     },
   },
   {
@@ -950,6 +966,21 @@ export interface PipelineOverrides {
    */
   strengthDivRemOpt?: boolean;
   /**
+   * The field-path element-access binding (lower/fieldbind.ts) — the
+   * lowering-side lever, carried here so one bag holds every switch the
+   * compile reads: the off value lowers every field-path element access
+   * through the ordinary owned walk, the pre-cure shape the field-path
+   * tax's A/B baseline records.
+   */
+  fieldPathBindOpt?: boolean;
+  /**
+   * The monomorphized trait leaf's flat inline (inline.ts): the off value
+   * refuses the borrowed-ABI admission and the no-frame substitution, so
+   * every trait-method site keeps its call — the pre-cure shape the
+   * trait-call tax's A/B baseline records.
+   */
+  traitLeafInlineOpt?: boolean;
+  /**
    * The optimizer's pipeline engine (the ADR's gated-migration lever,
    * see PipelineConfig.optPipeline): "legacy" is the default and the
    * byte-identity baseline; "oir" swaps the constprop step for the
@@ -985,6 +1016,8 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
     readOnlyCallOpt: switches?.readOnlyCallOpt !== false,
     readOnlyParamsOpt: switches?.readOnlyParamsOpt !== false,
     devirtInterOpt: switches?.devirtInterOpt !== false,
+    fieldPathBindOpt: switches?.fieldPathBindOpt !== false,
+    traitLeafInlineOpt: switches?.traitLeafInlineOpt !== false,
     features,
     ...(build?.canonical === "flat" ? { canonical: "flat" as const } : {}),
     ...(build?.component === true &&

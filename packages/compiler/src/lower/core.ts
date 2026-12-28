@@ -178,6 +178,11 @@ export class Lowerer {
    * that would otherwise rewrite `x / const` and `x % const`.
    */
   readonly strengthDivRem: boolean;
+  /**
+   * The field-path element-access binding's switch (see the constructor's
+   * parameter for the law). Read by the loop binder's entry (fieldbind.ts).
+   */
+  readonly fieldPathBind: boolean;
 
   /**
    * The IR name of the function currently lowering (the sig's mangled name
@@ -396,6 +401,14 @@ export class Lowerer {
      */
     strengthDivRem = true,
     /**
+     * The field-path element-access binding's internal switch (default on):
+     * the loop-preheader binder (lower/fieldbind.ts) that lowers
+     * `y.data[i]` through the borrowed binding the local-binding spelling
+     * makes. The off value exists for the field-path tax's A/B harness
+     * (lab/taxes-ab.mjs), so both sides of the record ride one compiler.
+     */
+    fieldPathBind = true,
+    /**
      * The source-map build's mode (`build.sourcemap`): stamps every
      * statement boundary with the `smStmt` marker the emitter maps and
      * emits nothing for.
@@ -423,6 +436,7 @@ export class Lowerer {
     this.debugEnabled = debugEnabled || debugFull;
     this.overflowTraps = overflowTraps;
     this.strengthDivRem = strengthDivRem;
+    this.fieldPathBind = fieldPathBind;
     this.debugFull = debugFull;
     this.covOn = coverage;
     this.smOn = sourcemapStamps;

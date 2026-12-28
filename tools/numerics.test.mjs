@@ -220,30 +220,43 @@ describe("numerics: the committed records are fresh and coherent", () => {
       assert.ok(record.shapes?.[shape], `the reference record carries no ${shape} shape`);
       assert.ok(record.shapes[shape].v8?.minMs, `${shape}: no V8 reading`);
     }
-    // The field-path tax is CURED (the lowering binds the path once per
-    // loop, lower/fieldbind.ts): the shape times at parity with its direct
-    // spelling on both engines, pinned at the parity bar. The two open
-    // taxes stay visible above parity until their cures land.
+    // All three taxes are CURED. The field-path tax cures in the lowering
+    // (lower/fieldbind.ts binds the path once per loop); the trait-call tax
+    // cures in the inliner (inline.ts admits the monomorphized trait leaf
+    // at its borrowed-receiver sites and substitutes the callee's
+    // parameters with the caller's own slots — no frame, no RC traffic);
+    // the parameter-bound tax cures in the vectorizer's per-receiver
+    // min-bound conjunct. Each shape times at parity with its direct
+    // spelling on V8, pinned at the parity bar; the A/B deltas live in the
+    // dedicated records (lab/results/taxes-baseline.json, taxes-cure1.json,
+    // taxes-cure2.json, taken by lab/taxes-ab.mjs). On wasmtime the
+    // trait-call shape carries one named exception: the cured spelling
+    // inlines to scalar-with-checks while the direct spelling vectorizes,
+    // so Cranelift reads the trait arm above parity — the gap is the
+    // vectorizer's scalar-fallback class, stated in the reference record,
+    // and the bar there holds the inline itself (a refused inline reads
+    // thirty times and more above it; the inline's own re-taken readings
+    // band 1.34-1.51 across sessions and machines).
     const parityBar = 1.1;
-    for (const tax of ["fieldPathReadWrite", "fieldPathReadOnly"]) {
+    for (const tax of ["fieldPathReadWrite", "fieldPathReadOnly", "monoTraitCall", "paramBound"]) {
       assert.equal(typeof record.taxes?.[tax], "number", `the tax reading ${tax} is missing`);
       assert.ok(
         record.taxes[tax] <= parityBar,
-        `${tax}: the tax multiple reads ${record.taxes[tax]} — the field-path cure regressed above parity`,
+        `${tax}: the tax multiple reads ${record.taxes[tax]} — the cure regressed above parity`,
       );
-      const shape = tax === "fieldPathReadWrite" ? "field-path-readwrite" : "field-path-readonly";
-      const wt = record.shapes[shape].wasmtime?.minMs;
-      if (wt?.fieldpath !== undefined && wt?.local !== undefined) {
-        const wtRatio = wt.fieldpath / wt.local;
+    }
+    const wtBars = { "field-path-readwrite": parityBar, "field-path-readonly": parityBar, "mono-trait-call": 1.8, "param-bound": parityBar };
+    for (const [shape, bar] of Object.entries(wtBars)) {
+      const wt = record.shapes[shape]?.wasmtime?.minMs;
+      const pairs = { "field-path-readwrite": ["fieldpath", "local"], "field-path-readonly": ["fieldpath", "local"], "mono-trait-call": ["trait", "direct"], "param-bound": ["param", "len"] };
+      const [taxArm, directArm] = pairs[shape];
+      if (wt?.[taxArm] !== undefined && wt?.[directArm] !== undefined) {
+        const wtRatio = wt[taxArm] / wt[directArm];
         assert.ok(
-          wtRatio <= parityBar,
-          `${shape}: the wasmtime ratio reads ${wtRatio.toFixed(3)} — the field-path cure regressed above parity`,
+          wtRatio <= bar,
+          `${shape}: the wasmtime ratio reads ${wtRatio.toFixed(3)} — above the ${bar} bar (the inline refused, or the scalar-fallback gap widened)`,
         );
       }
-    }
-    for (const tax of ["monoTraitCall", "paramBound"]) {
-      assert.equal(typeof record.taxes?.[tax], "number", `the tax reading ${tax} is missing`);
-      assert.ok(record.taxes[tax] > 1, `${tax}: the tax multiple reads ${record.taxes[tax]} — the open tax should be visible above parity`);
     }
   });
 

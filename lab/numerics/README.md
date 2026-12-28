@@ -111,8 +111,29 @@ The three abstraction-tax shapes — field-path element access against a
 local binding (read-write and read-only), the monomorphized
 trait-method call with array arguments against direct access, the
 parameter-bounded loop against the length-bounded loop — each against
-its JS twin, both engines, saved BEFORE the cures land: the A/B
-baseline every later compiler cure is judged by.
+its JS twin, both engines. The record's `taxes` block carries each
+shape's tax reading; every cure's BEFORE/AFTER delta lives beside it in
+the per-cure records.
+
+## The per-cure A/B records
+
+`node lab/taxes-ab.mjs` (through the memory-bounded runner) re-takes the
+three shapes across the cures' internal switch states in ONE load
+window — `baseline` (both switches off: `fieldPathBindOpt: false`,
+`traitLeafInlineOpt: false`, the pre-cure code paths), `cure1` (the
+field-path binder on) and `cured` (the shipped tree) — and writes the
+record set: `lab/results/taxes-baseline.json` (the A/B every cure is
+judged by), `taxes-cure1.json` (the lowering cure's delta, the two
+field-path shapes) and `taxes-cure2.json` (the trait-leaf inline's
+delta, the trait-call shape). Every arm of a shape — every switch
+state, both engines — answers one checksum integer and zero live
+objects; the arms ride the same rounds, rotated. The parameter-bounded
+shape rides every state unchanged (its cure is the vectorizer's
+per-receiver conjunct law and carries no switch); its baseline-state row
+is the shape's baseline, not its cure's. On wasmtime the cured trait
+arm reads above its vectorized direct spelling (the inline is scalar
+where the direct loop vectorizes — the scalar-fallback class, stated in
+the records); the inline itself is what the bar holds.
 
 ## The boundary record
 

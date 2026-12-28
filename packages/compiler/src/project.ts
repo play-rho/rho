@@ -290,6 +290,23 @@ export interface ProjectOptions {
    */
   strengthDivRemOpt?: boolean;
   /**
+   * Internal switch for the field-path element-access binding (default on):
+   * the loop-preheader binder that lowers `y.data[i]` through the borrowed
+   * binding the local-binding spelling makes (lower/fieldbind.ts). Test
+   * code and the lab A/B harness pass false to lower every field-path
+   * access through the ordinary owned walk, so both sides of the
+   * field-path tax's A/B record ride one compiler.
+   */
+  fieldPathBindOpt?: boolean;
+  /**
+   * Internal switch for the monomorphized trait leaf's flat inline (default
+   * on): the borrowed-ABI admission and no-frame substitution for
+   * `d.load(a, i)`-shaped trait impl methods (inline.ts). Test code and the
+   * lab A/B harness pass false to keep every trait-method call, so both
+   * sides of the trait-call tax's A/B record ride one compiler.
+   */
+  traitLeafInlineOpt?: boolean;
+  /**
    * Internal configuration of the pass manager (default "legacy"): the
    * optimizer ADR's gated-migration engine
    * (spec/internals/optimization-ir.md, decision 4). "oir" swaps the
