@@ -15,9 +15,11 @@
  * fold would delete the run-time check), casts mirror the emitter's convert
  * table (trunc_sat, saturating float->narrow, wrap masks), `reinterpret`
  * moves bits without touching them, and floats fold under the finiteness
- * law (finite operands and result, f32 via Math.fround, -1.0 * 0.0 folding
- * to -0.0, a NaN operand never folding through; comparisons are exact for
- * any known operands).
+ * law (finite operands and result, f32 per operation — the fold's constants
+ * ARE the emitted f32 values, so every f32 operation computes on exact f32
+ * operands and rounds once, `Math.fround`, never in f64 with one rounding
+ * at the end; -1.0 * 0.0 folds to -0.0; a NaN operand never folding
+ * through; comparisons are exact for any known operands).
  *
  * GVN keys the pure scalar ops (binop/unop/convert/convertInt/reinterpret,
  * non-heap destination and operands) on their operand VALUES — constant
@@ -64,6 +66,25 @@ const I64_MAX = (1n << 63n) - 1n;
 
 function isFiniteNum(v: number | bigint): boolean {
   return typeof v === "number" && Number.isFinite(v);
+}
+
+/**
+ * Model the emitted value of one `const` instruction — the MIR pass's
+ * boundConst law (mirconstprop.ts), which the substrate's constOf lost in
+ * the move and the consts pin caught: an f32 word holds the ROUNDED value
+ * (the emitted `f32.const` spells `Math.fround` of the stored double), so
+ * every float computation below runs on exact f32 operands and rounds once
+ * per operation — the per-operation f32 law. Computing on the unrounded
+ * double and rounding once at the end answers different bits
+ * (`1.1f32 + 2.2f32`: the hardware adds the two rounded operands, hits the
+ * exact f32 tie, and resolves it ties-to-even into 1079194420; the raw
+ * doubles' f64 sum rounds once into 1079194419 — a different float
+ * entirely). f64 words and the integer words ride the stored value
+ * unchanged.
+ */
+function constVal(wasm: ConstVal["wasm"], value: number | bigint): ConstVal {
+  if (wasm === "f32") return { wasm, v: Math.fround(value as number) };
+  return { wasm, v: value };
 }
 
 /**
@@ -612,7 +633,7 @@ function constOf(v: OirValue, agreed: Map<OirValue, ConstVal> | undefined): Cons
   const raw = v.instr.raw;
   if (raw.k !== "const") return undefined;
   if (raw.wasm === "v128") return undefined;
-  return { wasm: raw.wasm, v: raw.value };
+  return constVal(raw.wasm, raw.value);
 }
 
 /**
@@ -651,7 +672,7 @@ function agreeingParamConsts(oir: OirFunc): Map<OirValue, ConstVal> {
         let c: ConstVal | undefined;
         if (handed.kind === "instr" && handed.instr !== undefined && !handed.instr.dead) {
           const raw = handed.instr.raw;
-          if (raw.k === "const" && raw.wasm !== "v128") c = { wasm: raw.wasm, v: raw.value };
+          if (raw.k === "const" && raw.wasm !== "v128") c = constVal(raw.wasm, raw.value);
         }
         if (c === undefined) { ok = false; break; }
         if (agreed === undefined) { agreed = c; continue; }

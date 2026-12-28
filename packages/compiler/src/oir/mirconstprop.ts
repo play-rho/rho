@@ -79,12 +79,18 @@
  *      inf-inf, sqrt of a negative, an overflowing product) keeps the
  *      instruction, and a NaN/Infinity constant operand is never folded
  *      through. Everything else is bit-exact: JS doubles ARE IEEE
- *      binary64, f32 folds round through `Math.fround` (the double
- *      intermediate is wide enough that the double rounding is
- *      innocuous), and JS `Math.min`/`Math.max` share the wasm fmin/fmax
- *      zero law (fmin(+0,-0) = -0, fmax(+0,-0) = +0). Comparisons are
- *      exact for every input shape (their result is a 0/1, defined even
- *      against NaN), so they fold whenever both sides are known.
+ *      binary64, and f32 folds round per operation — the table's
+ *      constants ARE the emitted f32 values (`boundConst` rounds the
+ *      stored double through `Math.fround` at the entry), so each f32
+ *      operation computes on exact f32 operands and rounds once, never in
+ *      f64 with one rounding at the end; the binary64 intermediate is
+ *      wide enough that its rounding is innocuous for an f32 result
+ *      (53 >= 2*24 + 2, Figueroa's bound), which the operand exactness
+ *      is what makes hold. JS `Math.min`/`Math.max` share the wasm
+ *      fmin/fmax zero law (fmin(+0,-0) = -0, fmax(+0,-0) = +0).
+ *      Comparisons are exact for every input shape (their result is a
+ *      0/1, defined even against NaN), so they fold whenever both sides
+ *      are known.
  *    - Casts mirror the emitter's convert table exactly: int->int
  *      wraps/extends, float->int is trunc_sat (a NaN operand would answer
  *      0; NaN operands are already refused), float->byte saturates into
