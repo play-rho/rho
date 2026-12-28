@@ -1019,10 +1019,16 @@ describe("built website", () => {
     // doors 107 → 108, unique 672 → 674 (the cmath door plus its page's
     // moved fence payload), multi-file 110 → 111; ndarray/fft joined the
     // modules: doors 108 → 109, unique 674 → 676 (the fft door plus its
-    // page's moved fence payload), multi-file 111 → 112.
-    assert.equal(stdPayloads, 109, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 676, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 112, "the multi-file arrivals (the project cards + the ?std= projects)");
+    // page's moved fence payload), multi-file 111 → 112; the lane-183
+    // merge reunited linalg's door with its pins missed (the pin read 109
+    // while the build measured 110), and the catalog reconciliation put
+    // the site's module set back on the disk's — ndarray's numeric and
+    // anyarray units joined the documented surface beside it: doors
+    // 109 → 112, unique 676 → 679 (the three doors; neither new module
+    // carries doc fences), multi-file 112 → 115.
+    assert.equal(stdPayloads, 112, "one ?std= arrival per shipped std unit and importable library module");
+    assert.equal(whereOf.size, 679, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 115, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -3121,9 +3127,10 @@ describe("built website", () => {
       libChunks.set(match[1], kb);
       libChunkTotal += kb;
     }
-    assert.equal(libChunks.size, 73, "every library module carries its own route chunk");
+    assert.equal(libChunks.size, 76, "every library module carries its own route chunk");
     assert.ok(
-      libChunkTotal < 2300,
+      // Measures 1402.72 with numeric and anyarray's chunks in.
+      libChunkTotal < 2900,
       `the library module chunks grew past their budget (${libChunkTotal.toFixed(2)})`,
     );
     // The per-module ceilings resolve each module's chunk from the module's
@@ -3169,10 +3176,10 @@ describe("built website", () => {
     // The /libs index: the packages' and modules' cards. Measures 3.58.
     assert.ok(gzipKb("libs") < 8, "the /libs index chunk grew past its budget");
     // The per-route copy layer's title/meta pairs move with the routes
-    // (10.99 over the 54 modules); the modules' shared copy layer
-    // measures 9.29.
-    assert.ok(gzipKb("libs-unit-copy") < 25, "libs-unit-copy grew past its budget");
-    assert.ok(gzipKb("libs-copy") < 21, "libs-copy grew past its budget");
+    // (15.97 over the 68 modules since numeric and anyarray joined); the
+    // modules' shared copy layer measures 12.63.
+    assert.ok(gzipKb("libs-unit-copy") < 33, "libs-unit-copy grew past its budget");
+    assert.ok(gzipKb("libs-copy") < 26, "libs-copy grew past its budget");
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk

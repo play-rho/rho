@@ -221,7 +221,7 @@ const LIB_PKG = new Map([
   ["web", ["canvas", "webaudio", "serial", "midi", "webgl", "webcodecs", "webgpu"]],
   ["nn", ["nn"]],
   ["kernels", ["vector", "vectorf32", "intvector", "bytes", "gemm", "conv", "shared", "protocol", "markers", "convert", "ops", "reduce", "mask", "broadcast", "smallint", "matmul", "convolve", "quant", "mixed", "cmath"]],
-  ["ndarray", ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "linalg", "fft"]],
+  ["ndarray", ["core", "dense", "densef32", "densei32", "densei64", "storage", "array", "numeric", "anyarray", "linalg", "fft"]],
 ]);
 // The deferred list: the host APIs and codec shapes the first release
 // did not take, recorded on the library pages with the reason — a deferred
