@@ -350,6 +350,29 @@ return class extends Base {
     const selfName = typeName(this.currentSelfType);
     const context = this.assocTraitContext;
     let traitName: string | undefined = context;
+    // The active trait context reaches its supertraits' members too
+    // (`Self.Store` written inside a subtrait's requirement or default over
+    // `trait Stamped: Cell`): when the context trait itself does not declare
+    // the member, the supertrait closure walk names the declaring trait.
+    if (
+      traitName !== undefined &&
+      this.traits.has(traitName) &&
+      this.assocMemberOf(this.traits.get(traitName)!, member) !== "type"
+    ) {
+      const supers = this.supertraitClosure(traitName).filter(
+        (t) => this.traits.has(t) && this.assocMemberOf(this.traits.get(t)!, member) === "type",
+      );
+      if (supers.length === 1) {
+        traitName = supers[0]!;
+      } else if (supers.length > 1) {
+        this.error(
+          `'Self.${member}' is ambiguous: traits ${supers.map((t) => `'${t}'`).join(" and ")} each declare an associated type '${member}' and '${selfName}' implements them all — spell the trait's own signature's member through its context instead`,
+          span,
+          "E0230",
+        );
+        return undefined;
+      }
+    }
     if (traitName === undefined) {
       const candidates: string[] = [];
       for (const [trait, byType] of this.assocTypeBindings) {
@@ -416,6 +439,13 @@ return class extends Base {
     for (const nextMember of rest) {
       const decl = this.traits.get(traitName)?.assocTypes?.find((m) => m.name === member);
       const boundTraits = (decl?.bounds ?? []).map((b) => b.name);
+      // A bound reaches its supertraits' members too: the chain walks every
+      // trait the written bounds reach.
+      for (const boundName of [...boundTraits]) {
+        for (const sup of this.supertraitClosure(boundName)) {
+          if (this.traits.has(sup) && !boundTraits.includes(sup)) boundTraits.push(sup);
+        }
+      }
       const declaring = boundTraits.filter(
         (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, nextMember) === "type",
       );
@@ -811,13 +841,12 @@ return class extends Base {
    * declared scalar family with the folded value.
    */
   assocConstConstArg(head: string, member: string, span: Span): { type: PrimType; value: number | bigint } | undefined {
-    const bound = this.activeBounds?.find((b) => b.param === head);
-    if (bound === undefined) return undefined;
-    const declaring = bound.traits.filter(
-      (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "const",
+    if (this.activeBounds?.find((b) => b.param === head) === undefined) return undefined;
+    const declaring = this.boundTraitClosure(head).filter(
+      (t) => this.assocMemberOf(this.traits.get(t) ?? EMPTY_TRAIT, member) === "const",
     );
     if (declaring.length !== 1) return undefined;
-    const declared = this.traits.get(declaring[0]!.name)?.assocConsts?.find((m) => m.name === member);
+    const declared = this.traits.get(declaring[0]!)?.assocConsts?.find((m) => m.name === member);
     const t = declared !== undefined ? this.resolveTypeExpr(declared.type) : undefined;
     if (t === undefined || t.kind !== "prim") return undefined;
     const value = this.assocConstValue(head, member, span);
@@ -860,6 +889,27 @@ return class extends Base {
       }
       concrete = this.currentSelfType;
       traitName = this.assocTraitContext;
+      // The active trait context reaches its supertraits' members too:
+      // `Self.CAP` written in a subtrait's requirement or default over a
+      // supertrait declaring the const names that supertrait's binding.
+      if (
+        traitName !== undefined &&
+        this.traits.has(traitName) &&
+        this.assocMemberOf(this.traits.get(traitName)!, member) !== "const"
+      ) {
+        const supers = this.supertraitClosure(traitName).filter(
+          (t) => this.traits.has(t) && this.assocMemberOf(this.traits.get(t)!, member) === "const",
+        );
+        if (supers.length === 1) traitName = supers[0]!;
+        else if (supers.length > 1) {
+          this.error(
+            `'Self.${member}' is ambiguous: traits ${supers.map((t) => `'${t}'`).join(" and ")} each declare an associated const '${member}'`,
+            span,
+            "E0230",
+          );
+          return undefined;
+        }
+      }
       if (traitName === undefined) {
         const selfName = typeName(concrete);
         const candidates: string[] = [];

@@ -77,7 +77,7 @@ import {
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
 import { implMethodShellOf } from "./impl-sig.js";
-import { indexNoTrapAnswer, isBinaryOperatorTrait } from "./trait-decls.js";
+import { indexNoTrapAnswer, isBinaryOperatorTrait, writtenNoTrapAnswerShape } from "./trait-decls.js";
 import { traitMethodSlotOf, traitMethodTemplateOf } from "./trait-template.js";
 import { mainStatusShape, resultMainShape } from "./coverage.js";
 import { TS_IDENTIFIER, TS_RESERVED } from "../dts.js";
@@ -604,6 +604,26 @@ return class extends Base {
       this.typeBindings = prevBindings;
       this.constBindings = prevConstBindings;
       this.activeBounds = prevBounds;
+    }
+    // The index law's one refusal, at the required pair's materialization:
+    // a `get`/`set` whose resolved return answers Result or Option never
+    // registers (the declaration refuses the written shapes; a template
+    // parameter's instantiation names the answer here — `impl Index for
+    // Wrap[T] { type Item = T; fn get(...) -> T }` at `Wrap[Option[i32]]`).
+    if (
+      traitName === "Index" &&
+      (methodName === "get" || methodName === "set") &&
+      (method.returnType === undefined || writtenNoTrapAnswerShape(method.returnType) === undefined)
+    ) {
+      const trapAnswer = indexNoTrapAnswer(sig.returnType);
+      if (trapAnswer !== undefined) {
+        this.error(
+          `an Index impl's '${methodName}' cannot answer '${typeName(sig.returnType)}': no overload of an index form answers ${trapAnswer} — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')`,
+          method.returnType?.span ?? method.nameSpan,
+          "E0255",
+        );
+        return undefined;
+      }
     }
     if (!typesEqual(sig.returnType, reqRet)) {
       this.error(

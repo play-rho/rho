@@ -478,6 +478,129 @@ describe("fixedArrayLenFoldsThroughImplConst", () => {
   });
 });
 
+describe("projections resolve through a supertrait bound", () => {
+  it("the struct field and the fn parameter read a supertrait's associated type", async () => {
+    await runMain(
+      `
+      trait Cell {
+        type Store;
+      }
+      trait Stamped: Cell {
+        fn stamp(self) -> i32;
+      }
+      struct S {
+        n: i32,
+      }
+      impl Cell for S {
+        type Store = i32;
+      }
+      impl Stamped for S {
+        fn stamp(self) -> i32 { return self.n; }
+      }
+      struct R[T: Stamped] {
+        data: Array[T.Store],
+      }
+      fn use[T: Stamped](xs: Array[T.Store]) -> i32 {
+        return xs.len();
+      }
+      fn main() -> i32 {
+        let r: R[S] = R { data: Array.new(3, 4) };
+        let xs: Array[i32] = Array.new(2, 9);
+        return r.data.len() + use[S](xs);
+      }`,
+      5n,
+    );
+  });
+
+  it("the const twin: a fixed-array length reads a supertrait's associated const", async () => {
+    await runMain(
+      `
+      trait Cap {
+        const CAP: i32;
+      }
+      trait Full: Cap {
+        fn f(self) -> i32;
+      }
+      struct S {
+        n: i32,
+      }
+      impl Cap for S {
+        const CAP: i32 = 4;
+      }
+      impl Full for S {
+        fn f(self) -> i32 { return self.n; }
+      }
+      fn g[T: Full](x: T) -> i32 {
+        let xs: [i32; T.CAP] = [1, 2, 3, 4];
+        return xs[2];
+      }
+      fn main() -> i32 {
+        return g(S { n: 1 });
+      }`,
+      3n,
+    );
+  });
+
+  it("the const-argument spelling resolves through a supertrait bound too", async () => {
+    await runMain(
+      `
+      trait Cap {
+        const CAP: i32;
+      }
+      trait Full: Cap {
+        fn f(self) -> i32;
+      }
+      struct S {
+        n: i32,
+      }
+      impl Cap for S {
+        const CAP: i32 = 4;
+      }
+      impl Full for S {
+        fn f(self) -> i32 { return self.n; }
+      }
+      fn pick[const C: i32]() -> i32 {
+        return C;
+      }
+      fn g[T: Full]() -> i32 {
+        return pick[T.CAP]();
+      }
+      fn main() -> i32 {
+        return g[S]();
+      }`,
+      4n,
+    );
+  });
+
+  it("a subtrait's signature resolves Self.Store through the supertrait", async () => {
+    await runMain(
+      `
+      trait Cell {
+        type Store;
+      }
+      trait Stamped: Cell {
+        fn stamp(self) -> i32;
+        fn zeroStore(self) -> Self.Store;
+      }
+      struct S {
+        n: i32,
+      }
+      impl Cell for S {
+        type Store = i32;
+      }
+      impl Stamped for S {
+        fn stamp(self) -> i32 { return self.n; }
+        fn zeroStore(self) -> Self.Store { return 0; }
+      }
+      fn main() -> i32 {
+        let s = S { n: 5 };
+        return s.stamp() + s.zeroStore();
+      }`,
+      5n,
+    );
+  });
+});
+
 describe("the generic impl's materialization law (the 2026-12 cure)", () => {
   it("refuses a generic impl whose const binding spells a type the trait does not declare", () => {
     expectDiag(
