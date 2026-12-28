@@ -188,8 +188,21 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     valWasm: string;
     tagLocal: number | undefined;
     nLocal: number;
+    /** The bound's resolved constant when its row rode the condition (the
+     * structured-SSA spelling), emitted fresh because the rewrite deletes
+     * the row's write. */
+    nConst: number | undefined;
   };
   const jobs: Job[] = [];
+  const contains = (instrs: IrInstr[], instr: IrInstr): boolean => {
+    for (const ins of instrs) {
+      if (ins === instr) return true;
+      if (ins.k === "if" && (contains(ins.then, instr) || contains(ins.else ?? [], instr))) return true;
+      if (ins.k === "while" && (contains(ins.condInstrs, instr) || contains(ins.body, instr))) return true;
+      if (ins.k === "blockScope" && contains(ins.body, instr)) return true;
+    }
+    return false;
+  };
 
   walkInstrs(fn.body, (instr, list, newArrPos) => {
     if (instr.k !== "call") return;
@@ -234,7 +247,13 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const loop = list[whilePos] as Extract<IrInstr, { k: "while" }>;
     const cond = loop.condInstrs;
     const cmp = cond[cond.length - 1]!;
-    const direct = cond.length === 1;
+    // Three condition spellings: the lowerer's three-instruction form over
+    // fresh loads, the structured-SSA materializer's one-instruction
+    // direct-row compare, and the direct compare preceded by the bound's
+    // own re-derived const row (the moved constprop sinks a literal bound
+    // into the condition it gates). The counter and the bound ARE the
+    // compared slots either way.
+    const direct = cond.length === 1 || (cond.length === 2 && cond[0]!.k === "const");
     if (
       cmp.k !== "binop" ||
       cmp.op !== "lt" ||
@@ -353,6 +372,19 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     const regionReads = readCount(loop.condInstrs, counter) + readCount(loop.body, counter);
     if (readCount(fn.body, counter) !== regionReads) return;
 
+    // The structured-SSA spelling may write the bound's const row inside the
+    // condition this rewrite deletes: resolve the row's value and emit it
+    // fresh (a const is position-independent). A non-const bound row written
+    // inside the loop would strand the helper's count on a deleted write.
+    let nConst: number | undefined;
+    if (nLocal >= 0) {
+      const boundProd = producerOf.get(nLocal);
+      if (boundProd?.k === "const" && boundProd.wasm === "i32" && Number.isInteger(Number(boundProd.value))) {
+        nConst = Number(boundProd.value);
+      } else if (boundProd !== undefined && (contains(loop.condInstrs, boundProd) || contains(loop.body, boundProd))) {
+        return;
+      }
+    }
     jobs.push({
       list,
       from: newArrPos,
@@ -364,6 +396,7 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       valWasm: val.wasm,
       tagLocal: instr.args[0],
       nLocal,
+      nConst,
     });
   });
 
@@ -395,17 +428,31 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     });
     const replacement: IrInstr[] = [
       { k: "const", dst: valTemp, wasm: "i32", value: paintByte },
-      {
-        k: "call",
-        dst: job.recvTemp,
-        func: job.helper,
-        args:
-          job.tagLocal !== undefined && job.helper !== "__rho_bytes_fill_new"
-            ? [job.tagLocal, valTemp, job.nLocal]
-            : [valTemp, job.nLocal],
-      },
-      { k: "declareLocal", local: job.recv, init: job.recvTemp },
     ];
+    let countTemp = job.nLocal;
+    if (job.nConst !== undefined) {
+      countTemp = fn.locals.length;
+      fn.locals.push({
+        index: countTemp,
+        name: "$fill.n",
+        type: { kind: "prim", name: "i32", wasm: "i32", heap: false },
+        wasm: "i32",
+        heap: false,
+        isParam: false,
+        isTemp: true,
+      });
+      replacement.push({ k: "const", dst: countTemp, wasm: "i32", value: job.nConst });
+    }
+    replacement.push({
+      k: "call",
+      dst: job.recvTemp,
+      func: job.helper,
+      args:
+        job.tagLocal !== undefined && job.helper !== "__rho_bytes_fill_new"
+          ? [job.tagLocal, valTemp, countTemp]
+          : [valTemp, countTemp],
+    });
+    replacement.push({ k: "declareLocal", local: job.recv, init: job.recvTemp });
     editAt(job.list, { pos: job.from, deleteCount: job.to - job.from + 1, insert: replacement });
   }
   for (const [list, edits] of listEdits) applyListEdits(list, edits);
