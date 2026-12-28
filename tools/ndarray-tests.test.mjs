@@ -91,7 +91,7 @@ function listTestFiles(dir) {
 
 const resolveImport = diskResolver();
 
-async function runSuite(file) {
+async function runSuite(file, build) {
   const source = readFileSync(join(TESTS_DIR, file), "utf8");
   const suiteDir = TESTS_DIR.replace(/[/\\]+$/, "");
   const compiled = compileProject(source, {
@@ -99,6 +99,7 @@ async function runSuite(file) {
     resolve: resolveImport,
     scopes: [{ dir: suiteDir, dependencies: repoDependencyTable() }],
     dependencyUnits: ["test"],
+    ...(build !== undefined ? { build } : {}),
   });
   assert.equal(
     compiled.result.ok,
@@ -1304,4 +1305,29 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     const pinBody = allocsIn(fixedIr, (name) => name === "array.pin__f64");
     assert.equal(pinBody.real, 0, "pin makes no real allocation — the cells are the buffer's own array");
   });
+});
+
+// The build-variant legs: the same suites ride every build the package
+// documents — the SIMD-off build (the kernels' scalar arms under every
+// row), the fixed-memory build (the pin door answers the buffer's own
+// cells — the suite's owning-pin checks split on `#[cfg(fixed-memory)]`)
+// and the threads build (whose linear memory cannot detach a view, so it
+// rides the fixed-memory arm's law). Every check passes and every run
+// leaks nothing under each variant, exactly as under the default build.
+describe("ndarray test suites under the other builds", () => {
+  const variants = [
+    ["features: []", { features: [] }],
+    ["the fixed-memory build", { fixedMemory: true, initialPages: 32 }],
+    ["the threads build", { features: ["threads"] }],
+  ];
+
+  for (const [name, build] of variants) {
+    for (const file of listTestFiles(TESTS_DIR)) {
+      it(`${file}: every check passes under ${name}`, async () => {
+        const { result, live } = await runSuite(file, build);
+        assert.equal(result, 0, `${file}: test.exitCode must be 0 under ${name}`);
+        assert.equal(live, 0, `${file}: leaked under ${name}`);
+      });
+    }
+  }
 });
