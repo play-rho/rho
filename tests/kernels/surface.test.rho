@@ -1654,6 +1654,291 @@ fn laneConversionChecks(mut s: test.Suite) {
   let _ = s;
 }
 
+// ------------------------------------- the mixed float GEMM's differential --
+//
+// The mixed-precision float GEMM walks its own tile (the conversions
+// unit's lane kernels at the quad groups and the output store, the scalar
+// codecs at the tails) against the row-generic kernel's answers: the same
+// shapes — tails, odd inner dimensions, both transpose flags — must give
+// the same stored cells bit for bit, because the walk keeps the generic
+// kernel's p-ascending f32 chains and the pins hold the lane encoders to
+// the scalar store law. Refusals ride the same ladder too: a shape the
+// generic kernel refuses answers the same variant here.
+
+fn gemmDiffF16(seedIn: i32, m: i32, n: i32, k: i32, lda: i32, ldb: i32, ta: i32, tb: i32) -> i32 {
+  let aCells = if ta == 1 { k } else { m } * lda;
+  let bCells = if tb == 1 { n } else { k } * ldb;
+  let mut seed = seedIn;
+  let mut a: Array[f16] = Array.new(aCells, f16.fromF32(0.0));
+  let mut b: Array[f16] = Array.new(bCells, f16.fromF32(0.0));
+  let mut i = 0;
+  while i < aCells {
+    seed = seed * 1664525 + 1013904223;
+    a[i] = f16.fromBits(seed);
+    i += 1;
+  }
+  i = 0;
+  while i < bCells {
+    seed = seed * 1664525 + 1013904223;
+    b[i] = f16.fromBits(seed >> 7);
+    i += 1;
+  }
+  let mut bad = 0;
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let mine = mixed.gemmF16(asl, bsl, m, n, k, lda, ldb, ta, tb);
+  let generic = matmul.gemm[f16](asl, bsl, m, n, k, lda, ldb, ta, tb);
+  match mine {
+    Ok(mc) => {
+      match generic {
+        Ok(gc) => {
+          let mut j = 0;
+          while j < m * n {
+            if mc[j].toBits() != gc[j].toBits() {
+              bad += 1;
+            }
+            j += 1;
+          }
+        },
+        Err(_) => {
+          bad += 1000000;
+        },
+      }
+    },
+    Err(me) => {
+      // a refusal must be the generic kernel's refusal
+      match generic {
+        Ok(_) => {
+          bad += 1000000;
+        },
+        Err(ge) => {
+          if vector.errMsg(me) != vector.errMsg(ge) {
+            bad += 1000000;
+          }
+        },
+      }
+    },
+  }
+  return bad;
+}
+
+fn gemmDiffBf16(seedIn: i32, m: i32, n: i32, k: i32, lda: i32, ldb: i32, ta: i32, tb: i32) -> i32 {
+  let aCells = if ta == 1 { k } else { m } * lda;
+  let bCells = if tb == 1 { n } else { k } * ldb;
+  let mut seed = seedIn;
+  let mut a: Array[bf16] = Array.new(aCells, bf16.fromF32(0.0));
+  let mut b: Array[bf16] = Array.new(bCells, bf16.fromF32(0.0));
+  let mut i = 0;
+  while i < aCells {
+    seed = seed * 1664525 + 1013904223;
+    a[i] = bf16.fromBits(seed);
+    i += 1;
+  }
+  i = 0;
+  while i < bCells {
+    seed = seed * 1664525 + 1013904223;
+    b[i] = bf16.fromBits(seed >> 9);
+    i += 1;
+  }
+  let mut bad = 0;
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let mine = mixed.gemmBf16(asl, bsl, m, n, k, lda, ldb, ta, tb);
+  let generic = matmul.gemm[bf16](asl, bsl, m, n, k, lda, ldb, ta, tb);
+  match mine {
+    Ok(mc) => {
+      match generic {
+        Ok(gc) => {
+          let mut j = 0;
+          while j < m * n {
+            if mc[j].toBits() != gc[j].toBits() {
+              bad += 1;
+            }
+            j += 1;
+          }
+        },
+        Err(_) => {
+          bad += 1000000;
+        },
+      }
+    },
+    Err(me) => {
+      match generic {
+        Ok(_) => {
+          bad += 1000000;
+        },
+        Err(ge) => {
+          if vector.errMsg(me) != vector.errMsg(ge) {
+            bad += 1000000;
+          }
+        },
+      }
+    },
+  }
+  return bad;
+}
+
+fn gemmDiffF8e4m3(seedIn: i32, m: i32, n: i32, k: i32, lda: i32, ldb: i32, ta: i32, tb: i32) -> i32 {
+  let aCells = if ta == 1 { k } else { m } * lda;
+  let bCells = if tb == 1 { n } else { k } * ldb;
+  let mut seed = seedIn;
+  let mut a: Array[byte] = Array.new(aCells, 0byte);
+  let mut b: Array[byte] = Array.new(bCells, 0byte);
+  let mut i = 0;
+  while i < aCells {
+    seed = seed * 1664525 + 1013904223;
+    a[i] = (seed >> 16 & 255) as i32 as byte;
+    i += 1;
+  }
+  i = 0;
+  while i < bCells {
+    seed = seed * 1664525 + 1013904223;
+    b[i] = (seed >> 8 & 255) as i32 as byte;
+    i += 1;
+  }
+  let mut bad = 0;
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let mine = mixed.gemmF8e4m3(asl, bsl, m, n, k, lda, ldb, ta, tb);
+  let generic = matmul.gemm[markers.F8e4m3](asl, bsl, m, n, k, lda, ldb, ta, tb);
+  match mine {
+    Ok(mc) => {
+      match generic {
+        Ok(gc) => {
+          let mut j = 0;
+          while j < m * n {
+            if mc[j] != gc[j] {
+              bad += 1;
+            }
+            j += 1;
+          }
+        },
+        Err(_) => {
+          bad += 1000000;
+        },
+      }
+    },
+    Err(me) => {
+      match generic {
+        Ok(_) => {
+          bad += 1000000;
+        },
+        Err(ge) => {
+          if vector.errMsg(me) != vector.errMsg(ge) {
+            bad += 1000000;
+          }
+        },
+      }
+    },
+  }
+  return bad;
+}
+
+fn gemmDiffF8e5m2(seedIn: i32, m: i32, n: i32, k: i32, lda: i32, ldb: i32, ta: i32, tb: i32) -> i32 {
+  let aCells = if ta == 1 { k } else { m } * lda;
+  let bCells = if tb == 1 { n } else { k } * ldb;
+  let mut seed = seedIn;
+  let mut a: Array[byte] = Array.new(aCells, 0byte);
+  let mut b: Array[byte] = Array.new(bCells, 0byte);
+  let mut i = 0;
+  while i < aCells {
+    seed = seed * 1664525 + 1013904223;
+    a[i] = (seed >> 16 & 255) as i32 as byte;
+    i += 1;
+  }
+  i = 0;
+  while i < bCells {
+    seed = seed * 1664525 + 1013904223;
+    b[i] = (seed >> 8 & 255) as i32 as byte;
+    i += 1;
+  }
+  let mut bad = 0;
+  let asl = a[0..aCells];
+  let bsl = b[0..bCells];
+  let mine = mixed.gemmF8e5m2(asl, bsl, m, n, k, lda, ldb, ta, tb);
+  let generic = matmul.gemm[markers.F8e5m2](asl, bsl, m, n, k, lda, ldb, ta, tb);
+  match mine {
+    Ok(mc) => {
+      match generic {
+        Ok(gc) => {
+          let mut j = 0;
+          while j < m * n {
+            if mc[j] != gc[j] {
+              bad += 1;
+            }
+            j += 1;
+          }
+        },
+        Err(_) => {
+          bad += 1000000;
+        },
+      }
+    },
+    Err(me) => {
+      match generic {
+        Ok(_) => {
+          bad += 1000000;
+        },
+        Err(ge) => {
+          if vector.errMsg(me) != vector.errMsg(ge) {
+            bad += 1000000;
+          }
+        },
+      }
+    },
+  }
+  return bad;
+}
+
+fn mixedWiringChecks(mut s: test.Suite) {
+  // tails, odd inner dimensions, both transpose flags, and a refusal
+  // shape (a's window short of its extent) — one tally per format.
+  let mut bad = 0;
+  bad += gemmDiffF16(11, 5, 7, 13, 7, 13, 0, 0);
+  bad += gemmDiffF16(13, 4, 8, 5, 4, 5, 1, 0);
+  bad += gemmDiffF16(17, 6, 5, 9, 6, 9, 0, 1);
+  bad += gemmDiffF16(19, 3, 3, 3, 3, 3, 1, 1);
+  bad += gemmDiffF16(23, 1, 1, 0, 1, 1, 0, 0);
+  bad += gemmDiffF16(29, 2, 2, 4, 2, 9, 0, 0);
+  s.eq("mixed f16 GEMM answers the generic kernel's bits", 0, bad);
+  let mut badB = 0;
+  badB += gemmDiffBf16(31, 5, 7, 13, 7, 13, 0, 0);
+  badB += gemmDiffBf16(37, 4, 8, 5, 4, 5, 1, 0);
+  badB += gemmDiffBf16(41, 6, 5, 9, 6, 9, 0, 1);
+  badB += gemmDiffBf16(43, 3, 3, 3, 3, 3, 1, 1);
+  badB += gemmDiffBf16(47, 2, 2, 4, 2, 9, 0, 0);
+  s.eq("mixed bf16 GEMM answers the generic kernel's bits", 0, badB);
+  let mut bad4 = 0;
+  bad4 += gemmDiffF8e4m3(53, 5, 7, 13, 7, 13, 0, 0);
+  bad4 += gemmDiffF8e4m3(59, 4, 8, 5, 4, 5, 1, 0);
+  bad4 += gemmDiffF8e4m3(61, 6, 5, 9, 6, 9, 0, 1);
+  bad4 += gemmDiffF8e4m3(67, 3, 3, 3, 3, 3, 1, 1);
+  bad4 += gemmDiffF8e4m3(71, 2, 2, 4, 2, 9, 0, 0);
+  s.eq("mixed f8e4m3 GEMM answers the generic kernel's bits", 0, bad4);
+  let mut bad5 = 0;
+  bad5 += gemmDiffF8e5m2(73, 5, 7, 13, 7, 13, 0, 0);
+  bad5 += gemmDiffF8e5m2(79, 4, 8, 5, 4, 5, 1, 0);
+  bad5 += gemmDiffF8e5m2(83, 6, 5, 9, 6, 9, 0, 1);
+  bad5 += gemmDiffF8e5m2(89, 3, 3, 3, 3, 3, 1, 1);
+  bad5 += gemmDiffF8e5m2(97, 2, 2, 4, 2, 9, 0, 0);
+  s.eq("mixed f8e5m2 GEMM answers the generic kernel's bits", 0, bad5);
+  // the refusal ladder: a short operand window answers the same
+  // BufferTooSmall the generic kernel answers.
+  let shortA: Array[f16] = [f16.fromF32(1.0), f16.fromF32(2.0)];
+  let fullB: Array[f16] = [f16.fromF32(1.0), f16.fromF32(2.0), f16.fromF32(3.0), f16.fromF32(4.0)];
+  let asl = shortA[0..2];
+  let bsl = fullB[0..4];
+  match mixed.gemmF16(asl, bsl, 2, 2, 2, 2, 2, 0, 0) {
+    Ok(_) => s.isTrue("mixed f16 short operand answered Ok", false),
+    Err(me) => {
+      match matmul.gemm[f16](asl, bsl, 2, 2, 2, 2, 2, 0, 0) {
+        Ok(_) => s.isTrue("generic short operand answered Ok", false),
+        Err(ge) => s.isTrue("the refusals agree", vector.errMsg(me) == vector.errMsg(ge)),
+      }
+    },
+  }
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
   rowChecks[f64](s, "f64");
@@ -1679,6 +1964,7 @@ fn main() -> i32 {
   smallintChecks(s);
   gemmChecks(s);
   mixedChecks(s);
+  mixedWiringChecks(s);
   quantChecks(s);
   println(s.report());
   s.exitCode()
