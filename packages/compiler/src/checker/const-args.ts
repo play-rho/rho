@@ -417,16 +417,26 @@ return class extends Base {
 
   /**
    * The constant one bare name spells at a const-argument slot: a `const`
-   * parameter of the instantiation being resolved, or a registered `const`
-   * item (bare or module-qualified — the name arrives merged). Undefined
-   * (nothing reported) when the name is neither; the caller owns the
-   * refusal, so the resolution sites can keep their own voices.
+   * parameter of the instantiation being resolved, a registered `const`
+   * item (bare or module-qualified — the name arrives merged), or the
+   * tag-dispatch law's projection shape — a bound type parameter naming one
+   * of its bound traits' associated consts (`T.TAG`), resolved per
+   * instantiation through the head's bounds. Undefined (nothing reported)
+   * when the name is neither; the caller owns the refusal, so the
+   * resolution sites can keep their own voices.
    */
-  constArgSpellable(name: string, _span: Span, _what: string): ConstArgValue | undefined {
+  constArgSpellable(name: string, span: Span, _what: string): ConstArgValue | undefined {
     const bound = this.constBindings?.get(name);
     if (bound !== undefined) return bound;
     const cnst = this.consts.get(name);
     if (cnst !== undefined) return constScalarValue(cnst) ?? undefined;
+    const dot = name.indexOf(".");
+    if (dot > 0 && dot < name.length - 1 && name.indexOf(".", dot + 1) === -1) {
+      const head = name.slice(0, dot);
+      const member = name.slice(dot + 1);
+      const spellable = this.assocConstConstArg(head, member, span);
+      if (spellable !== undefined) return spellable;
+    }
     return undefined;
   }
 

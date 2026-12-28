@@ -922,21 +922,42 @@ return class extends Base {
    * as they are met.
    */
   checkGenericFnCall(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
-    // The call's signature resolution (argument expectations, the partial
-    // slot resolutions) reads the declaration's own bounds — a projection
-    // `T.Item` on a bounded parameter answers through them.
-    const prevBounds = this.activeBounds;
-    this.activeBounds = decl.typeParamBounds;
-    try {
-      return this.checkGenericFnCallInner(expr, decl, _expected);
-    } finally {
-      this.activeBounds = prevBounds;
-    }
+    // The written argument list resolves in the CALLER's scope first (a
+    // const-argument projection `T.TAG` names the caller's bounds — the
+    // tag-dispatch law's const-argument position), then the call's signature
+    // resolution (argument expectations, the partial slot resolutions) reads
+    // the declaration's own bounds — a projection `T.Item` on a bounded
+    // parameter answers through them.
+    return this.checkGenericFnCallInner(expr, decl, _expected);
   }
 
   checkGenericFnCallInner(expr: CallExpr, decl: FnDecl, _expected: RhoType | undefined): RhoType {
     const paramNames = decl.typeParams!;
     // The declaration's const parameters: never inferred, only pinned.
+    const constNames = this.constParamNameSet(decl);
+    // The written argument list resolves in the caller's scope (the bounds
+    // the caller's declaration carries — activeBounds here is untouched);
+    // the callee's own bounds take over for the signature resolution after.
+    const slots =
+      expr.typeArgs !== undefined
+        ? this.resolveTypeArgSlots(decl, expr.typeArgs, this.typeArgsSpan(expr), `the type arguments of '${decl.name}'`)
+        : undefined;
+    const prevBounds = this.activeBounds;
+    this.activeBounds = decl.typeParamBounds;
+    try {
+      return this.checkGenericFnCallAfterSlots(expr, decl, _expected, slots);
+    } finally {
+      this.activeBounds = prevBounds;
+    }
+  }
+
+  checkGenericFnCallAfterSlots(
+    expr: CallExpr,
+    decl: FnDecl,
+    _expected: RhoType | undefined,
+    slots: { args: RhoType[]; constArgs: (ConstArgValue | undefined)[] } | undefined,
+  ): RhoType {
+    const paramNames = decl.typeParams!;
     const constNames = this.constParamNameSet(decl);
     // The inference valves only read the TYPE parameters: a const parameter
     // is never inferred (its valve is the const one below), so it never
@@ -979,7 +1000,8 @@ return class extends Base {
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
       }
-      const slots = this.resolveTypeArgSlots(decl, expr.typeArgs, this.typeArgsSpan(expr), `the type arguments of '${decl.name}'`);
+      // The slots resolved in the caller's scope (see the caller of this
+      // function); a failed resolution stops the call here.
       if (slots === undefined) {
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };

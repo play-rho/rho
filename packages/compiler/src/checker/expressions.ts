@@ -742,6 +742,14 @@ return class extends Base {
         this.desugarStaticHead(expr);
         return this.checkFieldExpr(expr as unknown as FieldExpr);
       }
+      // The tag-dispatch law's expression-position read: a two-segment path
+      // headed by a bound type parameter whose second segment names exactly
+      // one bound trait's associated const (`T.TAG`) is that const's value —
+      // the checker folds it per instantiation and the lowerer answers the
+      // node with the constant instruction. The head is never an enum name,
+      // so this shape owns the refusal when the const does not resolve.
+      const constRead = this.tryReadBoundConstPath(expr);
+      if (constRead !== undefined) return constRead;
       // Under a fn-type expectation the variant resolves against the fn's
       // RETURN enum (the constructor's result type), not the fn type itself.
       const ctorExpected = expected !== undefined && expected.kind === "fn" ? expected.ret : expected;

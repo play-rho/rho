@@ -401,6 +401,7 @@ export function checkModule(
     fnCalls: checker.fnCalls,
     methodValues: checker.methodValues,
     variantCtorValues: checker.variantCtorValues,
+    assocConstReads: checker.assocConstReads,
     boxedLocals: checker.boxedLocals,
     asyncFrames: checker.asyncFrames,
     futureStructs: checker.futureStructs,

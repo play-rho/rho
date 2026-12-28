@@ -352,6 +352,7 @@ function nodeMapSpecs(check: CheckResult): NodeMapSpec[] {
     { map: check.fnCalls, kind: "hash" },
     { map: check.methodValues, kind: "fnInfo" },
     { map: check.variantCtorValues, kind: "hash" },
+    { map: check.assocConstReads, kind: "hash" },
     { map: check.boxedLocals, kind: "hash" },
     { map: check.dynUpcasts, kind: "hash" },
     { map: check.dynReboxes, kind: "hash" },

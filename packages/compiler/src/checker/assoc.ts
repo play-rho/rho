@@ -8,12 +8,13 @@
 import {
   AssocConstraint,
   ImplDecl,
+  PathExpr,
   TraitDecl,
   TypeExpr,
   TypeParamBound,
 } from "../ast.js";
 import { Span } from "../span.js";
-import { EnumType, RhoType, StructType, typeName, typesEqual } from "../types.js";
+import { EnumType, PrimType, RhoType, StructType, typeName, typesEqual } from "../types.js";
 import { ConstScalarValue } from "./records.js";
 import type { CheckerCtor } from "./core.js";
 import { foldConstInit } from "./const-fold.js";
@@ -478,6 +479,85 @@ return class extends Base {
   // ------------------------------------------------------------------
   // Associated consts
   // ------------------------------------------------------------------
+
+  /**
+   * The expression-position associated-const read (`T.TAG` written as a
+   * value, the tag-dispatch law): a two-segment path headed by a bound type
+   * parameter whose second segment names exactly one bound trait's
+   * associated const answers the const's folded compile-time value. The
+   * read resolves per instantiation — the instance body's check carries the
+   * head's concrete binding — and lands the value in `assocConstReads`,
+   * the side table the lowerer answers with the constant instruction and
+   * the match dispatch reads to select the one arm a literal-scrutinee
+   * match keeps.
+   *
+   * undefined answers "not this shape" (the head is no bound parameter —
+   * the enum-constructor probe keeps its resolution). When the head IS a
+   * bound parameter the shape owns the refusal: a const the bounds do not
+   * provide refuses with the bound voice, and an ambiguity refuses naming
+   * both declaring traits.
+   */
+  tryReadBoundConstPath(expr: PathExpr): RhoType | undefined {
+    const head = expr.segments[0]!;
+    const member = expr.segments[1]!;
+    const bound = this.activeBounds?.find((b) => b.param === head);
+    if (bound === undefined) return undefined;
+    const declaring = bound.traits.filter(
+      (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "const",
+    );
+    if (declaring.length === 0) {
+      this.error(
+        `type parameter '${head}' has no bound providing the associated const '${member}'; a const of a type parameter must come from one of its trait bounds`,
+        expr.span,
+        "E0230",
+      );
+      return { kind: "error" };
+    }
+    if (declaring.length > 1) {
+      this.error(
+        `the associated const '${member}' is ambiguous: bound traits ${declaring
+          .map((t) => `'${t.name}'`)
+          .join(" and ")} each declare one`,
+        expr.span,
+        "E0230",
+      );
+      return { kind: "error" };
+    }
+    const traitName = declaring[0]!.name;
+    const value = this.assocConstValue(head, member, expr.span);
+    if (value === undefined) return { kind: "error" };
+    const declared = this.traits.get(traitName)?.assocConsts?.find((m) => m.name === member);
+    const readType = declared !== undefined ? this.resolveTypeExpr(declared.type) : undefined;
+    if (readType === undefined || readType.kind !== "prim") {
+      return { kind: "error" };
+    }
+    this.assocConstReads.set(expr, { value, typeName: readType.name });
+    return readType;
+  }
+
+  /**
+   * The const-argument spelling of the same read (`pick[T.TAG]`'s slot):
+   * undefined answers "not this shape / nothing to report" when the head is
+   * no bound parameter or no bound trait declares the const — the caller
+   * owns the refusal, exactly as `constArgSpellable`'s law spells. A bound
+   * head with a declaring trait resolves through `assocConstValue` (whose
+   * own voices cover the failures that remain) and answers the const's
+   * declared scalar family with the folded value.
+   */
+  assocConstConstArg(head: string, member: string, span: Span): { type: PrimType; value: number | bigint } | undefined {
+    const bound = this.activeBounds?.find((b) => b.param === head);
+    if (bound === undefined) return undefined;
+    const declaring = bound.traits.filter(
+      (t) => this.assocMemberOf(this.traits.get(t.name) ?? EMPTY_TRAIT, member) === "const",
+    );
+    if (declaring.length !== 1) return undefined;
+    const declared = this.traits.get(declaring[0]!.name)?.assocConsts?.find((m) => m.name === member);
+    const t = declared !== undefined ? this.resolveTypeExpr(declared.type) : undefined;
+    if (t === undefined || t.kind !== "prim") return undefined;
+    const value = this.assocConstValue(head, member, span);
+    if (value === undefined) return undefined;
+    return { type: t, value };
+  }
 
   /**
    * The compile-time value of the associated const `Head.Member`: the same
