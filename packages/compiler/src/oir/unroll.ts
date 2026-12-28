@@ -45,6 +45,13 @@
  *   (the counter, the state, a segment def the clone's env threads, an
  *   invariant value — anything else refused), and law 3 (no outside
  *   reader of a privatized temp) is the same enumeration.
+ * - **The recognition reads the form's actual spellings.** A read-only
+ *   local stays a frame slot, so the body's array-reference reads are
+ *   `loadLocal` rows — invariant re-reads the clone performs verbatim,
+ *   admitted where the legacy list shape had the same rows. The earlier
+ *   const-prop/GVN may deduplicate a chain constant into a dominating
+ *   block; a pure constant is accepted from anywhere (the clone emits
+ *   its own, and nothing remains in the body list to remove).
  *
  * Runs in the growth window before rc-insert; the emitted MIR is the
  * legacy rewrites' exact shapes (prelude + group loop + verbatim tail;
@@ -437,10 +444,16 @@ function flatCountingShape(
   const boundRow = bound.kind === "param" ? bound.carriedSlot! : bound.slot;
 
   // -- the body: one flat block, no heap writes, no extra-results. ----------
+  // A heap-typed dst is an allocation or a producer of an object the clone
+  // laws cannot thread — EXCEPT the loadLocal of an object reference: a
+  // read-only local stays a frame slot in the form, the body re-reads it
+  // per iteration, and the clone performs the same re-read verbatim (its
+  // RC discipline is rc-insert's, which sees the clones as ordinary
+  // pre-insert code).
   const bodyBlock = loop.bodyChain[0]!;
   const bodyInstrs = bodyBlock.instrs.filter((s) => !s.dead);
   for (const s of bodyInstrs) {
-    if (s.dst !== null && s.dst.heap) return undefined;
+    if (s.dst !== null && s.dst.heap && s.raw.k !== "loadLocal") return undefined;
     if (s.dst2 !== undefined) return undefined;
   }
 
@@ -584,7 +597,14 @@ function planLcgShape(
       if (v === sParam) continue;
       if (v.kind !== "instr" || v.instr === undefined) return undefined;
       const def = v.instr;
-      if (def.block !== bodyBlock) return undefined;
+      if (def.block !== bodyBlock) {
+        // A chain operand the earlier const-prop/GVN deduplicated into a
+        // dominating block: a pure constant the clone emits itself, and
+        // nothing left to remove from the body list. Anything else spelled
+        // outside the body block is not the recognized shape.
+        if (def.raw.k === "const") continue;
+        return undefined;
+      }
       if (!chainIds.has(def.id)) {
         chainIds.add(def.id);
         chainInstrs.push(def);
@@ -621,6 +641,11 @@ function planLcgShape(
     if (base.endsWith("_unchecked")) base = base.slice(0, -"_unchecked".length);
     if (!STORE_BASES.has(base) || sraw.args.length < 3) return undefined;
   }
+  // The form's call operands are [callee, receiver, ...args], so the
+  // store's index argument sits at operands[2].
+  // The form's call operands are the MIR call's args: the receiver first
+  // (borrowRecv borrows args[0] alone), so the store's index argument
+  // sits at operands[1].
   if (store.operands[1] !== k) return undefined; // the store's index is the counter
   const storeAt = bodyInstrs.indexOf(store);
 
@@ -635,7 +660,7 @@ function planLcgShape(
   const privatized: number[] = [];
   for (let i = addAt + 1; i <= storeAt; i++) {
     const s = bodyInstrs[i]!;
-    if (s.dst !== null && s.dst.heap) return undefined;
+    if (s.dst !== null && s.dst.heap && s.raw.k !== "loadLocal") return undefined;
     if (s.dst2 !== undefined) return undefined;
     // A read the clone laws cannot reproduce: a value defined in the body
     // before the segment that is neither the counter nor the state (the
@@ -679,7 +704,10 @@ function planLcgShape(
   };
 }
 
-/** The scalar raw kinds a flat LCG body admits outside the one store. */
+/** The scalar raw kinds a flat LCG body admits outside the one store. A
+ * loadLocal reads a non-carried local — every local the loop writes rides
+ * a header param in the form — so it is an invariant re-read the clone
+ * performs verbatim, the receiver included. */
 function scalarRaw(raw: IrInstr): boolean {
   switch (raw.k) {
     case "const":
@@ -688,6 +716,7 @@ function scalarRaw(raw: IrInstr): boolean {
     case "convert":
     case "convertInt":
     case "reinterpret":
+    case "loadLocal":
       return true;
     default:
       return false;
