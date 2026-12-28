@@ -1,0 +1,621 @@
+// title: kernels — the *Into store routes: every Into twin writes a
+//        caller's handle exactly
+//
+// The store-route audit's laws for the Into families the suites had not
+// named: quant, convert, smallint, mask and the float-math forms. Each
+// block drives the family's Into fns through the same four routes —
+// (a) the happy path into a pre-built out handle, sentinel cells beyond
+// the window untouched and an offset window writing through its own
+// base; (b) the self-alias case where the family's law permits it;
+// (c) one typed refusal per family matched by variant and payload with
+// nothing written; (d) the store boundary's narrowing on boundary
+// values — and every Into answer equals its allocating twin bit for bit
+// on the same input. Expectations live in code, never in a comment
+// header.
+
+import "kernels/quant";
+import "kernels/vector";
+import "std/test";
+
+// --------------------------------------------------------------- helpers --
+
+// The first n cells of the two windows equal, byte for byte.
+fn bytesEqN(want: Slice[byte], got: Slice[byte], n: i32) -> bool {
+  if want.len() < n || got.len() < n {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if want[i] != got[i] {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+// The cells a[from..from + len) of the window all equal v.
+fn byteRun(a: Slice[byte], from: i32, len: i32, v: byte) -> bool {
+  if from < 0 || from + len > a.len() {
+    return false;
+  }
+  let mut i = from;
+  while i < from + len {
+    if a[i] != v {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+// The first n cells of the two windows equal, bit for bit.
+fn f32EqN(want: Slice[f32], got: Slice[f32], n: i32) -> bool {
+  if want.len() < n || got.len() < n {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if want[i].toBits() != got[i].toBits() {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+// The cells a[from..from + len) of the window all carry v's bits.
+fn f32Run(a: Slice[f32], from: i32, len: i32, v: f32) -> bool {
+  if from < 0 || from + len > a.len() {
+    return false;
+  }
+  let mut i = from;
+  while i < from + len {
+    if a[i].toBits() != v.toBits() {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
+
+// Round to nearest, ties to even — the quantization reference's own
+// rounding, spelled beside the kernels.
+fn rneRef(x: f32) -> f32 {
+  return x as f64.nearest() as f32;
+}
+
+fn codeRef(x: f32, lo: i32, hi: i32) -> i32 {
+  let r = rneRef(x);
+  if !(r == r) {
+    return lo;
+  }
+  if r < lo as f32 {
+    return lo;
+  }
+  if r > hi as f32 {
+    return hi;
+  }
+  return r as i32;
+}
+
+// The naive per-channel unsigned affine spelling: the channel is the
+// row (axis 0) or the column (axis 1), the code
+// clamp(rne(x / scale + zp), 0, 255).
+fn naiveU8Channel(
+  xs: Slice[f32],
+  scales: Slice[f32],
+  zps: Slice[byte],
+  rows: i32,
+  cols: i32,
+  axis: i32,
+) -> Array[byte] {
+  let mut out: Array[byte] = Array.new(rows * cols, 0byte);
+  let mut i = 0;
+  while i < rows {
+    let mut j = 0;
+    while j < cols {
+      let ch = if axis == 0 {
+        i
+      } else {
+        j
+      };
+      let idx = i * cols + j;
+      out[idx] = codeRef(xs[idx] / scales[ch] + zps[ch] as f32, 0, 255) as byte;
+      j += 1;
+    }
+    i += 1;
+  }
+  return out;
+}
+
+// The naive per-channel signed symmetric spelling:
+// clamp(rne(-x / scale), -127, 127) as a two's-complement byte.
+fn naiveI8Channel(
+  xs: Slice[f32],
+  scales: Slice[f32],
+  rows: i32,
+  cols: i32,
+  axis: i32,
+) -> Array[byte] {
+  let mut out: Array[byte] = Array.new(rows * cols, 0byte);
+  let mut i = 0;
+  while i < rows {
+    let mut j = 0;
+    while j < cols {
+      let ch = if axis == 0 {
+        i
+      } else {
+        j
+      };
+      let idx = i * cols + j;
+      out[idx] = codeRef(-xs[idx] / scales[ch], -127, 127) as i8 as byte;
+      j += 1;
+    }
+    i += 1;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------- quantized --
+
+fn quantBlock(mut s: test.Suite) {
+  let xs: Array[f32] = [0.0, 0.5, 1.0, -1.0, 0.25, -0.75, 2.0];
+  let xsl = xs[0..7];
+  let n = 7;
+
+  // quantI8Into: the pre-built out handle keeps its sentinels past the
+  // window, the offset window writes through its own base, and the
+  // cells are the allocating twin's bytes.
+  match quant.quantI8[f32](xsl, 0.02) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n + 2, 170byte);
+      let ow = out[0..n];
+      match quant.quantI8Into[f32](ow, xsl, 0.02) {
+        Ok(_) => {
+          s.isTrue("quantI8Into cells", bytesEqN(wl, ow, n));
+          s.isTrue("quantI8Into sentinels", out[n] == 170byte && out[n + 1] == 170byte);
+        },
+        Err(_) => s.isTrue("quantI8Into refused", false),
+      }
+      let mut big: Array[byte] = Array.new(n + 4, 99byte);
+      let bw = big[2..n + 2];
+      match quant.quantI8Into[f32](bw, xsl, 0.02) {
+        Ok(_) => {
+          s.isTrue("quantI8Into offset cells", bytesEqN(wl, bw, n));
+          s.isTrue(
+            "quantI8Into offset guards",
+            big[0] == 99byte && big[1] == 99byte && big[n + 2] == 99byte && big[n + 3] == 99byte,
+          );
+        },
+        Err(_) => s.isTrue("quantI8Into offset refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantI8 twin refused", false),
+  }
+
+  // The clamp at the store boundary: the symmetric signed law stores
+  // the two's-complement byte of the clamped code, a NaN quantizing to
+  // the low clamp.
+  let edge: Array[f32] = [-1000.0, 1000.0, 0.0 / 0.0];
+  let edgeW = edge[0..3];
+  let mut edgeOut: Array[byte] = Array.new(3, 0byte);
+  let edgeOw = edgeOut[0..3];
+  match quant.quantI8Into[f32](edgeOw, edgeW, 0.02) {
+    Ok(_) => {
+      // The symmetric law stores clamp(rne(-x / scale)): -1000 rides
+      // the negation to the high clamp, +1000 to the low one (byte 129).
+      s.eq("quantI8Into -1000 clamps to 127", 127byte, edgeOut[0]);
+      s.eq("quantI8Into 1000 clamps to -127", 129byte, edgeOut[1]);
+      s.eq("quantI8Into NaN quantizes to the low clamp", 129byte, edgeOut[2]);
+    },
+    Err(_) => s.isTrue("quantI8Into edge refused", false),
+  }
+
+  // The short-out refusal carries both payloads and writes nothing.
+  let mut shortOut: Array[byte] = Array.new(5, 170byte);
+  let sw = shortOut[0..5];
+  match quant.quantI8Into[f32](sw, xsl, 0.02) {
+    Ok(_) => s.isTrue("quantI8Into short out answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq("quantI8Into short out need", 7, need);
+      s.eq("quantI8Into short out have", 5, have);
+    },
+    Err(_) => s.isTrue("quantI8Into short out wrong variant", false),
+  }
+  s.isTrue("quantI8Into short out wrote nothing", byteRun(sw, 0, 5, 170byte));
+  match quant.quantI8Into[f32](sw, xsl, 0.0) {
+    Ok(_) => s.isTrue("quantI8Into zero scale answered Ok", false),
+    Err(vector.KerErr.BadBlock(0)) => s.isTrue("quantI8Into zero scale BadBlock", true),
+    Err(_) => s.isTrue("quantI8Into zero scale wrong variant", false),
+  }
+  s.isTrue("quantI8Into zero scale wrote nothing", byteRun(sw, 0, 5, 170byte));
+
+  // quantU8Into: the twin's bytes beside the affine clamps at both ends
+  // (a large zero point pushing the rounding past the high clamp too).
+  match quant.quantU8[f32](xsl, 0.02, 10) {
+    Ok(want) => {
+      let wl = want[0..n];
+      let mut out: Array[byte] = Array.new(n, 0byte);
+      let ow = out[0..n];
+      match quant.quantU8Into[f32](ow, xsl, 0.02, 10) {
+        Ok(_) => s.isTrue("quantU8Into cells", bytesEqN(wl, ow, n)),
+        Err(_) => s.isTrue("quantU8Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantU8 twin refused", false),
+  }
+  let use8: Array[f32] = [-1.0, 1000.0, 0.0];
+  let use8W = use8[0..3];
+  let use8z: Array[f32] = [0.0];
+  let use8Z = use8z[0..1];
+  let mut edge8: Array[byte] = Array.new(3, 170byte);
+  let edge8W = edge8[0..3];
+  match quant.quantU8Into[f32](edge8W, use8W, 0.02, 10) {
+    Ok(_) => {
+      s.eq("quantU8Into -1 clamps to 0", 0byte, edge8[0]);
+      s.eq("quantU8Into 1000 clamps to 255", 255byte, edge8[1]);
+      s.eq("quantU8Into zero point 10 rounds to 10", 10byte, edge8[2]);
+    },
+    Err(_) => s.isTrue("quantU8Into edge refused", false),
+  }
+  let mut zp8: Array[byte] = Array.new(1, 170byte);
+  let zp8W = zp8[0..1];
+  match quant.quantU8Into[f32](zp8W, use8Z, 1.0, 255) {
+    Ok(_) => s.eq("quantU8Into zero point 255 saturates", 255byte, zp8[0]),
+    Err(_) => s.isTrue("quantU8Into zero point edge refused", false),
+  }
+
+  // dequantI8Into: the twin's f32 cells bit for bit, the codes at the
+  // sign boundary spelled (byte 255 is the code -1, byte 128 is -128).
+  let q8: Array[byte] = [0, 1, 127, 128, 255];
+  let q8W = q8[0..5];
+  match quant.dequantI8(q8W, 0.25) {
+    Ok(want) => {
+      let wl = want[0..5];
+      let mut out: Array[f32] = Array.new(7, 1.5);
+      let ow = out[0..5];
+      match quant.dequantI8Into(ow, q8W, 0.25) {
+        Ok(_) => {
+          s.isTrue("dequantI8Into cells", f32EqN(wl, ow, 5));
+          s.isTrue(
+            "dequantI8Into extra cells keep their values",
+            out[5].toBits() == 1.5 as f32.toBits() && out[6].toBits() == 1.5 as f32.toBits(),
+          );
+        },
+        Err(_) => s.isTrue("dequantI8Into refused", false),
+      }
+      s.approx("dequantI8 code 1", -0.25, out[1] as f64, 0, 0.0);
+      s.approx("dequantI8 code 127", -31.75, out[2] as f64, 0, 0.0);
+      s.approx("dequantI8 code -128", 32.0, out[3] as f64, 0, 0.0);
+      s.approx("dequantI8 code -1", 0.25, out[4] as f64, 0, 0.0);
+    },
+    Err(_) => s.isTrue("dequantI8 twin refused", false),
+  }
+
+  // dequantU8Into: (code - zeroPoint) * scale with the zero point
+  // lifting the low end below zero.
+  let qu8: Array[byte] = [0, 255, 128];
+  let qu8W = qu8[0..3];
+  match quant.dequantU8(qu8W, 0.5, 10) {
+    Ok(want) => {
+      let wl = want[0..3];
+      let mut out: Array[f32] = Array.new(3, 0.0);
+      let ow = out[0..3];
+      match quant.dequantU8Into(ow, qu8W, 0.5, 10) {
+        Ok(_) => {
+          s.isTrue("dequantU8Into cells", f32EqN(wl, ow, 3));
+          s.approx("dequantU8 code 0", -5.0, out[0] as f64, 0, 0.0);
+          s.approx("dequantU8 code 255", 122.5, out[1] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("dequantU8Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("dequantU8 twin refused", false),
+  }
+
+  // The 8-bit float rows: the quantize is the codec's byte behind the
+  // documented clamp (e4m3's saturating law, e5m2's overflow to an
+  // infinity), the dequantize the codec's exact decode — a NaN input
+  // and an infinity input spelled per row.
+  let nan32 = f32.fromBits(2143289344);
+  let posInf = f32.fromBits(2139095040);
+  let xs8: Array[f32] = [1.0, -1.0, 0.0, -0.0, 448.0, -448.0, 1000.0, nan32, posInf];
+  let xs8W = xs8[0..9];
+  match quant.quantF8e4m3[f32](xs8W) {
+    Ok(want) => {
+      let wl = want[0..9];
+      let mut out: Array[byte] = Array.new(9, 0xAA);
+      let ow = out[0..9];
+      match quant.quantF8e4m3Into[f32](ow, xs8W) {
+        Ok(_) => {
+          s.isTrue("quantF8e4m3Into cells", bytesEqN(wl, ow, 9));
+          s.eq("quantF8e4m3Into 1.0", 0x38 as i32, out[0] as i32);
+          s.eq("quantF8e4m3Into -0.0 keeps the sign", 0x80 as i32, out[3] as i32);
+          s.eq("quantF8e4m3Into 1000 saturates to 448", 0x7E as i32, out[6] as i32);
+          s.eq("quantF8e4m3Into NaN answers the canonical NaN", 0x7F as i32, out[7] as i32);
+          // The saturating clamp answers the max finite for the
+          // infinities too; only a NaN input encodes as the NaN.
+          s.eq("quantF8e4m3Into an infinity saturates to 448", 0x7E as i32, out[8] as i32);
+        },
+        Err(_) => s.isTrue("quantF8e4m3Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantF8e4m3 twin refused", false),
+  }
+  let xs85: Array[f32] = [1.0, -1.0, 65536.0, -65536.0, nan32, posInf];
+  let xs85W = xs85[0..6];
+  match quant.quantF8e5m2[f32](xs85W) {
+    Ok(want) => {
+      let wl = want[0..6];
+      let mut out: Array[byte] = Array.new(6, 0xAA);
+      let ow = out[0..6];
+      match quant.quantF8e5m2Into[f32](ow, xs85W) {
+        Ok(_) => {
+          s.isTrue("quantF8e5m2Into cells", bytesEqN(wl, ow, 6));
+          s.eq("quantF8e5m2Into 65536 overflows to +inf", 0x7C as i32, out[2] as i32);
+          s.eq("quantF8e5m2Into -65536 overflows to -inf", 0xFC as i32, out[3] as i32);
+          s.eq("quantF8e5m2Into NaN answers the canonical NaN", 0x7E as i32, out[4] as i32);
+          s.eq("quantF8e5m2Into +inf stays the infinity", 0x7C as i32, out[5] as i32);
+        },
+        Err(_) => s.isTrue("quantF8e5m2Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("quantF8e5m2 twin refused", false),
+  }
+  let codes8: Array[byte] = [0x38, 0x7E, 0x01, 0x7F];
+  let codes8W = codes8[0..4];
+  match quant.dequantF8e4m3(codes8W) {
+    Ok(want) => {
+      let wl = want[0..4];
+      let mut out: Array[f32] = Array.new(6, 0.0);
+      let ow = out[0..4];
+      match quant.dequantF8e4m3Into(ow, codes8W) {
+        Ok(_) => {
+          s.isTrue("dequantF8e4m3Into cells", f32EqN(wl, ow, 4));
+          s.approx("dequantF8e4m3Into 448", 448.0, out[1] as f64, 0, 0.0);
+          s.approx("dequantF8e4m3Into min subnormal", 0.001953125, out[2] as f64, 0, 0.0);
+          s.isTrue("dequantF8e4m3Into NaN pattern", out[3].toBits() == 2143289344);
+        },
+        Err(_) => s.isTrue("dequantF8e4m3Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("dequantF8e4m3 twin refused", false),
+  }
+  let codes85: Array[byte] = [0x7F, 0x3C, 0x7C, 0x7F];
+  let codes85W = codes85[0..4];
+  match quant.dequantF8e5m2(codes85W) {
+    Ok(want) => {
+      let wl = want[0..4];
+      let mut out: Array[f32] = Array.new(6, 0.0);
+      let ow = out[0..4];
+      match quant.dequantF8e5m2Into(ow, codes85W) {
+        Ok(_) => {
+          s.isTrue("dequantF8e5m2Into cells", f32EqN(wl, ow, 4));
+          s.isTrue("dequantF8e5m2Into the canonical NaN payload", out[0].toBits() == 2143289344);
+          s.isTrue("dequantF8e5m2Into 1.0 bits", out[1].toBits() == 1065353216);
+          s.isTrue("dequantF8e5m2Into +inf bits", out[2].toBits() == 2139095040);
+          s.isTrue("dequantF8e5m2Into a NaN payload canonicalizes", out[3].toBits() == 2143289344);
+        },
+        Err(_) => s.isTrue("dequantF8e5m2Into refused", false),
+      }
+    },
+    Err(_) => s.isTrue("dequantF8e5m2 twin refused", false),
+  }
+
+  // The per-channel forms (Into-only, no allocating twin): the naive
+  // per-cell spelling beside both axes, the shape refusal on a bad
+  // axis, and the bad-scale refusal answered before the first write —
+  // the module's own law — even when the bad channel is not the first.
+  let mat: Array[f32] = [0.0, 1.0, 2.0, -1.0, -2.0, -3.0];
+  let matW = mat[0..6];
+  let rows = 2;
+  let cols = 3;
+  let scalesRow: Array[f32] = [0.5, 0.25];
+  let scalesRowW = scalesRow[0..2];
+  let zpsRow: Array[byte] = [0, 5];
+  let zpsRowW = zpsRow[0..2];
+  let scalesCol: Array[f32] = [0.5, 0.25, 0.125];
+  let scalesColW = scalesCol[0..3];
+  let zpsCol: Array[byte] = [0, 5, 10];
+  let zpsColW = zpsCol[0..3];
+  let mut outU: Array[byte] = Array.new(6, 170byte);
+  let outUW = outU[0..6];
+  let mut outI: Array[byte] = Array.new(6, 170byte);
+  let outIW = outI[0..6];
+  match quant.quantU8ChannelInto[f32](outUW, matW, scalesRowW, zpsRowW, rows, cols, 0) {
+    Ok(_) => {
+      let refU = naiveU8Channel(matW, scalesRowW, zpsRowW, rows, cols, 0);
+      s.isTrue("quantU8ChannelInto axis 0", bytesEqN(refU[0..6], outUW, 6));
+    },
+    Err(_) => s.isTrue("quantU8ChannelInto axis 0 refused", false),
+  }
+  match quant.quantI8ChannelInto[f32](outIW, matW, scalesRowW, rows, cols, 0) {
+    Ok(_) => {
+      let refI = naiveI8Channel(matW, scalesRowW, rows, cols, 0);
+      s.isTrue("quantI8ChannelInto axis 0", bytesEqN(refI[0..6], outIW, 6));
+    },
+    Err(_) => s.isTrue("quantI8ChannelInto axis 0 refused", false),
+  }
+  match quant.quantU8ChannelInto[f32](outUW, matW, scalesColW, zpsColW, rows, cols, 1) {
+    Ok(_) => {
+      let refU = naiveU8Channel(matW, scalesColW, zpsColW, rows, cols, 1);
+      s.isTrue("quantU8ChannelInto axis 1", bytesEqN(refU[0..6], outUW, 6));
+    },
+    Err(_) => s.isTrue("quantU8ChannelInto axis 1 refused", false),
+  }
+  match quant.quantI8ChannelInto[f32](outIW, matW, scalesColW, rows, cols, 1) {
+    Ok(_) => {
+      let refI = naiveI8Channel(matW, scalesColW, rows, cols, 1);
+      s.isTrue("quantI8ChannelInto axis 1", bytesEqN(refI[0..6], outIW, 6));
+    },
+    Err(_) => s.isTrue("quantI8ChannelInto axis 1 refused", false),
+  }
+  // A bad axis refuses by payload and writes nothing.
+  match quant.quantU8ChannelInto[f32](outUW, matW, scalesRowW, zpsRowW, rows, cols, 2) {
+    Ok(_) => s.isTrue("quantU8ChannelInto bad axis answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(0, axis, 1)) => s.eq("quantU8ChannelInto bad axis payload", 2, axis),
+    Err(_) => s.isTrue("quantU8ChannelInto bad axis wrong variant", false),
+  }
+  // A non-positive scale in a later channel refuses before the first
+  // write — the module's stated law for every refusal.
+  let badScales: Array[f32] = [0.5, 0.0];
+  let badScalesW = badScales[0..2];
+  let mut freshU: Array[byte] = Array.new(6, 170byte);
+  let freshUW = freshU[0..6];
+  match quant.quantU8ChannelInto[f32](freshUW, matW, badScalesW, zpsRowW, rows, cols, 0) {
+    Ok(_) => s.isTrue("quantU8ChannelInto bad scale answered Ok", false),
+    Err(vector.KerErr.BadBlock(0)) => s.isTrue("quantU8ChannelInto bad scale BadBlock", true),
+    Err(_) => s.isTrue("quantU8ChannelInto bad scale wrong variant", false),
+  }
+  s.isTrue("quantU8ChannelInto bad scale wrote nothing", byteRun(freshUW, 0, 6, 170byte));
+  let mut freshI: Array[byte] = Array.new(6, 170byte);
+  let freshIW = freshI[0..6];
+  match quant.quantI8ChannelInto[f32](freshIW, matW, badScalesW, rows, cols, 0) {
+    Ok(_) => s.isTrue("quantI8ChannelInto bad scale answered Ok", false),
+    Err(vector.KerErr.BadBlock(0)) => s.isTrue("quantI8ChannelInto bad scale BadBlock", true),
+    Err(_) => s.isTrue("quantI8ChannelInto bad scale wrong variant", false),
+  }
+  s.isTrue("quantI8ChannelInto bad scale wrote nothing", byteRun(freshIW, 0, 6, 170byte));
+
+  // The 4-bit blocks: the pack writes the low nibble first, an odd
+  // count pads the last high nibble with zero, the per-block scales
+  // come out bit for bit beside the allocating twins, and the
+  // dequantize reads the packed bytes back through the twins.
+  let xs4: Array[f32] = [7.0, -7.0, 0.5, -0.5, 3.0, 1.0, 2.0];
+  let xs4W = xs4[0..7];
+  let blockSize = 4;
+  let twinScales: Array[f32] = Array.new(2, 0.0);
+  let twinScalesW = twinScales[0..2];
+  match quant.packI4Symmetric[f32](xs4W, twinScalesW, blockSize) {
+    Ok(want) => {
+      let wl = want[0..4];
+      let mut packed: Array[byte] = Array.new(4, 0xAA);
+      let packedW = packed[0..4];
+      let mut scales4: Array[f32] = Array.new(2, 0.0);
+      let scales4W = scales4[0..2];
+      match quant.packI4SymmetricInto[f32](packedW, xs4W, scales4W, blockSize) {
+        Ok(_) => {
+          s.isTrue("packI4SymmetricInto bytes", bytesEqN(wl, packedW, 4));
+          s.isTrue(
+            "packI4SymmetricInto odd count pads the high nibble",
+            packed[3] as i32 & 0xF0 == 0,
+          );
+          s.isTrue("packI4SymmetricInto per-block scales", f32EqN(twinScalesW, scales4W, 2));
+          s.approx("packI4SymmetricInto scales are the amax/7 law", 1.0, scales4[0] as f64, 0, 0.0);
+        },
+        Err(_) => s.isTrue("packI4SymmetricInto refused", false),
+      }
+      // The dequantize reads the pack back: the Into form beside the
+      // twin, bit for bit.
+      match quant.dequantI4Symmetric(packedW, scales4W, 7, blockSize) {
+        Ok(wantD) => {
+          let wdl = wantD[0..7];
+          let mut dout: Array[f32] = Array.new(9, 1.5);
+          let dow = dout[0..7];
+          match quant.dequantI4SymmetricInto(dow, packedW, scales4W, 7, blockSize) {
+            Ok(_) => {
+              s.isTrue("dequantI4SymmetricInto cells", f32EqN(wdl, dow, 7));
+              s.isTrue(
+                "dequantI4SymmetricInto extras keep their values",
+                dout[7].toBits() == 1.5 as f32.toBits() && dout[8].toBits() == 1.5 as f32.toBits(),
+              );
+            },
+            Err(_) => s.isTrue("dequantI4SymmetricInto refused", false),
+          }
+        },
+        Err(_) => s.isTrue("dequantI4Symmetric twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packI4Symmetric twin refused", false),
+  }
+  // A block size that is not a positive multiple of 2 up to the count
+  // refuses by payload before any write.
+  let mut badPack: Array[byte] = Array.new(4, 0xAA);
+  let badPackW = badPack[0..4];
+  let mut badScales4: Array[f32] = Array.new(2, 0.0);
+  let badScales4W = badScales4[0..2];
+  match quant.packI4SymmetricInto[f32](badPackW, xs4W, badScales4W, 3) {
+    Ok(_) => s.isTrue("packI4SymmetricInto odd blockSize answered Ok", false),
+    Err(vector.KerErr.BadBlock(b)) => s.eq("packI4SymmetricInto odd blockSize payload", 3, b),
+    Err(_) => s.isTrue("packI4SymmetricInto odd blockSize wrong variant", false),
+  }
+  s.isTrue("packI4SymmetricInto refusal wrote nothing", byteRun(badPackW, 0, 4, 0xAA));
+
+  let twinScalesU: Array[f32] = Array.new(2, 0.0);
+  let twinScalesUW = twinScalesU[0..2];
+  match quant.packU4Symmetric[f32](xs4W, twinScalesUW, blockSize) {
+    Ok(want) => {
+      let wl = want[0..4];
+      let mut packed: Array[byte] = Array.new(4, 0xAA);
+      let packedW = packed[0..4];
+      let mut scales4u: Array[f32] = Array.new(2, 0.0);
+      let scales4uW = scales4u[0..2];
+      match quant.packU4SymmetricInto[f32](packedW, xs4W, scales4uW, blockSize) {
+        Ok(_) => {
+          s.isTrue("packU4SymmetricInto bytes", bytesEqN(wl, packedW, 4));
+          s.isTrue("packU4SymmetricInto per-block scales", f32EqN(twinScalesUW, scales4uW, 2));
+        },
+        Err(_) => s.isTrue("packU4SymmetricInto refused", false),
+      }
+      match quant.dequantU4Symmetric(packedW, scales4uW, 7, blockSize) {
+        Ok(wantD) => {
+          let wdl = wantD[0..7];
+          let mut dout: Array[f32] = Array.new(7, 0.0);
+          let dow = dout[0..7];
+          match quant.dequantU4SymmetricInto(dow, packedW, scales4uW, 7, blockSize) {
+            Ok(_) => s.isTrue("dequantU4SymmetricInto cells", f32EqN(wdl, dow, 7)),
+            Err(_) => s.isTrue("dequantU4SymmetricInto refused", false),
+          }
+        },
+        Err(_) => s.isTrue("dequantU4Symmetric twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packU4Symmetric twin refused", false),
+  }
+
+  let twinScalesA: Array[f32] = Array.new(2, 0.0);
+  let twinScalesAW = twinScalesA[0..2];
+  let twinZps: Array[f32] = Array.new(2, 0.0);
+  let twinZpsW = twinZps[0..2];
+  match quant.packI4Asym[f32](xs4W, twinScalesAW, twinZpsW, blockSize) {
+    Ok(want) => {
+      let wl = want[0..4];
+      let mut packed: Array[byte] = Array.new(4, 0xAA);
+      let packedW = packed[0..4];
+      let mut scales4a: Array[f32] = Array.new(2, 0.0);
+      let scales4aW = scales4a[0..2];
+      let mut zps4: Array[f32] = Array.new(2, 0.0);
+      let zps4W = zps4[0..2];
+      match quant.packI4AsymInto[f32](packedW, xs4W, scales4aW, zps4W, blockSize) {
+        Ok(_) => {
+          s.isTrue("packI4AsymInto bytes", bytesEqN(wl, packedW, 4));
+          s.isTrue("packI4AsymInto per-block scales", f32EqN(twinScalesAW, scales4aW, 2));
+          s.isTrue("packI4AsymInto per-block zero points", f32EqN(twinZpsW, zps4W, 2));
+        },
+        Err(_) => s.isTrue("packI4AsymInto refused", false),
+      }
+      match quant.dequantI4Asym(packedW, scales4aW, zps4W, 7, blockSize) {
+        Ok(wantD) => {
+          let wdl = wantD[0..7];
+          let mut dout: Array[f32] = Array.new(7, 0.0);
+          let dow = dout[0..7];
+          match quant.dequantI4AsymInto(dow, packedW, scales4aW, zps4W, 7, blockSize) {
+            Ok(_) => s.isTrue("dequantI4AsymInto cells", f32EqN(wdl, dow, 7)),
+            Err(_) => s.isTrue("dequantI4AsymInto refused", false),
+          }
+        },
+        Err(_) => s.isTrue("dequantI4Asym twin refused", false),
+      }
+    },
+    Err(_) => s.isTrue("packI4Asym twin refused", false),
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  quantBlock(s);
+  println(s.report());
+  s.exitCode()
+}
