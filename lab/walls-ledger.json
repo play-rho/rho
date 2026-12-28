@@ -2797,8 +2797,8 @@
       "kind": "ab-eras",
       "harness": "lab/lexparse-ab.mjs",
       "engines": "rho on V8, interleaved before/after arms per lever (five marginal pairs, one per checker hot-path lever, plus one cumulative pair, all through the same windows; each --ref arm materializes a detached worktree at its lever commit with node_modules symlinked and the repo's tsc building the compiler package there)",
-      "reason": "the perf-survey-2026-12-27's five checker hot-path levers (findings 1/3/4/5/6: the real-time proof gate, the lintName predicate ordering, the Option/Result/tuple synthesis key memos, the noteLocalUse empty-stack early exit, the typesEqual pointer fast path), every window's calibration healthy and every leg valid and unpoisoned on the recorded window (loadavg 7.3 -> 6.5); no re-take of its own",
-      "note": "row exists so the coverage law sees the file; the per-lever ratios and the cumulative verdict live in the record's levers block and the lane's own survey note"
+      "reason": "the five checker hot-path levers (the real-time proof gate, the lintName predicate ordering, the Option/Result/tuple synthesis key memos, the noteLocalUse empty-stack early exit, the typesEqual pointer fast path), every window's calibration healthy and every leg valid and unpoisoned on the recorded window (loadavg 7.3 -> 6.5); no re-take of its own",
+      "note": "row exists so the coverage law sees the file; the per-lever ratios and the cumulative verdict live in the record's levers block"
     },
     {
       "record": "perfcure2-2026-12-27.json",

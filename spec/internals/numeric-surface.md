@@ -47,12 +47,10 @@ statement.
 | Not promised | The refusal-by-absence lists of the dense array, the linear algebra unit and the tensor container | — | [23](#23-what-is-not-promised) |
 | Shared memory | The arena, its lifetime and reuse law, the operations over shared addresses, the overlap law over intersecting spans, and the host's access rules — validated by the committed probe (`lab/sharedbuf-probe/`) | — | [24](#24-shared-memory) |
 
-## Decided by the owner (2026-12-28)
+## Decisions (2026-12-28)
 
-The owner answered "那就批准172" to the three approvals, and on the
-structured-SSA migration first "184 不阻断吧", then — on the evidence that a
-half migration is the one state the A/B measured as a cliff, and that it can
-be done in one go — "我感觉还是需要 SSA 吧", "如果能一次到位就更好呀". The four
+The owner approved the three surface laws as written (decisions 1-3), and
+on the same day decided the structured-SSA migration's class. The four
 laws stand as written here, and no dependent item re-opens them:
 
 1. **An index form traps out of range.** The typed path is a function.
@@ -62,15 +60,14 @@ laws stand as written here, and no dependent item re-opens them:
    `le`, `gt` and `ge`, answering `NdArray[bool]`; the operators `<`, `<=`,
    `>`, `>=`, `==` and `!=` keep the language's law for every type.
 4. The optimizer's move onto the structured-SSA substrate is **blocking**,
-   and the optimizer moves whole. The owner first classed the migration
-   included on 2026-12-28 ("184 不阻断吧"), then asked whether that leaves
-   nothing behind, then whether it can be done in one go ("我感觉还是需要
-   SSA 吧", "如果能一次到位就更好呀") — and it can: the substrate already
-   builds loops, the legacy passes it replaces are seven files, and a half
-   migration is the one state the step-2 A/B measured as a cliff. The class
-   is the release rule's own: an architecture defect whose deferral costs
-   more later is blocking now. The earlier word is recorded because it was
-   given, and superseded by this one.
+   and the optimizer moves whole. The migration was first classed
+   non-blocking on 2026-12-28; the same day's evidence superseded that
+   word — a half migration is the one state the step-2 A/B measured as a
+   cliff, the substrate already builds loops, the legacy passes it
+   replaces are seven files, and the move can be done in one go. The
+   class is the release rule's own: an architecture defect whose deferral
+   costs more later is blocking now. The earlier word is recorded because
+   it was given, and superseded by this one.
 
 ## 1 The index law
 

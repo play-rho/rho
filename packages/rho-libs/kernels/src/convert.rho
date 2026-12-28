@@ -79,8 +79,7 @@ import "vector";
 ///
 /// - **Scalar** — the 8-bit codec is a bit-field decode (shift, mask,
 ///   combine); the buffer kernels calling it walk the store loop, and
-///   the SIMD transcription of the codec belongs to the SIMD
-///   conversion slice.
+///   the SIMD transcription is the `decodeF8e4m3Lanes` twin beside it.
 ///
 /// # Params
 ///
@@ -121,8 +120,9 @@ pub fn decodeF8e4m3(b: byte) -> f32 {
 /// # Performance
 ///
 /// - **Scalar** — the codec is the bit-field round-to-nearest-even over
-///   the dropped mantissa bits; its buffer kernels walk this scalar arm
-///   (the lane transcription is measured by its own record).
+///   the dropped mantissa bits; its buffer kernels walk this scalar arm,
+///   and the SIMD transcription's record is
+///   `lab/results/kernels179-laneconv.json`.
 ///
 /// # Params
 ///
