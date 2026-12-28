@@ -25,6 +25,17 @@ import "tensors/tensors";
 
 // ---------------------------------------------------------- the helpers --
 
+fn readFixture(name: string) -> Result[Bytes, io.IoError] {
+  // The fixtures live beside the suite: the fast-suite leg's preopen root
+  // is tests/tensors, the CLI's `rho test` preopens the caller's directory
+  // — both spellings name the same committed files.
+  match fs.readFile("fixtures/" + name, 1048576) {
+    Ok(b) => return Ok(b),
+    Err(_) => {},
+  }
+  return fs.readFile("tests/tensors/fixtures/" + name, 1048576);
+}
+
 fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
   let mut h = array.NdArray[T] {
     storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
@@ -126,8 +137,7 @@ fn asciiOf(s: string) -> Array[byte] {
 // One golden pin: the file exists, its recorded hash matches, the writer
 // reproduces its bytes, and the read-back answers the golden's own bytes.
 fn pinGolden(mut s: test.Suite, name: string, want: string, fresh: Bytes) {
-  let path = "fixtures/golden/${name}";
-  let data = fs.readFile(path, 1048576);
+  let data = readFixture("golden/${name}");
   match data {
     Err(e) => {
       s.isTrue("${name}: fixture unread (${io.errMsg(e)})", false);
@@ -142,6 +152,18 @@ fn pinGolden(mut s: test.Suite, name: string, want: string, fresh: Bytes) {
 
 fn main() -> i32 {
   let mut s = test.suite();
+  // The committed fixtures live beside the suite, and a bare `rho test`
+  // preopens its own temporary sandbox — the fast-suite leg sets the
+  // preopen root to this directory. When the fixtures are unreachable the
+  // suite says so by name rather than failing on every file.
+  match readFixture("golden/f64.bin") {
+    Err(_) => {
+      s.skip("golden bytes", "the fixtures are not in this run's file root — tools/tensors-tests.test.mjs preopens tests/tensors");
+      println(s.report());
+      return s.exitCode();
+    },
+    Ok(_) => {},
+  }
   let shape: Array[i32] = [2, 3];
 
   // -- the writer's own answers, byte for byte the committed goldens -----
@@ -364,7 +386,7 @@ fn main() -> i32 {
   pinGolden(s, "set.bin", "36eb8834be692f7f", setData);
 
   // -- the golden files read back to the same cells ------------------------
-  match fs.readFile("fixtures/golden/f64.bin", 1048576) {
+  match readFixture("golden/f64.bin") {
     Ok(d) => match tensors.readTensor[f64](d) {
       Ok(h) => match h.storage {
         storage.NdStorage.Owning(buf) => {
@@ -380,7 +402,7 @@ fn main() -> i32 {
     },
     Err(e) => s.isTrue("golden f64 unread (${io.errMsg(e)})", false),
   }
-  match fs.readFile("fixtures/golden/i64.bin", 1048576) {
+  match readFixture("golden/i64.bin") {
     Ok(d) => match tensors.readTensor[i64](d) {
       Ok(h) => match h.storage {
         storage.NdStorage.Owning(buf) => {
@@ -396,7 +418,7 @@ fn main() -> i32 {
     },
     Err(e) => s.isTrue("golden i64 unread (${io.errMsg(e)})", false),
   }
-  match fs.readFile("fixtures/golden/set.bin", 1048576) {
+  match readFixture("golden/set.bin") {
     Ok(d) => match tensors.readSet(d) {
       Ok(set) => {
         s.isTrue(
@@ -443,7 +465,7 @@ fn main() -> i32 {
   ];
   let mut r = 0;
   while r < rows.len() {
-    let npy = fs.readFile("fixtures/npy/${rows[r]}.npy", 1048576);
+    let npy = readFixture("npy/${rows[r]}.npy");
     match npy {
       Err(e) => s.isTrue("npy ${rows[r]} unread (${io.errMsg(e)})", false),
       Ok(d) => {
