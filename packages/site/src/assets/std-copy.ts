@@ -33,7 +33,7 @@ export const STD_COPY: Copy = {
     "std.try.text":
       "String helpers over the language's opaque UTF-8 values: trim, split, join, replace, case mapping, padding, comparisons, and a validating UTF-8 decoder with an incremental feed.",
     "std.try.math":
-      "Floating-point functions written in rho with no wasm intrinsics — faithful fdlibm ports, validated against the host libm by seeded grid tests.",
+      "Floating-point functions written in rho with no wasm intrinsics — faithful fdlibm ports, validated against the host libm by seeded grid tests. Carries log1p, cbrt, hypot, erf and sigmoid, plus the <code>mathsimd</code> lane arm: the same algorithms on F32x4/F64x2 lanes, bit-identical to the scalar answers by committed correctly-rounded reference sweeps.",
 
     "std.reference.eyebrow": "The units",
     "std.reference.title": "One page per unit",
@@ -141,6 +141,8 @@ export const STD_COPY: Copy = {
       "levels and a pluggable sink: the small logging surface every long-running host program needs, written in rho with the sink behind an interface the caller chooses.",
     "std.unit.math":
       "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
+    "std.unit.mathsimd":
+      "the lane arm of std/math: the unit the numeric surface's design record names for the float functions' SIMD transcription (the scalar names stay std/math's own; the lane arm lives here, one function per scalar function per float lane family).",
     "std.unit.memory":
       "the heap's statistics: what the allocator has counted since the module started, answered through the same specification exports the hosts read.",
     "std.unit.net":
@@ -196,7 +198,7 @@ export const STD_COPY: Copy = {
     "std.try.text":
       "架在语言不透明 UTF-8 值之上的字符串帮手：trim、split、join、replace、大小写、补位、比较，还有一个带增量输入的校验型 UTF-8 解码器。",
     "std.try.math":
-      "完全不依赖 wasm 内建指令、用 rho 写成的浮点函数——对经典 fdlibm 算法的忠实移植，由种子网格测试对着宿主 libm 验证。",
+      "完全不依赖 wasm 内建指令、用 rho 写成的浮点函数——对经典 fdlibm 算法的忠实移植，由种子网格测试对着宿主 libm 验证。新增 log1p、cbrt、hypot、erf 与 sigmoid，以及 <code>mathsimd</code> 通道分支：同样的算法跑在 F32x4/F64x2 通道上，由已提交的正确舍入参照扫描逐位对齐。",
 
     "std.reference.eyebrow": "单元",
     "std.reference.title": "每个单元一页",
@@ -297,6 +299,8 @@ export const STD_COPY: Copy = {
       "级别与可插拔 sink：每个长时运行的宿主程序都需要的小日志表面，以 rho 写成，sink 藏在调用方可选择的接口之后。",
     "std.unit.math":
       "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
+    "std.unit.mathsimd":
+      "std/math 的通道分支：浮点函数的 SIMD 转写单元——每个标量函数在每个浮点通道家族各有一个对应，逐位对齐标量答案。",
     "std.unit.memory":
       "堆的统计：分配与回收次数、存活字节与对象数、高水位与分配器自带的按大小类直方图，经宿主可读的同一批规范导出作答——不依赖任何宿主组，标量读取本身零分配。",
     "std.unit.net":
