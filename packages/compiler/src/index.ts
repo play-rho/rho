@@ -486,6 +486,8 @@ function pipelineSwitchesOf(opts: ProjectOptions | undefined): PipelineOverrides
   pick(opts.readOnlyParamsOpt, "readOnlyParamsOpt");
   pick(opts.devirtInterOpt, "devirtInterOpt");
   pick(opts.strengthDivRemOpt, "strengthDivRemOpt");
+  pick(opts.fieldPathBindOpt, "fieldPathBindOpt");
+  pick(opts.traitLeafInlineOpt, "traitLeafInlineOpt");
   // The optimizer's engine is the pass manager's own configuration (the
   // ADR's gated migration): an explicit spelling maps into the bag, the
   // default resolves in the pipeline (legacy).
@@ -620,6 +622,9 @@ function compileChecked(
     ...(opts?.build?.poolBase !== undefined ? { poolBase: opts.build.poolBase } : {}),
     ...(opts?.switches?.strengthDivRemOpt !== undefined
       ? { strengthDivRem: opts.switches.strengthDivRemOpt }
+      : {}),
+    ...(opts?.switches?.fieldPathBindOpt !== undefined
+      ? { fieldPathBind: opts.switches.fieldPathBindOpt }
       : {}),
     ...(opts?.source !== undefined ? { source: opts.source } : {}),
     // The lowering's `path` is the display identity the baked strings spell

@@ -367,7 +367,7 @@ function cyclicNames(names: string[], edges: Map<string, string[]>): Set<string>
 const ENV_KINDS: ReadonlySet<string> = new Set(["fn", "dyn"]);
 
 /** One call site's checks, independent of the caller's budgets. */
-function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): boolean {
+function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc, traitLeafAdmitted: boolean): boolean {
   // A borrowed receiver is a call site whose first operand the caller passes
   // as a READ (`borrowRecv`): the devirtualized env pair, the lowering's
   // `mut self` method calls and the read-only-call rewrite alike. A callee
@@ -390,7 +390,9 @@ function siteEligible(call: Extract<IrInstr, { k: "call" }>, callee: IrFunc): bo
     if (recv?.borrowedRecv !== true) return false;
     const envPair = ENV_KINDS.has(recv.type.kind);
     const traitLeaf =
-      callee.traitMethod === true && callee.params.some((p, i) => i > 0 && p.type.kind === "array");
+      traitLeafAdmitted &&
+      callee.traitMethod === true &&
+      callee.params.some((p, i) => i > 0 && p.type.kind === "array");
     if (!envPair && !traitLeaf) return false;
   }
   if (call.argConv !== undefined && call.argConv.some((c) => c !== undefined)) return false;
@@ -754,14 +756,17 @@ function buildFlatSiteBody(
   call: Extract<IrInstr, { k: "call" }>,
   callee: IrFunc,
   site: { list: IrInstr[]; at: number; out: IrInstr[] },
+  traitLeafAdmitted: boolean,
 ): IrInstr[] | undefined {
   // Only the monomorphized trait leaf takes the flat substitution: its
   // parameters were admitted to the borrowed ABI at the site, and the
   // protocol methods (d.load(x, i) / d.store(...)) are the shape the call
   // folding targets. Ordinary function and inherent-method sites keep the
   // blockScope region (their frame drops, early returns and call-site pins
-  // ride it).
-  if (callee.traitMethod !== true) return undefined;
+  // ride it). The A/B switch's off value refuses the leaf here too, so an
+  // owned trait-method site falls back to the region path it took before
+  // the leaf's admission.
+  if (callee.traitMethod !== true || !traitLeafAdmitted) return undefined;
   if (callee.wasmRet !== "none" && callee.wasmRet !== "f32" && callee.wasmRet !== "f64" && callee.wasmRet !== "i32" && callee.wasmRet !== "i64") {
     return undefined;
   }
@@ -897,9 +902,10 @@ function buildSiteBody(
   callee: IrFunc,
   early: boolean,
   site?: { list: IrInstr[]; at: number; out: IrInstr[] },
+  traitLeafAdmitted?: boolean,
 ): IrInstr[] {
   if (site !== undefined) {
-    const flat = buildFlatSiteBody(caller, call, callee, site);
+    const flat = buildFlatSiteBody(caller, call, callee, site, traitLeafAdmitted !== false);
     if (flat !== undefined) return flat;
   }
   const carrier = call.dst;
@@ -950,6 +956,8 @@ interface RewriteCtx {
    * the set is exact for the whole fixpoint.
    */
   stepStamped: Set<string>;
+  /** The trait-leaf admission's switch (inlineFunctions's parameter). */
+  traitLeaf: boolean;
 }
 
 /**
@@ -1095,7 +1103,7 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
 
     if (instr.k === "call") {
       const callee = ctx.eligible.get(instr.func);
-      if (callee !== undefined && siteEligible(instr, callee)) {
+      if (callee !== undefined && siteEligible(instr, callee, ctx.traitLeaf)) {
         // The locals ceiling first: the splice's frame cost is known from the
         // callee alone, so the refused site never appends the mapped copy's
         // locals at all. The instruction-budget path below keeps its own
@@ -1108,7 +1116,7 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
         }
         const early = ctx.earlyBy.get(instr.func)!;
         const localsMark = caller.locals.length;
-        const site = buildSiteBody(caller, instr, callee, early, { list: instrs, at: i, out });
+        const site = buildSiteBody(caller, instr, callee, early, { list: instrs, at: i, out }, ctx.traitLeaf);
         const size = instrCount(site);
         const cap = ctx.caps.get(caller.name) ?? Infinity;
         if (ctx.budget.remaining >= size && (ctx.currentSizes.get(caller.name) ?? 0) + size <= cap) {
@@ -1177,14 +1185,14 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
  * iteration over that iteration's eligibility, and added on top of the
  * doubling cap so hot many-site callees inline completely.
  */
-function callSiteAllowance(fn: IrFunc, eligible: Map<string, IrFunc>): number {
+function callSiteAllowance(fn: IrFunc, eligible: Map<string, IrFunc>, traitLeafAdmitted: boolean): number {
   let allowance = 0;
   const stack: IrInstr[][] = [fn.body];
   while (stack.length > 0) {
     for (const instr of stack.pop()!) {
       if (instr.k === "call") {
         const callee = eligible.get(instr.func);
-        if (callee !== undefined && siteEligible(instr, callee)) {
+        if (callee !== undefined && siteEligible(instr, callee, traitLeafAdmitted)) {
           const movable = callee.params.filter((p) => p.wasm !== "none").length;
           allowance += instrCount(callee.body) + movable + 1;
         }
@@ -1283,7 +1291,7 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
   // is admitted on top (see callSiteAllowance).
   for (const fn of module.funcs) {
     const start = startSizes.get(fn.name) ?? 0;
-    ctx.caps.set(fn.name, MAX_CALLER_GROWTH * start + callSiteAllowance(fn, eligible));
+    ctx.caps.set(fn.name, MAX_CALLER_GROWTH * start + callSiteAllowance(fn, eligible, ctx.traitLeaf));
   }
 
   // Rewrite callers in module order.
@@ -1305,9 +1313,13 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
  * global instruction budget down — the per-caller growth caps stay at the
  * unscaled constant — so the size
  * level passes 0.5 ("the inline budgets down"): the same pass, the same
- * deterministic order, fewer sites admitted.
+ * deterministic order, fewer sites admitted. `traitLeaf` (default true)
+ * admits the monomorphized trait leaf at its borrowed-receiver sites and
+ * its flat no-frame substitution; false refuses both, so every trait-method
+ * site keeps its call — the pre-cure shape the trait-call tax's A/B
+ * records take their baseline from.
  */
-export function inlineFunctions(module: IrModule, budgetScale = 1): InlineResult {
+export function inlineFunctions(module: IrModule, budgetScale = 1, traitLeaf = true): InlineResult {
   const capGrowth = Math.floor(MAX_CALLER_GROWTH * budgetScale);
   const globalBudget = Math.floor(GLOBAL_INSTR_BUDGET * budgetScale);
   const startSizes = new Map<string, number>();
@@ -1329,6 +1341,7 @@ export function inlineFunctions(module: IrModule, budgetScale = 1): InlineResult
     budget: { remaining: globalBudget },
     sites: { count: 0 },
     stepStamped: new Set(module.funcs.filter((fn) => carriesStepSites(fn.body)).map((fn) => fn.name)),
+    traitLeaf,
   };
   // The declared-slot counts the ceiling gates: computed once at pass entry
   // and advanced by every accepted splice (no function joins the module mid

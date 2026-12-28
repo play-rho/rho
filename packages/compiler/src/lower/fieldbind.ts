@@ -133,6 +133,11 @@ return class extends Base {
    * `unbindLoopFieldPaths`.
    */
   bindLoopFieldPaths(extraExprs: Expr[], block: BlockExpr): void {
+    // The A/B switch's off value (the field-path tax's baseline side): no scan,
+    // no binding, no scope — every access keeps the ordinary owned lowering
+    // and the bound-receiver sites' lookups answer undefined (the scopes
+    // stay empty, so the paired pop is a no-op).
+    if (!this.fieldPathBind) return;
     const candidates = new Map<string, { candidate: FieldPathCandidate; recv: Expr }>();
     const moverKeys = new Set<string>();
     const callArgKeys = new Set<string>();
