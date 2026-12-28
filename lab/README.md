@@ -146,7 +146,7 @@ Checksums (default / small), identical in rho and JavaScript:
 | json | -3649055892341508324 | 3323133157674442225 |
 
 Reading the numbers honestly: resize's rho column moved 12.5–17.7 ms across
-the session's guarded runs (its JavaScript column held 7.5–7.9 ms
+the guarded runs (its JavaScript column held 7.5–7.9 ms
 throughout; one other guarded run recorded 2.31 and this record's own batch
 spread is 1.66x), so its rho ÷ JS carries the widest error bar — the
 committed 1.64 is the quietest window's min. fft's 1.04–1.06 and json's
@@ -421,13 +421,13 @@ pipeline), and hand-schedules it the way the pass would have — each tap's
 two element loads move D tap groups ahead of their `mul`/`add` consumers,
 D in {2, 4, 8, 16, 31}, the acc chain's op order untouched so the checksum
 is bit-identical (asserted on every run: every variant prints the
-committed golden). The transform refuses shapes outside the item's laws (a
+committed golden). The transform refuses shapes outside its laws (a
 store in a moved group breaches the memory law; a trapping binop the
 trap-parity law). Timing is interleaved rounds whose per-module sample is
 the min of 5 runs, order rotated per round, the calibration kernel read
 and recorded every round; the wasmtime CLI leg (`--wasmtime 6`) adds the
 one engine that honors emitted order, and `node --no-wasm-tier-up` locks
-V8 to Liftoff — the item's own named tier.
+V8 to Liftoff — the probe's own named tier.
 
 Verdict and numbers: `lab/notes/fir-scheduling.md`; records:
 `results/scheduling-probe.json` (default V8 + wasmtime) and
@@ -438,9 +438,9 @@ parkings regress from the +12-bytes-per-moved-pair parking traffic, and
 the fill-share isolate (taps=1) attributes the tap loop at ~72% of the
 wall, moved by zero. The tap loop's 224-instruction body hides its 64
 independent loads in the hardware's out-of-order window on every engine;
-the wall is the bit-exact fadd chain. The item closed on this record; the
-scheduling lever in `notes/fir-scheduling.md`'s closing line was true of
-the pre-fusion compiler and is answered here.
+the wall is the bit-exact fadd chain. The scheduling probe closed on this
+record; the scheduling lever in `notes/fir-scheduling.md`'s closing line
+was true of the pre-fusion compiler and is answered here.
 
 Re-running the probe: `pnpm build && node lab/sched/run.mjs` (`--smoke`
 skips timing; `--out` records beside the committed file).
@@ -448,10 +448,11 @@ skips timing; `--out` records beside the committed file).
 ## The library-experience budgets
 
 `lab/libbudget/convertlib/` is the sample rho library a JS/TS consumer
-installs: built with `rho build --lib` (the dynamic shape's four-file
-artifact set; the runtime core is the compiler's core provider build,
-provisioned the way any host provisions it — a standalone packaging shape
-is not in this tree yet, and the record states that state), its exports
+installs: built with `rho build --lib` (the build's default is the
+standalone package shape — one static wasm carrying its own runtime,
+initialized once at import; the committed record measures the dynamic-core
+shape, whose loader takes a core provider build, provisioned the way any
+host provisions it; `--shared` selects the dynamic shape), its exports
 span the boundary's shapes — scalars, strings, a Bytes pass-through, a
 typed f32 pass-through, a composite (struct) return — and `toGray` is the
 realistic conversion kernel (RGBA8 1920x1080 in across the boundary,

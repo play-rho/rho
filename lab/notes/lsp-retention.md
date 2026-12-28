@@ -385,8 +385,8 @@ graph (go-to-def lands on the declaration's header span and an editor
 that opens the imported file gets its own full analysis — the honest
 scope, not a defect); ~0.5 MiB/doc of header-shaped AST stays per
 document that C would share; and the audit gate (slice 0) is the
-option's real cost — a missed reader would answer from a cut graph, so
-the pin corpus lands before the cut.
+option's real cost — a missed reader would answer from a pruned graph, so
+the pin corpus is open work that must land before the pruning does.
 
 ### The measurement plan that validates B
 

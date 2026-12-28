@@ -118,11 +118,14 @@ describe("the roadmap's anchored landed statements", () => {
     assert.ok(states(atomics, '[build].features = ["threads"]'), "atomics.md states the threads tier's declaration");
     assert.ok(states(atomics, "**sequentially consistent**"), "atomics.md states the ordering law");
     const matrix = read("docs/engine-matrix.md");
-    for (const tier of ["relaxed-simd", "tail-call", "memory64", "js-promise-integration"]) {
+    for (const tier of ["relaxed-simd", "memory64", "js-promise-integration"]) {
       assert.ok(new RegExp(`\\| \`${tier}\``).test(matrix), `the engine matrix carries the ${tier} tier row`);
       const row = matrix.split("\n").find((l) => l.includes(`\`${tier}\``));
-      assert.ok(row && row.includes("Reserved"), `the ${tier} tier stays reserved — codegen landing must rewrite the roadmap's open list`);
+      assert.ok(row && row.includes("Reserved"), `the ${tier} tier stays reserved — codegen landing must rewrite its row`);
     }
+    const tailCallRow = matrix.split("\n").find((l) => l.startsWith("| Tail calls |") && l.includes("`tail-call`"));
+    assert.ok(tailCallRow && tailCallRow.includes("return_call"), "the engine matrix carries the tail-call codegen tier row and its byte mark");
+    assert.ok(!tailCallRow.includes("Reserved"), "the tail-call tier is a landed codegen tier, not a reserved row");
     mustExist("tools/enginematrix.test.mjs");
   });
 
