@@ -203,7 +203,7 @@ Refused by absence — no function exists:
 - **The file doors of the erased-handle pair** — the `AnyArray` doors run
   over `Bytes`; a file goes through `std/fs`'s own read into `Bytes` first
   (the typed doors carry the direct file spellings). The erased handle's
-  own width table (item 171's `widthOfTag`) carries the Dtype rows it
+  own width table (`widthOfTag`) carries the Dtype rows it
   carries; the container's table already spells every row, and the two
   complex rows reach the typed `as[T]` decode when the ndarray lane's byte
   doors adopt them.

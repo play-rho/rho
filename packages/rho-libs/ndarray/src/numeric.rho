@@ -743,6 +743,9 @@ pub fn addInto[T: protocol.Dtype](
   }
 }
 
+/// The subtraction's Into form: `out = a − b` cellwise over the
+/// joined shape, the kernels' row-dispatched core; nothing is
+/// written on a shape refusal.
 pub fn subInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -766,6 +769,8 @@ pub fn subInto[T: protocol.Dtype](
   }
 }
 
+/// The multiplication's Into form: `out = a · b` cellwise, the
+/// same plan and refusals as `addInto`.
 pub fn mulInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -816,6 +821,9 @@ pub fn divInto[T: protocol.Dtype](
   }
 }
 
+/// The remainder's Into form: `out = a rem b` cellwise — the
+/// integer rows' zero-divisor pre-scan (nothing written on the
+/// refusal), the IEEE rows the remainder's own answer.
 pub fn remInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -986,6 +994,8 @@ fn scalarPlan[T: protocol.Dtype](
   return Ok(ScalarPlan[T] { aCells: aCells, n: array.cellTotal(a) });
 }
 
+/// The scalar addition's Into form: `out = a + s` cellwise over
+/// `a`'s shape, the kernels' scalar core.
 pub fn addScalarInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -1008,6 +1018,7 @@ pub fn addScalarInto[T: protocol.Dtype](
   }
 }
 
+/// The scalar addition: a fresh array, `a + s` cellwise.
 pub fn addScalar[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -1022,6 +1033,8 @@ pub fn addScalar[T: protocol.Dtype](
   }
 }
 
+/// The scalar subtraction's Into form: `out = a − s` cellwise,
+/// the kernels' scalar core.
 pub fn subScalarInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -1044,6 +1057,7 @@ pub fn subScalarInto[T: protocol.Dtype](
   }
 }
 
+/// The scalar subtraction: a fresh array, `a − s` cellwise.
 pub fn subScalar[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -1058,6 +1072,8 @@ pub fn subScalar[T: protocol.Dtype](
   }
 }
 
+/// The scalar multiplication's Into form: `out = a · s` cellwise,
+/// the kernels' scalar core.
 pub fn mulScalarInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -1080,6 +1096,7 @@ pub fn mulScalarInto[T: protocol.Dtype](
   }
 }
 
+/// The scalar multiplication: a fresh array, `a · s` cellwise.
 pub fn mulScalar[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -1094,6 +1111,9 @@ pub fn mulScalar[T: protocol.Dtype](
   }
 }
 
+/// The scalar division's Into form: the zero-divisor refusal
+/// names its slot `-1` before any write (the complex rows divide
+/// by the IEEE law, a zero divisor the infinity or NaN answer).
 pub fn divScalarInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -1127,6 +1147,7 @@ pub fn divScalarInto[T: protocol.Dtype](
   }
 }
 
+/// The scalar division: a fresh array, `a / s` cellwise.
 pub fn divScalar[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -1141,6 +1162,8 @@ pub fn divScalar[T: protocol.Dtype](
   }
 }
 
+/// The scalar remainder's Into form: `out = a rem s` cellwise,
+/// the kernels' scalar core.
 pub fn remScalarInto[T: protocol.Dtype](
   mut out: array.NdArray[T],
   a: array.NdArray[T],
@@ -1163,6 +1186,7 @@ pub fn remScalarInto[T: protocol.Dtype](
   }
 }
 
+/// The scalar remainder: a fresh array, `a rem s` cellwise.
 pub fn remScalar[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -1490,50 +1514,67 @@ pub fn neg[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], s
   return negNew[T](a);
 }
 
+/// The elementwise absolute value: a fresh array, the row's core.
 pub fn abs[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 1);
 }
 
+/// The elementwise square root: a fresh array, the row's core
+/// (a negative cell answers NaN on the float rows).
 pub fn sqrt[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 2);
 }
 
+/// The elementwise exponential `e^x`: a fresh array.
 pub fn exp[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 3);
 }
 
+/// The elementwise natural logarithm: a fresh array.
 pub fn ln[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 4);
 }
 
+/// The elementwise base-2 logarithm: a fresh array.
 pub fn log2[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 5);
 }
 
+/// The elementwise base-10 logarithm: a fresh array.
 pub fn log10[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 6);
 }
 
+/// The elementwise floor: a fresh array, the float rows only by
+/// the row's own refusal (the integer rows are already integral).
 pub fn floor[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 7);
 }
 
+/// The elementwise ceiling: a fresh array, the float rows' core.
 pub fn ceil[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 8);
 }
 
+/// The elementwise round-to-nearest-even: a fresh array, the
+/// float rows' core.
 pub fn round[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 9);
 }
 
+/// The rectification activation: a fresh array, every negative
+/// cell answered with zero.
 pub fn relu[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 10);
 }
 
+/// The logistic activation `1 / (1 + e^−x)`: a fresh array, the
+/// row's core.
 pub fn sigmoid[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 11);
 }
 
+/// The elementwise hyperbolic tangent: a fresh array.
 pub fn tanh[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 12);
 }
@@ -1573,6 +1614,8 @@ pub fn pow[T: protocol.Dtype](
   }
 }
 
+/// The scalar power: a fresh array, every cell raised to the
+/// scalar exponent through the row's own core.
 pub fn powScalar[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -1634,6 +1677,8 @@ pub fn minimum[T: protocol.Dtype](
   }
 }
 
+/// The elementwise maximum, `minimum`'s twin: the row's NaN law
+/// (propagate) through the kernels' core.
 pub fn maximum[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -1700,6 +1745,9 @@ pub fn clip[T: protocol.Dtype](
 // names: `map` walks one handle, `zipMap` two, the closures run after the
 // shapes validate. Never the accelerated path — the docs say so.
 
+/// The scalar callback over one handle: a fresh array, `f` per
+/// cell. Never the accelerated path — the callback law's stated
+/// cost.
 pub fn map[T: protocol.Dtype](
   a: array.NdArray[T],
   f: (T.Compute) -> T.Compute,
@@ -1726,6 +1774,8 @@ pub fn map[T: protocol.Dtype](
   return Ok(out);
 }
 
+/// The scalar callback over two handles: a fresh array over the
+/// joined shape, `f` per cell pair after the shapes validate.
 pub fn zipMap[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -1983,6 +2033,9 @@ fn maskScalarOrdNew[T: protocol.Dtype](
   return Ok(out);
 }
 
+/// The equality mask: a fresh `bool` handle, `true` at the cells
+/// where the two operands are equal (a NaN pair answers false —
+/// the row's own equality kernel).
 pub fn eqMask[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2000,6 +2053,7 @@ pub fn neMask[T: protocol.Dtype](
   return maskEqNew[T](a, b, true);
 }
 
+/// The strict less-than mask: `a < b` cellwise, a fresh `bool` handle.
 pub fn ltMask[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2007,6 +2061,7 @@ pub fn ltMask[T: protocol.Dtype](
   return maskOrdNew[T](a, b, 1);
 }
 
+/// The less-or-equal mask: `a ≤ b` cellwise, a fresh `bool` handle.
 pub fn leMask[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2014,6 +2069,7 @@ pub fn leMask[T: protocol.Dtype](
   return maskOrdNew[T](a, b, 2);
 }
 
+/// The strict greater-than mask: `a > b` cellwise, a fresh `bool` handle.
 pub fn gtMask[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2021,6 +2077,7 @@ pub fn gtMask[T: protocol.Dtype](
   return maskOrdNew[T](a, b, 3);
 }
 
+/// The greater-or-equal mask: `a ≥ b` cellwise, a fresh `bool` handle.
 pub fn geMask[T: protocol.Dtype](
   a: array.NdArray[T],
   b: array.NdArray[T],
@@ -2028,6 +2085,7 @@ pub fn geMask[T: protocol.Dtype](
   return maskOrdNew[T](a, b, 4);
 }
 
+/// The scalar equality mask: `true` at the cells equal to `s`.
 pub fn eqScalarMask[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -2045,6 +2103,7 @@ pub fn neScalarMask[T: protocol.Dtype](
   return maskScalarEqNew[T](a, s, true);
 }
 
+/// The scalar strict less-than mask: `a < s` cellwise.
 pub fn ltScalarMask[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -2052,6 +2111,7 @@ pub fn ltScalarMask[T: protocol.Dtype](
   return maskScalarOrdNew[T](a, s, 1);
 }
 
+/// The scalar less-or-equal mask: `a ≤ s` cellwise.
 pub fn leScalarMask[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -2059,6 +2119,7 @@ pub fn leScalarMask[T: protocol.Dtype](
   return maskScalarOrdNew[T](a, s, 2);
 }
 
+/// The scalar strict greater-than mask: `a > s` cellwise.
 pub fn gtScalarMask[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -2066,6 +2127,7 @@ pub fn gtScalarMask[T: protocol.Dtype](
   return maskScalarOrdNew[T](a, s, 3);
 }
 
+/// The scalar greater-or-equal mask: `a ≥ s` cellwise.
 pub fn geScalarMask[T: protocol.Dtype](
   a: array.NdArray[T],
   s: T.Compute,
@@ -2668,6 +2730,8 @@ pub fn sumAxis[T: protocol.Dtype](
   return axisReduce[T](a, axis, keepdims, 0);
 }
 
+/// The axis products: the same axis law as `sumAxis`, the window's
+/// cells multiplied in its blocked order.
 pub fn productAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   axis: i32,
@@ -2676,6 +2740,8 @@ pub fn productAxis[T: protocol.Dtype](
   return axisReduce[T](a, axis, keepdims, 1);
 }
 
+/// The axis minima: the smallest cell per axis window (NaN
+/// propagates), `keepdims` holding the axis at length 1.
 pub fn minAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   axis: i32,
@@ -2684,6 +2750,8 @@ pub fn minAxis[T: protocol.Dtype](
   return axisReduce[T](a, axis, keepdims, 2);
 }
 
+/// The axis maxima: the largest cell per axis window (NaN
+/// propagates), `keepdims` holding the axis at length 1.
 pub fn maxAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   axis: i32,
@@ -2692,6 +2760,8 @@ pub fn maxAxis[T: protocol.Dtype](
   return axisReduce[T](a, axis, keepdims, 3);
 }
 
+/// The axis means: the window sum over the window's length,
+/// `keepdims` holding the axis at length 1.
 pub fn meanAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   axis: i32,
@@ -2710,6 +2780,8 @@ pub fn varAxis[T: protocol.Dtype](
   return axisReduce[T](a, axis, keepdims, 5);
 }
 
+/// The axis standard deviations: the population variance's square
+/// root (divide by n), `keepdims` holding the axis at length 1.
 pub fn stdAxis[T: protocol.Dtype](
   a: array.NdArray[T],
   axis: i32,
@@ -2718,6 +2790,8 @@ pub fn stdAxis[T: protocol.Dtype](
   return axisReduce[T](a, axis, keepdims, 6);
 }
 
+/// The axis `any`: per window, 1 when some cell is nonzero,
+/// else 0.
 pub fn anyAxis[T: protocol.Dtype](
   mask: array.NdArray[T],
   axis: i32,
@@ -2726,6 +2800,8 @@ pub fn anyAxis[T: protocol.Dtype](
   return axisReduce[T](mask, axis, keepdims, 7);
 }
 
+/// The axis `all`: per window, 1 when every cell is nonzero,
+/// else 0.
 pub fn allAxis[T: protocol.Dtype](
   mask: array.NdArray[T],
   axis: i32,
@@ -4422,30 +4498,41 @@ impl[T: protocol.Dtype] Add for array.NdArray[T] {
   }
 }
 
+/// The `−` operator: the array–array difference through `sub`'s
+/// broadcast plan, the trap on the unresolved shape.
 impl[T: protocol.Dtype] Sub for array.NdArray[T] {
   fn sub(self, other: array.NdArray[T]) -> array.NdArray[T] {
     return unwrapPlan[T](subNew(self, other));
   }
 }
 
+/// The `*` operator: the array–array product through `mul`'s
+/// broadcast plan, the trap on the unresolved shape.
 impl[T: protocol.Dtype] Mul for array.NdArray[T] {
   fn mul(self, other: array.NdArray[T]) -> array.NdArray[T] {
     return unwrapPlan[T](mulNew(self, other));
   }
 }
 
+/// The `/` operator: the array–array quotient through `div`'s
+/// broadcast plan, the zero-divisor pre-scan riding the row's
+/// own law.
 impl[T: protocol.Dtype] Div for array.NdArray[T] {
   fn div(self, other: array.NdArray[T]) -> array.NdArray[T] {
     return unwrapPlan[T](divNew(self, other));
   }
 }
 
+/// The `rem` operator: the array–array remainder through `rem`'s
+/// broadcast plan, the trap on the unresolved shape.
 impl[T: protocol.Dtype] Rem for array.NdArray[T] {
   fn rem(self, other: array.NdArray[T]) -> array.NdArray[T] {
     return unwrapPlan[T](remNew(self, other));
   }
 }
 
+/// The unary `−` operator: the elementwise negation through the
+/// row's own core.
 impl[T: protocol.Dtype] Neg for array.NdArray[T] {
   fn neg(self) -> array.NdArray[T] {
     return unwrapPlan[T](negNew(self));
@@ -4534,60 +4621,74 @@ fn remScalarI32[T: protocol.Dtype](
   return remScalar[T](a, s as T.Compute);
 }
 
+/// The `+` with an `f64` right operand: the scalar cast by the
+/// row's own law inside the Dtype bound, `addScalar`'s plan.
 impl[T: protocol.Dtype] Add[f64] for array.NdArray[T] {
   fn add(self, other: f64) -> array.NdArray[T] {
     return unwrapPlan[T](addScalarF64[T](self, other));
   }
 }
 
+/// The `−` with an `f64` right operand: `subScalar`'s plan.
 impl[T: protocol.Dtype] Sub[f64] for array.NdArray[T] {
   fn sub(self, other: f64) -> array.NdArray[T] {
     return unwrapPlan[T](subScalarF64[T](self, other));
   }
 }
 
+/// The `*` with an `f64` right operand: `mulScalar`'s plan.
 impl[T: protocol.Dtype] Mul[f64] for array.NdArray[T] {
   fn mul(self, other: f64) -> array.NdArray[T] {
     return unwrapPlan[T](mulScalarF64[T](self, other));
   }
 }
 
+/// The `/` with an `f64` right operand: `divScalar`'s plan, the
+/// zero-divisor refusal riding the row's own law.
 impl[T: protocol.Dtype] Div[f64] for array.NdArray[T] {
   fn div(self, other: f64) -> array.NdArray[T] {
     return unwrapPlan[T](divScalarF64[T](self, other));
   }
 }
 
+/// The `rem` with an `f64` right operand: `remScalar`'s plan.
 impl[T: protocol.Dtype] Rem[f64] for array.NdArray[T] {
   fn rem(self, other: f64) -> array.NdArray[T] {
     return unwrapPlan[T](remScalarF64[T](self, other));
   }
 }
 
+/// The `+` with an `i32` right operand: the scalar cast by the
+/// row's own law inside the Dtype bound, `addScalar`'s plan.
 impl[T: protocol.Dtype] Add[i32] for array.NdArray[T] {
   fn add(self, other: i32) -> array.NdArray[T] {
     return unwrapPlan[T](addScalarI32[T](self, other));
   }
 }
 
+/// The `−` with an `i32` right operand: `subScalar`'s plan.
 impl[T: protocol.Dtype] Sub[i32] for array.NdArray[T] {
   fn sub(self, other: i32) -> array.NdArray[T] {
     return unwrapPlan[T](subScalarI32[T](self, other));
   }
 }
 
+/// The `*` with an `i32` right operand: `mulScalar`'s plan.
 impl[T: protocol.Dtype] Mul[i32] for array.NdArray[T] {
   fn mul(self, other: i32) -> array.NdArray[T] {
     return unwrapPlan[T](mulScalarI32[T](self, other));
   }
 }
 
+/// The `/` with an `i32` right operand: `divScalar`'s plan, the
+/// zero-divisor refusal riding the row's own law.
 impl[T: protocol.Dtype] Div[i32] for array.NdArray[T] {
   fn div(self, other: i32) -> array.NdArray[T] {
     return unwrapPlan[T](divScalarI32[T](self, other));
   }
 }
 
+/// The `rem` with an `i32` right operand: `remScalar`'s plan.
 impl[T: protocol.Dtype] Rem[i32] for array.NdArray[T] {
   fn rem(self, other: i32) -> array.NdArray[T] {
     return unwrapPlan[T](remScalarI32[T](self, other));
@@ -4597,48 +4698,62 @@ impl[T: protocol.Dtype] Rem[i32] for array.NdArray[T] {
 // The complex rows' scalar bindings: the row's compute struct is the
 // scalar's own type, the operator computing in it (`fromReal` spells the
 // real scalar's complex value beside these).
+/// The `+` over the complex128 row: the componentwise sum through
+/// the row's own compute struct.
 impl Add[complex.Complex128] for array.NdArray[complex.Complex128] {
   fn add(self, other: complex.Complex128) -> array.NdArray[complex.Complex128] {
     return unwrapPlan[complex.Complex128](addScalar[complex.Complex128](self, other));
   }
 }
 
+/// The `−` over the complex128 row: the componentwise difference.
 impl Sub[complex.Complex128] for array.NdArray[complex.Complex128] {
   fn sub(self, other: complex.Complex128) -> array.NdArray[complex.Complex128] {
     return unwrapPlan[complex.Complex128](subScalar[complex.Complex128](self, other));
   }
 }
 
+/// The `*` over the complex128 row: the four-product multiply,
+/// the row's own formula.
 impl Mul[complex.Complex128] for array.NdArray[complex.Complex128] {
   fn mul(self, other: complex.Complex128) -> array.NdArray[complex.Complex128] {
     return unwrapPlan[complex.Complex128](mulScalar[complex.Complex128](self, other));
   }
 }
 
+/// The `/` over the complex128 row: Smith's division, a zero
+/// divisor answering the NaN components, never a refusal.
 impl Div[complex.Complex128] for array.NdArray[complex.Complex128] {
   fn div(self, other: complex.Complex128) -> array.NdArray[complex.Complex128] {
     return unwrapPlan[complex.Complex128](divScalar[complex.Complex128](self, other));
   }
 }
 
+/// The `+` over the complex64 row: the componentwise sum through
+/// the row's own compute struct.
 impl Add[complex.Complex64] for array.NdArray[complex.Complex64] {
   fn add(self, other: complex.Complex64) -> array.NdArray[complex.Complex64] {
     return unwrapPlan[complex.Complex64](addScalar[complex.Complex64](self, other));
   }
 }
 
+/// The `−` over the complex64 row: the componentwise difference.
 impl Sub[complex.Complex64] for array.NdArray[complex.Complex64] {
   fn sub(self, other: complex.Complex64) -> array.NdArray[complex.Complex64] {
     return unwrapPlan[complex.Complex64](subScalar[complex.Complex64](self, other));
   }
 }
 
+/// The `*` over the complex64 row: the four-product multiply,
+/// the row's own formula.
 impl Mul[complex.Complex64] for array.NdArray[complex.Complex64] {
   fn mul(self, other: complex.Complex64) -> array.NdArray[complex.Complex64] {
     return unwrapPlan[complex.Complex64](mulScalar[complex.Complex64](self, other));
   }
 }
 
+/// The `/` over the complex64 row: Smith's division, a zero
+/// divisor answering the NaN components, never a refusal.
 impl Div[complex.Complex64] for array.NdArray[complex.Complex64] {
   fn div(self, other: complex.Complex64) -> array.NdArray[complex.Complex64] {
     return unwrapPlan[complex.Complex64](divScalar[complex.Complex64](self, other));

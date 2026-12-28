@@ -39,7 +39,7 @@ every optimizing pass, each pass's legacy file deleted in the slice that
 moves it — and the item carrying the move is **blocking**. The group's
 rule classes an architecture defect whose deferral costs more later as
 blocking, not optimization room, and the item is that defect by this
-record's own evidence: the cures item 169 names (callee summaries,
+record's own evidence: the cures the move carries (callee summaries,
 call-free regions, ranges, strides) are the substrate's natural
 analyses, and written on the legacy shape-matching IR they are one more
 recognizer each — another copy of "this function does not write this

@@ -52,7 +52,7 @@
 ///
 /// THE ERASED-HANDLE DOORS. `addAnyTensor`/`writeAnyTensor`/`readAnyTensor`
 /// carry an array whose dtype is known only at run time — the erased
-/// `AnyArray` handle of item 171 — through the same container: the tag is
+/// `AnyArray` handle — through the same container: the tag is
 /// checked against the shared encoding's Dtype rows (0..15; the mask row
 /// 16 rides the typed doors), the write walks the handle's window in
 /// row-major order — one pass over its bytes, no intermediate buffer, a

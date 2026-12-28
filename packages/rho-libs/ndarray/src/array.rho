@@ -1,7 +1,8 @@
 /// array — the ndarray package's handle: one struct over the storage slot
 /// with an element offset and the inline shape and stride tables, the
 /// view names that share the buffer in O(1), the borrowing accessors, the
-/// equality and clone rules, and the pin entry point. The design record
+/// equality and clone rules, and the pin entry point.
+/// The design record
 /// fixes the handle's fields, every name below, and the rules they carry.
 ///
 /// THE FIELD LAW. The handle's fields are exactly the record's — the
@@ -599,6 +600,10 @@ pub fn spanCellStore[T: protocol.Cell + protocol.Real](span: storage.NdSpan, ele
   }
 }
 
+/// The handle's shared-span face (the threads build only): the
+/// staleness gate every shared door runs first, then the typed
+/// shared reads and writes, the copy-out doors and the borrowing
+/// accessors over a live span.
 #[cfg(threads)]
 impl[T: protocol.Real] NdArray[T] {
   /// The staleness gate every shared door runs first: the handle's
@@ -2259,6 +2264,10 @@ fn decodeCells[T: protocol.Dtype](mut buf: Array[T.Store], bytes: Array[byte], n
   }
 }
 
+/// Decode an owning handle from the row's little-endian byte
+/// string: the byte length must be exactly the shape's cell count
+/// times the row's width (`SizeMismatch` naming both), the cells
+/// decoded by the row's own codec — the `toBytes` door's inverse.
 pub fn fromBytes[T: protocol.Dtype](
   bytes: Array[byte],
   shape: Array[i32],
@@ -2785,6 +2794,8 @@ pub fn tryGet1[T: protocol.Cell](a: NdArray[T], i: i32) -> Option[T] {
   return optAt(a, v);
 }
 
+/// The rank-2 typed read: the element at `[i, j]`, `None` off rank
+/// or range — the indices normalized by the negative law first.
 pub fn tryGet2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32) -> Option[T] {
   if a.rank != 2 {
     return None;
@@ -2794,6 +2805,8 @@ pub fn tryGet2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32) -> Option[T] {
   return optAt(a, a0 * a.stridesInline[0] + a1 * a.stridesInline[1]);
 }
 
+/// The rank-3 typed read: the element at `[i, j, k]`, `None` off
+/// rank or range.
 pub fn tryGet3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32) -> Option[T] {
   if a.rank != 3 {
     return None;
@@ -2804,6 +2817,8 @@ pub fn tryGet3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32) -> Optio
   return optAt(a, a0 * a.stridesInline[0] + a1 * a.stridesInline[1] + a2 * a.stridesInline[2]);
 }
 
+/// The rank-4 typed read: the element at `[i, j, k, l]`, `None`
+/// off rank or range.
 pub fn tryGet4[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, l: i32) -> Option[T] {
   if a.rank != 4 {
     return None;
@@ -2828,6 +2843,8 @@ pub fn getOr1[T: protocol.Cell](a: NdArray[T], i: i32, fallback: T) -> T {
   }
 }
 
+/// The rank-2 fallback read: the element, or `fallback` where
+/// `tryGet2` answers `None`. Allocates nothing at all.
 pub fn getOr2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, fallback: T) -> T {
   match tryGet2(a, i, j) {
     Some(v) => return v,
@@ -2835,6 +2852,8 @@ pub fn getOr2[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, fallback: T) -> T
   }
 }
 
+/// The rank-3 fallback read: the element, or `fallback` where
+/// `tryGet3` answers `None`. Allocates nothing at all.
 pub fn getOr3[T: protocol.Cell](a: NdArray[T], i: i32, j: i32, k: i32, fallback: T) -> T {
   match tryGet3(a, i, j, k) {
     Some(v) => return v,
@@ -3233,6 +3252,8 @@ pub struct NdValues[T: protocol.Cell] {
   n: i32,
 }
 
+/// The iterator law over the flat walk: `next` yields the next
+/// element in row-major order, `None` after the last.
 impl[T: protocol.Cell] iterStd.Iterator for NdValues[T] {
   type Item = T;
 
@@ -3260,6 +3281,8 @@ pub struct NdRows[T: protocol.Cell] {
   n: i32,
 }
 
+/// The iterator law over the row views: `next` yields one
+/// rank-(rank−1) view per call, `None` after the last row.
 impl[T: protocol.Cell] iterStd.Iterator for NdRows[T] {
   type Item = array.NdArray[T];
 
@@ -3287,6 +3310,9 @@ pub struct NdAxis[T: protocol.Cell] {
   n: i32,
 }
 
+/// The iterator law over one axis: `next` yields the rank-
+/// (rank−1) view at the next position along the axis (the offset
+/// moves, the axis drops), `None` after the last.
 impl[T: protocol.Cell] iterStd.Iterator for NdAxis[T] {
   type Item = array.NdArray[T];
 
@@ -3322,6 +3348,9 @@ pub struct NdWindows[T: protocol.Cell] {
   left: i32,
 }
 
+/// The iterator law over the sliding windows: `next` yields the
+/// window handle at the next odometer position, `None` after the
+/// last.
 impl[T: protocol.Cell] iterStd.Iterator for NdWindows[T] {
   type Item = array.NdArray[T];
 

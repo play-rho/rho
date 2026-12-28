@@ -80,6 +80,12 @@ import "vector";
 // unit's codecs and lane kernels; the dense array's mixed-precision
 // matmul bounds its row by this trait and rides the generic entry
 // below.
+/// The float storage rows' accessor trait: one stored cell and one
+/// stored lane group read as `f32` values, one `f32` and one lane
+/// group narrowed back by the row's store law. The impls are thin
+/// callers of the conversions unit's codecs and lane kernels; the
+/// dense array's mixed-precision matmul bounds its row by this
+/// trait and rides the generic entry below.
 pub trait MixedFloatRow {
   type Store;
   /// One stored cell at `i` read as the row's `f32` value (the row's

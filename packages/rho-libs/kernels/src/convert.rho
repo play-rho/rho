@@ -1,6 +1,6 @@
 /// convert — the storage-dtype conversions: the 8-bit float codecs
 /// (`decodeF8e4m3`, `encodeF8e4m3`, `decodeF8e5m2`, `encodeF8e5m2`), the
-/// lane arms for the stored-only float rows (`f16`, `bf16`, `f8e4m3`,
+/// SIMD lane arms for the stored-only float rows (`f16`, `bf16`, `f8e4m3`,
 /// `f8e5m2` — a stored lane group to `F32x4` and back),
 /// the half-float and bfloat buffers to and from `f32`, the 8-bit float
 /// buffers to and from `f32`, and the 4-bit nibble pack and unpack.
@@ -360,7 +360,8 @@ pub fn decodeF16Lanes(h: I32x4) -> F32x4 {
   // the subnormal band: the exact f32 of frac * 2^-24 carries the
   // normalized bits the scalar's clz shift spells (the exponent field
   // (p + 103) << 23 and the mantissa field are the same integers)
-  let subBits = (F32x4.convertI32x4U(frac) * F32x4.splat(0.000000059604644775390625)).bits().asI32x4();
+  let subBits = (F32x4.convertI32x4U(frac) * F32x4.splat(0.000000059604644775390625)).bits().asI32x4(
+  );
   let subAns = sign32.or(subBits);
   let norm = sign32.or(exp.sub(I32x4.splat(15)).add(I32x4.splat(127)).shl(23)).or(frac.shl(13));
   let sp = sign32.or(I32x4.splat(0x7FC00000)).select(sign32.or(I32x4.splat(0x7F800000)), fracNz);
@@ -495,7 +496,9 @@ pub fn encodeBf16Lanes(v: F32x4) -> I32x4 {
   let shifted = x.shrU(16);
   let sign16 = shifted.and(I32x4.splat(0x8000));
   let nanPat = sign16.or(I32x4.splat(0x7FC0));
-  let isTrueInf = abs.eq(I32x4.splat(0x7F800000)).and(x.and(I32x4.splat(0x7FFF)).eq(I32x4.splat(0)));
+  let isTrueInf = abs.eq(I32x4.splat(0x7F800000)).and(
+    x.and(I32x4.splat(0x7FFF)).eq(I32x4.splat(0)),
+  );
   let sp = shifted.select(nanPat, isTrueInf);
   let lsb = shifted.and(I32x4.splat(1));
   let rounded = x.add(I32x4.splat(0x7FFF)).add(lsb);
@@ -579,7 +582,9 @@ pub fn encodeF8e4m3Lanes(v: F32x4) -> I32x4 {
   // overflow answer, the canonical NaN 0x7F — the scalar's own shape)
   let q = mant.shrU(20);
   let rem = mant.and(I32x4.splat(0xFFFFF));
-  let roundUp = rem.gtU(I32x4.splat(0x80000)).or(rem.eq(I32x4.splat(0x80000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))));
+  let roundUp = rem.gtU(I32x4.splat(0x80000)).or(
+    rem.eq(I32x4.splat(0x80000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))),
+  );
   let q3 = q.add(roundUp.and(I32x4.splat(1)));
   let carry = q3.eq(I32x4.splat(8));
   let q3c = I32x4.splat(0).select(q3, carry);
@@ -633,7 +638,9 @@ pub fn decodeF8e5m2Lanes(b: I32x4) -> F32x4 {
   let isSub = exp.eq(I32x4.splat(0)).and(manNz);
   // the subnormal band: the exact f32 of man * 2^-16 carries the
   // normalized bits the scalar's two-way bucket spells
-  let subAns = sign.or((F32x4.convertI32x4U(man) * F32x4.splat(0.0000152587890625)).bits().asI32x4());
+  let subAns = sign.or(
+    (F32x4.convertI32x4U(man) * F32x4.splat(0.0000152587890625)).bits().asI32x4(),
+  );
   let inf = sign.or(I32x4.splat(0x7F800000));
   let nan = sign.or(I32x4.splat(0x7FC00000));
   let norm = sign.or(exp.add(I32x4.splat(112)).shl(23)).or(man.shl(21));
@@ -677,7 +684,9 @@ pub fn encodeF8e5m2Lanes(v: F32x4) -> I32x4 {
   let infNan = I32x4.splat(0x7E).select(I32x4.splat(0x7C), mant.ne(I32x4.splat(0)));
   let q = mant.shrU(21);
   let rem = mant.and(I32x4.splat(0x1FFFFF));
-  let roundUp = rem.gtU(I32x4.splat(0x100000)).or(rem.eq(I32x4.splat(0x100000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))));
+  let roundUp = rem.gtU(I32x4.splat(0x100000)).or(
+    rem.eq(I32x4.splat(0x100000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))),
+  );
   let q2 = q.add(roundUp.and(I32x4.splat(1)));
   let carry = q2.eq(I32x4.splat(4));
   let q2c = I32x4.splat(0).select(q2, carry);
