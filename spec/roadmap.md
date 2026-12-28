@@ -83,7 +83,7 @@ test assertions and benchmarking, the atomics and data-parallel tiers, secure
 randomness, logging, memory statistics, the library trap entry and the
 system-service units
 (`env`, `fs`, `stream`, `net`, `process`, `clock` under the WASI tier gate) —
-42 units shipped in `@play-rho/std`, each independent,
+43 units shipped in `@play-rho/std`, each independent,
 versioned, and contributing nothing to a program that does not import it.
 The units a program installs on demand live in the `@rho-libs` packages: the
 ordered containers (`deque`, `pqueue`, `bitset`, `lru`), the byte-level kit

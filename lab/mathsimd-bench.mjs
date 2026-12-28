@@ -1,5 +1,5 @@
 /**
- * The mathsimd lane arms' timing record (lab/results/mathsimd-lane-arms.json).
+ * The mathsimd float-lane arms' timing record (lab/results/mathsimd-arms.json).
  *
  * Per function, three arms answer the same element sweep and the record
  * reports nanoseconds per element:
@@ -46,7 +46,7 @@ import { repoDependencyTable } from "../tools/package-catalog.mjs";
 import { diskResolver } from "../tools/import-resolver.mjs";
 
 const ROOT = resolve(join(fileURLToPath(new URL(import.meta.url)), "..", ".."));
-const OUT_PATH = join(ROOT, "lab", "results", "mathsimd-lane-arms.json");
+const OUT_PATH = join(ROOT, "lab", "results", "mathsimd-arms.json");
 const QUICK = process.argv.includes("--quick");
 
 const FUNCTIONS = QUICK

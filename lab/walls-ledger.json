@@ -3031,6 +3031,13 @@
       "harness": "lab/numerics/numerics-run.mjs",
       "reason": "the host boundary record (a large array in and out by copy and by zero-copy view, both engines) — re-taken by the same one command; the crossing costs are the copy's own walls, nothing here is promotable",
       "note": "at one million cells the in-copy and in-view crossings sit close (the bulk-set crossing is the small residual), the out-copy and out-view pair likewise, and the checksums are exact"
+    },
+    {
+      "record": "mathsimd-arms.json",
+      "kind": "dated-copy",
+      "harness": "lab/mathsimd-bench.mjs",
+      "reason": "the mathsimd float-lane arms' timing record (spawn-wall method — the timed unit is one full engine spawn of a prebuilt module, nothing clocked inside, the noop variant subtracted; V8 and wasmtime, plus JS Math.* on V8) — re-taken by the same one command",
+      "note": "all 44 scalar-vs-lane checksum pairs equal; the lane/scalar ratios span the sub-noise sqrt bound through asin 0.006 (V8) and the branch-cheap scalar family at 1.54 (atan) on V8, the record's reading naming the cause (the scalar pow2/ilogbAbs loop-and-search cost beside the lane helpers' bit-ladder)"
     }
   ]
 }

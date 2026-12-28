@@ -78,7 +78,7 @@
 /// - pow: integer exponents within 3 ulp (binary exponentiation, one
 ///   rounding per multiply); the exp(y*ln x) composite path is a few ulps
 ///   near the unit region and grows with |y*ln x| beyond it (hundreds of
-///   ulps measured at |y*ln x| ~ 670). Bit-exactness with the host pow is
+///   ulps at |y*ln x| ~ 670). Bit-exactness with the host pow is
 ///   NOT claimed (its algorithm differs).
 /// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and each
 ///   chunk product and subtraction in the four-chunk Cody-Waite split is

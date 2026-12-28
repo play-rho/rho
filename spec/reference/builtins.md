@@ -839,7 +839,7 @@ Lane-typed SIMD vector primitive: four i32 lanes in one 16-byte value. A pure va
 
 ### `F64x2`
 
-Lane-typed SIMD vector primitive: two f64 lanes in one 16-byte value. A pure value type. Constructors: `F64x2.splat(x)` and the collection windows; the per-lane IEEE methods and the `+ - * /` operators, lane indices in `0..1`. The float families' library arm — the scalar float functions lifted to lanes, one function per scalar function per family (`expF64x2`, `expF32x4`, and the rest) — lives in the `std/mathsimd` unit, not here: every function there is the scalar algorithm's operations in the scalar's order, so the lane answers are bit-identical to the scalar answers the `std/math` unit carries.
+Lane-typed SIMD vector primitive: two f64 lanes in one 16-byte value. A pure value type. Constructors: `F64x2.splat(x)` and the collection windows; the per-lane IEEE methods and the `+ - * /` operators, lane indices in `0..1`.
 
 ### `I64x2`
 
